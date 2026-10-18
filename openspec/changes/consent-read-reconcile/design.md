@@ -19,7 +19,7 @@ Because the mirror can only be filled by a PATCH from this device, a returning u
 - one "continue" overwrites the crash decline the server already holds;
 - Settings shows the defaults instead of the account's real choices.
 
-Logout also leaves the mirror in place, so a second account signing in on the device inherits the first account's consent.
+Nothing clears the mirror when the account changes (logout, session expiry, then another account signs in or up), so the next account on the device inherits the previous account's consent.
 
 Found while tracing the sign-in path: the shared `HttpClient`'s `Auth { bearer }` plugin caches the `BearerTokens` from `loadTokens`. The cache is cleared only by its own refresh, or by `ProactiveTokenRefreshTrigger.clearToken()`. Logout does not bump `token_version` (the ≤15-min access token expires naturally, per `LogoutService`). So after a logout followed by a sign-in in the same process, the new session's requests keep carrying the previous account's access token until it expires. Any read issued right after sign-in, the new consent reconcile included, would act as the previous account.
 
@@ -79,7 +79,9 @@ Found while tracing the sign-in path: the shared `HttpClient`'s `Auth { bearer }
   - reads;
   - re-checks the caller's guard **after** the suspension;
   - then writes the snapshot and applies `crash` to `CrashReportingController.applyConsent` (close on decline, re-init on re-consent).
-- The guard is what stops a stale read from clobbering a newer local save.
+- Nothing after the guard suspends, so on a main-confined caller the guard, the write and the caller's state apply form one atomic step. The guard is what stops a stale read from clobbering a newer local save. Callers make "the user acted" sticky (a `touched` flag that never resets), so a read landing after a failed save is discarded too.
+- **A V2-default read is not written into an empty mirror.** The snapshot doubles as the re-gate's completion flag, and the server cannot tell never-confirmed defaults from confirmed ones. With no snapshot the gating is identical anyway (analytics/ads off, crash on), so leaving it empty keeps the #199 re-gate pending for a never-confirmed account. A non-empty mirror is always overwritten, so a confirmed device still follows a change back to the defaults.
+- `clear()` drops the mirror at session start (D9).
 - Two callers:
   - `AuthRepository`, on sign-in;
   - `ConsentSettingsViewModel`, on entry, with guard = "the user has not touched a toggle or saved".
@@ -89,13 +91,14 @@ Found while tracing the sign-in path: the shared `HttpClient`'s `Auth { bearer }
 **D6: Reconcile on sign-in, not at the RootRouter re-gate.**
 
 - The server cannot tell a user who never confirmed consent (V2 defaults) from one who confirmed exactly the defaults. Reconciling whenever the snapshot is empty would therefore silently satisfy the #199 re-gate for a same-device skip / force-quit.
-- A sign-in is different: it is a returning account whose server record is the account's state. That record is either a confirmed choice, or the privacy-safe defaults (analytics/ads opt-in OFF, crash opt-out ON per docs/06). The reconcile writes it, so a returning user on a new device lands on Home with their real consent.
+- A sign-in is different: it is a returning account whose server record is the account's state. A non-default record is necessarily a confirmed choice, and the reconcile writes it, so the returning user lands on Home with their real consent. A V2-default record is not written (D5): that account is re-gated on its next launch, where the screen shows its stored values (D8) for one confirm.
 - Sign-up does not reconcile: it routes straight to `ConsentScreen`, which writes the snapshot on submit.
 - Bounding:
   - `withTimeoutOrNull(CONSENT_RECONCILE_TIMEOUT = 3 s)`, the same budget as the RevenueCat identity bind;
   - it runs **concurrently** with that bind (`coroutineScope { launch; launch }`), so sign-in's worst-case added wait stays 3 s, not 6 s;
   - it runs **before** `SignInOutcome.Success` is returned, so Home's first frame and the ad/analytics gates already see the reconciled snapshot.
-- A failed or timed-out reconcile degrades to today's behavior: an empty snapshot, then a re-gate at the next cold start. That re-gate now seeds from the server (D8).
+- A failed or timed-out reconcile leaves the (just-cleared) snapshot empty, so the next cold start re-gates. That re-gate now seeds from the server (D8).
+- The crash reporter's user is set **after** the reconcile. If the previous account had declined (controller stopped) and this one consents, `applyConsent(true)` re-inits the SDK, which replaces the hub and would drop a user set before it (#492).
 
 **D7: Consent Settings seeds from the snapshot and then reconciles. The ViewModel moves to one `uiState`.**
 
@@ -112,19 +115,28 @@ Found while tracing the sign-in path: the shared `HttpClient`'s `Auth { bearer }
   - a failed sign-in reconcile;
   - a same-device skip after the user changed consent on another device.
 - The read never writes the snapshot. Only the confirmed submit does, so the re-gate's completion semantics are unchanged.
+- A server crash **decline** in the applied read is honored at once (`onCrashConsentChanged(false)` → stop), so Sentry does not keep running on the re-gate screen for an account that declined. A `crash = true` read changes nothing: re-enabling waits for the confirmed submit.
 
-**D9: An explicit logout clears the consent snapshot.**
+**D9: A new session clears the consent mirror.**
 
 - `ConsentSnapshotStore` gains `clear()`, implemented in the Android and iOS actuals and the in-memory double.
-- `SettingsViewModel.confirmLogout` calls it inside the existing `NonCancellable` wipe.
-- The next sign-in repopulates the mirror (D6), or the next cold start re-gates.
-- The involuntary `SessionInvalidator` path does not clear it: the same account usually signs straight back in, and the reconcile overwrites on success either way.
+- `AuthRepository` calls `ConsentReconciler.clear()` right after persisting a new session's `TokenPair`, on sign-in AND sign-up, before any consent-gated call. The sign-up `signup_completed` event therefore sees no snapshot and stays suppressed until the new account consents.
+- Session start is the one choke point every account change passes through: explicit logout, session expiry (`SessionInvalidator`), deletion, and then a sign-in or sign-up. So the session-end paths need no hooks.
+- Sign-in then refills the mirror (D6). Sign-up fills it at `ConsentScreen`.
+- Cost: a same-account re-sign-in whose reconcile fails is re-gated once, seeded with its server values.
+- Alternative considered: clear on explicit logout only. Rejected: it misses the session-expiry path, and sign-up never reconciles.
 
 **D10 (found-while): a new session drops the shared client's cached bearer tokens.**
 
 - After `tokenStore.write(...)` on sign-in and on sign-up success, `AuthRepository` calls `AuthApiClient.clearCachedBearerTokens()`. That function clears every `BearerAuthProvider` on the shared client, the same call `ProactiveTokenRefreshTrigger` already makes, so both share one helper.
 - The next request re-runs `loadTokens` and attaches the new session's token.
 - Session start is the single choke point that covers every way a session ends (logout, terminal invalidation, deletion). Clearing there needs no hook in each end path.
+- Verified in the Ktor 3.4.3 jar:
+  - `AuthTokenHolder` caches a non-null `loadTokens` result (`cacheTokens = true` by default) until `clearToken()` or a refresh;
+  - `clearToken()` clears synchronously when the holder's mutex is free, else on a launched coroutine. Free at session start: no request is in flight on the sign-in screen.
+  - `LogoutService` confirms logout does not bump `token_version`.
+- Without this, the AppShell `FcmTokenRegistrar` would register the device under the signed-out account: the push leak that logout-revocation closed.
+- Alternative considered: `bearer { cacheTokens = false }`. Rejected: it reads the encrypted token store (DataStore / Keychain) on every request.
 
 **Standards conformance (docs/11 Pattern Registry):**
 
@@ -135,14 +147,14 @@ Found while tracing the sign-in path: the shared `HttpClient`'s `Auth { bearer }
   - the consolidation retires debt; it introduces no pattern.
 - No deviation, so no Pattern Registry amendment.
 
-**Cross-layer scope (docs/12):** backend (GET) + mobile (seam, sign-in reconcile, Settings, re-gate screen, logout). **Admin: none.** Admin has no consent surface today. This change adds no entity and no field: it adds a read of an existing column. Admin moderation never reads or edits a user's analytics consent, and docs/02 / docs/06 specify no admin consent view. So no admin layer is deferred, and no docs/12 §3 deferred requirement is needed.
+**Cross-layer scope (docs/12):** backend (GET) + mobile (seam, session-start clear + sign-in reconcile, Settings, re-gate screen). **Admin: none.** Admin has no consent surface today. This change adds no entity and no field: it adds a read of an existing column. Admin moderation never reads or edits a user's analytics consent, and docs/02 / docs/06 specify no admin consent view. So no admin layer is deferred, and no docs/12 §3 deferred requirement is needed.
 
 ## Risks / Trade-offs
 
-- **An account that never confirmed consent signs in on a second device and is not re-gated.**
-  - Its server record is the V2 defaults (analytics/ads OFF, crash ON), which is exactly the pre-consent posture docs/06 prescribes. No opt-in processing starts.
-  - The same-device re-gate (#199) is unchanged.
-  - Accepted: there is no server marker to distinguish the cases, and adding one is a product decision outside this issue.
+- **An account whose stored consent is exactly the V2 defaults is re-gated after each sign-in.**
+  - The server cannot tell never-confirmed defaults from confirmed ones, and the defaults are not written into an empty mirror (D5). The re-gate shows the stored values, so it is one tap.
+  - That is the price of keeping #199 intact: a never-confirmed account is still always re-gated.
+  - Removing it needs a server "consent confirmed" marker, which is a product decision outside this issue.
 - **Sign-in waits up to 3 s on a hung consent read** → bounded, concurrent with the existing billing bind. The shared client's `HttpTimeout` (15 s) and `withTimeoutOrNull` make the worst case explicit.
 - **A toggle flips shortly after Settings or the re-gate renders** → the read is one indexed GET. It applies only before the user touches anything, so the user's own input always wins.
 - **Stale read clobbers a newer save** → the `isStillWanted` guard runs after the suspension, on the main-confined `viewModelScope`, before the write.
@@ -157,4 +169,4 @@ Found while tracing the sign-in path: the shared `HttpClient`'s `Auth { bearer }
 
 ## Open Questions
 
-None blocking. The "never-confirmed account on a second device" trade-off (Risks, first bullet) is recorded for operator visibility.
+None blocking. The "V2-default accounts re-confirm after each sign-in" trade-off (Risks, first bullet) is recorded for operator visibility.

@@ -17,6 +17,7 @@ On entry, `ConsentViewModel` SHALL issue one consent read (`GET /api/v1/user/con
 - **Late result.** A read that resolves after the user acted SHALL be discarded.
 - **Failed read.** A failed read SHALL keep the defaults and show no error.
 - **No snapshot write.** The read SHALL NEVER write `ConsentSnapshotStore`. Only a confirmed submit `200` writes it, so the read alone cannot satisfy the RootRouter re-gate's completion flag.
+- **Crash decline.** When the applied read carries `crash = false`, the ViewModel SHALL apply that decline to the crash gate at once (`onCrashConsentChanged(false)` → `CrashReportingController.stop()`), so a server-side decline is honored before the user confirms. A read with `crash = true` changes no crash state: re-enabling waits for the confirmed submit.
 
 #### Scenario: Default toggle states match the V2 column default
 
@@ -31,13 +32,46 @@ On entry, `ConsentViewModel` SHALL issue one consent read (`GET /api/v1/user/con
 
 #### Scenario: A read that resolves after the user toggled is discarded
 
-- **GIVEN** a `ConsentViewModel` whose consent read suspends
+- **GIVEN** a `ConsentViewModel` whose consent read suspends and a recording crash-consent callback
 - **WHEN** the user toggles Analytics ON and only then the read resolves with `{analytics = false, crash = false, ads_personalization = false}`
-- **THEN** `uiState` still shows Analytics ON, Crash ON, Ads OFF (the user's state, not the read)
+- **THEN** `uiState` still shows Analytics ON, Crash ON, Ads OFF (the user's state, not the read) AND the crash-consent callback did not fire
+
+#### Scenario: A read that resolves after continue is discarded, even after a failed submit
+
+- **GIVEN** a `ConsentViewModel` whose consent read suspends and whose submit resolves to `RetryableError`
+- **WHEN** continue is tapped, the submit fails, and only then the read resolves with `{analytics = true, crash = false, ads_personalization = true}`
+- **THEN** `uiState` still shows the submitted defaults (analytics OFF, crash ON, ads OFF): the "user acted" guard is sticky and does not reset when the in-flight flag clears
+
+#### Scenario: A server crash decline is applied at once
+
+- **GIVEN** a `ConsentViewModel` whose read returns `{analytics = false, crash = false, ads_personalization = false}` and a recording crash-consent callback
+- **WHEN** the read completes with no user interaction
+- **THEN** the crash-consent callback received exactly `false` AND the snapshot store is still empty
+
+### Requirement: ConsentScreen state is owned by an entry-scoped ConsentViewModel
+
+`ConsentScreen` SHALL hold NO screen state in composition-scoped `remember { mutableStateOf(...) }` and SHALL launch NO network work on `rememberCoroutineScope()`. Instead the mobile app SHALL ship a `ConsentViewModel` (androidx `ViewModel` in commonMain, file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/consent/ConsentViewModel.kt`), resolved via `viewModel { … }` scoped to the `ConsentRoute` Nav3 entry (docs/11 §2.2), that owns the three consent toggles (analytics / crash / ads), the submit outcome, and the in-flight flag. The ViewModel SHALL expose exactly ONE `uiState: StateFlow<ConsentUiState>` produced from a private `MutableStateFlow<VmState>` via `stateIn(viewModelScope, WhileSubscribed(5_000), initial)`, where the projection delegates to the existing pure `consentUiState(outcome, inFlight)` and surfaces the three toggle values for the `Switch` rows. The toggles SHALL seed from injectable `initialAnalytics`/`initialCrash`/`initialAdsPersonalization` constructor params (defaults OFF / ON / OFF — the V2 column default), after which the entry consent read MAY replace them while the user has not acted (see the toggles-default requirement). Because the state holder is an entry-scoped ViewModel, an Android configuration change SHALL NOT reset the three toggle selections or the outcome/in-flight state, and the consent PATCH — launched on `viewModelScope` — SHALL NOT be cancelled by recomposition or configuration change. The submit-success durable-snapshot write, the single-in-flight double-tap guard, the status-driven outcome mapping with no fallthrough, the post-failure non-trapping skip, and PII discipline SHALL be preserved exactly.
+
+#### Scenario: ConsentViewModel exposes one uiState StateFlow via stateIn
+
+- **WHEN** inspecting `ConsentViewModel`
+- **THEN** it exposes a single `uiState: StateFlow<ConsentUiState>` projected from one private `MutableStateFlow<VmState>` via `stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), …)` AND the projection's value equals `consentUiState(outcome, inFlight)` for the held state, with the three toggle booleans surfaced for the switch rows
+
+#### Scenario: Consent toggle selections survive a configuration change
+
+- **GIVEN** a `ConsentViewModel` seeded with the defaults (analytics OFF, crash ON, ads OFF) on which the user has flipped analytics ON and crash OFF
+- **WHEN** the screen composition is recreated (the configuration-change case) and re-collects the **same** entry-scoped ViewModel's `uiState`
+- **THEN** the re-collected `uiState` still reflects analytics ON, crash OFF, ads OFF (the toggle selections were retained by the ViewModel, not reset to the defaults)
+
+#### Scenario: Double-tap continue issues exactly one PATCH and the snapshot is written only on success
+
+- **GIVEN** a `ConsentViewModel` backed by a fake `ConsentFlow` that counts `submitConsent(...)` calls (responding `Success` after a suspending delay) and a recording `ConsentSnapshotStore`
+- **WHEN** the continue action is invoked twice in rapid succession before the first completes
+- **THEN** exactly one `submitConsent(...)` call is recorded (the in-flight guard) AND on the `Success` the ViewModel wrote the submitted toggle triple to `ConsentSnapshotStore` exactly once BEFORE raising the done navigation one-shot; AND when the submit instead resolves to `RetryableError` no snapshot is written and `uiState.value` shows the retryable banner with the non-trapping skip available
 
 ### Requirement: The consent snapshot is durably persisted across sessions
 
-The device-local `ConsentSnapshotStore` SHALL be durably persisted across process restarts via a platform `expect/actual` binding (Android `SharedPreferences` / iOS `NSUserDefaults` — non-secret consent flags, the no-new-pin storage family beside `SecureTokenStore`), replacing the prior in-memory binding. The persisted triple SHALL always be a server-acknowledged value: the `PATCH 200` echo (`ConsentResponse`) or the `GET /api/v1/user/consent` read written by the sign-in / settings reconcile. It SHALL never be a client-side guess. The store SHALL also support `clear()`, used by the explicit logout wipe (`mobile-settings`) so consent never carries over to another account on the same device.
+The device-local `ConsentSnapshotStore` SHALL be durably persisted across process restarts via a platform `expect/actual` binding (Android `SharedPreferences` / iOS `NSUserDefaults` — non-secret consent flags, the no-new-pin storage family beside `SecureTokenStore`), replacing the prior in-memory binding. The persisted triple SHALL always be a server-acknowledged value: the `PATCH 200` echo (`ConsentResponse`) or the `GET /api/v1/user/consent` read written by the sign-in / settings reconcile. It SHALL never be a client-side guess. The store SHALL also support `clear()`. A new session (sign-in or sign-up success) clears it so consent never carries over to another account on the same device.
 
 This durable persistence resolves GitHub issue [#198](https://github.com/aditrioka/nearyou-id/issues/198) `mobile-analytics-consent-persist-hardening`: a consent choice acknowledged by the server survives process death, so a consumer reading the snapshot (the analytics tracker, the crash gate) honors the user's last server-acknowledged choice across cold starts. Background retry/queue of a *failed* PATCH remains out of scope — the existing in-screen retry + skip is unchanged; a failed submit simply leaves the last acknowledged snapshot in place (or absent, for a first-run user).
 
@@ -66,7 +100,9 @@ Because consent lives only in the signup→Home transition, a user who force-qui
 On launch, after the token read resolves authenticated, `RootRouterScreen` SHALL read `ConsentSnapshotStore.read()` once. When the snapshot is `null`, it SHALL route via an `onConsentPending` lambda, wired in `appEntryProvider` to `backStack.replaceAll(ConsentRoute)`, instead of `HomeRoute`. A `null` snapshot means no server-acknowledged consent is mirrored on this device. The snapshot is written only by:
 
 - a consent submit `200` (the onboarding `ConsentViewModel` and consent settings);
-- the sign-in reconcile, which mirrors a returning account's server consent.
+- the sign-in / settings reconcile, which mirrors the account's server consent. A V2-default read is never written into an EMPTY snapshot: the server cannot tell never-confirmed defaults from confirmed ones, so a never-confirmed account stays re-gated.
+
+Every new session (sign-in or sign-up) first clears the snapshot.
 
 Snapshot presence is the completion flag — no separate `consent_completed_at` field SHALL be introduced. The router itself SHALL NOT issue a consent read: the server cannot distinguish never-confirmed defaults from confirmed defaults, so filling the snapshot here would silently satisfy the gate for a same-device skipper.
 
@@ -99,27 +135,31 @@ This resolves GitHub issue [#199](https://github.com/aditrioka/nearyou-id/issues
 
 ## ADDED Requirements
 
-### Requirement: Sign-in reconciles the consent snapshot from the server
+### Requirement: A new session clears the consent mirror and sign-in reconciles it from the server
 
-On a successful sign-in (`POST /api/v1/auth/signin` → `200`, `SignInOutcome.Success`), `AuthRepository` SHALL reconcile the device consent snapshot from the server through `ConsentReconciler` before returning the outcome:
+Consent is per account (`users.analytics_consent`); the device snapshot belongs to whoever signed in last. On every new session (sign-in success and sign-up success), `AuthRepository` SHALL clear the snapshot right after persisting the new `TokenPair`, before any consent-gated call: the sign-up `signup_completed` analytics event then sees no snapshot and is suppressed until the new account consents.
+
+On a successful sign-in (`POST /api/v1/auth/signin` → `200`, `SignInOutcome.Success`), `AuthRepository` SHALL then reconcile the snapshot from the server through `ConsentReconciler` before returning the outcome:
 
 - read `GET /api/v1/user/consent`;
-- on success, write the triple to the durable `ConsentSnapshotStore`;
-- apply the `crash` value to `CrashReportingController.applyConsent` at once (close the session on a decline, re-init on consent).
+- on success, write the triple to the durable `ConsentSnapshotStore`, EXCEPT a V2-default triple, which is not written into the (just-cleared) empty mirror (see the RootRouter re-gate requirement);
+- apply the `crash` value to `CrashReportingController.applyConsent` at once (close the session on a decline, re-init on consent);
+- set the crash reporter's user only AFTER the reconcile, so a re-init cannot drop it (#492).
 
-This way a returning account on a new device or a reinstall gets four things:
+A returning account with non-default consent on a new device or after a reinstall therefore:
 
-- it honors its server-side crash decline from sign-in onward, both in the running session and at every later cold start (the `KoinInit` startup gate reads the snapshot);
-- it lands on Home without a RootRouter re-gate on the next launch;
-- it overwrites any snapshot left by another account.
+- honors its server-side crash decline from sign-in onward, both in the running session and at every later cold start (the `KoinInit` startup gate reads the snapshot);
+- lands on Home without a RootRouter re-gate on the next launch.
+
+An account whose server consent is the V2 default is re-gated on its next launch, and the re-gate screen shows its stored values (one confirm).
 
 The reconcile is bounded:
 
 - It SHALL be bounded by a 3-second timeout (`CONSENT_RECONCILE_TIMEOUT`).
 - It SHALL run concurrently with the existing RevenueCat identity bind, so the added sign-in wait never exceeds that one budget.
-- A failed, non-`200`, or timed-out read SHALL leave the snapshot untouched, apply nothing, and still return `SignInOutcome.Success`.
+- A failed, non-`200`, or timed-out read SHALL leave the snapshot empty, apply nothing, and still return `SignInOutcome.Success`.
 
-Sign-up (`SignUpOutcome.Success`) SHALL NOT reconcile: it routes to `ConsentScreen`, whose submit writes the snapshot.
+Sign-up SHALL NOT reconcile: it routes to `ConsentScreen`, whose submit writes the snapshot.
 
 #### Scenario: A successful sign-in writes the server consent and applies the crash decline
 
@@ -127,26 +167,38 @@ Sign-up (`SignUpOutcome.Success`) SHALL NOT reconcile: it routes to `ConsentScre
 - **WHEN** `signInWithGoogle()` completes
 - **THEN** it returns `SignInOutcome.Success` AND the snapshot store holds `{analytics = false, crash = false, ads_personalization = false}` AND the crash-consent callback received `false`
 
-#### Scenario: A failed consent read never blocks sign-in
+#### Scenario: A sign-in replaces a snapshot left by another account
 
-- **GIVEN** a successful sign-in exchange and a consent read that is unavailable (returns `null`)
+- **GIVEN** a snapshot store holding `{analytics = true, crash = true, ads_personalization = true}` and a consent read returning `{analytics = false, crash = false, ads_personalization = true}`
 - **WHEN** `signInWithGoogle()` completes
-- **THEN** it returns `SignInOutcome.Success` AND the snapshot store is unchanged AND no crash-consent callback fires
+- **THEN** the snapshot store holds `{analytics = false, crash = false, ads_personalization = true}`
 
-#### Scenario: A hung consent read is abandoned at the timeout
+#### Scenario: A V2-default account is left re-gate-pending
 
-- **GIVEN** a successful sign-in exchange and a consent read that never completes (virtual time)
+- **GIVEN** a snapshot store holding another account's `{analytics = true, crash = true, ads_personalization = true}` and a consent read returning the V2 default
+- **WHEN** `signInWithGoogle()` completes
+- **THEN** `ConsentSnapshotStore.read()` is `null` (cleared at session start, the default not written) AND the crash-consent callback received `true`
+
+#### Scenario: A failed consent read never blocks sign-in and leaves no foreign snapshot
+
+- **GIVEN** a snapshot store holding another account's triple, a successful sign-in exchange, and a consent read that is unavailable (returns `null`)
+- **WHEN** `signInWithGoogle()` completes
+- **THEN** it returns `SignInOutcome.Success` AND `ConsentSnapshotStore.read()` is `null` AND no crash-consent callback fires
+
+#### Scenario: A hung consent read is abandoned at the timeout, concurrently with the identity bind
+
+- **GIVEN** a successful sign-in exchange, a consent read that never completes, and an identity bind that never completes (virtual time)
 - **WHEN** `signInWithGoogle()` runs
-- **THEN** it returns `SignInOutcome.Success` after `CONSENT_RECONCILE_TIMEOUT` AND the snapshot store is unchanged
+- **THEN** it returns `SignInOutcome.Success` after `CONSENT_RECONCILE_TIMEOUT` (3 s of virtual time, not 6 s) AND the snapshot store is empty
 
-#### Scenario: A sign-in overwrites a snapshot left by another account
+#### Scenario: The crash reporter's user is set after the reconcile
 
-- **GIVEN** a snapshot store holding `{analytics = true, crash = true, ads_personalization = true}` and a consent read returning `{analytics = false, crash = true, ads_personalization = false}`
+- **GIVEN** a successful sign-in exchange, a recording crash reporter, and a consent read whose application is recorded
 - **WHEN** `signInWithGoogle()` completes
-- **THEN** the snapshot store holds `{analytics = false, crash = true, ads_personalization = false}`
+- **THEN** the crash-consent application is recorded BEFORE `CrashReporter.setUser(sub)`
 
-#### Scenario: Sign-up does not reconcile
+#### Scenario: Sign-up clears the mirror and does not reconcile
 
-- **GIVEN** a successful sign-up exchange and a fake `ConsentFlow` that counts reads
+- **GIVEN** a snapshot store holding another account's triple, a successful sign-up exchange, and a fake `ConsentFlow` that counts reads
 - **WHEN** `signUp(...)` completes with `SignUpOutcome.Success`
-- **THEN** zero consent reads were issued
+- **THEN** zero consent reads were issued AND `ConsentSnapshotStore.read()` is `null`

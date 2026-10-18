@@ -2,7 +2,7 @@
 
 - [ ] 1.1 `ConsentRepository.readConsent(userId)`: own-row `SELECT` with per-key `COALESCE` to the V2 default, `@AllowMissingBlockJoin` own-row annotation, pool-bounded dispatcher; a missing row throws (→ `500`)
 - [ ] 1.2 `ConsentRoutes`: `get("/api/v1/user/consent")` in the existing `authenticate` block → `200 ConsentResponse`; read failure → `500` + content-free `event=analytics_consent_read_failed error_class=…` log
-- [ ] 1.3 `ConsentRoutesTest`: fresh account → V2 default; PATCH-then-GET round-trip; own-row only (A vs B); partial stored object → per-key defaults; missing token → 401; invalid token → 401; the existing source log-discipline scan still covers the GET handler
+- [ ] 1.3 `ConsentRoutesTest`: fresh account → V2 default; PATCH-then-GET round-trip; own-row only (A vs B); partial stored object → per-key defaults; missing token → 401; invalid token → 401; a failing read → 500; `readConsent` of a missing row throws; the existing source log-discipline scan still covers the GET handler
 
 ## 2. Mobile — consent read seam
 
@@ -13,29 +13,28 @@
 
 ## 3. Mobile — reconciler + sign-in reconcile
 
-- [ ] 3.1 `consent/ConsentReconciler` (flow, store, onCrashConsentChanged): `reconcile(isStillWanted)` reads, re-checks the guard after the suspension, writes the snapshot, applies `crash`
-- [ ] 3.2 `AuthRepository`: optional `consentReconciler`; on sign-in success run it bounded by `CONSENT_RECONCILE_TIMEOUT` (3 s) concurrently with the billing identity bind, before returning `Success`; sign-up does not reconcile
+- [ ] 3.1 `consent/ConsentReconciler` (flow, store, onCrashConsentChanged): `reconcile(isStillWanted)` reads, re-checks the guard after the suspension, writes the snapshot (never a V2-default triple into an empty mirror), applies `crash`; `clear()` drops the mirror
+- [ ] 3.2 `AuthRepository`: optional `consentReconciler`; every new session (sign-in + sign-up) clears the mirror right after persisting the tokens; on sign-in success run the reconcile bounded by `CONSENT_RECONCILE_TIMEOUT` (3 s) concurrently with the billing identity bind, before returning `Success`; `crashReporter.setUser` moves after it; sign-up does not reconcile
 - [ ] 3.3 `MobileModule`: bind `ConsentReconciler` (crash callback → `CrashReportingController::applyConsent`) and pass it to `AuthRepository`
-- [ ] 3.4 commonTest: `ConsentReconcilerTest` (success writes + applies; null → no-op; guard false after read → no write/apply); `AuthRepository` sign-in scenarios (writes + applies crash decline; unavailable read still `Success`; hung read times out under virtual time; overwrites a foreign snapshot; sign-up issues zero reads)
+- [ ] 3.4 commonTest: `ConsentReconcilerTest` (success writes + applies; null → no-op; guard false after read → no write/apply; V2 default into empty → not written but applied; V2 default over a non-empty mirror → written; `clear()`); `AuthRepository` scenarios (writes + applies crash decline; replaces a foreign snapshot; V2-default account left re-gate-pending; unavailable read still `Success` with no foreign snapshot; hung read + hung bind → `Success` at 3 s virtual, not 6 s; crash apply before `setUser`; sign-up clears the mirror and issues zero reads)
 
 ## 4. Mobile — consent Settings
 
 - [ ] 4.1 `ConsentSettingsViewModel`: consolidate to ONE `StateFlow<ConsentSettingsUiState>` (private `VmState` + `stateIn(WhileSubscribed(5_000))`); track `touched` (any toggle change or save); on init `reconciler.reconcile { !touched }` and apply the result to the toggles
 - [ ] 4.2 `ConsentSettingsScreen`: collect the single `uiState` (no visual change, no new strings)
-- [ ] 4.3 commonTest `ConsentSettingsViewModelTest`: update the existing cases to the single `uiState`; add server-read-replaces-seed (+ snapshot write + crash callback), late-read-after-toggle discarded, late-read-after-save discarded, unavailable read keeps the seed
+- [ ] 4.3 commonTest `ConsentSettingsViewModelTest`: update the existing cases to the single `uiState`; add server-read-replaces-seed (+ snapshot write + crash callback), V2-default read does not fill an empty snapshot, late-read-after-toggle discarded, late-read-after-save discarded (success and failure), unavailable read keeps the seed
 - [ ] 4.4 Robolectric `ConsentSettingsScreenTest`: toggles reflect the server read when the fake returns one
 
 ## 5. Mobile — onboarding / re-gate ConsentScreen
 
-- [ ] 5.1 `ConsentViewModel`: on init read via `consentFlow.fetchConsent()`; apply to the toggles only while untouched (no toggle change, no continue); never write the snapshot from the read
-- [ ] 5.2 commonTest `ConsentViewModelTest`: read shown before acting and NOT persisted; read after toggle discarded; unavailable read keeps defaults
+- [ ] 5.1 `ConsentViewModel`: on init read via `consentFlow.fetchConsent()`; apply to the toggles only while untouched (sticky: no toggle change, no continue); never write the snapshot from the read; a `crash = false` read applies the decline at once
+- [ ] 5.2 commonTest `ConsentViewModelTest`: read shown before acting and NOT persisted; read after toggle discarded (no crash callback); read after a failed continue discarded; crash decline applied at once; unavailable read keeps defaults
 - [ ] 5.3 Keep `ConsentScreenTest` / iOS `ConsentFlowIosTest` MockEngine handlers correct now that entry issues a GET (route the GET explicitly; assert the canonical PATCH body unchanged)
 
-## 6. Mobile — logout clears the consent snapshot
+## 6. Mobile — snapshot `clear()`
 
-- [ ] 6.1 `ConsentSnapshotStore.clear()`: interface + Android (`SharedPreferences`) + iOS (`NSUserDefaults`) actuals + `InMemoryConsentSnapshotStore`
-- [ ] 6.2 `SettingsViewModel`: optional `consentSnapshotStore`, cleared inside the `NonCancellable` logout wipe; wire it in DI
-- [ ] 6.3 Tests: Android `DurableConsentSnapshotStoreTest` + iOS `DurableConsentSnapshotStoreIosTest` clear-then-fresh-instance reads `null`; `SettingsViewModel` logout clears the snapshot (also on a failed revoke)
+- [ ] 6.1 `ConsentSnapshotStore.clear()`: interface + Android (`SharedPreferences`) + iOS (`NSUserDefaults`) actuals + `InMemoryConsentSnapshotStore` + the commonTest fake stores
+- [ ] 6.2 Tests: Android `DurableConsentSnapshotStoreTest` + iOS `DurableConsentSnapshotStoreIosTest` clear-then-fresh-instance reads `null`
 
 ## 7. Mobile — found-while: drop the cached bearer on a new session
 
@@ -45,8 +44,8 @@
 
 ## 8. Docs
 
-- [ ] 8.1 docs/06 § Analytics & Tracking Consent: the server value is authoritative across devices (reconciled on sign-in and Settings entry; logout clears the device mirror)
-- [ ] 8.2 At archive: refresh the `analytics-consent-update` and `mobile-settings` Purpose lines (PATCH-only / "no GET endpoint" wording)
+- [ ] 8.1 docs/06 § Analytics & Tracking Consent: the server value is authoritative across devices (a new session clears the device mirror; reconciled on sign-in and Settings entry)
+- [ ] 8.2 At archive: refresh the `analytics-consent-update`, `mobile-settings` and `mobile-analytics-consent` Purpose lines (PATCH-only / "no GET endpoint" / "no GET round-trip" wording)
 
 ## 9. Verification
 
