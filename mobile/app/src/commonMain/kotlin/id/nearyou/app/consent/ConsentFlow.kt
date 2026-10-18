@@ -1,9 +1,11 @@
 package id.nearyou.app.consent
 
+import id.nearyou.app.data.consent.ConsentSnapshot
 import kotlinx.coroutines.sync.Mutex
 
 /**
- * The consent-submit orchestration contract consumed by `ConsentScreen`. The production binding is
+ * The consent submit + read contract consumed by `ConsentScreen`, consent Settings and the
+ * [ConsentReconciler]. The production binding is
  * [ConsentRepository]; commonTest substitutes a `FakeConsentFlow` so screen tests can drive a
  * specific outcome / assert (non-)invocation without a backend.
  */
@@ -18,6 +20,13 @@ interface ConsentFlow {
         crash: Boolean,
         adsPersonalization: Boolean,
     ): ConsentOutcome
+
+    /**
+     * Reads the account's stored triple via `GET /api/v1/user/consent`, or `null` when it is unavailable
+     * (non-200, transport error, unparseable body). Callers keep their local state on `null`; a terminal
+     * `401` is already owned by the shared client's session-expiry path.
+     */
+    suspend fun fetchConsent(): ConsentSnapshot?
 }
 
 /**
@@ -51,6 +60,25 @@ class ConsentRepository(
             submitMutex.unlock()
         }
     }
+
+    override suspend fun fetchConsent(): ConsentSnapshot? =
+        when (val result = apiClient.fetchConsent()) {
+            is ConsentReadResult.Success ->
+                ConsentSnapshot(
+                    analytics = result.consent.analytics,
+                    crash = result.consent.crash,
+                    adsPersonalization = result.consent.adsPersonalization,
+                )
+            is ConsentReadResult.HttpError -> {
+                diagnosticLog("consent_read_failed: status=${result.status}")
+                null
+            }
+            is ConsentReadResult.NetworkError -> {
+                // Type-only, not cause.message (it can embed the request URL).
+                diagnosticLog("consent_read_network_error: ${result.cause::class.simpleName}")
+                null
+            }
+        }
 
     private fun map(result: ConsentApiResult): ConsentOutcome =
         when (result) {

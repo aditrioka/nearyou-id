@@ -30,6 +30,10 @@ actual class DurableConsentSnapshotStore(context: Context) : ConsentSnapshotStor
             .apply()
     }
 
+    actual override fun clear() {
+        prefs.edit().clear().apply()
+    }
+
     private companion object {
         const val PREFS_NAME = "nearyou_consent_snapshot"
         const val KEY_PRESENT = "present"

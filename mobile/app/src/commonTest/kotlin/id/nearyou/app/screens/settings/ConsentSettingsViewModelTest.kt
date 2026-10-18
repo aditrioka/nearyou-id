@@ -4,8 +4,13 @@ import id.nearyou.app.consent.ConsentOutcome
 import id.nearyou.app.consent.FakeConsentFlow
 import id.nearyou.app.data.consent.ConsentSnapshot
 import id.nearyou.app.data.consent.InMemoryConsentSnapshotStore
+import id.nearyou.app.data.consent.V2_DEFAULT_CONSENT
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -16,11 +21,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /**
- * Unit coverage of [ConsentSettingsViewModel] — snapshot seeding + submit. Pins: no-snapshot seeds the V2
- * defaults (analytics OFF, crash ON, ads OFF) with NO consent-read issued; a present snapshot seeds the
- * toggles; a successful submit updates the snapshot AND a freshly-reconstructed VM from the SAME store
- * seeds from it (cross-reconstruction durability); a `401` surfaces TokenInvalid; a double `save()` issues
- * exactly one PATCH (the inFlight guard + the repo Mutex).
+ * Unit coverage of [ConsentSettingsViewModel] — snapshot seeding, the server reconcile, and submit. Pins:
+ * no-snapshot seeds the V2 defaults (analytics OFF, crash ON, ads OFF); a present snapshot seeds the toggles;
+ * a server read replaces the seed (toggles + snapshot + crash gate) only while the user has not acted, and a
+ * V2-default read never fills an empty snapshot (the re-gate flag); a successful submit updates the snapshot
+ * AND a freshly-reconstructed VM from the SAME store seeds from it; a `401` surfaces TokenInvalid.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConsentSettingsViewModelTest {
@@ -29,19 +34,29 @@ class ConsentSettingsViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
     }
 
+    // uiState is stateIn(WhileSubscribed): keep a subscriber so `.value` tracks the VM state.
+    private val collectors = CoroutineScope(UnconfinedTestDispatcher())
+
     @AfterTest
     fun resetMainDispatcher() {
+        collectors.cancel()
         Dispatchers.resetMain()
     }
 
+    private fun newVm(
+        flow: FakeConsentFlow,
+        store: InMemoryConsentSnapshotStore,
+        onCrashConsentChanged: (Boolean) -> Unit = {},
+    ) = ConsentSettingsViewModel(flow, store, onCrashConsentChanged).also { v -> collectors.launch { v.uiState.collect {} } }
+
+    private fun ConsentSettingsViewModel.toggles() =
+        uiState.value.let { ConsentSnapshot(analytics = it.analytics, crash = it.crash, adsPersonalization = it.ads) }
+
     @Test
-    fun `no snapshot seeds the V2 defaults and issues no consent read`() {
+    fun `no snapshot and an unavailable read seed the V2 defaults and write nothing`() {
         val store = InMemoryConsentSnapshotStore()
-        val vm = ConsentSettingsViewModel(FakeConsentFlow(), store)
-        assertEquals(false, vm.analytics.value)
-        assertEquals(true, vm.crash.value)
-        assertEquals(false, vm.ads.value)
-        // There is no GET endpoint and no read happened on the store beyond the seed lookup (which is null).
+        val vm = newVm(FakeConsentFlow(), store)
+        assertEquals(V2_DEFAULT_CONSENT, vm.toggles())
         assertNull(store.read())
     }
 
@@ -49,16 +64,89 @@ class ConsentSettingsViewModelTest {
     fun `a present snapshot seeds the toggles`() {
         val store = InMemoryConsentSnapshotStore()
         store.write(ConsentSnapshot(analytics = true, crash = true, adsPersonalization = false))
-        val vm = ConsentSettingsViewModel(FakeConsentFlow(), store)
-        assertEquals(true, vm.analytics.value)
-        assertEquals(true, vm.crash.value)
-        assertEquals(false, vm.ads.value)
+        val vm = newVm(FakeConsentFlow(), store)
+        assertEquals(ConsentSnapshot(analytics = true, crash = true, adsPersonalization = false), vm.toggles())
+    }
+
+    @Test
+    fun `the server read replaces the seed and the snapshot and the crash gate when the user has not acted`() {
+        val server = ConsentSnapshot(analytics = true, crash = false, adsPersonalization = true)
+        val store = InMemoryConsentSnapshotStore().apply { write(V2_DEFAULT_CONSENT) }
+        val applied = mutableListOf<Boolean>()
+        val vm = newVm(FakeConsentFlow(fetched = server), store, onCrashConsentChanged = { applied += it })
+        assertEquals(server, vm.toggles())
+        assertEquals(server, store.read())
+        assertEquals(listOf(false), applied)
+    }
+
+    @Test
+    fun `a V2-default read shows the defaults but does not fill an empty snapshot`() {
+        val store = InMemoryConsentSnapshotStore()
+        val vm = newVm(FakeConsentFlow(fetched = V2_DEFAULT_CONSENT), store)
+        assertEquals(V2_DEFAULT_CONSENT, vm.toggles())
+        assertNull(store.read())
+    }
+
+    @Test
+    fun `a read that resolves after a toggle change is discarded`() {
+        val seed = V2_DEFAULT_CONSENT
+        val store = InMemoryConsentSnapshotStore().apply { write(seed) }
+        val readGate = CompletableDeferred<Unit>()
+        val applied = mutableListOf<Boolean>()
+        val vm =
+            newVm(
+                FakeConsentFlow(fetched = ConsentSnapshot(false, false, true), fetchGate = readGate),
+                store,
+                onCrashConsentChanged = { applied += it },
+            )
+        vm.setAnalytics(true)
+        readGate.complete(Unit)
+        assertEquals(ConsentSnapshot(analytics = true, crash = true, adsPersonalization = false), vm.toggles())
+        assertEquals(seed, store.read())
+        assertEquals(emptyList(), applied)
+    }
+
+    @Test
+    fun `a read that resolves after a failed save is discarded`() {
+        val store = InMemoryConsentSnapshotStore().apply { write(V2_DEFAULT_CONSENT) }
+        val readGate = CompletableDeferred<Unit>()
+        val vm =
+            newVm(
+                FakeConsentFlow(
+                    outcome = ConsentOutcome.RetryableError,
+                    fetched = ConsentSnapshot(true, false, true),
+                    fetchGate = readGate,
+                ),
+                store,
+            )
+        vm.save()
+        assertEquals(false, vm.uiState.value.inFlight) // the in-flight flag cleared; the guard must stay sticky
+        readGate.complete(Unit)
+        assertEquals(V2_DEFAULT_CONSENT, vm.toggles())
+        assertEquals(V2_DEFAULT_CONSENT, store.read())
+    }
+
+    @Test
+    fun `a read that resolves after a successful save does not clobber it`() {
+        val store = InMemoryConsentSnapshotStore().apply { write(V2_DEFAULT_CONSENT) }
+        val readGate = CompletableDeferred<Unit>()
+        val vm =
+            newVm(
+                FakeConsentFlow(outcome = ConsentOutcome.Success, fetched = ConsentSnapshot(false, false, false), fetchGate = readGate),
+                store,
+            )
+        vm.setAnalytics(true)
+        vm.save()
+        readGate.complete(Unit)
+        val saved = ConsentSnapshot(analytics = true, crash = true, adsPersonalization = false)
+        assertEquals(saved, vm.toggles())
+        assertEquals(saved, store.read())
     }
 
     @Test
     fun `a successful submit updates the snapshot and a reconstructed VM seeds from it`() {
         val store = InMemoryConsentSnapshotStore()
-        val first = ConsentSettingsViewModel(FakeConsentFlow(outcome = ConsentOutcome.Success), store)
+        val first = newVm(FakeConsentFlow(outcome = ConsentOutcome.Success), store)
         first.setAnalytics(true)
         first.setCrash(true)
         first.setAds(false)
@@ -66,16 +154,14 @@ class ConsentSettingsViewModelTest {
         assertEquals(ConsentSnapshot(analytics = true, crash = true, adsPersonalization = false), store.read())
 
         // A SECOND VM constructed from the SAME store (simulating a later Settings re-entry / restart).
-        val second = ConsentSettingsViewModel(FakeConsentFlow(), store)
-        assertEquals(true, second.analytics.value)
-        assertEquals(true, second.crash.value)
-        assertEquals(false, second.ads.value)
+        val second = newVm(FakeConsentFlow(), store)
+        assertEquals(ConsentSnapshot(analytics = true, crash = true, adsPersonalization = false), second.toggles())
     }
 
     @Test
     fun `submit forwards the current toggle triple to the flow`() {
         val flow = FakeConsentFlow(outcome = ConsentOutcome.Success)
-        val vm = ConsentSettingsViewModel(flow, InMemoryConsentSnapshotStore())
+        val vm = newVm(flow, InMemoryConsentSnapshotStore())
         vm.setAnalytics(true)
         vm.setCrash(false)
         vm.setAds(true)
@@ -84,18 +170,29 @@ class ConsentSettingsViewModelTest {
     }
 
     @Test
+    fun `a double save while one is in flight issues exactly one PATCH`() {
+        val gate = CompletableDeferred<Unit>()
+        val flow = FakeConsentFlow(outcome = ConsentOutcome.Success, gate = gate)
+        val vm = newVm(flow, InMemoryConsentSnapshotStore())
+        vm.save()
+        vm.save()
+        gate.complete(Unit)
+        assertEquals(1, flow.submitInvocationCount)
+    }
+
+    @Test
     fun `a 401 submit surfaces TokenInvalid and does not write the snapshot`() {
         val store = InMemoryConsentSnapshotStore()
-        val vm = ConsentSettingsViewModel(FakeConsentFlow(outcome = ConsentOutcome.TokenInvalid), store)
+        val vm = newVm(FakeConsentFlow(outcome = ConsentOutcome.TokenInvalid), store)
         vm.save()
-        assertEquals(ConsentOutcome.TokenInvalid, vm.outcome.value)
+        assertEquals(ConsentOutcome.TokenInvalid, vm.uiState.value.outcome)
         assertNull(store.read())
     }
 
     @Test
     fun `a failed submit does not update the snapshot`() {
         val store = InMemoryConsentSnapshotStore()
-        val vm = ConsentSettingsViewModel(FakeConsentFlow(outcome = ConsentOutcome.RetryableError), store)
+        val vm = newVm(FakeConsentFlow(outcome = ConsentOutcome.RetryableError), store)
         vm.setAnalytics(true)
         vm.save()
         assertNull(store.read())
@@ -107,7 +204,7 @@ class ConsentSettingsViewModelTest {
         // wires onCrashConsentChanged to CrashReportingController::applyConsent → close).
         val applied = mutableListOf<Boolean>()
         val vm =
-            ConsentSettingsViewModel(
+            newVm(
                 FakeConsentFlow(outcome = ConsentOutcome.Success),
                 InMemoryConsentSnapshotStore(),
                 onCrashConsentChanged = { applied += it },
@@ -121,7 +218,7 @@ class ConsentSettingsViewModelTest {
     fun `a failed submit does not apply the crash consent`() {
         val applied = mutableListOf<Boolean>()
         val vm =
-            ConsentSettingsViewModel(
+            newVm(
                 FakeConsentFlow(outcome = ConsentOutcome.RetryableError),
                 InMemoryConsentSnapshotStore(),
                 onCrashConsentChanged = { applied += it },

@@ -49,9 +49,10 @@ class ConsentSettingsScreenTest {
     private fun installKoin(
         outcome: ConsentOutcome = ConsentOutcome.Success,
         store: ConsentSnapshotStore = InMemoryConsentSnapshotStore(),
+        fetched: ConsentSnapshot? = null,
     ) {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
-        fake = FakeConsentFlow(outcome = outcome)
+        fake = FakeConsentFlow(outcome = outcome, fetched = fetched)
         startKoin {
             modules(
                 module {
@@ -84,6 +85,22 @@ class ConsentSettingsScreenTest {
             switches[0].assertIsOn() // analytics (from snapshot)
             switches[1].assertIsOn() // crash
             switches[2].assertIsOff() // ads
+        }
+    }
+
+    @Test
+    fun togglesReflectTheServerRead_overTheSnapshotSeed() {
+        // consent-read-reconcile: a value changed on another device replaces the device-local seed.
+        val store = InMemoryConsentSnapshotStore()
+        store.write(ConsentSnapshot(analytics = false, crash = true, adsPersonalization = false))
+        installKoin(store = store, fetched = ConsentSnapshot(analytics = true, crash = false, adsPersonalization = true))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ConsentSettingsScreen(onBack = {}, onTokenInvalid = {}) } } }
+            waitUntil { onAllNodes(isToggleable()).fetchSemanticsNodes().size == 3 }
+            val switches = onAllNodes(isToggleable())
+            switches[0].assertIsOn() // analytics (server)
+            switches[1].assertIsOff() // crash (server decline)
+            switches[2].assertIsOn() // ads (server)
         }
     }
 

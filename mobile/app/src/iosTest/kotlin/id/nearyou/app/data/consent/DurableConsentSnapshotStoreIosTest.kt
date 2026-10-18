@@ -45,4 +45,13 @@ class DurableConsentSnapshotStoreIosTest {
             DurableConsentSnapshotStore().read(),
         )
     }
+
+    @Test
+    fun clearThenReadFromNewInstance_returnsNull() {
+        val store = DurableConsentSnapshotStore()
+        store.write(ConsentSnapshot(analytics = true, crash = false, adsPersonalization = true))
+        store.clear()
+        // consent-read-reconcile: a new session drops the previous account's mirror, durably.
+        assertNull(DurableConsentSnapshotStore().read())
+    }
 }

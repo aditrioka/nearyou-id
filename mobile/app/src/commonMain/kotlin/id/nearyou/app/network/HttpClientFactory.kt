@@ -8,6 +8,8 @@ import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpRequestRetry
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.auth.Auth
+import io.ktor.client.plugins.auth.authProviders
+import io.ktor.client.plugins.auth.providers.BearerAuthProvider
 import io.ktor.client.plugins.auth.providers.BearerTokens
 import io.ktor.client.plugins.auth.providers.bearer
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -218,4 +220,13 @@ object HttpClientFactory {
             }
         }
     }
+}
+
+/**
+ * Drops the bearer plugin's cached `BearerTokens` so the next request re-runs `loadTokens` and reads the
+ * current pair from the [TokenStore]. The plugin otherwise keeps the first-loaded tokens until its own
+ * refresh path runs — stale after a proactive refresh, and a PREVIOUS account's token after a new sign-in.
+ */
+fun HttpClient.clearCachedBearerTokens() {
+    authProviders.filterIsInstance<BearerAuthProvider>().forEach { it.clearToken() }
 }

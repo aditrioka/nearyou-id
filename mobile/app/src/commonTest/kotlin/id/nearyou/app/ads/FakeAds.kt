@@ -44,6 +44,8 @@ private class FixedConsentStore(private val adsPersonalization: Boolean) : Conse
     override fun read(): ConsentSnapshot = ConsentSnapshot(analytics = false, crash = false, adsPersonalization = adsPersonalization)
 
     override fun write(snapshot: ConsentSnapshot) = Unit
+
+    override fun clear() = Unit
 }
 
 /** Builds an [AdFeedController] over fakes — `enabled = true` → ads serve at [frequency]; false → none. */

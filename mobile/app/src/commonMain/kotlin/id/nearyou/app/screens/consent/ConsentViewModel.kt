@@ -39,7 +39,8 @@ data class ConsentScreenUiState(
  * to the unchanged pure [consentUiState].
  *
  * The toggles seed from the [initialAnalytics]/[initialCrash]/[initialAdsPersonalization] params (defaults
- * OFF / ON / OFF — the V2 column default; no GET round-trip). On a submit `200` the VM writes the submitted
+ * OFF / ON / OFF — the V2 column default), then show the server's stored consent until the user acts (see
+ * `init`; display only). On a submit `200` the VM writes the submitted
  * triple to [ConsentSnapshotStore] **before** raising the [done] one-shot (mirroring the prior
  * `ConsentScreen.kt` ordering + the [handleConsentTerminalOutcome] seam), so a user who consents only at
  * onboarding has a durable snapshot for the analytics tracker / crash gate (resolves #198).
@@ -61,6 +62,8 @@ class ConsentViewModel(
         val outcome: ConsentOutcome? = null,
         val inFlight: Boolean = false,
         val done: Boolean = false,
+        // Any toggle change or continue — after that the entry consent read must not move the switches.
+        val touched: Boolean = false,
     )
 
     private val state =
@@ -85,11 +88,25 @@ class ConsentViewModel(
         )
     }
 
-    fun onAnalyticsChange(value: Boolean) = state.update { it.copy(analytics = value) }
+    init {
+        // consent-read-reconcile — show the account's stored consent until the user acts: a no-op at signup
+        // (the server holds the V2 defaults), the account's real choices at a RootRouter re-gate. Never written
+        // to the snapshot, so the read alone cannot satisfy the re-gate; a server crash DECLINE is honored at
+        // once (stop only — re-enabling waits for the confirmed submit). Main-confined: nothing suspends
+        // between the touched check and the apply.
+        viewModelScope.launch {
+            val server = consentFlow.fetchConsent() ?: return@launch
+            if (state.value.touched) return@launch
+            state.update { it.copy(analytics = server.analytics, crash = server.crash, ads = server.adsPersonalization) }
+            if (!server.crash) onCrashConsentChanged(false)
+        }
+    }
 
-    fun onCrashChange(value: Boolean) = state.update { it.copy(crash = value) }
+    fun onAnalyticsChange(value: Boolean) = state.update { it.copy(analytics = value, touched = true) }
 
-    fun onAdsChange(value: Boolean) = state.update { it.copy(ads = value) }
+    fun onCrashChange(value: Boolean) = state.update { it.copy(crash = value, touched = true) }
+
+    fun onAdsChange(value: Boolean) = state.update { it.copy(ads = value, touched = true) }
 
     /** "Simpan & lanjutkan" tapped — submit on [viewModelScope] (single in-flight; the flag is set BEFORE
      *  the launch so a same-frame double-tap cannot pass the guard). On `200` the snapshot is written before
@@ -97,7 +114,7 @@ class ConsentViewModel(
     fun onContinueClick() {
         val current = state.value
         if (current.inFlight) return
-        state.update { it.copy(inFlight = true) }
+        state.update { it.copy(inFlight = true, touched = true) }
         viewModelScope.launch {
             val result = consentFlow.submitConsent(current.analytics, current.crash, current.ads)
             if (result == ConsentOutcome.Success) {

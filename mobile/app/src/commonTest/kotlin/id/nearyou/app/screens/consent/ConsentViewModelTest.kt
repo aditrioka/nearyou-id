@@ -176,4 +176,105 @@ class ConsentViewModelTest {
             assertTrue(viewModel.uiState.value.showSkip, "the non-trapping skip appears after a failed submit")
             assertEquals(ConsentBanner.RETRYABLE, viewModel.uiState.value.banner)
         }
+
+    // ---- consent-read-reconcile: the entry consent read (display only) ----
+
+    @Test
+    fun theServerRead_isShownBeforeTheUserActs_andIsNeverPersisted() =
+        runTest(dispatcher) {
+            val store = InMemoryConsentSnapshotStore()
+            val viewModel =
+                vm(FakeConsentFlow(fetched = ConsentSnapshot(analytics = true, crash = false, adsPersonalization = true)), store)
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.analytics)
+            assertFalse(viewModel.uiState.value.crash)
+            assertTrue(viewModel.uiState.value.ads)
+            assertNull(store.read())
+        }
+
+    @Test
+    fun aReadAfterAToggle_isDiscarded_andAppliesNoCrashDecline() =
+        runTest(dispatcher) {
+            val readGate = CompletableDeferred<Unit>()
+            val applied = mutableListOf<Boolean>()
+            val viewModel =
+                ConsentViewModel(
+                    FakeConsentFlow(fetched = ConsentSnapshot(false, false, false), fetchGate = readGate),
+                    InMemoryConsentSnapshotStore(),
+                    onCrashConsentChanged = { applied += it },
+                )
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            viewModel.onAnalyticsChange(true)
+            readGate.complete(Unit)
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.analytics)
+            assertTrue(viewModel.uiState.value.crash)
+            assertFalse(viewModel.uiState.value.ads)
+            assertEquals(emptyList(), applied)
+        }
+
+    @Test
+    fun aReadAfterAFailedContinue_isDiscarded() =
+        runTest(dispatcher) {
+            val readGate = CompletableDeferred<Unit>()
+            val viewModel =
+                vm(
+                    FakeConsentFlow(
+                        outcome = ConsentOutcome.RetryableError,
+                        fetched = ConsentSnapshot(true, false, true),
+                        fetchGate = readGate,
+                    ),
+                )
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            viewModel.onContinueClick()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.showSkip) // the submit failed and the in-flight flag cleared
+            readGate.complete(Unit)
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.value.analytics)
+            assertTrue(viewModel.uiState.value.crash)
+            assertFalse(viewModel.uiState.value.ads)
+        }
+
+    @Test
+    fun aServerCrashDecline_isAppliedAtOnce_withoutASnapshotWrite() =
+        runTest(dispatcher) {
+            val store = InMemoryConsentSnapshotStore()
+            val applied = mutableListOf<Boolean>()
+            ConsentViewModel(
+                FakeConsentFlow(fetched = ConsentSnapshot(analytics = false, crash = false, adsPersonalization = false)),
+                store,
+                onCrashConsentChanged = { applied += it },
+            )
+            advanceUntilIdle()
+            assertEquals(listOf(false), applied)
+            assertNull(store.read())
+        }
+
+    @Test
+    fun aServerCrashConsent_changesNoCrashState() =
+        runTest(dispatcher) {
+            val applied = mutableListOf<Boolean>()
+            ConsentViewModel(
+                FakeConsentFlow(fetched = ConsentSnapshot(analytics = true, crash = true, adsPersonalization = false)),
+                InMemoryConsentSnapshotStore(),
+                onCrashConsentChanged = { applied += it },
+            )
+            advanceUntilIdle()
+            assertEquals(emptyList(), applied)
+        }
+
+    @Test
+    fun anUnavailableRead_keepsTheDefaults() =
+        runTest(dispatcher) {
+            val flow = FakeConsentFlow(fetched = null)
+            val viewModel = vm(flow)
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+            assertEquals(1, flow.fetchInvocationCount)
+            assertFalse(viewModel.uiState.value.analytics)
+            assertTrue(viewModel.uiState.value.crash)
+            assertFalse(viewModel.uiState.value.ads)
+        }
 }

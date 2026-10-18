@@ -28,6 +28,10 @@ actual class DurableConsentSnapshotStore : ConsentSnapshotStore {
         defaults.setBool(true, forKey = KEY_PRESENT)
     }
 
+    actual override fun clear() {
+        listOf(KEY_PRESENT, KEY_ANALYTICS, KEY_CRASH, KEY_ADS).forEach(defaults::removeObjectForKey)
+    }
+
     private companion object {
         const val KEY_PRESENT = "nearyou_consent_present"
         const val KEY_ANALYTICS = "nearyou_consent_analytics"
