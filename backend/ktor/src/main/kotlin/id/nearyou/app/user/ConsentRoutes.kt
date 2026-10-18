@@ -11,6 +11,7 @@ import io.ktor.server.plugins.ContentTransformationException
 import io.ktor.server.request.contentLength
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
+import io.ktor.server.routing.get
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.CancellationException
@@ -22,8 +23,9 @@ private val log = LoggerFactory.getLogger("id.nearyou.app.user.ConsentRoutes")
 private const val MAX_BODY_BYTES = 4096L
 
 /**
- * `PATCH /api/v1/user/consent` — JWT-required analytics-consent update
- * (the `analytics-consent-update` capability).
+ * `PATCH` + `GET /api/v1/user/consent` — JWT-required analytics-consent update and
+ * own-row read (the `analytics-consent-update` capability). The GET returns the
+ * stored triple in the PATCH `200` wire shape.
  *
  * Full-object write of `users.analytics_consent` for the authenticated caller
  * (JWT `sub`). The body is the complete `{analytics, crash, ads_personalization}`
@@ -101,6 +103,33 @@ fun Application.consentRoutes(repository: ConsentRepository) {
                         e::class.simpleName,
                         e,
                     )
+                    call.respond(HttpStatusCode.InternalServerError)
+                }
+            }
+
+            // Own-row read of the stored triple, in the PATCH 200 wire shape — lets a client on a new
+            // device mirror the account's consent instead of the V2 defaults.
+            get("/api/v1/user/consent") {
+                val principal =
+                    call.principal<UserPrincipal>() ?: run {
+                        call.respond(HttpStatusCode.Unauthorized)
+                        return@get
+                    }
+                try {
+                    val stored = repository.readConsent(principal.userId)
+                    call.respond(
+                        HttpStatusCode.OK,
+                        ConsentResponse(
+                            analytics = stored.analytics,
+                            crash = stored.crash,
+                            adsPersonalization = stored.adsPersonalization,
+                        ),
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // PII discipline: no sub, no body — error_class only.
+                    log.warn("event=analytics_consent_read_failed error_class={}", e::class.simpleName, e)
                     call.respond(HttpStatusCode.InternalServerError)
                 }
             }

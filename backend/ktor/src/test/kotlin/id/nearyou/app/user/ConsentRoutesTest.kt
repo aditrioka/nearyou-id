@@ -10,6 +10,7 @@ import id.nearyou.app.infra.repo.JdbcUserRepository
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.setBody
@@ -293,6 +294,103 @@ class ConsentRoutesTest : StringSpec({
             selectConsent(uid) shouldBe V2_DEFAULT
         } finally {
             cleanup(uid)
+        }
+    }
+
+    // ---- GET /api/v1/user/consent (consent-read-reconcile) ----
+
+    fun setRawConsent(
+        userId: UUID,
+        json: String,
+    ) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("UPDATE users SET analytics_consent = ?::jsonb WHERE id = ?").use { ps ->
+                ps.setString(1, json)
+                ps.setObject(2, userId)
+                ps.executeUpdate()
+            }
+        }
+    }
+
+    suspend fun io.ktor.server.testing.ApplicationTestBuilder.getConsent(
+        jwt: String?,
+    ): Pair<HttpStatusCode, Triple<Boolean, Boolean, Boolean>?> {
+        val resp =
+            client.get("/api/v1/user/consent") {
+                if (jwt != null) header(HttpHeaders.Authorization, "Bearer $jwt")
+            }
+        if (resp.status != HttpStatusCode.OK) return resp.status to null
+        val obj = Json.parseToJsonElement(resp.bodyAsText()).jsonObject
+        return resp.status to
+            Triple(
+                obj["analytics"]!!.jsonPrimitive.boolean,
+                obj["crash"]!!.jsonPrimitive.boolean,
+                obj["ads_personalization"]!!.jsonPrimitive.boolean,
+            )
+    }
+
+    "4.1 GET on a fresh account → 200 with the V2 default" {
+        val (uid, jwt) = seedUser()
+        try {
+            withConsent {
+                getConsent(jwt) shouldBe (HttpStatusCode.OK to V2_DEFAULT)
+            }
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "4.2 GET returns what the PATCH stored" {
+        val (uid, jwt) = seedUser()
+        try {
+            withConsent {
+                client
+                    .patch("/api/v1/user/consent") {
+                        header(HttpHeaders.Authorization, "Bearer $jwt")
+                        contentType(ContentType.Application.Json)
+                        setBody("""{"analytics":true,"crash":false,"ads_personalization":true}""")
+                    }.status shouldBe HttpStatusCode.OK
+                getConsent(jwt) shouldBe (HttpStatusCode.OK to Triple(true, false, true))
+            }
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "4.3 GET is own-row only — B reads its default, not A's triple" {
+        val (uA, _) = seedUser()
+        val (uB, jwtB) = seedUser()
+        try {
+            setConsent(uA, analytics = true, crash = false, ads = true)
+            withConsent {
+                getConsent(jwtB) shouldBe (HttpStatusCode.OK to V2_DEFAULT)
+            }
+        } finally {
+            cleanup(uA, uB)
+        }
+    }
+
+    "4.4 GET defaults each missing key to its V2 value (missing crash is never a decline)" {
+        val (uid, jwt) = seedUser()
+        try {
+            setRawConsent(uid, """{"analytics":true}""")
+            withConsent {
+                getConsent(jwt) shouldBe (HttpStatusCode.OK to Triple(true, true, false))
+            }
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "4.5a GET without Authorization → 401" {
+        withConsent {
+            getConsent(null).first shouldBe HttpStatusCode.Unauthorized
+        }
+    }
+
+    "4.5b GET with an invalid JWT → 401" {
+        withConsent {
+            getConsent("not-a-valid-jwt").first shouldBe HttpStatusCode.Unauthorized
         }
     }
 
