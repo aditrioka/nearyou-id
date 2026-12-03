@@ -86,7 +86,7 @@ All admin actions:
 
 ### Privacy Downgrade Flow (Premium to Free)
 
-> **Status: shipped** (`privacy-flip-worker`, 2026-06-17). The RevenueCat webhook schedules/clears `users.privacy_flip_scheduled_at` (private profiles, idempotent `COALESCE` on `EXPIRATION`; cleared on re-activation) and emits `privacy_flip_warning`; the hourly `/internal/privacy-flip-worker` (OIDC-gated, mounted in `Application.kt`) applies the flip + writes a `system_privacy_flip_applied` audit row. Step 5's "busts the Redis profile cache" is currently a **no-op** — profile reads are uncached, so the flip is immediately visible via `JdbcUserProfileReader`'s grace short-circuit ([#332](https://github.com/aditrioka/nearyou-id/issues/332) tracks wiring it if a profile read-cache lands).
+> **Status: shipped** (`privacy-flip-worker`, 2026-06-17). The RevenueCat webhook schedules/clears `users.privacy_flip_scheduled_at` (private profiles, idempotent `COALESCE` on `EXPIRATION`; cleared on re-activation) and emits `privacy_flip_warning`; the hourly `/internal/privacy-flip-worker` (OIDC-gated, mounted in `Application.kt`) applies the flip + writes a `system_privacy_flip_applied` audit row. Step 5's "busts the Redis profile cache" is currently a **no-op** — profile reads are uncached, so the flip is immediately visible via `JdbcUserProfileReader`'s grace short-circuit. **Invariant (migrated from follow-up #332):** whoever adds a profile read-cache MUST bust it from the privacy-flip worker in the same flip.
 
 When a user with `private_profile_opt_in = TRUE` downgrades to Free (RevenueCat `EXPIRATION` or grace elapse):
 
