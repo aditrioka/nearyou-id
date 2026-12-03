@@ -114,6 +114,7 @@ The post-detail top-bar post kebab SHALL show "Hapus postingan" (`post_delete_ac
 Every mobile surface that renders a list of posts SHALL project its `uiState` with the posts in `PostDeleteRepository.deletedPostIds` filtered out. Filtering happens at projection time; raw outcomes and paging cursors are unchanged. A post deleted anywhere in the app SHALL therefore disappear from every live list without a refetch.
 
 - **Today:** the Nearby feed, the Global feed and the search results.
+- **Cap copy:** the rate-limit presentation SHALL be decided from the raw page. A page emptied only by session deletions SHALL project the surface's empty state, never the hourly-cap copy reserved for a server-empty `upsell.hard` page.
 - **Later:** a future post-listing surface (for example the profile "Postingan" list) SHALL adopt the same filter and the own-post "Hapus postingan" kebab action when it is built.
 - **Exception:** the Following feed needs no filter, because it never contains the viewer's own posts.
 
@@ -125,6 +126,28 @@ Every mobile surface that renders a list of posts SHALL project its `uiState` wi
 #### Scenario: A list emptied by deletion shows its empty state
 - **WHEN** the only loaded post of the Nearby feed is deleted
 - **THEN** the Nearby `uiState` projects the feed's empty state, not an empty content list
+
+#### Scenario: A Global page emptied by deletion is not shown as the hourly cap
+- **GIVEN** a loaded Global page whose `upsell` flags `hard` AND whose only post is P
+- **WHEN** P is deleted
+- **THEN** the Global `uiState` projects `Empty`, not `HardLimit`
+
+### Requirement: Post-detail and chat follow the session-deleted set
+
+A post-detail SHALL pop back when its own post id enters `deletedPostIds` while it is not the post-detail issuing that delete. This covers a second post-detail of the same post lower on the back stack, which would otherwise keep rendering live affordances for a deleted post. The post-detail that issues the delete SHALL ignore the set while its request is in flight, and pops back only on `Deleted` (the post-detail requirement above).
+
+The chat thread SHALL project an embed whose `embedded_post_id` is in `deletedPostIds` as a null id, so its card renders the deleted state (`mobile-chat-embedded-posts`).
+
+Observing VMs SHALL take the set as a `StateFlow<Set<String>>` constructor parameter. Only VMs that issue the delete take `PostDeleteRepository`.
+
+#### Scenario: A stale post-detail of the deleted post pops back
+- **GIVEN** two post-detail entries for post P on the back stack
+- **WHEN** the upper one deletes P and the backend answers `204`
+- **THEN** the upper one pops back on `Deleted` AND the lower one pops back as P enters the session-deleted set
+
+#### Scenario: The deleting post-detail does not pop before the result
+- **WHEN** a post-detail confirms deleting P and the request is still in flight (P already in the session-deleted set)
+- **THEN** that post-detail has not popped back
 
 ### Requirement: One shared delete confirmation dialog serves reply and post deletion
 
@@ -144,8 +167,10 @@ The change SHALL add:
   - `PostDeleteRepository` (204, non-204 and transport mapping; optimistic mark; rollback).
   - `TimelineDeleteController` (dismiss, confirm and failure one-shot).
   - The Nearby and Global ViewModels (own-post-only `deleteActionFor` with the fail-closed gate; optimistic removal; rollback restoring the original index; empty-state projection).
-  - `PostDetailViewModel` (`isAuthor` gate; pop-back on `Deleted`; failure one-shot; double-confirm guard).
+  - `PostDetailViewModel` (`isAuthor` gate; pop-back on `Deleted`; failure one-shot; double-confirm guard; stale-copy pop-back; no pop while its own delete is in flight).
   - `SearchViewModel` (session-deleted filtering).
+  - The Global cap-copy projection (a page emptied by deletion is `Empty`, not `HardLimit`).
+  - The chat merge (a deleted copy wins) and `ChatThreadViewModel` (a session-deleted embed renders deleted).
 - **Robolectric `*ScreenTest`:**
   - `PostCard` (the delete item renders, routes, and is gated per the `mobile-post-card` scenarios).
   - A feed screen (own-post kebab → dialog → card removed).
