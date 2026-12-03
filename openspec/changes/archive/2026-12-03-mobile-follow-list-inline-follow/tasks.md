@@ -45,14 +45,14 @@
 
 ## 7. Spec purpose + docs
 
-- [ ] 7.1 At archive: hand-edit `openspec/specs/mobile-follow-lists/spec.md` `## Purpose` (no longer "no backend code" / "Inline per-row follow/unfollow is deferred") — deltas cannot modify Purpose
-- [ ] 7.2 Close the loop on the deferral's tracking issue: PR body `Closes #307`
+- [x] 7.1 At archive: hand-edit `openspec/specs/mobile-follow-lists/spec.md` `## Purpose` (no longer "no backend code" / "Inline per-row follow/unfollow is deferred") — deltas cannot modify Purpose
+- [x] 7.2 Close the loop on the deferral's tracking issue: PR body `Closes #307`
 
 ## 8. Verification & lifecycle
 
-- [ ] 8.1 Backend gate on a throwaway Postgres (docs/13; AxonFlow loopback override operator-approved): `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`
-- [ ] 8.2 Mobile gate: `:mobile:app:ktlintCheck :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest :mobile:app:iosSimulatorArm64Test`
-- [ ] 8.3 Manual verify (verify-loop): Android emulator AND iOS simulator screenshots of the follow list with "Ikuti" / "Mengikuti" rows, a toggle flip, and a self row without a toggle; evidence in the PR body (docs/11 §5.3)
-- [ ] 8.4 Staging branch deploy + smoke of `GET /users/{id}/followers` carrying `followedByViewer` / `isSelf` (docs/11 §5 DoD #4 — runtime-impacting backend)
-- [ ] 8.5 Self-review sub-agents — FOUR lenses (general / security-and-invariant / OpenSpec / test-coverage) in two waves of two: the list SQL edit shifts bind indices in the statement that carries the bidirectional block-exclusion subqueries (invariant: block enforcement — "unsure = touched"); PR body carries `Review findings applied: …`
-- [ ] 8.6 `/opsx:archive` on the same branch; operator merges
+- [x] 8.1 Backend gate on a throwaway Postgres (docs/13; AxonFlow loopback override operator-approved): `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`
+- [x] 8.2 Mobile gate: `:mobile:app:ktlintCheck :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest :mobile:app:iosSimulatorArm64Test`
+- [x] 8.3 Manual verify (verify-loop): Android emulator AND iOS simulator screenshots of the follow list with "Ikuti" / "Mengikuti" rows, a toggle flip, and a self row without a toggle; evidence in the PR body (docs/11 §5.3)
+- [x] 8.4 Staging branch deploy + smoke of `GET /users/{id}/followers` carrying `followedByViewer` / `isSelf` (docs/11 §5 DoD #4 — runtime-impacting backend)
+- [x] 8.5 Self-review sub-agents — FOUR lenses (general / security-and-invariant / OpenSpec / test-coverage) in two waves of two: the list SQL edit shifts bind indices in the statement that carries the bidirectional block-exclusion subqueries (invariant: block enforcement — "unsure = touched"); PR body carries `Review findings applied: …`
+- [x] 8.6 `/opsx:archive` on the same branch; operator merges
