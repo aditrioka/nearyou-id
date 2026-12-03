@@ -19,15 +19,16 @@ enum class FollowListTab { Followers, Following }
  * `visible_users`, per `social-list-profile-summaries` — design D2). [isPremium] is true iff the row user's
  * `subscription_status` is `premium_active` (the `user-profile-read` formula the backend applies).
  * [followedByViewer] drives the inline row toggle's label ("Ikuti" / "Mengikuti") and is patched in place by
- * the toggle; [isSelf] (the row is the calling viewer) hides the toggle.
+ * the toggle; [isSelf] (the row is the calling viewer) hides the toggle. Both are required, like the wire DTO's:
+ * a producer that omits them must not silently render "not followed" or a toggle on the viewer's own row.
  */
 data class FollowListUser(
     val userId: String,
     val username: String,
     val displayName: String,
     val isPremium: Boolean,
-    val followedByViewer: Boolean = false,
-    val isSelf: Boolean = false,
+    val followedByViewer: Boolean,
+    val isSelf: Boolean,
 )
 
 /** A loaded page: the visible rows + the keyset [nextCursor] (null on the last page → no further fetch). */

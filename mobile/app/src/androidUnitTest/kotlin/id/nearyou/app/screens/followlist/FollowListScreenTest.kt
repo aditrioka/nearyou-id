@@ -90,7 +90,10 @@ class FollowListScreenTest {
         username: String,
     ): FollowListOutcome =
         FollowListOutcome.Loaded(
-            FollowListPage(listOf(FollowListUser(userId, username, displayName, isPremium = false)), null),
+            FollowListPage(
+                listOf(FollowListUser(userId, username, displayName, isPremium = false, followedByViewer = false, isSelf = false)),
+                null,
+            ),
         )
 
     @Test
@@ -208,7 +211,19 @@ class FollowListScreenTest {
                 FakeFollowListFlow().apply {
                     responder = { _, _ ->
                         FollowListOutcome.Loaded(
-                            FollowListPage(listOf(FollowListUser("u-p", "sari.bdg", "Sari Lestari", isPremium = true)), null),
+                            FollowListPage(
+                                listOf(
+                                    FollowListUser(
+                                        "u-p",
+                                        "sari.bdg",
+                                        "Sari Lestari",
+                                        isPremium = true,
+                                        followedByViewer = false,
+                                        isSelf = false,
+                                    ),
+                                ),
+                                null,
+                            ),
                         )
                     }
                 },
@@ -235,7 +250,19 @@ class FollowListScreenTest {
                     responder = { tab, _ ->
                         if (tab == FollowListTab.Following) {
                             FollowListOutcome.Loaded(
-                                FollowListPage(listOf(FollowListUser("u-f", "sari.bdg", "Sari Following", isPremium = false)), null),
+                                FollowListPage(
+                                    listOf(
+                                        FollowListUser(
+                                            "u-f",
+                                            "sari.bdg",
+                                            "Sari Following",
+                                            isPremium = false,
+                                            followedByViewer = false,
+                                            isSelf = false,
+                                        ),
+                                    ),
+                                    null,
+                                ),
                             )
                         } else {
                             FollowListOutcome.Loaded(FollowListPage(emptyList(), null))
@@ -265,8 +292,8 @@ class FollowListScreenTest {
                 FakeFollowListFlow().apply {
                     responder = { _, _ ->
                         page(
-                            FollowListUser("u-a", "raka.jkt", "Raka Pratama", isPremium = false, followedByViewer = false),
-                            FollowListUser("u-b", "sari.bdg", "Sari Lestari", isPremium = false, followedByViewer = true),
+                            FollowListUser("u-a", "raka.jkt", "Raka Pratama", isPremium = false, followedByViewer = false, isSelf = false),
+                            FollowListUser("u-b", "sari.bdg", "Sari Lestari", isPremium = false, followedByViewer = true, isSelf = false),
                         )
                     }
                 },
@@ -290,7 +317,16 @@ class FollowListScreenTest {
                             _,
                             _,
                         ->
-                        page(FollowListUser(ROW_UUID, "raka.jkt", "Raka Pratama", isPremium = false))
+                        page(
+                            FollowListUser(
+                                ROW_UUID,
+                                "raka.jkt",
+                                "Raka Pratama",
+                                isPremium = false,
+                                followedByViewer = false,
+                                isSelf = false,
+                            ),
+                        )
                     }
                 },
                 profile,
@@ -308,7 +344,12 @@ class FollowListScreenTest {
         runComposeUiTest {
             installKoin(
                 FakeFollowListFlow().apply {
-                    responder = { _, _ -> page(FollowListUser("me", "aku.saja", "Aku Sendiri", isPremium = false, isSelf = true)) }
+                    responder = {
+                            _,
+                            _,
+                        ->
+                        page(FollowListUser("me", "aku.saja", "Aku Sendiri", isPremium = false, followedByViewer = false, isSelf = true))
+                    }
                 },
             )
             showList()
@@ -326,7 +367,7 @@ class FollowListScreenTest {
                             _,
                             _,
                         ->
-                        page(FollowListUser("u-a", "raka.jkt", "Raka Pratama", isPremium = false))
+                        page(FollowListUser("u-a", "raka.jkt", "Raka Pratama", isPremium = false, followedByViewer = false, isSelf = false))
                     }
                 },
                 FakeProfileFlow(followOutcome = FollowToggleOutcome.RateLimited(retryAfterSeconds = 60)),

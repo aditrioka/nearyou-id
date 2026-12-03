@@ -114,7 +114,7 @@ The toggle SHALL reuse the shipped `mobile-profile` follow semantics through the
 
 ### Requirement: Returning from a row's profile re-reads that row
 
-The profile reached by a row tap can change the row's displayed follow state (the user follows / unfollows there) or remove the row's user from the list's visible set (the viewer blocks them). The follow-list SHALL therefore re-read the opened user when the screen resumes — the docs/11 § 2.3 silent `ON_RESUME` re-read for "data the overlay itself edited": the row tap records the opened `userId` in the ViewModel before navigating; on the next `ON_RESUME` the ViewModel issues ONE `ProfileFlow.loadProfile(userId)` (only when a row was opened and that user has no toggle in flight) and clears the marker. On `Loaded` it patches `followedByViewer` on every loaded row of that user in both tabs; on `NotFound` (the constant 404 — blocked either direction / hidden / gone) it removes that user's rows from both tabs (what a refresh would return: the lists INNER JOIN `visible_users` and block-filter), and a tab left with no rows renders its empty state; on `NetworkError` it changes nothing. No other page is re-fetched (pagination and scroll position are preserved), and no read is issued on a resume with no opened row (e.g. the first composition).
+The profile reached by a row tap can change the row's displayed follow state (the user follows / unfollows there) or remove the row's user from the list's visible set (the viewer blocks them). The follow-list SHALL therefore re-read the opened user when the screen resumes — the docs/11 § 2.3 silent `ON_RESUME` re-read for "data the overlay itself edited": the row tap records the opened `userId` in the ViewModel before navigating; on the next `ON_RESUME` the ViewModel issues ONE `ProfileFlow.loadProfile(userId)` (only when a non-self row was opened and that user has no toggle in flight) and clears the marker. A toggle of that user while the read is pending cancels the read, so a read served before the toggle's write committed cannot overwrite the settled value. On `Loaded` it patches `followedByViewer` on every loaded row of that user in both tabs; on `NotFound` (the constant 404 — blocked either direction / hidden / gone) it removes that user's rows from both tabs (what a refresh would return: the lists INNER JOIN `visible_users` and block-filter), and a tab left with no rows renders its empty state; on `NetworkError` it changes nothing. No other page is re-fetched (pagination and scroll position are preserved), and no read is issued on a resume with no opened row (e.g. the first composition).
 
 #### Scenario: Resume after following on the profile patches the row
 
@@ -137,4 +137,16 @@ The profile reached by a row tap can change the row's displayed follow state (th
 #### Scenario: No re-read without an opened row
 
 - **WHEN** the list resumes without any row having been tapped since the last re-read (including the first composition)
+- **THEN** no `loadProfile` call is issued
+
+#### Scenario: A toggle during the pending re-read wins
+
+- **GIVEN** row A (not followed) was tapped AND the list resumed AND `loadProfile(A)` has not answered yet
+- **WHEN** the viewer toggles row A, the follow settles as `Followed`, AND `loadProfile(A)` then answers `followedByViewer = false`
+- **THEN** row A still shows "Mengikuti" (the pending read was cancelled by the toggle)
+
+#### Scenario: A self row tap issues no re-read
+
+- **GIVEN** the viewer's own row (`isSelf = true`) was tapped
+- **WHEN** the list resumes
 - **THEN** no `loadProfile` call is issued

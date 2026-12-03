@@ -10,6 +10,7 @@ import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
 import id.nearyou.app.screens.profile.ProfileMessage
 import id.nearyou.app.screens.profile.settle
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -71,6 +72,11 @@ class FollowListViewModel(
 
     /** The row user whose profile this list opened — re-read once on the next [onResumed] (D6). */
     private var lastOpenedUserId: String? = null
+
+    /** The in-flight return re-read and the user it reads — a toggle of that user cancels it, so a read
+     *  served before the toggle's write committed cannot overwrite the settled value (the profile toggle's
+     *  `refreshJob?.cancel()` idiom). */
+    private var reRead: Pair<String, Job>? = null
 
     val uiState: StateFlow<FollowListUiState> =
         state
@@ -149,6 +155,7 @@ class FollowListViewModel(
         if (row.isSelf) return
         val previouslyFollowed = row.followedByViewer
         val wantFollow = !previouslyFollowed
+        reRead?.takeIf { it.first == rowUserId }?.second?.cancel()
         // The in-flight claim + optimistic patch land synchronously, before the launch (docs/11 § 2.2).
         state.update { it.copy(followInFlight = it.followInFlight + (rowUserId to wantFollow)).withFollowed(rowUserId, wantFollow) }
         viewModelScope.launch {
@@ -170,8 +177,10 @@ class FollowListViewModel(
         state.update { it.copy(message = null) }
     }
 
-    /** A row was tapped (its profile is about to open) — remember it for the return re-read. */
+    /** A row was tapped (its profile is about to open) — remember it for the return re-read. A self row has
+     *  no follow state to change, so it is not re-read. */
     fun onRowOpened(rowUserId: String) {
+        if (state.value.rowFor(rowUserId)?.isSelf == true) return
         lastOpenedUserId = rowUserId
     }
 
@@ -182,16 +191,18 @@ class FollowListViewModel(
         val opened = lastOpenedUserId ?: return
         if (opened in state.value.followInFlight) return
         lastOpenedUserId = null
-        viewModelScope.launch {
-            when (val outcome = profileFlow.loadProfile(opened)) {
-                is ProfileOutcome.Loaded ->
-                    state.update { s ->
-                        if (opened in s.followInFlight) s else s.withFollowed(opened, outcome.profile.followedByViewer)
-                    }
-                ProfileOutcome.NotFound -> state.update { it.withoutUser(opened) }
-                ProfileOutcome.NetworkError -> Unit
+        val job =
+            viewModelScope.launch {
+                when (val outcome = profileFlow.loadProfile(opened)) {
+                    is ProfileOutcome.Loaded ->
+                        state.update { s ->
+                            if (opened in s.followInFlight) s else s.withFollowed(opened, outcome.profile.followedByViewer)
+                        }
+                    ProfileOutcome.NotFound -> state.update { it.withoutUser(opened) }
+                    ProfileOutcome.NetworkError -> Unit
+                }
             }
-        }
+        reRead = opened to job
     }
 
     private fun tabState(tab: FollowListTab): TabState =

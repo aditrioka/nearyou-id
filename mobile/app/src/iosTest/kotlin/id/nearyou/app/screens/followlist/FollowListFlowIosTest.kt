@@ -77,7 +77,19 @@ class FollowListFlowIosTest {
                 FakeFollowListFlow().apply {
                     responder = { _, _ ->
                         FollowListOutcome.Loaded(
-                            FollowListPage(listOf(FollowListUser("u-9", "raka.jkt", "Raka Pratama", isPremium = false)), null),
+                            FollowListPage(
+                                listOf(
+                                    FollowListUser(
+                                        "u-9",
+                                        "raka.jkt",
+                                        "Raka Pratama",
+                                        isPremium = false,
+                                        followedByViewer = false,
+                                        isSelf = false,
+                                    ),
+                                ),
+                                null,
+                            ),
                         )
                     }
                 },
@@ -129,7 +141,19 @@ class FollowListFlowIosTest {
                 FakeFollowListFlow().apply {
                     responder = { _, _ ->
                         FollowListOutcome.Loaded(
-                            FollowListPage(listOf(FollowListUser("u-9", "raka.jkt", "Raka Pratama", isPremium = false)), null),
+                            FollowListPage(
+                                listOf(
+                                    FollowListUser(
+                                        "u-9",
+                                        "raka.jkt",
+                                        "Raka Pratama",
+                                        isPremium = false,
+                                        followedByViewer = false,
+                                        isSelf = false,
+                                    ),
+                                ),
+                                null,
+                            ),
                         )
                     }
                 },

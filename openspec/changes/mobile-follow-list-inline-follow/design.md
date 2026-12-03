@@ -102,7 +102,7 @@ The mockup board has no follow-list frame. The closest canonical reference for a
 
 - `secondaryContainer` / `onSecondaryContainer` colours;
 - 34 dp height, 16 dp horizontal padding, pill radius;
-- 13 sp weight-700 label;
+- a 13 px weight-700 label, rendered as the M3 button's own `labelLarge` token (14 sp) in bold: docs/11 § 2.8 makes the named M3 component and the type scale the metric source, so no raw `sp` is introduced for a 1 px difference;
 - a 12 dp gap from the identity column.
 
 Mapping:

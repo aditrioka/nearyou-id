@@ -560,4 +560,41 @@ class FollowListViewModelTest {
             advanceUntilIdle()
             assertEquals(0, profile.loadCalls)
         }
+
+    @Test
+    fun `a toggle cancels a pending re-read of the same user - a stale read cannot overwrite the settled value`() =
+        runTest {
+            // The re-read is answered with the pre-toggle server value (not followed) after the toggle settles.
+            val profile =
+                FakeProfileFlow(
+                    profileOutcome = ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile(userId = "a", followedByViewer = false)),
+                    followOutcome = FollowToggleOutcome.Followed,
+                ).apply { loadGate = CompletableDeferred() }
+            val flow = FakeFollowListFlow().apply { responder = { _, _ -> rows(FakeFollowListFlow.user("a")) } }
+            val viewModel = vm(flow, profileFlow = profile)
+            advanceUntilIdle()
+            viewModel.onRowOpened("a")
+            viewModel.onResumed()
+            advanceUntilIdle()
+            assertEquals(1, profile.loadCalls)
+            viewModel.onToggleFollow("a")
+            advanceUntilIdle()
+            assertTrue(viewModel.followed(FollowListTab.Followers, "a"))
+            profile.loadGate!!.complete(Unit)
+            advanceUntilIdle()
+            assertTrue(viewModel.followed(FollowListTab.Followers, "a"), "the cancelled re-read must not revert the toggle")
+        }
+
+    @Test
+    fun `a self row tap issues no return re-read`() =
+        runTest {
+            val profile = FakeProfileFlow()
+            val flow = FakeFollowListFlow().apply { responder = { _, _ -> rows(FakeFollowListFlow.user("me", self = true)) } }
+            val viewModel = vm(flow, profileFlow = profile)
+            advanceUntilIdle()
+            viewModel.onRowOpened("me")
+            viewModel.onResumed()
+            advanceUntilIdle()
+            assertEquals(0, profile.loadCalls)
+        }
 }

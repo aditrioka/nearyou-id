@@ -896,6 +896,9 @@ class FollowEndpointsTest : StringSpec({
                 service.follow(f, p)
                 Thread.sleep(2)
             }
+            // The OLDEST follower lands on page 2: the viewer's edge to it pins the viewer-first bind on the
+            // cursor path too (followedByViewer is a select-list param ahead of the keyset params).
+            insertFollow(viewer, followers.first())
             withFollows {
                 val client = createClient { install(ClientCN) { json() } }
                 val r1 =
@@ -919,6 +922,12 @@ class FollowEndpointsTest : StringSpec({
                 val ids1 = b1["users"]!!.jsonArray.map { (it as JsonObject)["userId"]!!.jsonPrimitive.content }.toSet()
                 val ids2 = b2["users"]!!.jsonArray.map { (it as JsonObject)["userId"]!!.jsonPrimitive.content }.toSet()
                 (ids1 intersect ids2).isEmpty() shouldBe true
+                val followedOnPage2 =
+                    b2["users"]!!.jsonArray
+                        .filter { (it as JsonObject)["followedByViewer"]!!.jsonPrimitive.boolean }
+                        .map { (it as JsonObject)["userId"]!!.jsonPrimitive.content }
+                followedOnPage2 shouldBe listOf(followers.first().toString())
+                b1["users"]!!.jsonArray.none { (it as JsonObject)["followedByViewer"]!!.jsonPrimitive.boolean } shouldBe true
             }
         } finally {
             cleanup(p, viewer, *followers.toTypedArray())
