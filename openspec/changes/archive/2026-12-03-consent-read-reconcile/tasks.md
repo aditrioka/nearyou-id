@@ -51,12 +51,12 @@
 ## 8. Docs
 
 - [x] 8.1 docs/06 § Analytics & Tracking Consent: the server value is authoritative across devices (a new session clears the device mirror; reconciled on sign-in and Settings entry)
-- [ ] 8.2 At archive: refresh the `analytics-consent-update`, `mobile-settings` and `mobile-analytics-consent` Purpose lines (PATCH-only / "no GET endpoint" / "no GET round-trip" wording); also drop the stale mobile-analytics-consent Purpose clause saying persist hardening and the returning-user re-gate are deferred (#198 and #199 shipped)
+- [x] 8.2 At archive: refresh the `analytics-consent-update`, `mobile-settings` and `mobile-analytics-consent` Purpose lines (PATCH-only / "no GET endpoint" / "no GET round-trip" wording); also drop the stale mobile-analytics-consent Purpose clause saying persist hardening and the returning-user re-gate are deferred (#198 and #199 shipped)
 
 ## 9. Verification
 
-- [ ] 9.1 Backend gate on a throwaway PostGIS container: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`
-- [ ] 9.2 Mobile gate: `:mobile:app:ktlintCheck :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest`
-- [ ] 9.3 iOS: `:mobile:app:iosSimulatorArm64Test`
-- [ ] 9.4 Manual verify (verify-loop): consent Settings reflects a server-side change on Android emulator + iOS simulator; screenshots in the PR body
-- [ ] 9.5 Staging branch deploy + smoke: unauth `GET /api/v1/user/consent` → 401; authed GET matches the stored triple
+- [x] 9.1 Backend gate on a throwaway PostGIS container: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` (fresh `-603` containers: 2777 tests, 0 failures)
+- [x] 9.2 Mobile gate: `:mobile:app:ktlintCheck :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest` (1950 + 1429 tests, 0 failures)
+- [x] 9.3 iOS: `:mobile:app:iosSimulatorArm64Test` (1409 tests, 0 failures)
+- [x] 9.4 Manual verify (verify-loop): consent Settings reflects a server-side change on Android emulator + iOS simulator; screenshots in the PR body (orphan branch `evidence/consent-read-reconcile`)
+- [x] 9.5 Staging branch deploy + smoke: unauth `GET /api/v1/user/consent` → 401; authed GET matches the stored triple (deploy run 47172654324 at 85617acb; `dev/scripts/smoke-consent-read-reconcile.sh` passed, original triple restored)
