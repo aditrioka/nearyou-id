@@ -128,7 +128,7 @@ Found while tracing the sign-in path: the shared `HttpClient`'s `Auth { bearer }
 
 **D10 (found-while): a new session drops the shared client's cached bearer tokens.**
 
-- After `tokenStore.write(...)` on sign-in and on sign-up success, `AuthRepository` calls `AuthApiClient.clearCachedBearerTokens()`. That function clears every `BearerAuthProvider` on the shared client, the same call `ProactiveTokenRefreshTrigger` already makes, so both share one helper.
+- After `tokenStore.write(...)` on sign-in and on sign-up success, `AuthRepository` calls `AuthApiClient.clearCachedBearerTokens()`, a thin wrapper over the new `HttpClient.clearCachedBearerTokens()` extension in `network/HttpClientFactory.kt`. The extension clears every `BearerAuthProvider` on the shared client; `ProactiveTokenRefreshTrigger` now calls it too, so both share one helper.
 - The next request re-runs `loadTokens` and attaches the new session's token.
 - Session start is the single choke point that covers every way a session ends (logout, terminal invalidation, deletion). Clearing there needs no hook in each end path.
 - Verified in the Ktor 3.4.3 jar:

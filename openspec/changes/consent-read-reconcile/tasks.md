@@ -38,14 +38,14 @@
 
 ## 7. Mobile — found-while: drop the cached bearer on a new session
 
-- [ ] 7.1 `AuthApiClient.clearCachedBearerTokens()` (clears every `BearerAuthProvider` on the shared client); `ProactiveTokenRefreshTrigger` reuses it
+- [ ] 7.1 `HttpClient.clearCachedBearerTokens()` extension in `network/HttpClientFactory.kt` (clears every `BearerAuthProvider` on the shared client), wrapped by `AuthApiClient.clearCachedBearerTokens()`; `ProactiveTokenRefreshTrigger` reuses the extension
 - [ ] 7.2 `AuthRepository`: call it right after `tokenStore.write(...)` on sign-in success and sign-up success
 - [ ] 7.3 commonTest over the production `HttpClientFactory` config + MockEngine: cached `at-A` → clear store → write `at-B` → `clearCachedBearerTokens()` → next request carries `Bearer at-B` (and a control showing the stale `at-A` without the clear); `AuthRepository` sign-in and sign-up invoke the clear
 
 ## 8. Docs
 
 - [ ] 8.1 docs/06 § Analytics & Tracking Consent: the server value is authoritative across devices (a new session clears the device mirror; reconciled on sign-in and Settings entry)
-- [ ] 8.2 At archive: refresh the `analytics-consent-update`, `mobile-settings` and `mobile-analytics-consent` Purpose lines (PATCH-only / "no GET endpoint" / "no GET round-trip" wording)
+- [ ] 8.2 At archive: refresh the `analytics-consent-update`, `mobile-settings` and `mobile-analytics-consent` Purpose lines (PATCH-only / "no GET endpoint" / "no GET round-trip" wording); also drop the stale mobile-analytics-consent Purpose clause saying persist hardening and the returning-user re-gate are deferred (#198 and #199 shipped)
 
 ## 9. Verification
 

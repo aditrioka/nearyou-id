@@ -7,6 +7,7 @@ import id.nearyou.app.auth.jwt.JwtIssuer
 import id.nearyou.app.auth.jwt.RsaKeyLoader
 import id.nearyou.app.auth.jwt.TestKeys
 import id.nearyou.app.infra.repo.JdbcUserRepository
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
@@ -29,9 +30,12 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
+import java.sql.Connection
 import java.sql.Date
+import java.sql.SQLException
 import java.time.LocalDate
 import java.util.UUID
+import javax.sql.DataSource
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientCN
 
 private fun hikari(): HikariDataSource {
@@ -136,14 +140,17 @@ class ConsentRoutesTest : StringSpec({
         }
     }
 
-    suspend fun withConsent(block: suspend io.ktor.server.testing.ApplicationTestBuilder.() -> Unit) {
+    suspend fun withConsent(
+        repo: ConsentRepository = repository,
+        block: suspend io.ktor.server.testing.ApplicationTestBuilder.() -> Unit,
+    ) {
         testApplication {
             application {
                 install(ContentNegotiation) {
                     json(Json { ignoreUnknownKeys = true })
                 }
                 install(Authentication) { configureUserJwt(keys, users, java.time.Instant::now) }
-                consentRoutes(repository)
+                consentRoutes(repo)
             }
             block()
         }
@@ -394,6 +401,28 @@ class ConsentRoutesTest : StringSpec({
         }
     }
 
+    "4.6 GET read failure → 500 (no fabricated defaults)" {
+        val (uid, jwt) = seedUser()
+        // Auth still resolves against the real pool; only the consent read's connection fails.
+        val broken =
+            ConsentRepository(
+                object : DataSource by dataSource {
+                    override fun getConnection(): Connection = throw SQLException("consent read unavailable")
+                },
+            )
+        try {
+            withConsent(repo = broken) {
+                getConsent(jwt).first shouldBe HttpStatusCode.InternalServerError
+            }
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "4.7 readConsent of a missing row throws (unreachable post-auth; never fabricated defaults)" {
+        shouldThrow<IllegalStateException> { repository.readConsent(UUID.randomUUID()) }
+    }
+
     "3.6 ConsentRoutes source logs no token / Authorization / sub / userId" {
         val src = File("src/main/kotlin/id/nearyou/app/user/ConsentRoutes.kt").readText()
         // Strip block + line comments FIRST so the KDoc (which legitimately names
@@ -409,6 +438,9 @@ class ConsentRoutesTest : StringSpec({
                 .toList()
         // The route logs only content-free event names → at least one log call, none with PII.
         (logCalls.isNotEmpty()) shouldBe true
+        // Both handlers keep their content-free failure events (the GET's must not silently disappear).
+        logCalls.any { "analytics_consent_update_failed" in it } shouldBe true
+        logCalls.any { "analytics_consent_read_failed" in it } shouldBe true
         logCalls.forEach { callSite ->
             listOf("Authorization", "Bearer", "userId", "principal", ".sub").forEach { forbidden ->
                 callSite.contains(forbidden) shouldBe false

@@ -110,6 +110,7 @@ class ConsentSettingsViewModelTest {
     fun `a read that resolves after a failed save is discarded`() {
         val store = InMemoryConsentSnapshotStore().apply { write(V2_DEFAULT_CONSENT) }
         val readGate = CompletableDeferred<Unit>()
+        val applied = mutableListOf<Boolean>()
         val vm =
             newVm(
                 FakeConsentFlow(
@@ -118,22 +119,26 @@ class ConsentSettingsViewModelTest {
                     fetchGate = readGate,
                 ),
                 store,
+                onCrashConsentChanged = { applied += it },
             )
         vm.save()
         assertEquals(false, vm.uiState.value.inFlight) // the in-flight flag cleared; the guard must stay sticky
         readGate.complete(Unit)
         assertEquals(V2_DEFAULT_CONSENT, vm.toggles())
         assertEquals(V2_DEFAULT_CONSENT, store.read())
+        assertEquals(emptyList(), applied) // neither the failed save nor the late read touched the crash gate
     }
 
     @Test
     fun `a read that resolves after a successful save does not clobber it`() {
         val store = InMemoryConsentSnapshotStore().apply { write(V2_DEFAULT_CONSENT) }
         val readGate = CompletableDeferred<Unit>()
+        val applied = mutableListOf<Boolean>()
         val vm =
             newVm(
                 FakeConsentFlow(outcome = ConsentOutcome.Success, fetched = ConsentSnapshot(false, false, false), fetchGate = readGate),
                 store,
+                onCrashConsentChanged = { applied += it },
             )
         vm.setAnalytics(true)
         vm.save()
@@ -141,6 +146,7 @@ class ConsentSettingsViewModelTest {
         val saved = ConsentSnapshot(analytics = true, crash = true, adsPersonalization = false)
         assertEquals(saved, vm.toggles())
         assertEquals(saved, store.read())
+        assertEquals(listOf(true), applied, "only the save applied the crash gate; the late read did not")
     }
 
     @Test

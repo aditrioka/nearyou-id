@@ -13,7 +13,10 @@ import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
@@ -21,6 +24,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -207,4 +211,32 @@ class ConsentRepositoryTest {
             assertNull(repo.fetchConsent())
             assertEquals(listOf("consent_read_network_error: RuntimeException"), logged)
         }
+
+    @Test
+    fun `fetchConsent maps a 401 to null with a status-only diagnostic`() =
+        runTest {
+            val logged = mutableListOf<String>()
+            val repo = repo(diagnosticLog = { logged += it }) { respond("", HttpStatusCode.Unauthorized) }
+            assertNull(repo.fetchConsent())
+            assertEquals(listOf("consent_read_failed: status=401"), logged)
+        }
+
+    @Test
+    fun `fetchConsent propagates cancellation instead of mapping it to null`() =
+        runTest {
+            val logged = mutableListOf<String>()
+            val repo = repo(diagnosticLog = { logged += it }) { awaitCancellation() }
+            var returned = false
+            val job =
+                launch {
+                    repo.fetchConsent()
+                    returned = true // only reachable if the cancellation was swallowed into a null
+                }
+            testScheduler.runCurrent()
+            job.cancelAndJoin()
+            assertTrue(job.isCancelled)
+            assertFalse(returned)
+            assertEquals(emptyList(), logged, "a cancelled read is not a network error")
+        }
 }
+

@@ -17,8 +17,9 @@ val V2_DEFAULT_CONSENT = ConsentSnapshot(analytics = false, crash = true, adsPer
 
 /**
  * Read/write contract for the consent snapshot (`mobile-settings` § "Consent settings initialize from
- * the last-submitted snapshot"). [read] returns `null` when nothing has been submitted from settings yet
- * (the caller falls back to the V2 column defaults — analytics OFF, crash ON, ads OFF).
+ * the last-submitted snapshot"). [read] returns `null` when no server-acknowledged triple is mirrored —
+ * a fresh install, a new session, or a never-confirmed account — and the caller falls back to the V2
+ * column defaults (analytics OFF, crash ON, ads OFF).
  */
 interface ConsentSnapshotStore {
     fun read(): ConsentSnapshot?

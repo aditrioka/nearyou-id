@@ -3,6 +3,8 @@ package id.nearyou.app.consent
 import id.nearyou.app.data.consent.ConsentSnapshot
 import id.nearyou.app.data.consent.InMemoryConsentSnapshotStore
 import id.nearyou.app.data.consent.V2_DEFAULT_CONSENT
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,10 +18,13 @@ import kotlin.test.assertNull
 class ConsentReconcilerTest {
     private val server = ConsentSnapshot(analytics = true, crash = false, adsPersonalization = true)
 
-    private class Harness(fetched: ConsentSnapshot?) {
+    private class Harness(
+        fetched: ConsentSnapshot?,
+        fetchGate: CompletableDeferred<Unit>? = null,
+    ) {
         val store = InMemoryConsentSnapshotStore()
         val applied = mutableListOf<Boolean>()
-        val reconciler = ConsentReconciler(FakeConsentFlow(fetched = fetched), store) { applied += it }
+        val reconciler = ConsentReconciler(FakeConsentFlow(fetched = fetched, fetchGate = fetchGate), store) { applied += it }
     }
 
     @Test
@@ -44,8 +49,14 @@ class ConsentReconcilerTest {
     @Test
     fun aGuardWithdrawnDuringTheRead_changesNothing() =
         runTest {
-            val h = Harness(server)
-            assertNull(h.reconciler.reconcile { false })
+            val readGate = CompletableDeferred<Unit>()
+            val h = Harness(server, readGate)
+            var wanted = true
+            val result = async { h.reconciler.reconcile { wanted } }
+            testScheduler.runCurrent() // the read is now suspended on the gate, with the guard still true
+            wanted = false // e.g. the user saved while the read was in flight
+            readGate.complete(Unit)
+            assertNull(result.await())
             assertNull(h.store.read())
             assertEquals(emptyList(), h.applied)
         }

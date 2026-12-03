@@ -1,5 +1,6 @@
 package id.nearyou.app.auth
 
+import id.nearyou.app.analytics.ConsentGatedAnalyticsTracker
 import id.nearyou.app.billing.PremiumEntitlementSession
 import id.nearyou.app.consent.ConsentReconciler
 import id.nearyou.app.consent.FakeConsentFlow
@@ -7,6 +8,7 @@ import id.nearyou.app.data.consent.ConsentSnapshot
 import id.nearyou.app.data.consent.InMemoryConsentSnapshotStore
 import id.nearyou.app.data.consent.V2_DEFAULT_CONSENT
 import id.nearyou.app.diagnostics.FakeCrashReporter
+import id.nearyou.app.infra.amplitude.AnalyticsTracker
 import id.nearyou.app.network.HttpClientFactory
 import id.nearyou.app.screens.paywall.FakePurchaseController
 import io.ktor.client.HttpClient
@@ -19,13 +21,33 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
+import kotlinx.serialization.json.JsonElement
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 private val JSON = headersOf(HttpHeaders.ContentType, "application/json")
 private val OTHER_ACCOUNT = ConsentSnapshot(analytics = true, crash = true, adsPersonalization = true)
+
+/** Records the events that pass the consent gate. */
+private class RecordingTracker : AnalyticsTracker {
+    val tracked = mutableListOf<String>()
+
+    override fun track(
+        eventType: String,
+        userId: String,
+        eventProperties: Map<String, JsonElement>,
+    ) {
+        tracked += eventType
+    }
+
+    override fun identify(
+        userId: String,
+        userProperties: Map<String, JsonElement>,
+    ) = Unit
+
+    override fun flush() = Unit
+}
 
 /**
  * `consent-read-reconcile` — what a NEW session does in `AuthRepository`: drop the shared client's cached
@@ -43,6 +65,7 @@ class AuthRepositorySessionStartTest {
         val consentStore = InMemoryConsentSnapshotStore()
         val consentFlow = FakeConsentFlow(fetched = fetched, fetchGate = fetchGate)
         val crashReporter = FakeCrashReporter()
+        val analyticsDelegate = RecordingTracker()
         val events = mutableListOf<String>()
         val authorizations = mutableListOf<String?>()
         val client: HttpClient =
@@ -77,6 +100,7 @@ class AuthRepositorySessionStartTest {
                 tokenStore = tokenStore,
                 sessionInvalidator = SessionInvalidator(tokenStore),
                 crashReporter = crashReporter,
+                analytics = ConsentGatedAnalyticsTracker(analyticsDelegate, consentStore),
                 premiumEntitlement =
                     premiumLogInGate?.let { gate ->
                         PremiumEntitlementSession(
@@ -135,7 +159,9 @@ class AuthRepositorySessionStartTest {
             val started = testScheduler.currentTime
             assertEquals(SignInOutcome.Success, h.repo.signInWithGoogle())
             val elapsed = testScheduler.currentTime - started
-            assertTrue(elapsed <= CONSENT_RECONCILE_TIMEOUT.inWholeMilliseconds, "both bounds run concurrently (3 s, not 6 s): $elapsed")
+            // Both bounds hang: concurrent → exactly one 3 s budget (sequential would be 6 s; no bound would never return).
+            assertEquals(CONSENT_RECONCILE_TIMEOUT.inWholeMilliseconds, elapsed)
+            assertEquals("user-123", h.crashReporter.lastUserId, "setUser still runs after a timed-out reconcile")
             assertNull(h.consentStore.read())
         }
 
@@ -149,9 +175,18 @@ class AuthRepositorySessionStartTest {
         }
 
     @Test
+    fun signUp_clearsTheMirrorBeforeSignupCompleted_soAForeignAnalyticsConsentNeverTracksIt() =
+        runTest {
+            // The previous account consented to analytics; the new account has not consented to anything yet.
+            val h = Harness().apply { consentStore.write(OTHER_ACCOUNT) }
+            assertEquals(SignUpOutcome.Success, h.repo.signUpWithGoogle("g-id", LocalDate(1990, 1, 1)))
+            assertEquals(emptyList(), h.analyticsDelegate.tracked)
+        }
+
+    @Test
     fun signUp_clearsTheMirror_andIssuesNoConsentRead() =
         runTest {
-            val h = Harness(fetched = V2_DEFAULT_CONSENT).apply { consentStore.write(OTHER_ACCOUNT) }
+            val h = Harness(fetched = ConsentSnapshot(analytics = false, crash = false, adsPersonalization = true)).apply { consentStore.write(OTHER_ACCOUNT) }
             assertEquals(SignUpOutcome.Success, h.repo.signUpWithGoogle("g-id", LocalDate(1990, 1, 1)))
             assertNull(h.consentStore.read())
             assertEquals(0, h.consentFlow.fetchInvocationCount)

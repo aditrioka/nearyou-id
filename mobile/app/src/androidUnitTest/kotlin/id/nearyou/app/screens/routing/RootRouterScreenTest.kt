@@ -46,6 +46,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 // HomeScreen now hosts NearbyTimelineScreen (mobile-nearby-timeline-screen): its top-bar title
 // `timeline_nearby_title` is the unique-to-Home marker (the old "Versi 1.0" placeholder is gone).
@@ -83,6 +85,7 @@ class RootRouterScreenTest {
             InMemoryConsentSnapshotStore().apply {
                 write(ConsentSnapshot(analytics = false, crash = true, adsPersonalization = false))
             },
+        consentFlow: FakeConsentFlow = FakeConsentFlow(),
     ) {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
         startKoin {
@@ -91,7 +94,7 @@ class RootRouterScreenTest {
                     single { authFlow }
                     single { consentSnapshotStore }
                     // The re-gated route lands on ConsentScreen, which koinInjects a ConsentFlow.
-                    single<ConsentFlow> { FakeConsentFlow() }
+                    single<ConsentFlow> { consentFlow }
                     // The unauthenticated route lands on SignInScreen, which koinInjects a
                     // PendingSignupIdentity (the in-memory id_token holder) + a PendingReturnDestination
                     // (the involuntary-entry flag / return-destination holder, D5).
@@ -134,7 +137,8 @@ class RootRouterScreenTest {
     // consent snapshot routes to Home unchanged").
     @Test
     fun authenticated_routesToHome() {
-        installKoin(FakeAuthFlow(authenticated = true))
+        val consentFlow = FakeConsentFlow()
+        installKoin(FakeAuthFlow(authenticated = true), consentFlow = consentFlow)
         runComposeUiTest {
             setContent { KoinContext { TestNavHost(RootRoute) } }
             waitUntil(timeoutMillis = 5_000) {
@@ -143,6 +147,8 @@ class RootRouterScreenTest {
             onNodeWithText(HOME_MARKER).assertExists()
             onNodeWithText(SIGNIN_MARKER).assertDoesNotExist()
         }
+        // consent-read-reconcile: the router decides on the device snapshot alone — it never reads the server.
+        assertEquals(0, consentFlow.fetchInvocationCount)
     }
 
     // consent-rootrouter-regate (#199) — authenticated but no consent snapshot (force-quit at
@@ -151,10 +157,14 @@ class RootRouterScreenTest {
     // to ConsentRoute").
     @Test
     fun authenticated_withoutConsentSnapshot_reGatesToConsent() {
+        val store = InMemoryConsentSnapshotStore()
+        // consent-read-reconcile: the re-gated ConsentScreen shows the server's stored (non-default) consent…
+        val consentFlow = FakeConsentFlow(fetched = ConsentSnapshot(analytics = true, crash = false, adsPersonalization = true))
         installKoin(
             FakeAuthFlow(authenticated = true),
             // Empty store — read() == null, the never-completed-consent state.
-            consentSnapshotStore = InMemoryConsentSnapshotStore(),
+            consentSnapshotStore = store,
+            consentFlow = consentFlow,
         )
         runComposeUiTest {
             setContent { KoinContext { TestNavHost(RootRoute) } }
@@ -164,7 +174,11 @@ class RootRouterScreenTest {
             onNodeWithText(CONSENT_MARKER).assertExists()
             onNodeWithText(HOME_MARKER).assertDoesNotExist()
             onNodeWithText(SIGNIN_MARKER).assertDoesNotExist()
+            waitUntil(timeoutMillis = 5_000) { consentFlow.fetchInvocationCount == 1 }
+            waitForIdle()
         }
+        // …but the read alone never satisfies the gate: nothing is persisted until a confirmed submit.
+        assertNull(store.read())
     }
 
     // 6.8b + 6.8f — unauthenticated (incl. post-Banned restart: store cleared ⇒ read()==null
