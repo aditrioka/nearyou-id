@@ -70,7 +70,7 @@ class ChatThreadViewModelTest {
             editedAt = editedAt,
         )
 
-    // An embed-only message sharing [postId] (null = the source post was hard-deleted, snapshot kept).
+    // An embed-only message sharing [postId] (null = the source post was deleted, snapshot kept).
     private fun embedDto(
         id: String,
         postId: String?,
@@ -807,4 +807,3 @@ class ChatThreadViewModelTest {
             viewModel.tearDown()
         }
 }
-

@@ -735,7 +735,13 @@ class PostDetailScreenTest {
         installKoin(
             FakePostDetailFlow(),
             FakePostEditFlow(
-                refreshOutcome = PostRefreshOutcome.Loaded(content = CONTENT, editedAt = null, isAuthor = true, authorUserId = SELF_USER_ID),
+                refreshOutcome =
+                    PostRefreshOutcome.Loaded(
+                        content = CONTENT,
+                        editedAt = null,
+                        isAuthor = true,
+                        authorUserId = SELF_USER_ID,
+                    ),
             ),
             deleteBackend = backend,
         )

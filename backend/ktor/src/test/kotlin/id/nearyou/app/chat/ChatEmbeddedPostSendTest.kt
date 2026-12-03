@@ -784,29 +784,34 @@ class ChatEmbeddedPostSendTest : StringSpec({
         val (author, _) = seedUser()
         val (laterBanned, _) = seedUser()
         val (laterBlocked, _) = seedUser()
+        val (laterBlocker, _) = seedUser()
         try {
             val conv = createConv(sender, recipient)
             val live = seedPost(author, content = "masih hidup")
             val hidden = seedPost(author, content = "nanti disembunyikan")
             val bannedPost = seedPost(laterBanned, content = "penulis nanti di-shadow-ban")
             val blockedPost = seedPost(laterBlocked, content = "penulis nanti diblokir penerima")
+            val blockerPost = seedPost(laterBlocker, content = "penulis nanti memblokir penerima")
             withChat {
                 val liveMid = send(tok, conv, """{"embedded_post_id":"$live"}""").messageId()
                 val hiddenMid = send(tok, conv, """{"embedded_post_id":"$hidden"}""").messageId()
                 val bannedMid = send(tok, conv, """{"embedded_post_id":"$bannedPost"}""").messageId()
                 val blockedMid = send(tok, conv, """{"embedded_post_id":"$blockedPost"}""").messageId()
+                val blockerMid = send(tok, conv, """{"embedded_post_id":"$blockerPost"}""").messageId()
                 exec("UPDATE posts SET is_auto_hidden = TRUE WHERE id = '$hidden'")
                 exec("UPDATE users SET is_shadow_banned = TRUE WHERE id = '$laterBanned'")
-                seedBlock(recipient, laterBlocked)
+                seedBlock(recipient, laterBlocked) // the viewer blocks the author
+                seedBlock(laterBlocker, recipient) // the author blocks the viewer
 
                 val byId = listEmbeds(rTok, conv)
                 byId[liveMid.toString()]!!["embedded_post_id"]!!.jsonPrimitive.content shouldBe live.toString()
                 byId[hiddenMid.toString()]!!["embedded_post_id"]!!.jsonPrimitive.content shouldBe hidden.toString()
                 byId[bannedMid.toString()]!!["embedded_post_id"]!!.jsonPrimitive.content shouldBe bannedPost.toString()
                 byId[blockedMid.toString()]!!["embedded_post_id"]!!.jsonPrimitive.content shouldBe blockedPost.toString()
+                byId[blockerMid.toString()]!!["embedded_post_id"]!!.jsonPrimitive.content shouldBe blockerPost.toString()
             }
         } finally {
-            cleanup(sender, recipient, author, laterBanned, laterBlocked)
+            cleanup(sender, recipient, author, laterBanned, laterBlocked, laterBlocker)
         }
     }
 

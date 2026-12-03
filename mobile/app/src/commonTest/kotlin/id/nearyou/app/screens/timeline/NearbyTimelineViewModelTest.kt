@@ -662,7 +662,9 @@ class NearbyTimelineViewModelTest {
     @Test
     fun deleteActionFor_isOwnOnly_andFailClosed() {
         val viewModel =
-            viewModelWith(FakeNearbyTimelineFlow(loadedWith(fakeNearbyPost(id = "mine", authorUserId = "own"), fakeNearbyPost(id = "theirs"))))
+            viewModelWith(
+                FakeNearbyTimelineFlow(loadedWith(fakeNearbyPost(id = "mine", authorUserId = "own"), fakeNearbyPost(id = "theirs"))),
+            )
         assertNull(viewModel.deleteActionFor("mine", selfUserId = null), "unresolved self id → no delete item")
         assertNull(viewModel.deleteActionFor("theirs", selfUserId = "own"), "another author's post → no delete item")
         assertNull(viewModel.deleteActionFor("gone", selfUserId = "own"), "post not in the loaded set → no delete item")

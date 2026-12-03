@@ -94,8 +94,9 @@ data class ChatMessageRow(
     val createdAt: Instant,
     val redactedAt: Instant?,
     // chat-embedded-posts: populated only for an embed message (NULL for a plain text /
-    // redacted message). `embeddedPostId` is the source post UUID (or NULL after the source
-    // post is hard-deleted via the ON DELETE SET NULL FK); `embeddedPostSnapshot` is the
+    // redacted message). `embeddedPostId` is the source post UUID, or NULL once the source post
+    // is deleted: hard (the ON DELETE SET NULL FK) or soft (the list-read projection, which never
+    // rewrites the stored column); `embeddedPostSnapshot` is the
     // self-contained coordinate-free snapshot JSONB; `embeddedPostEditId` is the
     // version-at-share-time anchor (latest `post_edits.id`, NULL when the post was unedited).
     val embeddedPostId: UUID? = null,

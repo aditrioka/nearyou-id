@@ -21,8 +21,8 @@ import id.nearyou.app.infra.redis.NoOpRateLimiter
 import id.nearyou.app.infra.repo.JdbcModerationQueueRepository
 import id.nearyou.app.infra.repo.JdbcNotificationRepository
 import id.nearyou.app.infra.repo.JdbcPostLikeRepository
-import id.nearyou.app.infra.repo.JdbcPostRepository
 import id.nearyou.app.infra.repo.JdbcPostReplyRepository
+import id.nearyou.app.infra.repo.JdbcPostRepository
 import id.nearyou.app.infra.repo.JdbcPostsGlobalRepository
 import id.nearyou.app.infra.repo.JdbcPostsTimelineRepository
 import id.nearyou.app.infra.repo.JdbcSinglePostRepository
@@ -280,7 +280,11 @@ class PostDeleteRoutesTest : StringSpec({
                 install(Authentication) { configureUserJwt(keys, users, Instant::now) }
                 postDeleteRoutes(deleteService)
                 singlePostRoutes(readService)
-                globalTimelineRoutes(GlobalTimelineService(JdbcPostsGlobalRepository(dataSource)), timelineLimiter, ImageDeliveryUrls { null })
+                globalTimelineRoutes(
+                    GlobalTimelineService(JdbcPostsGlobalRepository(dataSource)),
+                    timelineLimiter,
+                    ImageDeliveryUrls { null },
+                )
                 timelineRoutes(NearbyTimelineService(JdbcPostsTimelineRepository(dataSource)), timelineLimiter, ImageDeliveryUrls { null })
                 likeRoutes(likeService)
                 replyRoutes(replyService, ContentLengthGuard(mapOf(REPLY_CONTENT_KEY to 280)))
@@ -418,6 +422,23 @@ class PostDeleteRoutesTest : StringSpec({
         val a = seedUser(banned = true)
         try {
             val p = seedPost(a.id)
+            withApp { deletePost(p.toString(), a.token).status shouldBe HttpStatusCode.Forbidden }
+            deletedAt(p).shouldBeNull()
+        } finally {
+            cleanup(a.id)
+        }
+    }
+
+    "a suspended caller is rejected with 403 at the auth boundary and nothing is written" {
+        val a = seedUser()
+        try {
+            val p = seedPost(a.id)
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("UPDATE users SET suspended_until = NOW() + INTERVAL '7 days' WHERE id = ?").use { ps ->
+                    ps.setObject(1, a.id)
+                    ps.executeUpdate()
+                }
+            }
             withApp { deletePost(p.toString(), a.token).status shouldBe HttpStatusCode.Forbidden }
             deletedAt(p).shouldBeNull()
         } finally {

@@ -26,7 +26,8 @@ data class ChatMessage(
     val createdAtIso: String,
     val isRedacted: Boolean,
     // chat-embedded-posts: the shared-post context (null for a plain message). [embeddedPostId] is
-    // null after the source post is hard-deleted (snapshot still present → "deleted" card state).
+    // null once the source post is deleted, hard (FK SET NULL) or soft (the list-read projection);
+    // the snapshot is still present → "deleted" card state.
     val embeddedPostId: String? = null,
     val embeddedPostSnapshot: EmbeddedPostSnapshot? = null,
 )
@@ -60,8 +61,9 @@ data class ChatMessageRow(
     // chat-embedded-posts: the context-card data, present ONLY on a non-redacted embed message. A
     // redacted message carries NULL embed fields here (the redaction-precedence rule keys on
     // redacted_at, not on a null content — design D9) so the screen renders the placeholder, not the
-    // card. [embeddedPostId] null + [embeddedPostSnapshot] present = the source post was hard-deleted
-    // ("post telah dihapus" state, not tappable).
+    // card. [embeddedPostId] null + [embeddedPostSnapshot] present = the source post was deleted —
+    // hard (FK SET NULL), soft (list-read projection) or in this session (`deletedPostIds`) —
+    // ("Post ini sudah dihapus" state, not tappable).
     val embeddedPostId: String? = null,
     val embeddedPostSnapshot: EmbeddedPostSnapshot? = null,
     // The live post was edited after the share ([editedSinceShared] over the VM's live read) — the card's banner.
