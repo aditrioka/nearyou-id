@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Premium username customization lets a Premium subscriber replace their auto-generated handle with a custom one — a headline paid perk in the freemium model. This capability defines the **backend**: the `PATCH /api/v1/user/username` change endpoint and the `GET /api/v1/username/check` availability probe, gated in order by the `premium_username_customization_enabled` Remote Config kill switch → Premium entitlement (`subscription_status` principal claim) → a 30-day cooldown, then a validation + profanity/UU-ITE moderation pipeline, committed in a race-safe `FOR UPDATE` transaction that enforces a 30-day release hold on the relinquished handle (anti-impersonation) and emits a confirmation notification. The mobile Settings UI and the admin username-change oversight are separate follow-on capabilities.
+Premium username customization lets a Premium subscriber replace their auto-generated handle with a custom one — a headline paid perk in the freemium model. This capability defines the **backend**: the `PATCH /api/v1/user/username` change endpoint and the `GET /api/v1/username/check` availability probe, gated in order by the `premium_username_customization_enabled` Remote Config kill switch → Premium entitlement (`subscription_status` principal claim) → a 30-day cooldown, then a validation + profanity/UU-ITE moderation pipeline, committed in a race-safe `FOR UPDATE` transaction that enforces a 30-day release hold on the relinquished handle (anti-impersonation) and emits a confirmation notification. The mobile surface is `mobile-premium-username`; the admin username-change oversight is `admin-premium-username-oversight`.
 ## Requirements
 ### Requirement: Premium-gated username change endpoint
 
@@ -179,14 +179,14 @@ When a Premium user downgrades to Free, the system SHALL keep their custom usern
 - **WHEN** a user re-subscribes and their last change was less than 30 days ago
 - **THEN** the change endpoint SHALL be re-enabled but the cooldown SHALL still block a change until 30 days from that last change have elapsed
 
-### Requirement: Backend-only scope (mobile UI and anomaly-score effect deferred)
+### Requirement: Backend-only scope (anomaly-score effect deferred)
 
-This capability SHALL expose only the two backend endpoints (`PATCH /api/v1/user/username` + `GET /api/v1/username/check`). The mobile Settings UI (Premium entry, paywall, live probe, cooldown countdown, downgrade banner) and the **numeric anomaly-score increment** on repeated flagged attempts remain explicitly OUT OF SCOPE and tracked as separate follow-on changes. The admin username-change oversight **surface** (`username_history` viewer, flagged-candidate accept/reject, manual handle release) is delivered by the separate `admin-premium-username-oversight` capability — no longer deferred; this capability participates in that flow only by consulting and consuming `username_flag_overrides` approvals inside its moderation gate (see the moderation requirement). This change SHALL NOT add an `anomaly_score` column or any anomaly-scoring path.
+This capability SHALL expose only the two backend endpoints (`PATCH /api/v1/user/username` + `GET /api/v1/username/check`). The mobile Settings UI (Premium entry, paywall, live probe, cooldown countdown, downgrade banner) is OUT OF SCOPE here and is delivered by the separate `mobile-premium-username` capability (the proactive countdown and the downgrade banner read the self-only `usernameLastChangedAt` that `user-profile-read` exposes). The **numeric anomaly-score increment** on repeated flagged attempts remains explicitly OUT OF SCOPE and tracked as a separate follow-on change. The admin username-change oversight **surface** (`username_history` viewer, flagged-candidate accept/reject, manual handle release) is delivered by the separate `admin-premium-username-oversight` capability — no longer deferred; this capability participates in that flow only by consulting and consuming `username_flag_overrides` approvals inside its moderation gate (see the moderation requirement). This change SHALL NOT add an `anomaly_score` column or any anomaly-scoring path.
 
 #### Scenario: No mobile or admin surface is added by this capability
 - **WHEN** this capability is implemented
 - **THEN** no `:mobile:app` screen and no `/admin/*` route SHALL be added by `premium-username-customization` itself
-- **AND** the mobile Premium-username UI SHALL be delivered by the separate follow-on mobile change
+- **AND** the mobile Premium-username UI SHALL be delivered by the separate `mobile-premium-username` capability
 - **AND** the admin username-change oversight surface SHALL be delivered by the `admin-premium-username-oversight` capability (the gate's consult/consume of approvals is the only override-related behavior in this capability)
 
 #### Scenario: Anomaly-score effect is deferred to the anomaly-detection capability

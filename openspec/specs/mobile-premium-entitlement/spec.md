@@ -171,7 +171,8 @@ The surfaces:
 | `HardLimitState` (timeline hard read cap, three feeds) | `timeline_limit_hard` + "Aktifkan Premium" | `premium_activating_body` + "Coba lagi" → page-1 reload |
 | `SoftLimitBanner` (timeline soft read cap, three feeds) | `timeline_limit_soft` + "Aktifkan Premium" | not rendered (the soft cap blocks no reading) |
 | Search `403` gate panel | `search_premium_gate_body` + CTA | `premium_activating_body` + "Coba lagi" → the same query |
-| Username `403` gate panel | `username_premium_gate_body` + CTA | `premium_activating_body` + "Coba lagi" → back to the editor |
+| Username `403` gate panel | `username_premium_gate_body` (or `username_retained_banner` for a caller who customized before) + CTA | `premium_activating_body` + "Coba lagi" → back to the editor |
+| Settings retained-username banner (a Free caller who customized before, `mobile-premium-username`) | `username_retained_banner` | not rendered |
 | Settings "Sembunyikan jarak" / "Profil privat" Free tap (tier read on entry) | `settings_*_premium_only` snackbar | `premium_activating_body` snackbar |
 
 `PremiumActivatingDialog` is ONE shared `ui/components/` Material 3 `AlertDialog`:
