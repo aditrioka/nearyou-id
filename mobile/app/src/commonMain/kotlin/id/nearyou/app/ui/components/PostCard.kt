@@ -41,6 +41,7 @@ import id.nearyou.resources.generated.resources.post_card_action_like
 import id.nearyou.resources.generated.resources.post_card_action_reply
 import id.nearyou.resources.generated.resources.post_card_like_state_liked
 import id.nearyou.resources.generated.resources.post_card_like_state_not_liked
+import id.nearyou.resources.generated.resources.post_delete_action
 import id.nearyou.resources.generated.resources.post_image_alt
 import id.nearyou.resources.generated.resources.profile_actions_menu_description
 import id.nearyou.resources.generated.resources.profile_block_action
@@ -74,9 +75,12 @@ const val POST_CARD_REPLY_ACTION_TAG: String = "postCardReplyAction"
  *  so a test can assert the image renders when supplied and is absent when null. */
 const val POST_CARD_IMAGE_TAG: String = "postCardImage"
 
-/** Test tag on the overflow kebab (`timeline-card-report-kebab`) — present only when `onReport != null`,
- *  so a test can assert the kebab renders with a report action and is absent without one. */
+/** Test tag on the overflow kebab (`timeline-card-report-kebab`) — present only when at least one kebab
+ *  action (delete / report / block) is supplied, so a test can assert it is absent without one. */
 const val POST_CARD_KEBAB_TAG: String = "postCardKebab"
+
+/** Test tag on the kebab menu's "Hapus postingan" item (`mobile-post-deletion` — own posts only). */
+const val POST_CARD_DELETE_ITEM_TAG: String = "postCardDeleteItem"
 
 /** Test tag on the kebab menu's "Laporkan" item (`timeline-card-report-kebab`). */
 const val POST_CARD_REPORT_ITEM_TAG: String = "postCardReportItem"
@@ -131,9 +135,10 @@ data class PostCardModel(
  * The whole card opens the detail ([onOpen]); the identity header (avatar + name + handle) opens the
  * author's profile ([onOpenProfile], `mobile-profile`); the two action-row affordances — plus the
  * optional overflow kebab (rendered iff at least one kebab action is supplied, a `DropdownMenu`
- * carrying "Laporkan" iff [onReport] is non-null — timeline-card-report-kebab — then
- * "Blokir @{username}" iff [onBlock] is non-null — timeline-card-block-kebab; hosts supply the
- * actions only for non-authored feed posts) — are the other tap targets; activating any of these
+ * carrying "Hapus postingan" iff [onDelete] is non-null — mobile-post-deletion — then "Laporkan" iff
+ * [onReport] is non-null — timeline-card-report-kebab — then "Blokir @{username}" iff [onBlock] is
+ * non-null — timeline-card-block-kebab; hosts supply delete only for the viewer's own posts and
+ * report / block only for non-authored ones) — are the other tap targets; activating any of these
  * does NOT fire [onOpen]. The card stays presentation-only: all
  * callbacks are hoisted; it holds no like state machine, no navigation reference, and no author UUID (the
  * host binds the profile target id by closure). Hosts pass their `testTag` via [modifier]. Built from
@@ -149,6 +154,7 @@ fun PostCard(
     modifier: Modifier = Modifier,
     onReport: (() -> Unit)? = null,
     onBlock: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
 ) {
     OutlinedCard(
         onClick = onOpen,
@@ -192,8 +198,8 @@ fun PostCard(
                 // Rendered ONLY when the host supplies at least one kebab action (non-authored feed
                 // posts) — a kebab with zero eligible items would be a dead control (no icon node, no
                 // placeholder). Each menu item is gated on its own action.
-                if (onReport != null || onBlock != null) {
-                    PostCardKebab(onReport = onReport, onBlock = onBlock, username = model.authorUsername)
+                if (onDelete != null || onReport != null || onBlock != null) {
+                    PostCardKebab(onDelete = onDelete, onReport = onReport, onBlock = onBlock, username = model.authorUsername)
                 }
             }
             Text(
@@ -321,11 +327,13 @@ fun PostCard(
 /** The overflow kebab trailing the identity header (timeline-card-report-kebab +
  *  timeline-card-block-kebab — mockup frame 1 `.post .head .more`: 20dp `more_vert` glyph, muted
  *  `onSurfaceVariant`; the M3 [IconButton] owns the ≥48dp touch target). Its menu carries, in the
- *  post-detail kebab's item order: "Laporkan" invoking [onReport] (iff non-null) and
+ *  post-detail kebab's item order: "Hapus postingan" invoking [onDelete] (iff non-null — the own-content
+ *  destructive item leads, as in the reply kebab), "Laporkan" invoking [onReport] (iff non-null) and
  *  "Blokir @[username]" invoking [onBlock] (iff non-null); the mockup's always-present kebab renders
  *  here only when at least one action applies (see the spec's null-gated divergence note). */
 @Composable
 private fun PostCardKebab(
+    onDelete: (() -> Unit)?,
     onReport: (() -> Unit)?,
     onBlock: (() -> Unit)?,
     username: String,
@@ -344,6 +352,16 @@ private fun PostCardKebab(
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (onDelete != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.post_delete_action)) },
+                    onClick = {
+                        expanded = false
+                        onDelete()
+                    },
+                    modifier = Modifier.testTag(POST_CARD_DELETE_ITEM_TAG),
+                )
+            }
             if (onReport != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(Res.string.profile_report_action)) },

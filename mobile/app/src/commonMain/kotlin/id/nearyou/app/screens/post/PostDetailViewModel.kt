@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.data.block.BlockOutcome
 import id.nearyou.app.data.block.BlockSubmitter
+import id.nearyou.app.data.post.PostDeleteOutcome
+import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.data.report.ReportTargetType
@@ -47,8 +49,13 @@ import kotlin.coroutines.cancellation.CancellationException
  * `withContext`'s prompt-cancellation check once the VM is gone. Reads stay cancellable.
  *
  * One-shots are nullable / boolean state fields cleared by callbacks — never a `Channel`/`SharedFlow` bus:
- * the report / block / delete messages, the post-block pop-back, and [PostDetailUiState.replyPosted] (the
- * screen clears its saveable reply draft, then calls [onReplyPostedShown]).
+ * the report / block / delete messages, the post-block pop-back, the post-delete failure + pop-back, and
+ * [PostDetailUiState.replyPosted] (the screen clears its saveable reply draft, then calls [onReplyPostedShown]).
+ *
+ * Own-post delete (`mobile-post-deletion`): confirmed via the shared [PostDeleteRepository], which marks the
+ * id in its app-wide `deletedPostIds` set. The pop-back is derived from that set — raised when this post is
+ * in it and THIS VM is not mid-delete — so the deleting VM pops only after a `Deleted` (a failure unmarks the
+ * id first), and a stale copy of the same post lower on the back stack pops as soon as the id is marked.
  *
  * Counter semantics: a posted reply bumps [PostDetailUiState.replyCount]; an own-reply delete decrements it
  * (the public `reply_count` excludes soft-deleted replies); a reply **block** does NOT (the counter is the
@@ -61,6 +68,7 @@ class PostDetailViewModel(
     private val selfUserIdProvider: SelfUserIdProvider,
     private val reportSubmitter: ReportSubmitter,
     private val blockSubmitter: BlockSubmitter,
+    private val postDeleteRepository: PostDeleteRepository,
 ) : ViewModel() {
     private val postId: String = route.postId
 
@@ -89,6 +97,10 @@ class PostDetailViewModel(
         val blockPopBack: Boolean = false,
         val deleteTarget: String? = null,
         val deleteFailed: Boolean = false,
+        val postDeleteConfirm: Boolean = false,
+        val postDeleteInFlight: Boolean = false,
+        val postDeleteFailed: Boolean = false,
+        val postDeletePoppedBack: Boolean = false,
     )
 
     private val state =
@@ -121,9 +133,18 @@ class PostDetailViewModel(
         )
 
     val uiState: StateFlow<PostDetailUiState> =
-        combine(state, loadMoreController.isLoadingMore, loadMoreController.loadMoreError) { s, loadingMore, loadMoreError ->
-            s.toUiState(loadingMore, loadMoreError)
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), state.value.toUiState(false, false))
+        combine(
+            state,
+            loadMoreController.isLoadingMore,
+            loadMoreController.loadMoreError,
+            postDeleteRepository.deletedPostIds,
+        ) { s, loadingMore, loadMoreError, deleted ->
+            s.toUiState(loadingMore, loadMoreError, postId in deleted)
+        }.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            state.value.toUiState(false, false, postId in postDeleteRepository.deletedPostIds.value),
+        )
 
     init {
         loadReplies()
@@ -349,6 +370,47 @@ class PostDetailViewModel(
         state.update { it.copy(deleteFailed = false) }
     }
 
+    // ---- own-post delete (mobile-post-deletion) ----
+
+    /** Opens the delete confirmation for this post — only when it is the viewer's own (`isAuthor`). */
+    fun onDeletePostClicked() {
+        if (!state.value.isAuthor) return
+        state.update { it.copy(postDeleteConfirm = true) }
+    }
+
+    /** "Batal" / scrim / back — closes the dialog with no request. */
+    fun onDeletePostDialogDismissed() {
+        state.update { it.copy(postDeleteConfirm = false) }
+    }
+
+    /**
+     * Confirms the delete: closes the dialog and claims the in-flight guard synchronously (a second confirm
+     * while in flight is a no-op), then issues the cancel-safe DELETE. `Deleted` leaves the id marked, so the
+     * derived pop-back fires; `NetworkError` (the id already unmarked) raises the failure one-shot and the
+     * viewer stays here. Defence in depth: only an own post (`isAuthor`) is ever deleted.
+     */
+    fun onDeletePostConfirmed() {
+        val before = state.value
+        if (before.postDeleteInFlight || !before.isAuthor) return
+        state.update { it.copy(postDeleteConfirm = false, postDeleteInFlight = true) }
+        viewModelScope.launch {
+            val outcome = withContext(NonCancellable) { postDeleteRepository.delete(postId) }
+            state.update {
+                it.copy(postDeleteInFlight = false, postDeleteFailed = outcome == PostDeleteOutcome.NetworkError)
+            }
+        }
+    }
+
+    /** Clears the post-delete failure one-shot after the snackbar has shown it. */
+    fun onPostDeleteFailedShown() {
+        state.update { it.copy(postDeleteFailed = false) }
+    }
+
+    /** Clears the pop-back one-shot after the screen has popped, so a restored composition never re-pops. */
+    fun onPostDeletedPoppedBack() {
+        state.update { it.copy(postDeletePoppedBack = true) }
+    }
+
     // ---- report (mobile-content-report) ----
 
     /** Opens the report dialog targeting the post (the screen gates this on `!isAuthor`); the post report
@@ -459,6 +521,7 @@ class PostDetailViewModel(
     private fun VmState.toUiState(
         isLoadingMore: Boolean,
         loadMoreError: Boolean,
+        sessionDeleted: Boolean,
     ): PostDetailUiState =
         PostDetailUiState(
             content = content,
@@ -484,6 +547,9 @@ class PostDetailViewModel(
             blockPopBack = blockPopBack,
             deleteTarget = deleteTarget,
             deleteFailed = deleteFailed,
+            postDeleteConfirm = postDeleteConfirm,
+            postDeleteFailed = postDeleteFailed,
+            postDeletedPopBack = sessionDeleted && !postDeleteInFlight && !postDeletePoppedBack,
         )
 }
 

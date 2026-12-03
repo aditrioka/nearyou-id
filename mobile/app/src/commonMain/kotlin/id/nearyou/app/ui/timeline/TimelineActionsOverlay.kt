@@ -8,8 +8,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.ui.components.BlockConfirmDialog
+import id.nearyou.app.ui.components.DeleteConfirmDialog
 import id.nearyou.app.ui.components.ReportDialog
 import id.nearyou.resources.generated.resources.Res
+import id.nearyou.resources.generated.resources.post_delete_body
+import id.nearyou.resources.generated.resources.post_delete_failed
+import id.nearyou.resources.generated.resources.post_delete_title
 import id.nearyou.resources.generated.resources.profile_block_rate_limited
 import id.nearyou.resources.generated.resources.profile_block_success_toast
 import id.nearyou.resources.generated.resources.profile_report_rate_limited
@@ -29,7 +33,9 @@ import org.jetbrains.compose.resources.stringResource
  * - the shared [BlockConfirmDialog] (canonical docs/03 copy) while [blockTarget] is non-null — both
  *   `AlertDialog`s are `Dialog` windows, so where this composable sits in the tree does not affect
  *   their z-order;
- * - ONE [SnackbarHost] fed by the report AND block one-shot messages (each resolved via
+ * - the shared [DeleteConfirmDialog] (post copy) while [deleteTarget] is non-null (`mobile-post-deletion`;
+ *   its params default inert, so a host without the action — Following — passes nothing);
+ * - ONE [SnackbarHost] fed by the report, block AND delete-failure one-shot messages (each resolved via
  *   `stringResource`, cleared via its own shown-callback once shown — the post-detail snackbar
  *   pattern; a single host so the two actions never stack duplicate hosts in the feed Box). Hosts
  *   pass [modifier] to align the snackbar (bottom of the feed Box).
@@ -49,6 +55,12 @@ fun TimelineActionsOverlay(
     onBlockMessageShown: () -> Unit,
     blockDialogTestTag: String,
     modifier: Modifier = Modifier,
+    deleteTarget: String? = null,
+    deleteFailed: Boolean = false,
+    onDeleteConfirm: () -> Unit = {},
+    onDeleteDismiss: () -> Unit = {},
+    onDeleteMessageShown: () -> Unit = {},
+    deleteDialogTestTag: String = "",
 ) {
     if (reportingPostId != null) {
         ReportDialog(
@@ -66,6 +78,15 @@ fun TimelineActionsOverlay(
             testTag = blockDialogTestTag,
         )
     }
+    if (deleteTarget != null) {
+        DeleteConfirmDialog(
+            title = Res.string.post_delete_title,
+            body = Res.string.post_delete_body,
+            testTag = deleteDialogTestTag,
+            onConfirm = onDeleteConfirm,
+            onDismiss = onDeleteDismiss,
+        )
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val reportText = reportMessage?.let { stringResource(it.resource()) }
     LaunchedEffect(reportMessage) {
@@ -79,6 +100,13 @@ fun TimelineActionsOverlay(
         if (blockText != null) {
             snackbarHostState.showSnackbar(blockText)
             onBlockMessageShown()
+        }
+    }
+    val deleteFailedText = stringResource(Res.string.post_delete_failed)
+    LaunchedEffect(deleteFailed) {
+        if (deleteFailed) {
+            snackbarHostState.showSnackbar(deleteFailedText)
+            onDeleteMessageShown()
         }
     }
     SnackbarHost(hostState = snackbarHostState, modifier = modifier)

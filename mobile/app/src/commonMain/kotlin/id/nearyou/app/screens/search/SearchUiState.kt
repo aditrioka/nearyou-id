@@ -105,6 +105,8 @@ fun searchUiState(
     isLoading: Boolean,
     isLoadingMore: Boolean,
     viewerKnownFree: Boolean,
+    // mobile-post-deletion: posts deleted this session are dropped at projection time (no re-query).
+    deletedPostIds: Set<String> = emptySet(),
 ): SearchUiState {
     if (!SearchQueryGuard.isEligible(query)) {
         return if (viewerKnownFree) SearchUiState.PremiumGate else SearchUiState.Idle
@@ -113,16 +115,18 @@ fun searchUiState(
     val trimmed = SearchQueryGuard.normalize(query)
     return when (outcome) {
         null -> SearchUiState.Loading
-        is SearchOutcome.Results ->
-            if (outcome.hits.isEmpty()) {
+        is SearchOutcome.Results -> {
+            val hits = outcome.hits.filterNot { it.postId in deletedPostIds }
+            if (hits.isEmpty()) {
                 SearchUiState.EmptyResults(trimmed)
             } else {
                 SearchUiState.Results(
-                    hits = outcome.hits.map { it.toUi() },
+                    hits = hits.map { it.toUi() },
                     showLoadMore = outcome.nextOffset != null,
                     isLoadingMore = isLoadingMore,
                 )
             }
+        }
         SearchOutcome.PremiumGate -> SearchUiState.PremiumGate
         is SearchOutcome.RateLimited -> SearchUiState.RateLimited(outcome.retryAfterSeconds)
         SearchOutcome.Disabled -> SearchUiState.Disabled

@@ -86,18 +86,22 @@ sealed interface NearbyTimelineUiState {
  * - `Loaded` empty + `upsell.hard` ⇒ [HardLimit]; `Loaded` empty otherwise ⇒ [Empty] (distinct copy).
  * - `Loaded` non-empty + `upsell.soft` ⇒ [SoftLimit]; `Loaded` non-empty otherwise ⇒ [Content].
  * - `NetworkError` / `Error` ⇒ [Error]; `SessionExpired` ⇒ [SessionRedirect] (neutral, no retry).
+ *
+ * [deletedPostIds] (`mobile-post-deletion`) are filtered out at projection time; the hourly-cap copy is
+ * decided from the RAW page, so a page emptied only by session deletions is [Empty], never [HardLimit].
  */
 fun nearbyTimelineUiState(
     outcome: NearbyTimelineOutcome?,
     isInitialLoad: Boolean,
+    deletedPostIds: Set<String> = emptySet(),
 ): NearbyTimelineUiState {
     if (isInitialLoad) return NearbyTimelineUiState.Loading
     return when (outcome) {
         null -> NearbyTimelineUiState.Loading
         is NearbyTimelineOutcome.Loaded -> {
-            val posts = outcome.posts.map { it.toUi() }
+            val posts = outcome.posts.filterNot { it.id in deletedPostIds }.map { it.toUi() }
             when {
-                posts.isEmpty() && outcome.upsell?.hard == true -> NearbyTimelineUiState.HardLimit
+                outcome.posts.isEmpty() && outcome.upsell?.hard == true -> NearbyTimelineUiState.HardLimit
                 posts.isEmpty() -> NearbyTimelineUiState.Empty
                 outcome.upsell?.soft == true -> NearbyTimelineUiState.SoftLimit(posts)
                 else -> NearbyTimelineUiState.Content(posts)

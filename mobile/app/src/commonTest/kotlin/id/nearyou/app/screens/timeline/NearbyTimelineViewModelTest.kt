@@ -3,6 +3,7 @@ package id.nearyou.app.screens.timeline
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
+import id.nearyou.app.data.post.FakePostDeleteBackend
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.post.LikeOutcome
 import id.nearyou.app.profile.FakeProfileFlow
@@ -12,6 +13,7 @@ import id.nearyou.app.timeline.NearbyPostDto
 import id.nearyou.app.timeline.NearbyTimelineOutcome
 import id.nearyou.app.timeline.fakeNearbyPost
 import id.nearyou.distance.LatLng
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +51,7 @@ class NearbyTimelineViewModelTest {
         likeFlow: FakeLikeFlow = FakeLikeFlow(),
         profileFlow: FakeProfileFlow = FakeProfileFlow(),
         premiumConfirmed: StateFlow<Boolean> = MutableStateFlow(false),
+        deleteBackend: FakePostDeleteBackend = FakePostDeleteBackend(),
     ) = NearbyTimelineViewModel(
         flow,
         likeFlow,
@@ -56,6 +59,7 @@ class NearbyTimelineViewModelTest {
         FakeSelfUserId("self"),
         FakeReportSubmitter(),
         FakeBlockSubmitter(),
+        deleteBackend.repository,
         premiumConfirmed,
     )
 
@@ -171,6 +175,7 @@ class NearbyTimelineViewModelTest {
                 FakeSelfUserId("self"),
                 FakeReportSubmitter(),
                 FakeBlockSubmitter(),
+                FakePostDeleteBackend().repository,
             )
 
         viewModel.toggleLike("p1", currentlyLiked = false)
@@ -194,6 +199,7 @@ class NearbyTimelineViewModelTest {
                 FakeSelfUserId("self"),
                 FakeReportSubmitter(),
                 FakeBlockSubmitter(),
+                FakePostDeleteBackend().repository,
             )
 
         viewModel.toggleLike("p1", currentlyLiked = false)
@@ -215,6 +221,7 @@ class NearbyTimelineViewModelTest {
                 FakeSelfUserId("self"),
                 FakeReportSubmitter(),
                 FakeBlockSubmitter(),
+                FakePostDeleteBackend().repository,
             )
 
         viewModel.toggleLike("p1", currentlyLiked = false)
@@ -234,6 +241,7 @@ class NearbyTimelineViewModelTest {
                 FakeSelfUserId("self"),
                 FakeReportSubmitter(),
                 FakeBlockSubmitter(),
+                FakePostDeleteBackend().repository,
             )
 
         viewModel.toggleLike("p1", currentlyLiked = false)
@@ -254,6 +262,7 @@ class NearbyTimelineViewModelTest {
                 FakeSelfUserId("self"),
                 FakeReportSubmitter(),
                 FakeBlockSubmitter(),
+                FakePostDeleteBackend().repository,
             )
 
         viewModel.toggleLike("p1", currentlyLiked = false)
@@ -643,6 +652,52 @@ class NearbyTimelineViewModelTest {
 
         assertTrue(viewModel.isRefreshing.value, "the key-driven reload is a refresh (isRefreshing), not a re-skeleton")
         assertTrue(viewModel.outcome.value is NearbyTimelineOutcome.Loaded, "the prior list stays mounted")
+    }
+
+    // ---- mobile-post-deletion ----
+
+    private fun NearbyTimelineViewModel.contentIds(): List<String> =
+        (uiState.value as? NearbyTimelineUiState.Content)?.posts?.map { it.id } ?: emptyList()
+
+    @Test
+    fun deleteActionFor_isOwnOnly_andFailClosed() {
+        val viewModel =
+            viewModelWith(FakeNearbyTimelineFlow(loadedWith(fakeNearbyPost(id = "mine", authorUserId = "own"), fakeNearbyPost(id = "theirs"))))
+        assertNull(viewModel.deleteActionFor("mine", selfUserId = null), "unresolved self id → no delete item")
+        assertNull(viewModel.deleteActionFor("theirs", selfUserId = "own"), "another author's post → no delete item")
+        assertNull(viewModel.deleteActionFor("gone", selfUserId = "own"), "post not in the loaded set → no delete item")
+        viewModel.deleteActionFor("mine", selfUserId = "own")!!.invoke()
+        assertEquals("mine", viewModel.deleteTarget.value)
+    }
+
+    @Test
+    fun deleteConfirmed_removesTheCardOptimistically_andAFailureRestoresItInPlace() {
+        val backend = FakePostDeleteBackend(HttpStatusCode.InternalServerError).apply { gate = CompletableDeferred() }
+        val flow =
+            FakeNearbyTimelineFlow(
+                loadedWith(fakeNearbyPost(id = "a"), fakeNearbyPost(id = "mine", authorUserId = "own"), fakeNearbyPost(id = "b")),
+            )
+        val viewModel = viewModelWith(flow, deleteBackend = backend)
+        viewModel.activateUiState()
+        val loads = flow.loadInvocationCount
+
+        viewModel.deleteActionFor("mine", "own")!!.invoke()
+        viewModel.onDeleteConfirmed()
+        assertEquals(listOf("a", "b"), viewModel.contentIds(), "the card leaves while the DELETE is in flight")
+
+        backend.gate!!.complete(Unit)
+        assertEquals(listOf("a", "mine", "b"), viewModel.contentIds(), "a failed delete restores the card at its index")
+        assertTrue(viewModel.deleteFailed.value)
+        assertEquals(loads, flow.loadInvocationCount, "no refetch either way")
+    }
+
+    @Test
+    fun deletingTheLastPost_projectsEmpty() {
+        val viewModel = viewModelWith(FakeNearbyTimelineFlow(loadedWith(fakeNearbyPost(id = "mine", authorUserId = "own"))))
+        viewModel.activateUiState()
+        viewModel.deleteActionFor("mine", "own")!!.invoke()
+        viewModel.onDeleteConfirmed()
+        assertEquals(NearbyTimelineUiState.Empty, viewModel.uiState.value)
     }
 
     // Activates the WhileSubscribed(5000) uiState share (on the Unconfined Main) so uiState.value reflects

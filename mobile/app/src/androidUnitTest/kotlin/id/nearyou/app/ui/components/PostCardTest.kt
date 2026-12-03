@@ -77,6 +77,7 @@ class PostCardTest {
         darkTheme: Boolean = false,
         onReport: (() -> Unit)? = null,
         onBlock: (() -> Unit)? = null,
+        onDelete: (() -> Unit)? = null,
     ) {
         NearYouTheme(darkTheme = darkTheme) {
             PostCard(
@@ -87,6 +88,7 @@ class PostCardTest {
                 onOpenProfile = onOpenProfile,
                 onReport = onReport,
                 onBlock = onBlock,
+                onDelete = onDelete,
             )
         }
     }
@@ -185,6 +187,7 @@ class PostCardTest {
             onNodeWithTag(POST_CARD_KEBAB_TAG).performClick()
             onNodeWithTag(POST_CARD_BLOCK_ITEM_TAG).assertIsDisplayed()
             onNodeWithTag(POST_CARD_REPORT_ITEM_TAG).assertDoesNotExist()
+            onNodeWithTag(POST_CARD_DELETE_ITEM_TAG).assertDoesNotExist()
         }
 
     @Test
@@ -193,6 +196,36 @@ class PostCardTest {
             setContent { Card(model = model(), onReport = {}) }
             onNodeWithTag(POST_CARD_KEBAB_TAG).performClick()
             onNodeWithTag(POST_CARD_REPORT_ITEM_TAG).assertIsDisplayed()
+            onNodeWithTag(POST_CARD_BLOCK_ITEM_TAG).assertDoesNotExist()
+            onNodeWithTag(POST_CARD_DELETE_ITEM_TAG).assertDoesNotExist()
+        }
+
+    // ---- mobile-post-deletion: the own-post "Hapus postingan" item ----
+
+    @Test
+    fun kebabHapusFiresOnDelete_withoutFiringOpenOrOpenProfile() =
+        runComposeUiTest {
+            var deleted = 0
+            var opened = 0
+            var profile = 0
+            setContent {
+                Card(model = model(), onOpen = { opened++ }, onOpenProfile = { profile++ }, onDelete = { deleted++ })
+            }
+            onNodeWithTag(POST_CARD_KEBAB_TAG).performClick()
+            onNodeWithText("Hapus postingan").assertIsDisplayed()
+            onNodeWithTag(POST_CARD_DELETE_ITEM_TAG).performClick()
+            assertEquals(1, deleted, "the Hapus item fires onDelete exactly once")
+            assertEquals(0, opened, "the kebab flow does NOT fire the whole-card onOpen")
+            assertEquals(0, profile, "the kebab flow does NOT fire the identity onOpenProfile")
+        }
+
+    @Test
+    fun anOwnPostMenu_offersOnlyHapus() =
+        runComposeUiTest {
+            setContent { Card(model = model(), onDelete = {}) }
+            onNodeWithTag(POST_CARD_KEBAB_TAG).performClick()
+            onNodeWithTag(POST_CARD_DELETE_ITEM_TAG).assertIsDisplayed()
+            onNodeWithTag(POST_CARD_REPORT_ITEM_TAG).assertDoesNotExist()
             onNodeWithTag(POST_CARD_BLOCK_ITEM_TAG).assertDoesNotExist()
         }
 
