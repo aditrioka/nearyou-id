@@ -86,7 +86,7 @@ All admin actions:
 
 ### Privacy Downgrade Flow (Premium to Free)
 
-> **Status: shipped** (`privacy-flip-worker`, 2026-06-17). The RevenueCat webhook schedules/clears `users.privacy_flip_scheduled_at` (private profiles, idempotent `COALESCE` on `EXPIRATION`; cleared on re-activation) and emits `privacy_flip_warning`; the hourly `/internal/privacy-flip-worker` (OIDC-gated, mounted in `Application.kt`) applies the flip + writes a `system_privacy_flip_applied` audit row. Step 5's "busts the Redis profile cache" is currently a **no-op** — profile reads are uncached, so the flip is immediately visible via `JdbcUserProfileReader`'s grace short-circuit ([#332](https://github.com/aditrioka/nearyou-id/issues/332) tracks wiring it if a profile read-cache lands).
+> **Status: shipped** (`privacy-flip-worker`, 2026-06-17). The RevenueCat webhook schedules/clears `users.privacy_flip_scheduled_at` (private profiles, idempotent `COALESCE` on `EXPIRATION`; cleared on re-activation) and emits `privacy_flip_warning`; the hourly `/internal/privacy-flip-worker` (OIDC-gated, mounted in `Application.kt`) applies the flip + writes a `system_privacy_flip_applied` audit row. Step 5's "busts the Redis profile cache" is currently a **no-op** — profile reads are uncached, so the flip is immediately visible via `JdbcUserProfileReader`'s grace short-circuit. **Invariant (migrated from follow-up #332):** whoever adds a profile read-cache MUST bust it from the privacy-flip worker in the same flip.
 
 When a user with `private_profile_opt_in = TRUE` downgrades to Free (RevenueCat `EXPIRATION` or grace elapse):
 
@@ -94,7 +94,7 @@ When a user with `private_profile_opt_in = TRUE` downgrades to Free (RevenueCat 
 2. Inserts a `notifications` row, `type = 'privacy_flip_warning'`, scheduled deadline in `body_data`
 3. Sends FCM push + in-app banner (user-facing text: `03-UX-Design.md`)
 4. Re-subscribe before the deadline: handler clears `privacy_flip_scheduled_at` on the `premium_active` transition
-5. Deadline elapses: the hourly `/internal/privacy-flip-worker` flips `private_profile_opt_in = FALSE`, busts the Redis profile cache, writes an audit log entry
+5. Deadline elapses: the hourly `/internal/privacy-flip-worker` flips `private_profile_opt_in = FALSE` (only while `subscription_status = 'free'` — a row whose stored subscription reads premium is left OVERDUE on the admin Privacy Flip Monitor, where an owner/admin resolves it), busts the Redis profile cache, writes an audit log entry
 
 During the 72h window the user is **still effectively private** via app-layer short-circuit (`privacy_flip_scheduled_at IS NOT NULL AND NOW() < privacy_flip_scheduled_at`) — the schema-level formula `private_profile_opt_in AND premium_status` resolves FALSE during the window, so the UX layer explicitly owns honouring the grace.
 
