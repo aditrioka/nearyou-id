@@ -23,8 +23,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.consent.ConsentFlow
 import id.nearyou.app.consent.ConsentOutcome
+import id.nearyou.app.consent.ConsentReconciler
 import id.nearyou.app.data.consent.ConsentSnapshotStore
-import id.nearyou.app.diagnostics.CrashReportingController
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.consent_ads_desc
 import id.nearyou.resources.generated.resources.consent_ads_label
@@ -57,11 +57,8 @@ fun ConsentSettingsScreen(
 ) {
     val flow = koinInject<ConsentFlow>()
     val snapshotStore = koinInject<ConsentSnapshotStore>()
-    val crashController = koinInject<CrashReportingController>()
-    val viewModel =
-        viewModel {
-            ConsentSettingsViewModel(flow, snapshotStore, onCrashConsentChanged = crashController::applyConsent)
-        }
+    val reconciler = koinInject<ConsentReconciler>()
+    val viewModel = viewModel { ConsentSettingsViewModel(flow, snapshotStore, reconciler) }
 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val outcome = state.outcome

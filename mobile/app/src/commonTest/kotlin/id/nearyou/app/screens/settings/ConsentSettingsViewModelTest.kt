@@ -2,6 +2,7 @@ package id.nearyou.app.screens.settings
 
 import androidx.lifecycle.ViewModelStore
 import id.nearyou.app.consent.ConsentOutcome
+import id.nearyou.app.consent.ConsentReconciler
 import id.nearyou.app.consent.FakeConsentFlow
 import id.nearyou.app.data.consent.ConsentSnapshot
 import id.nearyou.app.data.consent.InMemoryConsentSnapshotStore
@@ -44,11 +45,14 @@ class ConsentSettingsViewModelTest {
         Dispatchers.resetMain()
     }
 
+    // Production shares ONE reconciler (Koin single) across screens and sign-in; a test passes one to share it.
     private fun newVm(
         flow: FakeConsentFlow,
         store: InMemoryConsentSnapshotStore,
+        reconciler: ConsentReconciler? = null,
         onCrashConsentChanged: (Boolean) -> Unit = {},
-    ) = ConsentSettingsViewModel(flow, store, onCrashConsentChanged).also { v -> collectors.launch { v.uiState.collect {} } }
+    ) = ConsentSettingsViewModel(flow, store, reconciler ?: ConsentReconciler(flow, store, onCrashConsentChanged))
+        .also { v -> collectors.launch { v.uiState.collect {} } }
 
     private fun ConsentSettingsViewModel.toggles() =
         uiState.value.let { ConsentSnapshot(analytics = it.analytics, crash = it.crash, adsPersonalization = it.ads) }
@@ -252,5 +256,39 @@ class ConsentSettingsViewModelTest {
         gate.complete(Unit)
         assertEquals(ConsentSnapshot(analytics = false, crash = false, adsPersonalization = false), store.read())
         assertEquals(listOf(false), applied)
+    }
+
+    @Test
+    fun aSaveThatLandsAfterANewSessionStarted_doesNotMirrorOntoTheNewAccount() {
+        val gate = CompletableDeferred<Unit>()
+        val flow = FakeConsentFlow(outcome = ConsentOutcome.Success, gate = gate)
+        val store = InMemoryConsentSnapshotStore()
+        val applied = mutableListOf<Boolean>()
+        val reconciler = ConsentReconciler(flow, store) { applied += it }
+        val vm = newVm(flow, store, reconciler)
+        vm.setCrash(false)
+        vm.save()
+        // Logout + sign-in as account B while A's PATCH hangs: the session start clears the mirror, B's read fills it.
+        reconciler.clear()
+        val accountB = ConsentSnapshot(analytics = true, crash = true, adsPersonalization = true)
+        store.write(accountB)
+        gate.complete(Unit)
+        assertEquals(accountB, store.read())
+        assertEquals(emptyList(), applied)
+    }
+
+    @Test
+    fun aReadAnsweredBeforeAnotherScreensSaveLanded_isDiscarded() {
+        val fetchGate = CompletableDeferred<Unit>()
+        val store = InMemoryConsentSnapshotStore()
+        val stale = ConsentSnapshot(analytics = true, crash = true, adsPersonalization = true)
+        val reconciler = ConsentReconciler(FakeConsentFlow(fetched = stale, fetchGate = fetchGate), store) {}
+        // A re-entered Settings instance whose read is in flight while the earlier instance's save lands.
+        newVm(FakeConsentFlow(), store, reconciler)
+        val saver = newVm(FakeConsentFlow(outcome = ConsentOutcome.Success), store, reconciler)
+        saver.setCrash(false)
+        saver.save()
+        fetchGate.complete(Unit)
+        assertEquals(ConsentSnapshot(analytics = false, crash = false, adsPersonalization = false), store.read())
     }
 }

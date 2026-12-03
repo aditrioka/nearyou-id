@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
 import id.nearyou.app.consent.ConsentFlow
 import id.nearyou.app.consent.ConsentOutcome
+import id.nearyou.app.consent.ConsentReconciler
 import id.nearyou.app.consent.FakeConsentFlow
 import id.nearyou.app.data.consent.ConsentSnapshot
 import id.nearyou.app.data.consent.ConsentSnapshotStore
@@ -64,6 +65,7 @@ class ConsentSettingsScreenTest {
                             CrashReporterConfig(dsn = "", environment = "test", release = "test"),
                         )
                     }
+                    single { ConsentReconciler(get(), get(), get<CrashReportingController>()::applyConsent) }
                 },
             )
         }

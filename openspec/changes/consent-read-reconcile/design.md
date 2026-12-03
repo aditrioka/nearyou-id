@@ -82,9 +82,11 @@ Found while tracing the sign-in path: the shared `HttpClient`'s `Auth { bearer }
 - Nothing after the guard suspends, so on a main-confined caller the guard, the write and the caller's state apply form one atomic step. The guard is what stops a stale read from clobbering a newer local save. Callers make "the user acted" sticky (a `touched` flag that never resets), so a read landing after a failed save is discarded too.
 - **A V2-default read is not written into an empty mirror.** The snapshot doubles as the re-gate's completion flag, and the server cannot tell never-confirmed defaults from confirmed ones. With no snapshot the gating is identical anyway (analytics/ads off, crash on), so leaving it empty keeps the #199 re-gate pending for a never-confirmed account. A non-empty mirror is always overwritten, so a confirmed device still follows a change back to the defaults.
 - `clear()` drops the mirror at session start (D9).
-- Two callers:
+- Callers, all sharing the one Koin single:
   - `AuthRepository`, on sign-in;
-  - `ConsentSettingsViewModel`, on entry, with guard = "the user has not touched a toggle or saved".
+  - `ConsentSettingsViewModel`, on entry, with guard = "the user has not touched a toggle or saved";
+  - the debug `DevTestLoginActivity` / `StagingTestLoginActivity`, which start a session like a real sign-in.
+- **A generation guards against cross-screen and cross-session staleness.** `clear()` and a mirrored Settings save (`mirrorSubmitted`) bump it. A read discards itself if the generation moved while it was in flight (another screen's save landed, or a new session started). A save takes the generation before its PATCH and mirrors only if no session started since, so a save that outlives its screen (the docs/11 §2.2 `NonCancellable` must-complete write) never lands on the next account's mirror. Main-confined like every caller, so a plain counter.
 - Single concrete class, no interface: its dependencies are already seams (`ConsentFlow`, `ConsentSnapshotStore`, a lambda).
 - Alternative considered: duplicate the write-and-apply in each caller. Rejected: two copies of a privacy-relevant ordering.
 

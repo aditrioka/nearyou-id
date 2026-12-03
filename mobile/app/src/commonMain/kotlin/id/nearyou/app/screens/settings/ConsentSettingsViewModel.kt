@@ -43,12 +43,11 @@ data class ConsentSettingsUiState(
  */
 class ConsentSettingsViewModel(
     private val flow: ConsentFlow,
-    private val snapshotStore: ConsentSnapshotStore,
-    // mobile-crash-reporting — apply the new `crash` consent immediately on a successful save or reconcile
-    // (close on decline / re-init on re-consent), per docs/06 § Enforcement "toggles apply immediately".
-    // Defaults no-op so the screen/tests that don't wire it are unaffected; the screen passes
-    // `CrashReportingController::applyConsent`.
-    private val onCrashConsentChanged: (Boolean) -> Unit = {},
+    snapshotStore: ConsentSnapshotStore,
+    // The app-wide reconciler (Koin single): it mirrors the read or the save to the snapshot AND applies the
+    // `crash` value at once (mobile-crash-reporting, docs/06 § Enforcement "toggles apply immediately"), and its
+    // generation lets a save outlive this screen without landing on another account's mirror.
+    private val reconciler: ConsentReconciler,
 ) : ViewModel() {
     private data class VmState(
         val toggles: ConsentSnapshot,
@@ -83,7 +82,7 @@ class ConsentSettingsViewModel(
         viewModelScope.launch {
             // The guard is evaluated after the read on the main-confined scope, so it and the toggle update
             // below see the same state — a save that started while the read was in flight wins.
-            ConsentReconciler(flow, snapshotStore, onCrashConsentChanged)
+            reconciler
                 .reconcile { !state.value.touched }
                 ?.let { server -> state.update { it.copy(toggles = server) } }
         }
@@ -99,6 +98,7 @@ class ConsentSettingsViewModel(
         if (state.value.inFlight) return
         state.update { it.copy(inFlight = true, touched = true) }
         val submitted = state.value.toggles
+        val generation = reconciler.generation()
         viewModelScope.launch {
             try {
                 // docs/11 §2.2 must-complete write: leaving Settings mid-PATCH must not abort it, nor skip mirroring
@@ -106,10 +106,7 @@ class ConsentSettingsViewModel(
                 val result =
                     withContext(NonCancellable) {
                         flow.submitConsent(submitted.analytics, submitted.crash, submitted.adsPersonalization).also { r ->
-                            if (r == ConsentOutcome.Success) {
-                                snapshotStore.write(submitted)
-                                onCrashConsentChanged(submitted.crash)
-                            }
+                            if (r == ConsentOutcome.Success) reconciler.mirrorSubmitted(submitted, since = generation)
                         }
                     }
                 state.update { it.copy(outcome = result) }

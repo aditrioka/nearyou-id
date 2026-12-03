@@ -30,7 +30,7 @@
 
 - [x] 5.1 `ConsentViewModel`: on init read via `consentFlow.fetchConsent()`; apply to the toggles only while untouched (sticky: no toggle change, no continue); never write the snapshot from the read; a `crash = false` read applies the decline at once
 - [x] 5.2 commonTest `ConsentViewModelTest`: read shown before acting and NOT persisted; read after toggle discarded (no crash callback); read after a failed continue discarded; crash decline applied at once; unavailable read keeps defaults
-- [x] 5.3 Keep `ConsentScreenTest` / iOS `ConsentFlowIosTest` MockEngine handlers correct now that entry issues a GET (route the GET explicitly; assert the canonical PATCH body unchanged)
+- [x] 5.3 N/A as worded: `ConsentScreenTest` / iOS `ConsentFlowIosTest` drive a `FakeConsentFlow` (no MockEngine), whose read returns `null` by default, so entry's GET needs no handler; the PATCH-body assertions are unchanged
 
 ## 6. Mobile — snapshot `clear()`
 
@@ -45,6 +45,8 @@
 - [x] 7.4 Review fix: `AuthFlow.clearCachedBearerTokens()`; `SettingsViewModel.confirmLogout` calls it right after the store wipe; `SettingsLogoutViewModelTest` pins that the next request carries no signed-out bearer
 - [x] 7.5 Review fix: the mirror clear moves before the token write; `AuthRepositorySessionStartTest` pins the order and that the sign-in consent GET (real `ConsentRepository`) carries the new account's bearer
 - [x] 7.6 Review fix: the debug `DevTestLoginActivity` / `StagingTestLoginActivity` start a session like a real sign-in (mirror clear → token write → bearer clear → bounded reconcile)
+- [x] 7.7 Review fix (round 2): the sign-in reconcile contains a local throw (snapshot store, crash-SDK init/close) — sign-in still returns `Success` and the billing bind is not cancelled
+- [x] 7.8 Review fix (round 2): `ConsentReconciler` keeps a generation (bumped by `clear()` and by a mirrored save); a read or a Settings save that began under an older generation is discarded, so a save outliving its screen never lands on the next account's mirror and a stale read never overwrites a newer save. `ConsentSettingsViewModel` uses the shared Koin reconciler
 
 ## 8. Docs
 

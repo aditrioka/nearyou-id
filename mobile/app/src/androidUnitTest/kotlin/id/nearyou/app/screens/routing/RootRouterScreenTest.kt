@@ -1,6 +1,9 @@
 package id.nearyou.app.screens.routing
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -176,6 +179,10 @@ class RootRouterScreenTest {
             onNodeWithText(SIGNIN_MARKER).assertDoesNotExist()
             waitUntil(timeoutMillis = 5_000) { consentFlow.fetchInvocationCount == 1 }
             waitForIdle()
+            val switches = onAllNodes(isToggleable())
+            switches[0].assertIsOn()
+            switches[1].assertIsOff()
+            switches[2].assertIsOn()
         }
         // …but the read alone never satisfies the gate: nothing is persisted until a confirmed submit.
         assertNull(store.read())

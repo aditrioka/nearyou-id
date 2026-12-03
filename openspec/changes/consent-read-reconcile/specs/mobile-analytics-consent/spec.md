@@ -133,6 +133,22 @@ This resolves GitHub issue [#199](https://github.com/aditrioka/nearyou-id/issues
 - **WHEN** the app launches and `RootRouterScreen` resolves the start destination
 - **THEN** `backStack.replaceAll(SignInRoute)` is invoked — the consent check never runs on the unauthenticated branch
 
+### Requirement: Onboarding ConsentScreen persists the submitted consent to the durable snapshot
+
+On a successful onboarding consent submit (`PATCH /api/v1/user/consent` → `200`), `ConsentScreen` SHALL persist the submitted triple to the durable `ConsentSnapshotStore` once its PATCH returns `200` (mirroring `ConsentSettingsScreen`), so a user who consents only at onboarding has a durable snapshot for later consumers (the analytics tracker, the crash gate, and settings seeding). The `200` body is the same triple, so the snapshot still mirrors exactly what the server stored. It SHALL persist only on `200` (never on a failed submit), keeping the snapshot a faithful mirror of the last server-acknowledged state — not a client-side guess.
+
+#### Scenario: A successful onboarding submit persists the submitted triple
+
+- **GIVEN** `ConsentScreen` with Analytics toggled ON and a MockEngine responding `200 {"analytics": true, "crash": true, "ads_personalization": false}`
+- **WHEN** continue is tapped and the snapshot is read back from the store
+- **THEN** the persisted snapshot is `{analytics = true, crash = true, ads_personalization = false}` (the submitted triple the server acknowledged)
+
+#### Scenario: A failed onboarding submit leaves the snapshot unwritten
+
+- **GIVEN** `ConsentScreen` and a MockEngine responding `503`
+- **WHEN** continue is tapped and the snapshot is read back
+- **THEN** no snapshot was written by this submit (the store retains its prior value, or remains absent for a first-run user)
+
 ## ADDED Requirements
 
 ### Requirement: A new session clears the consent mirror and sign-in reconciles it from the server

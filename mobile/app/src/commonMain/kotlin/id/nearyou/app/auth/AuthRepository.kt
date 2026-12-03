@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDate
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
@@ -118,7 +119,22 @@ class AuthRepository(
     private suspend fun afterSignIn() {
         coroutineScope {
             launch { bindBillingIdentity() }
-            launch { consentReconciler?.let { withTimeoutOrNull(CONSENT_RECONCILE_TIMEOUT) { it.reconcile() } } }
+            launch { consentReconciler?.let { reconcileConsent(it) } }
+        }
+    }
+
+    /**
+     * The read already maps every transport / HTTP / parse failure to "unavailable"; this also contains a local
+     * throw (the snapshot store, the crash SDK's init/close) — the tokens are persisted, so sign-in has succeeded
+     * and must not throw past it (nor cancel the sibling billing bind).
+     */
+    private suspend fun reconcileConsent(reconciler: ConsentReconciler) {
+        try {
+            withTimeoutOrNull(CONSENT_RECONCILE_TIMEOUT) { reconciler.reconcile() }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (cause: Throwable) {
+            diagnosticLog("consent_reconcile_failed: ${cause::class.simpleName}")
         }
     }
 

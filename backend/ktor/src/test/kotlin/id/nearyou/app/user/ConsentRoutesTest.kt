@@ -321,9 +321,10 @@ class ConsentRoutesTest : StringSpec({
 
     suspend fun io.ktor.server.testing.ApplicationTestBuilder.getConsent(
         jwt: String?,
+        path: String = "/api/v1/user/consent",
     ): Pair<HttpStatusCode, Triple<Boolean, Boolean, Boolean>?> {
         val resp =
-            client.get("/api/v1/user/consent") {
+            client.get(path) {
                 if (jwt != null) header(HttpHeaders.Authorization, "Bearer $jwt")
             }
         if (resp.status != HttpStatusCode.OK) return resp.status to null
@@ -371,9 +372,29 @@ class ConsentRoutesTest : StringSpec({
             setConsent(uA, analytics = true, crash = false, ads = true)
             withConsent {
                 getConsent(jwtB) shouldBe (HttpStatusCode.OK to V2_DEFAULT)
+                // A smuggled target id is ignored: the read is keyed on the JWT `sub` only.
+                getConsent(jwtB, "/api/v1/user/consent?user_id=$uA") shouldBe (HttpStatusCode.OK to V2_DEFAULT)
             }
         } finally {
             cleanup(uA, uB)
+        }
+    }
+
+    "4.3b a shadow-banned caller reads their own consent (own-row read, no visibility filter)" {
+        val (uid, jwt) = seedUser()
+        try {
+            setConsent(uid, analytics = true, crash = false, ads = true)
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("UPDATE users SET is_shadow_banned = TRUE WHERE id = ?").use { ps ->
+                    ps.setObject(1, uid)
+                    ps.executeUpdate()
+                }
+            }
+            withConsent {
+                getConsent(jwt) shouldBe (HttpStatusCode.OK to Triple(true, false, true))
+            }
+        } finally {
+            cleanup(uid)
         }
     }
 
@@ -384,6 +405,11 @@ class ConsentRoutesTest : StringSpec({
             withConsent {
                 getConsent(jwt) shouldBe (HttpStatusCode.OK to Triple(true, true, false))
             }
+            // Every key missing, then every key an explicit JSON null: each falls back on its own V2 value.
+            setRawConsent(uid, "{}")
+            withConsent { getConsent(jwt) shouldBe (HttpStatusCode.OK to V2_DEFAULT) }
+            setRawConsent(uid, """{"analytics":null,"crash":null,"ads_personalization":null}""")
+            withConsent { getConsent(jwt) shouldBe (HttpStatusCode.OK to V2_DEFAULT) }
         } finally {
             cleanup(uid)
         }

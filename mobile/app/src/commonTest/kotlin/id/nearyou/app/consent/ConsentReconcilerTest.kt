@@ -47,6 +47,35 @@ class ConsentReconcilerTest {
         }
 
     @Test
+    fun aSessionStartDuringTheRead_discardsIt() =
+        runTest {
+            // The previous account's read (e.g. a Settings entry) is still in flight when the next sign-in clears.
+            val readGate = CompletableDeferred<Unit>()
+            val h = Harness(server, readGate)
+            val result = async { h.reconciler.reconcile() }
+            testScheduler.runCurrent()
+            h.reconciler.clear()
+            readGate.complete(Unit)
+            assertNull(result.await())
+            assertNull(h.store.read())
+            assertEquals(emptyList(), h.applied)
+        }
+
+    @Test
+    fun aMirroredSave_isWritten_unlessASessionStartedSince() {
+        val h = Harness(null)
+        h.reconciler.mirrorSubmitted(server, since = h.reconciler.generation())
+        assertEquals(server, h.store.read())
+        assertEquals(listOf(false), h.applied)
+
+        val before = h.reconciler.generation()
+        h.reconciler.clear()
+        h.reconciler.mirrorSubmitted(V2_DEFAULT_CONSENT, since = before)
+        assertNull(h.store.read())
+        assertEquals(listOf(false), h.applied)
+    }
+
+    @Test
     fun aGuardWithdrawnDuringTheRead_changesNothing() =
         runTest {
             val readGate = CompletableDeferred<Unit>()

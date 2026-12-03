@@ -197,10 +197,12 @@ class ConsentRepositoryTest {
         }
 
     @Test
-    fun `fetchConsent maps an unparseable 200 to null`() =
+    fun `fetchConsent maps an unparseable 200 to null with a status-only diagnostic`() =
         runTest {
-            val repo = repo { respond("""{"analytics":"yes"}""", HttpStatusCode.OK, JSON_HEADERS) }
+            val logged = mutableListOf<String>()
+            val repo = repo(diagnosticLog = { logged += it }) { respond("""{"analytics":"yes"}""", HttpStatusCode.OK, JSON_HEADERS) }
             assertNull(repo.fetchConsent())
+            assertEquals(listOf("consent_read_failed: status=200"), logged)
         }
 
     @Test

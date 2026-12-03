@@ -21,7 +21,9 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.JsonElement
 import kotlin.test.Test
@@ -64,6 +66,8 @@ class AuthRepositorySessionStartTest {
         accessToken: String = SUB_USER_123_JWT,
         // Route the reconcile through the real ConsentRepository over [client] (so its GET's bearer is observable).
         realConsentRead: Boolean = false,
+        // The crash gate throws (a crash-SDK init failure) — sign-in must still succeed.
+        crashApplyThrows: Boolean = false,
     ) {
         val consentStore = InMemoryConsentSnapshotStore()
 
@@ -111,6 +115,7 @@ class AuthRepositorySessionStartTest {
                 installLogging = false,
                 nowMillis = { 0L },
             )
+        val purchaseController = premiumLogInGate?.let { gate -> FakePurchaseController().apply { logInGate = gate } }
         val repo =
             AuthRepository(
                 googleSignIn = FakeGoogleSignInGateway(GoogleSignInResult.Success("g-id", "Test User", null)),
@@ -120,18 +125,14 @@ class AuthRepositorySessionStartTest {
                 crashReporter = crashReporter,
                 analytics = ConsentGatedAnalyticsTracker(analyticsDelegate, consentStore),
                 premiumEntitlement =
-                    premiumLogInGate?.let { gate ->
-                        PremiumEntitlementSession(
-                            TokenStoreSelfUserIdProvider(tokenStore),
-                            FakePurchaseController().apply { logInGate = gate },
-                        )
-                    },
+                    purchaseController?.let { PremiumEntitlementSession(TokenStoreSelfUserIdProvider(tokenStore), it) },
                 consentReconciler =
                     ConsentReconciler(
                         if (realConsentRead) ConsentRepository(ConsentApiClient(client)) else consentFlow,
                         consentStore,
                     ) { crash ->
                         events += "apply:$crash user=${crashReporter.lastUserId}"
+                        if (crashApplyThrows) error("crash SDK init failed")
                     },
             )
     }
@@ -176,14 +177,31 @@ class AuthRepositorySessionStartTest {
     @Test
     fun signIn_abandonsAHungReadAtTheTimeout_concurrentlyWithAHungBillingBind() =
         runTest {
-            val h = Harness(fetchGate = CompletableDeferred(), premiumLogInGate = CompletableDeferred())
+            val h =
+                Harness(fetchGate = CompletableDeferred(), premiumLogInGate = CompletableDeferred())
+                    .apply { consentStore.write(OTHER_ACCOUNT) }
             val started = testScheduler.currentTime
             assertEquals(SignInOutcome.Success, h.repo.signInWithGoogle())
             val elapsed = testScheduler.currentTime - started
             // Both bounds hang: concurrent → exactly one 3 s budget (sequential would be 6 s; no bound would never return).
             assertEquals(CONSENT_RECONCILE_TIMEOUT.inWholeMilliseconds, elapsed)
+            assertEquals(listOf("user-123"), checkNotNull(h.purchaseController).loggedInIds, "the billing bind really ran (and hung)")
             assertEquals("user-123", h.crashReporter.lastUserId, "setUser still runs after a timed-out reconcile")
-            assertNull(h.consentStore.read())
+            assertNull(h.consentStore.read(), "the foreign mirror was cleared and nothing replaced it")
+        }
+
+    @Test
+    fun signIn_survivesAReconcileThatThrows_andStillBindsBilling() =
+        runTest {
+            val h =
+                Harness(
+                    fetched = ConsentSnapshot(analytics = false, crash = false, adsPersonalization = false),
+                    premiumLogInGate = CompletableDeferred<Unit>().apply { complete(Unit) },
+                    crashApplyThrows = true,
+                )
+            assertEquals(SignInOutcome.Success, h.repo.signInWithGoogle())
+            assertEquals(listOf("user-123"), checkNotNull(h.purchaseController).loggedInIds)
+            assertEquals("user-123", h.crashReporter.lastUserId)
         }
 
     @Test
@@ -272,7 +290,9 @@ class AuthRepositorySessionStartTest {
             h.tokenStore.write(TokenPair("at-A", "rt-A", Long.MAX_VALUE))
             h.client.get("/api/v1/anything") // caches at-A
             h.tokenStore.clear() // a store-only wipe: the cached at-A survives it
-            assertEquals(SignInOutcome.Success, h.repo.signInWithGoogle())
+            // Real time: the MockEngine answers on another thread, which runTest's virtual clock would race past the
+            // 3 s reconcile bound.
+            assertEquals(SignInOutcome.Success, withContext(Dispatchers.Default) { h.repo.signInWithGoogle() })
             assertEquals(listOf<String?>("Bearer at-A", "Bearer at-B"), h.authorizations)
             assertEquals(ConsentSnapshot(analytics = false, crash = false, adsPersonalization = true), h.consentStore.read())
         }
