@@ -110,7 +110,7 @@ Mockup frames consulted: frame 1 (Beranda feed card, the `.post .head .more` keb
 
 ### D8 — Found-while: two backend readers that a self-delete makes reachable
 - **Referral activity gate.** `ReferralGrantRepository.countInviteePosts` counted every post the invitee authored, deleted or not. Before this change only a CSAM takedown could delete a post, and it bans the author, so the gap was unreachable. With self-delete, an invitee could post twice and delete both posts at once to clear the "≥ 2 posts" leg (`docs/01` § 212) with content nobody ever saw. The count now adds `AND deleted_at IS NULL` (`referral-grant-worker` MODIFIED).
-- **CSAM takedown.** `CsamRepository.tombstoneAffectedPost` ran `UPDATE … WHERE image_id = ? AND deleted_at IS NULL RETURNING id`. If the author self-deleted the image post before the match, the takedown got `null`: no `csam_detected` queue row, and `affected_post_id = null` in the encrypted Kominfo archive metadata and the audit row. The statement now sets `deleted_at = COALESCE(deleted_at, now())` with no `deleted_at` guard, so it always returns the affected post and keeps the first timestamp. A re-trigger stays idempotent: the queue insert is `ON CONFLICT DO NOTHING` and the archive upsert `COALESCE`s each column. This is pinned by a `post-deletion` scenario rather than a `csam-detection` delta, because that capability's text (tombstone the affected post; idempotent) already describes the intended outcome.
+- **CSAM takedown.** `CsamRepository.tombstoneAffectedPost` ran `UPDATE … WHERE image_id = ? AND deleted_at IS NULL RETURNING id`. If the author self-deleted the image post before the match, the takedown got `null`: no `csam_detected` queue row, and `affected_post_id = null` in the encrypted Kominfo archive metadata and the audit row. The statement now sets `deleted_at = COALESCE(deleted_at, now())` with no `deleted_at` guard, so it always returns the affected post and keeps the first timestamp. A re-trigger stays idempotent: the queue insert is `ON CONFLICT DO NOTHING` and the archive upsert `COALESCE`s its mutable columns. `csam-detection` gets a MODIFIED delta for step 2; `post-deletion` keeps a cross-reference.
 - Both are small, single-file, same-layer fixes with no migration, so they ship in this PR under `## Also fixed` (CLAUDE.md found-while rule).
 
 ### Standards conformance (`docs/11`)
@@ -126,7 +126,7 @@ Mockup frames consulted: frame 1 (Beranda feed card, the `.post .head .more` keb
 | Layer | Ships here | Notes |
 |---|---|---|
 | Backend: the write | Yes | `DELETE /api/v1/posts/{post_id}`, D1/D2. |
-| Backend: entity read paths | Yes | Timelines, search, single-post read, like count, replies list, likes, replies, reports, edits, edit history and chat-embed send already exclude `deleted_at` (asserted in tests). The chat message-list embed is changed in D3. |
+| Backend: entity read paths | Yes | Timelines, search, single-post read, like count, replies list, likes, replies, reports, edits, edit history and chat-embed send already exclude `deleted_at`. This change's tests cover the single-post read, timelines, likes, replies, like count and edit history; reports, editing, chat-embed send and search are pinned by their own capability tests. The chat message-list embed is changed in D3. |
 | Backend: non-feed readers | Yes | Referral activity gate excludes deleted posts; CSAM takedown resolves them (D8). The UU PDP data export deliberately keeps them, with `deleted_at`. |
 | Mobile: feed cards | Yes | Nearby + Global, D5. |
 | Mobile: post-detail | Yes | D6. |
