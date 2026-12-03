@@ -12,14 +12,16 @@
 - [x] 2.3 Commit `mobile/app/src/staging/google-services.json`.
 - [x] 2.4 Update the stale "operator applies it later" comments (`mobile/app/build.gradle.kts`, `gradle/libs.versions.toml`) and the `AndroidFcmTokenProvider` KDoc.
 - [x] 2.5 Docs: the `docs/09-Versions.md` firebase-bom row (plugin now applied), and `docs/10-Setup-Checklist.md` § Firebase (staging `google-services.json` done, prod pending).
+- [x] 2.6 Review round 1: bump the plugin 4.4.2 → 4.6.0 (current; first time on the build path) with its own `docs/09` row; fix the remaining "operator Firebase config" comments (manifest service comment, `FcmTokenProvider` / `IncomingPushHandler` KDoc, the iOS pod comment, `dev/docs/sentry-symbol-upload.md`, the `.gitignore` plist note) and the `docs/04` push status (Android client side shipped); record the production-release and auto-init notes on the `docs/10` prod item.
 
 ## 3. Tests
 
 - [x] 3.1 Add `FirebaseClientConfigTest` (androidUnitTest, Robolectric). On `staging` it asserts the generated `google_app_id` equals the nearyou-staging app id; on any other flavor it asserts the resource is absent. Run it under both `testStagingDebugUnitTest` and `testDevDebugUnitTest`.
-- [ ] 3.2 Full mobile JVM suite: `:mobile:app:testStagingDebugUnitTest` green (the registrar / api-client / push-handler suites still pass with the config present).
-- [ ] 3.3 `./gradlew ktlintCheck detekt :lint:detekt-rules:test` green.
-- [x] 3.4 `:mobile:app:assembleDevDebug` green with the plugin's "google-services.json is missing" warning (the config-less path); `:mobile:app:assembleStagingDebug` green with `processStagingDebugGoogleServices` generating the resources.
+- [x] 3.2 Full mobile JVM suite: `:mobile:app:testStagingDebugUnitTest` green (the registrar / api-client / push-handler suites still pass with the config present).
+- [x] 3.3 `./gradlew ktlintCheck detekt :lint:detekt-rules:test` green.
+- [x] 3.4 `:mobile:app:assembleDevDebug` and `:mobile:app:assembleProductionDebug` green with the plugin's "google-services.json is missing" warning (the config-less path); `:mobile:app:assembleStagingDebug` green with `processStagingDebugGoogleServices` generating the resources. One-off negative check: the staging config copied to `src/dev/` fails `processDevDebugGoogleServices` with "No matching client found for package name 'id.nearyou.app.dev'" (the plugin's package check).
 - [ ] 3.5 iOS unaffected: CI `ios-test` lane (`:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64`) green. The plugin only hooks AGP variants.
+- [x] 3.6 `FirebaseClientConfigTest` also asserts `gcm_defaultSenderId` (staging `27815942904`, absent elsewhere); `FcmPushSourceGuardTest` gains the iOS-deferral negative guard: `git ls-files` lists no `GoogleService-Info.plist` under `iosApp/` and the `.gitignore` rule stays (proven to fail on a force-added dummy plist). `FirebaseClientConfigTest` also resolves `app_name`, so its null assertions are not vacuous. `docs/13` mobile recipe gains `testStagingDebugUnitTest`.
 
 ## 4. Live verification (staging, emulator with Google Play services)
 
@@ -27,8 +29,8 @@
 - [x] 4.2 Real "Masuk dengan Google" sign-in, then `POST /api/v1/user/fcm-token` returns `204`, then a `user_fcm_tokens` row exists (`smoketest_adi`, `android`, `app_version 1.0`). It is the first row ever on staging. The backend logs `fcm_token_registered created=true`.
 - [x] 4.3 Logout (`POST /auth/logout` with the device token) returns `204` and removes the row.
 - [x] 4.4 A second account (`rajin_harimau`) likes and replies on the user's post, and the backend logs `fcm_dispatched platform=android` with an FCM message id for both `post_liked` and `post_replied`.
-- [ ] 4.5 The notification renders on the device, and tapping it opens the post detail (screenshots as PR evidence).
-- [ ] 4.6 After task 1.4 (key restricted): re-run 4.2 and confirm token acquisition still succeeds under the narrowed key.
+- [x] 4.5 The notification renders on the device, and tapping it opens the post detail, both warm and from a killed process (screenshots as PR evidence). Run on a fresh `google_apis` AVD: `-read-only` clones of one AVD share the GSF/GCM device id, so FCM delivers to whichever clone holds the connection.
+- [ ] 4.6 After task 1.4 (key restricted): read the key's restrictions back and re-run 4.2, confirming token acquisition still succeeds under the narrowed key (the "committed API key is restricted" scenario). Archive waits on 1.4 + 4.6.
 
 ## 5. Issue bookkeeping
 

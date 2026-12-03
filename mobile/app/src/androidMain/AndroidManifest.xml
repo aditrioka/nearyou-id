@@ -50,9 +50,9 @@
 
         <!--
           mobile-fcm-token-registration — bridges the FCM token-rotation callback (onNewToken) into the
-          commonMain FcmTokenProvider.tokenRefreshes Flow. exported=false (the OS binds it directly). Without
-          a configured FirebaseApp (google-services.json + the google-services plugin = OPERATOR setup), the
-          SDK never dispatches to it — the service is inert, consistent with currentToken() returning null.
+          commonMain FcmTokenProvider.tokenRefreshes Flow. exported=false (the OS binds it directly). Only the
+          staging flavor ships a google-services.json (android-fcm-staging-config); in a flavor without one
+          there is no FirebaseApp, so the SDK never dispatches to it and currentToken() returns null.
         -->
         <service
             android:name=".push.NearYouFirebaseMessagingService"

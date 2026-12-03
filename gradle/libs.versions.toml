@@ -58,7 +58,7 @@ google-cloud-vision = "3.89.0"
 firebase-bom = "33.7.0"
 # android-fcm-staging-config — the Google Services Gradle plugin, applied in :mobile:app with
 # missingGoogleServicesStrategy = WARN so flavors without a google-services.json still build.
-googleServices = "4.4.2"
+googleServices = "4.6.0"
 flyway = "11.10.5"
 h2database = "2.4.240"
 hikaricp = "6.3.3"

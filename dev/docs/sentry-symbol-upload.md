@@ -1,10 +1,11 @@
 # Sentry symbolication upload — operator runbook
 
 `mobile-sentry-crash-reporting` ships crash/error reporting via `:infra:sentry`. Reports work
-**out of the box** but stack traces are **unsymbolicated** until the steps below are applied. Like the
-Firebase `google-services` plugin, the symbol-upload tooling needs operator-only inputs (a Sentry
-org/project + an auth token) and would fail a token-less CI build, so it is **documented here for the
-operator to apply**, not wired into `build.gradle.kts`.
+**out of the box** but stack traces are **unsymbolicated** until the steps below are applied. The
+symbol-upload tooling needs operator-only inputs (a Sentry org/project + an auth token, which is a secret)
+and would fail a token-less CI build, so it is **documented here for the operator to apply**, not wired
+into `build.gradle.kts`. (The Firebase `google-services` plugin is different: its config holds client
+identifiers only, so it is applied and the staging config is committed, `android-fcm-staging-config`.)
 
 Prereqs: a Sentry project (one per environment is fine — `staging` / `production`), and a
 **`SENTRY_AUTH_TOKEN`** with `project:releases` + `org:read` scope (this IS a secret — never commit it;
@@ -20,8 +21,7 @@ or paste the real value into the `SENTRY_DSN` `buildConfigField` for the flavor 
 the `SentryDsn` / `SentryEnvironment` `Info.plist` keys via the scheme's xcconfig.
 
 ## 2. Android — ProGuard/R8 mapping upload (Sentry Android Gradle plugin)
-Add the plugin (it must NOT be committed-and-applied without the token — it would break token-less CI,
-the `google-services` precedent):
+Add the plugin (it must NOT be committed-and-applied without the token — it would break token-less CI):
 ```kotlin
 // mobile/app/build.gradle.kts — operator applies:
 plugins { id("io.sentry.android.gradle") version "<current>" }

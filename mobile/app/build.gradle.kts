@@ -64,8 +64,8 @@ kotlin {
             version = libs.versions.googleSigninIos.get()
         }
         // mobile-fcm-token-registration — Firebase iOS Messaging Pod (token acquisition + refresh on iOS).
-        // The iosApp Xcode project supplies GoogleService-Info.plist + the APNs entitlement (OPERATOR setup,
-        // tied to the separate staging Firebase project per docs/04 § 259); IosFcmTokenProvider returns null
+        // The iosApp Xcode project supplies GoogleService-Info.plist + the APNs entitlement (deferred to the
+        // apple-paid lane, #258; android-fcm-staging-config ships only the Android config); IosFcmTokenProvider returns null
         // when no FirebaseApp is configured, so the app runs without it. The KMP cocoapods plugin links the
         // Pod into the ComposeApp framework (the GoogleSignIn Pod precedent above).
         pod("FirebaseMessaging") {
