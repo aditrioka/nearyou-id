@@ -37,7 +37,7 @@ import org.jetbrains.compose.resources.stringResource
  *   its params default inert, so a host without the action — Following — passes nothing);
  * - ONE [SnackbarHost] fed by the report, block AND delete-failure one-shot messages (each resolved via
  *   `stringResource`, cleared via its own shown-callback once shown — the post-detail snackbar
- *   pattern; a single host so the two actions never stack duplicate hosts in the feed Box). Hosts
+ *   pattern; a single host so the three actions never stack duplicate hosts in the feed Box). Hosts
  *   pass [modifier] to align the snackbar (bottom of the feed Box).
  */
 @Composable

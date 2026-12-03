@@ -484,7 +484,8 @@ class GlobalTimelineViewModelTest {
     @Test
     fun deleteDismissed_issuesNoRequest() {
         val backend = FakePostDeleteBackend()
-        val viewModel = viewModelWith(FakeGlobalTimelineFlow(loadedWith(fakeGlobalPost(id = "mine", authorUserId = own))), deleteBackend = backend)
+        val viewModel =
+            viewModelWith(FakeGlobalTimelineFlow(loadedWith(fakeGlobalPost(id = "mine", authorUserId = own))), deleteBackend = backend)
         viewModel.deleteActionFor("mine", own)!!.invoke()
         viewModel.onDeleteDialogDismissed()
         viewModel.onDeleteConfirmed()

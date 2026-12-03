@@ -711,4 +711,3 @@ class SearchViewModelTest {
         assertTrue(state is SearchUiState.EmptyResults)
     }
 }
-

@@ -28,7 +28,7 @@ import kotlin.test.assertTrue
 
 /**
  * Render coverage of [EmbeddedPostCard] via the Robolectric CMP runner (tasks 8.2 + 8.4): a live card
- * shows the snapshot's author/content/city (NO coordinate) and is tappable; a hard-deleted-source card
+ * shows the snapshot's author/content/city (NO coordinate) and is tappable; a deleted-source card
  * shows the "Post ini sudah dihapus" state and is NOT tappable. The pure projection/banner logic is
  * covered by `EmbeddedPostProjectionTest`.
  */

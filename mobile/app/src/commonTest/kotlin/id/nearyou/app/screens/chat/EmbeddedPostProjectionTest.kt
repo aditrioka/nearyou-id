@@ -125,8 +125,8 @@ class EmbeddedPostProjectionTest {
 
     @Test
     fun deleted_source_post_still_carries_snapshot_with_null_post_id() {
-        // Hard-deleted source post: snapshot present, embeddedPostId null → the "post telah dihapus"
-        // state (the card renders deleted + non-tappable; the row keeps the snapshot, drops the id).
+        // Deleted source post (hard or soft): snapshot present, embeddedPostId null → the "Post ini sudah
+        // dihapus" state (the card renders deleted + non-tappable; the row keeps the snapshot, drops the id).
         val rows = chatMessageRows(merged = listOf(embedMessage(id = "m1", postId = null)), viewerId = "viewer")
         val row = rows.single()
         assertTrue(row.hasEmbeddedPost) // snapshot present → a card renders (in its deleted state)
@@ -171,4 +171,3 @@ class EmbeddedPostProjectionTest {
         assertFalse(row.editedSinceShared, "a deleted card never carries the edited banner")
     }
 }
-

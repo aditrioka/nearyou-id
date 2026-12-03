@@ -87,7 +87,7 @@ class NearbyTimelineViewModel(
 
     /**
      * The single screen state (docs/11 §2.2): the pure [nearbyTimelineUiState] projection folded into the
-     * ViewModel via [stateIn] — computed once per outcome/initial-load change, NOT re-derived in the
+     * ViewModel via [stateIn] — computed once per outcome/initial-load/session-deleted-ids change, NOT re-derived in the
      * composable. `Loading` until the first outcome arrives; the refresh indicator is the separate
      * [isRefreshing] flag (design D3), never folded in here.
      */
