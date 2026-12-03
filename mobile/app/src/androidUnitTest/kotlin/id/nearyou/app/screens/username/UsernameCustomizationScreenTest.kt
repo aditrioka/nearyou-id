@@ -117,6 +117,30 @@ class UsernameCustomizationScreenTest {
         }
     }
 
+    // #335 downgrade race: the self read said Premium (the editor shows), but the tier dropped before the submit
+    // met a 403. The gate keys off "customized", not the stale isPremium, so it still shows the retained copy.
+    @Test
+    fun customizedPremiumRead_thenA403OnSubmit_showsTheRetainedCopy() {
+        installKoin(
+            changeOutcome = UsernameChangeOutcome.PremiumGate,
+            isPremium = true,
+            currentUsername = "dewi.kuliner",
+            usernameLastChangedAt = Instant.parse("2026-08-01T00:00:00Z"),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { UsernameCustomizationScreen(onBack = {}) } } }
+            waitForIdle()
+            onNodeWithTag(USERNAME_FIELD_TAG).performTextInput("newhandle")
+            waitForIdle()
+            onNodeWithTag(USERNAME_SUBMIT_TAG).performClick()
+            waitForIdle()
+            onNodeWithTag(USERNAME_CONFIRM_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(RETAINED).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(GATE_BODY).assertDoesNotExist()
+            onNodeWithTag(USERNAME_GATE_CTA_TAG).assertExists()
+        }
+    }
+
     @Test
     fun customizedBuyerInTheLagWindow_seesTheActivatingNotice_notTheRetainedCopy() {
         installKoin(

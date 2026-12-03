@@ -110,9 +110,11 @@ Feature rules: `02-Product.md` § Premium Username Customization.
 
 ### Entry Point
 
-- Settings > Profil > "Ganti Username"
+- Settings > Akun > "Ganti username"
 - Free user taps: paywall opens with copy "Ganti username adalah fitur Premium" + CTA "Aktifkan Premium"
+  - A Free user who customized before sees the "Username on downgrade" copy instead (§ Paywall & Premium Disclosure), with the same CTA.
 - Premium user taps: enters the customization screen
+  - Inside the 30-day cooldown the row is disabled and shows the countdown (§ Cooldown Messaging).
 
 ### Customization Screen
 

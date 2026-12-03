@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -64,8 +65,12 @@ class SettingsUsernameEntryViewModel(
 ) : ViewModel() {
     private val profile = MutableStateFlow<UserProfile?>(null)
 
+    // Bumped on every refresh so the projection re-samples `now` even when the re-read returns an equal profile
+    // (a StateFlow does not re-emit an equal value) or fails — the day count and the unlock follow the clock.
+    private val resumeTick = MutableStateFlow(0)
+
     val uiState: StateFlow<UsernameEntryState> =
-        combine(profile, effectivePremium) { p, premium ->
+        combine(profile, effectivePremium, resumeTick) { p, premium, _ ->
             p?.let { usernameEntryState(it, premium, now()) } ?: UsernameEntryState.Open
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UsernameEntryState.Open)
 
@@ -76,6 +81,7 @@ class SettingsUsernameEntryViewModel(
     }
 
     fun refresh() {
+        resumeTick.update { it + 1 }
         val flow = profileFlow ?: return
         val ids = selfUserIdProvider ?: return
         if (readJob?.isActive == true) return

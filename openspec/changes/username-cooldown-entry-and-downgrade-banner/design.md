@@ -15,6 +15,7 @@ The backend cooldown is DB-authoritative on `users.username_last_changed_at`. `U
 - **A proactive cooldown state inside the username screen.** The disabled row blocks the normal path into the screen during cooldown. The rare ways in (the Settings read failed, or the user tapped before it landed) still get the authoritative reactive `429 cooldown_active` countdown. A second proactive surface would add a state to the screen without changing what the user learns.
 - **Exposing the field on other-user reads or in admin.** Other users must not learn when someone renamed. The operator already has the Premium Username Change Oversight surface.
 - **Changing the backend cooldown or `PATCH` semantics.** None change.
+- **The username screen's billing-retry gate.** That screen's on-entry gate reads `isPremium` (`premium_active` only), so a billing-retry user who taps the open Settings row meets the gate, now with the retained copy if they customized before. `mobile-premium-username` accepts this ("harmless because re-subscribing is the intended action"); fixing it needs an effective-Premium read on that screen and is not this change.
 - **A downgrade-aware paywall hero.** From the retained gate, "Aktifkan Premium" opens `PaywallRoute(USERNAME)`. Its subheadline stays `username_premium_gate_body`. The paywall sells the feature set; the retained context was already given by the gate one tap earlier.
 - **Shortening the cooldown on re-subscribe.** A Free user who re-buys within 30 days of their last change still waits out the cooldown (`premium-username-customization` § "Re-subscribe re-enables changes without resetting the cooldown"). After the purchase lands, the Settings row then shows that countdown. The banner's "aktifkan Premium" stays true: Premium is what re-enables the change.
 
@@ -22,7 +23,7 @@ The backend cooldown is DB-authoritative on `users.username_last_changed_at`. `U
 
 ### D1. One raw field: `usernameLastChangedAt`, not a server-computed `cooldownRemainingSeconds` / `canChangeUsername`
 
-docs/03 § Cooldown Messaging names this field, and it answers both issues: #333 needs the time, and #335 needs only non-null. A server-computed "seconds remaining" would be skew-free, but it goes stale while Settings stays open, and #335 would still need a second field. The client mirrors the 30-day constant, just as `UsernameFormatGuard` mirrors the backend format rules. The reactive `429` stays authoritative, so device clock skew can only show a wrong day count or leave the row enabled. It can never let a change through.
+docs/03 § Cooldown Messaging names this field, and it answers both issues: #333 needs the time, and #335 needs only non-null. A server-computed "seconds remaining" would be skew-free, but it goes stale while Settings stays open, and #335 would still need a second field. The client mirrors the 30-day constant, just as `UsernameFormatGuard` mirrors the backend format rules. The reactive `429` stays authoritative, so device clock skew can show a wrong day count, enable the row early, or (a clock running behind) keep it disabled for up to the skew (see Risks). It can never let a change through.
 
 **Wire:** self-only, ISO-8601 `Instant.toString()` (the `ChatRoutes` `createdAt` precedent), camelCase, and omitted when null (`explicitNulls = false`). Other-user reads never select the column, so the `SQL_OTHER` path cannot leak it.
 
@@ -34,7 +35,7 @@ The VM exposes ONE `StateFlow<UsernameEntryState>`. It is a `combine(profile, ef
 
 It reads through the existing stateless `ProfileFlow.loadProfile(selfId)` and `SelfUserIdProvider`, the same seam the username screen uses (docs/11 § 2.6; no ApiClient in the VM). Settings resolves both through the screen's existing fail-safe `koin.getOrNull` idiom. An unbound graph (the existing Settings screen tests) or a failed read leaves the state `Open`. That is today's row, so nothing regresses.
 
-**Freshness:** the read runs on init, and the screen forwards every `ON_RESUME` to `refresh()`. That is the docs/11 § 2.3 "data the overlay itself edited" idiom, as in `ProfileScreen`. A guard makes the first resume a no-op while the init load is in flight. A failed re-read keeps the last state. So a return from a successful change shows the 30-day cooldown, and a return from a purchase drops the banner once the tier has flipped.
+**Freshness:** the read runs on init, and the screen forwards every `ON_RESUME` to `refresh()`. That is the docs/11 § 2.3 "data the overlay itself edited" idiom, as in `ProfileScreen`. A guard makes the first resume a no-op while the init load is in flight. A failed re-read keeps the last state. Every `refresh()` also bumps a tick in the `combine`, so the projection re-samples `now` even when the re-read returns an equal profile (a `StateFlow` does not re-emit an equal value) or fails. So a return from a successful change shows the 30-day cooldown, and a return from a purchase drops the banner once the tier has flipped.
 
 ### D3. The projection is a pure function of the profile and `now`
 
@@ -50,7 +51,7 @@ usernameEntryState(profile, effectivePremium, now):
 
 **Billing retry (`effectivePremium`):** the profile's `isPremium` is `premium_active` only, but the backend lets `premium_billing_retry` change usernames. Settings already holds an effective-Premium signal with exactly the backend's set: the hide-distance seed read's `premium` (`GET /api/v1/user/hide-distance`, `subscriptionStatus in PREMIUM_STATES`), exposed as `SettingsViewModel.hideDistancePremium`.
 
-- The entry VM takes that `StateFlow<Boolean>` as a constructor input and ORs it in. This is the `UsernameCustomizationViewModel(premiumConfirmed: StateFlow<Boolean>)` precedent: a flow input, no new request and no new wire field.
+- The entry VM takes that `StateFlow<Boolean>` as a constructor input and ORs it in. It has the shape of the `UsernameCustomizationViewModel(premiumConfirmed: StateFlow<Boolean>)` flow input, but the flow here is owned by a sibling ViewModel in the same entry rather than an app-wide Koin single. That variant is registered in docs/11 § 2.2 by this change. No new request and no new wire field.
 - The two reads land independently, and `combine` re-projects when either arrives.
 - If the hide-distance read fails, the flag stays `false`, so the result falls back to `isPremium`. The reactive paths still govern.
 - The username screen's own gate keeps its documented billing-retry behaviour (out of scope here).

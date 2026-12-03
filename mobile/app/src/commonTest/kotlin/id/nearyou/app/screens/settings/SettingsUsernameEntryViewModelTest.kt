@@ -115,13 +115,14 @@ class SettingsUsernameEntryViewModelTest {
     @Test
     fun vm_failedRead_missingSelfId_andUnboundSeam_allStayOpen() =
         runTest(dispatcher) {
-            val failed =
-                SettingsUsernameEntryViewModel(FakeProfileFlow(ProfileOutcome.NetworkError), FakeSelfUserIdProvider(), now = { NOW })
+            val failedFlow = FakeProfileFlow(ProfileOutcome.NetworkError)
+            val failed = SettingsUsernameEntryViewModel(failedFlow, FakeSelfUserIdProvider(), now = { NOW })
             val noId = FakeProfileFlow()
             val missingId = SettingsUsernameEntryViewModel(noId, FakeSelfUserIdProvider(null), now = { NOW })
             val unbound = SettingsUsernameEntryViewModel(profileFlow = null, selfUserIdProvider = null, now = { NOW })
             listOf(failed, missingId, unbound).forEach { v -> backgroundScope.launch { v.uiState.collect {} } }
             advanceUntilIdle()
+            assertEquals(1, failedFlow.loadCalls, "the read ran and failed (Open is not just the initial value)")
             assertEquals(UsernameEntryState.Open, failed.uiState.value)
             assertEquals(UsernameEntryState.Open, missingId.uiState.value)
             assertEquals(0, noId.loadCalls, "no self id → no read")
@@ -143,6 +144,24 @@ class SettingsUsernameEntryViewModelTest {
             advanceUntilIdle()
             assertEquals(2, flow.loadCalls)
             assertEquals(UsernameEntryState.Retained("dewi.kuliner"), viewModel.uiState.value)
+        }
+
+    @Test
+    fun vm_aResumeReSamplesTheClock_evenWhenTheReReadReturnsTheSameProfile() =
+        runTest(dispatcher) {
+            var clock = NOW
+            val flow = FakeProfileFlow(profileOutcome = selfProfile(isPremium = true, usernameLastChangedAt = NOW - 29.days - 1.hours))
+            val viewModel = SettingsUsernameEntryViewModel(flow, FakeSelfUserIdProvider(), now = { clock })
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+            assertEquals(UsernameEntryState.Cooldown(1), viewModel.uiState.value)
+
+            // Settings stays collected past the unlock instant (23 h were left); the resume re-read returns an equal profile.
+            clock = NOW + 1.days
+            viewModel.refresh()
+            advanceUntilIdle()
+            assertEquals(2, flow.loadCalls)
+            assertEquals(UsernameEntryState.Open, viewModel.uiState.value)
         }
 
     @Test

@@ -1,12 +1,18 @@
 package id.nearyou.app.screens.settings
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.auth.TokenPair
@@ -263,18 +269,20 @@ class SettingsScreenTest {
     }
 
     /** Composes Settings with a counting "Ganti username" callback; returns the counter's reader. */
-    private fun androidx.compose.ui.test.ComposeUiTest.settingsCountingUsernameOpens(): () -> Int {
+    private fun androidx.compose.ui.test.ComposeUiTest.settingsCountingUsernameOpens(lifecycleOwner: LifecycleOwner? = null): () -> Int {
         var opened = 0
         setContent {
-            KoinContext {
-                NearYouTheme {
-                    SettingsScreen(
-                        onBack = {},
-                        onOpenUsernameCustomization = { opened++ },
-                        onOpenBlocked = {},
-                        onOpenConsent = {},
-                        onLoggedOut = {},
-                    )
+            CompositionLocalProvider(LocalLifecycleOwner provides (lifecycleOwner ?: LocalLifecycleOwner.current)) {
+                KoinContext {
+                    NearYouTheme {
+                        SettingsScreen(
+                            onBack = {},
+                            onOpenUsernameCustomization = { opened++ },
+                            onOpenBlocked = {},
+                            onOpenConsent = {},
+                            onLoggedOut = {},
+                        )
+                    }
                 }
             }
         }
@@ -298,6 +306,49 @@ class SettingsScreenTest {
             assertEquals(1, opened(), "the Ganti username row pushes UsernameCustomizationRoute")
             onNodeWithText(COMING_SOON).assertDoesNotExist()
             onNodeWithText(USERNAME_SUB, substring = true).assertExists()
+        }
+    }
+
+    @Test
+    fun gantiUsernameRow_pushesUsernameRoute_forAPremiumUserPastTheCooldown() {
+        // A bound Premium read whose last change is 40 days old: the open row, enabled, pushing the route.
+        installKoin(selfRead = selfProfile(isPremium = true, usernameLastChangedAt = Clock.System.now() - 40.days))
+        runComposeUiTest {
+            val opened = settingsCountingUsernameOpens()
+            awaitSelfRead()
+            onNodeWithText(USERNAME_SUB, substring = true).assertExists()
+            onNodeWithText(GANTI_USERNAME, substring = true).performScrollTo().assertIsEnabled().performClick()
+            assertEquals(1, opened())
+        }
+    }
+
+    // The entry state re-reads on every ON_RESUME (docs/11 § 2.3): back from a successful change, the row is in
+    // the cooldown. Drives a real LifecycleRegistry so LifecycleEventEffect(ON_RESUME) fires (ProfileScreenTest idiom).
+    @Test
+    fun gantiUsernameRow_reReadsOnResume_intoTheCooldown() {
+        installKoin(selfRead = selfProfile(isPremium = true))
+        val owner =
+            object : LifecycleOwner {
+                val registry = LifecycleRegistry.createUnsafe(this)
+
+                override val lifecycle: Lifecycle get() = registry
+            }
+        runComposeUiTest {
+            settingsCountingUsernameOpens(owner)
+            owner.registry.currentState = Lifecycle.State.RESUMED
+            awaitSelfRead()
+            onNodeWithText(USERNAME_SUB, substring = true).assertExists()
+            val readsBefore = selfProfileFlow!!.loadCalls
+
+            // The user changes their handle on the pushed username screen, then comes back.
+            selfProfileFlow!!.profileOutcome = selfProfile(isPremium = true, usernameLastChangedAt = Clock.System.now() - 16.days)
+            owner.registry.currentState = Lifecycle.State.CREATED
+            owner.registry.currentState = Lifecycle.State.RESUMED
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText(USERNAME_COOLDOWN_14, substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(readsBefore + 1, selfProfileFlow!!.loadCalls, "one re-read per resume")
+            onNodeWithText(GANTI_USERNAME, substring = true).performScrollTo().assertIsNotEnabled()
         }
     }
 

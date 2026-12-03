@@ -67,6 +67,11 @@ During the post-purchase webhook-lag window (`mobile-premium-entitlement` § "Up
 - **WHEN** the screen renders the initial `PremiumGate`
 - **THEN** the panel shows `username_retained_banner` formatted with `dewi.kuliner` AND NOT `username_premium_gate_body` AND the "Aktifkan Premium" CTA still fires the hoisted `onActivatePremium`
 
+#### Scenario: A customized caller whose tier dropped after a Premium self read sees the retained copy
+- **GIVEN** a self read reporting `isPremium = true`, `username = "dewi.kuliner"` and a non-null `usernameLastChangedAt`, and no confirmed purchase
+- **WHEN** a submit meets `403 premium_required`
+- **THEN** the `PremiumGate` panel shows `username_retained_banner` formatted with `dewi.kuliner` AND NOT `username_premium_gate_body` AND the "Aktifkan Premium" CTA is present
+
 #### Scenario: The gate shows the activating notice and returns to the editor after a confirmed purchase
 - **GIVEN** `UsernameCustomizationScreen` whose Koin graph binds a `PremiumEntitlementSession` on which `onPurchaseConfirmed()` has run AND a `FakeUsernameFlow` returning `PremiumGate`
 - **WHEN** a submitted change meets the `403` and the gate's "Coba lagi" control is activated
@@ -147,13 +152,13 @@ This capability SHALL NOT implement the two items below. They are **not planned*
 
 ### Requirement: The Settings entry shows the proactive cooldown and the downgrade banner
 
-`SettingsScreen` SHALL host a NavEntry-scoped `SettingsUsernameEntryViewModel` (resolved via `viewModel { … }`, alongside the screen's other per-concern ViewModels) that reads the caller's own profile through the existing `ProfileFlow.loadProfile(selfUserId)` + `SelfUserIdProvider` seam and exposes ONE `StateFlow<UsernameEntryState>`. The read SHALL run on entry and again on every `ON_RESUME` (the docs/11 § 2.3 re-read idiom), so a return from a username change or a purchase reflects fresh state; a resume while a read is in flight SHALL NOT start a second one, and a failed read SHALL keep the last state. The state SHALL be a pure function `usernameEntryState(profile, effectivePremium, now)` over the loaded `UserProfile`, the screen's existing hide-distance seed read's `premium` flag (`GET /api/v1/user/hide-distance`, which counts `premium_active` AND `premium_billing_retry` — the backend's username-change set; no extra request), and an injected clock. "Premium" below means `profile.isPremium || effectivePremium`, re-projected when either input changes:
+`SettingsScreen` SHALL host a NavEntry-scoped `SettingsUsernameEntryViewModel` (resolved via `viewModel { … }`, alongside the screen's other per-concern ViewModels) that reads the caller's own profile through the existing `ProfileFlow.loadProfile(selfUserId)` + `SelfUserIdProvider` seam and exposes ONE `StateFlow<UsernameEntryState>`. The read SHALL run on entry and again on every `ON_RESUME` (the docs/11 § 2.3 re-read idiom), so a return from a username change or a purchase reflects fresh state; a resume while a read is in flight SHALL NOT start a second one, and a failed read SHALL keep the last state. Every resume SHALL also re-project at the current time, even when the re-read returns an unchanged profile or fails, so a Settings screen left open across a day boundary or the unlock instant shows the current count on its next resume. The state SHALL be a pure function `usernameEntryState(profile, effectivePremium, now)` over the loaded `UserProfile`, the screen's existing hide-distance seed read's `premium` flag (`GET /api/v1/user/hide-distance`, which counts `premium_active` AND `premium_billing_retry` — the backend's username-change set; no extra request), and an injected clock. "Premium" below means `profile.isPremium || effectivePremium`, re-projected when either input changes:
 
 - **`Cooldown(days)`** when Premium AND `usernameLastChangedAt + 30 days > now` — `days` is the remaining whole days rounded up, floored to 1 and capped at 30 (a device clock behind the server cannot count past the cooldown length), through the same `cooldownDays(seconds)` rounding the reactive `429 cooldown_active` path uses. The "Ganti username" row SHALL then show `stringResource(Res.string.username_cooldown_countdown, days)` ("Ganti username berikutnya tersedia dalam %1$d hari.", docs/03 § Cooldown Messaging) as its subtitle and SHALL be disabled: not clickable, title/icon/chevron muted, and activating it pushes nothing ([#333](https://github.com/aditrioka/nearyou-id/issues/333)). The subtitle stays at full contrast.
 - **`Retained(username)`** when NOT Premium AND `usernameLastChangedAt != null` (a downgraded user who customized — signup never sets the column). Settings SHALL render a non-blocking banner at the top of the list with `stringResource(Res.string.username_retained_banner, username)` ("Username @{username} tetap milikmu. Untuk mengubahnya lagi, aktifkan Premium.", docs/03 "Username on downgrade", [#335](https://github.com/aditrioka/nearyou-id/issues/335)). The banner SHALL be hidden while a purchase is confirmed and the tier still lags the webhook (`rememberPremiumActivating()`). The row stays enabled and pushes the route (whose gate shows the same retained copy).
 - **`Open`** otherwise — including before the first read lands, when the read fails, when the self id is missing, or when the graph binds no `ProfileFlow` / `SelfUserIdProvider` (resolved fail-safe via `getOrNull`). The row renders and pushes exactly as before.
 
-The 30-day constant mirrors the backend `UsernameChangeService.COOLDOWN`; the server stays authoritative (a skewed device clock can only mis-count the days or leave the row enabled, and the reactive `429` then governs). Until the hide-distance read lands (or if it fails) `effectivePremium` is `false`, so a billing-retry caller briefly projects as Free — the reactive `403`/`429` paths still govern any attempt.
+The 30-day constant mirrors the backend `UsernameChangeService.COOLDOWN`; the server stays authoritative (a device clock running ahead can mis-count the days or enable the row early, and the reactive `429` then governs; a clock running behind can keep the row disabled for up to the skew after the server unlocks, and the count is capped at 30 days). Until the hide-distance read lands (or if it fails) `effectivePremium` is `false`, so a billing-retry caller briefly projects as Free — the reactive `403`/`429` paths still govern any attempt.
 
 #### Scenario: A Premium user inside the cooldown sees a disabled row with the countdown
 - **GIVEN** a self read with `isPremium = true` and `usernameLastChangedAt` 16 days before `now`
@@ -193,3 +198,13 @@ The 30-day constant mirrors the backend `UsernameChangeService.COOLDOWN`; the se
 - **GIVEN** a `SettingsUsernameEntryViewModel` whose init read is still in flight
 - **WHEN** `refresh()` is called, then the init read completes, then `refresh()` is called again against a profile now inside the cooldown
 - **THEN** the first `refresh()` issues no second read AND the second `refresh()` issues one read AND the state becomes `Cooldown`
+
+#### Scenario: A resume re-samples the clock when the profile is unchanged
+- **GIVEN** a Premium self read whose last change is 29 days 1 hour before `now` (state `Cooldown(1)`)
+- **WHEN** the clock moves 1 day forward (past the unlock instant) and `refresh()` re-reads the same profile
+- **THEN** the state becomes `Open`
+
+#### Scenario: The Settings screen forwards ON_RESUME to the entry read
+- **GIVEN** `SettingsScreen` composed under a resumed lifecycle with a Premium self read outside the cooldown
+- **WHEN** the self read now reports a change 16 days ago and the lifecycle goes `CREATED` → `RESUMED`
+- **THEN** exactly one more self read is issued AND the row shows the 14-day countdown, disabled
