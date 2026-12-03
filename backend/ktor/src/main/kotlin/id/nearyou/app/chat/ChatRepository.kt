@@ -2,6 +2,7 @@ package id.nearyou.app.chat
 
 import id.nearyou.app.core.domain.lint.AllowContentWriteWithoutModeration
 import id.nearyou.app.core.domain.lint.AllowMissingBlockJoin
+import id.nearyou.app.core.domain.lint.AllowRawPostsRead
 import id.nearyou.app.infra.db.UserPairLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -324,7 +325,15 @@ open class ChatRepository(
      * Throws:
      *  - [ConversationNotFoundException] if [conversationId] does not exist in `conversations`.
      *  - [NotParticipantException] if the viewer is not an active participant.
+     *
+     * `embedded_post_id` projection (`chat-embedded-posts`): a source post the author has
+     * since soft-deleted projects as NULL so the client renders the snapshot's deleted
+     * state (`docs/02` § Embedded Post Behavior). The stored column is never rewritten.
      */
+    @AllowRawPostsRead(
+        "chat embed soft-delete projection: a deleted_at-only EXISTS probe on the embedded " +
+            "post id; returns no posts column, and must see deleted rows that visible_posts hides",
+    )
     fun listMessages(
         conversationId: UUID,
         viewerId: UUID,
@@ -349,7 +358,13 @@ open class ChatRepository(
                                cm.content,
                                cm.created_at,
                                cm.redacted_at,
-                               cm.embedded_post_id,
+                               CASE WHEN EXISTS (
+                                        SELECT 1 FROM posts p
+                                         WHERE p.id = cm.embedded_post_id
+                                           AND p.deleted_at IS NOT NULL
+                                    ) THEN NULL
+                                    ELSE cm.embedded_post_id
+                               END AS embedded_post_id,
                                cm.embedded_post_snapshot,
                                cm.embedded_post_edit_id
                           FROM chat_messages cm

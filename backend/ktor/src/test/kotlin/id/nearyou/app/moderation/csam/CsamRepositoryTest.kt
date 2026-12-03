@@ -374,18 +374,36 @@ class CsamRepositoryTest : StringSpec({
         archiveCount(withinWindow) shouldBe 1 // preserved (still within window)
     }
 
-    "tombstoneAffectedPost returns the post id and sets deleted_at; a second call finds none (idempotent)" {
+    "tombstoneAffectedPost returns the post id and sets deleted_at; a re-trigger keeps the first deleted_at (idempotent)" {
         val uploader = seedUser()
         val cfImageId = "$runTag-img-tomb"
         val postId = seedPost(uploader, imageId = cfImageId)
 
         val first = tx { conn -> repo.tombstoneAffectedPost(conn, cfImageId) }
         first shouldBe postId
-        postDeletedAt(postId).shouldNotBeNull()
+        val firstDeletedAt = postDeletedAt(postId).shouldNotBeNull()
 
-        // Re-trigger: deleted_at already set → no row returned.
+        // Re-trigger: still resolves the affected post; deleted_at is not moved.
         val second = tx { conn -> repo.tombstoneAffectedPost(conn, cfImageId) }
-        second.shouldBeNull()
+        second shouldBe postId
+        postDeletedAt(postId) shouldBe firstDeletedAt
+    }
+
+    "tombstoneAffectedPost still resolves an image post the author already self-deleted (post-deletion)" {
+        val uploader = seedUser()
+        val cfImageId = "$runTag-img-selfdel"
+        val postId = seedPost(uploader, imageId = cfImageId)
+        tx { conn ->
+            conn.prepareStatement("UPDATE posts SET deleted_at = NOW() - INTERVAL '1 hour' WHERE id = ?").use { ps ->
+                ps.setObject(1, postId)
+                ps.executeUpdate()
+            }
+        }
+        val selfDeletedAt = postDeletedAt(postId).shouldNotBeNull()
+
+        val result = tx { conn -> repo.tombstoneAffectedPost(conn, cfImageId) }
+        result shouldBe postId
+        postDeletedAt(postId) shouldBe selfDeletedAt
     }
 
     "tombstoneAffectedPost returns null when the image was uploaded but never attached to a post" {
