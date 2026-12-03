@@ -20,7 +20,7 @@ The stored `chat_messages.embedded_post_id` SHALL NOT be modified. The projectio
 - **WHEN** R lists the conversation's messages
 - **THEN** that message carries `embedded_post_id` = P
 
-#### Scenario: Auto-hidden and shadow-banned-author source posts are not reported as deleted
-- **GIVEN** S shared post P1, later auto-hidden (`is_auto_hidden = TRUE`, `deleted_at IS NULL`), AND post P2, whose author was later shadow-banned
+#### Scenario: Auto-hidden, shadow-banned-author and blocked-author source posts are not reported as deleted
+- **GIVEN** S shared post P1, later auto-hidden (`is_auto_hidden = TRUE`, `deleted_at IS NULL`), post P2, whose author was later shadow-banned, AND post P3, whose author R later blocked
 - **WHEN** R lists the conversation's messages
-- **THEN** both messages keep their non-null `embedded_post_id` (P1 and P2)
+- **THEN** all three messages keep their non-null `embedded_post_id` (P1, P2 and P3)

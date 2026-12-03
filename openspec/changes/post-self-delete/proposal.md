@@ -18,7 +18,7 @@ An author cannot delete their own post. `docs/02-Product.md` § 2 says posts are
 - **Read paths that start counting a newly reachable state (found while reviewing):**
   - The referral activity gate's "≥ 2 posts" leg stops counting deleted posts, so post-then-delete throwaways cannot clear it.
   - The CSAM takedown still resolves an image post its author already self-deleted, so the evidence archive and the `csam_detected` queue row keep the affected post.
-- **Docs:** `docs/02` § 2 Post System and § Embedded Post Behavior, `docs/03` (post-delete copy), and `docs/05` § posts (the author soft-delete statement).
+- **Docs:** `docs/02` § 2 Post System and § Embedded Post Behavior, `docs/03` (post-delete copy and the chat card's deleted state), `docs/05` § posts (the author soft-delete statement), and `docs/01` § Bonus Release Criteria (deleted posts do not count).
 
 ## Capabilities
 
@@ -31,6 +31,7 @@ An author cannot delete their own post. `docs/02-Product.md` § 2 says posts are
 - `mobile-chat-embedded-posts`: the deleted-state card now covers a soft-deleted source post as well as a hard-deleted one, with the canonical "Post ini sudah dihapus" copy. The card still keys off `embedded_post_id == null`; the thread's merge now lets a deleted (null-id) copy win, and the thread also treats session-deleted ids as deleted.
 - `mobile-post-detail`: the ViewModel's closed lists of network operations, `NonCancellable` writes and one-shots gain the post DELETE, its failure message and its pop-back.
 - `referral-grant-worker`: the "≥ 2 posts" leg counts only posts that are not deleted.
+- `csam-detection`: takedown step 2 keeps an already-set `deleted_at` and still resolves the affected post, so an image post its author already deleted keeps its queue row and archive link.
 - `mobile-post-card`: the optional overflow kebab gains a third hoisted action, `onDelete`, shown as "Hapus postingan" ahead of the other items. The kebab now renders on the viewer's own feed posts.
 - `mobile-content-report`: the own-post scenario says the card offers no "Laporkan" item, instead of "renders no report kebab". An own-post card now has a kebab that carries only "Hapus postingan".
 
@@ -42,7 +43,7 @@ An author cannot delete their own post. `docs/02-Product.md` § 2 says posts are
   - No migration, no new Redis key, no new secret.
 - **Mobile (`:mobile:app`, commonMain only):**
   - New: `data/post/PostDeleteRepository.kt`, `ui/timeline/TimelineDeleteController.kt` and `ui/components/DeleteConfirmDialog.kt`.
-  - Changed: `PostCard`, `PostFeedList`, `TimelineActionsOverlay`, the Nearby and Global timeline VMs and screens, the post-detail VM, header and screen, the search VM, the chat thread VM and merge, `AppEntryProvider`, and DI.
+  - Changed: `PostCard`, `PostFeedList`, `TimelineActionsOverlay`, the Nearby and Global timeline VMs and screens, the post-detail VM, header and screen, the search VM and screen, the chat thread VM, screen and merge, and DI.
   - New strings in `:shared:resources`.
   - Tests: commonTest for the repository, controller and VMs, plus Robolectric screen tests.
 - **Admin:** no new surface. The report queue and post-edit history read raw `posts`, so a self-deleted reported post stays reviewable and author actions still resolve (`admin-report-queue` § author resolution via `LEFT JOIN posts`).

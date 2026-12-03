@@ -48,7 +48,7 @@ The backend SHALL expose `DELETE /api/v1/posts/{post_id}` under the authenticate
 
 `DELETE /api/v1/posts/{post_id}` SHALL NOT consume or check any rate-limit counter. It SHALL write no `admin_actions_log` row: self-delete is a user self-action, as own-reply delete is.
 
-Deleting a post SHALL NOT refund the creation-side counters: the Free daily post quota and the area-density cap are Redis creation counters that deletion does not touch.
+Deletion does not refund the creation-side counters: the Free daily post quota and the area-density cap are Redis creation counters, and the endpoint touches no Redis key.
 
 #### Scenario: Many deletes in a row are never throttled
 - **WHEN** A sends `DELETE /api/v1/posts/{id}` 30 times in a row for distinct ids
@@ -87,7 +87,7 @@ A self-delete SHALL only set `deleted_at`. The row, its `post_edits` history, it
 
 - The admin report queue SHALL still list the report.
 - The report's action user SHALL still resolve to the post author (the queue reads raw `posts`).
-- A CSAM takedown of an image the author's already-deleted post carries SHALL still resolve that post as the affected post. The takedown keeps the author's original `deleted_at`, records the post in the archive metadata and the audit row, and enqueues its `csam_detected` `moderation_queue` row (`csam-detection` § takedown steps 2 and 6).
+- A CSAM takedown of an image the author's already-deleted post carries still resolves that post as the affected post (`csam-detection` § "`POST /internal/csam-webhook` executes the fixed-policy takedown", step 2).
 
 The row is hard-deleted only by the retention policy (`docs/06` § retention: 30 days; the sweep is tracked by issue #548).
 
@@ -95,8 +95,3 @@ The row is hard-deleted only by the retention policy (`docs/06` § retention: 30
 - **GIVEN** user B reported A's post P AND A then deleted P via `DELETE /api/v1/posts/{P}`
 - **WHEN** an admin lists the report queue
 - **THEN** the report on P is listed AND its resolved action user is A
-
-#### Scenario: A CSAM takedown still resolves an image post its author already deleted
-- **GIVEN** A's post P carries image I AND A deleted P via `DELETE /api/v1/posts/{P}` at time T1
-- **WHEN** the CSAM takedown runs for image I
-- **THEN** the takedown's affected post is P AND P's `deleted_at` still equals T1 AND exactly one `moderation_queue` row with `trigger = 'csam_detected'` targets P

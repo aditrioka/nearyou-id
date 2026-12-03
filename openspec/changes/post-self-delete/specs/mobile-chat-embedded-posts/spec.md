@@ -36,3 +36,11 @@ The client SHALL NOT distinguish these cases; the card keys only off the null `e
 - **GIVEN** an open thread shows a live card for post P
 - **WHEN** P is added to the session-deleted set
 - **THEN** the card renders the deleted state with no navigation, without a REST resync
+
+### Requirement: Context-card strings come from Compose Multiplatform Resources
+
+Every user-facing string introduced by this capability — the "Bagikan ke chat" action, the "diedit sejak dibagikan" banner, the "Post ini sudah dihapus" deleted state, and the picker labels — SHALL be sourced from `Res.string.*` (the no-hardcoded-UI-strings invariant). No string literal SHALL be rendered directly in a composable.
+
+#### Scenario: Embedded-post strings resolve from resources
+- **WHEN** the embedded-post UI renders any of its labels
+- **THEN** each label resolves from a `Res.string.*` key (no hardcoded literal in the composable)
