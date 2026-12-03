@@ -8,7 +8,7 @@ The backend SHALL expose `DELETE /api/v1/posts/{post_id}` under the authenticate
 - **Success:** answers `204 No Content` with an empty body.
 - **Uniform 204 (anti-enumeration, the `post-replies` DELETE precedent):** the endpoint SHALL answer the same `204` whether the post was the caller's live post (now soft-deleted), another user's post, the caller's already-soft-deleted post, or a non-existent id. It SHALL NEVER answer `403` or `404` for these cases.
 - **Row effects:** a post authored by someone else SHALL NOT be modified. An already-soft-deleted post SHALL keep its original `deleted_at`.
-- **Non-UUID id:** a non-UUID `{post_id}` SHALL answer `400` with error code `invalid_request`, the code `GET`/`PATCH /api/v1/posts/{post_id}` use. This SHALL happen before any database call.
+- **Non-UUID id:** a non-UUID `{post_id}` SHALL answer `400` with error code `invalid_request`, the code `GET`/`PATCH /api/v1/posts/{post_id}` use. This SHALL happen before any `posts` statement runs.
 - **Auth:** an unauthenticated request SHALL answer `401`. A banned or suspended caller is rejected at the existing auth boundary with `403`, and no write runs.
 - **Shadow ban:** the statement is author-scoped, so a shadow-banned author SHALL be able to delete their own post.
 
@@ -64,7 +64,8 @@ Once its author has soft-deleted it, a post SHALL behave like every other soft-d
 
 - **Single-post read:** `GET /api/v1/posts/{post_id}` SHALL answer the constant `404 post_not_found`.
 - **Timelines:** the post SHALL be absent from the Nearby and Global timelines for every viewer, the author included. The own-content self-arm keeps `deleted_at IS NULL`.
-- **Likes and replies:** `POST /api/v1/posts/{post_id}/like` and `POST /api/v1/posts/{post_id}/replies` SHALL answer `404 post_not_found`.
+- **Likes and replies:** `POST /api/v1/posts/{post_id}/like`, `POST /api/v1/posts/{post_id}/replies`, `GET /api/v1/posts/{post_id}/replies` and `GET /api/v1/posts/{post_id}/likes/count` SHALL answer `404 post_not_found`.
+- **Edit history:** `GET /api/v1/posts/{post_id}/edits`, which returns every prior content version, SHALL answer `404 post_not_found` (`post-editing`).
 - **Reports:** reporting the post SHALL answer `404 target_not_found` (`reports`).
 - **Editing:** `PATCH /api/v1/posts/{post_id}` SHALL answer `404` (`post-editing`).
 - **Chat embed:** sharing the post into chat SHALL answer the constant `404` (`chat-embedded-posts`).
@@ -72,8 +73,8 @@ Once its author has soft-deleted it, a post SHALL behave like every other soft-d
 
 #### Scenario: Deleted post is unreadable, untimelined, and unengageable for its author
 - **GIVEN** A deleted their own post P via `DELETE /api/v1/posts/{P}`
-- **WHEN** A requests `GET /api/v1/posts/{P}`, the Global timeline, the Nearby timeline centred on P, `POST /api/v1/posts/{P}/like`, and `POST /api/v1/posts/{P}/replies`
-- **THEN** the single-post read answers `404 post_not_found` AND neither timeline contains P AND the like and reply calls answer `404 post_not_found`
+- **WHEN** A requests `GET /api/v1/posts/{P}`, the Global timeline, the Nearby timeline centred on P, `POST /api/v1/posts/{P}/like`, `POST /api/v1/posts/{P}/replies`, `GET /api/v1/posts/{P}/replies`, `GET /api/v1/posts/{P}/likes/count` and P's edit history
+- **THEN** the single-post read answers `404 post_not_found` AND neither timeline contains P AND the like, reply, replies-list and like-count calls answer `404 post_not_found` AND the edit history resolves no post (the route's `404 post_not_found`)
 
 #### Scenario: Deleted post is gone for other viewers too
 - **GIVEN** A deleted their own post P
@@ -86,6 +87,7 @@ A self-delete SHALL only set `deleted_at`. The row, its `post_edits` history, it
 
 - The admin report queue SHALL still list the report.
 - The report's action user SHALL still resolve to the post author (the queue reads raw `posts`).
+- A CSAM takedown of an image the author's already-deleted post carries SHALL still resolve that post as the affected post. The takedown keeps the author's original `deleted_at`, records the post in the archive metadata and the audit row, and enqueues its `csam_detected` `moderation_queue` row (`csam-detection` § takedown steps 2 and 6).
 
 The row is hard-deleted only by the retention policy (`docs/06` § retention: 30 days; the sweep is tracked by issue #548).
 
@@ -93,3 +95,8 @@ The row is hard-deleted only by the retention policy (`docs/06` § retention: 30
 - **GIVEN** user B reported A's post P AND A then deleted P via `DELETE /api/v1/posts/{P}`
 - **WHEN** an admin lists the report queue
 - **THEN** the report on P is listed AND its resolved action user is A
+
+#### Scenario: A CSAM takedown still resolves an image post its author already deleted
+- **GIVEN** A's post P carries image I AND A deleted P via `DELETE /api/v1/posts/{P}` at time T1
+- **WHEN** the CSAM takedown runs for image I
+- **THEN** the takedown's affected post is P AND P's `deleted_at` still equals T1 AND exactly one `moderation_queue` row with `trigger = 'csam_detected'` targets P

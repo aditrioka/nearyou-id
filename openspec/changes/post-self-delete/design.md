@@ -1,16 +1,20 @@
 ## Context
 
-Posts are soft-delete only (`docs/02` § 2 Post System, `docs/05` `posts.deleted_at`, partial indexes `WHERE deleted_at IS NULL`). Every read path already treats a `deleted_at` post as gone:
+Posts are soft-delete only (`docs/02` § 2 Post System, `docs/05` `posts.deleted_at`, partial indexes `WHERE deleted_at IS NULL`). Every user-facing read path already treats a `deleted_at` post as gone:
 
 - **Timelines, search, single-post read, likes and replies:** these resolve through `visible_posts` or carry `deleted_at IS NULL`. The shadow-ban own-content self-arm also keeps `deleted_at IS NULL` (`docs/05` § Viewer-aware feed self arms: own soft-deleted posts are deliberately not self-visible).
 - **Report, edit and chat-embed send:** reporting a soft-deleted post answers `404 target_not_found` (`reports`). Editing one answers `404` (`post-editing` D7). Sharing one into chat answers `404` (`chat-embedded-posts`).
 - **Admin:** the report queue and post-edit history read raw `posts`, so the row stays reviewable.
+- **Non-feed readers:** three backend readers see the row on purpose or by accident, and each is settled here (D8):
+  - The UU PDP data export includes the user's deleted posts with `deleted_at`. That is correct (it is the user's data) and stays as is.
+  - The referral activity gate counted every authored post. It now excludes deleted ones.
+  - The CSAM takedown skipped an already-deleted image post. It now still resolves it.
 
 What is missing is a writer. Today only the CSAM handler sets `posts.deleted_at`. The shipped own-reply delete (`post-replies` DELETE, mobile #497 `post-detail-vm-reply-delete-restyle`) is the direct precedent for both layers.
 
 Two consumers need a change so the newly reachable state renders correctly:
 
-- **Chat embed.** The context card keys its "Postingan telah dihapus" state off `embedded_post_id == null`, which only a hard delete produces today. `docs/02` § Embedded Post Behavior requires that soft-delete state too.
+- **Chat embed.** The context card keys its deleted state off `embedded_post_id == null`, which only a hard delete produces today. `docs/02` § Embedded Post Behavior requires that soft-delete state too.
 - **Client-side post lists.** These are already loaded when the author deletes from another screen: the feeds and search results behind a post-detail. They need to drop the post without a refetch.
 
 Mockup frames consulted: frame 1 (Beranda feed card, the `.post .head .more` kebab), frame 7 (post-detail top-bar kebab) and frame 5 (chat context card). No frame draws an own-post menu. The new item reuses the existing kebab and `DropdownMenuItem` treatment and the shipped reply-delete `AlertDialog` look (title, body, error-tinted "Hapus", "Batal").
@@ -46,7 +50,7 @@ Mockup frames consulted: frame 1 (Beranda feed card, the `.post .head .more` keb
 ### D2 — Backend layering: route → `PostDeleteService` → `PostRepository.softDeleteOwn`
 - `softDeleteOwn(conn, postId, authorId): Boolean` joins the existing connection-taking `PostRepository` methods. The SQL has no `FROM posts`, so `RawFromPostsRule` does not fire, the same shape as `updateContent`.
 - The service runs it on the pool-bounded `dbDispatcher` (`docs/11` § 3.2).
-- The route lives in `PostRoutes.kt` beside `POST /api/v1/posts`, the posts collection.
+- `PostDeleteService.kt` holds the service and `postDeleteRoutes`, mounted beside `postEditRoutes`. Each verb on the item path already owns its own file (`SinglePostRoutes.kt` for GET, `PostEditRoutes.kt` for PATCH), so DELETE gets one too.
 - A banned or suspended caller is already `403`'d at the auth boundary (`AuthPlugin`), and a shadow-banned author can still delete because the write is author-scoped.
 
 ### D3 — Chat message list nulls `embedded_post_id` for a soft-deleted source post
@@ -55,9 +59,12 @@ Mockup frames consulted: frame 1 (Beranda feed card, the `.post .head .more` keb
   - So null is the existing wire meaning of "no live post to navigate to". Reusing it gives the soft-delete banner with zero client change and keeps "source post gone" a single client concept.
   - A new `embedded_post_deleted` boolean would need a second client branch and a DTO change on both platforms, for the same rendering.
 - **Why raw `posts` and only `deleted_at`:** a `LEFT JOIN visible_posts` would also null the id for auto-hidden posts and shadow-banned authors. That would leak moderation state to the recipient as "deleted". So the subquery reads raw `posts`, checks only `deleted_at IS NOT NULL`, and returns no column. It is annotated `@AllowRawPostsRead` with that rationale.
-- **Block exclusion:** not applicable. Chat history stays readable after a block (`docs/02` chat), and the subquery reveals only the author's own delete.
+- **Block exclusion:** not applicable. Chat history stays readable after a block (`docs/02` chat), and the subquery reveals only the author's own delete. The function's existing `// @allow-no-block-exclusion: chat-history-readable-after-block` marker already scopes `BlockExclusionJoinRule` out of the whole function, so no second annotation is added.
 - **Send response and realtime broadcast:** unchanged. A post must be live to be shared, because the send path already 404s a soft-deleted post.
-- **Ordering edge:** a card already rendered live in an open thread turns deleted on the next REST resync (re-subscribe or next visit). This is acceptable because the snapshot shown is the content the sender chose to share.
+- **Ordering edge:** a card already rendered live in an open thread turns deleted on the next REST resync (re-subscribe or next visit), and at once for a post this device deleted (D4).
+  - The thread merges REST, optimistic and realtime copies of each message by id, and the merge preferred any non-null `embedded_post_id`. A realtime copy (which carries the stored id) would therefore revive a deleted card after the resync.
+  - The merge now treats "snapshot present, id null" as terminal, like redaction: if any copy says the source post is gone, the merged message says so.
+  - This is acceptable because the snapshot shown is the content the sender chose to share.
 
 ### D4 — Mobile session-deleted set: a Koin-single `PostDeleteRepository` exposing `StateFlow<Set<String>>`
 - **Problem:** post-detail is a pushed screen, and its delete must also remove the post from the feeds and search results kept alive behind it.
@@ -66,6 +73,11 @@ Mockup frames consulted: frame 1 (Beranda feed card, the `.post .head .more` keb
   - It is the single write seam. It wraps `DELETE /api/v1/posts/{id}` on the shared bearer `HttpClient` and maps `204` to `Deleted` and anything else to `NetworkError`. 401 refresh stays with the `Auth` plugin.
   - It adds the id to `deletedPostIds` **before** the request (optimistic) and removes it on `NetworkError`.
   - Each listing VM projects its `uiState` from `combine(outcome, …, deletedPostIds)` and filters at projection time. The raw outcome, the controllers and the paging cursors stay untouched.
+  - The rate-limit copy is decided from the **raw** page, not the filtered one. A Global page emptied by deletion shows the empty state, never the hourly-cap copy that a server-empty `upsell.hard` page shows.
+- **Other observers of the set:**
+  - The chat thread VM renders an embed whose post id is in the set as the deleted card. This covers the author deleting from a post-detail they opened from that card.
+  - A post-detail VM pops back when its own post id appears in the set while it is not the one deleting it. This covers a second post-detail of the same post lower on the back stack (Feed → Detail(P) → chat → card → Detail(P) → delete).
+  - VMs that only observe take the set as a `StateFlow<Set<String>>` constructor parameter, the `SearchViewModel` `premiumConfirmed` shape; only the VMs that issue the delete take the repository.
 - **Alternatives considered:**
   - A feed reload after an overlay returns: the `onFeedReloadKey` per-navigation pattern. Rejected: it costs a network refetch, it is not optimistic, and it does not reach search results.
   - Mutating each feed's outcome from a callback, as the block controller's `removeAuthorPosts` does: rejected because it does not cross screens.
@@ -89,11 +101,17 @@ Mockup frames consulted: frame 1 (Beranda feed card, the `.post .head .more` keb
   - `Deleted` raises a `postDeletedPopBack` one-shot (the `blockPopBack` shape).
   - `NetworkError` raises a `postDeleteFailed` snackbar and the post stays on screen. The repository has already un-marked it, so the feeds show it again.
 - **Why detail waits for the result:** popping back optimistically would leave a failure with no screen on which to explain it. The feeds already give the optimistic feel, and detail stays honest.
+- **Stale copies:** while its own delete is in flight, the deleting VM ignores the set (it is waiting for the result). Every other post-detail of the same post pops back as soon as the set contains the id (D4).
 
 ### D7 — One shared `DeleteConfirmDialog` (`ui/components/`)
 - The reply-delete dialog (`DeleteReplyDialog`, `PostDetailReplies.kt`) is generalized to `DeleteConfirmDialog(title, body, testTag, onConfirm, onDismiss)`. The post-detail post dialog and the two feeds reuse it.
 - That makes three uses: the `docs/11` § 4 rule of three, extract at the 2nd–3rd use.
 - The reply dialog's test tag, copy and look are unchanged.
+
+### D8 — Found-while: two backend readers that a self-delete makes reachable
+- **Referral activity gate.** `ReferralGrantRepository.countInviteePosts` counted every post the invitee authored, deleted or not. Before this change only a CSAM takedown could delete a post, and it bans the author, so the gap was unreachable. With self-delete, an invitee could post twice and delete both posts at once to clear the "≥ 2 posts" leg (`docs/01` § 212) with content nobody ever saw. The count now adds `AND deleted_at IS NULL` (`referral-grant-worker` MODIFIED).
+- **CSAM takedown.** `CsamRepository.tombstoneAffectedPost` ran `UPDATE … WHERE image_id = ? AND deleted_at IS NULL RETURNING id`. If the author self-deleted the image post before the match, the takedown got `null`: no `csam_detected` queue row, and `affected_post_id = null` in the encrypted Kominfo archive metadata and the audit row. The statement now sets `deleted_at = COALESCE(deleted_at, now())` with no `deleted_at` guard, so it always returns the affected post and keeps the first timestamp. A re-trigger stays idempotent: the queue insert is `ON CONFLICT DO NOTHING` and the archive upsert `COALESCE`s each column. This is pinned by a `post-deletion` scenario rather than a `csam-detection` delta, because that capability's text (tombstone the affected post; idempotent) already describes the intended outcome.
+- Both are small, single-file, same-layer fixes with no migration, so they ship in this PR under `## Also fixed` (CLAUDE.md found-while rule).
 
 ### Standards conformance (`docs/11`)
 - **State holder** (§ 2.2): androidx `ViewModel` with one `stateIn` `uiState`, one-shots as nullable/boolean state cleared by `onXxxShown()`, and the write leg under `NonCancellable`. No new state-holder shape.
@@ -108,10 +126,11 @@ Mockup frames consulted: frame 1 (Beranda feed card, the `.post .head .more` keb
 | Layer | Ships here | Notes |
 |---|---|---|
 | Backend: the write | Yes | `DELETE /api/v1/posts/{post_id}`, D1/D2. |
-| Backend: entity read paths | Yes | Timelines, search, single-post read, likes, replies, reports, edits and chat-embed send already exclude `deleted_at` (asserted in tests). The chat message-list embed is changed in D3. |
+| Backend: entity read paths | Yes | Timelines, search, single-post read, like count, replies list, likes, replies, reports, edits, edit history and chat-embed send already exclude `deleted_at` (asserted in tests). The chat message-list embed is changed in D3. |
+| Backend: non-feed readers | Yes | Referral activity gate excludes deleted posts; CSAM takedown resolves them (D8). The UU PDP data export deliberately keeps them, with `deleted_at`. |
 | Mobile: feed cards | Yes | Nearby + Global, D5. |
 | Mobile: post-detail | Yes | D6. |
-| Mobile: other read surfaces | Yes | Search results (filter, D4). The chat card (via D3). Notifications already resolve "tidak tersedia". |
+| Mobile: other read surfaces | Yes | Search results (filter, D4). The chat card (D3, plus the thread observing the set). A stale post-detail pops back (D6). Notifications already resolve "tidak tersedia". |
 | Admin | No new surface | Not a deferral. The admin read paths already see the soft-deleted row. Rationale under Non-Goals. |
 | iOS | Yes | commonMain only; verified on the simulator. Nothing apple-paid. |
 
@@ -122,6 +141,7 @@ There is **no deferred layer**, so no `docs/12` § 3 requirement is needed. The 
 - **[Risk] Optimistic removal masks a delete that never reached the server, for example on a transport timeout after the server applied it.** → The repository un-marks only on a definite non-204 or transport failure. A retry is idempotent (`204`), and the next refresh reconciles with the server either way.
 - **[Risk] Process-lifetime `deletedPostIds` grows without bound.** → One UUID string per post the user deletes in a session, which is negligible. Cleared on process death.
 - **[Risk] The `embedded_post_id: null` projection hides the post id from a client that might later want it.** → No consumer needs a navigable id for a deleted post. A future need would add a field; the null semantics ("no live post") stay valid.
+- **[Risk] An author can post, be seen, and delete before anyone reports.** Reporting a soft-deleted post answers `404 target_not_found`, so a victim who acts after the delete cannot file a report on the post. → Self-delete refunds no creation quota, so the post-and-delete loop stays rate-limited. A post shared into chat stays reportable as the `chat_message`. The row and its edit history are kept for the retention window. This is the same posture every social product with self-delete has.
 - **[Trade-off] Reported content can be self-deleted by its author.** → Soft delete keeps the row: the report queue, author actions and post-edit history keep working, and the 30-day retention preserves evidence. Hiding reported content sooner is also the user's own choice.
 - **[Trade-off] An image-attached post's Cloudflare image stays reachable by its direct URL until the retention sweep (#548).** → The same posture as every other soft-deleted post. Image upload is currently out of scope anyway (scope cut 2026-12-03).
 
