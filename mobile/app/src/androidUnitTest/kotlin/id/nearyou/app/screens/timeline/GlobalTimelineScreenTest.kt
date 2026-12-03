@@ -18,6 +18,8 @@ import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportOutcome
 import id.nearyou.app.data.report.ReportSubmitter
@@ -37,6 +39,7 @@ import id.nearyou.app.ui.components.HARD_LIMIT_RETRY_TAG
 import id.nearyou.app.ui.components.LOAD_MORE_FOOTER_TAG
 import id.nearyou.app.ui.components.LOAD_MORE_RETRY_TAG
 import id.nearyou.app.ui.components.POST_CARD_BLOCK_ITEM_TAG
+import id.nearyou.app.ui.components.POST_CARD_DELETE_ITEM_TAG
 import id.nearyou.app.ui.components.POST_CARD_KEBAB_TAG
 import id.nearyou.app.ui.components.POST_CARD_LIKE_ACTION_TAG
 import id.nearyou.app.ui.components.POST_CARD_LIKE_FILLED_TAG
@@ -90,6 +93,7 @@ class GlobalTimelineScreenTest {
     private lateinit var likeFake: FakeLikeFlow
     private lateinit var reportFake: FakeReportSubmitter
     private lateinit var blockFake: FakeBlockSubmitter
+    private lateinit var deleteBackend: FakePostDeleteBackend
 
     private fun installKoin(
         outcome: GlobalTimelineOutcome = GlobalTimelineOutcome.Loaded(emptyList(), null, null),
@@ -113,6 +117,7 @@ class GlobalTimelineScreenTest {
         likeFake = FakeLikeFlow(likeOutcome)
         reportFake = FakeReportSubmitter(reportOutcome)
         blockFake = FakeBlockSubmitter(blockOutcome)
+        deleteBackend = FakePostDeleteBackend()
         startKoin {
             modules(
                 module {
@@ -124,6 +129,7 @@ class GlobalTimelineScreenTest {
                     // timeline-card-block-kebab: the block seam (recording fake — the tests assert
                     // the submitted author UUID and the Batal-submits-nothing rule).
                     single<BlockSubmitter> { blockFake }
+                    single<PostDeleteRepository> { deleteBackend.repository }
                     single<SelfUserIdProvider> { FakeSelfUserId("self") }
                     if (confirmedPurchase) single<PremiumEntitlementSession> { confirmedPremiumSession() }
                 },
@@ -563,10 +569,10 @@ class GlobalTimelineScreenTest {
     // ---- timeline-card-report-kebab: the feed-level report wiring (the Global surface as the ----
     // ---- representative feed — all three share the SAME VM/controller/overlay shape).        ----
 
-    // Spec § "The viewer's own post exposes no report entry point": the kebab renders on another
-    // user's card and NOT on the viewer's own (authorUserId == the injected self id).
+    // Spec § "The viewer's own post exposes no report entry point": both cards render a kebab, but the
+    // viewer's own (authorUserId == the injected self id) carries only "Hapus postingan" — no "Laporkan".
     @Test
-    fun reportKebab_presentOnAnotherUsersPost_absentOnOwnPost() {
+    fun reportItem_presentOnAnotherUsersPost_absentFromTheOwnPostKebab() {
         installKoin(
             GlobalTimelineOutcome.Loaded(
                 listOf(
@@ -580,11 +586,15 @@ class GlobalTimelineScreenTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { GlobalTimelineScreen() } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("OWN_POST").fetchSemanticsNodes().isNotEmpty() }
-            // The self id resolves asynchronously; the eligible card's kebab appears on recomposition.
+            // The self id resolves asynchronously; the own card's kebab appears on recomposition.
             waitUntil(timeoutMillis = 5_000) {
-                onAllNodesWithTag(POST_CARD_KEBAB_TAG).fetchSemanticsNodes().isNotEmpty()
+                onAllNodesWithTag(POST_CARD_KEBAB_TAG).fetchSemanticsNodes().size == 2
             }
-            onAllNodesWithTag(POST_CARD_KEBAB_TAG).assertCountEquals(1)
+            onAllNodesWithTag(POST_CARD_KEBAB_TAG)[1].performClick() // the own post (second card)
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(POST_CARD_DELETE_ITEM_TAG).fetchSemanticsNodes().isNotEmpty()
+            }
+            onAllNodesWithTag(POST_CARD_REPORT_ITEM_TAG).assertCountEquals(0)
         }
     }
 
@@ -654,6 +664,71 @@ class GlobalTimelineScreenTest {
             assertEquals("author-a", blockFake.lastUserId, "the block targets the tapped card's author UUID")
             onAllNodesWithText("AUTHOR_A_POST_2").assertCountEquals(0) // ALL of A's cards leave
             onNodeWithText("AUTHOR_B_POST").assertExists() // the other author's card stays
+        }
+    }
+
+    // ---- mobile-post-deletion: own post kebab → "Hapus postingan" → the shared dialog → confirm ----
+
+    @Test
+    fun ownPostDeleteConfirm_removesTheCard_withOneDelete() {
+        installKoin(
+            GlobalTimelineOutcome.Loaded(
+                listOf(
+                    fakeGlobalPost(id = "mine", content = "MY_POST", authorUserId = "self"),
+                    fakeGlobalPost(id = "theirs", content = "THEIR_POST"),
+                ),
+                null,
+                null,
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { GlobalTimelineScreen() } } }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(POST_CARD_KEBAB_TAG).fetchSemanticsNodes().size == 2
+            }
+            onAllNodesWithTag(POST_CARD_KEBAB_TAG)[0].performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(POST_CARD_DELETE_ITEM_TAG).fetchSemanticsNodes().isNotEmpty()
+            }
+            onAllNodesWithTag(POST_CARD_BLOCK_ITEM_TAG).assertCountEquals(0) // own post: no Blokir
+            onNodeWithTag(POST_CARD_DELETE_ITEM_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(GLOBAL_DELETE_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Hapus postingan ini?").assertExists()
+            onNodeWithText("Hapus").performClick() // the destructive confirm (exact match ≠ the title)
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("MY_POST").fetchSemanticsNodes().isEmpty()
+            }
+            assertEquals(listOf("mine"), deleteBackend.requests, "exactly one DELETE for the own post")
+            onNodeWithText("THEIR_POST").assertExists()
+        }
+    }
+
+    @Test
+    fun ownPostDeleteBatal_issuesNoDelete_andKeepsTheCard() {
+        installKoin(
+            GlobalTimelineOutcome.Loaded(listOf(fakeGlobalPost(id = "mine", content = "MY_POST", authorUserId = "self")), null, null),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { GlobalTimelineScreen() } } }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(POST_CARD_KEBAB_TAG).fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithTag(POST_CARD_KEBAB_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(POST_CARD_DELETE_ITEM_TAG).fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithTag(POST_CARD_DELETE_ITEM_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(GLOBAL_DELETE_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Batal").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(GLOBAL_DELETE_DIALOG_TAG).fetchSemanticsNodes().isEmpty()
+            }
+            assertEquals(emptyList(), deleteBackend.requests, "Batal issues no DELETE")
+            onNodeWithText("MY_POST").assertExists()
         }
     }
 

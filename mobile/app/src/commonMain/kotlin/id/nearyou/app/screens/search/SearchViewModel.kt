@@ -61,6 +61,9 @@ class SearchViewModel(
     // paywall pushed atop this route) lifts the on-entry gate and re-runs a 403-gated query once; the server 403
     // stays authoritative.
     private val premiumConfirmed: StateFlow<Boolean> = MutableStateFlow(false),
+    // mobile-post-deletion: the app-wide session-deleted set (PostDeleteRepository.deletedPostIds); its ids
+    // are filtered from the results without a re-query.
+    private val deletedPostIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
 ) : ViewModel() {
     private data class VmState(
         val query: String = "",
@@ -72,9 +75,12 @@ class SearchViewModel(
         val viewerPremium: Boolean? = null,
         val resolvingPostId: String? = null,
         val pendingNavTarget: PostDetailTarget? = null,
+        // Folded in from [deletedPostIds] (not `combine`d): the one `state.map` pipeline keeps a tap's
+        // resolving → pending-target updates in one emission chain.
+        val deleted: Set<String> = emptySet(),
     )
 
-    private val state = MutableStateFlow(VmState())
+    private val state = MutableStateFlow(VmState(deleted = deletedPostIds.value))
 
     val uiState: StateFlow<SearchScreenUiState> =
         state
@@ -91,6 +97,7 @@ class SearchViewModel(
 
     init {
         resolvePremiumOnEntry()
+        viewModelScope.launch { deletedPostIds.collect { ids -> state.update { it.copy(deleted = ids) } } }
         viewModelScope.launch {
             premiumConfirmed.first { it }
             // A confirmed purchase lifts an on-entry gate (no request) and re-runs a 403-gated query once.
@@ -102,7 +109,8 @@ class SearchViewModel(
     private fun VmState.toUiState(): SearchScreenUiState =
         SearchScreenUiState(
             query = query,
-            surface = searchUiState(query, outcome, isLoading, isLoadingMore, viewerKnownFree = viewerPremium == false),
+            surface =
+                searchUiState(query, outcome, isLoading, isLoadingMore, viewerKnownFree = viewerPremium == false, deleted),
             resolvingPostId = resolvingPostId,
             pendingNavTarget = pendingNavTarget,
         )

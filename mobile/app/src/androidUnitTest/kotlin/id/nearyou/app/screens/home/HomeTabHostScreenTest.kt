@@ -25,6 +25,8 @@ import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.image.FakeImagePicker
@@ -177,6 +179,7 @@ class HomeTabHostScreenTest {
                     single<ReportSubmitter> { FakeReportSubmitter() }
                     // + (mobile-block-from-content) the BlockSubmitter seam for the block kebabs.
                     single<BlockSubmitter> { FakeBlockSubmitter() }
+                    single<PostDeleteRepository> { FakePostDeleteBackend().repository }
                 },
             )
         }

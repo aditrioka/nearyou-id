@@ -10,6 +10,8 @@ import id.nearyou.app.data.consent.ConsentSnapshotStore
 import id.nearyou.app.data.consent.InMemoryConsentSnapshotStore
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.notifications.FakeNotificationsFlow
@@ -57,6 +59,7 @@ private val flowTestDefaults =
         single<LikeFlow> { FakeLikeFlow() }
         single<ReportSubmitter> { FakeReportSubmitter() }
         single<BlockSubmitter> { FakeBlockSubmitter() }
+        single<PostDeleteRepository> { FakePostDeleteBackend().repository }
         single<SelfUserIdProvider> { FakeSelfUserIdProvider() }
         single<PostEditFlow> { FakePostEditFlow() }
         single<ProfileFlow> { FakeProfileFlow() }

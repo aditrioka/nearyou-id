@@ -45,6 +45,8 @@ import id.nearyou.app.auth.SessionInvalidator
 import id.nearyou.app.data.block.BlockOutcome
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
+import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.infra.revenuecat.OfferingsResult
@@ -170,6 +172,7 @@ class PostDetailScreenTest {
         // The session user for the reply self-block gate; SELF_USER_ID owns none of the fixture replies,
         // so the block item defaults to visible on another user's reply.
         selfUserIdProvider: SelfUserIdProvider = FakeSelfUserIdProvider(SELF_USER_ID),
+        deleteBackend: FakePostDeleteBackend = FakePostDeleteBackend(),
     ) {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
         startKoin {
@@ -180,6 +183,7 @@ class PostDetailScreenTest {
                     single { reportSubmitter }
                     single { blockSubmitter }
                     single { selfUserIdProvider }
+                    single { deleteBackend.repository }
                     // The host-push tests navigate onward to PaywallRoute, whose screen injects a
                     // PurchaseController (Unavailable → the fail-soft Unconfigured state; the tests assert the
                     // route push, not paywall content).
@@ -719,6 +723,56 @@ class PostDetailScreenTest {
             assertEquals(AUTHOR_UUID, submitter.lastUserId, "the post block targets the freshness-read author UUID")
             // PII negative-guard: the author UUID never appears in the rendered tree.
             onNodeWithText(AUTHOR_UUID, substring = true).assertDoesNotExist()
+        }
+    }
+
+    // ---- mobile-post-deletion: the own-post "Hapus postingan" item → the shared dialog → pop-back ----
+
+    @Test
+    fun ownPostDelete_item_dialog_confirm_deletesOnce_andPopsBack() {
+        val backend = FakePostDeleteBackend()
+        var backCalls = 0
+        installKoin(
+            FakePostDetailFlow(),
+            FakePostEditFlow(
+                refreshOutcome = PostRefreshOutcome.Loaded(content = CONTENT, editedAt = null, isAuthor = true, authorUserId = SELF_USER_ID),
+            ),
+            deleteBackend = backend,
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = { backCalls++ }) } } }
+            // The delete item depends on the resume-refresh isAuthor (async) — poll the kebab open.
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_DETAIL_REPORT_POST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(POST_DETAIL_REPORT_POST_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_DETAIL_DELETE_POST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Hapus postingan").assertExists()
+            onNodeWithTag(POST_DETAIL_BLOCK_POST_TAG).assertDoesNotExist() // own post: no Blokir
+            onNodeWithTag(POST_DETAIL_DELETE_POST_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_DETAIL_DELETE_POST_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Hapus postingan ini?").assertExists()
+            onNodeWithText("Postingan akan dihapus dan tidak bisa dikembalikan.").assertExists()
+            onNodeWithText("Hapus").performClick() // the destructive confirm (exact match ≠ the title)
+            waitForIdle()
+            waitUntil(timeoutMillis = 5_000) { backCalls == 1 }
+            assertEquals(listOf("p1"), backend.requests, "exactly one DELETE")
+        }
+    }
+
+    @Test
+    fun nonAuthoredPost_offersNoDeleteItem() {
+        installKoin(
+            FakePostDetailFlow(),
+            FakePostEditFlow(
+                refreshOutcome =
+                    PostRefreshOutcome.Loaded(content = CONTENT, editedAt = null, isAuthor = false, authorUserId = AUTHOR_UUID),
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_DETAIL_REPORT_POST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(POST_DETAIL_REPORT_POST_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_DETAIL_BLOCK_POST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(POST_DETAIL_DELETE_POST_TAG).assertDoesNotExist()
         }
     }
 
@@ -1322,6 +1376,7 @@ class PostDetailScreenTest {
                     single<PostEditFlow> { editRepo }
                     single<ReportSubmitter> { FakeReportSubmitter() }
                     single<BlockSubmitter> { FakeBlockSubmitter() }
+                    single<PostDeleteRepository> { FakePostDeleteBackend().repository }
                     single<SelfUserIdProvider> { FakeSelfUserIdProvider(SELF_USER_ID) }
                 },
             )

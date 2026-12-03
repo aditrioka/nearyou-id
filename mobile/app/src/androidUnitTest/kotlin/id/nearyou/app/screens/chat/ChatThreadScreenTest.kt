@@ -48,6 +48,8 @@ import id.nearyou.app.chat.FakeChatFlow
 import id.nearyou.app.chat.FakeChatRealtimeSubscriber
 import id.nearyou.app.chat.SendOutcome
 import id.nearyou.app.chat.ViewerIdProvider
+import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportOutcome
 import id.nearyou.app.data.report.ReportSubmitter
@@ -191,6 +193,7 @@ class ChatThreadScreenTest {
                     single<ViewerIdProvider> { ViewerIdProvider { VIEWER } }
                     single<ReportSubmitter> { reportSubmitter }
                     single<PostEditFlow> { postEdits }
+                    single<PostDeleteRepository> { FakePostDeleteBackend().repository }
                     single<NotificationPermissionController> { notificationController }
                     single<NotificationPromptOneShot> { promptOneShot }
                     // The host-push test navigates onward to PaywallRoute (Unconfigured fail-soft state).

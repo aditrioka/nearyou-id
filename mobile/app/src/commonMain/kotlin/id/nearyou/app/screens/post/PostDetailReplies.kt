@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -17,7 +16,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,8 +33,6 @@ import androidx.compose.ui.unit.dp
 import id.nearyou.app.ui.components.LetterAvatar
 import id.nearyou.app.ui.components.localDateLabel
 import id.nearyou.resources.generated.resources.Res
-import id.nearyou.resources.generated.resources.cta_cancel
-import id.nearyou.resources.generated.resources.cta_delete
 import id.nearyou.resources.generated.resources.cta_retry
 import id.nearyou.resources.generated.resources.ic_more_vert
 import id.nearyou.resources.generated.resources.post_card_handle
@@ -44,8 +40,6 @@ import id.nearyou.resources.generated.resources.post_card_meta_separator
 import id.nearyou.resources.generated.resources.post_detail_replies_empty
 import id.nearyou.resources.generated.resources.post_detail_replies_header
 import id.nearyou.resources.generated.resources.post_detail_reply_delete_action
-import id.nearyou.resources.generated.resources.post_detail_reply_delete_body
-import id.nearyou.resources.generated.resources.post_detail_reply_delete_title
 import id.nearyou.resources.generated.resources.profile_actions_menu_description
 import id.nearyou.resources.generated.resources.profile_block_action
 import id.nearyou.resources.generated.resources.profile_report_action
@@ -205,29 +199,6 @@ private fun ReplyActionsMenu(
             )
         }
     }
-}
-
-/** The own-reply delete confirmation: "Hapus" confirms ([onConfirm]); "Batal" / scrim / back dismiss with no
- *  request ([onDismiss]). */
-@Composable
-internal fun DeleteReplyDialog(
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.testTag(POST_DETAIL_DELETE_REPLY_DIALOG_TAG),
-        title = { Text(text = stringResource(Res.string.post_detail_reply_delete_title)) },
-        text = { Text(text = stringResource(Res.string.post_detail_reply_delete_body)) },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(text = stringResource(Res.string.cta_delete), color = MaterialTheme.colorScheme.error)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(text = stringResource(Res.string.cta_cancel)) }
-        },
-    )
 }
 
 @Composable
