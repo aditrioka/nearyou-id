@@ -17,8 +17,8 @@ import kotlin.coroutines.resume
  * not token issuance — so this actual requests none (the contextual prompt is the consuming feature's
  * concern).
  *
- * Defensive against the absent operator Firebase config: without a configured `FirebaseApp`
- * (`google-services.json` + the `google-services` plugin, OR a manual init — neither shipped by this change),
+ * Defensive against an absent Firebase config: only the `staging` flavor ships a `google-services.json`
+ * (`android-fcm-staging-config`). In a flavor without one (`dev`, `production`) no `FirebaseApp` exists and
  * `FirebaseMessaging.getInstance()` throws — [currentToken] catches it and returns `null` so the app runs
  * without the config (the registrar maps `null` to `NoTokenAvailable`). The raw token is never logged.
  */
