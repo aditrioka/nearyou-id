@@ -312,7 +312,7 @@ class FollowListViewModelTest {
             val flow = FakeFollowListFlow().apply { responder = { _, _ -> rows(FakeFollowListFlow.user("a")) } }
             val viewModel = vm(flow, profileFlow = profile)
             advanceUntilIdle()
-            viewModel.onToggleFollow("a")
+            viewModel.onToggleFollow(FollowListTab.Followers, "a")
             assertTrue(viewModel.followed(FollowListTab.Followers, "a"), "optimistic flip lands before the write resolves")
             assertEquals(setOf("a"), viewModel.uiState.value.followInFlight)
             profile.actionGate!!.complete(Unit)
@@ -330,7 +330,7 @@ class FollowListViewModelTest {
             val flow = FakeFollowListFlow().apply { responder = { _, _ -> rows(FakeFollowListFlow.user("a", followed = true)) } }
             val viewModel = vm(flow, initial = FollowListTab.Following, profileFlow = profile)
             advanceUntilIdle()
-            viewModel.onToggleFollow("a")
+            viewModel.onToggleFollow(FollowListTab.Following, "a")
             advanceUntilIdle()
             assertEquals(listOf("a"), viewModel.rowsOf(FollowListTab.Following).map { it.userId }, "the row stays")
             assertFalse(viewModel.followed(FollowListTab.Following, "a"))
@@ -344,7 +344,7 @@ class FollowListViewModelTest {
             val flow = FakeFollowListFlow().apply { responder = { _, _ -> rows(FakeFollowListFlow.user("a")) } }
             val viewModel = vm(flow, profileFlow = profile)
             advanceUntilIdle()
-            viewModel.onToggleFollow("a")
+            viewModel.onToggleFollow(FollowListTab.Followers, "a")
             advanceUntilIdle()
             assertFalse(viewModel.followed(FollowListTab.Followers, "a"))
             assertNull(viewModel.uiState.value.message)
@@ -358,7 +358,7 @@ class FollowListViewModelTest {
             val flow = FakeFollowListFlow().apply { responder = { _, _ -> rows(FakeFollowListFlow.user("a")) } }
             val viewModel = vm(flow, profileFlow = profile)
             advanceUntilIdle()
-            viewModel.onToggleFollow("a")
+            viewModel.onToggleFollow(FollowListTab.Followers, "a")
             advanceUntilIdle()
             assertFalse(viewModel.followed(FollowListTab.Followers, "a"))
             assertEquals(ProfileMessage.FOLLOW_RATE_LIMITED, viewModel.uiState.value.message)
@@ -373,7 +373,7 @@ class FollowListViewModelTest {
             val flow = FakeFollowListFlow().apply { responder = { _, _ -> rows(FakeFollowListFlow.user("a")) } }
             val viewModel = vm(flow, profileFlow = profile)
             advanceUntilIdle()
-            viewModel.onToggleFollow("a")
+            viewModel.onToggleFollow(FollowListTab.Followers, "a")
             advanceUntilIdle()
             assertFalse(viewModel.followed(FollowListTab.Followers, "a"))
             assertEquals(ProfileMessage.TARGET_UNAVAILABLE, viewModel.uiState.value.message)
@@ -391,7 +391,7 @@ class FollowListViewModelTest {
             advanceUntilIdle()
             viewModel.onTabRevealed(FollowListTab.Following)
             advanceUntilIdle()
-            viewModel.onToggleFollow("a")
+            viewModel.onToggleFollow(FollowListTab.Followers, "a")
             assertTrue(viewModel.followed(FollowListTab.Followers, "a"))
             assertTrue(viewModel.followed(FollowListTab.Following, "a"))
             assertFalse(viewModel.followed(FollowListTab.Following, "b"), "other rows untouched")
@@ -408,8 +408,8 @@ class FollowListViewModelTest {
             val flow = FakeFollowListFlow().apply { responder = { _, _ -> rows(FakeFollowListFlow.user("a")) } }
             val viewModel = vm(flow, profileFlow = profile)
             advanceUntilIdle()
-            viewModel.onToggleFollow("a")
-            viewModel.onToggleFollow("a")
+            viewModel.onToggleFollow(FollowListTab.Followers, "a")
+            viewModel.onToggleFollow(FollowListTab.Followers, "a")
             assertEquals(1, profile.followCalls)
             assertEquals(0, profile.unfollowCalls)
             profile.actionGate!!.complete(Unit)
@@ -424,7 +424,7 @@ class FollowListViewModelTest {
             val flow = FakeFollowListFlow().apply { responder = { _, _ -> rows(FakeFollowListFlow.user("a")) } }
             val viewModel = vm(flow, profileFlow = profile)
             advanceUntilIdle()
-            viewModel.onToggleFollow("a")
+            viewModel.onToggleFollow(FollowListTab.Followers, "a")
             // A refresh resolves with the pre-toggle server value while the follow is still in flight.
             viewModel.onRefresh(FollowListTab.Followers)
             advanceUntilIdle()
@@ -441,7 +441,7 @@ class FollowListViewModelTest {
             val flow = FakeFollowListFlow().apply { responder = { _, _ -> rows(FakeFollowListFlow.user("me", self = true)) } }
             val viewModel = vm(flow, profileFlow = profile)
             advanceUntilIdle()
-            viewModel.onToggleFollow("me")
+            viewModel.onToggleFollow(FollowListTab.Followers, "me")
             advanceUntilIdle()
             assertEquals(0, profile.followCalls)
             assertEquals(0, profile.unfollowCalls)
@@ -455,7 +455,7 @@ class FollowListViewModelTest {
             val flow = FakeFollowListFlow().apply { responder = { _, _ -> rows(FakeFollowListFlow.user("a")) } }
             val viewModel = vm(flow, profileFlow = profile)
             advanceUntilIdle()
-            viewModel.onToggleFollow("a")
+            viewModel.onToggleFollow(FollowListTab.Followers, "a")
             assertEquals(1, profile.followCalls)
             viewModel.popEntry()
             profile.actionGate!!.complete(Unit)
@@ -577,7 +577,7 @@ class FollowListViewModelTest {
             viewModel.onResumed()
             advanceUntilIdle()
             assertEquals(1, profile.loadCalls)
-            viewModel.onToggleFollow("a")
+            viewModel.onToggleFollow(FollowListTab.Followers, "a")
             advanceUntilIdle()
             assertTrue(viewModel.followed(FollowListTab.Followers, "a"))
             profile.loadGate!!.complete(Unit)
@@ -596,5 +596,112 @@ class FollowListViewModelTest {
             viewModel.onResumed()
             advanceUntilIdle()
             assertEquals(0, profile.loadCalls)
+        }
+
+    @Test
+    fun `the toggle acts on the tapped tab's value when the tabs disagree`() =
+        runTest {
+            // Followers holds a stale "not followed" for A; Following (the tab tapped) shows "Mengikuti".
+            val profile = FakeProfileFlow(unfollowOutcome = FollowToggleOutcome.Unfollowed)
+            val flow =
+                FakeFollowListFlow().apply {
+                    responder = { tab, _ -> rows(FakeFollowListFlow.user("a", followed = tab == FollowListTab.Following)) }
+                }
+            val viewModel = vm(flow, profileFlow = profile)
+            advanceUntilIdle()
+            viewModel.onTabRevealed(FollowListTab.Following)
+            advanceUntilIdle()
+            viewModel.onToggleFollow(FollowListTab.Following, "a")
+            advanceUntilIdle()
+            assertEquals(0, profile.followCalls, "the tapped row said Mengikuti, so the request is an unfollow")
+            assertEquals("a", profile.unfollowedUserId)
+            assertFalse(viewModel.followed(FollowListTab.Followers, "a"))
+            assertFalse(viewModel.followed(FollowListTab.Following, "a"))
+        }
+
+    @Test
+    fun `an older pending re-read stays cancellable after another row was re-read`() =
+        runTest {
+            val profile =
+                FakeProfileFlow(
+                    profileOutcome = ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile(followedByViewer = false)),
+                    followOutcome = FollowToggleOutcome.Followed,
+                ).apply { loadGate = CompletableDeferred() }
+            val flow =
+                FakeFollowListFlow().apply {
+                    responder = {
+                            _,
+                            _,
+                        ->
+                        rows(FakeFollowListFlow.user("a"), FakeFollowListFlow.user("b"))
+                    }
+                }
+            val viewModel = vm(flow, profileFlow = profile)
+            advanceUntilIdle()
+            viewModel.onRowOpened("a")
+            viewModel.onResumed()
+            viewModel.onRowOpened("b")
+            viewModel.onResumed()
+            advanceUntilIdle()
+            assertEquals(2, profile.loadCalls)
+            viewModel.onToggleFollow(FollowListTab.Followers, "a")
+            advanceUntilIdle()
+            profile.loadGate!!.complete(Unit)
+            advanceUntilIdle()
+            assertTrue(viewModel.followed(FollowListTab.Followers, "a"), "A's stale read was cancelled by the toggle")
+        }
+
+    @Test
+    fun `a failed toggle reverts in both tabs`() =
+        runTest {
+            val profile = FakeProfileFlow(followOutcome = FollowToggleOutcome.NetworkError).apply { actionGate = CompletableDeferred() }
+            val flow = FakeFollowListFlow().apply { responder = { _, _ -> rows(FakeFollowListFlow.user("a")) } }
+            val viewModel = vm(flow, profileFlow = profile)
+            advanceUntilIdle()
+            viewModel.onTabRevealed(FollowListTab.Following)
+            advanceUntilIdle()
+            viewModel.onToggleFollow(FollowListTab.Followers, "a")
+            assertTrue(viewModel.followed(FollowListTab.Followers, "a"))
+            assertTrue(viewModel.followed(FollowListTab.Following, "a"))
+            profile.actionGate!!.complete(Unit)
+            advanceUntilIdle()
+            assertFalse(viewModel.followed(FollowListTab.Followers, "a"))
+            assertFalse(viewModel.followed(FollowListTab.Following, "a"))
+        }
+
+    @Test
+    fun `a rate-limited unfollow reverts to followed with the follow-churn message`() =
+        runTest {
+            val profile = FakeProfileFlow(unfollowOutcome = FollowToggleOutcome.RateLimited(retryAfterSeconds = 60))
+            val flow = FakeFollowListFlow().apply { responder = { _, _ -> rows(FakeFollowListFlow.user("a", followed = true)) } }
+            val viewModel = vm(flow, profileFlow = profile)
+            advanceUntilIdle()
+            viewModel.onToggleFollow(FollowListTab.Followers, "a")
+            advanceUntilIdle()
+            assertEquals("a", profile.unfollowedUserId)
+            assertTrue(viewModel.followed(FollowListTab.Followers, "a"))
+            assertEquals(ProfileMessage.FOLLOW_RATE_LIMITED, viewModel.uiState.value.message)
+        }
+
+    @Test
+    fun `a removal that empties a tab with more pages fetches the next page`() =
+        runTest {
+            val profile = FakeProfileFlow(profileOutcome = ProfileOutcome.NotFound)
+            val flow =
+                FakeFollowListFlow().apply {
+                    responder = {
+                            _,
+                            cursor,
+                        ->
+                        if (cursor == null) FakeFollowListFlow.page(listOf("a"), "C1") else FakeFollowListFlow.page(listOf("b"), null)
+                    }
+                }
+            val viewModel = vm(flow, profileFlow = profile)
+            advanceUntilIdle()
+            viewModel.onRowOpened("a")
+            viewModel.onResumed()
+            advanceUntilIdle()
+            assertEquals(listOf(FollowListTab.Followers to null, FollowListTab.Followers to "C1"), flow.calls)
+            assertEquals(listOf("b"), viewModel.rowsOf(FollowListTab.Followers).map { it.userId })
         }
 }

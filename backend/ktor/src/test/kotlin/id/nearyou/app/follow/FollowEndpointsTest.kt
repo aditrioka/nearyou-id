@@ -649,7 +649,16 @@ class FollowEndpointsTest : StringSpec({
                 row["displayName"]!!.jsonPrimitive.content shouldBe "Follow Endpoint Tester"
                 row["followedByViewer"]!!.jsonPrimitive.boolean shouldBe false
                 row["isSelf"]!!.jsonPrimitive.boolean shouldBe false
-                listOf("user_id", "followed_by_viewer", "is_self").any { it in row.keys } shouldBe false
+                row["isPremium"]!!.jsonPrimitive.boolean shouldBe false
+                ("createdAt" in row.keys) shouldBe true
+                listOf(
+                    "user_id",
+                    "display_name",
+                    "is_premium",
+                    "followed_by_viewer",
+                    "is_self",
+                    "created_at",
+                ).any { it in row.keys } shouldBe false
             }
         } finally {
             cleanup(p, viewer, visible.id, sb, dl)
@@ -835,6 +844,11 @@ class FollowEndpointsTest : StringSpec({
                         header(HttpHeaders.Authorization, "Bearer ${s.token}")
                     }
                 following.status shouldBe HttpStatusCode.OK
+                val followingRows = Json.parseToJsonElement(following.bodyAsText()).jsonObject["users"]!!.jsonArray
+                val otherRow = followingRows.single { (it as JsonObject)["userId"]!!.jsonPrimitive.content == other.id.toString() }
+                // S's own following list: S follows `other`, so the viewer-relative state is followed, not self.
+                otherRow.jsonObject["followedByViewer"]!!.jsonPrimitive.boolean shouldBe true
+                otherRow.jsonObject["isSelf"]!!.jsonPrimitive.boolean shouldBe false
             }
         } finally {
             cleanup(s.id, other.id)

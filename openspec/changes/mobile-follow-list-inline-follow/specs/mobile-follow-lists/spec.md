@@ -56,6 +56,7 @@ The change SHALL ship: (1) **commonTest** covering the `FollowListUiState` proje
 Every follower/following row whose user is NOT the calling viewer (`isSelf = false`) SHALL render an inline follow toggle at the row's trailing edge; a self row (`isSelf = true`) SHALL render no toggle. The toggle label is `profile_follow` ("Ikuti") when `followedByViewer = false` and `profile_unfollow` ("Mengikuti") when `true` — the SHIPPED profile-toggle copy (no new string key). Visually it follows mockup frame 7's inline identity-row "Ikuti" (`btn tonal sm`): an M3 `FilledTonalButton` for "Ikuti" and an `OutlinedButton` at the same compact metrics for "Mengikuti", keeping the M3 48 dp minimum touch target. Activating the toggle SHALL NOT navigate (the rest of the row remains the `ProfileRoute` tap target).
 
 The toggle SHALL reuse the shipped `mobile-profile` follow semantics through the `ProfileFlow` seam (`follow` → `POST /api/v1/follows/{id}`, `unfollow` → `DELETE`), with the outcome settled by ONE shared mapping (`FollowToggleOutcome.settle`) that `ProfileViewModel` also uses, so the two surfaces cannot drift:
+- The action and its revert value come from the TAPPED row (the tab the user activated): a row showing "Ikuti" always issues `follow`, a row showing "Mengikuti" always `unfollow`, even if the other tab still holds a stale value for that user.
 - Optimistic: on tap, `followedByViewer` flips immediately for EVERY loaded row of that user in BOTH tabs (the same user can appear in Pengikut and Mengikuti) and that user's toggles are disabled while the write is in flight; a second tap for the same user while in flight is a no-op.
 - `Followed` / `Unfollowed` → the rows settle to `true` / `false`.
 - `RateLimited` (429) → revert + the follow-churn message (`profile_follow_rate_limited`); `TargetGone` (the follow-`POST` constant 404) → revert + the neutral user-unavailable message (`profile_action_user_unavailable`); `NetworkError` → silent revert. Messages surface as a snackbar from a nullable UiState field cleared via `onMessageShown()` (no event bus).
@@ -97,6 +98,12 @@ The toggle SHALL reuse the shipped `mobile-profile` follow semantics through the
 - **GIVEN** user A appears in the loaded Pengikut AND Mengikuti tabs
 - **WHEN** A's toggle is activated in either tab
 - **THEN** A's row in both tabs reflects the optimistic value AND, after settle, the settled value
+
+#### Scenario: The request matches the tapped row's label when the tabs disagree
+
+- **GIVEN** user A shows "Ikuti" in the Pengikut tab (a stale value) AND "Mengikuti" in the Mengikuti tab
+- **WHEN** A's toggle is activated in the Mengikuti tab
+- **THEN** `unfollow(A)` is called (never `follow`) AND, on `Unfollowed`, A shows "Ikuti" in both tabs
 
 #### Scenario: Duplicate tap while in flight is a no-op
 

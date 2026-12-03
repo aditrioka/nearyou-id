@@ -65,18 +65,29 @@ class FollowListRepositoryTest {
         }
 
     @Test
-    fun `a row missing the viewer-relative fields maps to NetworkError - a contract failure`() =
+    fun `a row missing either viewer-relative field maps to NetworkError - a contract failure`() =
         runTest {
-            val repo =
-                repository {
-                    respond(
-                        """{"users":[{"userId":"u1","username":"r","displayName":"R","isPremium":false,
-                           "createdAt":"2026-06-01T00:00:00Z"}]}""",
-                        HttpStatusCode.OK,
-                        JSON_HEADERS,
-                    )
-                }
-            assertEquals(FollowListOutcome.NetworkError, repo.load("p1", FollowListTab.Followers, null))
+            // Each field omitted on its own, so a default added to just one of them still fails this test.
+            listOf(
+                "\"followedByViewer\":false,",
+                "\"isSelf\":false,",
+                "",
+            ).forEach { present ->
+                val repo =
+                    repository {
+                        respond(
+                            """{"users":[{"userId":"u1","username":"r","displayName":"R","isPremium":false,""" +
+                                present + """"createdAt":"2026-06-01T00:00:00Z"}]}""",
+                            HttpStatusCode.OK,
+                            JSON_HEADERS,
+                        )
+                    }
+                assertEquals(
+                    FollowListOutcome.NetworkError,
+                    repo.load("p1", FollowListTab.Followers, null),
+                    "a row carrying only [$present] must not parse",
+                )
+            }
         }
 
     @Test

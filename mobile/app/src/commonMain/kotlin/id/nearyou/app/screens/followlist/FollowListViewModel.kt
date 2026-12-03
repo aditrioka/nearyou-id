@@ -73,10 +73,10 @@ class FollowListViewModel(
     /** The row user whose profile this list opened — re-read once on the next [onResumed] (D6). */
     private var lastOpenedUserId: String? = null
 
-    /** The in-flight return re-read and the user it reads — a toggle of that user cancels it, so a read
-     *  served before the toggle's write committed cannot overwrite the settled value (the profile toggle's
-     *  `refreshJob?.cancel()` idiom). */
-    private var reRead: Pair<String, Job>? = null
+    /** Pending return re-reads by user — a toggle of that user cancels its read, so a read served before the
+     *  toggle's write committed cannot overwrite the settled value (the profile toggle's `refreshJob?.cancel()`
+     *  idiom). Keyed per user: an older read of A stays cancellable after B was opened and re-read. */
+    private val reReads = mutableMapOf<String, Job>()
 
     val uiState: StateFlow<FollowListUiState> =
         state
@@ -146,16 +146,21 @@ class FollowListViewModel(
         onLoadMore(tab)
     }
 
-    /** Inline follow / unfollow of [rowUserId] (non-self rows only): optimistic patch of every loaded row of
-     *  that user in both tabs, then settle via the shared mapping. A second tap while in flight is a no-op. */
-    fun onToggleFollow(rowUserId: String) {
+    /** Inline follow / unfollow of [rowUserId] tapped in [tab] (non-self rows only): optimistic patch of every
+     *  loaded row of that user in both tabs, then settle via the shared mapping. The action and its revert value
+     *  come from the TAPPED row, so the request always matches the label the user saw, even if the other tab
+     *  still holds a stale value. A second tap while in flight is a no-op. */
+    fun onToggleFollow(
+        tab: FollowListTab,
+        rowUserId: String,
+    ) {
         val current = state.value
         if (rowUserId in current.followInFlight) return
-        val row = current.rowFor(rowUserId) ?: return
+        val row = current.tab(tab).rows.firstOrNull { it.userId == rowUserId } ?: return
         if (row.isSelf) return
         val previouslyFollowed = row.followedByViewer
         val wantFollow = !previouslyFollowed
-        reRead?.takeIf { it.first == rowUserId }?.second?.cancel()
+        reReads.remove(rowUserId)?.cancel()
         // The in-flight claim + optimistic patch land synchronously, before the launch (docs/11 § 2.2).
         state.update { it.copy(followInFlight = it.followInFlight + (rowUserId to wantFollow)).withFollowed(rowUserId, wantFollow) }
         viewModelScope.launch {
@@ -198,17 +203,28 @@ class FollowListViewModel(
                         state.update { s ->
                             if (opened in s.followInFlight) s else s.withFollowed(opened, outcome.profile.followedByViewer)
                         }
-                    ProfileOutcome.NotFound -> state.update { it.withoutUser(opened) }
+                    ProfileOutcome.NotFound -> {
+                        state.update { it.withoutUser(opened) }
+                        // A tab emptied by the removal but with more pages fetches the next one; otherwise it
+                        // would sit on its empty state (no footer to trigger load-more) until a refresh.
+                        FollowListTab.entries
+                            .filter { tabState(it).let { t -> t.rows.isEmpty() && t.nextCursor != null } }
+                            .forEach(::onLoadMore)
+                    }
                     ProfileOutcome.NetworkError -> Unit
                 }
             }
-        reRead = opened to job
+        reReads.put(opened, job)?.cancel()
+        // Two-arg Map.remove is JVM-only; this is commonMain (iOS too).
+        job.invokeOnCompletion { if (reReads[opened] === job) reReads.remove(opened) }
     }
 
-    private fun tabState(tab: FollowListTab): TabState =
+    private fun tabState(tab: FollowListTab): TabState = state.value.tab(tab)
+
+    private fun VmState.tab(tab: FollowListTab): TabState =
         when (tab) {
-            FollowListTab.Followers -> state.value.followers
-            FollowListTab.Following -> state.value.following
+            FollowListTab.Followers -> followers
+            FollowListTab.Following -> following
         }
 
     private inline fun updateTab(

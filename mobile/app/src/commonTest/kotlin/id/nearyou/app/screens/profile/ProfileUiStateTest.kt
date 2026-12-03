@@ -121,6 +121,10 @@ class ProfileUiStateTest {
             FollowSettlement(followed = false, message = ProfileMessage.TARGET_UNAVAILABLE),
             FollowToggleOutcome.TargetGone.settle(previouslyFollowed = false),
         )
+        assertEquals(
+            FollowSettlement(followed = true, message = ProfileMessage.TARGET_UNAVAILABLE),
+            FollowToggleOutcome.TargetGone.settle(previouslyFollowed = true),
+        )
     }
 
     @Test

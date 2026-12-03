@@ -33,6 +33,7 @@
 - [x] 5.5 `onMessageShown()` clears the message
 - [x] 5.6 `FollowListViewModelTest`: optimistic follow + settle; unfollow keeps the row; revert on NetworkError / RateLimited (+message) / TargetGone (+message); both-tabs patch; duplicate tap no-op; load landing mid-toggle keeps optimistic value; self row toggle no-op; cancel-safety (gated `FakeProfileFlow`, clear the ViewModelStore mid-flight, release, assert the call completed — the `PostDetailViewModelTest` pattern); re-read patch / remove (incl. tab → Empty) / NetworkError no-op / no-read without marker; `onMessageShown` clears
 - [x] 5.7 Review round 1 (found-while): a toggle cancels a pending return re-read of the same user (the profile's `refreshJob?.cancel()` idiom); a self-row tap records no re-read; `FollowListUser.followedByViewer` / `isSelf` lose their defaults (required, like the DTO) — `FollowListViewModelTest` covers both new behaviors
+- [x] 5.8 Review round 2 (found-while): the toggle takes the tapped tab (`onToggleFollow(tab, userId)`) so the request always matches the label shown; return re-reads are tracked per user (an older read stays cancellable); test-coverage additions — per-row labels, disabled-while-in-flight, screen-level row-tap → ON_RESUME re-read, both-tabs revert, unfollow 429 (list + profile), one-field-missing contract, `TargetGone.settle(true)`, `FollowEndpointsTest` following-summary keys + shadow-banned caller's own following rows
 
 ## 6. FollowListScreen — row toggle + snackbar + resume (design D6/D7)
 

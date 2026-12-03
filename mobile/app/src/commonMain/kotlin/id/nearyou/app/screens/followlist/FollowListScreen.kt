@@ -176,7 +176,7 @@ fun FollowListScreen(
                     onLoadMore = { viewModel.onLoadMore(tab) },
                     onRetryLoadMore = { viewModel.onRetryLoadMore(tab) },
                     followInFlight = uiState.followInFlight,
-                    onToggleFollow = viewModel::onToggleFollow,
+                    onToggleFollow = { rowUserId -> viewModel.onToggleFollow(tab, rowUserId) },
                     onOpenProfile = { rowUserId ->
                         viewModel.onRowOpened(rowUserId)
                         onOpenProfile(rowUserId)
