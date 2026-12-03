@@ -46,7 +46,7 @@ None.
 - **Mobile:**
   - consent seam: `consent/ConsentApiClient.kt`, `ConsentFlow.kt`, new `consent/ConsentReconciler.kt`;
   - snapshot store: `data/consent/ConsentSnapshotStore.kt` plus the Android and iOS `DurableConsentSnapshotStore` actuals (new `clear()`);
-  - callers: `auth/AuthRepository.kt` + `auth/AuthApiClient.kt` + `network/HttpClientFactory.kt` + `screens/routing/ProactiveTokenRefreshTrigger.kt` (shared bearer-cache clear), `screens/settings/ConsentSettingsViewModel.kt` + `ConsentSettingsScreen.kt`, `screens/consent/ConsentViewModel.kt`, `di/MobileModule.kt`;
+  - callers: `auth/AuthRepository.kt` + `auth/AuthApiClient.kt` + `network/HttpClientFactory.kt` + `screens/routing/ProactiveTokenRefreshTrigger.kt` (shared bearer-cache clear), `screens/settings/ConsentSettingsViewModel.kt` + `ConsentSettingsScreen.kt`, `screens/settings/SettingsViewModel.kt` (logout also drops the cached bearer), `screens/consent/ConsentViewModel.kt`, `di/MobileModule.kt`, and the debug-only `DevTestLoginActivity` / `StagingTestLoginActivity` (same session start as a real sign-in);
   - test doubles and tests: `FakeConsentFlow`, plus tests in commonTest, androidUnitTest and iosTest.
 - **Unchanged:** `KoinInit.kt` and `RootRouterScreen.kt` code. Their gates read the snapshot that the reconcile now fills.
 - **Wire:** one new read endpoint, so existing clients are unaffected. Staging needs a branch deploy and smoke before archive (docs/11 §5).

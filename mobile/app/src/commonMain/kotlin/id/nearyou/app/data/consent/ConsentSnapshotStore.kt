@@ -3,8 +3,8 @@ package id.nearyou.app.data.consent
 /**
  * The account's last server-acknowledged analytics-consent triple, mirrored on the device for the
  * synchronous consumers (crash startup gate, analytics/ads gates, RootRouter re-gate, Settings first frame).
- * Written from the `PATCH` `200` echo or the `GET /api/v1/user/consent` read (`ConsentReconciler`) — never a
- * client guess.
+ * Written with the submitted triple once its `PATCH` returns `200` (the server stores exactly that full object),
+ * or from the `GET /api/v1/user/consent` read (`ConsentReconciler`).
  */
 data class ConsentSnapshot(
     val analytics: Boolean,

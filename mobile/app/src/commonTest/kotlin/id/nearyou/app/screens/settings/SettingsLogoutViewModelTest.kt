@@ -17,6 +17,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.post
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
@@ -228,5 +230,26 @@ class SettingsLogoutViewModelTest {
             authFlow(store, http).revokeSession(fcmToken = "fcm-C")
 
             assertEquals(0, requests, "nothing to revoke without a stored refresh token")
+        }
+
+    // consent-read-reconcile: logout does not bump token_version, so the cached signed-out token must not ride
+    // the next request (the next account's sign-in POST included).
+    @Test
+    fun confirmLogout_dropsTheCachedBearer_soTheNextRequestCarriesNoSignedOutToken() =
+        runTest {
+            val store = InMemoryTokenStore(TokenPair("at-A", "rt-7", FUTURE_EPOCH))
+            val authorizations = mutableListOf<String?>()
+            val http =
+                client(store) { request ->
+                    authorizations += request.headers[HttpHeaders.Authorization]
+                    respond("", HttpStatusCode.NoContent, headersOf())
+                }
+            val vm = SettingsViewModel(tokenStore = store, authFlow = authFlow(store, http))
+
+            vm.confirmLogout()
+            vm.loggedOut.first { it }
+            http.post("/api/v1/auth/signin")
+
+            assertEquals(listOf<String?>("Bearer at-A", null), authorizations)
         }
 }

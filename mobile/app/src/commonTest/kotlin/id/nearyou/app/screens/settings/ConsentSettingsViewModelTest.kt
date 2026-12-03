@@ -1,5 +1,6 @@
 package id.nearyou.app.screens.settings
 
+import androidx.lifecycle.ViewModelStore
 import id.nearyou.app.consent.ConsentOutcome
 import id.nearyou.app.consent.FakeConsentFlow
 import id.nearyou.app.data.consent.ConsentSnapshot
@@ -232,5 +233,24 @@ class ConsentSettingsViewModelTest {
         vm.setCrash(false)
         vm.save()
         assertEquals(emptyList(), applied)
+    }
+
+    @Test
+    fun aSaveInFlightWhenSettingsIsLeft_stillCompletes_andMirrorsTheTriple() {
+        val gate = CompletableDeferred<Unit>()
+        val flow = FakeConsentFlow(outcome = ConsentOutcome.Success, gate = gate)
+        val store = InMemoryConsentSnapshotStore()
+        val applied = mutableListOf<Boolean>()
+        val vm = newVm(flow, store) { applied += it }
+        vm.setCrash(false)
+        vm.save()
+        // The Nav3 pop: clearing the store the VM lives in runs onCleared → cancels viewModelScope mid-PATCH.
+        ViewModelStore().apply {
+            put("consentSettings", vm)
+            clear()
+        }
+        gate.complete(Unit)
+        assertEquals(ConsentSnapshot(analytics = false, crash = false, adsPersonalization = false), store.read())
+        assertEquals(listOf(false), applied)
     }
 }

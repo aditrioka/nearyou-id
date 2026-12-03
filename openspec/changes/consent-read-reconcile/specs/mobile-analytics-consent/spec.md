@@ -71,7 +71,7 @@ On entry, `ConsentViewModel` SHALL issue one consent read (`GET /api/v1/user/con
 
 ### Requirement: The consent snapshot is durably persisted across sessions
 
-The device-local `ConsentSnapshotStore` SHALL be durably persisted across process restarts via a platform `expect/actual` binding (Android `SharedPreferences` / iOS `NSUserDefaults` — non-secret consent flags, the no-new-pin storage family beside `SecureTokenStore`), replacing the prior in-memory binding. The persisted triple SHALL always be a server-acknowledged value: the `PATCH 200` echo (`ConsentResponse`) or the `GET /api/v1/user/consent` read written by the sign-in / settings reconcile. It SHALL never be a client-side guess. The store SHALL also support `clear()`. A new session (sign-in or sign-up success) clears it so consent never carries over to another account on the same device.
+The device-local `ConsentSnapshotStore` SHALL be durably persisted across process restarts via a platform `expect/actual` binding (Android `SharedPreferences` / iOS `NSUserDefaults` — non-secret consent flags, the no-new-pin storage family beside `SecureTokenStore`), replacing the prior in-memory binding. The persisted triple SHALL always be a server-acknowledged value: the submitted triple once its `PATCH` returns `200` (the server stores exactly that full object), or the `GET /api/v1/user/consent` read written by the sign-in / settings reconcile. It SHALL never be a client-side guess. The store SHALL also support `clear()`. A new session (sign-in or sign-up success) clears it so consent never carries over to another account on the same device.
 
 This durable persistence resolves GitHub issue [#198](https://github.com/aditrioka/nearyou-id/issues/198) `mobile-analytics-consent-persist-hardening`: a consent choice acknowledged by the server survives process death, so a consumer reading the snapshot (the analytics tracker, the crash gate) honors the user's last server-acknowledged choice across cold starts. Background retry/queue of a *failed* PATCH remains out of scope — the existing in-screen retry + skip is unchanged; a failed submit simply leaves the last acknowledged snapshot in place (or absent, for a first-run user).
 
@@ -137,14 +137,14 @@ This resolves GitHub issue [#199](https://github.com/aditrioka/nearyou-id/issues
 
 ### Requirement: A new session clears the consent mirror and sign-in reconciles it from the server
 
-Consent is per account (`users.analytics_consent`); the device snapshot belongs to whoever signed in last. On every new session (sign-in success and sign-up success), `AuthRepository` SHALL clear the snapshot right after persisting the new `TokenPair`, before any consent-gated call: the sign-up `signup_completed` analytics event then sees no snapshot and is suppressed (the new account has not consented yet).
+Consent is per account (`users.analytics_consent`); the device snapshot belongs to whoever signed in last. On every new session (sign-in success and sign-up success), `AuthRepository` SHALL clear the snapshot BEFORE persisting the new `TokenPair`, so a process death between the two steps never leaves the new session's tokens beside the previous account's mirror, and so before any consent-gated call. The sign-up `signup_completed` analytics event then sees no snapshot and is suppressed: the new account has not consented yet, so it is dropped rather than tracked under the previous account's consent.
 
 On a successful sign-in (`POST /api/v1/auth/signin` → `200`, `SignInOutcome.Success`), `AuthRepository` SHALL then reconcile the snapshot from the server through `ConsentReconciler` before returning the outcome:
 
 - read `GET /api/v1/user/consent`;
 - on success, write the triple to the durable `ConsentSnapshotStore`, EXCEPT a V2-default triple, which is not written into the (just-cleared) empty mirror (see the RootRouter re-gate requirement);
 - apply the `crash` value to `CrashReportingController.applyConsent` at once (close the session on a decline, re-init on consent);
-- set the crash reporter's user only AFTER the reconcile, so a re-init cannot drop it (#492).
+- set the crash reporter's user only AFTER the reconcile, so it is attached to the SDK state the account's consent leaves running (#492).
 
 A returning account with non-default consent on a new device or after a reinstall therefore:
 

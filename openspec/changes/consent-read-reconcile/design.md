@@ -98,7 +98,7 @@ Found while tracing the sign-in path: the shared `HttpClient`'s `Auth { bearer }
   - it runs **concurrently** with that bind (`coroutineScope { launch; launch }`), so sign-in's worst-case added wait stays 3 s, not 6 s;
   - it runs **before** `SignInOutcome.Success` is returned, so Home's first frame and the ad/analytics gates already see the reconciled snapshot.
 - A failed or timed-out reconcile leaves the (just-cleared) snapshot empty, so the next cold start re-gates. That re-gate now seeds from the server (D8).
-- The crash reporter's user is set **after** the reconcile. If the previous account had declined (controller stopped) and this one consents, `applyConsent(true)` re-inits the SDK, which replaces the hub and would drop a user set before it (#492).
+- The crash reporter's user is set **after** the reconcile, so it attaches to the SDK state this account's consent leaves running. This is belt-and-braces: since #492 a re-init (`applyConsent(true)` after the previous account declined) already re-applies the stored user.
 
 **D7: Consent Settings seeds from the snapshot and then reconciles. The ViewModel moves to one `uiState`.**
 
@@ -120,7 +120,8 @@ Found while tracing the sign-in path: the shared `HttpClient`'s `Auth { bearer }
 **D9: A new session clears the consent mirror.**
 
 - `ConsentSnapshotStore` gains `clear()`, implemented in the Android and iOS actuals and the in-memory double.
-- `AuthRepository` calls `ConsentReconciler.clear()` right after persisting a new session's `TokenPair`, on sign-in AND sign-up, before any consent-gated call. The sign-up `signup_completed` event therefore sees no snapshot and stays suppressed until the new account consents.
+- `AuthRepository` calls `ConsentReconciler.clear()` as a new session starts, BEFORE persisting its `TokenPair` (a process death between the two can then never pair the new tokens with the previous mirror; the Android clear uses `commit()`), on sign-in AND sign-up, before any consent-gated call.
+- The sign-up `signup_completed` event therefore sees no snapshot and is dropped, not delayed: a just-created account cannot have consented yet. Before this change it fired only under a previous account's inherited consent. Emitting it once the new account consents needs a signup-vs-re-gate signal on `ConsentRoute` (follow-up #616).
 - Session start is the one choke point every account change passes through: explicit logout, session expiry (`SessionInvalidator`), deletion, and then a sign-in or sign-up. So the session-end paths need no hooks.
 - Sign-in then refills the mirror (D6). Sign-up fills it at `ConsentScreen`.
 - Cost: a same-account re-sign-in whose reconcile fails is re-gated once, seeded with its server values.
@@ -131,6 +132,7 @@ Found while tracing the sign-in path: the shared `HttpClient`'s `Auth { bearer }
 - After `tokenStore.write(...)` on sign-in and on sign-up success, `AuthRepository` calls `AuthApiClient.clearCachedBearerTokens()`, a thin wrapper over the new `HttpClient.clearCachedBearerTokens()` extension in `network/HttpClientFactory.kt`. The extension clears every `BearerAuthProvider` on the shared client; `ProactiveTokenRefreshTrigger` now calls it too, so both share one helper.
 - The next request re-runs `loadTokens` and attaches the new session's token.
 - Session start is the single choke point that covers every way a session ends (logout, terminal invalidation, deletion). Clearing there needs no hook in each end path.
+- A confirmed logout also clears the cache right after its store wipe (`AuthFlow.clearCachedBearerTokens()`), as defense in depth. Then nothing sent before the next session carries the signed-out token, that session's own sign-in POST included. And a `clearToken()` deferred by a busy holder mutex at session start is not the only line. The terminal-401 path needs nothing: a `null` refresh result already empties the plugin's cache.
 - Verified in the Ktor 3.4.3 jar:
   - `AuthTokenHolder` caches a non-null `loadTokens` result (`cacheTokens = true` by default) until `clearToken()` or a refresh;
   - `clearToken()` clears synchronously when the holder's mutex is free, else on a launched coroutine. Free at session start: no request is in flight on the sign-in screen.

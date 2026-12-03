@@ -52,6 +52,13 @@ interface AuthFlow {
      * even fully offline (the caller still guards it).
      */
     suspend fun revokeSession(fcmToken: String?)
+
+    /**
+     * Drops the shared client's cached bearer tokens. A logout calls it right after wiping the store, so no
+     * request before the next session (that session's sign-in POST included) carries the signed-out token,
+     * which stays valid ≤ 15 min (logout does not bump `token_version`). No-op for fakes.
+     */
+    fun clearCachedBearerTokens() = Unit
 }
 
 /**
@@ -119,13 +126,16 @@ class AuthRepository(
      * A new session must never ride the previous session's state: the Auth plugin caches the loaded tokens
      * (and logout does not bump `token_version` — the old access token stays valid ≤ 15 min), and the device
      * consent mirror belongs to whoever signed in last. Sign-in then reconciles the mirror from the server;
-     * sign-up fills it at ConsentScreen.
+     * sign-up fills it at ConsentScreen. The mirror is cleared BEFORE the tokens are persisted, so a process death
+     * between the two can never leave the new session's tokens beside the previous account's consent.
      */
     private suspend fun startSession(tokens: TokenPair) {
+        consentReconciler?.clear()
         tokenStore.write(tokens)
         authApiClient.clearCachedBearerTokens()
-        consentReconciler?.clear()
     }
+
+    override fun clearCachedBearerTokens() = authApiClient.clearCachedBearerTokens()
 
     override suspend fun signInWithGoogle(): SignInOutcome {
         if (!signInMutex.tryLock()) {
@@ -186,8 +196,8 @@ class AuthRepository(
                 // sign-in path", so a stale one would route the signed-in appeal read through it (#390).
                 appealSession.clear()
                 afterSignIn()
-                // After the reconcile: a crash re-init (the account consents where the previous one declined)
-                // replaces the SDK hub and would drop a user set before it (#492).
+                // After the reconcile, so the crash user is attached to the SDK state the account's consent
+                // leaves running (belt-and-braces: a re-init also re-applies the stored user).
                 decodeJwtSubject(api.tokens.accessToken)?.let(crashReporter::setUser)
                 SignInOutcome.Success
             }

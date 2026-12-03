@@ -239,4 +239,3 @@ class ConsentRepositoryTest {
             assertEquals(emptyList(), logged, "a cancelled read is not a network error")
         }
 }
-

@@ -2,7 +2,9 @@ package id.nearyou.app.auth
 
 import id.nearyou.app.analytics.ConsentGatedAnalyticsTracker
 import id.nearyou.app.billing.PremiumEntitlementSession
+import id.nearyou.app.consent.ConsentApiClient
 import id.nearyou.app.consent.ConsentReconciler
+import id.nearyou.app.consent.ConsentRepository
 import id.nearyou.app.consent.FakeConsentFlow
 import id.nearyou.app.data.consent.ConsentSnapshot
 import id.nearyou.app.data.consent.InMemoryConsentSnapshotStore
@@ -60,9 +62,21 @@ class AuthRepositorySessionStartTest {
         fetchGate: CompletableDeferred<Unit>? = null,
         premiumLogInGate: CompletableDeferred<Unit>? = null,
         accessToken: String = SUB_USER_123_JWT,
+        // Route the reconcile through the real ConsentRepository over [client] (so its GET's bearer is observable).
+        realConsentRead: Boolean = false,
     ) {
-        val tokenStore = InMemoryTokenStore()
         val consentStore = InMemoryConsentSnapshotStore()
+
+        /** The consent mirror as each token write saw it — pins "clear the mirror BEFORE persisting the tokens". */
+        val mirrorAtTokenWrite = mutableListOf<ConsentSnapshot?>()
+        private val tokens = InMemoryTokenStore()
+        val tokenStore: TokenStore =
+            object : TokenStore by tokens {
+                override suspend fun write(tokens: TokenPair) {
+                    mirrorAtTokenWrite += consentStore.read()
+                    this@Harness.tokens.write(tokens)
+                }
+            }
         val consentFlow = FakeConsentFlow(fetched = fetched, fetchGate = fetchGate)
         val crashReporter = FakeCrashReporter()
         val analyticsDelegate = RecordingTracker()
@@ -84,6 +98,10 @@ class AuthRepositorySessionStartTest {
                                     if (path.endsWith("/signup")) HttpStatusCode.Created else HttpStatusCode.OK,
                                     JSON,
                                 )
+                            path.endsWith("/user/consent") -> {
+                                authorizations += request.headers[HttpHeaders.Authorization]
+                                respond("""{"analytics":false,"crash":false,"ads_personalization":true}""", HttpStatusCode.OK, JSON)
+                            }
                             else -> {
                                 authorizations += request.headers[HttpHeaders.Authorization]
                                 respond("{}", HttpStatusCode.OK, JSON)
@@ -109,7 +127,10 @@ class AuthRepositorySessionStartTest {
                         )
                     },
                 consentReconciler =
-                    ConsentReconciler(consentFlow, consentStore) { crash ->
+                    ConsentReconciler(
+                        if (realConsentRead) ConsentRepository(ConsentApiClient(client)) else consentFlow,
+                        consentStore,
+                    ) { crash ->
                         events += "apply:$crash user=${crashReporter.lastUserId}"
                     },
             )
@@ -186,7 +207,8 @@ class AuthRepositorySessionStartTest {
     @Test
     fun signUp_clearsTheMirror_andIssuesNoConsentRead() =
         runTest {
-            val h = Harness(fetched = ConsentSnapshot(analytics = false, crash = false, adsPersonalization = true)).apply { consentStore.write(OTHER_ACCOUNT) }
+            val h = Harness(fetched = ConsentSnapshot(analytics = false, crash = false, adsPersonalization = true))
+            h.consentStore.write(OTHER_ACCOUNT)
             assertEquals(SignUpOutcome.Success, h.repo.signUpWithGoogle("g-id", LocalDate(1990, 1, 1)))
             assertNull(h.consentStore.read())
             assertEquals(0, h.consentFlow.fetchInvocationCount)
@@ -228,5 +250,30 @@ class AuthRepositorySessionStartTest {
             h.tokenStore.write(TokenPair("at-B", "rt-B", Long.MAX_VALUE))
             h.client.get("/api/v1/anything")
             assertEquals(listOf<String?>("Bearer at-A", "Bearer at-A"), h.authorizations)
+        }
+
+    @Test
+    fun aNewSession_clearsTheMirrorBeforePersistingTheTokens() =
+        runTest {
+            // A process death between the two steps must never leave the new tokens beside a foreign mirror.
+            val signIn = Harness().apply { consentStore.write(OTHER_ACCOUNT) }
+            signIn.repo.signInWithGoogle()
+            val signUp = Harness().apply { consentStore.write(OTHER_ACCOUNT) }
+            signUp.repo.signUpWithGoogle("g-id", LocalDate(1990, 1, 1))
+            assertEquals(listOf<ConsentSnapshot?>(null), signIn.mirrorAtTokenWrite)
+            assertEquals(listOf<ConsentSnapshot?>(null), signUp.mirrorAtTokenWrite)
+        }
+
+    @Test
+    fun theSignInConsentRead_carriesTheNewAccountsToken() =
+        runTest {
+            // The read most exposed to the stale-bearer leak: it is the new session's first authenticated request.
+            val h = Harness(accessToken = "at-B", realConsentRead = true)
+            h.tokenStore.write(TokenPair("at-A", "rt-A", Long.MAX_VALUE))
+            h.client.get("/api/v1/anything") // caches at-A
+            h.tokenStore.clear() // a store-only wipe: the cached at-A survives it
+            assertEquals(SignInOutcome.Success, h.repo.signInWithGoogle())
+            assertEquals(listOf<String?>("Bearer at-A", "Bearer at-B"), h.authorizations)
+            assertEquals(ConsentSnapshot(analytics = false, crash = false, adsPersonalization = true), h.consentStore.read())
         }
 }

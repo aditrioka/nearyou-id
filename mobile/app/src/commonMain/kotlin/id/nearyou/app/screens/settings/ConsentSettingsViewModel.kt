@@ -8,6 +8,7 @@ import id.nearyou.app.consent.ConsentReconciler
 import id.nearyou.app.data.consent.ConsentSnapshot
 import id.nearyou.app.data.consent.ConsentSnapshotStore
 import id.nearyou.app.data.consent.V2_DEFAULT_CONSENT
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
 /** The consent Settings screen state: the three toggles, the last submit outcome, the in-flight flag. */
@@ -99,12 +101,18 @@ class ConsentSettingsViewModel(
         val submitted = state.value.toggles
         viewModelScope.launch {
             try {
-                val result = flow.submitConsent(submitted.analytics, submitted.crash, submitted.adsPersonalization)
+                // docs/11 §2.2 must-complete write: leaving Settings mid-PATCH must not abort it, nor skip mirroring
+                // the acknowledged triple to the snapshot + crash gate (non-suspending, so they share the block).
+                val result =
+                    withContext(NonCancellable) {
+                        flow.submitConsent(submitted.analytics, submitted.crash, submitted.adsPersonalization).also { r ->
+                            if (r == ConsentOutcome.Success) {
+                                snapshotStore.write(submitted)
+                                onCrashConsentChanged(submitted.crash)
+                            }
+                        }
+                    }
                 state.update { it.copy(outcome = result) }
-                if (result == ConsentOutcome.Success) {
-                    snapshotStore.write(submitted)
-                    onCrashConsentChanged(submitted.crash)
-                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } finally {

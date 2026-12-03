@@ -11,7 +11,7 @@
 - **Late result.** When the user has already acted, the read result SHALL be discarded entirely: it neither moves the switches nor overwrites the snapshot, so a newer save is never clobbered by an older read.
 - **Failed read.** A failed read (non-`200`, transport error, timeout) SHALL keep the snapshot-seeded state, show no error, and change no state. A terminal `401` stays owned by the shared client's session-expiry path.
 
-The persisted snapshot value SHALL always be a server-acknowledged triple: the `PATCH` `200` echo or the `GET` read, never a client-side guess. The initial state SHALL be injectable for testability, not read from wall-clock or platform state. The consent settings ViewModel SHALL expose ONE `StateFlow` UI state projected via `stateIn` (docs/11 §2.2).
+The persisted snapshot value SHALL always be a server-acknowledged triple: the submitted triple once its `PATCH` returns `200` (the server stores exactly that full object), or the `GET` read. It is never a client-side guess. The initial state SHALL be injectable for testability, not read from wall-clock or platform state. The consent settings ViewModel SHALL expose ONE `StateFlow` UI state projected via `stateIn` (docs/11 §2.2).
 
 #### Scenario: No prior submit → toggles default to analytics OFF, crash ON, ads OFF
 
@@ -45,9 +45,9 @@ The persisted snapshot value SHALL always be a server-acknowledged triple: the `
 
 #### Scenario: A successful submit updates the persisted snapshot
 
-- **GIVEN** `ConsentSettingsScreen` with the user toggling Analytics ON and submitting, the server responding `200` with the echoed triple
+- **GIVEN** `ConsentSettingsScreen` with the user toggling Analytics ON and submitting, the server responding `200`
 - **WHEN** the persisted snapshot is read back
-- **THEN** the snapshot reflects the server-echoed triple from the `200` body (so a later settings re-entry initializes to it)
+- **THEN** the snapshot holds the submitted triple the `200` acknowledged (so a later settings re-entry initializes to it)
 
 #### Scenario: A snapshot written by one instance seeds a freshly reconstructed instance
 
