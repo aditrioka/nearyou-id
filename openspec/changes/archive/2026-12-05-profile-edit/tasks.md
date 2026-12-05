@@ -64,4 +64,4 @@
 
 ## 8. Archive
 
-- [ ] 8.1 Hand-edit the Purpose of `mobile-settings` (Edit profil is a backed row, not "Segera hadir"), `mobile-profile` (the self profile's Edit Profil entry) and `admin-user-management` (the bio row); write the new `profile-edit` Purpose; grep for "TBD - created by archiving"
+- [x] 8.1 Hand-edit the Purpose of `mobile-settings` (Edit profil is a backed row, not "Segera hadir"), `mobile-profile` (the self profile's Edit Profil entry) and `admin-user-management` (the bio row); write the new `profile-edit` Purpose; grep for "TBD - created by archiving"

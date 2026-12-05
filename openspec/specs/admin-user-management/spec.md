@@ -28,7 +28,7 @@ The system SHALL serve `GET /admin/users/{id}` as an authenticated route wired I
 
 ### Requirement: The profile block renders the user's identity and current moderation state
 
-The profile block SHALL display the target user's `id` (UUID), `username`, `display_name`, `is_premium`, `created_at` (account age), and `private_profile_opt_in`, together with the current moderation state `is_banned`, `suspended_until`, and `is_shadow_banned`. Every rendered value SHALL pass through Pebble autoescape (no `| raw`).
+The profile block SHALL display the target user's `id` (UUID), `username`, `display_name`, `bio` (the user-written profile text, set via `profile-edit`; an em dash when `NULL`, line breaks preserved), `is_premium`, `created_at` (account age), and `private_profile_opt_in`, together with the current moderation state `is_banned`, `suspended_until`, and `is_shadow_banned`. Every rendered value SHALL pass through Pebble autoescape (no `| raw`).
 
 #### Scenario: Identity and moderation state are rendered
 
@@ -41,6 +41,12 @@ The profile block SHALL display the target user's `id` (UUID), `username`, `disp
 - **GIVEN** an authenticated session AND a user whose `display_name` contains `<script>alert(1)</script>`
 - **WHEN** the profile page is served
 - **THEN** the rendered body SHALL contain the escaped form (no executable `<script>` element from the `display_name` value)
+
+#### Scenario: The bio is rendered escaped, and a missing bio shows a placeholder
+
+- **GIVEN** an authenticated session AND a user whose `bio` is `Suka <b>kopi</b>`, and another user whose `bio` is `NULL`
+- **WHEN** each profile page is served
+- **THEN** the first body contains the escaped `Suka &lt;b&gt;kopi&lt;/b&gt;` in the Profile card AND the second shows the placeholder in the Bio row
 
 ### Requirement: The action-history view merges admin_actions_log and username_history, newest-first
 
