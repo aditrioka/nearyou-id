@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -39,11 +40,13 @@ import id.nearyou.app.screens.routing.EditProfileRoute
 import id.nearyou.app.screens.routing.HomeRoute
 import id.nearyou.app.screens.routing.ProfileRoute
 import id.nearyou.app.screens.routing.TestNavHost
+import id.nearyou.app.screens.timeline.NEARBY_TIMELINE_LIST_TAG
 import id.nearyou.app.screens.username.FakeSelfUserIdProvider
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.timeline.FakeNearbyTimelineFlow
 import id.nearyou.app.timeline.NearbyTimelineFlow
 import id.nearyou.app.timeline.NearbyTimelineOutcome
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
 import org.koin.core.context.startKoin
@@ -55,12 +58,14 @@ import org.robolectric.annotation.Config
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
 private const val MODERATED = "Konten ini mengandung kata yang tidak diperbolehkan. Silakan ubah dan coba lagi."
 private const val INVALID = "Nama tampilan atau bio tidak valid. Periksa panjangnya, lalu coba lagi."
 private const val NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
 private const val RATE_LIMITED = "Terlalu banyak percobaan yang gagal. Coba lagi nanti."
+private const val SECTION_PROFILE = "Profil" // section_profile
 
 /**
  * Render + behavior coverage of `EditProfileScreen` (profile-edit, mockup frame 8) via the Robolectric CMP
@@ -152,8 +157,15 @@ class EditProfileScreenTest {
             setContent { KoinContext { NearYouTheme { EditProfileScreen(onBack = {}, onSaved = { saved++ }) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(EDIT_PROFILE_NAME_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(EDIT_PROFILE_NAME_FIELD_TAG).performTextReplacement("Raka P")
+            // Hold the PATCH in flight so the second tap lands while the first save is still running.
+            editFlow.saveGate = CompletableDeferred()
             onNodeWithTag(EDIT_PROFILE_SAVE_TAG).performClick()
             onNodeWithTag(EDIT_PROFILE_SAVE_TAG).performClick()
+            waitForIdle()
+            assertEquals(1, editFlow.saveCalls, "the in-flight claim holds across the second tap")
+            onNodeWithTag(EDIT_PROFILE_SAVE_TAG).assertIsNotEnabled()
+            assertEquals(0, saved)
+            editFlow.saveGate!!.complete(Unit)
             waitUntil(timeoutMillis = 5_000) { saved > 0 }
             waitForIdle()
             assertEquals(1, saved, "onSaved fires once")
@@ -200,6 +212,21 @@ class EditProfileScreenTest {
             onNodeWithTag(EDIT_PROFILE_NAME_FIELD_TAG).assertTextContains("si nama")
             onNodeWithTag(EDIT_PROFILE_BIO_FIELD_TAG).assertTextContains("bio baru")
             assertEquals(0, saved, "a failed save never closes the screen")
+        }
+    }
+
+    @Test
+    fun loadingPrefill_showsTheLoadingState_withoutTheEditorOrSave() {
+        installKoin()
+        profileFlow.loadGate = CompletableDeferred()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { EditProfileScreen(onBack = {}, onSaved = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(EDIT_PROFILE_LOADING_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(EDIT_PROFILE_NAME_FIELD_TAG).assertDoesNotExist()
+            onNodeWithTag(EDIT_PROFILE_SAVE_TAG).assertDoesNotExist()
+            profileFlow.loadGate!!.complete(Unit)
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(EDIT_PROFILE_NAME_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(EDIT_PROFILE_LOADING_TAG).assertDoesNotExist()
         }
     }
 
@@ -275,6 +302,55 @@ class EditProfileScreenTest {
             onNodeWithTag(PROFILE_EDIT_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { backStack.last() == EditProfileRoute }
             assertEquals(listOf(HomeRoute, ProfileRoute("self-id"), EditProfileRoute), backStack.toList())
+        }
+    }
+
+    // The Profil-section entry end to end under the real appEntryProvider: Profil → "Edit Profil" pushes
+    // EditProfileRoute over HomeRoute; a save pops back and the self profile's ON_RESUME re-read shows the
+    // new name.
+    @Test
+    fun profilSection_editProfil_pushes_andASaveShowsTheNewName() {
+        installKoin()
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(HomeRoute, onBackStack = { backStack = it }) } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(SECTION_PROFILE).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_EDIT_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(PROFILE_EDIT_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { backStack.last() == EditProfileRoute }
+            assertEquals(listOf(HomeRoute, EditProfileRoute), backStack.toList())
+
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(EDIT_PROFILE_NAME_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(EDIT_PROFILE_NAME_FIELD_TAG).performTextReplacement("Raka P")
+            val readsBeforeSave = profileFlow.loadCalls
+            profileFlow.profileOutcome = editProfileSelf(displayName = "Raka P")
+            onNodeWithTag(EDIT_PROFILE_SAVE_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { backStack.size == 1 }
+            assertEquals(listOf<NavKey>(HomeRoute), backStack.toList())
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Raka P").fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(profileFlow.loadCalls > readsBeforeSave, "the resumed self profile re-reads")
+        }
+    }
+
+    // A close during an in-flight save pops once: the save landing afterwards must not pop the screen
+    // underneath (from the Profil tab that would empty the stack).
+    @Test
+    fun closeDuringASave_popsOnce_andTheLateSaveDoesNotPopAgain() {
+        installKoin()
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(HomeRoute, EditProfileRoute, onBackStack = { backStack = it }) } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(EDIT_PROFILE_NAME_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(EDIT_PROFILE_NAME_FIELD_TAG).performTextReplacement("Raka P")
+            editFlow.saveGate = CompletableDeferred()
+            onNodeWithTag(EDIT_PROFILE_SAVE_TAG).performClick()
+            onNodeWithTag(EDIT_PROFILE_CLOSE_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { backStack.size == 1 }
+            editFlow.saveGate!!.complete(Unit)
+            waitForIdle()
+            assertEquals(listOf<NavKey>(HomeRoute), backStack.toList())
+            assertEquals(1, editFlow.completedSaves, "the save still commits after the close")
         }
     }
 }

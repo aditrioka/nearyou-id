@@ -13,6 +13,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.navigation3.runtime.NavBackStack
+import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.auth.TokenPair
@@ -25,6 +27,8 @@ import id.nearyou.app.data.dataexport.DataExportFlow
 import id.nearyou.app.data.dataexport.DataExportRequestOutcome
 import id.nearyou.app.data.dataexport.DataExportStatusOutcome
 import id.nearyou.app.data.dataexport.FakeDataExportFlow
+import id.nearyou.app.data.profile.FakeProfileEditFlow
+import id.nearyou.app.data.profile.ProfileEditFlow
 import id.nearyou.app.hidedistance.HideDistanceRepository
 import id.nearyou.app.hidedistance.HideDistanceState
 import id.nearyou.app.privateprofile.PrivateProfileRepository
@@ -33,25 +37,31 @@ import id.nearyou.app.profile.FakeProfileFlow
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
 import id.nearyou.app.push.NotificationContentPreference
+import id.nearyou.app.screens.profileedit.editProfileSelf
+import id.nearyou.app.screens.routing.EditProfileRoute
+import id.nearyou.app.screens.routing.HomeRoute
+import id.nearyou.app.screens.routing.SettingsRoute
+import id.nearyou.app.screens.routing.TestNavHost
 import id.nearyou.app.screens.username.FakeSelfUserIdProvider
 import id.nearyou.app.screens.username.selfProfile
 import id.nearyou.app.theme.NearYouTheme
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.runBlocking
-import org.junit.runner.RunWith
-import org.koin.compose.KoinContext
-import org.koin.core.context.startKoin
-import org.koin.core.context.stopKoin
-import org.koin.dsl.module
-import org.koin.mp.KoinPlatformTools
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import org.junit.runner.RunWith
+import org.koin.compose.KoinContext
+import org.koin.core.context.loadKoinModules
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
+import org.koin.mp.KoinPlatformTools
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 private const val TITLE = "Pengaturan"
 private const val PRIVACY_DATA = "Privasi & data"
@@ -458,6 +468,27 @@ class SettingsScreenTest {
             onNodeWithText(EDIT_PROFILE_ROW).performScrollTo().performClick()
             assertEquals(1, opened, "the Edit profil row pushes EditProfileRoute")
             onNodeWithText(COMING_SOON).assertDoesNotExist()
+        }
+    }
+
+    // The row's push under the REAL appEntryProvider (the callback test above cannot see a dropped wiring).
+    @Test
+    fun editProfilRow_underHost_appendsEditProfileRoute() {
+        installKoin()
+        loadKoinModules(
+            module {
+                single<ProfileEditFlow> { FakeProfileEditFlow() }
+                single<ProfileFlow> { FakeProfileFlow(profileOutcome = editProfileSelf()) }
+                single<SelfUserIdProvider> { FakeSelfUserIdProvider("self-id") }
+            },
+        )
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(HomeRoute, SettingsRoute, onBackStack = { backStack = it }) } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(EDIT_PROFILE_ROW).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(EDIT_PROFILE_ROW).performScrollTo().performClick()
+            waitUntil(timeoutMillis = 5_000) { backStack.last() == EditProfileRoute }
+            assertEquals(listOf(HomeRoute, SettingsRoute, EditProfileRoute), backStack.toList())
         }
     }
 

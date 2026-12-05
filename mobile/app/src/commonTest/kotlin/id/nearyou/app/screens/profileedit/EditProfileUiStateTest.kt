@@ -35,6 +35,17 @@ class EditProfileUiStateTest {
         assertEquals(12, state().bioCount)
     }
 
+    // The server trims before it measures, so edge whitespace never counts toward the limit.
+    @Test
+    fun countersCountTheTrimmedText() {
+        val s = state(displayName = "a".repeat(50) + "  ", bio = " " + "b".repeat(160) + "\n")
+        assertEquals(50, s.displayNameCount)
+        assertEquals(160, s.bioCount)
+        assertFalse(s.displayNameOverLimit)
+        assertFalse(s.bioOverLimit)
+        assertTrue(s.saveEnabled, "a 50-code-point name with a trailing space is savable")
+    }
+
     @Test
     fun saveIsGatedOnBlankOverLimitAndUnchangedInput() {
         assertFalse(state().saveEnabled, "unchanged")

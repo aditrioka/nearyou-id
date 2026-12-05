@@ -6,6 +6,7 @@ import id.nearyou.app.auth.configureUserJwt
 import id.nearyou.app.auth.jwt.JwtIssuer
 import id.nearyou.app.auth.jwt.RsaKeyLoader
 import id.nearyou.app.auth.jwt.TestKeys
+import id.nearyou.app.common.AppJson
 import id.nearyou.app.common.installAppStatusPages
 import id.nearyou.app.core.domain.ratelimit.InMemoryRateLimiter
 import id.nearyou.app.guard.ContentLengthGuard
@@ -13,10 +14,10 @@ import id.nearyou.app.infra.repo.JdbcUserRepository
 import id.nearyou.app.moderation.ModerationList
 import id.nearyou.app.moderation.ModerationListLoader
 import id.nearyou.app.moderation.TextModerator
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
-import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
@@ -37,9 +38,13 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.sql.Connection
 import java.sql.Date
+import java.sql.SQLException
+import java.time.Duration
 import java.time.LocalDate
 import java.util.UUID
+import javax.sql.DataSource
 
 private fun hikari(): HikariDataSource {
     val url = System.getenv("DB_URL") ?: "jdbc:postgresql://localhost:5433/nearyou_dev"
@@ -151,14 +156,8 @@ class UserProfileUpdateRoutesTest : StringSpec({
     ) {
         testApplication {
             application {
-                install(ContentNegotiation) {
-                    json(
-                        Json {
-                            ignoreUnknownKeys = true
-                            explicitNulls = false
-                        },
-                    )
-                }
+                // The production wire config, so the omitted-bio / unknown-key cases test the real setup.
+                install(ContentNegotiation) { json(AppJson) }
                 installAppStatusPages()
                 install(Authentication) { configureUserJwt(keys, users, java.time.Instant::now) }
                 userProfileUpdateRoutes(svc)
@@ -406,6 +405,71 @@ class UserProfileUpdateRoutesTest : StringSpec({
         }
     }
 
+    "the failed-save budget is 10 per sliding hour on a per-user hash-tagged key" {
+        val id = UUID.randomUUID()
+        UserProfileUpdateService.failedSaveKey(id) shouldBe "{scope:rate_profile_edit_fail}:{user:$id}"
+        UserProfileUpdateService.DEFAULT_FAILED_SAVE_CAP shouldBe 10
+        UserProfileUpdateService.DEFAULT_FAILED_SAVE_WINDOW shouldBe Duration.ofHours(1)
+    }
+
+    "a server fault in the write hands the slot back (it is not the caller's failure)" {
+        val (uid, _) = seedUser(displayName = "Raka")
+        val limiter = InMemoryRateLimiter()
+        val down =
+            object : DataSource by dataSource {
+                override fun getConnection(): Connection = throw SQLException("db down")
+            }
+        val faulty =
+            UserProfileUpdateService(
+                repository = UserProfileUpdateRepository(down),
+                contentGuard = ContentLengthGuard(mapOf("user.display_name" to 50, "user.bio" to 160)),
+                textModerator = TextModerator(ProfileTextListLoader()),
+                rateLimiter = limiter,
+                failedSaveCap = 2,
+            )
+        val healthy =
+            UserProfileUpdateService(
+                repository = UserProfileUpdateRepository(dataSource),
+                contentGuard = ContentLengthGuard(mapOf("user.display_name" to 50, "user.bio" to 160)),
+                textModerator = TextModerator(ProfileTextListLoader()),
+                rateLimiter = limiter,
+                failedSaveCap = 2,
+            )
+        try {
+            repeat(3) { shouldThrow<SQLException> { faulty.update(uid, "Raka $it", null) } }
+            healthy.update(uid, "Raka P", null) shouldBe UserProfileUpdateService.Result.Saved("Raka P", null)
+            row(uid) shouldBe Row("Raka P", null)
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "default-ignorable characters cannot hide a keyword or make a name look non-empty" {
+        val (uid, jwt) = seedUser(displayName = "Raka", bio = "lama")
+        try {
+            withApp {
+                // ZWJ (kept in stored text for emoji), CGJ, a variation selector and a Hangul filler inside the keyword.
+                listOf("ka\u200Dsar", "ka\u034Fsar", "ka\uFE0Fsar", "ka\u3164sar").forEach { hidden ->
+                    val resp = patchProfile(jwt, """{"displayName":"si $hidden"}""")
+                    resp.status shouldBe HttpStatusCode.BadRequest
+                    obj(resp.bodyAsText()).errorCode() shouldBe "content_moderated_profanity"
+                }
+                // Names made only of ZWJ / variation selectors / Hangul fillers are blank.
+                listOf("\u200D\u200D", "\uFE0F", "\u3164\uFFA0", "\u200D \u200D").forEach { invisible ->
+                    val resp = patchProfile(jwt, """{"displayName":"$invisible"}""")
+                    resp.status shouldBe HttpStatusCode.BadRequest
+                    obj(resp.bodyAsText()).errorCode() shouldBe "content_empty"
+                }
+                row(uid) shouldBe Row("Raka", "lama")
+                // An invisible-only bio clears it, like a blank one.
+                patchProfile(jwt, """{"displayName":"Raka","bio":"\u200D\u3164"}""").status shouldBe HttpStatusCode.OK
+            }
+            row(uid) shouldBe Row("Raka", null)
+        } finally {
+            cleanup(uid)
+        }
+    }
+
     "failed saves are capped (429 + Retry-After) and a success hands its slot back" {
         val (uid, jwt) = seedUser(displayName = "Raka")
         val capped =
@@ -423,12 +487,17 @@ class UserProfileUpdateRoutesTest : StringSpec({
                     patchProfile(jwt, """{"displayName":"Raka $n"}""").status shouldBe HttpStatusCode.OK
                 }
                 // Two failures (moderation + length) fill it…
-                patchProfile(jwt, """{"displayName":"si kasar"}""").status shouldBe HttpStatusCode.BadRequest
-                patchProfile(jwt, """{"displayName":"${"x".repeat(51)}"}""").status shouldBe HttpStatusCode.BadRequest
+                val moderated = patchProfile(jwt, """{"displayName":"si kasar"}""")
+                moderated.status shouldBe HttpStatusCode.BadRequest
+                obj(moderated.bodyAsText()).errorCode() shouldBe "content_moderated_profanity"
+                val tooLong = patchProfile(jwt, """{"displayName":"${"x".repeat(51)}"}""")
+                tooLong.status shouldBe HttpStatusCode.BadRequest
+                obj(tooLong.bodyAsText()).errorCode() shouldBe "content_too_long"
                 // …and the next attempt, even a clean one, is refused before any check runs.
                 val limited = patchProfile(jwt, """{"displayName":"Raka Pratama"}""")
                 limited.status shouldBe HttpStatusCode.TooManyRequests
-                limited.headers[HttpHeaders.RetryAfter] shouldNotBe null
+                val retryAfter = limited.headers[HttpHeaders.RetryAfter]!!.toLong()
+                (retryAfter in 1L..3600L) shouldBe true
                 obj(limited.bodyAsText()).errorCode() shouldBe "rate_limited"
             }
             row(uid) shouldBe Row("Raka 2", null)
@@ -449,6 +518,8 @@ class UserProfileUpdateRoutesTest : StringSpec({
                 }
             }
             UserProfileUpdateRepository(dataSource).updateProfileText(uid, "Raka", "lama") shouldBe false
+            // The service answers AccountGone (the route maps it to 401 token_revoked) and writes nothing.
+            service.update(uid, "Raka", "lama") shouldBe UserProfileUpdateService.Result.AccountGone
             row(uid) shouldBe Row("Akun Dihapus", null)
         } finally {
             cleanup(uid)

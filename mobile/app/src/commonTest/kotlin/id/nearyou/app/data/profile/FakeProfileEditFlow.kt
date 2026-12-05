@@ -7,6 +7,9 @@ class FakeProfileEditFlow(
     var outcome: ProfileEditOutcome = ProfileEditOutcome.Saved("Raka P", "Penyuka kopi"),
 ) : ProfileEditFlow {
     var saveCalls = 0
+
+    /** Saves that ran to completion (past [saveGate]) — proves a must-complete write finished. */
+    var completedSaves = 0
     var lastDisplayName: String? = null
     var lastBio: String? = null
 
@@ -21,6 +24,7 @@ class FakeProfileEditFlow(
         lastDisplayName = displayName
         lastBio = bio
         saveGate?.await()
+        completedSaves++
         return outcome
     }
 }

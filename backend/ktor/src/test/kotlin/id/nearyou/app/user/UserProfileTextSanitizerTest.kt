@@ -41,4 +41,19 @@ class UserProfileTextSanitizerTest : StringSpec({
         sanitizeBio("a\u2029\u2029\u2029\u2029b") shouldBe "a\n\nb"
         sanitizeBio("👩\u200D💻") shouldBe "👩\u200D💻"
     }
+
+    "bio: spaces and invisibles between line breaks cannot dodge the blank-line collapse" {
+        sanitizeBio("a\n \n \n \nb") shouldBe "a\n\nb"
+        sanitizeBio("a\n\u3000\n\u00A0\n\u200D\nb") shouldBe "a\n\nb"
+        sanitizeBio("baris1   \nbaris2") shouldBe "baris1\nbaris2"
+        sanitizeBio("a\n  b") shouldBe "a\n  b"
+    }
+
+    "visible text drops every default-ignorable code point (ZWJ, CGJ, variation selectors, fillers, tags)" {
+        visibleText("ka\u200Dsar") shouldBe "kasar"
+        visibleText("ka\u034F\uFE0F\u180Bsar") shouldBe "kasar"
+        visibleText("\u3164\uFFA0\u115F") shouldBe ""
+        visibleText("a\uDB40\uDC20b") shouldBe "ab"
+        visibleText("👩\u200D💻 Raka") shouldBe "👩💻 Raka"
+    }
 })

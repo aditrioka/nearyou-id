@@ -35,7 +35,7 @@ The backend SHALL expose `PATCH /api/v1/user/profile` behind the user JWT (`AUTH
 
 ### Requirement: Profile text is sanitized and length-guarded
 
-Before any check the route SHALL sanitize the fields. In both fields every Unicode format character (`\p{Cf}`: zero-width space, bidi controls, BOM, soft hyphen, …) except the zero-width joiner U+200D (which emoji sequences need) SHALL be removed. In `displayName` every run of ISO control characters (`\p{Cc}`, including `\n`, `\r`, `\t`) and of U+2028 / U+2029 SHALL become one space; in `bio`, `\r\n`, `\r`, U+2028 and U+2029 SHALL become `\n`, every other `\p{Cc}` character SHALL be removed, and runs of three or more `\n` SHALL collapse to two. The sanitized values SHALL then pass the shared `ContentLengthGuard` (NFKC normalization + trim + Unicode code-point count) under two registry keys, `user.display_name` = 50 and `user.bio` = 160; the stored values are the guard's normalized output. A blank `displayName` SHALL be rejected `400 content_empty`; an over-limit field SHALL be rejected `400 content_too_long` (the existing StatusPages envelope). A request whose `Content-Length` exceeds 4096 bytes SHALL be rejected `413` before the body is read. A body that cannot be parsed into the request shape (malformed JSON, missing or non-string `displayName`) SHALL be rejected `400` with `{ "error": { "code": "invalid_request" } }`. No rejected request SHALL change the row.
+Before any check the route SHALL sanitize the fields. In both fields every Unicode format character (`\p{Cf}`: zero-width space, bidi controls, BOM, soft hyphen, …) except the zero-width joiner U+200D (which emoji sequences need) SHALL be removed. In `displayName` every run of ISO control characters (`\p{Cc}`, including `\n`, `\r`, `\t`) and of U+2028 / U+2029 SHALL become one space; in `bio`, `\r\n`, `\r`, U+2028 and U+2029 SHALL become `\n`, every other `\p{Cc}` character SHALL be removed, spaces (`\p{Zs}`) and default-ignorable code points directly before a `\n` SHALL be removed, and runs of three or more `\n` SHALL collapse to two. The sanitized values SHALL then pass the shared `ContentLengthGuard` (NFKC normalization + trim + Unicode code-point count) under two registry keys, `user.display_name` = 50 and `user.bio` = 160; the stored values are the guard's normalized output. A blank `displayName` — including one with no visible character, made only of Unicode `Default_Ignorable_Code_Point`s (ZWJ, variation selectors, Hangul fillers, …) and spaces — SHALL be rejected `400 content_empty`; a `bio` with no visible character SHALL be stored as `NULL`; an over-limit field SHALL be rejected `400 content_too_long` (the existing StatusPages envelope). A request whose `Content-Length` exceeds 4096 bytes SHALL be rejected `413` before the body is read. A body that cannot be parsed into the request shape (malformed JSON, missing or non-string `displayName`) SHALL be rejected `400` with `{ "error": { "code": "invalid_request" } }`. No rejected request SHALL change the row.
 
 #### Scenario: A blank display name is rejected
 
@@ -62,6 +62,16 @@ Before any check the route SHALL sanitize the fields. In both fields every Unico
 - **WHEN** the caller sends a `displayName` with a zero-width space inside a profanity keyword, separately a `displayName` made only of zero-width characters, and separately `{ "displayName": "Raka\u202E\u2028P", "bio": "a\u2029\u2029\u2029b 👩\u200D💻" }`
 - **THEN** the first is `400 content_moderated_profanity` AND the second is `400 content_empty` AND the third stores `display_name = "Raka P"` and `bio = "a\n\nb 👩\u200D💻"` (the ZWJ kept)
 
+#### Scenario: Default-ignorable characters cannot hide a keyword or fake a non-empty name
+
+- **WHEN** the caller sends a profanity keyword split by a ZWJ, a combining grapheme joiner, a variation selector, or a Hangul filler; separately a `displayName` made only of ZWJs, variation selectors or Hangul fillers (optionally with spaces); and separately a `bio` made only of such characters
+- **THEN** each keyword is `400 content_moderated_profanity` AND each invisible name is `400 content_empty` AND the invisible bio is stored as `NULL`
+
+#### Scenario: Blank lines padded with spaces still collapse
+
+- **WHEN** the caller sends `bio = "a\n \n \n \nb"`
+- **THEN** the stored bio is `"a\n\nb"`
+
 #### Scenario: An oversized or malformed body is rejected
 
 - **WHEN** the caller sends a body with `Content-Length` 5000, and separately a body `{ "bio": "x" }` with no `displayName`, and separately `{ "displayName": 123 }`, and separately the text `not json`
@@ -69,7 +79,7 @@ Before any check the route SHALL sanitize the fields. In both fields every Unico
 
 ### Requirement: Any keyword-moderation hit rejects the whole save
 
-After length-guarding, the service SHALL run `TextModerator.moderate` once over the normalized `displayName` and `bio` (joined by a newline), outside any database connection. A Layer 1 profanity hit (`Verdict.Reject`) AND a Layer 2 UU ITE hit (`Verdict.Flag`) SHALL both reject the request with the existing `400 content_moderated_profanity` envelope (Bahasa message, no matched keyword in the body). A rejected save SHALL write nothing: the row stays unchanged and no `moderation_queue` row is inserted. Layer 3 (OpenAI) moderation SHALL NOT run for profile text (a profile field has no hide state; the username-field precedent).
+After length-guarding, the service SHALL run `TextModerator.moderate` once over the normalized `displayName` and `bio` (joined by a newline) with every `Default_Ignorable_Code_Point` removed — the stored text keeps ZWJ for emoji sequences, so the matcher sees through it — outside any database connection. A Layer 1 profanity hit (`Verdict.Reject`) AND a Layer 2 UU ITE hit (`Verdict.Flag`) SHALL both reject the request with the existing `400 content_moderated_profanity` envelope (Bahasa message, no matched keyword in the body). A rejected save SHALL write nothing: the row stays unchanged and no `moderation_queue` row is inserted. Layer 3 (OpenAI) moderation SHALL NOT run for profile text (a profile field has no hide state; the username-field precedent).
 
 #### Scenario: Profanity in the display name is rejected
 
@@ -90,13 +100,19 @@ After length-guarding, the service SHALL run `TextModerator.moderate` once over 
 
 ### Requirement: Failed saves are rate-limited so moderation cannot be probed
 
-The service SHALL cap FAILED saves per caller at 10 per rolling hour on the shared `RateLimiter` (sliding window, key `{scope:rate_profile_edit_fail}:{user:<uuid>}`). A slot SHALL be taken after the body is parsed and before sanitizing, length-guarding and moderation, and SHALL be handed back when the save commits, so only failed attempts (length, blank, moderation) accumulate. When the cap is reached the request SHALL be answered `429` with a `Retry-After` header and `{ "error": { "code": "rate_limited" } }` before any check runs, and the row SHALL be unchanged. Rationale: the reject names neither the list nor the word, but without a cap it would still be an unlimited, silent oracle for rebuilding the hidden keyword lists (posts soft-flag UU ITE hits silently; the username flow caps failures the same way).
+The service SHALL cap FAILED saves per caller at 10 per rolling hour on the shared `RateLimiter` (sliding window, key `{scope:rate_profile_edit_fail}:{user:<uuid>}`). A slot SHALL be taken after the body is parsed and before sanitizing, length-guarding and moderation, and SHALL be handed back when the save commits or the write fails on a server fault (a `5xx` is not the caller's failure), so only failed attempts (length, blank, moderation) accumulate. When the cap is reached the request SHALL be answered `429` with a `Retry-After` header and `{ "error": { "code": "rate_limited" } }` before any check runs, and the row SHALL be unchanged. Rationale: the reject names neither the list nor the word, but without a cap it would still be an unlimited, silent oracle for rebuilding the hidden keyword lists (posts soft-flag UU ITE hits silently; the username flow caps failures the same way).
 
 #### Scenario: The failed-save cap returns 429 and successes do not count
 
 - **GIVEN** a cap of 2 failed saves
 - **WHEN** the caller makes three successful saves, then one moderated and one over-limit save, then a clean save
 - **THEN** the three successes are `200` AND the two failures are `400` AND the clean save is `429` with a `Retry-After` header and code `rate_limited` AND the row holds the third success's values
+
+#### Scenario: A server fault in the write does not spend a slot
+
+- **GIVEN** a cap of 2 and a write that fails with a database error
+- **WHEN** the caller's save hits that fault three times and then the database recovers
+- **THEN** the next save commits (not `429`)
 
 ### Requirement: The mobile profile-edit data seam maps every status to one outcome
 
@@ -116,7 +132,7 @@ The service SHALL cap FAILED saves per caller at 10 per rolling hour on the shar
 
 ### Requirement: The Edit Profil screen edits display name and bio (mockup frame 8)
 
-`:mobile:app` SHALL ship `screens/profileedit/EditProfileScreen` with a route-scoped `EditProfileViewModel` exposing one `StateFlow<EditProfileUiState>`. On entry it SHALL resolve the self id via `SelfUserIdProvider` and prefill both fields from `ProfileFlow.loadProfile(selfId)`; while that read is in flight it shows a loading state, and a failed read shows an error with a retry control (no editor). The screen SHALL render, under `NearYouTheme` light/dark, per frame 8: a top bar with a close (✕) icon button, the title "Edit Profil" and a filled "Simpan" button; the letter avatar of the current name (no camera badge — avatar upload is out of scope); an outlined single-line "Nama tampilan" field with a live `n/50` counter; an outlined multi-line "Bio" field with the supporting text "Ceritakan dirimu singkat" and a live `n/160` counter; and the location privacy note. It SHALL NOT render a username field. Counters SHALL count Unicode code points. "Simpan" SHALL be enabled only when the display name is non-blank and ≤ 50 code points, the bio is ≤ 160 code points, at least one field differs from the loaded values once both are trimmed (the server trims, so an edge-whitespace-only edit is a no-op), and no save is in flight. A save SHALL claim the in-flight flag synchronously (a double tap issues one PATCH) and run its network leg under `withContext(NonCancellable)`. `Saved` SHALL invoke the hoisted `onSaved` (the host pops the route); `Moderated`, `Invalid`, `RateLimited`, and `NetworkError` SHALL each show one inline Bahasa message while keeping the typed text. Close SHALL invoke `onBack` without a request. All copy SHALL come from `:shared:resources`.
+`:mobile:app` SHALL ship `screens/profileedit/EditProfileScreen` with a route-scoped `EditProfileViewModel` exposing one `StateFlow<EditProfileUiState>`. On entry it SHALL resolve the self id via `SelfUserIdProvider` and prefill both fields from `ProfileFlow.loadProfile(selfId)`; while that read is in flight it shows a loading state, and a failed read shows an error with a retry control (no editor); retry SHALL be a no-op unless the read failed (a double tap loads once). The screen SHALL render, under `NearYouTheme` light/dark, per frame 8: a top bar with a close (✕) icon button, the title "Edit Profil" and a filled "Simpan" button; the letter avatar of the current name (no camera badge — avatar upload is out of scope); an outlined single-line "Nama tampilan" field with a live `n/50` counter; an outlined multi-line "Bio" field with the supporting text "Ceritakan dirimu singkat" and a live `n/160` counter; and the location privacy note. It SHALL NOT render a username field. Counters SHALL count the Unicode code points of the trimmed text (what the server measures), so edge whitespace never counts toward a limit. "Simpan" SHALL be enabled only when the display name is non-blank and ≤ 50 code points, the bio is ≤ 160 code points, at least one field differs from the loaded values once both are trimmed (the server trims, so an edge-whitespace-only edit is a no-op), and no save is in flight. A save SHALL claim the in-flight flag synchronously (a double tap issues one PATCH) and run its network leg under `withContext(NonCancellable)`. `Saved` SHALL invoke the hoisted `onSaved` (the host pops the route); `Moderated`, `Invalid`, `RateLimited`, and `NetworkError` SHALL each show one inline Bahasa message while keeping the typed text. Close SHALL invoke `onBack` without a request. All copy SHALL come from `:shared:resources`.
 
 #### Scenario: The fields prefill from the self profile
 
@@ -151,8 +167,8 @@ The service SHALL cap FAILED saves per caller at 10 per rolling hour on the shar
 #### Scenario: A failed prefill read offers retry
 
 - **GIVEN** a self read answering `NetworkError` then `Loaded`
-- **WHEN** the screen opens and retry is tapped
-- **THEN** the error with a retry control shows first AND the prefilled editor shows after retry
+- **WHEN** the screen opens and retry is tapped (twice, quickly)
+- **THEN** the error with a retry control shows first AND the prefilled editor shows after retry AND the retry read runs once
 
 #### Scenario: No username field and no avatar upload control
 
@@ -161,7 +177,7 @@ The service SHALL cap FAILED saves per caller at 10 per rolling hour on the shar
 
 ### Requirement: The Edit Profil screen is reachable from the self profile and Settings
 
-`:mobile:app` SHALL add a parameterless `@Serializable EditProfileRoute : NavKey`, registered in the `AppNavSerialization` polymorphic `SerializersModule`, pushed onto the root back stack above the shell. It SHALL be reached from (a) the self profile's "Edit Profil" button (per `mobile-profile`) — both the Profil section and a `ProfileRoute` overlay that names the caller (their own card's identity tap) — and (b) the Settings AKUN "Edit profil" row (per `mobile-settings`). The `EditProfileRoute` entry SHALL pop on close and on save. After a save, the self profile SHALL show the new values through its existing `ON_RESUME` silent re-read (no event bus, no navigation result).
+`:mobile:app` SHALL add a parameterless `@Serializable EditProfileRoute : NavKey`, registered in the `AppNavSerialization` polymorphic `SerializersModule`, pushed onto the root back stack above the shell. It SHALL be reached from (a) the self profile's "Edit Profil" button (per `mobile-profile`) — both the Profil section and a `ProfileRoute` overlay that names the caller (their own card's identity tap) — and (b) the Settings AKUN "Edit profil" row (per `mobile-settings`). The `EditProfileRoute` entry SHALL pop on close and on save, each only while `EditProfileRoute` is still the top entry: a save that commits after a close (the ViewModel outlives the pop during the exit transition) SHALL NOT pop the screen underneath. After a save, the self profile SHALL show the new values through its existing `ON_RESUME` silent re-read (no event bus, no navigation result).
 
 #### Scenario: The route round-trips through the nav serialization
 
@@ -179,3 +195,15 @@ The service SHALL cap FAILED saves per caller at 10 per rolling hour on the shar
 - **GIVEN** a back stack `[HomeRoute, EditProfileRoute]`
 - **WHEN** the screen reports `onSaved`
 - **THEN** the back stack is `[HomeRoute]`
+
+#### Scenario: The Profil section opens the editor and shows the saved values
+
+- **GIVEN** the Profil section of the shell (`[HomeRoute]`)
+- **WHEN** "Edit Profil" is activated, the name is changed, and the save commits
+- **THEN** the back stack is `[HomeRoute, EditProfileRoute]` and then `[HomeRoute]` AND the self profile re-reads and shows the new name
+
+#### Scenario: A close during a save pops once
+
+- **GIVEN** a back stack `[HomeRoute, EditProfileRoute]` and a save in flight
+- **WHEN** close is activated and then the save commits
+- **THEN** the back stack is `[HomeRoute]` AND the save still committed

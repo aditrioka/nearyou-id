@@ -1,5 +1,6 @@
 package id.nearyou.app.screens.profileedit
 
+import androidx.lifecycle.ViewModelStore
 import id.nearyou.app.data.profile.FakeProfileEditFlow
 import id.nearyou.app.data.profile.ProfileEditOutcome
 import id.nearyou.app.profile.FakeProfileFlow
@@ -87,6 +88,48 @@ class EditProfileViewModelTest {
             advanceUntilIdle()
             assertEquals(EditProfilePhase.Editing, viewModel.uiState.value.phase)
             assertEquals("Raka Pratama", viewModel.uiState.value.displayName)
+        }
+
+    @Test
+    fun aDoubleTapOnRetryLoadsOnce() =
+        runTest(dispatcher) {
+            val profileFlow = FakeProfileFlow(profileOutcome = ProfileOutcome.NetworkError)
+            val viewModel = vm(profileFlow = profileFlow)
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+            assertEquals(1, profileFlow.loadCalls)
+
+            profileFlow.profileOutcome = editProfileSelf()
+            profileFlow.loadGate = CompletableDeferred()
+            viewModel.retry()
+            viewModel.retry()
+            assertEquals(EditProfilePhase.Loading, viewModel.uiState.value.phase)
+            profileFlow.loadGate!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(2, profileFlow.loadCalls, "the second tap is a no-op while the retry is in flight")
+            assertEquals(EditProfilePhase.Editing, viewModel.uiState.value.phase)
+            viewModel.retry()
+            assertEquals(2, profileFlow.loadCalls, "retry never reloads over the editor")
+        }
+
+    // docs/11 §2.2 must-complete write: leaving the screen (the Nav3 pop clears the entry's ViewModelStore)
+    // mid-save does not cancel the PATCH.
+    @Test
+    fun aSaveInFlightCompletesAfterTheViewModelIsCleared() =
+        runTest(dispatcher) {
+            val editFlow = FakeProfileEditFlow().apply { saveGate = CompletableDeferred() }
+            val viewModel = vm(editFlow = editFlow)
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+            viewModel.onDisplayNameChange("Raka P")
+            viewModel.save()
+            ViewModelStore().apply {
+                put("editProfile", viewModel)
+                clear()
+            }
+            editFlow.saveGate!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(1, editFlow.completedSaves, "the PATCH ran to completion")
         }
 
     @Test

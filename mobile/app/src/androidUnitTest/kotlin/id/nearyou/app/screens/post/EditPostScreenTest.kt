@@ -27,6 +27,7 @@ import id.nearyou.app.screens.routing.TestNavHost
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.ui.components.PREMIUM_ACTIVATING_DIALOG_CLOSE_TAG
 import id.nearyou.app.ui.components.PREMIUM_ACTIVATING_DIALOG_TAG
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
 import org.koin.core.context.startKoin
@@ -208,6 +209,29 @@ class EditPostScreenTest {
             onNodeWithTag(EDIT_POST_PREMIUM_CTA_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { backStack.last() is PaywallRoute }
             assertEquals(PaywallRoute(PaywallEntry.EDIT_GATE), backStack.last())
+        }
+    }
+
+    // A back during an in-flight edit pops once: the edit landing afterwards must not pop the screen
+    // underneath too (the guarded pop in appEntryProvider). The parent is any route that composes here.
+    @Test
+    fun backDuringAnEdit_popsOnce_andTheLateSuccessDoesNotPopAgain() {
+        val gate = CompletableDeferred<Unit>()
+        val flow = FakePostEditFlow(editGate = gate)
+        installKoin(flow)
+        lateinit var backStack: NavBackStack<NavKey>
+        val parent = PaywallRoute(PaywallEntry.EDIT_GATE)
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(parent, route(), onBackStack = { backStack = it }) } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(EDIT_POST_SAVE_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(EDIT_POST_FIELD_TAG).performTextReplacement("isi baru")
+            onNodeWithTag(EDIT_POST_SAVE_TAG).performClick()
+            onNodeWithTag(EDIT_POST_BACK_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { backStack.size == 1 }
+            gate.complete(Unit)
+            waitForIdle()
+            assertEquals(listOf<NavKey>(parent), backStack.toList())
+            assertEquals(1, flow.editCount)
         }
     }
 

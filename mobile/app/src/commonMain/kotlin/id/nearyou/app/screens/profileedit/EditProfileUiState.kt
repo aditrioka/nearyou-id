@@ -28,7 +28,7 @@ enum class EditProfileError {
 
 /**
  * Pure, Compose-free projection of the Edit Profil screen (`profile-edit` D6). Counters count Unicode code
- * points (an emoji counts 1). [saveEnabled] iff editing, the display name is non-blank and within limit, the
+ * points of the trimmed text (an emoji counts 1). [saveEnabled] iff editing, the display name is non-blank and within limit, the
  * bio is within limit, at least one field differs from the loaded values once trimmed, no save is in flight, and none has
  * committed yet — so the client never sends a blank / over-limit / no-op / repeat save (the server re-guards
  * authoritatively).
@@ -61,8 +61,10 @@ fun editProfileUiState(
     error: EditProfileError? = null,
     saved: Boolean = false,
 ): EditProfileUiState {
-    val nameCount = displayName.codePointLength()
-    val bioCount = bio.codePointLength()
+    // Counted on the trimmed text, which is what the server measures and stores: a trailing space on a
+    // 50-code-point name must not disable "Simpan" for a save the server accepts.
+    val nameCount = displayName.trim().codePointLength()
+    val bioCount = bio.trim().codePointLength()
     val nameOver = nameCount > MAX_DISPLAY_NAME_CODE_POINTS
     val bioOver = bioCount > MAX_BIO_CODE_POINTS
     // The server trims both fields, so a whitespace-only edit at either end would be a no-op PATCH.

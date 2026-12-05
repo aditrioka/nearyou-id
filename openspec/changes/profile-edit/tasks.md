@@ -56,7 +56,7 @@
 - [ ] 7.1 Gate with fresh throwaway DB containers: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`
 - [ ] 7.2 Mobile gate: `:mobile:app:ktlintCheck :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest`
 - [ ] 7.3 `:mobile:app:iosSimulatorArm64Test`
-- [ ] 7.4 Review per CLAUDE.md lens rules (security-touching: content moderation + a write path → four lenses, two waves of two)
+- [x] 7.4 Review per CLAUDE.md lens rules (security-touching: content moderation + a write path → four lenses, two waves of two) — 2 rounds: wave 1 general + security-and-invariant, wave 2 code-correctness + test-coverage; 33 findings, 29 applied, blocking 5/5
 - [ ] 7.5 verify-loop on the Android emulator: open from the self profile and from Settings, edit + save, see the profile update, moderated + over-limit paths; light + dark screenshots
 - [ ] 7.6 verify-loop on the iOS simulator: open + save; screenshot
 - [ ] 7.7 Admin page with a bio rendered locally; screenshot

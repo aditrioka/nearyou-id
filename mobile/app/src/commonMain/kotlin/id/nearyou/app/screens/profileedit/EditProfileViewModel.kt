@@ -90,8 +90,10 @@ class EditProfileViewModel(
         }
     }
 
-    /** Re-runs the on-entry self read after a failure. */
-    fun retry() = load()
+    /** Re-runs the on-entry self read after a failure; a no-op unless the read failed (a double tap loads once). */
+    fun retry() {
+        if (state.value.phase == EditProfilePhase.LoadError) load()
+    }
 
     fun onDisplayNameChange(raw: String) = state.update { it.copy(displayName = raw, error = null) }
 
