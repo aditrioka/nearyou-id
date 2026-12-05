@@ -238,6 +238,8 @@ import id.nearyou.app.user.JdbcUserProfileReader
 import id.nearyou.app.user.JdbcUsernameHistoryRepository
 import id.nearyou.app.user.PrivateProfileRepository
 import id.nearyou.app.user.UserProfileService
+import id.nearyou.app.user.UserProfileUpdateRepository
+import id.nearyou.app.user.UserProfileUpdateService
 import id.nearyou.app.user.UsernameChangeService
 import id.nearyou.app.user.UsernameRateLimiter
 import id.nearyou.app.user.consentRoutes
@@ -245,6 +247,7 @@ import id.nearyou.app.user.fcmTokenRoutes
 import id.nearyou.app.user.hideDistanceRoutes
 import id.nearyou.app.user.privateProfileRoutes
 import id.nearyou.app.user.userProfileRoutes
+import id.nearyou.app.user.userProfileUpdateRoutes
 import id.nearyou.app.user.userUsernameRoutes
 import id.nearyou.data.repository.ActorUsernameLookup
 import id.nearyou.data.repository.Layer3ModerationWriter
@@ -1151,6 +1154,13 @@ fun Application.module() {
     val fcmTokenRepository = FcmTokenRepository(dataSource, dbDispatchers.db)
     val consentRepository = ConsentRepository(dataSource, dbDispatchers.db)
     val hideDistanceRepository = HideDistanceRepository(dataSource, dbDispatchers.db)
+    val userProfileUpdateService =
+        UserProfileUpdateService(
+            repository = UserProfileUpdateRepository(dataSource, dbDispatchers.db),
+            contentGuard = contentLengthGuard,
+            textModerator = textModerator,
+            dbDispatcher = dbDispatchers.db,
+        )
     val privateProfileRepository = PrivateProfileRepository(dataSource, dbDispatchers.db)
     val referralReadRepository = JdbcReferralReadRepository(dataSource, dbDispatchers.db)
     val referralRepository = ReferralRepository(dataSource)
@@ -1363,6 +1373,7 @@ fun Application.module() {
     accountRoutes(accountDeletionService)
     accountDataExportRoutes(dataExportService)
     hideDistanceRoutes(hideDistanceRepository)
+    userProfileUpdateRoutes(userProfileUpdateService)
     privateProfileRoutes(privateProfileRepository)
     referralReadRoutes(referralReadRepository)
     appealRoutes(appealService, contentLengthGuard)

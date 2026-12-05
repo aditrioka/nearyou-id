@@ -1,19 +1,19 @@
 ## 1. Backend — profile write endpoint
 
-- [ ] 1.1 Register `user.display_name` = 50 and `user.bio` = 160 in `installContentLengthGuard()` (replace the "register in later changes" note)
-- [ ] 1.2 Add `UserProfileUpdateRequest` / `UserProfileUpdateResponse` DTOs (camelCase, `bio: String?`)
-- [ ] 1.3 Add `UserProfileUpdateRepository` — `UPDATE users SET display_name = ?, bio = ? WHERE id = ?` on the bounded JDBC dispatcher
-- [ ] 1.4 Add `UserProfileUpdateService` — sanitize (D2), guard both keys, moderate once outside the connection, map Reject/Flag to `ContentModeratedProfanityException`, then write
-- [ ] 1.5 Add `UserProfileUpdateRoutes` — `PATCH /api/v1/user/profile` under `AUTH_PROVIDER_USER`, 4096-byte `contentLength` guard → 413, unparseable body → `400 invalid_request`, principal-only identity, content-free logs
-- [ ] 1.6 Wire the service + routes in `Application.kt` (shared `TextModerator`, `ContentLengthGuard`, JDBC dispatcher)
-- [ ] 1.7 Backend tests (DB-tagged route spec): valid save + echo; bio absent/null/blank → NULL; extra `userId` key ignored (other row unchanged); 401 without token; blank name → `content_empty`; 50 vs 51 emoji code points; 161-code-point bio; control-char sanitizing; 413 / missing field / non-JSON → row unchanged; profanity in name → 400 + no queue row + keyword absent from body; UU ITE flag in bio → 400 + no queue row; clean text → 200
-- [ ] 1.8 Unit tests for the sanitizer (display-name whitespace runs, bio CRLF/CR, control-char removal, newline-run collapse)
+- [x] 1.1 Register `user.display_name` = 50 and `user.bio` = 160 in `installContentLengthGuard()` (replace the "register in later changes" note)
+- [x] 1.2 Add `UserProfileUpdateRequest` / `UserProfileUpdateResponse` DTOs (camelCase, `bio: String?`)
+- [x] 1.3 Add `UserProfileUpdateRepository` — `UPDATE users SET display_name = ?, bio = ? WHERE id = ?` on the bounded JDBC dispatcher
+- [x] 1.4 Add `UserProfileUpdateService` — sanitize (D2), guard both keys, moderate once outside the connection, map Reject/Flag to `ContentModeratedProfanityException`, then write
+- [x] 1.5 Add `UserProfileUpdateRoutes` — `PATCH /api/v1/user/profile` under `AUTH_PROVIDER_USER`, 4096-byte `contentLength` guard → 413, unparseable body → `400 invalid_request`, principal-only identity, content-free logs
+- [x] 1.6 Wire the service + routes in `Application.kt` (shared `TextModerator`, `ContentLengthGuard`, JDBC dispatcher)
+- [x] 1.7 Backend tests (DB-tagged route spec): valid save + echo; bio absent/null/blank → NULL; extra `userId` key ignored (other row unchanged); 401 without token; blank name → `content_empty`; 50 vs 51 emoji code points; 161-code-point bio; control-char sanitizing; 413 / missing field / non-JSON → row unchanged; profanity in name → 400 + no queue row + keyword absent from body; UU ITE flag in bio → 400 + no queue row; clean text → 200
+- [x] 1.8 Unit tests for the sanitizer (display-name whitespace runs, bio CRLF/CR, control-char removal, newline-run collapse)
 
 ## 2. Admin — bio on the user page
 
-- [ ] 2.1 `UserProfileRepository.loadProfile` selects `bio`; `UserProfile.bio: String?`
-- [ ] 2.2 `user-profile.peb` renders a "Bio" row in the Profile card (autoescaped, em dash when null, line breaks preserved via CSS `pre-wrap` in `admin.css` + re-pinned SHA256SUMS if the stylesheet is pinned)
-- [ ] 2.3 Admin test: bio rendered escaped; NULL bio shows the placeholder
+- [x] 2.1 `UserProfileRepository.loadProfile` selects `bio`; `UserProfile.bio: String?`
+- [x] 2.2 `user-profile.peb` renders a "Bio" row in the Profile card (autoescaped, em dash when null, line breaks preserved via CSS `pre-wrap` in `admin.css` + re-pinned SHA256SUMS if the stylesheet is pinned)
+- [x] 2.3 Admin test: bio rendered escaped; NULL bio shows the placeholder
 
 ## 3. Mobile — data seam
 

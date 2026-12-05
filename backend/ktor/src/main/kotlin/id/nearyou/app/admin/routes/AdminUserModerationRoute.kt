@@ -589,6 +589,7 @@ private fun UserProfile.toProfileViewMap(): Map<String, Any> {
         "id" to id.toString(),
         "username" to username,
         "displayName" to displayName,
+        "bio" to (bio ?: EM_DASH),
         "isPremium" to isPremium,
         "subscriptionStatus" to subscriptionStatus,
         "createdAt" to (createdAt?.let { ADMIN_TS_FORMAT.format(it) } ?: EM_DASH),

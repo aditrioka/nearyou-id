@@ -68,7 +68,10 @@ fun Application.installContentLengthGuard(): ContentLengthGuard {
                     // content-moderation-appeal: appeal free-text ≤1000 code points
                     // (the V34 appeals.appeal_text CHECK is the DB-level backstop).
                     "appeal.text" to 1000,
-                    // bio / display_name / username register in later changes.
+                    // profile-edit: PATCH /api/v1/user/profile (V2 VARCHAR(50) / VARCHAR(160)
+                    // columns are the DB-level backstop).
+                    "user.display_name" to 50,
+                    "user.bio" to 160,
                 ),
         )
     log.info("ContentLengthGuard installed with {} registered keys", guard.limitFor("post.content"))
