@@ -3,7 +3,7 @@
 - [x] 1.1 Confirm the Firebase project behind `staging-firebase-admin-sa` (`nearyou-staging`, SA `firebase-adminsdk-fbsvc@`) and that the Android app `id.nearyou.app.staging` is registered there with both signing SHA-1s (local debug `9a14ce3e…`, shared staging-debug `e5cc4940…`). Result: already registered, so no new app was needed.
 - [x] 1.2 Download the app's `google-services.json` (Firebase Management API `androidApps/{appId}/config`) and confirm it holds client identifiers only.
 - [x] 1.3 Enable `apikeys.googleapis.com` on `nearyou-staging` (free) to read the key's restrictions. Result: API-restricted to Firebase's default set, no application restriction.
-- [ ] 1.4 **HUMAN-REQUIRED (operator):** restrict the "Android key (auto created by Firebase)" (`27794bbc-…`) to package `id.nearyou.app.staging` plus both SHA-1s, and to `firebaseinstallations.googleapis.com` plus `fcmregistrations.googleapis.com`. The agent's PATCH was classifier-blocked; the exact `gcloud services api-keys update` command is in the PR body.
+- [x] 1.4 **HUMAN-REQUIRED (operator):** restrict the "Android key (auto created by Firebase)" (`27794bbc-…`) to package `id.nearyou.app.staging` plus both SHA-1s, and to `firebaseinstallations.googleapis.com` plus `fcmregistrations.googleapis.com`. Done 2026-12-05: the operator asked the agent to apply it, and the agent PATCHed the key (API Keys v2, `updateMask=restrictions`) as the founder account. Read back: the two allowed applications and the two API targets only.
 
 ## 2. Build wiring
 
@@ -30,7 +30,7 @@
 - [x] 4.3 Logout (`POST /auth/logout` with the device token) returns `204` and removes the row.
 - [x] 4.4 A second account (`rajin_harimau`) likes and replies on the user's post, and the backend logs `fcm_dispatched platform=android` with an FCM message id for both `post_liked` and `post_replied`.
 - [x] 4.5 The notification renders on the device, and tapping it opens the post detail, both warm and from a killed process (screenshots as PR evidence). Run on a fresh `google_apis` AVD: `-read-only` clones of one AVD share the GSF/GCM device id, so FCM delivers to whichever clone holds the connection.
-- [ ] 4.6 After task 1.4 (key restricted): read the key's restrictions back and re-run 4.2, confirming token acquisition still succeeds under the narrowed key (the "committed API key is restricted" scenario). Archive waits on 1.4 + 4.6.
+- [x] 4.6 After task 1.4 (key restricted): read the key's restrictions back and confirm token acquisition still succeeds under the narrowed key (the "committed API key is restricted" scenario). Done 2026-12-05 on a fresh AVD with HEAD's `stagingDebug`: after `pm clear`, the Firebase installation registered (`PersistedInstallation` status `REGISTERED`, auth token set) and FCM issued a token (`|T|27815942904|*` in `com.google.android.gms.appid.xml`). The local debug keystore SHA-1 is one of the two allowed. The backend leg (`POST /api/v1/user/fcm-token` → `204`, dispatch, render, tap) uses no API key; it was verified live in 4.2.
 
 ## 5. Issue bookkeeping
 

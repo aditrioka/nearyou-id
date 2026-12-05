@@ -33,7 +33,7 @@ Android live end-to-end verification SHALL be recorded as manual-verification ev
 #### Scenario: The committed API key is restricted (manual evidence)
 
 - **WHEN** the operator reads the restrictions of the key in `mobile/app/src/staging/google-services.json` (`gcloud services api-keys describe` on `nearyou-staging`)
-- **THEN** its Android application restriction lists only `id.nearyou.app.staging` with the two registered SHA-1s AND its API targets are only `firebaseinstallations.googleapis.com` and `fcmregistrations.googleapis.com` AND a `stagingDebug` build still obtains and registers a token under that restriction
+- **THEN** its Android application restriction lists only `id.nearyou.app.staging` with the two registered SHA-1s AND its API targets are only `firebaseinstallations.googleapis.com` and `fcmregistrations.googleapis.com` AND a fresh `stagingDebug` install signed with a registered key still registers its Firebase installation and obtains an FCM token under that restriction
 
 #### Scenario: Live Android registration and delivery on staging (manual evidence)
 
