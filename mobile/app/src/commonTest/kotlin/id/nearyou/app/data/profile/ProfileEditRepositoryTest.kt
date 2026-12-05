@@ -90,6 +90,10 @@ class ProfileEditRepositoryTest {
                 outcomeFor { respond("""{"error":{"code":"content_too_long"}}""", HttpStatusCode.BadRequest, JSON_HEADERS) },
             )
             assertEquals(ProfileEditOutcome.Invalid, outcomeFor { respond("", HttpStatusCode.PayloadTooLarge) })
+            assertEquals(
+                ProfileEditOutcome.RateLimited,
+                outcomeFor { respond("""{"error":{"code":"rate_limited"}}""", HttpStatusCode.TooManyRequests, JSON_HEADERS) },
+            )
             assertEquals(ProfileEditOutcome.NetworkError, outcomeFor { respond("", HttpStatusCode.InternalServerError) })
             assertEquals(ProfileEditOutcome.NetworkError, outcomeFor { throw RuntimeException("connection refused") })
         }

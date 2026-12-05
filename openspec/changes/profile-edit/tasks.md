@@ -8,6 +8,9 @@
 - [x] 1.6 Wire the service + routes in `Application.kt` (shared `TextModerator`, `ContentLengthGuard`, JDBC dispatcher)
 - [x] 1.7 Backend tests (DB-tagged route spec): valid save + echo; bio absent/null/blank → NULL; extra `userId` key ignored (other row unchanged); 401 without token; blank name → `content_empty`; 50 vs 51 emoji code points; 161-code-point bio; control-char sanitizing; 413 / missing field / non-JSON → row unchanged; profanity in name → 400 + no queue row + keyword absent from body; UU ITE flag in bio → 400 + no queue row; clean text → 200
 - [x] 1.8 Unit tests for the sanitizer (display-name whitespace runs, bio CRLF/CR, control-char removal, newline-run collapse)
+- [x] 1.9 Review fix: the `UPDATE` only touches a live row (`deleted_at IS NULL`); no row → `401 token_revoked`; test the tombstoned row is not rewritten
+- [x] 1.10 Review fix (D9): failed-save cap 10/h on the shared `RateLimiter` (slot before checks, released on success) → `429` + `Retry-After` + `rate_limited`; route test with a small cap
+- [x] 1.11 Review fix: sanitizers strip `\p{Cf}` except ZWJ and treat U+2028 / U+2029 as line breaks; tests (ZWSP-split keyword caught, zero-width-only name → `content_empty`, bidi + separators, ZWJ kept); non-string `displayName` → `invalid_request`
 
 ## 2. Admin — bio on the user page
 
@@ -19,7 +22,8 @@
 
 - [x] 3.1 `data/profile/ProfileEditApiClient` (+ DTOs, value-typed `ProfileEditApiResult`) and `ProfileEditFlow` / `ProfileEditOutcome` / `ProfileEditRepository`
 - [x] 3.2 Koin bindings (`single<ProfileEditFlow>`) in the app module
-- [x] 3.3 commonTest: camelCase request body + blank bio sent as null; status → outcome table (200, 400 moderated, 400 too-long, 413, 500, transport)
+- [x] 3.3 commonTest: camelCase request body + blank bio sent as null; status → outcome table (200, 400 moderated, 400 too-long, 413, 429, 500, transport)
+- [x] 3.4 `429` → `ProfileEditOutcome.RateLimited` → its own inline message (`profile_edit_error_rate_limited`); VM + screen tests
 
 ## 4. Mobile — Edit Profil screen
 
@@ -38,12 +42,14 @@
 - [x] 5.3 `SettingsScreen`: AKUN "Edit profil" row → `onOpenEditProfile` (no longer `onComingSoon`); wire in `AppEntryProvider`
 - [x] 5.4 Tests: `ProfileScreenTest` self shows button + invokes callback, other-user has none; `SettingsScreen` row pushes `EditProfileRoute` without "Segera hadir"; nav serialization round-trip; `[HomeRoute, EditProfileRoute]` pops to `[HomeRoute]` on save
 - [x] 5.5 Update the existing tests that assert the old behaviour (self profile has no edit control; "Edit profil" is a deferred row) — none asserted either (the deferred-row test uses "Kelola langganan"); the new positive + other-user negative cases cover it
+- [x] 5.6 Review fix: the "Edit Profil" button carries the frame-3 edit icon (`ic_edit`); the self-profile test asserts no suspension field; a self `ProfileRoute` overlay pushes `EditProfileRoute` (host test); the save gate compares trimmed values
 
 ## 6. Docs
 
 - [x] 6.1 `docs/06` § Content Moderation: "Profile text moderation" paragraph (Layer 1 + 2 reject on any hit, no queue row, no Layer 3)
 - [x] 6.2 `docs/02` § content limits: note the `PATCH /api/v1/user/profile` writer
 - [x] 6.3 `docs/05`: list the endpoint where the user write routes are listed (if such a list exists)
+- [x] 6.4 Mockup board captions: frame 8 tagged shipped (no camera badge), frame 16 no longer lists "Edit profil" as "Segera hadir"
 
 ## 7. Verification
 
@@ -55,3 +61,7 @@
 - [ ] 7.6 verify-loop on the iOS simulator: open + save; screenshot
 - [ ] 7.7 Admin page with a bio rendered locally; screenshot
 - [ ] 7.8 Staging branch deploy + smoke (unauth PATCH → 401; authed PATCH round-trip on a staging test user if a token is obtainable)
+
+## 8. Archive
+
+- [ ] 8.1 Hand-edit the Purpose of `mobile-settings` (Edit profil is a backed row, not "Segera hadir"), `mobile-profile` (the self profile's Edit Profil entry) and `admin-user-management` (the bio row); write the new `profile-edit` Purpose; grep for "TBD - created by archiving"

@@ -45,6 +45,7 @@ class EditProfileUiStateTest {
         assertFalse(state(bio = "b".repeat(161)).saveEnabled, "bio over limit")
         assertTrue(state(bio = "").saveEnabled, "clearing the bio is a change")
         assertTrue(state(displayName = "Raka P").saveEnabled, "a real change")
+        assertFalse(state(displayName = "Raka Pratama  ", bio = " Penyuka kopi").saveEnabled, "edge whitespace only")
     }
 
     @Test

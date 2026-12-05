@@ -453,6 +453,7 @@
     <string name="profile_edit_privacy_note">Lokasi tidak diatur di sini — selalu dari perangkat &amp; disamarkan ±5 km</string>
     <string name="profile_edit_error_moderated">Konten ini mengandung kata yang tidak diperbolehkan. Silakan ubah dan coba lagi.</string>
     <string name="profile_edit_error_invalid">Nama tampilan atau bio tidak valid. Periksa panjangnya, lalu coba lagi.</string>
+    <string name="profile_edit_error_rate_limited">Terlalu banyak percobaan yang gagal. Coba lagi nanti.</string>
     <!-- mobile-chat-screen (mockup frames 2 + 5): 1:1 chat. chat_send_blocked is the docs-verbatim
          block string (docs/02 §5 + chat-conversations spec); chat_account_deleted matches the backend
          COALESCE placeholder ("Akun Dihapus"). The empty/redacted/permission copy is derived BI

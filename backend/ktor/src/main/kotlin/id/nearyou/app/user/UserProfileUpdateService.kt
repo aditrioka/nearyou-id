@@ -1,5 +1,6 @@
 package id.nearyou.app.user
 
+import id.nearyou.app.core.domain.ratelimit.RateLimiter
 import id.nearyou.app.guard.ContentEmptyException
 import id.nearyou.app.guard.ContentLengthGuard
 import id.nearyou.app.moderation.TextModerator
@@ -8,6 +9,7 @@ import id.nearyou.app.post.ContentModeratedProfanityException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.time.Duration
 import java.util.UUID
 
 /**
@@ -23,20 +25,41 @@ import java.util.UUID
  *   hidden/queued state, so a soft-flagged bio would publish while waiting for review (the
  *   username precedent, docs/06 § Profile text moderation). Nothing is written and no
  *   `moderation_queue` row is created; no Layer 3.
+ * - Failed saves are capped at [failedSaveCap] per [failedSaveWindow] (sliding). A slot is taken before
+ *   sanitizing and handed back on success, so only failures count. Without it, a reject that names
+ *   neither the list nor the word would still be an unlimited, silent oracle for rebuilding the hidden
+ *   keyword lists (posts soft-flag UU ITE hits silently; usernames cap failures the same way).
  */
 class UserProfileUpdateService(
     private val repository: UserProfileUpdateRepository,
     private val contentGuard: ContentLengthGuard,
     private val textModerator: TextModerator,
+    private val rateLimiter: RateLimiter,
     private val dbDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val failedSaveCap: Int = DEFAULT_FAILED_SAVE_CAP,
+    private val failedSaveWindow: Duration = DEFAULT_FAILED_SAVE_WINDOW,
 ) {
-    data class Saved(val displayName: String, val bio: String?)
+    sealed interface Result {
+        data class Saved(val displayName: String, val bio: String?) : Result
 
+        data class RateLimited(val retryAfterSeconds: Long) : Result
+
+        /** The row was tombstoned between auth and the write — the same terminal state auth answers next. */
+        data object AccountGone : Result
+    }
+
+    /** Validation and moderation failures are thrown (StatusPages envelopes); the slot they took stays spent. */
     suspend fun update(
         userId: UUID,
         rawDisplayName: String,
         rawBio: String?,
-    ): Saved {
+    ): Result {
+        val key = failedSaveKey(userId)
+        when (val rl = withContext(dbDispatcher) { rateLimiter.tryAcquire(userId, key, failedSaveCap, failedSaveWindow) }) {
+            is RateLimiter.Outcome.RateLimited -> return Result.RateLimited(rl.retryAfterSeconds)
+            is RateLimiter.Outcome.Allowed -> Unit
+        }
+
         val displayName = contentGuard.enforce(DISPLAY_NAME_KEY, sanitizeDisplayName(rawDisplayName))
         val bio =
             rawBio?.let {
@@ -55,27 +78,42 @@ class UserProfileUpdateService(
             Verdict.Allow -> Unit
         }
 
-        repository.updateProfileText(userId, displayName, bio)
-        return Saved(displayName, bio)
+        if (!repository.updateProfileText(userId, displayName, bio)) return Result.AccountGone
+        withContext(dbDispatcher) { rateLimiter.releaseMostRecent(userId, key) }
+        return Result.Saved(displayName, bio)
     }
 
     companion object {
         const val DISPLAY_NAME_KEY = "user.display_name"
         const val BIO_KEY = "user.bio"
+        const val DEFAULT_FAILED_SAVE_CAP: Int = 10
+        val DEFAULT_FAILED_SAVE_WINDOW: Duration = Duration.ofHours(1)
+
+        /** Hourly sliding bucket (no `_day}` marker): `{scope:rate_profile_edit_fail}:{user:<uuid>}`. */
+        fun failedSaveKey(userId: UUID): String = "{scope:rate_profile_edit_fail}:{user:$userId}"
     }
 }
 
-private val CONTROL_RUN = Regex("\\p{Cc}+")
+// Invisible format characters (zero-width space, bidi overrides, BOM, soft hyphen, …) except ZWJ, which
+// emoji sequences need. They would hide keywords from the matcher, reorder the admin header around the
+// name, or make a blank name look non-empty.
+private val FORMAT_EXCEPT_ZWJ = Regex("[\\p{Cf}&&[^\\u200D]]")
+private val LINE_BREAK_RUN = Regex("[\\p{Cc}\\u2028\\u2029]+")
 private val CONTROL_EXCEPT_NEWLINE = Regex("[\\p{Cc}&&[^\\n]]")
+private val UNICODE_LINE_BREAK = Regex("[\\u2028\\u2029]")
 private val NEWLINE_RUN = Regex("\n{3,}")
 
-/** Single-line: every run of ISO control characters (incl. `\n`, `\r`, `\t`) becomes one space. */
-internal fun sanitizeDisplayName(raw: String): String = raw.replace(CONTROL_RUN, " ")
+/** Single-line: format characters removed, then every run of control / Unicode line-break characters
+ *  (incl. `\n`, `\r`, `\t`, U+2028, U+2029) becomes one space. */
+internal fun sanitizeDisplayName(raw: String): String = raw.replace(FORMAT_EXCEPT_ZWJ, "").replace(LINE_BREAK_RUN, " ")
 
-/** Keeps line breaks: CRLF / CR → LF, other control characters removed, 3+ LFs collapse to 2. */
+/** Keeps line breaks: CRLF / CR / U+2028 / U+2029 → LF, other control and format characters removed,
+ *  3+ LFs collapse to 2. */
 internal fun sanitizeBio(raw: String): String =
     raw
         .replace("\r\n", "\n")
         .replace('\r', '\n')
+        .replace(UNICODE_LINE_BREAK, "\n")
         .replace(CONTROL_EXCEPT_NEWLINE, "")
+        .replace(FORMAT_EXCEPT_ZWJ, "")
         .replace(NEWLINE_RUN, "\n\n")

@@ -34,8 +34,10 @@ import id.nearyou.app.profile.FakeProfileFlow
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
 import id.nearyou.app.push.fakeFcmTokenRegistrar
+import id.nearyou.app.screens.profile.PROFILE_EDIT_TAG
 import id.nearyou.app.screens.routing.EditProfileRoute
 import id.nearyou.app.screens.routing.HomeRoute
+import id.nearyou.app.screens.routing.ProfileRoute
 import id.nearyou.app.screens.routing.TestNavHost
 import id.nearyou.app.screens.username.FakeSelfUserIdProvider
 import id.nearyou.app.theme.NearYouTheme
@@ -58,11 +60,12 @@ import kotlin.test.assertEquals
 private const val MODERATED = "Konten ini mengandung kata yang tidak diperbolehkan. Silakan ubah dan coba lagi."
 private const val INVALID = "Nama tampilan atau bio tidak valid. Periksa panjangnya, lalu coba lagi."
 private const val NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
+private const val RATE_LIMITED = "Terlalu banyak percobaan yang gagal. Coba lagi nanti."
 
 /**
  * Render + behavior coverage of `EditProfileScreen` (profile-edit, mockup frame 8) via the Robolectric CMP
  * UI runner: prefill + code-point counters, the "Simpan" gate, success → `onSaved` once on a double tap,
- * the moderated / invalid / network messages keeping the typed text, the failed-prefill retry, close
+ * the moderated / invalid / rate-limited / network messages keeping the typed text, the failed-prefill retry, close
  * without a request, the two-field surface (no username / camera control), and the host pop under the real
  * `appEntryProvider`. In the Release-variant `*ScreenTest` exclude (the test host activity is debug-only).
  */
@@ -121,7 +124,7 @@ class EditProfileScreenTest {
     }
 
     @Test
-    fun saveGate_blankOverLimitAndUnchangedDisable_aRealChangeEnables() {
+    fun saveGate_blankOverLimitUnchangedAndEdgeWhitespaceDisable_aRealChangeEnables() {
         installKoin()
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { EditProfileScreen(onBack = {}, onSaved = {}) } } }
@@ -133,6 +136,8 @@ class EditProfileScreenTest {
             onNodeWithText("51/50").assertExists()
             onNodeWithTag(EDIT_PROFILE_SAVE_TAG).assertIsNotEnabled()
             name.performTextReplacement("Raka Pratama")
+            onNodeWithTag(EDIT_PROFILE_SAVE_TAG).assertIsNotEnabled()
+            name.performTextReplacement("Raka Pratama  ")
             onNodeWithTag(EDIT_PROFILE_SAVE_TAG).assertIsNotEnabled()
             name.performTextReplacement("Raka P")
             onNodeWithTag(EDIT_PROFILE_SAVE_TAG).assertIsEnabled()
@@ -171,6 +176,11 @@ class EditProfileScreenTest {
     @Test
     fun networkSave_showsTheConnectionMessage_andKeepsTheText() {
         assertFailureKeepsText(ProfileEditOutcome.NetworkError, NETWORK)
+    }
+
+    @Test
+    fun rateLimitedSave_showsTheRateLimitMessage_andKeepsTheText() {
+        assertFailureKeepsText(ProfileEditOutcome.RateLimited, RATE_LIMITED)
     }
 
     private fun assertFailureKeepsText(
@@ -250,6 +260,21 @@ class EditProfileScreenTest {
             waitUntil(timeoutMillis = 5_000) { backStack.size == 1 }
             assertEquals(listOf<NavKey>(HomeRoute), backStack.toList())
             assertEquals(1, editFlow.saveCalls)
+        }
+    }
+
+    // A ProfileRoute naming the caller (their own card's identity tap) renders the self profile: its
+    // "Edit Profil" button pushes EditProfileRoute too (not the no-op default).
+    @Test
+    fun selfProfileRoute_editProfil_pushesEditProfileRoute() {
+        installKoin()
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(HomeRoute, ProfileRoute("self-id"), onBackStack = { backStack = it }) } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_EDIT_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(PROFILE_EDIT_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { backStack.last() == EditProfileRoute }
+            assertEquals(listOf(HomeRoute, ProfileRoute("self-id"), EditProfileRoute), backStack.toList())
         }
     }
 }

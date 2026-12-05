@@ -23,6 +23,9 @@ sealed interface ProfileEditOutcome {
     /** Any other `400` (`content_empty` / `content_too_long` / `invalid_request`) or `413`. */
     data object Invalid : ProfileEditOutcome
 
+    /** `429` — too many failed saves in the last hour; nothing was checked or written. */
+    data object RateLimited : ProfileEditOutcome
+
     /** `5xx`, transport failure, an unparseable `200`, or any other status (incl. a terminal `401`,
      *  whose re-route the `Auth` plugin owns). */
     data object NetworkError : ProfileEditOutcome

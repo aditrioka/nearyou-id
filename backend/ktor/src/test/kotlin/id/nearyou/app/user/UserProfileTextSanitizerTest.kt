@@ -26,4 +26,19 @@ class UserProfileTextSanitizerTest : StringSpec({
         sanitizeBio("a\r\n\r\n\r\nb") shouldBe "a\n\nb"
         sanitizeBio("a\n\nb") shouldBe "a\n\nb"
     }
+
+    "display name: format characters are removed (ZWJ kept) and U+2028 / U+2029 become a space" {
+        sanitizeDisplayName("an\u200Bjing") shouldBe "anjing"
+        sanitizeDisplayName("Raka\u202E") shouldBe "Raka"
+        sanitizeDisplayName("\uFEFFRaka\u00AD") shouldBe "Raka"
+        sanitizeDisplayName("Raka\u2028\u2029Pratama") shouldBe "Raka Pratama"
+        sanitizeDisplayName("👩\u200D💻") shouldBe "👩\u200D💻"
+    }
+
+    "bio: format characters are removed (ZWJ kept) and U+2028 / U+2029 count as line breaks" {
+        sanitizeBio("a\u200Bb\u2066c") shouldBe "abc"
+        sanitizeBio("a\u2028b") shouldBe "a\nb"
+        sanitizeBio("a\u2029\u2029\u2029\u2029b") shouldBe "a\n\nb"
+        sanitizeBio("👩\u200D💻") shouldBe "👩\u200D💻"
+    }
 })

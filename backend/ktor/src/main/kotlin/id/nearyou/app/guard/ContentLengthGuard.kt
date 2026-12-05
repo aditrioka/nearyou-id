@@ -13,9 +13,9 @@ import java.text.Normalizer
  * emoji: a four-byte UTF-8 emoji counts as 1-2 code points (usually 1 for
  * non-SP-sequenced emoji, 2 for VS16 / ZWJ base + combiner).
  *
- * Future input routes register their own keys here (reply: 280; chat: 2000;
- * bio: 160; display_name: 50; username-custom: 30). The middleware itself
- * doesn't need a change.
+ * Input routes register their keys in `installContentLengthGuard()` (e.g.
+ * `user.display_name` = 50 and `user.bio` = 160 for `profile-edit`). The
+ * middleware itself doesn't need a change.
  */
 class ContentLengthGuard(
     private val limits: Map<String, Int>,

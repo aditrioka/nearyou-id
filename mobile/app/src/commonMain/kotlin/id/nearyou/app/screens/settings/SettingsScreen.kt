@@ -127,7 +127,8 @@ private const val LEGAL_URL: String = "https://nearyou.id/kebijakan-privasi"
 /**
  * The Settings surface (`mobile-settings` capability — mockup frame 16 "Pengaturan"). A pushed root-stack
  * overlay owning its own Scaffold + back bar, rendering the grouped AKUN / PREMIUM / PRIVASI / LAINNYA
- * list. **Backed** rows act: "Edit profil" → [onOpenEditProfile], "Privasi & data" → [onOpenConsent], "Pengguna diblokir" → [onOpenBlocked],
+ * list. **Backed** rows act: "Edit profil" → [onOpenEditProfile], "Privasi & data" → [onOpenConsent],
+ * "Pengguna diblokir" → [onOpenBlocked],
  * the legal row opens [LEGAL_URL], "Keluar" → a confirm dialog → best-effort server revoke, then the
  * client-side token wipe → [onLoggedOut] (logout-revocation: the wipe never waits on a failed call).
  * **Deferred** rows (Premium/DESIGN — no backend yet) render their mockup chrome but on activation show a

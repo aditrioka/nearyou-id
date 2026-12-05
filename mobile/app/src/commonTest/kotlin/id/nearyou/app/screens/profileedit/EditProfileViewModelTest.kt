@@ -127,6 +127,7 @@ class EditProfileViewModelTest {
                 listOf(
                     ProfileEditOutcome.Moderated to EditProfileError.MODERATED,
                     ProfileEditOutcome.Invalid to EditProfileError.INVALID,
+                    ProfileEditOutcome.RateLimited to EditProfileError.RATE_LIMITED,
                     ProfileEditOutcome.NetworkError to EditProfileError.NETWORK,
                 )
             for ((outcome, expected) in cases) {

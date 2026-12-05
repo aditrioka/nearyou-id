@@ -1159,6 +1159,7 @@ fun Application.module() {
             repository = UserProfileUpdateRepository(dataSource, dbDispatchers.db),
             contentGuard = contentLengthGuard,
             textModerator = textModerator,
+            rateLimiter = rateLimiter,
             dbDispatcher = dbDispatchers.db,
         )
     val privateProfileRepository = PrivateProfileRepository(dataSource, dbDispatchers.db)

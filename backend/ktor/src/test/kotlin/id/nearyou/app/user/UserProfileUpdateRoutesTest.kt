@@ -7,6 +7,7 @@ import id.nearyou.app.auth.jwt.JwtIssuer
 import id.nearyou.app.auth.jwt.RsaKeyLoader
 import id.nearyou.app.auth.jwt.TestKeys
 import id.nearyou.app.common.installAppStatusPages
+import id.nearyou.app.core.domain.ratelimit.InMemoryRateLimiter
 import id.nearyou.app.guard.ContentLengthGuard
 import id.nearyou.app.infra.repo.JdbcUserRepository
 import id.nearyou.app.moderation.ModerationList
@@ -15,6 +16,7 @@ import id.nearyou.app.moderation.TextModerator
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
@@ -83,6 +85,7 @@ class UserProfileUpdateRoutesTest : StringSpec({
             repository = UserProfileUpdateRepository(dataSource),
             contentGuard = ContentLengthGuard(mapOf("user.display_name" to 50, "user.bio" to 160)),
             textModerator = TextModerator(ProfileTextListLoader()),
+            rateLimiter = InMemoryRateLimiter(),
         )
 
     data class Row(val displayName: String, val bio: String?)
@@ -142,7 +145,10 @@ class UserProfileUpdateRoutesTest : StringSpec({
             }
         }
 
-    suspend fun withApp(block: suspend ApplicationTestBuilder.() -> Unit) {
+    suspend fun withApp(
+        svc: UserProfileUpdateService = service,
+        block: suspend ApplicationTestBuilder.() -> Unit,
+    ) {
         testApplication {
             application {
                 install(ContentNegotiation) {
@@ -155,7 +161,7 @@ class UserProfileUpdateRoutesTest : StringSpec({
                 }
                 installAppStatusPages()
                 install(Authentication) { configureUserJwt(keys, users, java.time.Instant::now) }
-                userProfileUpdateRoutes(service)
+                userProfileUpdateRoutes(svc)
             }
             block()
         }
@@ -299,7 +305,7 @@ class UserProfileUpdateRoutesTest : StringSpec({
         }
     }
 
-    "oversized → 413; missing displayName and non-JSON → 400 invalid_request; row unchanged" {
+    "oversized → 413; missing or non-string displayName and non-JSON → 400 invalid_request; row unchanged" {
         val (uid, jwt) = seedUser(displayName = "Raka", bio = "tetap")
         try {
             withApp {
@@ -307,7 +313,7 @@ class UserProfileUpdateRoutesTest : StringSpec({
                 patchProfile(jwt, """{"displayName":"Raka","_pad":"$pad"}""")
                     .status shouldBe HttpStatusCode.PayloadTooLarge
 
-                for (payload in listOf("""{"bio":"x"}""", "not json")) {
+                for (payload in listOf("""{"bio":"x"}""", """{"displayName":123}""", "not json")) {
                     val resp = patchProfile(jwt, payload)
                     resp.status shouldBe HttpStatusCode.BadRequest
                     obj(resp.bodyAsText()).errorCode() shouldBe "invalid_request"
@@ -361,6 +367,89 @@ class UserProfileUpdateRoutesTest : StringSpec({
                     .status shouldBe HttpStatusCode.OK
             }
             row(uid) shouldBe Row("Raka Santai", "suka sentsara1")
+        } finally {
+            cleanup(uid)
+        }
+    }
+    "invisible format characters are removed: a zero-width keyword is caught, bidi controls and U+2028 do not survive" {
+        val (uid, jwt) = seedUser(displayName = "Raka")
+        try {
+            withApp {
+                // ZWSP inside the profanity keyword would otherwise hide it from the matcher.
+                val moderated = patchProfile(jwt, """{"displayName":"si ka\u200Bsar"}""")
+                moderated.status shouldBe HttpStatusCode.BadRequest
+                obj(moderated.bodyAsText()).errorCode() shouldBe "content_moderated_profanity"
+                row(uid) shouldBe Row("Raka", null)
+
+                // A right-to-left override and a line separator in the name; a paragraph separator run in the bio;
+                // the ZWJ of an emoji sequence stays.
+                patchProfile(jwt, """{"displayName":"Raka\u202E\u2028P","bio":"a\u2029\u2029\u2029b 👩\u200D💻"}""")
+                    .status shouldBe HttpStatusCode.OK
+            }
+            row(uid) shouldBe Row("Raka P", "a\n\nb 👩\u200D💻")
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "a display name of only zero-width characters is blank → 400 content_empty" {
+        val (uid, jwt) = seedUser(displayName = "Raka")
+        try {
+            withApp {
+                val resp = patchProfile(jwt, """{"displayName":"\u200B\uFEFF\u200B"}""")
+                resp.status shouldBe HttpStatusCode.BadRequest
+                obj(resp.bodyAsText()).errorCode() shouldBe "content_empty"
+            }
+            row(uid) shouldBe Row("Raka", null)
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "failed saves are capped (429 + Retry-After) and a success hands its slot back" {
+        val (uid, jwt) = seedUser(displayName = "Raka")
+        val capped =
+            UserProfileUpdateService(
+                repository = UserProfileUpdateRepository(dataSource),
+                contentGuard = ContentLengthGuard(mapOf("user.display_name" to 50, "user.bio" to 160)),
+                textModerator = TextModerator(ProfileTextListLoader()),
+                rateLimiter = InMemoryRateLimiter(),
+                failedSaveCap = 2,
+            )
+        try {
+            withApp(capped) {
+                // Successes never consume the budget.
+                repeat(3) { n ->
+                    patchProfile(jwt, """{"displayName":"Raka $n"}""").status shouldBe HttpStatusCode.OK
+                }
+                // Two failures (moderation + length) fill it…
+                patchProfile(jwt, """{"displayName":"si kasar"}""").status shouldBe HttpStatusCode.BadRequest
+                patchProfile(jwt, """{"displayName":"${"x".repeat(51)}"}""").status shouldBe HttpStatusCode.BadRequest
+                // …and the next attempt, even a clean one, is refused before any check runs.
+                val limited = patchProfile(jwt, """{"displayName":"Raka Pratama"}""")
+                limited.status shouldBe HttpStatusCode.TooManyRequests
+                limited.headers[HttpHeaders.RetryAfter] shouldNotBe null
+                obj(limited.bodyAsText()).errorCode() shouldBe "rate_limited"
+            }
+            row(uid) shouldBe Row("Raka 2", null)
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "the write skips a tombstoned row (a save racing the hard-delete worker)" {
+        val (uid, _) = seedUser(displayName = "Raka", bio = "lama")
+        try {
+            dataSource.connection.use { conn ->
+                conn.prepareStatement(
+                    "UPDATE users SET deleted_at = NOW(), display_name = 'Akun Dihapus', bio = NULL WHERE id = ?",
+                ).use { ps ->
+                    ps.setObject(1, uid)
+                    ps.executeUpdate()
+                }
+            }
+            UserProfileUpdateRepository(dataSource).updateProfileText(uid, "Raka", "lama") shouldBe false
+            row(uid) shouldBe Row("Akun Dihapus", null)
         } finally {
             cleanup(uid)
         }

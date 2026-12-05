@@ -18,7 +18,6 @@
 - Username editing (already shipped, Settings → Ganti username).
 - An admin "reset profile text" action. It is not on the admin board (frame 6 lists warning / suspend / ban / shadow ban / unban), and the moderation posture below stores no keyword hit. A profile reported for text that passed the lists is handled with the existing report → account actions.
 - Layer 3 (OpenAI) moderation of profile text. Its only remedy is auto-hiding a post; a profile field has no hide state. The username field set the same precedent (Layer 1 + 2 only).
-- A rate limit. `docs/05` lists none for profile edits, the write is one row, and the same moderation oracle is already exposed by post create.
 
 ## Decisions
 
@@ -32,8 +31,9 @@ Body `{ "displayName": "<string>", "bio": "<string>" | null }`, camelCase (the p
 
 1. Body cap: a route-local `contentLength() > 4096` guard → `413` (docs/11 § 3.3: a route that needs less than the 64 KiB default keeps its own tighter guard). Unparseable / wrong-typed body → `400 {"error":{"code":"invalid_request"}}`.
 2. Sanitize (server-authoritative; the client mirrors it only for its counter):
-   - `displayName` is single-line: every run of ISO control characters (`\p{Cc}`, which includes `\n`, `\r`, `\t`) becomes one space.
-   - `bio` keeps line breaks: `\r\n` / `\r` become `\n`; other `\p{Cc}` characters are removed; runs of 3+ newlines collapse to 2.
+   - Both fields: Unicode format characters (`\p{Cf}`) are removed, except the zero-width joiner U+200D that emoji sequences need. A zero-width space inside a keyword would otherwise hide it from the matcher; a bidi override at the end of the name would reorder the admin header's `@username` after it; and a name of only zero-width characters would pass the blank check. (Review finding; posts share the matcher gap — tracked separately for `KeywordMatcher`.)
+   - `displayName` is single-line: every run of ISO control characters (`\p{Cc}`, which includes `\n`, `\r`, `\t`) or of U+2028 / U+2029 becomes one space.
+   - `bio` keeps line breaks: `\r\n` / `\r` / U+2028 / U+2029 become `\n`; other `\p{Cc}` characters are removed; runs of 3+ newlines collapse to 2.
 3. `ContentLengthGuard.enforce` with two new registry keys, `user.display_name` = 50 and `user.bio` = 160 (the guard's own KDoc reserved them). It NFKC-normalizes, trims, and counts code points. A blank display name → `400 content_empty`; over-limit → `400 content_too_long`. Bio is passed to the guard only when non-blank after sanitizing; otherwise it is `NULL`.
 
 The DB `VARCHAR(n)` limits count characters, so a guard-passing value always fits.
@@ -46,7 +46,7 @@ Why reject on Flag (posts soft-flag instead): a profile field has no hidden/queu
 
 ### D4 — Backend layering
 
-`UserProfileUpdateRoutes` (parse, body cap, principal) → `UserProfileUpdateService` (sanitize, guard, moderate) → `UserProfileUpdateRepository` (`UPDATE users SET display_name = ?, bio = ? WHERE id = ?` on the bounded JDBC dispatcher). Identity is the JWT principal only (no IDOR surface). Neither column is on the username or privacy-flag write allowlist, so no `@allow-*-write` annotation applies. Suspended / banned callers never reach the handler (the auth-boundary 403). A shadow-banned caller may edit; only they see the result.
+`UserProfileUpdateRoutes` (parse, body cap, principal) → `UserProfileUpdateService` (sanitize, guard, moderate) → `UserProfileUpdateRepository` (`UPDATE users SET display_name = ?, bio = ? WHERE id = ?` on the bounded JDBC dispatcher). Identity is the JWT principal only (no IDOR surface). The `UPDATE` adds `AND deleted_at IS NULL`: a deletion-grace user stays signed in, and a save that waits on the hard-delete worker's row lock would otherwise, under READ COMMITTED, re-check only `id = ?` and write the name and bio back onto the tombstone. No row updated → `401 token_revoked`, the auth boundary's answer for a deleted account. Neither column is on the username or privacy-flag write allowlist, so no `@allow-*-write` annotation applies. Suspended / banned callers never reach the handler (the auth-boundary 403). A shadow-banned caller may edit; only they see the result.
 
 ### D5 — Mobile data seam
 
@@ -54,30 +54,37 @@ New `data/profile/ProfileEditApiClient` (DTOs colocated; value-typed `ProfileEdi
 - `200` → `Saved(displayName, bio)`
 - `400 content_moderated_profanity` → `Moderated`
 - `400 content_empty` / `content_too_long` / `invalid_request`, `413` → `Invalid`
+- `429` → `RateLimited` (D9)
 - `5xx`, transport, parse failure, any other status → `NetworkError` (a terminal `401` is handled by the `Auth` plugin's re-route; it also lands here).
 
 The prefill read reuses the shipped `ProfileFlow.loadProfile(selfId)` + `SelfUserIdProvider` (the `UsernameCustomizationViewModel` precedent) — no second profile read client. New code goes under `data/profile/` and `screens/profileedit/` per docs/11 § 2.1.
 
 ### D6 — Mobile screen + VM
 
-`EditProfileViewModel` (androidx `ViewModel`, `viewModel { }` in the Nav3 entry) exposes one `StateFlow<EditProfileUiState>`; a pure `editProfileUiState(...)` projection computes counters (code points via the shared `codePointLength()`), over-limit flags and `saveEnabled` (display name non-blank and ≤ 50, bio ≤ 160, changed from the loaded values, not saving). Phases: `Loading` → `Editing` (or `LoadError` with retry). The save claims the in-flight flag synchronously and runs the PATCH under `withContext(NonCancellable)` (docs/11 § 2.2 must-complete writes). `Saved` raises a one-shot `saved` flag; the screen shows nothing extra and calls `onSaved` (the host pops). Failures keep the typed text and show one inline message per outcome.
+`EditProfileViewModel` (androidx `ViewModel`, `viewModel { }` in the Nav3 entry) exposes one `StateFlow<EditProfileUiState>`; a pure `editProfileUiState(...)` projection computes counters (code points via the shared `codePointLength()`), over-limit flags and `saveEnabled` (display name non-blank and ≤ 50, bio ≤ 160, changed from the loaded values once trimmed — the server trims, so an edge-whitespace edit is a no-op — not saving). Phases: `Loading` → `Editing` (or `LoadError` with retry). The save claims the in-flight flag synchronously and runs the PATCH under `withContext(NonCancellable)` (docs/11 § 2.2 must-complete writes). `Saved` raises a one-shot `saved` flag; the screen shows nothing extra and calls `onSaved` (the host pops). Failures keep the typed text and show one inline message per outcome.
 
 Layout per frame 8 (annex numbers applied at implementation): own `Scaffold`; top bar with ✕ (`IconButton`, close icon) + title "Edit Profil" + a filled "Simpan" button; centered 84 dp `LetterAvatar` (no camera badge); `OutlinedTextField` "Nama tampilan" (single line, counter `n/50` as supporting text), `OutlinedTextField` "Bio" (multi-line, supporting "Ceritakan dirimu singkat" + counter `n/160`), and the privacy note row. The screen scrolls and pads for the IME.
 
 ### D7 — Navigation
 
-New parameterless `EditProfileRoute : NavKey` (registered in `AppNavSerialization` for iOS), pushed onto the root back stack above the shell — the `UsernameCustomizationRoute` precedent. Two entry points: the self `ProfileScreen` "Edit Profil" `FilledTonalButton` (full width, below the counts; self only) via a new `onEditProfile` callback threaded `AppEntryProvider` → `AppShellScreen` → `ProfileScreen`, and the Settings AKUN "Edit profil" row via `onOpenEditProfile`. On return, the self profile's existing `ON_RESUME` silent re-read shows the new values (docs/11 § 2.3, "data the overlay itself edited").
+New parameterless `EditProfileRoute : NavKey` (registered in `AppNavSerialization` for iOS), pushed onto the root back stack above the shell — the `UsernameCustomizationRoute` precedent. Two entry points: the self `ProfileScreen` "Edit Profil" `FilledTonalButton` (full width, below the counts; self only) via a new `onEditProfile` callback threaded `AppEntryProvider` → `AppShellScreen` → `ProfileScreen`, and the Settings AKUN "Edit profil" row via `onOpenEditProfile`. The `ProfileRoute` entry passes `onEditProfile` too: a `ProfileRoute` can name the caller (their own card's identity tap), whose self profile would otherwise show a dead button. On return, the self profile's existing `ON_RESUME` silent re-read shows the new values (docs/11 § 2.3, "data the overlay itself edited").
 
 ### D8 — Admin
 
 `UserProfileRepository.loadProfile` selects `bio`; `UserProfile.bio: String?`; `user-profile.peb` adds a "Bio" row to the Profile card (autoescaped, `—` when null, `white-space: pre-wrap` so line breaks show; `<br>` not needed since the value is a single print tag).
+
+### D9 — Failed saves are rate-limited (anti-probing)
+
+10 failed saves per user per rolling hour on the shared `RateLimiter` (sliding window; key `{scope:rate_profile_edit_fail}:{user:<uuid>}`), the `UsernameRateLimiter` failed-change pattern: take a slot after parsing and before sanitize/guard/moderate, hand it back with `releaseMostRecent` when the save commits. Over the cap → `429` + `Retry-After` + `{"error":{"code":"rate_limited"}}` before any check. Mobile maps `429` to `RateLimited` with its own message.
+
+Why (review finding, replacing the proposal's "no rate limit" non-goal): the reject names neither list nor word, but uncapped it is still an oracle — a Free account could submit ~25 candidate words per bio and bisect on each `400` to rebuild both hidden lists and the UU ITE threshold, with no admin signal. Posts don't expose this (Free creates are capped at 10/day, and a UU ITE hit soft-flags silently); usernames cap failures at 10/hour. Successes never count, so a legitimate editor is never limited. A rate-limiter outage fails open like every other limiter (`KTOR_ENV=test` → NoOp).
 
 ### Standards conformance
 
 - **State holder (docs/11 § 2.2):** androidx `ViewModel` + one `StateFlow` + pure projection; one-shots as state fields; must-complete write under `NonCancellable`.
 - **Navigation (§ 2.3):** `@Serializable` NavKey registered in the polymorphic module; refresh-after-overlay via the existing `ON_RESUME` re-read.
 - **Data layer (§ 2.6):** `ApiClient` + `Repository` + sealed `Outcome`, shared `HttpClient`, wire-truth DTOs.
-- **Backend layering (§ 3.1–3.3):** Routes → Service → Repository, bounded dispatcher, StatusPages envelope, route-local tighter body cap.
+- **Backend layering (§ 3.1–3.3):** Routes → Service → Repository, bounded dispatcher, StatusPages envelope, route-local tighter body cap; the rate limit reuses the shared `RateLimiter` + Redis hash-tag key shape (`{scope:…}:{user:…}`).
 - **Shared components:** `LetterAvatar`, `codePointLength()`, the `ContentLengthGuard` registry, `TextModerator`, `ContentModeratedProfanityException`.
 - No deviation from the Pattern Registry.
 

@@ -20,6 +20,7 @@ class ProfileEditRepository(
                 when {
                     result.status == 400 && result.errorCode == MODERATED_CODE -> ProfileEditOutcome.Moderated
                     result.status == 400 || result.status == 413 -> ProfileEditOutcome.Invalid
+                    result.status == 429 -> ProfileEditOutcome.RateLimited
                     else -> {
                         diagnosticLog("profile_edit_http_error: status=${result.status}")
                         ProfileEditOutcome.NetworkError

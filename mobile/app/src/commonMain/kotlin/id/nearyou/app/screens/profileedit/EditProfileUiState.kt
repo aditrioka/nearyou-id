@@ -19,6 +19,9 @@ enum class EditProfileError {
     /** Any other `400`, or `413` — e.g. the server's NFKC count went over the limit. */
     INVALID,
 
+    /** `429` — the failed-save cap; retry later. */
+    RATE_LIMITED,
+
     /** `5xx` / transport — retryable. */
     NETWORK,
 }
@@ -26,7 +29,7 @@ enum class EditProfileError {
 /**
  * Pure, Compose-free projection of the Edit Profil screen (`profile-edit` D6). Counters count Unicode code
  * points (an emoji counts 1). [saveEnabled] iff editing, the display name is non-blank and within limit, the
- * bio is within limit, at least one field differs from the loaded values, no save is in flight, and none has
+ * bio is within limit, at least one field differs from the loaded values once trimmed, no save is in flight, and none has
  * committed yet — so the client never sends a blank / over-limit / no-op / repeat save (the server re-guards
  * authoritatively).
  */
@@ -62,7 +65,8 @@ fun editProfileUiState(
     val bioCount = bio.codePointLength()
     val nameOver = nameCount > MAX_DISPLAY_NAME_CODE_POINTS
     val bioOver = bioCount > MAX_BIO_CODE_POINTS
-    val dirty = displayName != loadedDisplayName || bio != loadedBio
+    // The server trims both fields, so a whitespace-only edit at either end would be a no-op PATCH.
+    val dirty = displayName.trim() != loadedDisplayName.trim() || bio.trim() != loadedBio.trim()
     return EditProfileUiState(
         phase = phase,
         username = username,

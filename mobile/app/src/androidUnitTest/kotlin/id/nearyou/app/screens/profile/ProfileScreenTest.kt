@@ -129,6 +129,9 @@ class ProfileScreenTest {
             onNodeWithTag(PROFILE_FOLLOW_TOGGLE_TAG).assertDoesNotExist()
             onNodeWithTag(PROFILE_SEND_MESSAGE_TAG).assertDoesNotExist()
             onNodeWithTag(PROFILE_ACTIONS_MENU_TAG).assertDoesNotExist()
+            // mobile-profile § "Suspension countdown is deferred": the self profile renders no suspension field.
+            onNodeWithText("ditangguhkan", substring = true, ignoreCase = true).assertDoesNotExist()
+            onNodeWithText("penangguhan", substring = true, ignoreCase = true).assertDoesNotExist()
         }
 
     @Test
