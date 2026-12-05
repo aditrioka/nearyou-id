@@ -768,7 +768,63 @@ class PostDetailScreenTest {
             onNodeWithText("Hapus").performClick() // the destructive confirm (exact match ≠ the title)
             waitForIdle()
             waitUntil(timeoutMillis = 5_000) { backCalls == 1 }
+            // The Deleted result and the session-deleted set both lead to the pop-back — it must fire once.
+            waitForIdle()
+            assertEquals(1, backCalls, "pops back exactly once")
             assertEquals(listOf("p1"), backend.requests, "exactly one DELETE")
+        }
+    }
+
+    // Spec § "A failed delete stays on post-detail with a message": the snackbar actually renders.
+    @Test
+    fun ownPostDeleteFailure_staysOnDetail_andShowsTheFailureSnackbar() {
+        val backend = FakePostDeleteBackend(status = HttpStatusCode.InternalServerError)
+        var backCalls = 0
+        installKoin(
+            FakePostDetailFlow(),
+            FakePostEditFlow(
+                refreshOutcome =
+                    PostRefreshOutcome.Loaded(content = CONTENT, editedAt = null, isAuthor = true, authorUserId = SELF_USER_ID),
+            ),
+            deleteBackend = backend,
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = { backCalls++ }) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_DETAIL_REPORT_POST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(POST_DETAIL_REPORT_POST_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_DETAIL_DELETE_POST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(POST_DETAIL_DELETE_POST_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_DETAIL_DELETE_POST_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Hapus").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Gagal menghapus postingan. Coba lagi.").fetchSemanticsNodes().isNotEmpty()
+            }
+            waitForIdle()
+            assertEquals(0, backCalls, "a failed delete never pops the screen")
+            assertEquals(listOf("p1"), backend.requests, "one DELETE was attempted")
+            assertTrue(onAllNodesWithText(CONTENT).fetchSemanticsNodes().isNotEmpty(), "the post stays on screen")
+        }
+    }
+
+    // Spec § post-detail kebab: "Hapus postingan" leads the own post's menu (ahead of "Bagikan ke chat").
+    @Test
+    fun ownPostKebab_listsHapusFirst() {
+        installKoin(
+            FakePostDetailFlow(),
+            FakePostEditFlow(
+                refreshOutcome =
+                    PostRefreshOutcome.Loaded(content = CONTENT, editedAt = null, isAuthor = true, authorUserId = SELF_USER_ID),
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_DETAIL_REPORT_POST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(POST_DETAIL_REPORT_POST_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_DETAIL_DELETE_POST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            // positionInRoot (not boundsInRoot): both items share the menu popup's root.
+            val deleteY = onNodeWithTag(POST_DETAIL_DELETE_POST_TAG).fetchSemanticsNode().positionInRoot.y
+            val shareY = onNodeWithTag(POST_DETAIL_SHARE_TO_CHAT_TAG).fetchSemanticsNode().positionInRoot.y
+            assertTrue(deleteY < shareY, "Hapus postingan ($deleteY) is above Bagikan ke chat ($shareY)")
         }
     }
 
@@ -1637,6 +1693,7 @@ class PostDetailScreenTest {
             onNodeWithTag(POST_DETAIL_DELETE_REPLY_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_DETAIL_DELETE_REPLY_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText("Hapus balasan ini?").assertExists()
+            onNodeWithText("Balasan akan dihapus dan tidak bisa dikembalikan.").assertExists()
             onNodeWithText("Hapus").performClick() // the destructive confirm (exact match)
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("OWN_REPLY").fetchSemanticsNodes().isEmpty() }
             onNodeWithText("OTHER_REPLY").assertExists()

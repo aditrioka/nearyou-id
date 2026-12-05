@@ -326,8 +326,8 @@ fun PostCard(
 
 /** The overflow kebab trailing the identity header (timeline-card-report-kebab +
  *  timeline-card-block-kebab — mockup frame 1 `.post .head .more`: 20dp `more_vert` glyph, muted
- *  `onSurfaceVariant`; the M3 [IconButton] owns the ≥48dp touch target). Its menu carries, in the
- *  post-detail kebab's item order: "Hapus postingan" invoking [onDelete] (iff non-null — the own-content
+ *  `onSurfaceVariant`; the M3 [IconButton] owns the ≥48dp touch target). Its menu carries, in this
+ *  order: "Hapus postingan" invoking [onDelete] (iff non-null — the own-content
  *  destructive item leads, as in the reply kebab), "Laporkan" invoking [onReport] (iff non-null) and
  *  "Blokir @[username]" invoking [onBlock] (iff non-null); the mockup's always-present kebab renders
  *  here only when at least one action applies (see the spec's null-gated divergence note). */

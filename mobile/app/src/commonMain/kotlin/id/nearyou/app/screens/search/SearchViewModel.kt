@@ -63,7 +63,7 @@ class SearchViewModel(
     private val premiumConfirmed: StateFlow<Boolean> = MutableStateFlow(false),
     // mobile-post-deletion: the app-wide session-deleted set (PostDeleteRepository.deletedPostIds); its ids
     // are filtered from the results without a re-query.
-    private val deletedPostIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
+    private val deletedPostIds: StateFlow<Set<String>>,
 ) : ViewModel() {
     private data class VmState(
         val query: String = "",

@@ -111,7 +111,7 @@ During the 72h window the user is **still effectively private** via app-layer sh
 - **Visibility model**: no author-side reach control — a post "exists" at its creation location; the viewer chooses the radius
 - Quota: Free 10/day, Premium unlimited
 - **Premium edit window of 30 minutes** — server-side validation, transactional atomicity, race protection
-- Soft delete only — the author deletes their own post via `DELETE /api/v1/posts/{post_id}` (always `204`, idempotent and anti-enumeration like own-reply delete; not rate-limited; no audit row). The row, its edit history and its reports are retained for moderation until the retention sweep (`post-deletion`)
+- Soft delete only — the author deletes their own post via `DELETE /api/v1/posts/{post_id}` (`204` for every well-formed id — own, someone else's, already deleted or nonexistent — so it is idempotent and anti-enumeration like own-reply delete; a malformed id gets `400`, an unauthenticated call `401`, and a banned or suspended caller the auth-boundary `403`; not rate-limited; no audit row). The row, its edit history and its reports are retained for moderation until the retention sweep (`post-deletion`)
 - **Distance display**: floor 5km, round to nearest 1km above (7.4km shows "7km", 7.6km "8km"; actual <5km shows "5km")
 - Premium can hide distance globally (number only; city name stays visible)
 

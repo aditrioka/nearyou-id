@@ -59,7 +59,7 @@ class ChatThreadViewModel(
     private val resubscribeDelayMillis: Long = RESUBSCRIBE_DELAY_MILLIS,
     private val diagnosticLog: (String) -> Unit = {},
     // mobile-post-deletion: the app-wide session-deleted set; an embed of a post in it renders deleted.
-    private val deletedPostIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
+    private val deletedPostIds: StateFlow<Set<String>>,
 ) : ViewModel() {
     // The three id-keyed sources (a map = update-in-place dedupe; the pure merge unions their values).
     private val rest = LinkedHashMap<String, ChatMessage>()

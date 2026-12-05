@@ -136,9 +136,18 @@ class PostDetailSourceGuardTest {
     fun exactlyOnePostDeleteCallSite_andOneSharedFeedDeleteFlow() {
         val commonMain = File(repoRoot, "mobile/app/src/commonMain")
         val sources = commonMain.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+        // The guard pattern itself: it must see the dotted interpolation a second call site would naturally use,
+        // and must not see the reply DELETE.
+        assertTrue(POST_DELETE_CALL.containsMatchIn("""client.delete("/api/v1/posts/${'$'}{post.id}")"""))
+        assertTrue(POST_DELETE_CALL.containsMatchIn("""client.delete( "/api/v1/posts/${'$'}postId" )"""))
+        assertFalse(POST_DELETE_CALL.containsMatchIn("""client.delete("/api/v1/posts/${'$'}postId/replies/${'$'}replyId")"""))
         val deleteCallSites =
             // `/api/v1/posts/{id}` exactly — the own-reply DELETE (`.../replies/{id}`, ReplyApiClient) is another endpoint.
             sources.filter { POST_DELETE_CALL.containsMatchIn(it.readText().stripComments()) }.map { it.name }.sorted()
+        // The builder form (`request { method = HttpMethod.Delete }`) aimed at the posts path is a call site too.
+        val builderDeletes =
+            sources.filter { f -> f.readText().stripComments().let { it.contains("HttpMethod.Delete") && it.contains("/api/v1/posts/") } }
+        assertTrue(builderDeletes.isEmpty(), "no HttpMethod.Delete call on the posts path; found: ${builderDeletes.map { it.name }}")
         assertTrue(
             deleteCallSites == listOf("PostDeleteRepository.kt"),
             "exactly ONE post-delete call site (data/post/PostDeleteRepository.kt); found: $deleteCallSites",
@@ -283,7 +292,9 @@ class PostDetailSourceGuardTest {
     }
 
     private companion object {
-        val POST_DELETE_CALL = Regex("""delete\("/api/v1/posts/\$\{?\w+}?"\)""")
+        // `$id` or any `${expr}` (dotted forms like `${post.id}` included); `/replies…` and `/like` follow the
+        // id inside the quotes, so the reply and like DELETEs never match.
+        val POST_DELETE_CALL = Regex("""\bdelete\(\s*"/api/v1/posts/\$(\{[^}]+}|\w+)"\s*\)""")
 
         fun findRepoRoot(): File {
             var dir: File? = File(System.getProperty("user.dir")).canonicalFile
