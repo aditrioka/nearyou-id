@@ -47,7 +47,7 @@ class FollowListRepositoryTest {
                         """
                         {"users":[
                           {"userId":"u1","username":"raka.jkt","displayName":"Raka Pratama","isPremium":true,
-                           "createdAt":"2026-06-01T00:00:00Z"}
+                           "followedByViewer":true,"isSelf":false,"createdAt":"2026-06-01T00:00:00Z"}
                         ],"nextCursor":"NEXT"}
                         """.trimIndent(),
                         HttpStatusCode.OK,
@@ -59,7 +59,35 @@ class FollowListRepositoryTest {
             assertEquals("raka.jkt", outcome.page.users[0].username)
             assertEquals("Raka Pratama", outcome.page.users[0].displayName)
             assertEquals(true, outcome.page.users[0].isPremium)
+            assertEquals(true, outcome.page.users[0].followedByViewer)
+            assertEquals(false, outcome.page.users[0].isSelf)
             assertEquals("NEXT", outcome.page.nextCursor)
+        }
+
+    @Test
+    fun `a row missing either viewer-relative field maps to NetworkError - a contract failure`() =
+        runTest {
+            // Each field omitted on its own, so a default added to just one of them still fails this test.
+            listOf(
+                "\"followedByViewer\":false,",
+                "\"isSelf\":false,",
+                "",
+            ).forEach { present ->
+                val repo =
+                    repository {
+                        respond(
+                            """{"users":[{"userId":"u1","username":"r","displayName":"R","isPremium":false,""" +
+                                present + """"createdAt":"2026-06-01T00:00:00Z"}]}""",
+                            HttpStatusCode.OK,
+                            JSON_HEADERS,
+                        )
+                    }
+                assertEquals(
+                    FollowListOutcome.NetworkError,
+                    repo.load("p1", FollowListTab.Followers, null),
+                    "a row carrying only [$present] must not parse",
+                )
+            }
         }
 
     @Test
