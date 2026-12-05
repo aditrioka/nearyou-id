@@ -20,7 +20,7 @@
 - [x] 3.2 Full mobile JVM suite: `:mobile:app:testStagingDebugUnitTest` green (the registrar / api-client / push-handler suites still pass with the config present).
 - [x] 3.3 `./gradlew ktlintCheck detekt :lint:detekt-rules:test` green.
 - [x] 3.4 `:mobile:app:assembleDevDebug` and `:mobile:app:assembleProductionDebug` green with the plugin's "google-services.json is missing" warning (the config-less path); `:mobile:app:assembleStagingDebug` green with `processStagingDebugGoogleServices` generating the resources. One-off negative check: the staging config copied to `src/dev/` fails `processDevDebugGoogleServices` with "No matching client found for package name 'id.nearyou.app.dev'" (the plugin's package check).
-- [ ] 3.5 iOS unaffected: CI `ios-test` lane (`:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64`) green. The plugin only hooks AGP variants.
+- [x] 3.5 iOS unaffected: CI `ios-test` lane (`:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64`) green. The plugin only hooks AGP variants. Done: `ios-test` green on PR #613 head `7a2d1339`.
 - [x] 3.6 `FirebaseClientConfigTest` also asserts `gcm_defaultSenderId` (staging `27815942904`, absent elsewhere); `FcmPushSourceGuardTest` gains the iOS-deferral negative guard: `git ls-files` lists no `GoogleService-Info.plist` under `iosApp/` and the `.gitignore` rule stays (proven to fail on a force-added dummy plist). `FirebaseClientConfigTest` also resolves `app_name`, so its null assertions are not vacuous. `docs/13` mobile recipe gains `testStagingDebugUnitTest`.
 
 ## 4. Live verification (staging, emulator with Google Play services)
@@ -34,4 +34,4 @@
 
 ## 5. Issue bookkeeping
 
-- [ ] 5.1 Narrow #258 to its iOS remainder (`apple-paid` + `deferred`), recording the Android evidence there. Note in the PR whether #197 (live unread badge) / #379 (notification deep-link) gained anything.
+- [x] 5.1 Narrow #258 to its iOS remainder (`apple-paid` + `deferred`), recording the Android evidence there. Note in the PR whether #197 (live unread badge) / #379 (notification deep-link) gained anything. Done 2026-12-05: #258 retitled to its iOS remainder (labels `follow-up` + `mobile` + `deferred` + `apple-paid`), body rewritten with the iOS hang risk, Android evidence commented; #197 / #379 noted in the PR body.
