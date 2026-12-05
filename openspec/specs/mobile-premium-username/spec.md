@@ -91,7 +91,7 @@ The screen SHALL validate the candidate handle **locally and live** (debounced 5
 - **HTTP 429 with `error = "rate_limited"`** → `RateLimited(retryAfterSeconds)` (the failed-attempt throttle; `retryAfterSeconds` from `Retry-After`).
 - **HTTP 503** (`feature_disabled`) → `Disabled` (the kill switch).
 - **HTTP 400** (`invalid_request`) → a retryable `Error` (diagnostic to logs — NOT a silent no-op, NOT a crash).
-- **HTTP 401** (terminal — survived the shipped `Auth` `refreshTokens` because the refresh itself failed) → `SessionExpired`. It MUST NOT map to `NetworkError` or `Error`.
+- **HTTP 401** (terminal — survived the shipped `Auth` `refreshTokens` because the refresh failed, or because the server still rejected the refreshed token on the plugin's retry) → `SessionExpired`. It MUST NOT map to `NetworkError` or `Error`.
 - **HTTP 5xx or network/IO failure** → `NetworkError` (retryable).
 - **Any other unenumerated non-2xx** → the defined `NetworkError` fallback (the "no generic fallthrough" rule bans a generic "load failed" *copy*, not a `when` `else` branch). An absent/unparseable `Retry-After` on either 429 SHALL floor to `0` seconds (the screen floors a non-positive value to one minute / one day respectively).
 
@@ -118,6 +118,12 @@ The screen SHALL validate the candidate handle **locally and live** (debounced 5
 - **GIVEN** a MockEngine that responds 401 to the `PATCH` AND 401 to the subsequent `POST /api/v1/auth/refresh` (a terminal 401 surfaced by the `Auth` plugin)
 - **WHEN** the repository processes the result
 - **THEN** the outcome is `SessionExpired` AND it is NOT `NetworkError` AND NOT `Error`
+
+#### Scenario: A 401 on the retry after a successful refresh maps to SessionExpired
+
+- **GIVEN** a token is stored AND a MockEngine that responds 401 to the `PATCH`, `200` with a fresh pair to `POST /api/v1/auth/refresh`, AND 401 again to the retried `PATCH` carrying the fresh access token
+- **WHEN** the repository processes the result
+- **THEN** the outcome is `SessionExpired` AND the shared client has invalidated the session (the token store is cleared), so `SessionExpiryEffect` re-routes instead of leaving the screen on its redirect state
 
 ### Requirement: The probe-outcome mapping is status-driven over a sealed UsernameCheckOutcome
 
