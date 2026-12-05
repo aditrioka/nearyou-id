@@ -110,11 +110,19 @@ The mobile app SHALL resolve a tapped notification to a deep-link destination as
 
 An unknown/future `type`, or a row missing the field its mapping requires (e.g. a `message` row without `body_data.conversation_id`, or a `reply` row without `target_id`), SHALL resolve to NO destination with no crash. The resolution SHALL use `actor_user_id` / `target_id` / `conversation_id` / `reply_id` ONLY as destination payload or fetch path params, never rendering or logging them. The resolved `partnerUsername` / `partnerDisplayName` are display strings, NOT UUIDs.
 
+Because those ids become URL path segments and a push tap can deliver an arbitrary payload, the resolution SHALL treat an id that is not path-safe (anything outside `[A-Za-z0-9_-]`, e.g. `..`, `/` or `%`) as missing. A row whose required id is not path-safe resolves to NO destination, so no request is built from it.
+
 #### Scenario: followed resolves to the actor's profile with no fetch
 
 - **GIVEN** a `followed` row with `actor_user_id = "<A>"` and no `target_id`
 - **WHEN** the row is tapped
 - **THEN** the profile destination is invoked with `<A>` AND no `GET /api/v1/posts/...` fetch is issued AND `<A>` is not rendered in any UI node
+
+#### Scenario: A path-unsafe id resolves to no destination
+
+- **GIVEN** a `reply` row whose `target_id` is `"../users/me"`, OR a `chat_message_redacted` row whose `body_data.conversation_id` is `"%2e%2e"`
+- **WHEN** the row (or the matching push) is tapped
+- **THEN** it resolves to NO destination AND no by-id read is issued
 
 #### Scenario: post_replied focuses the reply named by body_data.reply_id
 

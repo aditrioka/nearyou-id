@@ -8,13 +8,13 @@
 - [x] 2.1 `SinglePostRepository.findVisibleReplyParentId(viewerId, replyId): UUID?` + `JdbcSinglePostRepository` impl: ONE SQL literal over `post_replies pr` with `LEFT JOIN visible_users vu`, `pr.id = ?`, `pr.deleted_at IS NULL`, `(vu.id IS NOT NULL OR pr.author_id = ?)`, `(pr.is_auto_hidden = FALSE OR pr.author_id = ?)`, and both `user_blocks` NOT-IN subqueries on `pr.author_id` (lint tokens co-located; allowlist annotation with the reply-list own-content rationale).
 - [x] 2.2 `PostReadService.getByReplyId(viewerId, replyId)`: the reply gate, then the unchanged `getById`; either miss → `PostNotFoundException`.
 - [x] 2.3 `GET /api/v1/replies/{reply_id}/post` in `SinglePostRoutes.kt`: 400 `invalid_request` on a non-UUID; 401 unauth; the constant `POST_NOT_FOUND_BODY` via `respondText` on any miss; 200 `SinglePostResponse`.
-- [ ] 2.4 Integration test `ReplyParentPostRoutesTest` (`@Tags("database")`, autoClose pool): every scenario in the `single-post-read` delta. Covers visible reply; own auto-hidden reply; other-viewer auto-hidden; soft-deleted reply (own + other); shadow-banned reply author (other vs self); block V→B and B→V on the reply author; parent soft-deleted / auto-hidden / shadow-banned author / blocked post author; unknown / malformed / unauth. Also pins byte-identical 404 bodies across causes and asserts no coordinate key on the 200 body.
+- [x] 2.4 Integration test `ReplyParentPostRoutesTest` (`@Tags("database")`, autoClose pool): every scenario in the `single-post-read` delta. Covers visible reply; own auto-hidden reply; other-viewer auto-hidden; soft-deleted reply (own + other); shadow-banned reply author (other vs self); block V→B and B→V on the reply author; parent soft-deleted / auto-hidden / shadow-banned author / blocked post author; unknown / malformed / unauth. Also pins byte-identical 404 bodies across causes and asserts no coordinate key on the 200 body.
 
 ## 3. Backend — conversation by-id read (`chat-conversations`, design D2)
 
 - [x] 3.1 `ChatRepository.findMyConversation(viewerId, conversationId): ConversationListRow?`, reusing the list SELECT (extracted to one shared literal, so the list and by-id reads cannot drift) + `WHERE c.id = ?`; same `@allow-no-block-exclusion: chat-history-readable-after-block` marker.
 - [x] 3.2 `ChatService.getMyConversation` (on `dbDispatcher`) + `GET /api/v1/conversations/{conversation_id}` in `ChatRoutes.kt`: 400 on a non-UUID (the existing `respondInvalidUuid`), 401 unauth, bodiless 404 on miss, 200 `ConversationListItemDto`.
-- [ ] 3.3 Route tests in `ChatFoundationRouteTest` (or a sibling spec): every scenario in the `chat-conversations` delta. Covers participant 200 with partner fields (nested snake_case); shadow-banned partner masked; block both directions still 200; non-participant / left / unknown → 404 with an empty body; malformed → 400; unauth → 401.
+- [x] 3.3 Route tests in `ChatFoundationRouteTest` (or a sibling spec): every scenario in the `chat-conversations` delta. Covers participant 200 with partner fields (nested snake_case); shadow-banned partner masked; block both directions still 200; non-participant / left / unknown → 404 with an empty body; malformed → 400; unauth → 401.
 
 ## 4. Mobile — data layer
 
@@ -40,12 +40,12 @@
 
 ## 7. Mobile tests
 
-- [ ] 7.1 `NotificationNavIntentTest`: the reply / redacted / `post_replied`-focus / blank-`reply_id` / missing-field mappings.
-- [ ] 7.2 `NotificationsViewModelNavTest`: flip `replyTargetAutoHidden_doesNotNavigate` and `chatMessageRedacted_noActor_doesNotNavigate` into positive navigation tests. Add the unavailable-by-kind tests (reply 404 → `POST`, conversation 404 → `CONVERSATION`, consumed once) and the `post_replied` focus test. Assert redacted chat issues no `resolvePartner` call; update the existing `postUnavailable` tests to `targetUnavailable`.
-- [ ] 7.3 `PushTapNavSignalTest` / push routing: a reply-target push resolves to the focused post route; a redacted push resolves to the thread; a failed read produces no navigation.
-- [ ] 7.4 `SinglePostApiClient` MockEngine test: `fetchReplyParentPost` path, mixed-case parse, 404 / 500 / IO → `Unavailable`. `ConversationsApiClient` MockEngine test: `getConversation` path, nested parse, 404 / IO → `Unavailable`.
-- [ ] 7.5 `NotificationsScreenTest` (Robolectric): a failed redacted-chat tap renders "Percakapan tidak tersedia"; the existing post-unavailable test still renders "Postingan tidak tersedia".
-- [ ] 7.6 `PostDetailScreenTest` (Robolectric): focused reply below the fold scrolls into view; one-shot (scroll to top, recomposition, no re-scroll); missing id leaves the header displayed; `PostDetailRoute` serialization test for a payload predating `focusReplyId`.
+- [x] 7.1 `NotificationNavIntentTest`: the reply / redacted / `post_replied`-focus / blank-`reply_id` / missing-field mappings.
+- [x] 7.2 `NotificationsViewModelNavTest`: flip `replyTargetAutoHidden_doesNotNavigate` and `chatMessageRedacted_noActor_doesNotNavigate` into positive navigation tests. Add the unavailable-by-kind tests (reply 404 → `POST`, conversation 404 → `CONVERSATION`, consumed once) and the `post_replied` focus test. Assert redacted chat issues no `resolvePartner` call; update the existing `postUnavailable` tests to `targetUnavailable`.
+- [x] 7.3 `PushTapNavSignalTest` / push routing: a reply-target push resolves to the focused post route; a redacted push resolves to the thread; a failed read produces no navigation.
+- [x] 7.4 `SinglePostApiClient` MockEngine test: `fetchReplyParentPost` path, mixed-case parse, 404 / 500 / IO → `Unavailable`. `ConversationsApiClient` MockEngine test: `getConversation` path, nested parse, 404 / IO → `Unavailable`.
+- [x] 7.5 `NotificationsScreenTest` (Robolectric): a failed redacted-chat tap renders "Percakapan tidak tersedia"; the existing post-unavailable test still renders "Postingan tidak tersedia".
+- [x] 7.6 `PostDetailScreenTest` (Robolectric): focused reply below the fold scrolls into view; one-shot (scroll to top, recomposition, no re-scroll); missing id leaves the header displayed; `PostDetailRoute` serialization test for a payload predating `focusReplyId`.
 
 ## 8. Docs
 
@@ -57,3 +57,4 @@
 - [ ] 9.2 Review: four lenses (security-invariant paths touched), at most 2 sub-agents in flight; apply the findings; record `Review findings applied: …` in the PR body.
 - [ ] 9.3 Android emulator device verification (local backend seeded with a reply-target `post_auto_hidden` and a `chat_message_redacted` row): tap each → lands on the parent post scrolled to the reply / the thread with the partner name; the unavailable paths show their copy. Screenshots go in the PR body. iOS is covered by the CI `ios-test` lane (operator 2026-12-06).
 - [ ] 9.4 Post-merge (operator): a staging smoke on the automatic `main` deploy. The new routes answer 401 unauth / 404 on a random UUID, and a seeded reply-target notification deep-links on a device.
+- [ ] 9.5 At archive: rewrite the Purpose lines of `openspec/specs/mobile-notifications-list/spec.md` ("the reply-target and actor-less cases stay non-navigating (#379)") and `openspec/specs/mobile-post-detail/spec.md` ("reply targets stay non-navigating") — the delta sync does not touch Purpose text.

@@ -50,19 +50,24 @@ fun resolveNotificationNavIntent(
     targetId: String?,
     actorUserId: String?,
     bodyData: JsonElement,
-): NotificationNavIntent =
-    when (targetType) {
+): NotificationNavIntent {
+    // Every id below becomes a URL path segment (or a route key), and a push tap can carry an arbitrary
+    // payload: a path-unsafe id is treated as missing, so no request is ever built from it.
+    val safeTargetId = targetId.pathSafe()
+    val safeActorId = actorUserId.pathSafe()
+    return when (targetType) {
         "post" ->
-            targetId?.let { NotificationNavIntent.OpenPost(it, focusReplyId = bodyString(bodyData, "reply_id")) }
+            safeTargetId?.let { NotificationNavIntent.OpenPost(it, focusReplyId = bodyString(bodyData, "reply_id")) }
                 ?: NotificationNavIntent.None
-        "reply" -> targetId?.let { NotificationNavIntent.OpenReply(it) } ?: NotificationNavIntent.None
+        "reply" -> safeTargetId?.let { NotificationNavIntent.OpenReply(it) } ?: NotificationNavIntent.None
         "message" -> {
             // chat_message has an actor (= the 1:1 sender = partner); chat_message_redacted has actor=NULL
             // and resolves its partner from the conversation read. A row missing conversation_id → None.
             val conversationId = bodyString(bodyData, "conversation_id")
+            // Keyed on the RAW actor so a present-but-unsafe actor goes nowhere (never the redacted path).
             when {
                 conversationId == null -> NotificationNavIntent.None
-                actorUserId != null -> NotificationNavIntent.OpenChat(conversationId, actorUserId)
+                actorUserId != null -> safeActorId?.let { NotificationNavIntent.OpenChat(conversationId, it) } ?: NotificationNavIntent.None
                 else -> NotificationNavIntent.OpenRedactedChat(conversationId)
             }
         }
@@ -70,12 +75,19 @@ fun resolveNotificationNavIntent(
         // reads the caller's own latest appeal status).
         "appeal" -> NotificationNavIntent.OpenAppeal
         // null target + actor present = `followed` (the only such type in the V10 catalog) → profile.
-        null -> actorUserId?.let { NotificationNavIntent.OpenProfile(it) } ?: NotificationNavIntent.None
+        null -> safeActorId?.let { NotificationNavIntent.OpenProfile(it) } ?: NotificationNavIntent.None
         // Any unknown/future target_type → no destination.
         else -> NotificationNavIntent.None
     }
+}
 
-/** A non-blank string field of the wire `body_data` object, or null (missing / non-string / blank). */
+// ponytail: a path-safe charset guard, not strict UUID parsing (the server 400s / 404s any non-UUID id anyway);
+// it only has to stop `..` / `/` / `%` from reaching a URL path.
+private val PATH_SAFE_ID = Regex("[A-Za-z0-9_-]{1,64}")
+
+private fun String?.pathSafe(): String? = this?.takeIf { PATH_SAFE_ID.matches(it) }
+
+/** A path-safe string field of the wire `body_data` object, or null (missing / non-string / unsafe). */
 private fun bodyString(
     bodyData: JsonElement,
     key: String,
@@ -83,7 +95,7 @@ private fun bodyString(
     val obj = bodyData as? JsonObject ?: return null
     val primitive = obj[key] as? JsonPrimitive ?: return null
     if (!primitive.isString) return null
-    return primitive.content.ifBlank { null }
+    return primitive.content.pathSafe()
 }
 
 /**

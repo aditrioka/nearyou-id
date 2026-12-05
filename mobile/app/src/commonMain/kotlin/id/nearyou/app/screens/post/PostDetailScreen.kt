@@ -242,12 +242,12 @@ private fun PostDetailContent(
     // saveable, so recomposition / config change / process-death restore never re-scroll. UI-local list
     // state only (no repository / flow work from composition).
     var focusReplyConsumed by rememberSaveable { mutableStateOf(false) }
-    val replies = uiState.replies
-    LaunchedEffect(replies is RepliesUiState.Content) {
+    val repliesState = uiState.replies
+    LaunchedEffect(repliesState is RepliesUiState.Content) {
         val focusId = route.focusReplyId ?: return@LaunchedEffect
-        if (focusReplyConsumed || replies !is RepliesUiState.Content) return@LaunchedEffect
+        if (focusReplyConsumed || repliesState !is RepliesUiState.Content) return@LaunchedEffect
         focusReplyConsumed = true
-        val index = replies.replies.indexOfFirst { it.id == focusId }
+        val index = repliesState.replies.indexOfFirst { it.id == focusId }
         if (index >= 0) listState.scrollToItem(FIXED_LEADING_ITEMS + index)
     }
     LazyColumn(state = listState, modifier = modifier) {

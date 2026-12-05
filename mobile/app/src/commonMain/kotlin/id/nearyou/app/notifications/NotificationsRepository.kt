@@ -1,6 +1,6 @@
 package id.nearyou.app.notifications
 
-import id.nearyou.app.chat.ConversationApiResult
+import id.nearyou.app.chat.ConversationByIdResult
 import id.nearyou.app.chat.ConversationsApiClient
 import id.nearyou.app.post.PostTargetResolution
 import id.nearyou.app.post.SinglePostApiClient
@@ -131,13 +131,13 @@ class NotificationsRepository(
     override suspend fun resolveConversationPartner(conversationId: String): PartnerResolution =
         when (val result = conversationsApiClient.getConversation(conversationId)) {
             // Display fields only — the partner's user UUID (`partner.id`) is dropped here, never carried on.
-            is ConversationApiResult.Success ->
+            is ConversationByIdResult.Success ->
                 PartnerResolution.Resolved(
                     username = result.body.partner.username,
                     displayName = result.body.partner.displayName,
                     isPremium = result.body.partner.isPremium,
                 )
-            ConversationApiResult.Unavailable -> {
+            ConversationByIdResult.Unavailable -> {
                 diagnosticLog("notifications_conversation_unavailable")
                 PartnerResolution.Unavailable
             }

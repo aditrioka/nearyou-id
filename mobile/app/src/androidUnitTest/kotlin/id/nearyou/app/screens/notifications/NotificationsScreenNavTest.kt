@@ -350,6 +350,10 @@ class NotificationsScreenNavTest {
             onNodeWithTag(NOTIFICATION_TARGET_UNAVAILABLE_TAG).assertExists()
             onNodeWithText(CONVERSATION_UNAVAILABLE).assertExists()
             assertEquals(0, chatCalls, "a failed conversation read opens no blank-partner thread")
+
+            // Transient: the affordance auto-dismisses (and the VM signal clears) after its display window.
+            mainClock.advanceTimeBy(3_500)
+            onNodeWithTag(NOTIFICATION_TARGET_UNAVAILABLE_TAG).assertDoesNotExist()
         }
     }
 

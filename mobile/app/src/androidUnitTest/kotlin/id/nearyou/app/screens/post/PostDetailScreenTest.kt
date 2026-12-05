@@ -89,6 +89,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
 import org.koin.core.context.startKoin
@@ -1704,6 +1705,44 @@ class PostDetailScreenTest {
             waitForIdle()
             onNodeWithText(CONTENT).assertIsDisplayed()
             assertEquals(emptyList(), flow.loadMoreRepliesCalls, "a missing focus id does not auto-page")
+        }
+    }
+
+    // § "The focus scroll happens once" — the load-more arm: a page that lands AFTER the user returned to the
+    // top (Content → Content) does not re-run the scroll.
+    @Test
+    fun focusScroll_isNotRepeated_whenALoadMorePageLandsLater() {
+        val gate = CompletableDeferred<Unit>()
+        val flow =
+            FakePostDetailFlow(
+                repliesOutcome =
+                    RepliesOutcome.Loaded(
+                        (0 until 25).map { i -> fakeReply(id = "r$i", content = "REPLY_" + i.toString().padStart(2, '0')) },
+                        nextCursor = "c2",
+                    ),
+                loadMoreRepliesPages =
+                    listOf(RepliesOutcome.Loaded(listOf(fakeReply(id = "r90", content = "REPLY_90")), nextCursor = null)),
+                loadMoreGate = gate,
+            )
+        installKoin(flow)
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme { PostDetailScreen(route = route(replyCount = 26, focusReplyId = "r20"), onBack = {}) }
+                }
+            }
+            waitForIdle()
+            onNodeWithText("REPLY_20").assertIsDisplayed()
+            // The focus scroll reached the list tail, so the next page is now in flight (held by the gate).
+            assertEquals(listOf("c2"), flow.loadMoreRepliesCalls)
+
+            onNode(hasScrollAction()).performScrollToIndex(0)
+            waitForIdle()
+            runOnIdle { gate.complete(Unit) }
+            waitForIdle()
+
+            onNodeWithText(CONTENT).assertIsDisplayed()
+            onNodeWithText("REPLY_20").assertDoesNotExist()
         }
     }
 

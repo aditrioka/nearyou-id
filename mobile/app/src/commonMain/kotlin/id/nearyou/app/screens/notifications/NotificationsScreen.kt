@@ -56,10 +56,10 @@ import id.nearyou.resources.generated.resources.notif_privacy_flip_warning
 import id.nearyou.resources.generated.resources.notif_privacy_flip_warning_soon
 import id.nearyou.resources.generated.resources.notif_subscription_billing_issue
 import id.nearyou.resources.generated.resources.notif_subscription_expired
+import id.nearyou.resources.generated.resources.notifications_conversation_unavailable
 import id.nearyou.resources.generated.resources.notifications_empty
 import id.nearyou.resources.generated.resources.notifications_loading
 import id.nearyou.resources.generated.resources.notifications_mark_all_read
-import id.nearyou.resources.generated.resources.notifications_conversation_unavailable
 import id.nearyou.resources.generated.resources.notifications_post_unavailable
 import id.nearyou.resources.generated.resources.notifications_title
 import id.nearyou.resources.generated.resources.timeline_session_redirect
@@ -232,8 +232,8 @@ private fun NotificationsContent(
                 text =
                     stringResource(
                         when (targetUnavailable) {
+                            UnavailableTarget.POST -> Res.string.notifications_post_unavailable
                             UnavailableTarget.CONVERSATION -> Res.string.notifications_conversation_unavailable
-                            else -> Res.string.notifications_post_unavailable
                         },
                     ),
                 style = MaterialTheme.typography.bodyMedium,

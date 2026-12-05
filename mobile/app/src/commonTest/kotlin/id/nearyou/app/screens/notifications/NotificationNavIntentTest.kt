@@ -98,6 +98,25 @@ class NotificationNavIntentTest {
         assertEquals(NotificationNavIntent.None, resolveNotificationNavIntent("reply", null, null, emptyBody))
     }
 
+    // A push tap can deliver an arbitrary payload: a path-unsafe id never reaches a by-id read's URL.
+    @Test
+    fun pathUnsafeIds_mapToNone() {
+        assertEquals(NotificationNavIntent.None, resolveNotificationNavIntent("reply", "../users/me", null, emptyBody))
+        assertEquals(NotificationNavIntent.None, resolveNotificationNavIntent("post", "p1/../x", "a", emptyBody))
+        assertEquals(NotificationNavIntent.None, resolveNotificationNavIntent("message", null, null, convBody("%2e%2e")))
+        assertEquals(NotificationNavIntent.None, resolveNotificationNavIntent(null, null, "a.b", emptyBody))
+        assertEquals(
+            NotificationNavIntent.None,
+            resolveNotificationNavIntent("message", null, "a/b", convBody("conv-1")),
+            "a present-but-unsafe actor never falls through to the redacted (actor-less) path",
+        )
+        assertEquals(
+            NotificationNavIntent.OpenPost("p1"),
+            resolveNotificationNavIntent("post", "p1", "a", buildJsonObject { put("reply_id", "..") }),
+            "an unsafe reply_id only drops the focus",
+        )
+    }
+
     @Test
     fun informationalActorlessNullTarget_mapsToNone() {
         assertEquals(NotificationNavIntent.None, resolveNotificationNavIntent(null, null, null, emptyBody))

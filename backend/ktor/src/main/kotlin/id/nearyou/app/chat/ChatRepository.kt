@@ -17,9 +17,10 @@ import javax.sql.DataSource
  * [ChatRepository.findMyConversation]: the caller's active participation (`me`), the other active
  * participant (`other`), and the partner identity via `LEFT JOIN visible_users` with COALESCE
  * placeholders (shadow-banned / filtered partner → 'akun_dihapus'). Binds `?` = viewer twice.
- * No `user_blocks` filter: chat history stays readable after a block (docs/02-Product.md:234).
+ * No `user_blocks` filter: chat history stays readable after a block (docs/02-Product.md:234). The lint
+ * allowlist marker is function-scoped, so each function that runs this literal carries its own
+ * `@allow-no-block-exclusion` comment; none is needed (or effective) on this top-level value.
  */
-// @allow-no-block-exclusion: chat-history-readable-after-block
 private val CONVERSATION_LIST_SELECT: String =
     """
     SELECT c.id AS conv_id,

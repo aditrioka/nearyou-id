@@ -300,15 +300,21 @@ class ReplyParentPostRoutesTest : StringSpec({
             val deletedReply = seedReply(seedPost(postAuthor.id, softDeleted = true), replier.id)
             val hiddenReply = seedReply(seedPost(postAuthor.id, autoHidden = true), replier.id)
             val bannedReply = seedReply(seedPost(bannedAuthor.id), replier.id)
+            // The parent author blocks in EITHER direction: the author blocked the viewer, or the viewer
+            // blocked the author.
             val blockedAuthor = seedUser()
             val blockedReply = seedReply(seedPost(blockedAuthor.id), replier.id)
             insertBlock(blocker = blockedAuthor.id, blocked = viewer.id)
+            val blockingAuthor = seedUser()
+            val blockingReply = seedReply(seedPost(blockingAuthor.id), replier.id)
+            insertBlock(blocker = viewer.id, blocked = blockingAuthor.id)
             try {
                 withApp {
-                    listOf(deletedReply, hiddenReply, bannedReply, blockedReply).forEach { assertHidden(it, viewer.token) }
+                    listOf(deletedReply, hiddenReply, bannedReply, blockedReply, blockingReply)
+                        .forEach { assertHidden(it, viewer.token) }
                 }
             } finally {
-                cleanup(blockedAuthor.id)
+                cleanup(blockedAuthor.id, blockingAuthor.id)
             }
         } finally {
             cleanup(viewer.id, replier.id, bannedAuthor.id, postAuthor.id)

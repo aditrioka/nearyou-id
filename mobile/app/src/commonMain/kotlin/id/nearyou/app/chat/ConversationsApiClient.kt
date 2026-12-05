@@ -96,10 +96,10 @@ sealed interface ConversationsApiResult {
  * `200` → [Success]; the server's bodiless 404 (unknown, or the caller is not an active participant), any other
  * non-200, a transport failure, or an unparseable body → [Unavailable]. Non-2xx is a VALUE.
  */
-sealed interface ConversationApiResult {
-    data class Success(val body: ConversationListItemDto) : ConversationApiResult
+sealed interface ConversationByIdResult {
+    data class Success(val body: ConversationListItemDto) : ConversationByIdResult
 
-    data object Unavailable : ConversationApiResult
+    data object Unavailable : ConversationByIdResult
 }
 
 /**
@@ -158,22 +158,22 @@ class ConversationsApiClient(
     }
 
     /** One of the caller's conversations by id (the actor-less `chat_message_redacted` deep-link's partner read). */
-    suspend fun getConversation(conversationId: String): ConversationApiResult {
+    suspend fun getConversation(conversationId: String): ConversationByIdResult {
         val response: HttpResponse =
             try {
                 client.get("/api/v1/conversations/$conversationId")
             } catch (cause: CancellationException) {
                 throw cause
             } catch (_: Throwable) {
-                return ConversationApiResult.Unavailable
+                return ConversationByIdResult.Unavailable
             }
-        if (response.status != HttpStatusCode.OK) return ConversationApiResult.Unavailable
+        if (response.status != HttpStatusCode.OK) return ConversationByIdResult.Unavailable
         return try {
-            ConversationApiResult.Success(response.body<ConversationListItemDto>())
+            ConversationByIdResult.Success(response.body<ConversationListItemDto>())
         } catch (cause: CancellationException) {
             throw cause
         } catch (_: Throwable) {
-            ConversationApiResult.Unavailable
+            ConversationByIdResult.Unavailable
         }
     }
 

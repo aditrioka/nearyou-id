@@ -132,8 +132,8 @@ fun Application.chatRoutes(
 
             // Single conversation by id (the actor-less chat_message_redacted deep-link resolves its thread
             // partner here). Unknown conversation and not-an-active-participant collapse to the same bodiless
-            // 404, so the read does not reveal whether a conversation exists. Not block-filtered (history stays
-            // readable after a block, like the list).
+            // 404 on THIS route (the messages route's 403-vs-404 split is chat-foundation's own contract). Not
+            // block-filtered (history stays readable after a block, like the list).
             get("/api/v1/conversations/{conversation_id}") {
                 val principal =
                     call.principal<UserPrincipal>() ?: run {

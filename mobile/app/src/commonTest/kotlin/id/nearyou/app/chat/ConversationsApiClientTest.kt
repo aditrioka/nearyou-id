@@ -209,7 +209,7 @@ class ConversationsApiClientTest {
             val result = api.getConversation("c1")
 
             assertEquals("/api/v1/conversations/c1", requireNotNull(captured).url.encodedPath)
-            assertTrue(result is ConversationApiResult.Success, "expected Success, got $result")
+            assertTrue(result is ConversationByIdResult.Success, "expected Success, got $result")
             assertEquals("c1", result.body.conversation.id)
             assertNull(result.body.conversation.lastMessageAt)
             assertEquals("dewi.kuliner", result.body.partner.username)
@@ -223,9 +223,9 @@ class ConversationsApiClientTest {
             val notFound = ConversationsApiClient(client { respond("", HttpStatusCode.NotFound) })
             val malformed = ConversationsApiClient(client { respond("not json", HttpStatusCode.OK, JSON_HEADERS) })
             val transport = ConversationsApiClient(client { throw RuntimeException("refused") })
-            assertEquals(ConversationApiResult.Unavailable, notFound.getConversation("c1"))
-            assertEquals(ConversationApiResult.Unavailable, malformed.getConversation("c1"))
-            assertEquals(ConversationApiResult.Unavailable, transport.getConversation("c1"))
+            assertEquals(ConversationByIdResult.Unavailable, notFound.getConversation("c1"))
+            assertEquals(ConversationByIdResult.Unavailable, malformed.getConversation("c1"))
+            assertEquals(ConversationByIdResult.Unavailable, transport.getConversation("c1"))
         }
 
     @Test
