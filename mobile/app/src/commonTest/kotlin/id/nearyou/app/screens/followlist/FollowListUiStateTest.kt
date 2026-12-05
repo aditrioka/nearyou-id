@@ -10,7 +10,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class FollowListUiStateTest {
-    private val rows = listOf(FollowListUser("u1", "raka.jkt", "Raka", isPremium = false))
+    private val rows = listOf(FollowListUser("u1", "raka.jkt", "Raka", isPremium = false, followedByViewer = false, isSelf = false))
 
     @Test
     fun `initial load maps to Loading even when rows are already present`() {
@@ -77,7 +77,17 @@ class FollowListUiStateTest {
         // The rendered row count is independent of the profile's follower/following count (a raw public
         // aggregate that lives on ProfileScreen, not on this surface). A page of N visible rows projects
         // to EXACTLY N rows — the client never pads to, nor reconciles against, any count (design D3).
-        val tenRows = (1..10).map { FollowListUser("u$it", "user$it", "User $it", isPremium = false) }
+        val tenRows =
+            (1..10).map {
+                FollowListUser(
+                    "u$it",
+                    "user$it",
+                    "User $it",
+                    isPremium = false,
+                    followedByViewer = false,
+                    isSelf = false,
+                )
+            }
         val content =
             assertIs<FollowListTabUiState.Content>(
                 followListTabUiState(false, tenRows, null, FollowListOutcome.Loaded(FollowListPage(tenRows, null)), loadMoreFailed = false),

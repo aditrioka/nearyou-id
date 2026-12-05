@@ -110,6 +110,40 @@ class ProfileViewModelTest {
         }
 
     @Test
+    fun `unfollow toggles optimistically and settles to not-followed`() =
+        runTest {
+            val flow =
+                FakeProfileFlow(
+                    profileOutcome = ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile(followedByViewer = true)),
+                    unfollowOutcome = FollowToggleOutcome.Unfollowed,
+                )
+            val viewModel = vm(flow)
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.followedByViewer)
+            viewModel.onToggleFollow()
+            advanceUntilIdle()
+            assertEquals(false, viewModel.uiState.value.followedByViewer)
+            assertEquals("u1", flow.unfollowedUserId)
+            assertNull(viewModel.uiState.value.message)
+        }
+
+    @Test
+    fun `unfollow 429 reverts to followed and surfaces the churn-limit message`() =
+        runTest {
+            val flow =
+                FakeProfileFlow(
+                    profileOutcome = ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile(followedByViewer = true)),
+                    unfollowOutcome = FollowToggleOutcome.RateLimited(30L),
+                )
+            val viewModel = vm(flow)
+            advanceUntilIdle()
+            viewModel.onToggleFollow()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.followedByViewer)
+            assertEquals(ProfileMessage.FOLLOW_RATE_LIMITED, viewModel.uiState.value.message)
+        }
+
+    @Test
     fun `follow reverts the optimistic flip on a network failure`() =
         runTest {
             val flow =
