@@ -427,4 +427,5 @@ internal fun PostDetailTarget.toRoute(focusReplyComposer: Boolean = false): Post
         authorDisplayName = authorDisplayName,
         focusReplyComposer = focusReplyComposer,
         imageUrl = imageUrl,
+        focusReplyId = focusReplyId,
     )

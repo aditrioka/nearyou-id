@@ -92,6 +92,17 @@ sealed interface ConversationsApiResult {
 }
 
 /**
+ * Low-level result of `GET /api/v1/conversations/{id}` (one conversation + its partner, the list-item shape).
+ * `200` → [Success]; the server's bodiless 404 (unknown, or the caller is not an active participant), any other
+ * non-200, a transport failure, or an unparseable body → [Unavailable]. Non-2xx is a VALUE.
+ */
+sealed interface ConversationApiResult {
+    data class Success(val body: ConversationListItemDto) : ConversationApiResult
+
+    data object Unavailable : ConversationApiResult
+}
+
+/**
  * Low-level result of a create-or-return call. The 201 (new) / 200 (existing) split is preserved as
  * two distinct members even though the mobile flow treats both as "navigate to the thread" — so the
  * MockEngine test can assert the differential. 400 → [SelfConversation], 404 → [RecipientNotFound]
@@ -144,6 +155,26 @@ class ConversationsApiClient(
             }
         }
         return ConversationsApiResult.HttpError(status = response.status.value)
+    }
+
+    /** One of the caller's conversations by id (the actor-less `chat_message_redacted` deep-link's partner read). */
+    suspend fun getConversation(conversationId: String): ConversationApiResult {
+        val response: HttpResponse =
+            try {
+                client.get("/api/v1/conversations/$conversationId")
+            } catch (cause: CancellationException) {
+                throw cause
+            } catch (_: Throwable) {
+                return ConversationApiResult.Unavailable
+            }
+        if (response.status != HttpStatusCode.OK) return ConversationApiResult.Unavailable
+        return try {
+            ConversationApiResult.Success(response.body<ConversationListItemDto>())
+        } catch (cause: CancellationException) {
+            throw cause
+        } catch (_: Throwable) {
+            ConversationApiResult.Unavailable
+        }
     }
 
     suspend fun createOrReturnConversation(recipientUserId: String): CreateConversationApiResult {

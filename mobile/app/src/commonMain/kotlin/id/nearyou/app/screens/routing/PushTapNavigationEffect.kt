@@ -54,7 +54,7 @@ fun PushTapNavigationEffect(backStack: NavBackStack<NavKey>) {
                 when (val res = resolver.resolve(intent)) {
                     is NotificationNavTargetResolver.Resolution.Target -> backStack.add(res.target.toNavKey())
                     // The tap only opens the app — no navigation, no blocking affordance.
-                    NotificationNavTargetResolver.Resolution.PostUnavailable,
+                    is NotificationNavTargetResolver.Resolution.Unavailable,
                     NotificationNavTargetResolver.Resolution.None,
                     -> Unit
                 }
@@ -67,7 +67,7 @@ fun PushTapNavigationEffect(backStack: NavBackStack<NavKey>) {
 
 /** Defensive parse of the wire `body_data` — empty / non-JSON / non-object degrades to `{}` (→ no chat
  *  destination), mirroring the display handler's malformed-payload posture. */
-private fun parseBodyData(routing: PushTapRouting): JsonElement {
+internal fun parseBodyData(routing: PushTapRouting): JsonElement {
     val raw = routing.bodyDataJson ?: return JsonObject(emptyMap())
     return try {
         Json.parseToJsonElement(raw)

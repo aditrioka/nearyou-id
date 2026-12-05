@@ -48,6 +48,11 @@ class FakeNotificationsFlow(
         ),
     private val partnerResolution: PartnerResolution =
         PartnerResolution.Resolved(username = "budi", displayName = "Budi"),
+    /** What `resolveReplyParent` returns (the reply-target parent read); defaults to the post fixture. */
+    private val replyParentResolution: PostTargetResolution? = null,
+    /** What `resolveConversationPartner` returns (the actor-less redacted-chat partner read). */
+    private val conversationPartnerResolution: PartnerResolution =
+        PartnerResolution.Resolved(username = "sari", displayName = "Sari", isPremium = true),
     /** When non-null, the `resolvePostTarget` call with THIS 1-based index suspends forever (the
      *  supersede/cancel test taps a second row while the first resolution is in flight). */
     private val suspendResolveOnCall: Int? = null,
@@ -123,6 +128,22 @@ class FakeNotificationsFlow(
     override suspend fun resolvePartner(userId: String): PartnerResolution {
         resolvePartnerIds += userId
         return partnerResolution
+    }
+
+    /** Records each reply id whose parent was resolved (the reply-target deep-link read). */
+    val resolveReplyParentIds: MutableList<String> = mutableListOf()
+
+    /** Records each conversation id whose partner was resolved (the actor-less redacted-chat read). */
+    val resolveConversationPartnerIds: MutableList<String> = mutableListOf()
+
+    override suspend fun resolveReplyParent(replyId: String): PostTargetResolution {
+        resolveReplyParentIds += replyId
+        return replyParentResolution ?: postTargetResolution
+    }
+
+    override suspend fun resolveConversationPartner(conversationId: String): PartnerResolution {
+        resolveConversationPartnerIds += conversationId
+        return conversationPartnerResolution
     }
 }
 

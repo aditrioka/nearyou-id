@@ -44,10 +44,10 @@ The change SHALL introduce a `PostDetailRoute` `NavKey` (in `mobile/app/src/comm
 
 When `PostDetailScreen` is entered with a `PostDetailRoute` carrying a non-null `focusReplyId`, the detail list SHALL scroll so that reply's row is in view. The `focusReplyId` comes from a notification deep-link (a `reply`-target `post_auto_hidden` or a `post_replied` with `body_data.reply_id`), carried through `PostDetailTarget.focusReplyId` by the host's `PostDetailTarget` → `PostDetailRoute` mapping.
 
-The scroll SHALL happen the first time the replies state is `Content` and contains a reply whose `id` equals `focusReplyId`. It SHALL happen exactly ONCE per entry: the consumed marker is saveable UI state, so recomposition, a later load-more page, or a configuration-change / process-death restore does NOT re-scroll.
+The scroll SHALL be decided the first time the replies state is `Content`: if that state contains a reply whose `id` equals `focusReplyId`, the list scrolls to it. The decision SHALL happen exactly ONCE per entry: the consumed marker is saveable UI state, so recomposition, a later load-more page, or a configuration-change / process-death restore does NOT re-scroll.
 
 Focus is best effort:
-- If the focused reply is not in the loaded pages (deleted, hidden from the viewer, or older than the loaded pages), the list stays at the top with no error and no auto-paging.
+- If the focused reply is not in the first loaded page (deleted, hidden from the viewer, or further down the thread), the list stays at the top with no error, no auto-paging, and no later jump when a load-more page brings it in.
 - No highlight style is applied (frame 7 defines none).
 - A `null` `focusReplyId` (every feed, search, and profile entry) SHALL leave today's behavior unchanged.
 

@@ -18,11 +18,18 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /** Pre-fetch resolution of a notification's destination (the pure [resolveNotificationNavIntent] output). */
 sealed interface NotificationNavIntent {
-    data class OpenPost(val postId: String) : NotificationNavIntent
+    /** [focusReplyId] = `body_data.reply_id` (`post_replied`) — the reply post detail scrolls to, or null. */
+    data class OpenPost(val postId: String, val focusReplyId: String? = null) : NotificationNavIntent
+
+    /** `reply` target (`post_auto_hidden` on a reply) — opens the PARENT post, focused on [replyId]. */
+    data class OpenReply(val replyId: String) : NotificationNavIntent
 
     data class OpenProfile(val userId: String) : NotificationNavIntent
 
     data class OpenChat(val conversationId: String, val actorUserId: String) : NotificationNavIntent
+
+    /** Actor-less `chat_message_redacted` — the partner comes from the by-id conversation read. */
+    data class OpenRedactedChat(val conversationId: String) : NotificationNavIntent
 
     /** `appeal_decided` → the appeal screen, which reads the caller's own status (no payload, no fetch). */
     data object OpenAppeal : NotificationNavIntent
@@ -32,10 +39,11 @@ sealed interface NotificationNavIntent {
 
 /**
  * Pure mapping of a notification's canonical addressing to a typed nav intent (PII-free; no fetch).
- * `post` target → post detail by [targetId]; `message` target with an actor + a `conversation_id` in
- * [bodyData] → chat thread (`chat_message_redacted` has actor=NULL → none); `appeal` target
- * (`appeal_decided`) → the appeal screen; null target + actor = `followed` → profile; `reply` targets +
- * unknown/future target types → no destination.
+ * `post` target → post detail by [targetId] (focused on `body_data.reply_id` when present — `post_replied`);
+ * `reply` target → the parent post via the by-id reply read, focused on the reply; `message` target + a
+ * `conversation_id` in [bodyData] → chat thread (with an actor: `chat_message`; actor=NULL:
+ * `chat_message_redacted`, partner via the by-id conversation read); `appeal` target (`appeal_decided`) →
+ * the appeal screen; null target + actor = `followed` → profile; unknown/future target types → none.
  */
 fun resolveNotificationNavIntent(
     targetType: String?,
@@ -44,15 +52,18 @@ fun resolveNotificationNavIntent(
     bodyData: JsonElement,
 ): NotificationNavIntent =
     when (targetType) {
-        "post" -> targetId?.let { NotificationNavIntent.OpenPost(it) } ?: NotificationNavIntent.None
+        "post" ->
+            targetId?.let { NotificationNavIntent.OpenPost(it, focusReplyId = bodyString(bodyData, "reply_id")) }
+                ?: NotificationNavIntent.None
+        "reply" -> targetId?.let { NotificationNavIntent.OpenReply(it) } ?: NotificationNavIntent.None
         "message" -> {
-            val conversationId = resolveConversationId(bodyData)
-            // chat_message has actor (= the 1:1 sender = partner); chat_message_redacted has actor=NULL
-            // → None. A message row missing conversation_id → None.
-            if (conversationId != null && actorUserId != null) {
-                NotificationNavIntent.OpenChat(conversationId, actorUserId)
-            } else {
-                NotificationNavIntent.None
+            // chat_message has an actor (= the 1:1 sender = partner); chat_message_redacted has actor=NULL
+            // and resolves its partner from the conversation read. A row missing conversation_id → None.
+            val conversationId = bodyString(bodyData, "conversation_id")
+            when {
+                conversationId == null -> NotificationNavIntent.None
+                actorUserId != null -> NotificationNavIntent.OpenChat(conversationId, actorUserId)
+                else -> NotificationNavIntent.OpenRedactedChat(conversationId)
             }
         }
         // appeal_decided → the appeal screen; the target_id appeal UUID is NOT a route key (the screen
@@ -60,13 +71,17 @@ fun resolveNotificationNavIntent(
         "appeal" -> NotificationNavIntent.OpenAppeal
         // null target + actor present = `followed` (the only such type in the V10 catalog) → profile.
         null -> actorUserId?.let { NotificationNavIntent.OpenProfile(it) } ?: NotificationNavIntent.None
-        // "reply" (post_auto_hidden dynamic case) + any unknown/future target_type → no destination.
+        // Any unknown/future target_type → no destination.
         else -> NotificationNavIntent.None
     }
 
-private fun resolveConversationId(bodyData: JsonElement): String? {
+/** A non-blank string field of the wire `body_data` object, or null (missing / non-string / blank). */
+private fun bodyString(
+    bodyData: JsonElement,
+    key: String,
+): String? {
     val obj = bodyData as? JsonObject ?: return null
-    val primitive = obj["conversation_id"] as? JsonPrimitive ?: return null
+    val primitive = obj[key] as? JsonPrimitive ?: return null
     if (!primitive.isString) return null
     return primitive.content.ifBlank { null }
 }
@@ -95,8 +110,9 @@ sealed interface NotificationNavTarget {
 /**
  * The fetch-following half of the shared resolution: [NotificationNavIntent] → [NotificationNavTarget]
  * via [NotificationsFlow] (`mobile-notifications-deep-link-targets` behavior inherited verbatim —
- * `post` → full-projection fetch (Unavailable → [Resolution.PostUnavailable], no nav); chat → partner
- * display-identity fetch whose failure still opens the thread with blank partner fields).
+ * `post` → full-projection fetch (Unavailable → [Resolution.Unavailable], no nav); chat → partner
+ * display-identity fetch whose failure still opens the thread with blank partner fields). Reply targets and
+ * the actor-less redacted chat resolve through their by-id reads (`notification-reply-and-redaction-deep-link`).
  */
 class NotificationNavTargetResolver(
     private val flow: NotificationsFlow,
@@ -104,7 +120,9 @@ class NotificationNavTargetResolver(
     sealed interface Resolution {
         data class Target(val target: NotificationNavTarget) : Resolution
 
-        data object PostUnavailable : Resolution
+        /** A by-id read failed (gone / hidden / blocked / no longer a participant / IO): no navigation; the
+         *  list shows the [kind]'s "tidak tersedia" copy, a push tap only opens the app. */
+        data class Unavailable(val kind: UnavailableTarget) : Resolution
 
         data object None : Resolution
     }
@@ -114,11 +132,22 @@ class NotificationNavTargetResolver(
             is NotificationNavIntent.OpenProfile ->
                 Resolution.Target(NotificationNavTarget.Profile(intent.userId))
             NotificationNavIntent.OpenAppeal -> Resolution.Target(NotificationNavTarget.Appeal)
-            is NotificationNavIntent.OpenPost ->
-                when (val res = flow.resolvePostTarget(intent.postId)) {
-                    is PostTargetResolution.Resolved ->
-                        Resolution.Target(NotificationNavTarget.Post(res.toPostDetailTarget()))
-                    PostTargetResolution.Unavailable -> Resolution.PostUnavailable
+            is NotificationNavIntent.OpenPost -> flow.resolvePostTarget(intent.postId).toPostResolution(intent.focusReplyId)
+            is NotificationNavIntent.OpenReply -> flow.resolveReplyParent(intent.replyId).toPostResolution(intent.replyId)
+            is NotificationNavIntent.OpenRedactedChat ->
+                when (val partner = flow.resolveConversationPartner(intent.conversationId)) {
+                    is PartnerResolution.Resolved ->
+                        Resolution.Target(
+                            NotificationNavTarget.ChatThread(
+                                intent.conversationId,
+                                partner.username,
+                                partner.displayName,
+                                partner.isPremium,
+                            ),
+                        )
+                    // Unlike chat_message, NO blank-partner fallback: a failed conversation read means the
+                    // caller can no longer load the thread (unknown / left / IO).
+                    PartnerResolution.Unavailable -> Resolution.Unavailable(UnavailableTarget.CONVERSATION)
                 }
             is NotificationNavIntent.OpenChat ->
                 Resolution.Target(
@@ -137,4 +166,15 @@ class NotificationNavTargetResolver(
                 )
             NotificationNavIntent.None -> Resolution.None
         }
+
+    private fun PostTargetResolution.toPostResolution(focusReplyId: String?): Resolution =
+        when (this) {
+            is PostTargetResolution.Resolved ->
+                Resolution.Target(NotificationNavTarget.Post(toPostDetailTarget().copy(focusReplyId = focusReplyId)))
+            PostTargetResolution.Unavailable -> Resolution.Unavailable(UnavailableTarget.POST)
+        }
 }
+
+/** Which "tidak tersedia" affordance a failed by-id resolution shows (post / reply → POST; redacted chat →
+ *  CONVERSATION). */
+enum class UnavailableTarget { POST, CONVERSATION }

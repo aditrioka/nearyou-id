@@ -108,10 +108,11 @@ class NotificationsViewModel(
     private val _pendingNavTarget = MutableStateFlow<NotificationNavTarget?>(null)
     val pendingNavTarget: StateFlow<NotificationNavTarget?> = _pendingNavTarget.asStateFlow()
 
-    // Consumed-once non-blocking signal: a post-target whose by-id fetch was Unavailable (404 / any failure).
-    // The screen shows a transient "Postingan tidak tersedia" affordance (no navigation) and clears it.
-    private val _postUnavailable = MutableStateFlow(false)
-    val postUnavailable: StateFlow<Boolean> = _postUnavailable.asStateFlow()
+    // Consumed-once non-blocking signal: a by-id deep-link read was Unavailable (404 / any failure). Names WHICH
+    // "tidak tersedia" copy the screen shows transiently (POST: post / reply target; CONVERSATION: the actor-less
+    // redacted chat) — no navigation — then clears it via onTargetUnavailableConsumed().
+    private val _targetUnavailable = MutableStateFlow<UnavailableTarget?>(null)
+    val targetUnavailable: StateFlow<UnavailableTarget?> = _targetUnavailable.asStateFlow()
 
     // The id of the row whose deep-link resolution (a fetch) is in flight, or null — drives a per-row
     // resolving indicator. A new tap supersedes/cancels the prior in-flight resolution (latest-tap-wins).
@@ -181,9 +182,9 @@ class NotificationsViewModel(
         _pendingNavTarget.value = null
     }
 
-    /** The screen calls this after showing the transient post-unavailable affordance, to clear the signal. */
-    fun onPostUnavailableConsumed() {
-        _postUnavailable.value = false
+    /** The screen calls this after showing the transient target-unavailable affordance, to clear the signal. */
+    fun onTargetUnavailableConsumed() {
+        _targetUnavailable.value = null
     }
 
     /**
@@ -250,11 +251,12 @@ class NotificationsViewModel(
     /**
      * Resolves the tapped row's deep-link destination per the canonical (target_type, target_id) + actor
      * model and sets the consumed-once [pendingNavTarget]. `post` → full-projection fetch → post detail
-     * (Unavailable → the non-blocking [postUnavailable] signal, no nav); `followed` (null target + actor) →
+     * (Unavailable → the non-blocking [targetUnavailable] `POST` signal, no nav); `followed` (null target + actor) →
      * profile, no fetch; `chat_message` (message target + actor) → fetch the partner identity → chat thread
-     * (partner-fetch failure → empty partner fields, the conversation is still opened). `chat_message_redacted`
-     * (message target, NO actor), `reply` targets, informational null-target types, and unknown/missing-field
-     * rows → no navigation. A new tap supersedes a prior in-flight resolution.
+     * (partner-fetch failure → empty partner fields, the conversation is still opened); `reply` target → the
+     * by-id reply read → the PARENT post focused on the reply (Unavailable → `POST`); `chat_message_redacted`
+     * (message target, NO actor) → the by-id conversation read → chat thread (Unavailable → `CONVERSATION`).
+     * Informational null-target types and unknown/missing-field rows → no navigation. A new tap supersedes a prior in-flight resolution.
      */
     private fun resolveNavTarget(id: String) {
         resolveJob?.cancel()
@@ -280,7 +282,11 @@ class NotificationsViewModel(
                 _pendingNavTarget.value = NotificationNavTarget.Appeal
             }
             NotificationNavIntent.None -> _resolvingRowId.value = null
-            is NotificationNavIntent.OpenPost, is NotificationNavIntent.OpenChat ->
+            is NotificationNavIntent.OpenPost,
+            is NotificationNavIntent.OpenReply,
+            is NotificationNavIntent.OpenChat,
+            is NotificationNavIntent.OpenRedactedChat,
+            ->
                 resolveJob =
                     viewModelScope.launch {
                         _resolvingRowId.value = id
@@ -288,8 +294,8 @@ class NotificationsViewModel(
                             when (val res = navResolver.resolve(intent)) {
                                 is NotificationNavTargetResolver.Resolution.Target ->
                                     _pendingNavTarget.value = res.target
-                                NotificationNavTargetResolver.Resolution.PostUnavailable ->
-                                    _postUnavailable.value = true
+                                is NotificationNavTargetResolver.Resolution.Unavailable ->
+                                    _targetUnavailable.value = res.kind
                                 NotificationNavTargetResolver.Resolution.None -> Unit
                             }
                         } finally {

@@ -48,6 +48,7 @@ class NotificationsRepositoryTest {
             // they reuse the recording client and are never called here.
             singlePostApiClient = id.nearyou.app.post.SinglePostApiClient(httpClient),
             profileApiClient = id.nearyou.app.profile.ProfileApiClient(httpClient),
+            conversationsApiClient = id.nearyou.app.chat.ConversationsApiClient(httpClient),
             diagnosticLog = log,
         )
     }

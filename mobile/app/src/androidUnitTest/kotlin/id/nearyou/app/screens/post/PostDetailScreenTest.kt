@@ -20,11 +20,13 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -33,6 +35,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.AnnotatedString
@@ -203,6 +206,7 @@ class PostDetailScreenTest {
         focusReplyComposer: Boolean = false,
         createdAtIso: String = CREATED_AT,
         imageUrl: String? = null,
+        focusReplyId: String? = null,
     ): PostDetailRoute =
         PostDetailRoute(
             postId = "p1",
@@ -216,6 +220,7 @@ class PostDetailScreenTest {
             authorDisplayName = authorDisplayName,
             focusReplyComposer = focusReplyComposer,
             imageUrl = imageUrl,
+            focusReplyId = focusReplyId,
         )
 
     // ---- mobile-post-editing integration (the refresh-on-resume → affordance / Diedit label / history) ----
@@ -1638,6 +1643,110 @@ class PostDetailScreenTest {
                 onNodeWithText(uuid, substring = true, useUnmergedTree = true).assertDoesNotExist()
                 onNode(hasContentDescription(uuid, substring = true), useUnmergedTree = true).assertDoesNotExist()
             }
+        }
+    }
+
+    // ---- notification-reply-and-redaction-deep-link: the focused-reply scroll-once (task 7.6) ----
+
+    /** 25 replies so `REPLY_20` starts well below the w360dp-h800dp viewport. */
+    private fun manyRepliesFlow(): FakePostDetailFlow =
+        FakePostDetailFlow(
+            repliesOutcome =
+                RepliesOutcome.Loaded(
+                    (0 until 25).map { i ->
+                        fakeReply(id = "r$i", content = "REPLY_" + i.toString().padStart(2, '0'))
+                    },
+                    nextCursor = null,
+                ),
+        )
+
+    // § "A focused reply on the first page is scrolled into view".
+    @Test
+    fun focusedReply_belowTheFold_isScrolledIntoView() {
+        installKoin(manyRepliesFlow())
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme { PostDetailScreen(route = route(replyCount = 25, focusReplyId = "r20"), onBack = {}) }
+                }
+            }
+            waitForIdle()
+            onNodeWithText("REPLY_20").assertIsDisplayed()
+        }
+    }
+
+    // § "No focus id keeps the default entry behavior" (+ the contrast that makes the scroll test meaningful:
+    // without a focus id the same reply is not even composed).
+    @Test
+    fun noFocusId_keepsTheListAtTheTop() {
+        installKoin(manyRepliesFlow())
+        runComposeUiTest {
+            setContent {
+                KoinContext { NearYouTheme { PostDetailScreen(route = route(replyCount = 25), onBack = {}) } }
+            }
+            waitForIdle()
+            onNodeWithText(CONTENT).assertIsDisplayed()
+            onNodeWithText("REPLY_20").assertDoesNotExist()
+        }
+    }
+
+    // § "A missing focused reply leaves the list at the top": no error, no auto-paging.
+    @Test
+    fun missingFocusId_leavesTheHeaderDisplayed() {
+        val flow = manyRepliesFlow()
+        installKoin(flow)
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme { PostDetailScreen(route = route(replyCount = 25, focusReplyId = "gone"), onBack = {}) }
+                }
+            }
+            waitForIdle()
+            onNodeWithText(CONTENT).assertIsDisplayed()
+            assertEquals(emptyList(), flow.loadMoreRepliesCalls, "a missing focus id does not auto-page")
+        }
+    }
+
+    // § "The focus scroll happens once": after the scroll the user returns to the top; a recomposition does not
+    // re-scroll, and neither does a config-change / process-death restore (the consumed marker is saveable —
+    // the same restore simulation as restoredEntry_doesNotReFireAConsumedAutofocus).
+    @Test
+    fun focusScroll_happensOnce_evenAcrossARestore() {
+        installKoin(manyRepliesFlow())
+        runComposeUiTest {
+            var savedState: Map<String, List<Any?>>? = null
+            var registry: SaveableStateRegistry? = null
+            var generation by mutableStateOf(0)
+            setContent {
+                if (generation != -1) {
+                    val current =
+                        remember(generation) { SaveableStateRegistry(restoredValues = savedState, canBeSaved = { true }) }
+                    registry = current
+                    CompositionLocalProvider(LocalSaveableStateRegistry provides current) {
+                        KoinContext {
+                            NearYouTheme {
+                                PostDetailScreen(route = route(replyCount = 25, focusReplyId = "r20"), onBack = {})
+                            }
+                        }
+                    }
+                }
+            }
+            waitForIdle()
+            onNodeWithText("REPLY_20").assertIsDisplayed()
+
+            onNode(hasScrollAction()).performScrollToIndex(0)
+            waitForIdle()
+            onNodeWithText(CONTENT).assertIsDisplayed()
+            onNodeWithText("REPLY_20").assertDoesNotExist()
+
+            runOnIdle { savedState = registry!!.performSave() }
+            runOnIdle { generation = -1 }
+            waitForIdle()
+            runOnIdle { generation = 1 }
+            waitForIdle()
+            // A non-saveable marker would re-run the scroll here and push the header off-screen.
+            onNodeWithText(CONTENT).assertIsDisplayed()
+            onNodeWithText("REPLY_20").assertDoesNotExist()
         }
     }
 }

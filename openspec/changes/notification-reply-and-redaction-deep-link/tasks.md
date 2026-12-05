@@ -1,42 +1,42 @@
 ## 1. Pre-flight
 
-- [ ] 1.1 Confirm no substrate change: no `gradle/libs.versions.toml` edit, no Flyway migration, no new module (so the Dockerfile COPY list and the README module list are unaffected).
+- [x] 1.1 Confirm no substrate change: no `gradle/libs.versions.toml` edit, no Flyway migration, no new module (so the Dockerfile COPY list and the README module list are unaffected).
 - [ ] 1.2 Re-confirm on the rebased branch base that `SinglePostResponse`, `PostReadService.getById`, `ConversationListItemDto`, `PostDetailRoute`, `PostDetailTarget`, and the shared `NotificationNavigation.kt` resolver are unchanged by PR #615 (or reconcile if #615 merged first).
 
 ## 2. Backend — reply → parent post read (`single-post-read`, design D1)
 
-- [ ] 2.1 `SinglePostRepository.findVisibleReplyParentId(viewerId, replyId): UUID?` + `JdbcSinglePostRepository` impl: ONE SQL literal over `post_replies pr` with `LEFT JOIN visible_users vu`, `pr.id = ?`, `pr.deleted_at IS NULL`, `(vu.id IS NOT NULL OR pr.author_id = ?)`, `(pr.is_auto_hidden = FALSE OR pr.author_id = ?)`, and both `user_blocks` NOT-IN subqueries on `pr.author_id` (lint tokens co-located; allowlist annotation with the reply-list own-content rationale).
-- [ ] 2.2 `PostReadService.getByReplyId(viewerId, replyId)`: the reply gate, then the unchanged `getById`; either miss → `PostNotFoundException`.
-- [ ] 2.3 `GET /api/v1/replies/{reply_id}/post` in `SinglePostRoutes.kt`: 400 `invalid_request` on a non-UUID; 401 unauth; the constant `POST_NOT_FOUND_BODY` via `respondText` on any miss; 200 `SinglePostResponse`.
+- [x] 2.1 `SinglePostRepository.findVisibleReplyParentId(viewerId, replyId): UUID?` + `JdbcSinglePostRepository` impl: ONE SQL literal over `post_replies pr` with `LEFT JOIN visible_users vu`, `pr.id = ?`, `pr.deleted_at IS NULL`, `(vu.id IS NOT NULL OR pr.author_id = ?)`, `(pr.is_auto_hidden = FALSE OR pr.author_id = ?)`, and both `user_blocks` NOT-IN subqueries on `pr.author_id` (lint tokens co-located; allowlist annotation with the reply-list own-content rationale).
+- [x] 2.2 `PostReadService.getByReplyId(viewerId, replyId)`: the reply gate, then the unchanged `getById`; either miss → `PostNotFoundException`.
+- [x] 2.3 `GET /api/v1/replies/{reply_id}/post` in `SinglePostRoutes.kt`: 400 `invalid_request` on a non-UUID; 401 unauth; the constant `POST_NOT_FOUND_BODY` via `respondText` on any miss; 200 `SinglePostResponse`.
 - [ ] 2.4 Integration test `ReplyParentPostRoutesTest` (`@Tags("database")`, autoClose pool): every scenario in the `single-post-read` delta. Covers visible reply; own auto-hidden reply; other-viewer auto-hidden; soft-deleted reply (own + other); shadow-banned reply author (other vs self); block V→B and B→V on the reply author; parent soft-deleted / auto-hidden / shadow-banned author / blocked post author; unknown / malformed / unauth. Also pins byte-identical 404 bodies across causes and asserts no coordinate key on the 200 body.
 
 ## 3. Backend — conversation by-id read (`chat-conversations`, design D2)
 
-- [ ] 3.1 `ChatRepository.findMyConversation(viewerId, conversationId): ConversationListRow?`, reusing the list SELECT (extracted to one shared literal, so the list and by-id reads cannot drift) + `WHERE c.id = ?`; same `@allow-no-block-exclusion: chat-history-readable-after-block` marker.
-- [ ] 3.2 `ChatService.getMyConversation` (on `dbDispatcher`) + `GET /api/v1/conversations/{conversation_id}` in `ChatRoutes.kt`: 400 on a non-UUID (the existing `respondInvalidUuid`), 401 unauth, bodiless 404 on miss, 200 `ConversationListItemDto`.
+- [x] 3.1 `ChatRepository.findMyConversation(viewerId, conversationId): ConversationListRow?`, reusing the list SELECT (extracted to one shared literal, so the list and by-id reads cannot drift) + `WHERE c.id = ?`; same `@allow-no-block-exclusion: chat-history-readable-after-block` marker.
+- [x] 3.2 `ChatService.getMyConversation` (on `dbDispatcher`) + `GET /api/v1/conversations/{conversation_id}` in `ChatRoutes.kt`: 400 on a non-UUID (the existing `respondInvalidUuid`), 401 unauth, bodiless 404 on miss, 200 `ConversationListItemDto`.
 - [ ] 3.3 Route tests in `ChatFoundationRouteTest` (or a sibling spec): every scenario in the `chat-conversations` delta. Covers participant 200 with partner fields (nested snake_case); shadow-banned partner masked; block both directions still 200; non-participant / left / unknown → 404 with an empty body; malformed → 400; unauth → 401.
 
 ## 4. Mobile — data layer
 
-- [ ] 4.1 `SinglePostApiClient.fetchReplyParentPost(replyId)`: `GET /api/v1/replies/{replyId}/post`, sharing the full-projection decode path with `fetchFullPost` (one private helper; `CancellationException` rethrown; non-200 / IO → `Unavailable`).
-- [ ] 4.2 `ConversationsApiClient.getConversation(conversationId)`: `GET /api/v1/conversations/{id}` → `ConversationApiResult.Success(ConversationListItemDto)` / `Unavailable` (non-200 / IO; `CancellationException` rethrown; never logs).
-- [ ] 4.3 `NotificationsFlow.resolveReplyParent(replyId): PostTargetResolution` + `resolveConversationPartner(conversationId): PartnerResolution`. Implement both in `NotificationsRepository` (diagnostics carry status / outcome type only) and in `FakeNotificationsFlow`. Wire `ConversationsApiClient` into the `NotificationsRepository` Koin binding.
+- [x] 4.1 `SinglePostApiClient.fetchReplyParentPost(replyId)`: `GET /api/v1/replies/{replyId}/post`, sharing the full-projection decode path with `fetchFullPost` (one private helper; `CancellationException` rethrown; non-200 / IO → `Unavailable`).
+- [x] 4.2 `ConversationsApiClient.getConversation(conversationId)`: `GET /api/v1/conversations/{id}` → `ConversationApiResult.Success(ConversationListItemDto)` / `Unavailable` (non-200 / IO; `CancellationException` rethrown; never logs).
+- [x] 4.3 `NotificationsFlow.resolveReplyParent(replyId): PostTargetResolution` + `resolveConversationPartner(conversationId): PartnerResolution`. Implement both in `NotificationsRepository` (diagnostics carry status / outcome type only) and in `FakeNotificationsFlow`. Wire `ConversationsApiClient` into the `NotificationsRepository` Koin binding.
 
 ## 5. Mobile — resolver, VM, screen (`mobile-notifications-list`, design D3/D4)
 
-- [ ] 5.1 `resolveNotificationNavIntent` updates:
+- [x] 5.1 `resolveNotificationNavIntent` updates:
   - `"reply"` → `OpenReply(target_id)`.
   - `"message"` + actor NULL + `conversation_id` → `OpenRedactedChat(conversationId)`.
   - `"post"` → `OpenPost(postId, focusReplyId = body_data.reply_id)` (string, non-blank).
   - `chat_message` is unchanged.
-- [ ] 5.2 `NotificationNavTargetResolver`: `Resolution.PostUnavailable` → `Resolution.Unavailable(UnavailableTarget)`. Reply → `Post(target with focusReplyId)` or `Unavailable(POST)`; redacted → `ChatThread(read partner)` or `Unavailable(CONVERSATION)`. `PushTapNavigationEffect` treats `Unavailable` as no-navigation.
-- [ ] 5.3 `NotificationsViewModel`: `postUnavailable` / `onPostUnavailableConsumed` → `targetUnavailable: StateFlow<UnavailableTarget?>` / `onTargetUnavailableConsumed()`; dispatch the new intents through the fetch-following branch (resolving indicator, supersede).
-- [ ] 5.4 `NotificationsScreen`: render the affordance copy by kind; add `notifications_conversation_unavailable` ("Percakapan tidak tersedia") to `:shared:resources` `strings.xml`; rename the tag to `NOTIFICATION_TARGET_UNAVAILABLE_TAG`.
+- [x] 5.2 `NotificationNavTargetResolver`: `Resolution.PostUnavailable` → `Resolution.Unavailable(UnavailableTarget)`. Reply → `Post(target with focusReplyId)` or `Unavailable(POST)`; redacted → `ChatThread(read partner)` or `Unavailable(CONVERSATION)`. `PushTapNavigationEffect` treats `Unavailable` as no-navigation.
+- [x] 5.3 `NotificationsViewModel`: `postUnavailable` / `onPostUnavailableConsumed` → `targetUnavailable: StateFlow<UnavailableTarget?>` / `onTargetUnavailableConsumed()`; dispatch the new intents through the fetch-following branch (resolving indicator, supersede).
+- [x] 5.4 `NotificationsScreen`: render the affordance copy by kind; add `notifications_conversation_unavailable` ("Percakapan tidak tersedia") to `:shared:resources` `strings.xml`; rename the tag to `NOTIFICATION_TARGET_UNAVAILABLE_TAG`.
 
 ## 6. Mobile — post-detail focus (`mobile-post-detail`, design D5)
 
-- [ ] 6.1 `PostDetailTarget.focusReplyId: String? = null` → `toRoute()` / `AppEntryProvider` → `PostDetailRoute.focusReplyId: String? = null`.
-- [ ] 6.2 `PostDetailContent`: one `LaunchedEffect` that, once replies are `Content` and contain `focusReplyId`, `scrollToItem(FIXED_LEADING_ITEMS + index)`; a `rememberSaveable` consumed flag (no repository / flow call in the effect).
+- [x] 6.1 `PostDetailTarget.focusReplyId: String? = null` → `toRoute()` / `AppEntryProvider` → `PostDetailRoute.focusReplyId: String? = null`.
+- [x] 6.2 `PostDetailContent`: one `LaunchedEffect` that, once replies are `Content` and contain `focusReplyId`, `scrollToItem(FIXED_LEADING_ITEMS + index)`; a `rememberSaveable` consumed flag (no repository / flow call in the effect).
 
 ## 7. Mobile tests
 
@@ -49,7 +49,7 @@
 
 ## 8. Docs
 
-- [ ] 8.1 `docs/05-Implementation.md` § Notifications: one sentence naming the two resolution reads (`reply` → `GET /api/v1/replies/{id}/post`; actor-less `chat_message_redacted` → `GET /api/v1/conversations/{id}`).
+- [x] 8.1 `docs/05-Implementation.md` § Notifications: one sentence naming the two resolution reads (`reply` → `GET /api/v1/replies/{id}/post`; actor-less `chat_message_redacted` → `GET /api/v1/conversations/{id}`).
 
 ## 9. Verification (pre-archive gates)
 

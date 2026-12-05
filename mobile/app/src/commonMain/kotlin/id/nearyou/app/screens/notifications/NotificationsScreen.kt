@@ -59,6 +59,7 @@ import id.nearyou.resources.generated.resources.notif_subscription_expired
 import id.nearyou.resources.generated.resources.notifications_empty
 import id.nearyou.resources.generated.resources.notifications_loading
 import id.nearyou.resources.generated.resources.notifications_mark_all_read
+import id.nearyou.resources.generated.resources.notifications_conversation_unavailable
 import id.nearyou.resources.generated.resources.notifications_post_unavailable
 import id.nearyou.resources.generated.resources.notifications_title
 import id.nearyou.resources.generated.resources.timeline_session_redirect
@@ -74,15 +75,15 @@ const val NOTIFICATIONS_LIST_TAG: String = "notificationsList"
  *  read/unread visual-distinction signal the screen test asserts). */
 const val NOTIFICATION_UNREAD_DOT_TAG: String = "notificationUnreadDot"
 
-/** Test tag on the transient "post unavailable" affordance shown when a tapped post-target no longer
- *  resolves (`mobile-notifications-deep-link-targets`). */
-const val NOTIFICATION_POST_UNAVAILABLE_TAG: String = "notificationPostUnavailable"
+/** Test tag on the transient "tidak tersedia" affordance shown when a tapped row's by-id deep-link read no
+ *  longer resolves (a post / reply target, or the actor-less redacted chat's conversation). */
+const val NOTIFICATION_TARGET_UNAVAILABLE_TAG: String = "notificationTargetUnavailable"
 
 /** Test tag on a row's per-tap resolving spinner (shown while its deep-link by-id fetch is in flight). */
 const val NOTIFICATION_RESOLVING_TAG: String = "notificationResolving"
 
-/** How long the transient "post unavailable" affordance stays before it auto-dismisses. */
-private const val POST_UNAVAILABLE_DURATION_MS: Long = 3000L
+/** How long the transient "tidak tersedia" affordance stays before it auto-dismisses. */
+private const val TARGET_UNAVAILABLE_DURATION_MS: Long = 3000L
 
 /**
  * The in-app notifications surface (`mobile-notifications-list`) — the Notifikasi bottom-nav section's
@@ -99,8 +100,10 @@ private const val POST_UNAVAILABLE_DURATION_MS: Long = 3000L
  * `body_data` excerpts and NEVER the `actor_user_id`/`target_id` UUID (design D4). Tapping a row marks it
  * read (optimistic; `204`/`404` keep, other revert) AND deep-links to its target
  * (`mobile-notifications-deep-link-targets`): `post` → post detail (via the full-projection by-id fetch;
- * unavailable → the transient [notifications_post_unavailable] affordance, no nav), `followed` → profile,
- * `chat_message` → chat thread, `appeal_decided` → the appeal screen. Navigation is hoisted to [onOpenPost] /
+ * unavailable → the transient [notifications_post_unavailable] affordance, no nav), `reply` → the parent post
+ * focused on the reply (via the by-id reply read), `followed` → profile, `chat_message` → chat thread,
+ * actor-less `chat_message_redacted` → chat thread via the by-id conversation read (unavailable → the
+ * [notifications_conversation_unavailable] affordance), `appeal_decided` → the appeal screen. Navigation is hoisted to [onOpenPost] /
  * [onOpenProfile] / [onOpenChatThread] / [onOpenAppeal] (the shell wires them to root-stack pushes) and is
  * consumed once from the VM's `pendingNavTarget` signal, so it does not re-fire on recomposition. The screen
  * itself stays navigation-free (no back-stack reference).
@@ -122,7 +125,7 @@ fun NotificationsScreen(
     val isLoadingMore by viewModel.isLoadingMore.collectAsStateWithLifecycle()
     val loadMoreError by viewModel.loadMoreError.collectAsStateWithLifecycle()
     val pendingNavTarget by viewModel.pendingNavTarget.collectAsStateWithLifecycle()
-    val postUnavailable by viewModel.postUnavailable.collectAsStateWithLifecycle()
+    val targetUnavailable by viewModel.targetUnavailable.collectAsStateWithLifecycle()
     val resolvingRowId by viewModel.resolvingRowId.collectAsStateWithLifecycle()
 
     // Consume the one-shot nav signal: invoke the matching hoisted callback exactly once, then clear it
@@ -145,11 +148,11 @@ fun NotificationsScreen(
         viewModel.onNavConsumed()
     }
 
-    // The post-unavailable affordance is transient + non-blocking: auto-dismiss after a short delay.
-    LaunchedEffect(postUnavailable) {
-        if (postUnavailable) {
-            delay(POST_UNAVAILABLE_DURATION_MS)
-            viewModel.onPostUnavailableConsumed()
+    // The target-unavailable affordance is transient + non-blocking: auto-dismiss after a short delay.
+    LaunchedEffect(targetUnavailable) {
+        if (targetUnavailable != null) {
+            delay(TARGET_UNAVAILABLE_DURATION_MS)
+            viewModel.onTargetUnavailableConsumed()
         }
     }
 
@@ -166,11 +169,11 @@ fun NotificationsScreen(
         onRefresh = viewModel::reload,
         onRetry = viewModel::reload,
         // Row tap → optimistic mark-read (204/404 keep, other revert) + deep-link resolution (the VM sets
-        // pendingNavTarget / postUnavailable, consumed above).
+        // pendingNavTarget / targetUnavailable, consumed above).
         onRowTap = viewModel::onRowTap,
         onMarkAllRead = viewModel::markAllRead,
         resolvingRowId = resolvingRowId,
-        postUnavailable = postUnavailable,
+        targetUnavailable = targetUnavailable,
     )
 }
 
@@ -203,7 +206,7 @@ private fun NotificationsContent(
     onRowTap: (String) -> Unit,
     onMarkAllRead: () -> Unit,
     resolvingRowId: String? = null,
-    postUnavailable: Boolean = false,
+    targetUnavailable: UnavailableTarget? = null,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -221,18 +224,25 @@ private fun NotificationsContent(
                 }
             }
         }
-        // Transient non-blocking affordance: a tapped post-target that no longer resolves (404). It does
-        // NOT replace content or block the list; it auto-dismisses (the screen's LaunchedEffect).
-        if (postUnavailable) {
+        // Transient non-blocking affordance: a tapped row whose by-id read no longer resolves (404), with the
+        // copy for its kind. It does NOT replace content or block the list; it auto-dismisses (the screen's
+        // LaunchedEffect).
+        if (targetUnavailable != null) {
             Text(
-                text = stringResource(Res.string.notifications_post_unavailable),
+                text =
+                    stringResource(
+                        when (targetUnavailable) {
+                            UnavailableTarget.CONVERSATION -> Res.string.notifications_conversation_unavailable
+                            else -> Res.string.notifications_post_unavailable
+                        },
+                    ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .testTag(NOTIFICATION_POST_UNAVAILABLE_TAG),
+                        .testTag(NOTIFICATION_TARGET_UNAVAILABLE_TAG),
             )
         }
         PullToRefreshBox(

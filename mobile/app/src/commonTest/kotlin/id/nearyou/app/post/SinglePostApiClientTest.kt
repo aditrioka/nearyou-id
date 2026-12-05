@@ -143,6 +143,43 @@ class SinglePostApiClientTest {
             assertFalse(completed, "fetchFullPost did not silently complete with Unavailable after cancellation")
         }
 
+    // notification-reply-and-redaction-deep-link task 7.4: the reply → parent read shares the full-projection
+    // decode path (one private helper), so the same mixed-case parse + Unavailable mapping hold.
+    @Test
+    fun `fetchReplyParentPost targets GET api v1 replies id post and parses the mixed-case wire`() =
+        runTest {
+            var captured: HttpRequestData? = null
+            val api =
+                SinglePostApiClient(
+                    client { request ->
+                        captured = request
+                        respond(MIXED_CASE_BODY, HttpStatusCode.OK, JSON_HEADERS)
+                    },
+                )
+
+            val result = api.fetchReplyParentPost("r1")
+
+            val req = requireNotNull(captured)
+            assertEquals(HttpMethod.Get, req.method)
+            assertEquals("/api/v1/replies/r1/post", req.url.encodedPath)
+            assertTrue(result is SinglePostFullResult.Success, "expected Success, got $result")
+            assertEquals("p1", result.post.id, "the body is the PARENT post")
+            assertEquals("Jakarta", result.post.cityName)
+            assertTrue(result.post.likedByViewer)
+            assertEquals(5, result.post.replyCount)
+        }
+
+    @Test
+    fun `fetchReplyParentPost maps 404 500 and transport failure to Unavailable`() =
+        runTest {
+            val notFound = SinglePostApiClient(client { respondError(HttpStatusCode.NotFound) })
+            val serverError = SinglePostApiClient(client { respondError(HttpStatusCode.InternalServerError) })
+            val transport = SinglePostApiClient(client { throw RuntimeException("refused") })
+            assertEquals(SinglePostFullResult.Unavailable, notFound.fetchReplyParentPost("r1"))
+            assertEquals(SinglePostFullResult.Unavailable, serverError.fetchReplyParentPost("r1"))
+            assertEquals(SinglePostFullResult.Unavailable, transport.fetchReplyParentPost("r1"))
+        }
+
     @Test
     fun `the minimal fetchPost projection is undisturbed`() =
         runTest {
