@@ -1250,7 +1250,7 @@
         Bio <b>maks 160</b> (docs/02 §Content limits) · <b>username sengaja TIDAK di sini</b> —
         entry point ganti username yang terdokumentasi adalah Pengaturan (docs/03 §Premium Username
         Customization: Free → paywall, Premium → layar kustomisasi), lihat frame Pengaturan.</p>
-      <span class="tag usulan">Belum dibangun — pasangan layar Profil; baris Pengaturan “Edit profil” masih “Segera hadir” (belum ada backend tulis profil)</span>
+      <span class="tag ada">Sudah ada di app — EditProfileScreen (profile-edit #259), dari tombol “Edit Profil” di Profil dan baris Pengaturan “Edit profil”; tanpa badge kamera (unggah avatar ditunda)</span>
     </div>
   </article>
 
@@ -1730,11 +1730,11 @@
         copy strings.xml: toggle preview chat di notifikasi (lokal perangkat) dan Undang teman (frame 20).
         Unduh Data Saya (docs/03 § Data Export) dan Hapus akun (docs/03 § Account Deletion) juga shipped di
         LAINNYA, mengapit Keluar, tapi sengaja tidak digambar (desain D5/D8, lihat <i>SettingsScreen.kt</i>);
-        keduanya membuka dialog konfirmasi. Edit profil, Perjalanan Premium dan Kelola langganan masih
-        “Segera hadir” di app. Dua state baris Ganti username tidak digambar (docs/03 § Cooldown Messaging,
-        “Username on downgrade”): Premium dalam cooldown 30 hari → baris nonaktif (judul/ikon pudar 38%),
-        subjudul <i>username_cooldown_countdown</i>; Free yang pernah ganti → banner <i>secondaryContainer</i>
-        di atas AKUN dengan <i>username_retained_banner</i>.</p>
+        keduanya membuka dialog konfirmasi. Edit profil shipped (profile-edit #259, membuka frame 8);
+        Perjalanan Premium dan Kelola langganan masih “Segera hadir” di app. Dua state baris Ganti username
+        tidak digambar (docs/03 § Cooldown Messaging, “Username on downgrade”): Premium dalam cooldown 30 hari
+        → baris nonaktif (judul/ikon pudar 38%), subjudul <i>username_cooldown_countdown</i>; Free yang pernah
+        ganti → banner <i>secondaryContainer</i> di atas AKUN dengan <i>username_retained_banner</i>.</p>
       <span class="tag ada">Sudah ada di app — SettingsScreen (#249)</span>
     </div>
   </article>

@@ -6,17 +6,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +64,7 @@ import id.nearyou.resources.generated.resources.chat_send_blocked
 import id.nearyou.resources.generated.resources.cta_close
 import id.nearyou.resources.generated.resources.cta_retry
 import id.nearyou.resources.generated.resources.ic_action_settings
+import id.nearyou.resources.generated.resources.ic_edit
 import id.nearyou.resources.generated.resources.ic_more_vert
 import id.nearyou.resources.generated.resources.post_card_handle
 import id.nearyou.resources.generated.resources.profile_action_failed
@@ -68,6 +73,7 @@ import id.nearyou.resources.generated.resources.profile_actions_menu_description
 import id.nearyou.resources.generated.resources.profile_block_action
 import id.nearyou.resources.generated.resources.profile_block_rate_limited
 import id.nearyou.resources.generated.resources.profile_block_success_toast
+import id.nearyou.resources.generated.resources.profile_edit_action
 import id.nearyou.resources.generated.resources.profile_follow
 import id.nearyou.resources.generated.resources.profile_follow_rate_limited
 import id.nearyou.resources.generated.resources.profile_followers_count
@@ -106,6 +112,9 @@ const val PROFILE_SEND_MESSAGE_TAG: String = "profileSendMessage"
 /** Test tag on the self-profile settings gear (`ProfileScreenTest` + `AppShellScreenTest`). */
 const val PROFILE_SETTINGS_TAG: String = "profileSettings"
 
+/** Test tag on the self-profile "Edit Profil" button (`profile-edit`, mockup frame 3). */
+const val PROFILE_EDIT_TAG: String = "profileEdit"
+
 /**
  * The profile surface (`mobile-profile`). Renders a user from `GET /api/v1/users/{id}` via a
  * `viewModel { }`-scoped [ProfileViewModel]. Two modes (design D1):
@@ -121,7 +130,8 @@ const val PROFILE_SETTINGS_TAG: String = "profileSettings"
  * [ProfileUiState.navigateBack] (block success) → [onBack] then cleared; [ProfileUiState.openChat]
  * ("Kirim pesan" resolved) → [onOpenChatThread] with the snapshotted display identity, then cleared (the host
  * pushes `ChatThreadRoute`). The target `userId` is the route resource key, never rendered.
- * [onSettings] is self-section-only (defaulted no-op so the other-user route need not pass it).
+ * [onSettings] is self-section-only (defaulted no-op so the other-user route need not pass it), as is
+ * [onEditProfile] (`profile-edit`: the self profile's full-width "Edit Profil" button → `EditProfileRoute`).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -130,6 +140,7 @@ fun ProfileScreen(
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     onSettings: () -> Unit = {},
+    onEditProfile: () -> Unit = {},
     onOpenFollowList: (userId: String, tab: FollowListTab) -> Unit = { _, _ -> },
     onOpenChatThread: (conversationId: String, partnerUsername: String, partnerDisplayName: String, partnerIsPremium: Boolean) -> Unit =
         { _, _, _, _ -> },
@@ -197,6 +208,7 @@ fun ProfileScreen(
                 onReportSubmitted = viewModel::onReportSubmitted,
                 onRetry = viewModel::retry,
                 onOpenFollowList = onOpenFollowList,
+                onEditProfile = onEditProfile,
                 modifier = Modifier.fillMaxSize().padding(padding),
             )
         }
@@ -216,6 +228,7 @@ fun ProfileScreen(
                 onReportSubmitted = viewModel::onReportSubmitted,
                 onRetry = viewModel::retry,
                 onOpenFollowList = onOpenFollowList,
+                onEditProfile = onEditProfile,
                 modifier = Modifier.fillMaxWidth().weight(1f),
             )
         }
@@ -259,6 +272,7 @@ private fun ProfileBody(
     onReportSubmitted: (ReportReasonCategory, String?) -> Unit,
     onRetry: () -> Unit,
     onOpenFollowList: (userId: String, tab: FollowListTab) -> Unit,
+    onEditProfile: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
@@ -278,6 +292,7 @@ private fun ProfileBody(
                     onBlockConfirmed = onBlockConfirmed,
                     onReportSubmitted = onReportSubmitted,
                     onOpenFollowList = onOpenFollowList,
+                    onEditProfile = onEditProfile,
                 )
         }
     }
@@ -294,6 +309,7 @@ private fun ProfileContent(
     onBlockConfirmed: () -> Unit,
     onReportSubmitted: (ReportReasonCategory, String?) -> Unit,
     onOpenFollowList: (userId: String, tab: FollowListTab) -> Unit,
+    onEditProfile: () -> Unit,
 ) {
     var showBlockDialog by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }
@@ -360,6 +376,19 @@ private fun ProfileContent(
                         .clickable { onOpenFollowList(profile.userId, FollowListTab.Following) }
                         .semantics { contentDescription = followingOpenCd },
             )
+        }
+        // profile-edit (mockup frame 3): the self profile's full-width tonal "Edit Profil" button, below the
+        // counts. Self only — the endpoint's isSelf is authoritative.
+        if (profile.isSelf) {
+            FilledTonalButton(onClick = onEditProfile, modifier = Modifier.fillMaxWidth().testTag(PROFILE_EDIT_TAG)) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_edit),
+                    contentDescription = null,
+                    modifier = Modifier.size(ButtonDefaults.IconSize),
+                )
+                Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
+                Text(text = stringResource(Res.string.profile_edit_action))
+            }
         }
         // Actions are other-user only (the endpoint's isSelf is authoritative). A FlowRow so a large font
         // scale wraps the row instead of squeezing the trailing kebab (the Blokir/Laporkan safety entry).

@@ -9,6 +9,7 @@ import kotlinx.coroutines.CompletableDeferred
  * pre-check" → `editCount == 1`). Mirrors `FakePostDetailFlow` / `FakeSearchFlow`. [refreshOutcomesByPost] overrides
  * [refreshOutcome] per post id, [refreshedPostIds] records each refresh, and [refreshGate], when set, suspends
  * [refreshPost] until completed (the in-flight window) — the chat thread's per-card live edit read uses all three.
+ * [editGate], when set, suspends [editPost] the same way (a save still in flight when the editor closes).
  */
 class FakePostEditFlow(
     private val editOutcome: PostEditOutcome = PostEditOutcome.Success("isi baru"),
@@ -16,6 +17,7 @@ class FakePostEditFlow(
     private val refreshOutcome: PostRefreshOutcome = PostRefreshOutcome.Unavailable,
     private val refreshOutcomesByPost: Map<String, PostRefreshOutcome> = emptyMap(),
     var refreshGate: CompletableDeferred<Unit>? = null,
+    var editGate: CompletableDeferred<Unit>? = null,
 ) : PostEditFlow {
     var editCount: Int = 0
         private set
@@ -37,6 +39,7 @@ class FakePostEditFlow(
     ): PostEditOutcome {
         editCount++
         lastEditContent = content
+        editGate?.await()
         return editOutcome
     }
 

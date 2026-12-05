@@ -35,6 +35,8 @@ class NavKeySerializationTest {
                 // The parameterless Ganti Username route (mobile-premium-username) — a missing
                 // subclass(...) registration in AppNavSerialization.kt would fail this round-trip.
                 UsernameCustomizationRoute,
+                // The parameterless Edit Profil route (profile-edit) — same missing-registration guard.
+                EditProfileRoute,
                 // The first payload-carrying route — a Nearby-origin instance (distanceM non-null) and a
                 // Global-origin instance (distanceM null) both exercise the polymorphic serializer; the
                 // reply-shortcut variant (focusReplyComposer = true, mobile-inline-post-actions) pins the

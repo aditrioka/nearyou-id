@@ -441,6 +441,19 @@
     <string name="profile_not_found">Pengguna tidak ditemukan.</string>
     <string name="profile_action_user_unavailable">Pengguna tidak tersedia.</string>
     <string name="profile_action_failed">Gagal. Coba lagi.</string>
+    <!-- profile-edit (mockup frame 8 + the frame-3 self-profile button). The moderated copy is the
+         canonical keyword-moderation message (post_edit_error_moderated / the backend envelope). -->
+    <string name="profile_edit_action">Edit Profil</string>
+    <string name="profile_edit_title">Edit Profil</string>
+    <string name="profile_edit_display_name_label">Nama tampilan</string>
+    <string name="profile_edit_bio_label">Bio</string>
+    <string name="profile_edit_bio_supporting">Ceritakan dirimu singkat</string>
+    <string name="profile_edit_display_name_counter" formatted="true">%1$d/50</string>
+    <string name="profile_edit_bio_counter" formatted="true">%1$d/160</string>
+    <string name="profile_edit_privacy_note">Lokasi tidak diatur di sini — selalu dari perangkat &amp; disamarkan ±5 km</string>
+    <string name="profile_edit_error_moderated">Konten ini mengandung kata yang tidak diperbolehkan. Silakan ubah dan coba lagi.</string>
+    <string name="profile_edit_error_invalid">Nama tampilan atau bio tidak valid. Periksa panjangnya, lalu coba lagi.</string>
+    <string name="profile_edit_error_rate_limited">Terlalu banyak percobaan yang gagal. Coba lagi nanti.</string>
     <!-- mobile-chat-screen (mockup frames 2 + 5): 1:1 chat. chat_send_blocked is the docs-verbatim
          block string (docs/02 §5 + chat-conversations spec); chat_account_deleted matches the backend
          COALESCE placeholder ("Akun Dihapus"). The empty/redacted/permission copy is derived BI

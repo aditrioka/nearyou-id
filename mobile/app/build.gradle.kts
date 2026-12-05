@@ -482,6 +482,7 @@ tasks.withType<Test>().configureEach {
             "**/SearchScreenTest*",
             "**/PaywallScreenTest*",
             "**/UsernameCustomizationScreenTest*",
+            "**/EditProfileScreenTest*",
             "**/ReferralScreenTest*",
             "**/NearYouLoaderTest*",
             "**/SessionExpiryEffectTest*",
