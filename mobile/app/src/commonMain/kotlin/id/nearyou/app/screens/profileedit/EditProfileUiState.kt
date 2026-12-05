@@ -1,0 +1,87 @@
+package id.nearyou.app.screens.profileedit
+
+import id.nearyou.app.screens.post.codePointLength
+
+/** `users.display_name` limit (the backend `user.display_name` guard key), in Unicode code points. */
+const val MAX_DISPLAY_NAME_CODE_POINTS: Int = 50
+
+/** `users.bio` limit (the backend `user.bio` guard key), in Unicode code points. */
+const val MAX_BIO_CODE_POINTS: Int = 160
+
+/** The screen's top-level state: the on-entry self read, its failure (with retry), or the editor. */
+enum class EditProfilePhase { Loading, LoadError, Editing }
+
+/** One inline Bahasa message per failed save (the typed text is kept). */
+enum class EditProfileError {
+    /** `400 content_moderated_profanity` — a keyword-moderation hit. */
+    MODERATED,
+
+    /** Any other `400`, or `413` — e.g. the server's NFKC count went over the limit. */
+    INVALID,
+
+    /** `5xx` / transport — retryable. */
+    NETWORK,
+}
+
+/**
+ * Pure, Compose-free projection of the Edit Profil screen (`profile-edit` D6). Counters count Unicode code
+ * points (an emoji counts 1). [saveEnabled] iff editing, the display name is non-blank and within limit, the
+ * bio is within limit, at least one field differs from the loaded values, no save is in flight, and none has
+ * committed yet — so the client never sends a blank / over-limit / no-op / repeat save (the server re-guards
+ * authoritatively).
+ */
+data class EditProfileUiState(
+    val phase: EditProfilePhase,
+    /** The handle — feeds the avatar tone only (the username is not editable here). */
+    val username: String,
+    val displayName: String,
+    val bio: String,
+    val displayNameCount: Int,
+    val bioCount: Int,
+    val displayNameOverLimit: Boolean,
+    val bioOverLimit: Boolean,
+    val saveEnabled: Boolean,
+    val isSaving: Boolean,
+    val error: EditProfileError?,
+    /** One-shot: the save committed — the screen invokes `onSaved` (the host pops the route). */
+    val saved: Boolean,
+)
+
+fun editProfileUiState(
+    phase: EditProfilePhase,
+    username: String,
+    displayName: String,
+    bio: String,
+    loadedDisplayName: String,
+    loadedBio: String,
+    isSaving: Boolean,
+    error: EditProfileError? = null,
+    saved: Boolean = false,
+): EditProfileUiState {
+    val nameCount = displayName.codePointLength()
+    val bioCount = bio.codePointLength()
+    val nameOver = nameCount > MAX_DISPLAY_NAME_CODE_POINTS
+    val bioOver = bioCount > MAX_BIO_CODE_POINTS
+    val dirty = displayName != loadedDisplayName || bio != loadedBio
+    return EditProfileUiState(
+        phase = phase,
+        username = username,
+        displayName = displayName,
+        bio = bio,
+        displayNameCount = nameCount,
+        bioCount = bioCount,
+        displayNameOverLimit = nameOver,
+        bioOverLimit = bioOver,
+        saveEnabled =
+            phase == EditProfilePhase.Editing &&
+                displayName.isNotBlank() &&
+                !nameOver &&
+                !bioOver &&
+                dirty &&
+                !isSaving &&
+                !saved,
+        isSaving = isSaving,
+        error = error,
+        saved = saved,
+    )
+}

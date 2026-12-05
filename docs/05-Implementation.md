@@ -175,6 +175,7 @@ CREATE INDEX users_privacy_flip_idx ON users(privacy_flip_scheduled_at) WHERE pr
 - `subscription_status` CHECK enforces the 3-state machine (`01-Business.md`).
 - `inviter_reward_claimed_at` (DESIGN): lifetime sentinel for future referral system, set on 5th-referral milestone.
 - `username VARCHAR(60)`: ceiling sized for worst-case auto-generated `{adjective}_{noun}_{uuid8hex}`; Premium customization (DESIGN) tightens to a 30-char user-facing cap.
+- `display_name` / `bio`: filled at signup (`display_name`) and edited only by `PATCH /api/v1/user/profile` (`profile-edit`; JWT-`sub` row only, sanitize → `ContentLengthGuard` keys `user.display_name` = 50 / `user.bio` = 160 code points → Layer 1 + 2 keyword moderation, any hit rejects with no write). Neither column is on a write allowlist; reads join `users` live (no cache to bust).
 - `username_last_changed_at` / `privacy_flip_scheduled_at` were DESIGN-reserved at V2; both are live now (`premium-username-customization` and `privacy-flip-worker` / `private-profile` respectively).
 - `invite_code_prefix`: stable 8-char base32 = `base32(HMAC-SHA256(invite-code-secret, user_id.bytes))[0..8]`, populated at signup, resolves O(1). Implemented in `InviteCodePrefixDeriver.kt`.
 

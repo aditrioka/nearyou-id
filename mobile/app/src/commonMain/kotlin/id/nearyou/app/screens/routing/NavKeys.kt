@@ -68,6 +68,16 @@ data object SearchRoute : NavKey
 data object UsernameCustomizationRoute : NavKey
 
 /**
+ * The Edit Profil surface (`profile-edit`, mockup frame 8), pushed onto the root back stack above
+ * [HomeRoute] from the self profile's "Edit Profil" button or the Settings AKUN "Edit profil" row. A
+ * **parameterless** marker — the screen's ViewModel prefills from a self-profile read, so no identity or
+ * profile text enters the serialized back stack. Registered in the `navSavedStateConfiguration`
+ * polymorphic `SerializersModule` for the iOS-saveable back stack.
+ */
+@Serializable
+data object EditProfileRoute : NavKey
+
+/**
  * Analytics & Tracking Consent surface (the `mobile-analytics-consent` capability), reached after
  * age-gate signup success. A parameterless marker — the user identity lives in the persisted token,
  * never in the serialized back stack. The signup-success transition REPLACES `AgeGateRoute` with

@@ -1,0 +1,57 @@
+package id.nearyou.app.screens.profileedit
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** `profile-edit` D6 — the pure save gate + code-point counters. */
+class EditProfileUiStateTest {
+    private fun state(
+        displayName: String = "Raka Pratama",
+        bio: String = "Penyuka kopi",
+        phase: EditProfilePhase = EditProfilePhase.Editing,
+        isSaving: Boolean = false,
+        saved: Boolean = false,
+    ) = editProfileUiState(
+        phase = phase,
+        username = "raka.jkt",
+        displayName = displayName,
+        bio = bio,
+        loadedDisplayName = "Raka Pratama",
+        loadedBio = "Penyuka kopi",
+        isSaving = isSaving,
+        saved = saved,
+    )
+
+    @Test
+    fun countersCountCodePoints() {
+        val s = state(displayName = "😀".repeat(50), bio = "😀".repeat(161))
+        assertEquals(50, s.displayNameCount)
+        assertEquals(161, s.bioCount)
+        assertFalse(s.displayNameOverLimit)
+        assertTrue(s.bioOverLimit)
+        assertEquals(12, state().displayNameCount)
+        assertEquals(12, state().bioCount)
+    }
+
+    @Test
+    fun saveIsGatedOnBlankOverLimitAndUnchangedInput() {
+        assertFalse(state().saveEnabled, "unchanged")
+        assertFalse(state(displayName = "").saveEnabled, "cleared")
+        assertFalse(state(displayName = "   ").saveEnabled, "blank")
+        assertFalse(state(displayName = "a".repeat(51)).saveEnabled, "51 code points")
+        assertTrue(state(displayName = "a".repeat(50)).saveEnabled, "50 code points")
+        assertFalse(state(bio = "b".repeat(161)).saveEnabled, "bio over limit")
+        assertTrue(state(bio = "").saveEnabled, "clearing the bio is a change")
+        assertTrue(state(displayName = "Raka P").saveEnabled, "a real change")
+    }
+
+    @Test
+    fun saveIsClosedWhileSavingAfterACommittedSaveAndOutsideTheEditor() {
+        assertFalse(state(displayName = "Raka P", isSaving = true).saveEnabled)
+        assertFalse(state(displayName = "Raka P", saved = true).saveEnabled)
+        assertFalse(state(displayName = "Raka P", phase = EditProfilePhase.Loading).saveEnabled)
+        assertFalse(state(displayName = "Raka P", phase = EditProfilePhase.LoadError).saveEnabled)
+    }
+}

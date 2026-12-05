@@ -199,6 +199,10 @@ A Premium username change (`PATCH /api/v1/user/username`) runs the same text mod
 
 **Anti-impersonation (30-day release hold)**: on username change the old handle is held in `username_history` for 30 days before another account can claim it — no immediate impersonation of someone who just changed handles. Schema: `05-Implementation.md`.
 
+### Profile Text Moderation (display name + bio)
+
+A profile text edit (`PATCH /api/v1/user/profile`, shipped `profile-edit`) runs Layer 1 (profanity) and Layer 2 (UU ITE) once over the normalized display name and bio, after the length guard (`user.display_name` ≤ 50, `user.bio` ≤ 160 code points) and before the write. **Any hit rejects the whole save** with the shared `400 content_moderated_profanity` envelope (canonical Bahasa message, matched keywords never echoed) — a Layer 2 match is a reject here, not the soft flag posts get, because a profile field has no hidden or queued state: a soft-flagged bio would be shown to every viewer while waiting for review. Nothing is written and **no `moderation_queue` row** is inserted (nothing is stored, so there is nothing for an admin to review — unlike the username flow's `username_flagged` awareness row). Layer 3 (OpenAI) does not run: its only remedy is auto-hiding a post. A profile reported for text that passed the lists goes through the normal report → account actions. Authoritative: `openspec/specs/profile-edit/spec.md`.
+
 ### Media Moderation (Month 6+ Image Launch)
 
 **Cloudflare CSAM Scanning Tool** (non-negotiable, free):

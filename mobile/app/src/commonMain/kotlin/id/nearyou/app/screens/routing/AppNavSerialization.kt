@@ -43,6 +43,7 @@ val navSavedStateConfiguration: SavedStateConfiguration =
                     subclass(SearchRoute::class, SearchRoute.serializer())
                     subclass(PaywallRoute::class, PaywallRoute.serializer())
                     subclass(UsernameCustomizationRoute::class, UsernameCustomizationRoute.serializer())
+                    subclass(EditProfileRoute::class, EditProfileRoute.serializer())
                 }
             }
     }

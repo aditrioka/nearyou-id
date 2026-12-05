@@ -66,6 +66,7 @@ private const val HIDE_DISTANCE_ERROR = "Gagal memperbarui pengaturan. Coba lagi
 private const val MANAGE_SUBSCRIPTION = "Kelola langganan"
 private const val GANTI_USERNAME = "Ganti username"
 private const val COMING_SOON = "Segera hadir"
+private const val EDIT_PROFILE_ROW = "Edit profil" // settings_row_edit_profile
 private const val INVITE_FRIENDS = "Undang teman"
 private const val PAYWALL_CTA = "Aktifkan Premium" // cta_activate_premium — must NOT appear (no paywall divert)
 private const val CHAT_PREVIEW = "Tampilkan preview pesan chat di notifikasi"
@@ -432,6 +433,31 @@ class SettingsScreenTest {
             onNodeWithText(GANTI_USERNAME, substring = true).performScrollTo().performClick()
             assertEquals(1, opened())
             onNodeWithText(USERNAME_SUB, substring = true).assertExists()
+        }
+    }
+
+    @Test
+    fun editProfilRow_pushesEditProfileRoute_withoutComingSoon() {
+        installKoin()
+        var opened = 0
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        SettingsScreen(
+                            onBack = {},
+                            onOpenEditProfile = { opened++ },
+                            onOpenBlocked = {},
+                            onOpenConsent = {},
+                            onLoggedOut = {},
+                        )
+                    }
+                }
+            }
+            // The AKUN "Edit profil" row is BACKED (profile-edit): it pushes EditProfileRoute, no "Segera hadir".
+            onNodeWithText(EDIT_PROFILE_ROW).performScrollTo().performClick()
+            assertEquals(1, opened, "the Edit profil row pushes EditProfileRoute")
+            onNodeWithText(COMING_SOON).assertDoesNotExist()
         }
     }
 

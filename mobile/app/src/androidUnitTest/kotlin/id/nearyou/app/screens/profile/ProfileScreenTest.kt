@@ -111,6 +111,9 @@ class ProfileScreenTest {
             onNodeWithTag(PROFILE_ACTIONS_MENU_TAG).assertExists()
             // The settings gear is self-section-only — it must NOT appear on the other-user overlay.
             onNodeWithTag(PROFILE_SETTINGS_TAG).assertDoesNotExist()
+            // So is "Edit Profil" (profile-edit): another user's profile is never editable.
+            onNodeWithTag(PROFILE_EDIT_TAG).assertDoesNotExist()
+            onNodeWithText("Edit Profil").assertDoesNotExist()
         }
 
     @Test
@@ -149,6 +152,29 @@ class ProfileScreenTest {
             onNodeWithTag(PROFILE_SETTINGS_TAG).assertExists()
             onNodeWithTag(PROFILE_SETTINGS_TAG).performClick()
             assertEquals(1, settingsOpened, "tapping the self-profile gear invokes onSettings")
+        }
+
+    // profile-edit: the self profile carries a full-width "Edit Profil" tonal button that invokes onEditProfile
+    // (the host pushes EditProfileRoute).
+    @Test
+    fun selfProfile_showsEditProfilButton_thatInvokesOnEditProfile() =
+        runComposeUiTest {
+            var editOpened = 0
+            installKoin(
+                ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile("self-1", isSelf = true)),
+                selfId = "self-1",
+            )
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        ProfileScreen(targetUserId = null, onBack = null, onEditProfile = { editOpened++ })
+                    }
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_EDIT_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Edit Profil").assertExists()
+            onNodeWithTag(PROFILE_EDIT_TAG).performClick()
+            assertEquals(1, editOpened, "tapping Edit Profil invokes onEditProfile")
         }
 
     @Test

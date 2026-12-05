@@ -17,33 +17,33 @@
 
 ## 3. Mobile — data seam
 
-- [ ] 3.1 `data/profile/ProfileEditApiClient` (+ DTOs, value-typed `ProfileEditApiResult`) and `ProfileEditFlow` / `ProfileEditOutcome` / `ProfileEditRepository`
-- [ ] 3.2 Koin bindings (`single<ProfileEditFlow>`) in the app module
-- [ ] 3.3 commonTest: camelCase request body + blank bio sent as null; status → outcome table (200, 400 moderated, 400 too-long, 413, 500, transport)
+- [x] 3.1 `data/profile/ProfileEditApiClient` (+ DTOs, value-typed `ProfileEditApiResult`) and `ProfileEditFlow` / `ProfileEditOutcome` / `ProfileEditRepository`
+- [x] 3.2 Koin bindings (`single<ProfileEditFlow>`) in the app module
+- [x] 3.3 commonTest: camelCase request body + blank bio sent as null; status → outcome table (200, 400 moderated, 400 too-long, 413, 500, transport)
 
 ## 4. Mobile — Edit Profil screen
 
-- [ ] 4.1 Generate the frame-8 and frame-3 measurement annexes (`dev/scripts/mockup-measure.sh`) and render the frames
-- [ ] 4.2 `:shared:resources` strings: title, field labels, bio supporting text, privacy note, close content description, edit-button label, moderated / invalid / load-error messages
-- [ ] 4.3 `screens/profileedit/EditProfileUiState.kt` — phases + pure `editProfileUiState(...)` projection (code-point counters, over-limit flags, dirty check, `saveEnabled`)
-- [ ] 4.4 `EditProfileViewModel` — self-id resolve + prefill read, retry, field handlers, synchronous in-flight claim, `NonCancellable` PATCH leg, `saved` one-shot, inline error state
-- [ ] 4.5 `EditProfileScreen` per frame 8 (top bar ✕ + title + filled "Simpan"; letter avatar, no camera badge; two outlined fields with counters + supporting text; privacy note; scroll + IME padding; light/dark)
-- [ ] 4.6 commonTest: projection gate table; VM prefill, retry after a failed read, double-tap → one save, each outcome's state
-- [ ] 4.7 Robolectric `EditProfileScreenTest` (add to the Release-variant exclude): prefill + counters, gate, success → `onSaved` once, moderated/invalid/network messages keep text, retry, no username / camera control
+- [x] 4.1 Generate the frame-8 and frame-3 measurement annexes (`dev/scripts/mockup-measure.sh`) and render the frames
+- [x] 4.2 `:shared:resources` strings: title, field labels, bio supporting text, privacy note, close content description, edit-button label, moderated / invalid / load-error messages
+- [x] 4.3 `screens/profileedit/EditProfileUiState.kt` — phases + pure `editProfileUiState(...)` projection (code-point counters, over-limit flags, dirty check, `saveEnabled`)
+- [x] 4.4 `EditProfileViewModel` — self-id resolve + prefill read, retry, field handlers, synchronous in-flight claim, `NonCancellable` PATCH leg, `saved` one-shot, inline error state
+- [x] 4.5 `EditProfileScreen` per frame 8 (top bar ✕ + title + filled "Simpan"; letter avatar, no camera badge; two outlined fields with counters + supporting text; privacy note; scroll + IME padding; light/dark)
+- [x] 4.6 commonTest: projection gate table; VM prefill, retry after a failed read, double-tap → one save, each outcome's state
+- [x] 4.7 Robolectric `EditProfileScreenTest` (add to the Release-variant exclude): prefill + counters, gate, success → `onSaved` once, moderated/invalid/network messages keep text, retry, no username / camera control
 
 ## 5. Mobile — navigation + entry points
 
-- [ ] 5.1 `EditProfileRoute` NavKey + `AppNavSerialization` registration + `AppEntryProvider` entry (pop on close / save)
-- [ ] 5.2 `ProfileScreen`: self-only full-width "Edit Profil" `FilledTonalButton` + `onEditProfile`; thread it through `AppShellScreen` and the `HomeRoute` entry
-- [ ] 5.3 `SettingsScreen`: AKUN "Edit profil" row → `onOpenEditProfile` (no longer `onComingSoon`); wire in `AppEntryProvider`
-- [ ] 5.4 Tests: `ProfileScreenTest` self shows button + invokes callback, other-user has none; `SettingsScreen` row pushes `EditProfileRoute` without "Segera hadir"; nav serialization round-trip; `[HomeRoute, EditProfileRoute]` pops to `[HomeRoute]` on save
-- [ ] 5.5 Update the existing tests that assert the old behaviour (self profile has no edit control; "Edit profil" is a deferred row)
+- [x] 5.1 `EditProfileRoute` NavKey + `AppNavSerialization` registration + `AppEntryProvider` entry (pop on close / save)
+- [x] 5.2 `ProfileScreen`: self-only full-width "Edit Profil" `FilledTonalButton` + `onEditProfile`; thread it through `AppShellScreen` and the `HomeRoute` entry
+- [x] 5.3 `SettingsScreen`: AKUN "Edit profil" row → `onOpenEditProfile` (no longer `onComingSoon`); wire in `AppEntryProvider`
+- [x] 5.4 Tests: `ProfileScreenTest` self shows button + invokes callback, other-user has none; `SettingsScreen` row pushes `EditProfileRoute` without "Segera hadir"; nav serialization round-trip; `[HomeRoute, EditProfileRoute]` pops to `[HomeRoute]` on save
+- [x] 5.5 Update the existing tests that assert the old behaviour (self profile has no edit control; "Edit profil" is a deferred row) — none asserted either (the deferred-row test uses "Kelola langganan"); the new positive + other-user negative cases cover it
 
 ## 6. Docs
 
-- [ ] 6.1 `docs/06` § Content Moderation: "Profile text moderation" paragraph (Layer 1 + 2 reject on any hit, no queue row, no Layer 3)
-- [ ] 6.2 `docs/02` § content limits: note the `PATCH /api/v1/user/profile` writer
-- [ ] 6.3 `docs/05`: list the endpoint where the user write routes are listed (if such a list exists)
+- [x] 6.1 `docs/06` § Content Moderation: "Profile text moderation" paragraph (Layer 1 + 2 reject on any hit, no queue row, no Layer 3)
+- [x] 6.2 `docs/02` § content limits: note the `PATCH /api/v1/user/profile` writer
+- [x] 6.3 `docs/05`: list the endpoint where the user write routes are listed (if such a list exists)
 
 ## 7. Verification
 
