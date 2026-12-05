@@ -324,10 +324,15 @@ fun Application.module() {
     installKtorServerTelemetry()
 
     // ClientIpExtractor MUST run before auth, rate-limit, and any business handler.
-    // It populates `call.clientIp` via the canonical CF-Connecting-IP →
-    // XFF-first → remoteHost ladder. Direct `X-Forwarded-For` reads outside
-    // ClientIpExtractor.kt are forbidden by the `RawXForwardedForRule` Detekt rule.
-    install(ClientIpExtractorPlugin)
+    // It populates `call.clientIp` via the ladder trusted CF-Connecting-IP →
+    // rightmost (GFE-appended) XFF hop → remoteAddress. CF-Connecting-IP is trusted
+    // only when our Cloudflare Transform Rule's X-Origin-Verify header matches this
+    // slot (#530); an unset slot keeps the pre-#530 behaviour (fail-soft, WARN at boot).
+    // Direct `X-Forwarded-For` reads outside ClientIpExtractor.kt are forbidden by the
+    // `RawXForwardedForRule` Detekt rule.
+    install(ClientIpExtractorPlugin) {
+        originSecret = otelSecrets.resolve("cloudflare-origin-secret")
+    }
 
     install(ContentNegotiation) {
         // ONE shared Json (docs/11 §3.3; 01-#14) — see common/AppJson.kt.

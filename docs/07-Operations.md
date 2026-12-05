@@ -110,7 +110,7 @@ Direct SQL console access is never exposed to admin users — every administrati
 
   Keys are listed in `05-Implementation.md` § Rate Limiting Layer 1. Only failures count (a successful login hands its slots back), so the `smoke-admin-*.sh` scripts' successful logins are free. The login smoke's one wrong-password POST per run still counts against the test email, and its phantom POST against the IP. So run it at most 5× per 15 min and **20× per 24 h** per test email. The 21st run in a day is 429'd on every step, including its successful login, until the oldest failure ages out or you use the break-glass below.
 
-  A throttle returns 429 + `Retry-After` plus a banner, and a WARN `event=admin_login_throttled axis=<ip|email|email_lockout|concurrency>` in Cloud Logging. It fails open if Redis is down; the gate stays in force. The IP tier is spoofable until #530's origin check, so the email tiers and the gate are the real bounds.
+  A throttle returns 429 + `Retry-After` plus a banner, and a WARN `event=admin_login_throttled axis=<ip|email|email_lockout|concurrency>` in Cloud Logging. It fails open if Redis is down; the gate stays in force. The IP tier holds only while the origin-secret check is wired (§ Secret Management Runbook → Cloudflare origin secret); with the slot unset it is spoofable, so the email tiers and the gate are the bounds that always hold.
 
   **Break-glass when the operator's own address is locked out** (anyone who knows it can do this until IAP):
   1. Compute `h=$(printf %s "$EMAIL" | openssl dgst -sha256 -binary | openssl base64 -A | tr '+/' '-_' | tr -d '=')`.
@@ -254,6 +254,52 @@ gcloud secrets add-iam-policy-binding <slot> \
 - production (`nearyou-production` project): to be filled in after the first production tag-deploy provisions the project.
 
 Rotating an existing slot's value needs no extra step — IAM is bound per-slot; only new-slot creation hits this. Precedent: `health-check-endpoints` (PR #54) task 11.1 surfaced the gap when adding the `staging-supabase-url` slot.
+
+### Cloudflare origin secret (`cloudflare-origin-secret`, #530)
+
+`ClientIpExtractor` trusts `CF-Connecting-IP` only when the request carries `X-Origin-Verify: <secret>`, a header that only our Cloudflare zone's Transform Rule sets (`05-Implementation.md` § Client IP Extraction). The same value lives in two places, the Secret Manager slot and the Transform Rule, and **must never be printed, pasted into chat, or typed by an agent**.
+
+**First-time setup (staging; production repeats it with the unprefixed slot).** Do this before any deploy that maps the slot: `--set-secrets` against a missing slot fails the deploy.
+
+```bash
+# 1. Create the slot straight from the generator (value never shown)
+openssl rand -hex 32 | tr -d '\n' | gcloud secrets create staging-cloudflare-origin-secret \
+    --project=nearyou-staging --replication-policy=automatic --data-file=-
+
+# 2. Grant the runtime SA (new slots don't inherit bindings — see above)
+gcloud secrets add-iam-policy-binding staging-cloudflare-origin-secret --project=nearyou-staging \
+    --member="serviceAccount:27815942904-compute@developer.gserviceaccount.com" \
+    --role=roles/secretmanager.secretAccessor
+
+# 3. Put the value on the clipboard only
+gcloud secrets versions access latest --secret=staging-cloudflare-origin-secret \
+    --project=nearyou-staging | pbcopy
+```
+
+4. Cloudflare dashboard → `nearyou.id` → Rules → Transform Rules → **Modify Request Header** → Create rule:
+   - name `api-staging: origin secret (#530)`
+   - custom filter expression `http.host eq "api-staging.nearyou.id"`
+   - action **Set static**: header `X-Origin-Verify`, value = paste (⌘V)
+   - Deploy.
+5. Clear the clipboard: `pbcopy < /dev/null`.
+6. Deploy (merge, or re-run `deploy-staging.yml`). Cloud Logging must **not** show `event=client_ip_origin_secret_unset` for the new revision.
+7. Smoke: `dev/scripts/smoke-client-ip-origin-check.sh`.
+
+**Order matters.** Have the rule in place before (or together with) the first deploy that maps the slot. With the slot set but no rule, every Cloudflare-proxied request fails the check and is keyed on a Cloudflare edge IP, so many users share one limiter bucket.
+
+**Rotation (no mismatch window).**
+1. Add a version holding `NEW,OLD` without printing either value:
+   ```bash
+   OLD=$(gcloud secrets versions access latest --secret=staging-cloudflare-origin-secret --project=nearyou-staging)
+   NEW=$(openssl rand -hex 32)
+   printf '%s,%s' "$NEW" "$OLD" | gcloud secrets versions add staging-cloudflare-origin-secret --project=nearyou-staging --data-file=-
+   printf '%s' "$NEW" | pbcopy
+   ```
+   Redeploy.
+2. Edit the Transform Rule value: paste NEW, deploy the rule, then `pbcopy < /dev/null`.
+3. Add a version holding only `NEW` (`gcloud secrets versions access latest --secret=staging-cloudflare-origin-secret --project=nearyou-staging | cut -d, -f1 | tr -d '\n' | gcloud secrets versions add staging-cloudflare-origin-secret --project=nearyou-staging --data-file=-`), then redeploy.
+
+**Rollback.** Add a version holding just a comma (`printf ',' | gcloud secrets versions add staging-cloudflare-origin-secret --project=nearyou-staging --data-file=-`; Secret Manager may refuse an empty payload, and a comma-only value parses to no secrets) and redeploy. The extractor returns to unset mode (pre-#530 behaviour, WARN at boot). Do not delete the slot while the mapping exists, because that fails deploys. Toggling the DNS record to DNS-only is also safe: the check then fails, and the IP comes from the rightmost `X-Forwarded-For` hop, which is the real client when traffic is not proxied.
 
 ## Moderation Runbook
 

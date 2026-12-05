@@ -71,7 +71,7 @@ Chat flow: Ktor is the authoritative publisher — client writes via REST, Ktor 
 
 **In-transit encryption**: all client-to-server channels use TLS (HTTPS for REST, WSS for Realtime); Supabase and Cloudflare endpoints mandate TLS 1.2+ by default.
 
-**Client IP origin**: all inbound traffic transits Cloudflare; Ktor extracts the real client IP from `CF-Connecting-IP`, not `X-Forwarded-For`. Middleware, Cloud Armor allowlist configuration, spoof protection: `05-Implementation.md` "Cloudflare-Fronted IP Extraction".
+**Client IP origin**: public traffic transits Cloudflare. Ktor takes the real client IP from `CF-Connecting-IP` only when our zone's secret `X-Origin-Verify` header matches the `cloudflare-origin-secret` slot. Otherwise it uses the rightmost `X-Forwarded-For` hop, which Google's front end appends, and never a client-supplied entry. Ladder, trust gate and spoof protection: `05-Implementation.md` § Client IP Extraction. Ingress control (LB + Cloud Armor/IAP) is BARU-1b.
 
 **CSAM detection trigger path**: the Cloudflare CSAM Scanning Tool emits no webhooks — it blocks matched URLs (HTTP 451) + sends a daily email — so `/internal/csam-webhook` is NOT triggered by Cloudflare directly. Invoked by one of:
 
@@ -279,7 +279,7 @@ Parity ~90% with prod; the main gap, cross-region latency, is not replicable loc
 
 **Subdomain map**: `api-staging.nearyou.id` (Ktor API **and, today, the Admin Panel at `/admin/*`** — the Cloud Run domain mapping resolves to `ghs.googlehosted.com`, i.e. not yet behind Cloudflare), `admin-staging.nearyou.id` (Admin Panel — **target**, pending the separate service + IAP per Open Decision #13; DESIGN), `img-staging.nearyou.id` (Cloudflare Images delivery).
 
-**Secret Manager namespace**: all staging secrets prefixed `staging-*` in GCP Secret Manager (e.g. `staging-ktor-rsa-private-key`, `staging-supabase-jwt-secret`, `staging-revenuecat-webhook-secret`, `staging-jitter-secret`, `staging-age-private-key`, `staging-csam-archive-aes-key`, `staging-admin-app-db-connection-string`, `staging-firebase-admin-sa`, `staging-apns-key-p8`, `staging-resend-api-key`). Production keeps the current names (e.g. `ktor-rsa-private-key`), implicitly namespaced `prod-*` going forward; a migration script renames production slots in Pre-Phase 1.
+**Secret Manager namespace**: all staging secrets prefixed `staging-*` in GCP Secret Manager (e.g. `staging-ktor-rsa-private-key`, `staging-supabase-jwt-secret`, `staging-revenuecat-webhook-secret`, `staging-cloudflare-origin-secret`, `staging-jitter-secret`, `staging-age-private-key`, `staging-csam-archive-aes-key`, `staging-admin-app-db-connection-string`, `staging-firebase-admin-sa`, `staging-apns-key-p8`, `staging-resend-api-key`). Production keeps the current names (e.g. `ktor-rsa-private-key`), implicitly namespaced `prod-*` going forward; a migration script renames production slots in Pre-Phase 1.
 
 **Staging data policy**: synthetic seed data only; no production PII ever copied to staging; the DB can be nuked + reseeded without audit-trail concerns; `rejected_identifiers` and `csam_detection_archive` always empty (reset on deploy).
 

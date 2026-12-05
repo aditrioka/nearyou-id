@@ -6,12 +6,13 @@ import java.net.InetAddress
  * Guards the `INET`-typed columns (`admin_sessions.ip`,
  * `admin_actions_log.ip`) against non-literal `clientIp` values.
  *
- * `call.clientIp` (per the `client-ip-extraction` capability) resolves to
- * `CF-Connecting-IP` → first `X-Forwarded-For` entry → `remoteHost` → the
- * literal `"unknown"`. In production behind Cloudflare the first source is a
- * valid IP, but the `remoteHost` fallback can be a hostname (`"localhost"`)
- * and the last-resort fallback is the non-IP string `"unknown"` — both of
- * which Postgres rejects at the `?::inet` cast, throwing a `PSQLException`
+ * `call.clientIp` (per the `client-ip-extraction` capability) resolves to a
+ * trusted `CF-Connecting-IP` → the rightmost `X-Forwarded-For` hop →
+ * `remoteAddress` → the literal `"unknown"`. The two header rungs are
+ * validated with [isInetLiteral] by the extractor itself, but the
+ * `remoteAddress` fallback can be a non-literal (a test engine's
+ * `"localhost"`, Ktor's own `"unknown"`) and the last resort is `"unknown"`;
+ * Postgres rejects both at the `?::inet` cast, throwing a `PSQLException`
  * out of the login / audit INSERT (→ HTTP 500, and worse, a 500 on a
  * failure path breaks the no-enumeration contract).
  *
