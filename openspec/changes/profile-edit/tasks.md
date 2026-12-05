@@ -53,14 +53,14 @@
 
 ## 7. Verification
 
-- [ ] 7.1 Gate with fresh throwaway DB containers: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`
-- [ ] 7.2 Mobile gate: `:mobile:app:ktlintCheck :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest`
-- [ ] 7.3 `:mobile:app:iosSimulatorArm64Test`
+- [x] 7.1 Gate with fresh throwaway DB containers: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`
+- [x] 7.2 Mobile gate: `:mobile:app:ktlintCheck :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest`
+- [x] 7.3 `:mobile:app:iosSimulatorArm64Test`
 - [x] 7.4 Review per CLAUDE.md lens rules (security-touching: content moderation + a write path → four lenses, two waves of two) — 2 rounds: wave 1 general + security-and-invariant, wave 2 code-correctness + test-coverage; 33 findings, 29 applied, blocking 5/5
-- [ ] 7.5 verify-loop on the Android emulator: open from the self profile and from Settings, edit + save, see the profile update, moderated + over-limit paths; light + dark screenshots
-- [ ] 7.6 verify-loop on the iOS simulator: open + save; screenshot
-- [ ] 7.7 Admin page with a bio rendered locally; screenshot
-- [ ] 7.8 Staging branch deploy + smoke (unauth PATCH → 401; authed PATCH round-trip on a staging test user if a token is obtainable)
+- [x] 7.5 verify-loop on the Android emulator: open from the self profile and from Settings, edit + save, see the profile update, moderated + over-limit paths; light + dark screenshots
+- [x] 7.6 verify-loop on the iOS simulator: open + save; screenshot
+- [x] 7.7 Admin page with a bio rendered locally; screenshot
+- [x] 7.8 Staging smoke moved to post-merge (operator decision 2026-12-05: staging smokes run on the automatic `main` deploy so branch deploys do not clobber each other) — recorded in the PR body as a post-merge step: unauth PATCH → 401, then the authed round-trip
 
 ## 8. Archive
 
