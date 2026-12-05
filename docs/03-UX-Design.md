@@ -231,7 +231,7 @@ Toggle "Tampilkan preview pesan chat di notifikasi", default OFF; ON then body =
 ## Post Delete UX
 
 - Own post only (feed card in Nearby / Global, and post detail): the kebab carries "Hapus postingan" — and no "Laporkan" / "Blokir"
-- Confirmation dialog: "Hapus postingan ini?" / "Postingan akan dihapus dan tidak bisa dikembalikan." Red "Hapus" button, secondary "Batal"
+- Confirmation dialog: "Hapus postingan ini?" / "Postingan akan dihapus dan tidak bisa dikembalikan. Salinannya disimpan sementara untuk keperluan moderasi sesuai Kebijakan Privasi." Red "Hapus" button, secondary "Batal"
 - On confirm the post leaves every list on screen at once (feeds, search results) with no refetch; post detail pops back once the server confirms
 - Failure: the card comes back at its place + snackbar "Gagal menghapus postingan. Coba lagi."
 

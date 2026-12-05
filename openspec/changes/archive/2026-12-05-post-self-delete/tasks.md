@@ -41,7 +41,7 @@
 
 ## 3. Mobile — shared deletion seam, strings, dialog
 
-- [x] 3.1 Add strings to `:shared:resources` `values/strings.xml`: `post_delete_action` "Hapus postingan", `post_delete_title` "Hapus postingan ini?", `post_delete_body` "Postingan akan dihapus dan tidak bisa dikembalikan.", `post_delete_failed` "Gagal menghapus postingan. Coba lagi."
+- [x] 3.1 Add strings to `:shared:resources` `values/strings.xml`: `post_delete_action` "Hapus postingan", `post_delete_title` "Hapus postingan ini?", `post_delete_body` "Postingan akan dihapus dan tidak bisa dikembalikan. Salinannya disimpan sementara untuk keperluan moderasi sesuai Kebijakan Privasi." (the second sentence added after archive on the operator's UU PDP answer), `post_delete_failed` "Gagal menghapus postingan. Coba lagi."
 - [x] 3.2 Add `data/post/PostDeleteRepository.kt` and `PostDeleteOutcome`:
   - `DELETE /api/v1/posts/{id}`: 204 → `Deleted`, anything else or a transport failure → `NetworkError`;
   - `deletedPostIds` StateFlow, marked before the request and unmarked on `NetworkError`;
@@ -101,6 +101,11 @@
 - [x] 7.1 Run the gate on fresh throwaway DB containers (`docs/13` § 5): `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, then `:mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest`, then `:mobile:app:iosSimulatorArm64Test`.
 - [x] 7.2 Sub-agent review. Use four lenses, because the change touches a moderation-adjacent author-only write and a raw-`posts` read. Run them in two waves of two, and apply the findings.
 - [x] 7.3 Manual verification with `verify-loop` on the Android emulator and the iOS simulator. Cover: the own-post feed kebab → dialog → card gone; post-detail delete → pop-back with the feed updated; a non-authored post has no delete item; the chat embed of a deleted post shows the deleted card. Put screenshots in the PR body.
-- [ ] 7.4 Pre-archive staging check. Runtime-impacting backend: a staging branch deploy + smoke, `DELETE` against a staging post via the real sign-in. If the gcloud mutation is classifier-blocked, hand the deploy to the operator in the PR body. **Handed to the operator** (the gcloud mutation is classifier-blocked in-session). The archive went ahead under an explicit DoD waiver recorded in the PR body § Operator actions.
+- [ ] 7.4 Pre-archive staging check. Runtime-impacting backend: a staging branch deploy + smoke, `DELETE` against a staging post via the real sign-in. If the gcloud mutation is classifier-blocked, hand the deploy to the operator in the PR body. **Handed to the operator** (the gcloud mutation is classifier-blocked in-session). The archive went ahead under an explicit DoD waiver recorded in the PR body § Operator actions. The operator chose to smoke it after merge, on the automatic `main` staging deploy.
 - [x] 7.5 At archive, refresh the `mobile-chat-embedded-posts` Purpose ("hard-deleted … post telah dihapus" → deleted, "Post ini sudah dihapus").
 - [x] 7.6 At archive, write the Purposes for the new `post-deletion` and `mobile-post-deletion` specs from proposal § Why / § What Changes (the archive's "TBD - created by archiving" gate), and hand-edit two existing Purposes: `referral-grant-worker` ("≥ 2 posts" → posts that are not deleted) and `chat-embedded-posts` (add the list-read soft-delete projection beside the send path).
+
+## 8. Post-archive operator decisions (2026-12-05)
+
+- [x] 8.1 #617, option (b): `JdbcLayer3ModerationWriter.applyAutoHideAndQueue` still writes the `moderation_queue` row when the target post or reply is already soft-deleted. The flip stays skipped. Amend the `text-moderation-perspective-api-layer` soft-delete paragraph and scenario (canonical spec + this change's delta), and update the writer integration test (post + reply, retry stays one row).
+- [x] 8.2 Delete-dialog copy, UU PDP transparency: `post_delete_body` gains "Salinannya disimpan sementara untuk keperluan moderasi sesuai Kebijakan Privasi." Update docs/02, docs/03, the `mobile-post-deletion` spec (canonical + delta) and the feed and detail dialog tests.

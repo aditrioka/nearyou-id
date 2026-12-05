@@ -36,6 +36,7 @@ An author cannot delete their own post. `docs/02-Product.md` § 2 says posts are
 - `mobile-global-timeline` / `mobile-nearby-timeline`: the pure projection takes the session-deleted set and drops those posts (the hard-limit state is still decided from the raw page), and the ViewModel's `uiState` `combine` gains the shared `deletedPostIds`.
 - `mobile-search`: the pure projection takes the session-deleted set and drops those hits; `SearchViewModel` takes `deletedPostIds` as a required input and folds it into its held state.
 - `mobile-post-detail` (screen): the reply delete dialog moved out of `PostDetailReplies.kt`; both delete confirmations render from `PostDetailScreen.kt` through the shared `DeleteConfirmDialog`.
+- `text-moderation-perspective-api-layer`: when a Layer-3 AutoHide lands on a post or reply its author already soft-deleted, the queue row is still written. The `is_auto_hidden` flip is still skipped. This was decided after archive (operator, #617); self-delete makes the race reachable.
 - `mobile-content-report`: the own-post scenario says the card offers no "Laporkan" item, instead of "renders no report kebab". An own-post card now has a kebab that carries only "Hapus postingan".
 
 ## Impact
