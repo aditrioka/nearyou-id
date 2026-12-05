@@ -844,6 +844,7 @@ class PostDetailViewModelTest {
             viewModel.onDeletePostConfirmed()
             viewModel.onDeletePostClicked()
             viewModel.onDeletePostConfirmed()
+            assertFalse(viewModel.ui.postDeleteConfirm, "a confirm while in flight closes the dialog (no dead dialog)")
             backend.gate!!.complete(Unit)
             advanceUntilIdle()
             assertEquals(listOf("p1"), backend.requests, "the in-flight guard drops the second confirm")

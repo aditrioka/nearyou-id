@@ -48,7 +48,7 @@
   - bound as a Koin `single` in `MobileModule`.
 - [x] 3.3 Extract `ui/components/DeleteConfirmDialog.kt` (title, body, testTag, onConfirm, onDismiss) from `DeleteReplyDialog`. Re-point the reply dialog to it, keeping its copy and tag (design D7).
 - [x] 3.4 Align `chat_shared_post_deleted` from "Postingan telah dihapus" to the canonical `docs/02` § Embedded Post Behavior / `docs/03` copy "Post ini sudah dihapus". The deleted card now shows for soft-deletes too, so the canonical copy should be the one rendered.
-- [x] 3.5 commonTest `PostDeleteRepositoryTest` (MockEngine): 204 maps to Deleted and marks the id; 500 and a transport failure map to NetworkError and unmark it; the id is marked while the request is in flight. VM tests use the real repository over a `MockEngine` whose handler awaits a `CompletableDeferred` gate, so the mark/unmark logic is never faked.
+- [x] 3.5 commonTest `PostDeleteRepositoryTest` (MockEngine): 204 maps to Deleted and marks the id; 500 and a transport failure map to NetworkError and unmark it; the id is marked while the request is in flight. VM tests use the real repository through its `internal` `send` constructor seam (commonTest `FakePostDeleteBackend`, with an optional `CompletableDeferred` gate), so only the network leg is swapped and the mark/unmark logic is never faked. `MockEngine` runs on its own dispatcher, so only the repository test uses it.
 
 ## 4. Mobile — feed cards (Nearby + Global)
 

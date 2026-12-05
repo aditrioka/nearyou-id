@@ -391,7 +391,11 @@ class PostDetailViewModel(
      */
     fun onDeletePostConfirmed() {
         val before = state.value
-        if (before.postDeleteInFlight || !before.isAuthor) return
+        if (before.postDeleteInFlight || !before.isAuthor) {
+            // Never leave a dead dialog open: a confirm while the first delete is in flight just closes it.
+            state.update { it.copy(postDeleteConfirm = false) }
+            return
+        }
         state.update { it.copy(postDeleteConfirm = false, postDeleteInFlight = true) }
         viewModelScope.launch {
             val outcome = withContext(NonCancellable) { postDeleteRepository.delete(postId) }
