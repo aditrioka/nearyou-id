@@ -7,9 +7,9 @@ import id.nearyou.app.data.consent.V2_DEFAULT_CONSENT
 /**
  * Mirrors the account's server consent onto the device (`consent-read-reconcile`): reads
  * `GET /api/v1/user/consent`, writes the triple to the durable [ConsentSnapshotStore], and applies the
- * `crash` value at once ([onCrashConsentChanged] → `CrashReportingController.applyConsent`). Run on sign-in
- * (by `AuthRepository`) and on consent-Settings entry, so a returning account on a new device honors its
- * server-side choices instead of the V2 defaults.
+ * `crash` value at once ([onCrashConsentChanged] → `CrashReportingController.applyConsent`). Run at session start
+ * (`AuthRepository` sign-in and the debug test-login activities) and on consent-Settings entry, so a returning
+ * account on a new device honors its server-side choices instead of the V2 defaults.
  *
  * The snapshot doubles as the RootRouter re-gate's "consent confirmed on this device" flag, and the server
  * cannot tell never-confirmed V2 defaults from confirmed ones. So a V2-default read is NOT written into an
