@@ -13,14 +13,17 @@
 #      A failure on 1 or 2 means a forged value was honoured: the slot is unset (default
 #      mode), or Google's front end does not append exactly one hop at the end of the
 #      XFF list (the hop-depth assumption, docs/05 § Client IP Extraction).
-#   3. Through Cloudflare, cross-path. Right after spray 1 fills the bucket of its egress
-#      IP (E1), open fresh connections through Cloudflare. Each first reads
-#      `/cdn-cgi/trace` (its egress IP as Cloudflare sees it), then sends `/health/live`
-#      on the same connection. The NAT rotates per connection; once one leaves from E1,
-#      its `/health/live` must be 429, the same real-IP bucket. A 200 there means the
-#      Cloudflare path keys on something else, i.e. the Cloudflare edge IP (a
-#      slot/Transform-Rule mismatch). E1 comes from Cloud Run's request log (read-only
-#      gcloud) only when no 429 shows up, to tell a FAIL from an INCONCLUSIVE run.
+#   3. Through Cloudflare, cross-path. One Cloudflare connection reads `/cdn-cgi/trace`
+#      (its egress IP E, as Cloudflare sees it), then sends 60 `/health/live`, filling
+#      the bucket the app keys that path on. Then single direct `*.run.app` requests,
+#      each on a fresh connection; the NAT rotates the egress IP per connection. Phase 1
+#      proved the direct path keys on the egress IP, so a direct 429 means a real-IP
+#      bucket was filled through Cloudflare: PASS. Under a Cloudflare edge-IP key (a
+#      slot/Transform-Rule mismatch) no direct request can ever hit it. If none shows up
+#      in ~45 s, Cloud Run's request log (read-only gcloud) tells FAIL (a direct request
+#      from E got 200) from INCONCLUSIVE (none left from E).
+#      Cloudflare answers 403 to a client-supplied `CF-Connecting-IP`, so this phase
+#      forges `X-Forwarded-For` only.
 #
 # Usage:
 #   dev/scripts/smoke-client-ip-origin-check.sh          # slot + Transform Rule live
@@ -78,43 +81,51 @@ phase() {
 
 drain() { echo "Waiting 65 s for the bucket to drain…"; sleep 65; }
 
-# Phase 3. Must run within ~50 s of phase 1 (the window keeps E1's bucket full).
+# Phase 3 (see the header). Needs a drained bucket for every egress IP of the NAT pool.
 cross_path() {
-  local deadline=$((SECONDS + 45)) out ip code seen="" e1
+  local args=(-4 -s --max-time 10 "$API/cdn-cgi/trace") out e codes deadline start i code query hits
+  for i in $(seq 1 60); do
+    args+=(--next -4 -s -o /dev/null -w 'status=%{http_code}\n' --max-time 10
+      -H "User-Agent: smoke-530-cf-fill" -H "X-Forwarded-For: 198.51.100.$i" "$API/health/live")
+  done
+  out="$(curl "${args[@]}" || true)"
+  e="$(sed -n 's/^ip=//p' <<<"$out")"
+  codes="$(sed -n 's/^status=//p' <<<"$out" | sort | uniq -c | tr -s ' ' | tr '\n' ',')"
+  [[ -n "$e" && "$codes" == " 60 200," ]] || { echo "FAIL [through Cloudflare]: fill spray from '$e' got$codes"; exit 1; }
+  echo "Filled the Cloudflare-path bucket from egress $e (60 x 200); probing direct connections…"
+  start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  deadline=$((SECONDS + 45))
   while ((SECONDS < deadline)); do
-    out="$(curl -4 -s --max-time 10 "$API/cdn-cgi/trace" \
-      --next -4 -s -o /dev/null -w 'status=%{http_code}\n' --max-time 10 \
-      -H "User-Agent: smoke-530-cross" -H "X-Forwarded-For: 198.51.100.250" \
-      -H "CF-Connecting-IP: 203.0.113.250" "$API/health/live" || true)"
-    ip="$(sed -n 's/^ip=//p' <<<"$out")"
-    code="$(sed -n 's/^status=//p' <<<"$out")"
-    seen="$seen $ip=$code"
+    code="$(curl -4 -s -o /dev/null -w '%{http_code}' --max-time 10 -H "User-Agent: smoke-530-cf-probe" \
+      -H "X-Forwarded-For: 198.51.100.251" "$ORIGIN/health/live" || true)"
     if [[ "$code" == "429" ]]; then
-      echo "ok [through Cloudflare]: a connection from $ip got 429: it shares the direct-path real-IP bucket"
+      echo "ok [through Cloudflare]: a direct connection got 429: the Cloudflare path filled a real-IP bucket"
       return 0
     fi
+    sleep 1 # ≤ ~45 probes: even all on one other egress IP they stay under its cap of 60
   done
-  echo "No Cloudflare connection hit the full bucket; attempts (egress=status):$seen"
-  query="resource.type=\"cloud_run_revision\" AND httpRequest.userAgent=\"smoke-530-direct\" AND timestamp>=\"$phase1_start\""
-  if e1="$(perl -e 'alarm 120; exec @ARGV or exit 127' gcloud logging read "$query" --project="$PROJECT" \
-      --limit=5 --format='value(httpRequest.remoteIp)' 2>/dev/null | sort -u | head -1)" && [[ -n "$e1" ]]; then
-    if [[ " $seen " == *" $e1=200 "* ]]; then
-      echo "FAIL [through Cloudflare]: a connection from the direct spray's IP $e1 got 200:" \
-        "the Cloudflare path is not keyed on the real client (slot / Transform Rule mismatch?)"
+  query="resource.type=\"cloud_run_revision\" AND httpRequest.userAgent=\"smoke-530-cf-probe\" AND timestamp>=\"$start\""
+  sleep 20 # log ingestion lag
+  if hits="$(perl -e 'alarm 120; exec @ARGV or exit 127' gcloud logging read "$query" --project="$PROJECT" \
+      --limit=500 --format='value(httpRequest.remoteIp,httpRequest.status)' 2>/dev/null | sort | uniq -c)"; then
+    echo "Direct probes by egress IP and status:"; echo "$hits"
+    if grep -qE "[[:space:]]$e[[:space:]]+200$" <<<"$hits"; then
+      echo "FAIL [through Cloudflare]: direct probes from $e got 200 after that IP filled the Cloudflare" \
+        "path: the Cloudflare path is not keyed on the real client (slot / Transform Rule mismatch?)"
       exit 1
     fi
-    echo "INCONCLUSIVE: no Cloudflare connection left from the direct spray's IP $e1; rerun"; exit 2
+    echo "INCONCLUSIVE: no direct probe left from $e; rerun"; exit 2
   fi
-  echo "INCONCLUSIVE: gcloud unavailable to look up the direct spray's IP; rerun"; exit 2
+  echo "INCONCLUSIVE: no direct 429 and gcloud unavailable to tell why; rerun"; exit 2
 }
 
 echo "mode=$MODE origin=$ORIGIN api=$API ghs=$GHS_IP"
 curl -4 -s -o /dev/null --max-time 15 "$ORIGIN/health/live" || true # wake the origin
 drain
-phase1_start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 phase "direct run.app" "$ORIGIN" direct
-cross_path
 drain
 # -k: test routing, not Google's managed certificate (an attacker would skip it too).
 phase "direct domain mapping" "$API" ghs --resolve "$HOST:443:$GHS_IP" -k
+drain
+cross_path
 echo "PASS"
