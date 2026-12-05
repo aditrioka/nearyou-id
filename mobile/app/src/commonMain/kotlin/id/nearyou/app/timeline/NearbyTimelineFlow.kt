@@ -56,7 +56,7 @@ sealed interface NearbyFetchResult {
  * The rate-limit hard cap is ALSO a `200` (empty `posts` + `upsell.hard`), so it is carried inside
  * [Loaded] (not a distinct member); the screen derives the hard/soft presentation from the parsed
  * [UpsellDto] flags. A terminal `401` (one that survived the shipped `Auth` `refreshTokens` because
- * the refresh itself failed) maps to [SessionExpired] (mobile-session-expiry-and-proactive-refresh
+ * the refresh or its retry failed) maps to [SessionExpired] (mobile-session-expiry-and-proactive-refresh
  * D4) — the shipped `Auth` plugin + `SessionInvalidator` still own the actual re-route to sign-in;
  * this member only guarantees the brief pre-re-route render is a neutral redirect placeholder, never
  * the connectivity copy.

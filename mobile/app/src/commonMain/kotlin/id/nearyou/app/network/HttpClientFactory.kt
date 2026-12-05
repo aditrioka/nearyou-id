@@ -7,7 +7,10 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpRequestRetry
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.api.Send
+import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.plugins.auth.Auth
+import io.ktor.client.plugins.auth.AuthCircuitBreaker
 import io.ktor.client.plugins.auth.authProviders
 import io.ktor.client.plugins.auth.providers.BearerAuthProvider
 import io.ktor.client.plugins.auth.providers.BearerTokens
@@ -19,6 +22,7 @@ import io.ktor.client.plugins.logging.Logger
 import io.ktor.client.plugins.logging.Logging
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
 import kotlin.coroutines.cancellation.CancellationException
@@ -79,6 +83,11 @@ private class CoordinateMaskingLogger(
  *    shared with the proactive on-resume trigger, mobile-session-expiry-and-proactive-refresh D2);
  *    on refresh failure [TokenRefresher] invokes [SessionInvalidator.invalidate] (clears tokens +
  *    signals re-route) and the callback returns `null` so the plugin surfaces a terminal 401.
+ *  - `TerminalUnauthorized` guard, installed just before `Auth` so it wraps it (#595): a `401` on the
+ *    plugin's retry after a SUCCESSFUL refresh is terminal too, and goes through
+ *    [TokenRefresher.invalidateRejected] (single-flight, current-token-only). With the failed-refresh path
+ *    above, these are the only places the app invalidates on a `401`; repositories only map it to their
+ *    session-redirect state.
  *  - `Logging` — installed ONLY when [installLogging] (debug builds). `LogLevel.HEADERS`
  *    (never `ALL`, which would log the raw refresh-token request body) + a mandatory
  *    `sanitizeHeader` masking `Authorization` to `***` + a [CoordinateMaskingLogger] wrapper that
@@ -144,6 +153,13 @@ object HttpClientFactory {
                 }
                 exponentialDelay()
             }
+
+            // #595: Auth refreshes once per 401. A retry that STILL 401s with the just-refreshed token comes back
+            // as a plain 401 and nothing invalidates, stranding every screen on its "session expired" placeholder.
+            // Installed before Auth (HttpSend chains `interceptors.reversed()`, so the first-installed send hook is
+            // outermost) so it observes the call Auth finally returns; the guard's AuthCircuitBreaker check is what
+            // skips the pre-retry 401.
+            install(terminalUnauthorizedGuard(tokenRefresher))
 
             install(Auth) {
                 bearer {
@@ -221,6 +237,28 @@ object HttpClientFactory {
         }
     }
 }
+
+/**
+ * Invalidates the session when the bearer plugin's RETRY (sent with the just-refreshed access token) is still
+ * rejected with `401`. A `401` Auth returns without a retry is a failed refresh, which [TokenRefresher] has
+ * already invalidated; the refresh POST carries no bearer header; a signed-out request carries none either.
+ */
+private fun terminalUnauthorizedGuard(tokenRefresher: TokenRefresher) =
+    createClientPlugin("TerminalUnauthorized") {
+        on(Send) { request ->
+            val call = proceed(request)
+            // ponytail: keys on Ktor 3.4's executeWithNewToken tagging its retry with AuthCircuitBreaker; the
+            // AuthApiClientTest retry-401 / retry-200 pair fails loudly if a Ktor bump moves that tag. The bearer-header
+            // check also keeps the tagged refresh POST out: invalidating from inside the refresh leader would await
+            // the leader's own deferred and hang.
+            if (call.response.status == HttpStatusCode.Unauthorized && call.request.attributes.contains(AuthCircuitBreaker)) {
+                call.request.headers[HttpHeaders.Authorization]
+                    ?.removePrefix("Bearer ")
+                    ?.let { tokenRefresher.invalidateRejected(it) }
+            }
+            call
+        }
+    }
 
 /**
  * Drops the bearer plugin's cached `BearerTokens` so the next request re-runs `loadTokens` and reads the

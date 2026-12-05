@@ -42,12 +42,12 @@ PR #587 closed the appeal screen's own case locally: `AppealRepository` invalida
 
 ### D1 — One client plugin wrapping the `Auth` send hook, installed before `Auth`
 
-A tiny `createClientPlugin("TerminalUnauthorized") { on(Send) { … } }` in `HttpClientFactory.create` proceeds the request, inspects the **final** call, and returns it unchanged. `HttpSend` builds its interceptor chain from `interceptors.reversed()`, so the **first-installed** send interceptor is outermost. The guard is installed immediately before `install(Auth)`, which means it sees what `Auth` returns after its refresh/retry loop. A test pins this ordering: the guard fires on a retry `401` and stays silent on `401` → refresh → `200`.
+A tiny `createClientPlugin("TerminalUnauthorized") { on(Send) { … } }` in `HttpClientFactory.create` proceeds the request, inspects the **final** call, and returns it unchanged. `HttpSend` builds its interceptor chain from `interceptors.reversed()`, so the **first-installed** send interceptor is outermost. The guard is installed immediately before `install(Auth)`, which means it sees what `Auth` returns after its refresh/retry loop. The order is a readability choice, not a correctness one: D2's `AuthCircuitBreaker` condition is what skips the pre-retry `401`, so the guard would behave the same nested inside `Auth`. The tests pin the behavior: the guard fires on a retry `401` and stays silent on `401` → refresh → `200`.
 
 Alternatives considered:
 - *Per repository / per screen* (the #587 shape). Rejected: nine call sites, and each new feature would have to remember it. This is the patchwork the issue exists to remove.
 - *Inside `refreshTokens`*. Rejected: Ktor never calls it for the second `401`, because the provider has already left the candidate set.
-- *`client.plugin(HttpSend).intercept { }` after construction*. Rejected: it is appended, so it is the innermost interceptor. It would see the pre-retry `401` of every refreshable request, not the final one.
+- *`client.plugin(HttpSend).intercept { }` after construction*. Rejected: it is wired after construction, away from the `Auth` block it pairs with, and as the innermost interceptor it sees every intermediate call. A named plugin installed next to `Auth` keeps the pairing visible.
 - *`HttpResponseValidator`*. Rejected: it also runs on intermediate calls, and its order relative to `Auth` is an internal detail.
 
 ### D2 — "Post-refresh retry" = final `401` + `AuthCircuitBreaker` + an `Authorization` bearer

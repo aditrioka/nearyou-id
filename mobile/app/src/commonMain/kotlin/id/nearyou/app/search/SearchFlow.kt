@@ -31,7 +31,7 @@ interface SearchFlow {
 /**
  * Every search fetch maps to EXACTLY one member, keyed on the HTTP **status** / transport-failure type —
  * NOT on a parsed `error.code` — with no generic "load failed" fallthrough (design D4). A terminal `401`
- * (one that survived the shipped `Auth` `refreshTokens` because the refresh itself failed) maps to
+ * (one that survived the shipped `Auth` `refreshTokens` because the refresh or its retry failed) maps to
  * [SessionExpired] — the shipped `Auth` plugin + `SessionInvalidator` still own the actual re-route to
  * sign-in; this member only guarantees the brief pre-re-route render is a neutral redirect placeholder,
  * never the connectivity copy.

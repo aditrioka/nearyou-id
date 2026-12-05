@@ -33,7 +33,8 @@ None.
   - a superseded token;
   - a rejected retry while another refresh is in flight;
   - the existing paths staying unchanged.
-- `mobile-nearby-timeline`, `mobile-following-timeline`, `mobile-global-timeline`, `mobile-search`: MODIFY "Fetch outcome mapping is HTTP-status-driven with no generic fallthrough". The `401` bullet's cause "survived … because the refresh itself failed" becomes "the refresh failed, or the server rejected the refreshed token on the retry". The mapping itself is unchanged.
+- `mobile-nearby-timeline`, `mobile-following-timeline`, `mobile-global-timeline`, `mobile-search`: MODIFY "Fetch outcome mapping is HTTP-status-driven with no generic fallthrough". The `401` bullet's cause "survived … because the refresh itself failed" becomes "the refresh failed, or the server rejected the refreshed token on the retry". The mapping itself is unchanged; each adds a scenario for the retry-`401` case.
+- `mobile-premium-username`: MODIFY "Change-outcome mapping is HTTP-status-driven, reading the error code only to split same-status pairs", the same `401` cause rewording plus the same retry-`401` scenario.
 
 ## Impact
 
@@ -41,6 +42,7 @@ None.
   - `network/HttpClientFactory.kt` (new guard plugin);
   - `auth/TokenRefresher.kt` (`invalidateRejected`);
   - `appeal/AppealRepository.kt` + `di/MobileModule.kt` (drop the local invalidation and its `SessionInvalidator` dependency);
-  - tests: `AuthApiClientTest`, `TokenRefresherTest`, `AppealRepositoryTest`, `AppealScreenTest`, `FollowingTimelineScreenTest`.
+  - KDoc of the Nearby / Following / Global / Search flow outcome types (the `401` cause wording);
+  - tests: `AuthApiClientTest`, `TokenRefresherTest`, `AppealRepositoryTest`, `AppealScreenTest`, `FollowingTimelineScreenTest`, the Nearby / Following / Global / Search / Username repository tests, and the new `SessionInvalidationSourceGuardTest`.
 - **Backend / admin:** none. The backend already answers `401` for a rejected token, and this is a client-side handling fix. No wire change, migration or new string.
 - **Docs:** docs/11 §2.6, docs/05 § Session management.

@@ -39,8 +39,8 @@ A `401` on the plugin's retry of a request (the retry carries the just-refreshed
 #### Scenario: Refresh failure produces terminal 401 + store cleared by AuthRepository
 
 - **GIVEN** `SecureTokenStore` contains `TokenPair("at-stale", "rt-revoked", <past-epoch>)` AND the MockEngine responds 401 to the first request AND responds 401 to the subsequent refresh call (simulating `token_reuse_detected` per `auth-session` spec)
-- **WHEN** the request is issued via the `AuthRepository`-wrapped client
-- **THEN** `AuthRepository` observes the terminal 401, invokes `SecureTokenStore.clear()` (clearing BOTH access token AND refresh token AND expiration timestamp — not just the access token), AND emits a state event triggering `RootRouterScreen` to re-route to `SignInScreen`; the invalidation runs exactly once (the post-refresh guard adds no second invalidation for the same `401`)
+- **WHEN** the request is issued via the shared `HttpClient`
+- **THEN** the caller receives the terminal 401, AND `TokenRefresher` has invoked `SessionInvalidator.invalidate()`, which clears the store (BOTH access token AND refresh token AND expiration timestamp — not just the access token) AND signals `SessionExpiryEffect` to re-route to `SignInScreen`; the invalidation runs exactly once (the post-refresh guard adds no second invalidation for the same `401`)
 
 #### Scenario: Concurrent 401s during in-flight refresh queue and retry once
 
@@ -80,8 +80,8 @@ A `401` on the plugin's retry of a request (the retry carries the just-refreshed
 
 #### Scenario: Only the shared auth layer invalidates the session
 
-- **WHEN** scanning the `:mobile:app` commonMain sources (comments stripped)
-- **THEN** `SessionInvalidator.invalidate()` is called only from `auth/TokenRefresher.kt` — no repository, ViewModel or screen invalidates the session on its own
+- **WHEN** scanning every `:mobile:app` main source set, flavor source sets included (comments stripped)
+- **THEN** `SessionInvalidator.invalidate()` is called or referenced only from `auth/TokenRefresher.kt` — no repository, ViewModel, screen or debug activity invalidates the session on its own
 
 #### Scenario: Authorization header is sanitized in Ktor Logging plugin output
 

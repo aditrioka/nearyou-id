@@ -615,7 +615,7 @@ val mobileModule =
             )
         }
         single {
-            AppealRepository(get(), tokenStore = get(), sessionInvalidator = get(), diagnosticLog = get<DiagnosticSink>()::log)
+            AppealRepository(get(), tokenStore = get(), diagnosticLog = get<DiagnosticSink>()::log)
         }
         single<AppealFlow> { get<AppealRepository>() }
 

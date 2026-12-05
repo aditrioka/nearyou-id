@@ -1,6 +1,5 @@
 package id.nearyou.app.appeal
 
-import id.nearyou.app.auth.SessionInvalidator
 import id.nearyou.app.auth.TokenStore
 
 /**
@@ -13,12 +12,12 @@ import id.nearyou.app.auth.TokenStore
  * A null-token [status] read goes through the signed-in session — unless [tokenStore] holds no session, in
  * which case it is [AppealStatusOutcome.SessionExpired] with NO request (a 401 on the shared client would
  * fire the app-wide session-invalidation path instead of today's quiet re-sign-in redirect). A session-read
- * `401` always ends in [SessionInvalidator.invalidate] — the canonical clear + re-route + identity cleanup.
+ * `401` has already invalidated the session in the shared client (a rejected refresh, or a retry rejected
+ * after a successful one — #595), so this repository only maps it; it never invalidates on its own.
  */
 class AppealRepository(
     private val apiClient: AppealApiClient,
     private val tokenStore: TokenStore,
-    private val sessionInvalidator: SessionInvalidator,
     // Diagnostic sink for non-user-facing error detail (no-op default for tests). MUST NOT carry tokens.
     private val diagnosticLog: (String) -> Unit = {},
 ) : AppealFlow {
@@ -75,13 +74,9 @@ class AppealRepository(
             }
             is AppealStatusApiResult.HttpError ->
                 when (result.status) {
-                    401 -> {
-                        // A rejected refresh already invalidated (the store is cleared). A refresh that succeeded
-                        // but whose retry still 401s fires nothing (#595), so invalidate here: SessionExpiryEffect
-                        // then re-routes, captures the return destination and shows the notice (#581).
-                        if (appealToken == null && tokenStore.read() != null) sessionInvalidator.invalidate()
-                        AppealStatusOutcome.SessionExpired(viaSession = appealToken == null)
-                    }
+                    // Through the session client the shared HttpClient has already invalidated (#595), so
+                    // SessionExpiryEffect re-routes, captures the return destination and shows the notice (#581).
+                    401 -> AppealStatusOutcome.SessionExpired(viaSession = appealToken == null)
                     else -> AppealStatusOutcome.TransportError
                 }
         }

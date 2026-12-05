@@ -45,6 +45,9 @@ import kotlin.time.Clock
  * logout). A `429` (auth-endpoint-rate-limits) is treated like a transport failure — it throws
  * [RefreshRateLimitedException] and does NOT invalidate (a rate-limited refresh must never log the
  * user, or any single-flight follower, out over a transient cap).
+ *
+ * A refresh that SUCCEEDS but whose retried request still gets `401` is terminal too: the shared client's
+ * guard (`HttpClientFactory`) reports it through [invalidateRejected], single-flighted on the same lock.
  */
 class TokenRefresher(
     private val tokenStore: TokenStore,
@@ -93,9 +96,11 @@ class TokenRefresher(
             }
         } catch (cancellation: CancellationException) {
             // Module convention (mirrors AuthApiClient): never treat a CancellationException as a
-            // refresh FAILURE. Unreachable for the leader's own cancellation (suppressed above); kept so
-            // a stray CE is never republished to followers. The deferred is already completed inside the
-            // NonCancellable block, so no follower is left hanging.
+            // refresh FAILURE, and never republish a foreign CE to followers. The leader's own cancellation
+            // is suppressed above, but the round-trip itself can throw one (client/engine closed at
+            // teardown) before the deferred is completed: fail it as a transport-style error so no follower
+            // or `invalidateRejected` waiter hangs. A no-op when the deferred is already completed.
+            deferred.completeExceptionally(IllegalStateException("Token refresh was cancelled", cancellation))
             throw cancellation
         } catch (cause: Throwable) {
             // A real (non-cancellation) failure — publish it to any follower (so it does not hang),
@@ -107,6 +112,39 @@ class TokenRefresher(
             // acquisition must itself be uncancellable, or a cancelled leader would strand a finished
             // deferred in `inFlight` and trap the next caller as a follower of an already-done refresh.
             withContext(NonCancellable) { mutex.withLock { if (inFlight === deferred) inFlight = null } }
+        }
+    }
+
+    /**
+     * The server rejected [rejectedAccessToken] with a `401` on the bearer plugin's retry, i.e. AFTER a
+     * successful refresh (#595: user deleted, `token_version` bumped). Terminal, so invalidate the session
+     * exactly as a rejected refresh does, but only while the store still holds that token:
+     *  - concurrent rejected retries invalidate ONCE (the first clears the store, the rest no longer match);
+     *  - a token a newer refresh has superseded never ends the newer session. A sign-in writes the store
+     *    outside this lock, which is safe only because no sign-in starts while the rejected token is stored.
+     * An ACTIVE refresh decides first: await it (any outcome) and re-check. The check-then-invalidate holds
+     * [mutex], which a refresh leader needs to start, so no refresh interleaves between the two.
+     */
+    suspend fun invalidateRejected(rejectedAccessToken: String) {
+        while (true) {
+            val pending =
+                mutex.withLock {
+                    // A completed deferred whose leader has not reached its `finally` yet is NOT in flight.
+                    val active = inFlight?.takeIf { it.isActive }
+                    if (active == null && tokenStore.read()?.accessToken == rejectedAccessToken) {
+                        // NonCancellable like the refresh path: a caller popped mid-clear must not leave the store
+                        // cleared without the re-route signal.
+                        withContext(NonCancellable) { sessionInvalidator.invalidate() }
+                    }
+                    active
+                } ?: return
+            try {
+                pending.await()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                // The in-flight refresh failed (transport / 429): the store is unchanged, so re-check.
+            }
         }
     }
 
