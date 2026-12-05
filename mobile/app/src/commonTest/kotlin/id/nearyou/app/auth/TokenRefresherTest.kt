@@ -8,15 +8,22 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -254,5 +261,155 @@ class TokenRefresherTest {
             )
             assertEquals(0, store.clearCount, "neither the leader nor the follower is logged out")
             assertEquals(original, store.read(), "the token pair is preserved for both")
+        }
+
+    // #595 — the shared client's post-refresh-401 guard reports through invalidateRejected (design D3):
+    // single-flight with the refresh mutex, and only for the access token the store still holds.
+    @Test
+    fun invalidateRejected_currentToken_invalidatesExactlyOnce() =
+        runTest {
+            val store = InMemoryTokenStore(TokenPair("at-X", "rt-X", PAST_EPOCH))
+            val refresher = TokenRefresher(store, SessionInvalidator(store)) { 0L }
+
+            refresher.invalidateRejected("at-X")
+            refresher.invalidateRejected("at-X") // a sibling request's rejected retry, arriving second
+
+            assertEquals(1, store.clearCount, "the first rejection invalidates; the second no longer matches the store")
+            assertNull(store.read(), "the rejected pair is cleared")
+        }
+
+    @Test
+    fun invalidateRejected_supersededOrEmptyStore_isNoOp() =
+        runTest {
+            val newer = TokenPair("at-newer", "rt-newer", PAST_EPOCH)
+            val store = InMemoryTokenStore(newer)
+            TokenRefresher(store, SessionInvalidator(store)) { 0L }.invalidateRejected("at-X")
+            val empty = InMemoryTokenStore()
+            TokenRefresher(empty, SessionInvalidator(empty)) { 0L }.invalidateRejected("at-X")
+
+            assertEquals(newer, store.read(), "a newer session survives a superseded token's rejection")
+            assertEquals(0, store.clearCount + empty.clearCount, "neither store is invalidated")
+        }
+
+    @Test
+    fun invalidateRejected_duringARotatingRefresh_defersToIt_andKeepsTheNewPair() =
+        runTest {
+            val store = InMemoryTokenStore(TokenPair("at-X", "rt-X", PAST_EPOCH))
+            val invalidator = SessionInvalidator(store)
+            val leaderEnteredPost = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val httpClient =
+                client(store, invalidator) {
+                    leaderEnteredPost.complete(Unit)
+                    release.await()
+                    respond(REFRESH_OK_BODY, HttpStatusCode.OK, JSON_CT)
+                }
+            val refresher = TokenRefresher(store, invalidator) { 0L }
+
+            val leader = async { refresher.refresh(httpClient) }
+            leaderEnteredPost.await()
+            val rejection = async { refresher.invalidateRejected("at-X") }
+            runCurrent()
+            assertFalse(rejection.isCompleted, "the rejection waits for the in-flight refresh")
+            release.complete(Unit)
+            leader.await()
+            rejection.await()
+
+            assertEquals(0, store.clearCount, "the rotated pair supersedes the rejected token")
+            assertEquals(TokenPair("at-new", "rt-new", 900_000L), store.read())
+        }
+
+    @Test
+    fun invalidateRejected_duringAFailingRefresh_stillInvalidates() =
+        runTest {
+            val store = InMemoryTokenStore(TokenPair("at-X", "rt-X", PAST_EPOCH))
+            val invalidator = SessionInvalidator(store)
+            val leaderEnteredPost = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val httpClient =
+                client(store, invalidator) {
+                    leaderEnteredPost.complete(Unit)
+                    release.await()
+                    throw RuntimeException("connection reset")
+                }
+            val refresher = TokenRefresher(store, invalidator) { 0L }
+
+            val leader = async { runCatching { refresher.refresh(httpClient) } }
+            leaderEnteredPost.await()
+            val rejection = async { refresher.invalidateRejected("at-X") }
+            runCurrent()
+            assertFalse(rejection.isCompleted, "waits for the in-flight refresh to decide first")
+            assertEquals(0, store.clearCount)
+            release.complete(Unit)
+
+            assertTrue(leader.await().isFailure, "the in-flight refresh hit a transport failure")
+            rejection.await()
+            assertEquals(1, store.clearCount, "the store still holds the rejected token, so the session is invalidated")
+            assertNull(store.read())
+        }
+
+    @Test
+    fun invalidateRejected_concurrentCallersOnASuspendingStore_invalidateOnce() =
+        runTest {
+            // The production store suspends on every read/clear. Without the refresh mutex, two rejected retries
+            // would both read the matching token before either cleared it, and invalidate twice.
+            val backing = InMemoryTokenStore(TokenPair("at-X", "rt-X", PAST_EPOCH))
+            val store =
+                object : TokenStore by backing {
+                    override suspend fun read(): TokenPair? = backing.read().also { yield() }
+
+                    override suspend fun clear() {
+                        yield()
+                        backing.clear()
+                    }
+                }
+            val refresher = TokenRefresher(store, SessionInvalidator(store)) { 0L }
+
+            listOf(
+                async { refresher.invalidateRejected("at-X") },
+                async { refresher.invalidateRejected("at-X") },
+            ).awaitAll()
+
+            assertEquals(1, backing.clearCount, "the check-then-clear is atomic under the refresh mutex")
+        }
+
+    @Test
+    fun invalidateRejected_duringARefreshCancelledByTeardown_doesNotHang() =
+        runTest {
+            // The round-trip itself throws a CancellationException (client/engine closed). Before #595's review the
+            // leader rethrew it without completing the shared deferred, so every follower and waiter hung forever,
+            // and the leader's own caller saw a foreign cancellation instead of an outcome.
+            val store = InMemoryTokenStore(TokenPair("at-X", "rt-X", PAST_EPOCH))
+            val invalidator = SessionInvalidator(store)
+            val leaderEnteredPost = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val httpClient =
+                client(store, invalidator) {
+                    leaderEnteredPost.complete(Unit)
+                    release.await()
+                    throw CancellationException("engine closed")
+                }
+            val refresher = TokenRefresher(store, invalidator) { 0L }
+
+            val leader = async { runCatching { refresher.refresh(httpClient) } }
+            leaderEnteredPost.await()
+            val follower = async { runCatching { refresher.refresh(httpClient) } }
+            val rejection = async { refresher.invalidateRejected("at-X") }
+            runCurrent()
+            assertFalse(rejection.isCompleted, "waits for the in-flight refresh to decide first")
+            assertEquals(0, store.clearCount)
+            release.complete(Unit)
+
+            val leaderError = leader.await().exceptionOrNull()
+            assertTrue(
+                leaderError is IllegalStateException && leaderError !is CancellationException,
+                "the leader's caller gets a transport-style error, not a foreign cancellation: $leaderError",
+            )
+            val followerResult = withContext(Dispatchers.Default) { withTimeoutOrNull(10_000) { follower.await() } }
+            val followerError = assertNotNull(followerResult, "a follower must not hang").exceptionOrNull()
+            assertTrue(followerError is IllegalStateException && followerError !is CancellationException, "$followerError")
+            val settled = withContext(Dispatchers.Default) { withTimeoutOrNull(10_000) { rejection.await() } }
+            assertNotNull(settled, "invalidateRejected must not hang on a refresh cancelled mid-round-trip")
+            assertEquals(1, store.clearCount, "the store still holds the rejected token, so the session is invalidated")
         }
 }

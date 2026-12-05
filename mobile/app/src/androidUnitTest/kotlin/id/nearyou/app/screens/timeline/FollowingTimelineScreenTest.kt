@@ -1,5 +1,6 @@
 package id.nearyou.app.screens.timeline
 
+import android.os.Looper
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -10,7 +11,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeDown
+import androidx.navigation3.runtime.NavBackStack
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.rememberNavBackStack
+import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SelfUserIdProvider
+import id.nearyou.app.auth.SessionInvalidator
+import id.nearyou.app.auth.TokenPair
 import id.nearyou.app.billing.PremiumEntitlementSession
 import id.nearyou.app.billing.confirmedPremiumSession
 import id.nearyou.app.data.block.BlockSubmitter
@@ -19,12 +26,21 @@ import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
+import id.nearyou.app.network.HttpClientFactory
 import id.nearyou.app.post.LikeOutcome
+import id.nearyou.app.screens.routing.HomeRoute
 import id.nearyou.app.screens.routing.PaywallEntry
+import id.nearyou.app.screens.routing.PendingReturnDestination
+import id.nearyou.app.screens.routing.SessionExpiryEffect
+import id.nearyou.app.screens.routing.SignInRoute
+import id.nearyou.app.screens.routing.navSavedStateConfiguration
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.timeline.FakeFollowingTimelineFlow
+import id.nearyou.app.timeline.FollowingTimelineApiClient
 import id.nearyou.app.timeline.FollowingTimelineFlow
 import id.nearyou.app.timeline.FollowingTimelineOutcome
+import id.nearyou.app.timeline.FollowingTimelineRepository
+import id.nearyou.app.timeline.SessionIdProvider
 import id.nearyou.app.timeline.UpsellDto
 import id.nearyou.app.timeline.fakeFollowingPost
 import id.nearyou.app.ui.components.DAILY_CAP_DIALOG_CLOSE_TAG
@@ -39,6 +55,10 @@ import id.nearyou.app.ui.components.POST_CARD_LIKE_FILLED_TAG
 import id.nearyou.app.ui.components.POST_CARD_LIKE_OUTLINED_TAG
 import id.nearyou.app.ui.components.POST_CARD_REPLY_ACTION_TAG
 import id.nearyou.app.ui.components.SOFT_LIMIT_PREMIUM_TAG
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
 import org.koin.core.context.startKoin
@@ -46,10 +66,13 @@ import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
 private const val LOADING = "Sedang memuat postingan…" // timeline_loading (initial-load skeleton)
@@ -541,6 +564,73 @@ class FollowingTimelineScreenTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(LOADING).fetchSemanticsNodes().isNotEmpty() }
             onAllNodesWithTag(LOAD_MORE_FOOTER_TAG).assertCountEquals(0)
             onAllNodesWithTag(LOAD_MORE_RETRY_TAG).assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun feedRejectedAfterASuccessfulRefresh_reRoutesToSignIn_notStrandedOnTheRedirectPlaceholder() {
+        // #595 screen-level regression: the REAL repository on the production-configured shared client. The feed
+        // 401s, the refresh succeeds, the retry with the fresh token 401s again. Before the fix the client handed
+        // that terminal 401 back without invalidating, so the screen sat on its passive redirect placeholder
+        // forever. Now the shared guard invalidates and the app-root SessionExpiryEffect re-routes.
+        if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
+        val store = InMemoryTokenStore(TokenPair("at-stale", "rt-1", Long.MAX_VALUE))
+        val invalidator = SessionInvalidator(store)
+        val returnDestination = PendingReturnDestination()
+        val sharedClient =
+            HttpClientFactory.create(
+                installTimeouts = false,
+                apiBaseUrl = "http://test.local",
+                tokenStore = store,
+                sessionInvalidator = invalidator,
+                engine =
+                    MockEngine { request ->
+                        if (request.url.encodedPath == "/api/v1/auth/refresh") {
+                            respond(
+                                """{"access_token":"at-new","refresh_token":"rt-new","expires_in":900}""",
+                                HttpStatusCode.OK,
+                                headersOf("Content-Type", "application/json"),
+                            )
+                        } else {
+                            respond("", HttpStatusCode.Unauthorized, headersOf("WWW-Authenticate", "Bearer realm=\"nearyou\""))
+                        }
+                    },
+                installLogging = false,
+                nowMillis = { 0L },
+            )
+        val repository = FollowingTimelineRepository(FollowingTimelineApiClient(sharedClient), SessionIdProvider())
+        startKoin {
+            modules(
+                module {
+                    single<FollowingTimelineFlow> { repository }
+                    single<LikeFlow> { FakeLikeFlow(LikeOutcome.Liked) }
+                    single<ReportSubmitter> { FakeReportSubmitter() }
+                    single<BlockSubmitter> { FakeBlockSubmitter() }
+                    single<SelfUserIdProvider> { FakeSelfUserId("self") }
+                    single { invalidator }
+                    single { returnDestination }
+                },
+            )
+        }
+        runComposeUiTest {
+            lateinit var backStack: NavBackStack<NavKey>
+            setContent {
+                KoinContext {
+                    backStack = rememberNavBackStack(navSavedStateConfiguration, HomeRoute)
+                    SessionExpiryEffect(backStack)
+                    NearYouTheme { FollowingTimelineScreen() }
+                }
+            }
+            // Real coroutines + MockEngine resume on viewModelScope (Robolectric's paused main looper), which
+            // waitUntil never runs on its own: idle the looper on every poll (#607). 30 s is a ceiling only.
+            waitUntil(timeoutMillis = 30_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                backStack.lastOrNull() == SignInRoute
+            }
+            assertEquals(listOf<NavKey>(SignInRoute), backStack.toList())
+            assertNull(store.read(), "the fresh-but-rejected session is cleared")
+            assertEquals(HomeRoute, returnDestination.peek(), "re-auth returns to the feed")
+            assertTrue(returnDestination.wasInvoluntary(), "the sign-in shows the session-expired notice")
         }
     }
 }

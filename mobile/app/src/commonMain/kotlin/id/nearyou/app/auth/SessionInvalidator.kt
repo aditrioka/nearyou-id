@@ -10,7 +10,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
  * Single owner of the "terminal-401 ⇒ clear tokens + re-route to SignInScreen" responsibility.
  *
  * Breaks the otherwise-circular dependency between the `HttpClient` (whose `refreshTokens`
- * callback must clear the store on refresh failure) and `AuthRepository` (which the spec
+ * callback must clear the store on refresh failure, and whose terminal-401 guard must clear it when a
+ * retry is rejected after a successful refresh, both via `TokenRefresher`) and `AuthRepository` (which the spec
  * names as the owner of the clear + re-route). Both depend on this; neither depends on the
  * other. `SessionExpiryEffect` collects [sessionExpired] to perform the navigator re-route.
  *

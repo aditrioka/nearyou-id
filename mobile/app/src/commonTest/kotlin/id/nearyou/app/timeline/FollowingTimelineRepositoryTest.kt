@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private val JSON_HEADERS = headersOf("Content-Type", "application/json")
@@ -149,6 +150,35 @@ class FollowingTimelineRepositoryTest {
                 }
 
             assertEquals(FollowingTimelineOutcome.SessionExpired, repo.loadFirstPage())
+        }
+
+    @Test
+    fun `401 on the retry after a successful refresh maps to SessionExpired and invalidates the session`() =
+        runTest {
+            // #595: the refresh succeeds but the server still rejects the fresh token on the retry. The shared
+            // client's guard invalidates (store cleared → SessionExpiryEffect re-routes), and the repository maps
+            // the terminal 401 to SessionExpired as before.
+            val store = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", 1L))
+            val repo =
+                repository(tokenStore = store) { request ->
+                    when (request.url.encodedPath) {
+                        "/api/v1/auth/refresh" ->
+                            respond(
+                                """{"access_token":"at-new","refresh_token":"rt-new","expires_in":900}""",
+                                HttpStatusCode.OK,
+                                JSON_HEADERS,
+                            )
+                        else ->
+                            respond(
+                                "",
+                                HttpStatusCode.Unauthorized,
+                                headersOf(HttpHeaders.WWWAuthenticate, "Bearer realm=\"nearyou\""),
+                            )
+                    }
+                }
+
+            assertEquals(FollowingTimelineOutcome.SessionExpired, repo.loadFirstPage())
+            assertNull(store.read(), "the shared client invalidated the fresh-but-rejected session")
         }
 
     @Test

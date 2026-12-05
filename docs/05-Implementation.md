@@ -33,7 +33,7 @@ Alert (Sentry + Slack admin channel) if: one `sub` subscribes to >50 conversatio
 
 > Mirrors `backend/ktor/src/main/kotlin/id/nearyou/app/auth/routes/`.
 
-Priority on 401: (1) Ktor JWT expired (REST) → `POST /api/v1/auth/refresh` returns new Ktor + Supabase JWT in one round-trip. (2) Supabase JWT only (WSS disconnect) → `GET /api/v1/realtime/token` with valid Ktor JWT. (3) Refresh token expired/invalid → force re-auth via Google/Apple + attestation. (4) Both expired → path (1) handles it.
+Priority on 401: (1) Ktor JWT expired (REST) → `POST /api/v1/auth/refresh` returns new Ktor + Supabase JWT in one round-trip. (2) Supabase JWT only (WSS disconnect) → `GET /api/v1/realtime/token` with valid Ktor JWT. (3) Refresh token expired/invalid → force re-auth via Google/Apple + attestation. A `401` on the retry after a *successful* refresh (account deleted, `token_version` bumped in between) is also terminal: the mobile client invalidates the session and forces re-auth the same way (#595). (4) Both expired → path (1) handles it.
 
 Preemptive refresh: on app wake / cold start, if either JWT expires in <5 min, refresh async non-blocking. Mutex against refresh storms: client uses single-flight; server allows a 30-second overlap window for the same refresh token.
 
