@@ -1,7 +1,7 @@
 ## 1. Pre-flight
 
 - [x] 1.1 Confirm no substrate change: no `gradle/libs.versions.toml` edit, no Flyway migration, no new module (so the Dockerfile COPY list and the README module list are unaffected).
-- [ ] 1.2 Re-confirm on the rebased branch base that `SinglePostResponse`, `PostReadService.getById`, `ConversationListItemDto`, `PostDetailRoute`, `PostDetailTarget`, and the shared `NotificationNavigation.kt` resolver are unchanged by PR #615 (or reconcile if #615 merged first).
+- [x] 1.2 Re-confirm on the rebased branch base that `SinglePostResponse`, `PostReadService.getById`, `ConversationListItemDto`, `PostDetailRoute`, `PostDetailTarget`, and the shared `NotificationNavigation.kt` resolver are unchanged by PR #615 (or reconcile if #615 merged first).
 
 ## 2. Backend — reply → parent post read (`single-post-read`, design D1)
 
@@ -53,8 +53,8 @@
 
 ## 9. Verification (pre-archive gates)
 
-- [ ] 9.1 Gate on fresh throwaway DB containers (docs/13 §5): `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, plus `:mobile:app:ktlintCheck :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest` (and the staging / prod flavor unit-test variants).
-- [ ] 9.2 Review: four lenses (security-invariant paths touched), at most 2 sub-agents in flight; apply the findings; record `Review findings applied: …` in the PR body.
-- [ ] 9.3 Android emulator device verification (local backend seeded with a reply-target `post_auto_hidden` and a `chat_message_redacted` row): tap each → lands on the parent post scrolled to the reply / the thread with the partner name; the unavailable paths show their copy. Screenshots go in the PR body. iOS is covered by the CI `ios-test` lane (operator 2026-12-06).
+- [x] 9.1 Gate on fresh throwaway DB containers (docs/13 §5): `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, plus `:mobile:app:ktlintCheck :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest` (and the staging / prod flavor unit-test variants).
+- [x] 9.2 Review: four lenses (security-invariant paths touched), at most 2 sub-agents in flight; apply the findings; record `Review findings applied: …` in the PR body.
+- [x] 9.3 Android emulator device verification (local backend seeded with a reply-target `post_auto_hidden` and a `chat_message_redacted` row): tap each → lands on the parent post scrolled to the reply / the thread with the partner name; the unavailable paths show their copy. Screenshots go in the PR body. iOS is covered by the CI `ios-test` lane (operator 2026-12-06).
 - [ ] 9.4 Post-merge (operator): a staging smoke on the automatic `main` deploy. The new routes answer 401 unauth / 404 on a random UUID, and a seeded reply-target notification deep-links on a device.
 - [ ] 9.5 At archive: rewrite the Purpose lines of `openspec/specs/mobile-notifications-list/spec.md` ("the reply-target and actor-less cases stay non-navigating (#379)") and `openspec/specs/mobile-post-detail/spec.md` ("reply targets stay non-navigating") — the delta sync does not touch Purpose text.

@@ -22,7 +22,7 @@ import java.util.UUID
  * `GET /api/v1/replies/{reply_id}/post`, the same projection for the parent of a visible reply.
  *
  * Bearer JWT via [AUTH_PROVIDER_USER]. Error mapping:
- *  - non-UUID `post_id`        → 400 `invalid_request`
+ *  - non-UUID `post_id` / `reply_id` → 400 `invalid_request`
  *  - missing/invalid principal → 401
  *  - unresolvable target       → 404 [POST_NOT_FOUND_BODY]
  *

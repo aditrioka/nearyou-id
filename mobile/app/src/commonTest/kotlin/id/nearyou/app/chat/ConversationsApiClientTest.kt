@@ -223,9 +223,9 @@ class ConversationsApiClientTest {
             val notFound = ConversationsApiClient(client { respond("", HttpStatusCode.NotFound) })
             val malformed = ConversationsApiClient(client { respond("not json", HttpStatusCode.OK, JSON_HEADERS) })
             val transport = ConversationsApiClient(client { throw RuntimeException("refused") })
-            assertEquals(ConversationByIdResult.Unavailable, notFound.getConversation("c1"))
-            assertEquals(ConversationByIdResult.Unavailable, malformed.getConversation("c1"))
-            assertEquals(ConversationByIdResult.Unavailable, transport.getConversation("c1"))
+            assertEquals(ConversationByIdResult.Unavailable(status = 404), notFound.getConversation("c1"))
+            assertEquals(ConversationByIdResult.Unavailable(status = null), malformed.getConversation("c1"))
+            assertEquals(ConversationByIdResult.Unavailable(status = null), transport.getConversation("c1"))
         }
 
     @Test

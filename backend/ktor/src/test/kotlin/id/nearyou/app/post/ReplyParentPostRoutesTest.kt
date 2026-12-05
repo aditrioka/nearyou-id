@@ -214,6 +214,9 @@ class ReplyParentPostRoutesTest : StringSpec({
                 val o = body.obj()
                 o["id"]!!.jsonPrimitive.content shouldBe post.toString()
                 o["content"]!!.jsonPrimitive.content shouldBe "induk"
+                // The PARENT post's author, not the replier's (the wire's mixed-case author keys).
+                o["authorUsername"]!!.jsonPrimitive.content shouldBe "rp_${postAuthor.id.toString().replace("-", "").take(8)}"
+                o["authorDisplayName"]!!.jsonPrimitive.content shouldBe "Reply Parent Tester"
                 o.containsKey("city_name") shouldBe true
                 o.containsKey("liked_by_viewer") shouldBe true
                 o.containsKey("reply_count") shouldBe true
@@ -232,7 +235,9 @@ class ReplyParentPostRoutesTest : StringSpec({
             val post = seedPost(postAuthor.id)
             val reply = seedReply(post, replier.id, autoHidden = true)
             withApp {
-                getParent(reply.toString(), replier.token).first shouldBe HttpStatusCode.OK
+                val (status, body) = getParent(reply.toString(), replier.token)
+                status shouldBe HttpStatusCode.OK
+                body.obj()["id"]!!.jsonPrimitive.content shouldBe post.toString()
                 assertHidden(reply, viewer.token)
             }
         } finally {
@@ -265,7 +270,9 @@ class ReplyParentPostRoutesTest : StringSpec({
             val reply = seedReply(post, replier.id)
             withApp {
                 assertHidden(reply, viewer.token)
-                getParent(reply.toString(), replier.token).first shouldBe HttpStatusCode.OK
+                val (status, body) = getParent(reply.toString(), replier.token)
+                status shouldBe HttpStatusCode.OK
+                body.obj()["id"]!!.jsonPrimitive.content shouldBe post.toString()
             }
         } finally {
             cleanup(viewer.id, replier.id, postAuthor.id)

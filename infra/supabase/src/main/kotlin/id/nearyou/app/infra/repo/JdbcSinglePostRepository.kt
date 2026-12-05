@@ -140,7 +140,7 @@ class JdbcSinglePostRepository(
     ): UUID? {
         // Reply gate for the reply-target deep-link: the JdbcPostReplyRepository.listByPost predicate set,
         // keyed on pr.id instead of pr.post_id (one literal, so BlockExclusionJoinRule sees all four tokens):
-        //  - deleted_at IS NULL (own soft-deleted replies included);
+        //  - deleted_at IS NULL (excludes every soft-deleted reply, the viewer's own included);
         //  - LEFT JOIN visible_users + (vu.id IS NOT NULL OR author = viewer): shadow-ban exclusion with the
         //    own-reply bypass;
         //  - (is_auto_hidden = FALSE OR author = viewer): the auto-hide own-reply bypass. The post_auto_hidden

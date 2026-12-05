@@ -130,6 +130,16 @@ class ChatFoundationRouteTest : StringSpec({
         return id to token
     }
 
+    // A Premium partner makes `is_premium` discriminating: the real value (7.9.e) vs the masked FALSE (7.9.f).
+    fun makePremium(id: UUID) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("UPDATE users SET subscription_status = 'premium_active' WHERE id = ?").use { ps ->
+                ps.setObject(1, id)
+                ps.executeUpdate()
+            }
+        }
+    }
+
     fun seedBlock(
         blockerId: UUID,
         blockedId: UUID,
@@ -1014,6 +1024,7 @@ class ChatFoundationRouteTest : StringSpec({
     "7.9.e GET /conversations/{id} — active participant gets the nested list-item shape with the partner" {
         val (a, ta) = seedUser()
         val (b, _) = seedUser()
+        makePremium(b)
         try {
             val conv = createConversationDirect(a, b)
             withChat {
@@ -1026,7 +1037,7 @@ class ChatFoundationRouteTest : StringSpec({
                 partner["id"]!!.jsonPrimitive.content shouldBe b.toString()
                 partner["username"]!!.jsonPrimitive.content shouldBe "ch_${b.toString().replace("-", "").take(8)}"
                 partner["display_name"]!!.jsonPrimitive.content shouldBe "Chat Endpoint Tester"
-                partner["is_premium"]!!.jsonPrimitive.booleanOrNull shouldBe false
+                partner["is_premium"]!!.jsonPrimitive.booleanOrNull shouldBe true
             }
         } finally {
             cleanup(a, b)
@@ -1036,6 +1047,7 @@ class ChatFoundationRouteTest : StringSpec({
     "7.9.f GET /conversations/{id} — shadow-banned partner is masked" {
         val (a, ta) = seedUser()
         val (b, _) = seedUser(shadowBanned = true)
+        makePremium(b)
         try {
             val conv = createConversationDirect(a, b)
             withChat {

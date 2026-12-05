@@ -30,7 +30,7 @@ import org.koin.compose.koinInject
  * Navigation waits until [HomeRoute] is on the stack (the authenticated shell): a cold start from a
  * tap parks the signal through RootRouter routing (and an unauthenticated session parks it until
  * sign-in) instead of pushing a detail route over the auth flow. No-destination taps (resolver
- * `None` / post `Unavailable`) consume silently — the tap just opens the app.
+ * `None` / `Unavailable` (post or conversation)) consume silently — the tap just opens the app.
  */
 @Composable
 fun PushTapNavigationEffect(backStack: NavBackStack<NavKey>) {

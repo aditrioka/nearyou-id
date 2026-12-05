@@ -150,10 +150,9 @@ fun NotificationsScreen(
 
     // The target-unavailable affordance is transient + non-blocking: auto-dismiss after a short delay.
     LaunchedEffect(targetUnavailable) {
-        if (targetUnavailable != null) {
-            delay(TARGET_UNAVAILABLE_DURATION_MS)
-            viewModel.onTargetUnavailableConsumed()
-        }
+        val shown = targetUnavailable ?: return@LaunchedEffect
+        delay(TARGET_UNAVAILABLE_DURATION_MS)
+        viewModel.onTargetUnavailableConsumed(shown)
     }
 
     NotificationsContent(

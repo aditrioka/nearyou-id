@@ -36,6 +36,10 @@ private const val COPY_CHAT = "Pesan baru" // notif_chat_message
 private const val COPY_SUB_EXPIRED = "Langganan Premium kamu telah berakhir" // notif_subscription_expired (#343)
 private const val POST_UNAVAILABLE = "Postingan tidak tersedia" // notifications_post_unavailable
 private const val CONVERSATION_UNAVAILABLE = "Percakapan tidak tersedia" // notifications_conversation_unavailable
+
+// UUID-shaped so the "never rendered" substring checks are meaningful.
+private const val REPLY_UUID = "9e8d7c6b-5a49-4382-9172-6a5b4c3d2e1f"
+private const val CONV_UUID = "0f3c1d2e-4a5b-4c6d-8e7f-901234567890"
 private const val COPY_AUTO_HIDDEN = "Postingan kamu disembunyikan otomatis" // notif_post_auto_hidden
 private const val COPY_CHAT_REDACTED = "Sebuah pesan di percakapanmu dihapus oleh moderator" // notif_chat_message_redacted
 private const val COPY_APPEAL_APPROVED = "Banding kamu diterima — akunmu aktif kembali" // notif_appeal_approved (#390)
@@ -273,23 +277,23 @@ class NotificationsScreenNavTest {
             type = "chat_message_redacted",
             targetType = "message",
             actorUserId = null,
-            bodyData = buildJsonObject { put("conversation_id", "conv-9") },
+            bodyData = buildJsonObject { put("conversation_id", CONV_UUID) },
         )
 
     @Test
     fun replyTargetTap_invokesOnOpenPost_forTheParent_focusedOnTheReply() {
         installKoin(
             NotificationsOutcome.Loaded(
-                listOf(fakeNotification(id = "n1", type = "post_auto_hidden", targetType = "reply", targetId = "r1")),
+                listOf(fakeNotification(id = "n1", type = "post_auto_hidden", targetType = "reply", targetId = REPLY_UUID)),
                 null,
             ),
         )
         runComposeUiTest {
-            var capturedPost: PostDetailTarget? = null
+            val openedPosts = mutableListOf<PostDetailTarget>()
             setContent {
                 KoinContext {
                     NearYouTheme {
-                        NotificationsScreen(onOpenPost = { capturedPost = it })
+                        NotificationsScreen(onOpenPost = { openedPosts += it })
                     }
                 }
             }
@@ -297,10 +301,12 @@ class NotificationsScreenNavTest {
             onNodeWithText(COPY_AUTO_HIDDEN).performClick()
             waitForIdle()
 
-            val post = requireNotNull(capturedPost) { "a reply-target tap opens the parent post" }
+            val post = openedPosts.single() // exactly once: the consumed signal does not re-fire
             assertEquals("p-resolved", post.postId)
-            assertEquals("r1", post.focusReplyId)
-            assertEquals(listOf("r1"), fake.resolveReplyParentIds)
+            assertEquals(REPLY_UUID, post.focusReplyId)
+            assertEquals(listOf(REPLY_UUID), fake.resolveReplyParentIds)
+            assertEquals(listOf("n1"), fake.markReadIds)
+            onNodeWithText(REPLY_UUID, substring = true).assertDoesNotExist()
         }
     }
 
@@ -308,12 +314,12 @@ class NotificationsScreenNavTest {
     fun redactedChatTap_invokesOnOpenChatThread_withTheConversationReadPartner() {
         installKoin(NotificationsOutcome.Loaded(listOf(redactedRow()), null))
         runComposeUiTest {
-            var captured: List<Any>? = null
+            val opened = mutableListOf<List<Any>>()
             setContent {
                 KoinContext {
                     NearYouTheme {
                         NotificationsScreen(
-                            onOpenChatThread = { c, u, d, premium -> captured = listOf(c, u, d, premium) },
+                            onOpenChatThread = { c, u, d, premium -> opened += listOf(c, u, d, premium) },
                         )
                     }
                 }
@@ -322,8 +328,11 @@ class NotificationsScreenNavTest {
             onNodeWithText(COPY_CHAT_REDACTED).performClick()
             waitForIdle()
 
-            assertEquals(listOf<Any>("conv-9", "sari", "Sari", true), captured)
+            assertEquals(listOf(listOf<Any>(CONV_UUID, "sari", "Sari", true)), opened, "opened exactly once")
             assertTrue(fake.resolvePartnerIds.isEmpty(), "no actor → no user-profile partner read")
+            assertEquals(listOf(CONV_UUID), fake.resolveConversationPartnerIds)
+            assertEquals(listOf("n1"), fake.markReadIds)
+            onNodeWithText(CONV_UUID, substring = true).assertDoesNotExist()
         }
     }
 
@@ -349,6 +358,7 @@ class NotificationsScreenNavTest {
 
             onNodeWithTag(NOTIFICATION_TARGET_UNAVAILABLE_TAG).assertExists()
             onNodeWithText(CONVERSATION_UNAVAILABLE).assertExists()
+            onNodeWithText(POST_UNAVAILABLE).assertDoesNotExist()
             assertEquals(0, chatCalls, "a failed conversation read opens no blank-partner thread")
 
             // Transient: the affordance auto-dismisses (and the VM signal clears) after its display window.

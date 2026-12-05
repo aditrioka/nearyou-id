@@ -300,13 +300,30 @@ class NotificationsViewModelNavTest {
 
         viewModel.onRowTap("n1")
         assertEquals(UnavailableTarget.POST, viewModel.targetUnavailable.value)
-        viewModel.onTargetUnavailableConsumed()
+        viewModel.onTargetUnavailableConsumed(UnavailableTarget.POST)
         assertNull(viewModel.targetUnavailable.value)
 
         viewModel.onRowTap("n2")
         assertEquals(UnavailableTarget.CONVERSATION, viewModel.targetUnavailable.value)
-        viewModel.onTargetUnavailableConsumed()
+        viewModel.onTargetUnavailableConsumed(UnavailableTarget.CONVERSATION)
         assertNull(viewModel.targetUnavailable.value)
+    }
+
+    @Test
+    fun targetUnavailable_aStaleConsumeOfTheOldKind_keepsTheNewerKind() {
+        val (viewModel, _) =
+            vm(
+                fakeNotification(id = "n1", type = "post_auto_hidden", targetType = "reply", targetId = "r1"),
+                redactedRow(id = "n2"),
+                replyParentResolution = PostTargetResolution.Unavailable,
+                conversationPartnerResolution = PartnerResolution.Unavailable,
+            )
+
+        viewModel.onRowTap("n1")
+        viewModel.onRowTap("n2")
+        // The POST message's auto-dismiss fires after CONVERSATION already landed: it must not clear it.
+        viewModel.onTargetUnavailableConsumed(UnavailableTarget.POST)
+        assertEquals(UnavailableTarget.CONVERSATION, viewModel.targetUnavailable.value)
     }
 
     @Test

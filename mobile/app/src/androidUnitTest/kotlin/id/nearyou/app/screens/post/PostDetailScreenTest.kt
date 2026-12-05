@@ -27,6 +27,7 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -36,6 +37,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.AnnotatedString
@@ -1650,14 +1652,14 @@ class PostDetailScreenTest {
     // ---- notification-reply-and-redaction-deep-link: the focused-reply scroll-once (task 7.6) ----
 
     /** 25 replies so `REPLY_20` starts well below the w360dp-h800dp viewport. */
-    private fun manyRepliesFlow(): FakePostDetailFlow =
+    private fun manyRepliesFlow(nextCursor: String? = null): FakePostDetailFlow =
         FakePostDetailFlow(
             repliesOutcome =
                 RepliesOutcome.Loaded(
                     (0 until 25).map { i ->
                         fakeReply(id = "r$i", content = "REPLY_" + i.toString().padStart(2, '0'))
                     },
-                    nextCursor = null,
+                    nextCursor = nextCursor,
                 ),
         )
 
@@ -1694,7 +1696,8 @@ class PostDetailScreenTest {
     // § "A missing focused reply leaves the list at the top": no error, no auto-paging.
     @Test
     fun missingFocusId_leavesTheHeaderDisplayed() {
-        val flow = manyRepliesFlow()
+        // A next page EXISTS, so "no auto-paging" is a real check (a search for the id would have to page).
+        val flow = manyRepliesFlow(nextCursor = "c2")
         installKoin(flow)
         runComposeUiTest {
             setContent {
@@ -1743,6 +1746,9 @@ class PostDetailScreenTest {
 
             onNodeWithText(CONTENT).assertIsDisplayed()
             onNodeWithText("REPLY_20").assertDoesNotExist()
+            // The gated page really landed (so the no-re-scroll check above was not vacuous).
+            onNode(hasScrollAction()).performScrollToNode(hasText("REPLY_90"))
+            onNodeWithText("REPLY_90").assertIsDisplayed()
         }
     }
 

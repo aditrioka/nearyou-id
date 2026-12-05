@@ -110,7 +110,7 @@ class NotificationsViewModel(
 
     // Consumed-once non-blocking signal: a by-id deep-link read was Unavailable (404 / any failure). Names WHICH
     // "tidak tersedia" copy the screen shows transiently (POST: post / reply target; CONVERSATION: the actor-less
-    // redacted chat) — no navigation — then clears it via onTargetUnavailableConsumed().
+    // redacted chat) — no navigation — then clears it via onTargetUnavailableConsumed(kind).
     private val _targetUnavailable = MutableStateFlow<UnavailableTarget?>(null)
     val targetUnavailable: StateFlow<UnavailableTarget?> = _targetUnavailable.asStateFlow()
 
@@ -182,9 +182,10 @@ class NotificationsViewModel(
         _pendingNavTarget.value = null
     }
 
-    /** The screen calls this after showing the transient target-unavailable affordance, to clear the signal. */
-    fun onTargetUnavailableConsumed() {
-        _targetUnavailable.value = null
+    /** The screen calls this after showing the transient target-unavailable affordance, to clear the signal.
+     *  Clears only the [shown] kind: a newer kind that landed while the old one's timer ran stays visible. */
+    fun onTargetUnavailableConsumed(shown: UnavailableTarget) {
+        _targetUnavailable.compareAndSet(shown, null)
     }
 
     /**

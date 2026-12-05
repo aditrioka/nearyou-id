@@ -99,7 +99,9 @@ sealed interface ConversationsApiResult {
 sealed interface ConversationByIdResult {
     data class Success(val body: ConversationListItemDto) : ConversationByIdResult
 
-    data object Unavailable : ConversationByIdResult
+    /** [status] = the HTTP status of a non-200 (404 is the expected "left / unknown" case), or null for a
+     *  transport failure or an unparseable body — so the caller's diagnostic can tell the two apart. */
+    data class Unavailable(val status: Int?) : ConversationByIdResult
 }
 
 /**
@@ -165,15 +167,15 @@ class ConversationsApiClient(
             } catch (cause: CancellationException) {
                 throw cause
             } catch (_: Throwable) {
-                return ConversationByIdResult.Unavailable
+                return ConversationByIdResult.Unavailable(status = null)
             }
-        if (response.status != HttpStatusCode.OK) return ConversationByIdResult.Unavailable
+        if (response.status != HttpStatusCode.OK) return ConversationByIdResult.Unavailable(response.status.value)
         return try {
             ConversationByIdResult.Success(response.body<ConversationListItemDto>())
         } catch (cause: CancellationException) {
             throw cause
         } catch (_: Throwable) {
-            ConversationByIdResult.Unavailable
+            ConversationByIdResult.Unavailable(status = null)
         }
     }
 

@@ -137,8 +137,12 @@ class NotificationsRepository(
                     displayName = result.body.partner.displayName,
                     isPremium = result.body.partner.isPremium,
                 )
-            ConversationByIdResult.Unavailable -> {
-                diagnosticLog("notifications_conversation_unavailable")
+            is ConversationByIdResult.Unavailable -> {
+                // Status / outcome type only — never the conversation id.
+                diagnosticLog(
+                    "notifications_conversation_unavailable: " +
+                        (result.status?.let { "status=$it" } ?: "outcome=NetworkError"),
+                )
                 PartnerResolution.Unavailable
             }
         }

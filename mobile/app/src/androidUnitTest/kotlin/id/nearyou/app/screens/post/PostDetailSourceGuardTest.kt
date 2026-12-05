@@ -139,7 +139,7 @@ class PostDetailSourceGuardTest {
         val declaredFields =
             listOf(
                 "postId", "content", "cityName", "distanceM", "createdAtIso",
-                "likedByViewer", "replyCount", "authorUsername", "authorDisplayName",
+                "likedByViewer", "replyCount", "authorUsername", "authorDisplayName", "focusReplyId",
             )
         for (field in declaredFields) {
             assertTrue(navKeys.contains(field), "PostDetailRoute must declare $field")
