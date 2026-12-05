@@ -63,7 +63,7 @@ Pair with the OpenSpec change carrying the behavior (`/next-change` → `/opsx:a
 - Robolectric `*ScreenTest` MUST be added to the **Release-variant exclude** in `mobile/app/build.gradle.kts` (`ui-test-manifest` host activity is debug-only) — verify with `:mobile:app:testDevReleaseUnitTest`, not just Debug.
 - Pure state projections → commonTest (deterministic, no Compose). Serializable nav state (`Tab`/`Section`) → a `rememberSaveable` round-trip test (iOS-safe).
 - iOS flow test under `src/iosTest` (NOT commonTest) with Kotlin/Native-legal function names (no `,()#`); run `:mobile:app:iosSimulatorArm64Test`.
-- Real-flow async screen tests (MockEngine) need `waitUntil` polling — `waitForIdle` doesn't await the network submit (Fake flows are synchronous, real ones aren't).
+- Real-flow async screen tests (MockEngine) need `waitUntil` polling — `waitForIdle` doesn't await the network submit (Fake flows are synchronous, real ones aren't). A predicate on plain state (no semantics query) that needs the `Dispatchers.Main` resume after the round-trip must also idle the looper: `waitUntil { shadowOf(Looper.getMainLooper()).idle(); cond }` (docs/11 § 2.7, #607).
 - Source-scan guard tests must **strip comments first** (so the file's own KDoc doesn't trip the forbidden-token scan).
 - Mobile gate before push: `./gradlew ktlintCheck detekt :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest` (worktrees need a copied `local.properties` SDK pointer).
 

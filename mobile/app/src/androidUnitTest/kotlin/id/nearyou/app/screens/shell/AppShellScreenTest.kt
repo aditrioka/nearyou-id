@@ -59,6 +59,8 @@ import id.nearyou.app.timeline.fakeGlobalPost
 import id.nearyou.app.timeline.fakeNearbyPost
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.HttpSend
+import io.ktor.client.plugins.plugin
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import org.junit.runner.RunWith
@@ -463,13 +465,19 @@ class AppShellScreenTest {
                 tokenStore = InMemoryTokenStore(),
                 sessionInvalidator = SessionInvalidator(InMemoryTokenStore()),
                 engine =
-                    MockEngine { request ->
-                        recordedPaths.add(request.url.encodedPath)
+                    MockEngine {
                         respond("""{"count":0}""", HttpStatusCode.OK, jsonHeaders)
                     },
                 installLogging = false,
                 nowMillis = { 0L },
             )
+        // Record on the calling (main) thread as each request is sent, not in the MockEngine handler: the handler
+        // runs on an IO thread, so a record there can land after the asserts below, making the baseline miss the
+        // composition request (a false failure) or the "no new request" guard pass vacuously (#607 sweep).
+        httpClient.plugin(HttpSend).intercept { request ->
+            recordedPaths += request.url.build().encodedPath
+            execute(request)
+        }
         nearbyFake = FakeNearbyTimelineFlow(NearbyTimelineOutcome.Loaded(emptyList(), null, null))
         globalFake = FakeGlobalTimelineFlow(GlobalTimelineOutcome.Loaded(emptyList(), null, null))
         startKoin {
@@ -505,8 +513,8 @@ class AppShellScreenTest {
         }
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
-            // Let the shell settle (the one-shot badge unread-count request fires on composition).
-            waitForIdle()
+            // Baseline AFTER the one-shot badge unread-count request (fired from the shell VM's init on composition).
+            waitUntil(timeoutMillis = 30_000) { recordedPaths.isNotEmpty() }
             val pathsAfterCompose = recordedPaths.toList()
 
             onNodeWithText(SECTION_PROFILE).performClick()
