@@ -22,8 +22,11 @@ import javax.sql.DataSource
  *
  * The `AND deleted_at IS NULL` predicate on the UPDATE matches the canonical V9
  * writer pattern at [`V9__reports_moderation.sql:36`](backend/ktor/src/main/resources/db/migration/V9__reports_moderation.sql).
- * If the UPDATE returns zero rows (soft-deleted target race per design Decision 8),
- * the INSERT is skipped AND the transaction is rolled back.
+ * If the UPDATE returns zero rows (the author soft-deleted the target before the async
+ * dispatch), the deleted row's flag is left alone but the queue INSERT still runs and
+ * commits, so the evidence row is kept (#617). Zero rows would also match a target that
+ * never existed; that cannot happen here because dispatch runs after the content's own
+ * INSERT commits, and the FlagOnly path has the same unconditional INSERT.
  */
 class JdbcLayer3ModerationWriter(
     private val dataSource: DataSource,
@@ -49,19 +52,14 @@ class JdbcLayer3ModerationWriter(
             val previousAutoCommit = conn.autoCommit
             conn.autoCommit = false
             try {
-                val updated =
+                val flipped =
                     conn.prepareStatement(updateSql).use { ps ->
                         ps.setObject(1, targetId)
                         ps.executeUpdate()
                     }
-                if (updated == 0) {
-                    // Soft-deleted-target race: the user voluntarily deleted their content
-                    // between the INSERT and the async Layer 3 dispatch. Skip the queue INSERT
-                    // to avoid orphan rows for tombstoned content; rollback the (otherwise
-                    // empty) transaction. The orchestrator emits a structured INFO log.
-                    conn.rollback()
-                    return Layer3WriteResult.SoftDeletedTarget
-                }
+                // flipped == 0: the author soft-deleted the target before this dispatch. The
+                // guarded UPDATE leaves the deleted row's flag alone; the queue row is still
+                // written (the same INSERT the FlagOnly path runs) so the evidence is kept.
                 val inserted =
                     conn.prepareStatement(QUEUE_INSERT_SQL).use { ps ->
                         ps.setString(1, targetType.wire)
@@ -69,7 +67,11 @@ class JdbcLayer3ModerationWriter(
                         ps.executeUpdate()
                     }
                 conn.commit()
-                return if (inserted == 1) Layer3WriteResult.Applied else Layer3WriteResult.QueueConflictNoOp
+                return when {
+                    flipped == 0 -> Layer3WriteResult.SoftDeletedTarget
+                    inserted == 1 -> Layer3WriteResult.Applied
+                    else -> Layer3WriteResult.QueueConflictNoOp
+                }
             } catch (t: Throwable) {
                 try {
                     conn.rollback()

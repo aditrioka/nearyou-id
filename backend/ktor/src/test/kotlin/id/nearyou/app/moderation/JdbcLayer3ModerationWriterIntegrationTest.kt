@@ -135,7 +135,7 @@ class JdbcLayer3ModerationWriterIntegrationTest : StringSpec({
         }
     }
 
-    "Soft-deleted target races to no-op — UPDATE returns 0 rows, INSERT skipped" {
+    "Soft-deleted target still gets a queue row — UPDATE returns 0 rows, the flag stays untouched" {
         val author = seedUser(dataSource, "sd")
         val postId = seedPost(dataSource, author)
         // Soft-delete the post BEFORE invoking the writer (simulates the race
@@ -146,12 +146,35 @@ class JdbcLayer3ModerationWriterIntegrationTest : StringSpec({
             writer.applyAutoHideAndQueue(ReportTargetType.POST, postId, score = 0.92) shouldBe
                 Layer3WriteResult.SoftDeletedTarget
 
-            // Zero queue rows — the INSERT was skipped because the UPDATE returned 0.
-            countQueueRows(dataSource, postId) shouldBe 0
+            // The queue row is written so the evidence is kept (#617).
+            countQueueRows(dataSource, postId) shouldBe 1
             // is_auto_hidden remains FALSE on the soft-deleted row (UPDATE didn't match).
             isAutoHidden(dataSource, postId) shouldBe false
+
+            // A retry stays one row (ON CONFLICT) and still reports the soft-deleted target.
+            writer.applyAutoHideAndQueue(ReportTargetType.POST, postId, score = 0.92) shouldBe
+                Layer3WriteResult.SoftDeletedTarget
+            countQueueRows(dataSource, postId) shouldBe 1
         } finally {
             cleanupPost(dataSource, postId)
+            cleanupUser(dataSource, author)
+        }
+    }
+
+    "Soft-deleted reply still gets a queue row without the flip" {
+        val author = seedUser(dataSource, "sdr")
+        val parentPost = seedPost(dataSource, author)
+        val replyId = seedReply(dataSource, parentPost, author)
+        softDeleteReply(dataSource, replyId)
+        try {
+            writer.applyAutoHideAndQueue(ReportTargetType.REPLY, replyId, score = 0.92) shouldBe
+                Layer3WriteResult.SoftDeletedTarget
+
+            countQueueRowsForReply(dataSource, replyId) shouldBe 1
+            isReplyAutoHidden(dataSource, replyId) shouldBe false
+        } finally {
+            cleanupReply(dataSource, replyId)
+            cleanupPost(dataSource, parentPost)
             cleanupUser(dataSource, author)
         }
     }
@@ -291,6 +314,18 @@ private fun softDeletePost(
     dataSource.connection.use { conn ->
         conn.prepareStatement("UPDATE posts SET deleted_at = NOW() WHERE id = ?").use { ps ->
             ps.setObject(1, postId)
+            ps.executeUpdate()
+        }
+    }
+}
+
+private fun softDeleteReply(
+    dataSource: DataSource,
+    replyId: UUID,
+) {
+    dataSource.connection.use { conn ->
+        conn.prepareStatement("UPDATE post_replies SET deleted_at = NOW() WHERE id = ?").use { ps ->
+            ps.setObject(1, replyId)
             ps.executeUpdate()
         }
     }

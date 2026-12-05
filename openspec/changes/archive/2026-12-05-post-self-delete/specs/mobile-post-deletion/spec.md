@@ -50,7 +50,7 @@ The Nearby and Global feeds SHALL supply the `PostCard` `onDelete` kebab action 
 Selecting "Hapus postingan" on a feed card SHALL open the shared `DeleteConfirmDialog` with:
 
 - the title "Hapus postingan ini?" (`post_delete_title`);
-- the body "Postingan akan dihapus dan tidak bisa dikembalikan." (`post_delete_body`);
+- the body "Postingan akan dihapus dan tidak bisa dikembalikan. Salinannya disimpan sementara untuk keperluan moderasi sesuai Kebijakan Privasi." (`post_delete_body`);
 - an error-tinted confirm "Hapus" (`cta_delete`);
 - a dismiss "Batal" (`cta_cancel`).
 

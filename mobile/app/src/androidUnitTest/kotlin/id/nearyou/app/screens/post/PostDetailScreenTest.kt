@@ -756,7 +756,10 @@ class PostDetailScreenTest {
             onNodeWithTag(POST_DETAIL_DELETE_POST_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_DETAIL_DELETE_POST_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText("Hapus postingan ini?").assertExists()
-            onNodeWithText("Postingan akan dihapus dan tidak bisa dikembalikan.").assertExists()
+            onNodeWithText(
+                "Postingan akan dihapus dan tidak bisa dikembalikan. " +
+                    "Salinannya disimpan sementara untuk keperluan moderasi sesuai Kebijakan Privasi.",
+            ).assertExists()
             onNodeWithText("Hapus").performClick() // the destructive confirm (exact match ≠ the title)
             waitForIdle()
             waitUntil(timeoutMillis = 5_000) { backCalls == 1 }

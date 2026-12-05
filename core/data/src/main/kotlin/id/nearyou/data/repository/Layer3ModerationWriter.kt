@@ -31,9 +31,10 @@ interface Layer3ModerationWriter {
      *  1. `UPDATE posts|post_replies SET is_auto_hidden = TRUE WHERE id = ? AND deleted_at IS NULL`
      *  2. `INSERT INTO moderation_queue (target_type, target_id, trigger) VALUES (?, ?, 'perspective_api_high_score') ON CONFLICT (target_type, target_id, trigger) DO NOTHING`
      *
-     * If the UPDATE returns zero affected rows (soft-deleted target race per design
-     * Decision 8), the INSERT is SKIPPED and the transaction is rolled back. The
-     * caller observes [Layer3WriteResult.SoftDeletedTarget].
+     * If the UPDATE returns zero affected rows (the author soft-deleted the target
+     * before the async dispatch), the flag stays untouched on the deleted row but the
+     * INSERT still runs in the same transaction and commits, so the evidence row is
+     * kept. The caller observes [Layer3WriteResult.SoftDeletedTarget].
      */
     fun applyAutoHideAndQueue(
         targetType: ReportTargetType,
@@ -69,7 +70,8 @@ sealed interface Layer3WriteResult {
     /**
      * AutoHide path only: the UPDATE matched zero rows because the target was
      * soft-deleted between the user's INSERT and the async Layer 3 dispatch. The
-     * INSERT was skipped to avoid orphan queue rows for tombstoned content.
+     * `is_auto_hidden` flip was skipped; the queue row was still written (or was
+     * already there, conflict-suppressed).
      */
     data object SoftDeletedTarget : Layer3WriteResult
 }

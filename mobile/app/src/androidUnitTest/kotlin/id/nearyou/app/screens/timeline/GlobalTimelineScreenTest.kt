@@ -699,6 +699,10 @@ class GlobalTimelineScreenTest {
                 onAllNodesWithTag(GLOBAL_DELETE_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty()
             }
             onNodeWithText("Hapus postingan ini?").assertExists()
+            onNodeWithText(
+                "Postingan akan dihapus dan tidak bisa dikembalikan. " +
+                    "Salinannya disimpan sementara untuk keperluan moderasi sesuai Kebijakan Privasi.",
+            ).assertExists()
             onNodeWithText("Hapus").performClick() // the destructive confirm (exact match ≠ the title)
             waitUntil(timeoutMillis = 5_000) {
                 onAllNodesWithText("MY_POST").fetchSemanticsNodes().isEmpty()

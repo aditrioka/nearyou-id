@@ -286,7 +286,7 @@
          confirmation dialog, the failure snackbar). Mirrors the reply-delete copy above. -->
     <string name="post_delete_action">Hapus postingan</string>
     <string name="post_delete_title">Hapus postingan ini?</string>
-    <string name="post_delete_body">Postingan akan dihapus dan tidak bisa dikembalikan.</string>
+    <string name="post_delete_body">Postingan akan dihapus dan tidak bisa dikembalikan. Salinannya disimpan sementara untuk keperluan moderasi sesuai Kebijakan Privasi.</string>
     <string name="post_delete_failed">Gagal menghapus postingan. Coba lagi.</string>
     <!-- mobile-timeline-card-redesign: the shared post card (ui/components/PostCard.kt). The
          @-handle prefix and the meta middot separator are data-driven via resources so no UI
