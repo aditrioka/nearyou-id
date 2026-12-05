@@ -28,6 +28,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.chat.SendOutcome
 import id.nearyou.app.chat.ViewerIdProvider
+import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.infra.supabaserealtime.ChatRealtimeSubscriber
 import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
@@ -143,12 +144,21 @@ fun ChatThreadScreen(
     val viewerIdProvider = koinInject<ViewerIdProvider>()
     val reportSubmitter = koinInject<ReportSubmitter>()
     val postEditFlow = koinInject<PostEditFlow>()
+    val postDeleteRepository = koinInject<PostDeleteRepository>()
     val notificationController = koinInject<NotificationPermissionController>()
     val notificationOneShot = koinInject<NotificationPromptOneShot>()
 
     val viewModel =
         viewModel {
-            ChatThreadViewModel(route.conversationId, flow, subscriber, viewerIdProvider, reportSubmitter, postEditFlow)
+            ChatThreadViewModel(
+                route.conversationId,
+                flow,
+                subscriber,
+                viewerIdProvider,
+                reportSubmitter,
+                postEditFlow,
+                deletedPostIds = postDeleteRepository.deletedPostIds,
+            )
         }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()

@@ -3,6 +3,7 @@ package id.nearyou.app.screens.post
 import androidx.lifecycle.ViewModelStore
 import id.nearyou.app.data.block.BlockOutcome
 import id.nearyou.app.data.block.FakeBlockSubmitter
+import id.nearyou.app.data.post.FakePostDeleteBackend
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportOutcome
 import id.nearyou.app.data.report.ReportReasonCategory
@@ -18,6 +19,7 @@ import id.nearyou.app.post.ReplyPostOutcome
 import id.nearyou.app.post.fakeReply
 import id.nearyou.app.screens.routing.PostDetailRoute
 import id.nearyou.app.screens.username.FakeSelfUserIdProvider
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -98,9 +100,18 @@ class PostDetailViewModelTest {
         route: PostDetailRoute = route(),
         reportSubmitter: FakeReportSubmitter = FakeReportSubmitter(),
         blockSubmitter: FakeBlockSubmitter = FakeBlockSubmitter(),
+        deleteBackend: FakePostDeleteBackend = FakePostDeleteBackend(),
     ): PostDetailViewModel {
         val viewModel =
-            PostDetailViewModel(route, flow, editFlow, FakeSelfUserIdProvider(self), reportSubmitter, blockSubmitter)
+            PostDetailViewModel(
+                route,
+                flow,
+                editFlow,
+                FakeSelfUserIdProvider(self),
+                reportSubmitter,
+                blockSubmitter,
+                deleteBackend.repository,
+            )
         backgroundScope.launch { viewModel.uiState.collect {} }
         advanceUntilIdle()
         return viewModel
@@ -759,5 +770,118 @@ class PostDetailViewModelTest {
             assertNull(viewModel.ui.blockTarget)
             assertEquals(0, submitter.submitCount, "Batal issues ZERO block submissions")
             assertEquals(listOf("r1", "r2"), viewModel.replyIds())
+        }
+
+    // ---- mobile-post-deletion ----
+
+    /** A VM whose freshness read resolved authorship (the delete item's gate) over [backend]. */
+    private fun TestScope.deleteVm(
+        backend: FakePostDeleteBackend,
+        isAuthor: Boolean = true,
+    ): PostDetailViewModel {
+        val edit =
+            FakePostEditFlow(
+                refreshOutcome = PostRefreshOutcome.Loaded("halo", editedAt = null, isAuthor = isAuthor, authorUserId = SELF),
+            )
+        return vm(editFlow = edit, deleteBackend = backend).also {
+            it.refreshPost()
+            advanceUntilIdle()
+        }
+    }
+
+    @Test
+    fun deletePost_isGatedOnIsAuthor() =
+        runTest {
+            val notMine = deleteVm(FakePostDeleteBackend(), isAuthor = false)
+            notMine.onDeletePostClicked()
+            assertFalse(notMine.ui.postDeleteConfirm, "a non-authored post never opens the delete dialog")
+
+            val mine = deleteVm(FakePostDeleteBackend())
+            mine.onDeletePostClicked()
+            assertTrue(mine.ui.postDeleteConfirm)
+            mine.onDeletePostDialogDismissed()
+            assertFalse(mine.ui.postDeleteConfirm, "Batal closes the dialog")
+        }
+
+    @Test
+    fun deletePost_deleted_popsBackOnce() =
+        runTest {
+            val backend = FakePostDeleteBackend()
+            val viewModel = deleteVm(backend)
+            viewModel.onDeletePostClicked()
+            viewModel.onDeletePostConfirmed()
+            advanceUntilIdle()
+
+            assertFalse(viewModel.ui.postDeleteConfirm, "confirming closes the dialog")
+            assertEquals(listOf("p1"), backend.requests)
+            assertTrue(viewModel.ui.postDeletedPopBack, "a confirmed delete pops back")
+            viewModel.onPostDeletedPoppedBack()
+            assertFalse(viewModel.ui.postDeletedPopBack, "the pop one-shot clears after the pop")
+        }
+
+    @Test
+    fun deletePost_networkError_showsTheFailureOneShot_andDoesNotPop() =
+        runTest {
+            val backend = FakePostDeleteBackend(HttpStatusCode.InternalServerError)
+            val viewModel = deleteVm(backend)
+            viewModel.onDeletePostClicked()
+            viewModel.onDeletePostConfirmed()
+            advanceUntilIdle()
+
+            assertTrue(viewModel.ui.postDeleteFailed)
+            assertFalse(viewModel.ui.postDeletedPopBack, "a failed delete stays on the post")
+            assertFalse("p1" in backend.repository.deletedPostIds.value, "the failed id is un-marked")
+            viewModel.onPostDeleteFailedShown()
+            assertFalse(viewModel.ui.postDeleteFailed)
+        }
+
+    @Test
+    fun deletePost_doubleConfirm_issuesOneRequest() =
+        runTest {
+            val backend = FakePostDeleteBackend().apply { gate = CompletableDeferred() }
+            val viewModel = deleteVm(backend)
+            viewModel.onDeletePostClicked()
+            viewModel.onDeletePostConfirmed()
+            viewModel.onDeletePostClicked()
+            viewModel.onDeletePostConfirmed()
+            assertFalse(viewModel.ui.postDeleteConfirm, "a confirm while in flight closes the dialog (no dead dialog)")
+            backend.gate!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(listOf("p1"), backend.requests, "the in-flight guard drops the second confirm")
+        }
+
+    @Test
+    fun deletePost_completesAfterTheEntryIsPoppedMidFlight() =
+        runTest {
+            // A 500 proves completion: only a delete that ran to its end un-marks the id.
+            val backend = FakePostDeleteBackend(HttpStatusCode.InternalServerError).apply { gate = CompletableDeferred() }
+            val viewModel = deleteVm(backend)
+            viewModel.onDeletePostClicked()
+            viewModel.onDeletePostConfirmed()
+            assertTrue("p1" in backend.repository.deletedPostIds.value, "marked while in flight")
+
+            viewModel.popEntry()
+            backend.gate!!.complete(Unit)
+            advanceUntilIdle()
+
+            assertFalse("p1" in backend.repository.deletedPostIds.value, "the NonCancellable DELETE ran to completion")
+        }
+
+    @Test
+    fun aStaleCopyOfTheDeletedPostPopsBack_butTheDeletingCopyWaitsForTheResult() =
+        runTest {
+            val backend = FakePostDeleteBackend().apply { gate = CompletableDeferred() }
+            val lower = deleteVm(backend)
+            val upper = deleteVm(backend)
+
+            upper.onDeletePostClicked()
+            upper.onDeletePostConfirmed()
+            advanceUntilIdle()
+            assertTrue(lower.ui.postDeletedPopBack, "the stale copy lower on the stack pops as soon as the id is marked")
+            assertFalse(upper.ui.postDeletedPopBack, "the deleting copy does not pop while its DELETE is in flight")
+
+            backend.gate!!.complete(Unit)
+            advanceUntilIdle()
+            assertTrue(upper.ui.postDeletedPopBack, "the deleting copy pops once the delete is confirmed")
         }
 }

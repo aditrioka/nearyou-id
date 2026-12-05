@@ -125,12 +125,49 @@ class EmbeddedPostProjectionTest {
 
     @Test
     fun deleted_source_post_still_carries_snapshot_with_null_post_id() {
-        // Hard-deleted source post: snapshot present, embeddedPostId null → the "post telah dihapus"
-        // state (the card renders deleted + non-tappable; the row keeps the snapshot, drops the id).
+        // Deleted source post (hard or soft): snapshot present, embeddedPostId null → the "Post ini sudah
+        // dihapus" state (the card renders deleted + non-tappable; the row keeps the snapshot, drops the id).
         val rows = chatMessageRows(merged = listOf(embedMessage(id = "m1", postId = null)), viewerId = "viewer")
         val row = rows.single()
         assertTrue(row.hasEmbeddedPost) // snapshot present → a card renders (in its deleted state)
         assertNull(row.embeddedPostId)
         assertEquals(snapshot, row.embeddedPostSnapshot)
+    }
+
+    // ---- mobile-post-deletion: the deleted copy wins the merge; session-deleted ids render deleted ----
+
+    @Test
+    fun aDeletedRestCopyIsNotRevivedByARealtimeCopy_inEitherArrivalOrder() {
+        val restDeleted = embedMessage(id = "m1", postId = null)
+        val realtimeLive = embedMessage(id = "m1", postId = "p1")
+        // REST read (soft-delete projection) then realtime copy (stored id) — and the reverse.
+        val restFirst = mergeChatMessages(rest = listOf(restDeleted), optimistic = emptyList(), realtime = listOf(realtimeLive))
+        val realtimeFirst = mergeChatMessages(rest = listOf(realtimeLive), optimistic = emptyList(), realtime = listOf(restDeleted))
+        listOf(restFirst, realtimeFirst).forEach { merged ->
+            val m = merged.single()
+            assertNull(m.embeddedPostId, "a snapshot with a null id wins over a copy still carrying the id")
+            assertEquals(snapshot, m.embeddedPostSnapshot)
+        }
+    }
+
+    @Test
+    fun twoLiveCopiesKeepTheId() {
+        val merged =
+            mergeChatMessages(rest = listOf(embedMessage("m1")), optimistic = emptyList(), realtime = listOf(embedMessage("m1")))
+        assertEquals("p1", merged.single().embeddedPostId)
+    }
+
+    @Test
+    fun aSessionDeletedPostRendersTheDeletedCard_withNoBanner() {
+        val row =
+            chatMessageRows(
+                merged = listOf(embedMessage(id = "m1", postId = "p1")),
+                viewerId = "viewer",
+                liveEditedAt = mapOf("p1" to "2026-06-02T00:00:00Z"),
+                deletedPostIds = setOf("p1"),
+            ).single()
+        assertTrue(row.hasEmbeddedPost, "the snapshot still renders")
+        assertNull(row.embeddedPostId, "a session-deleted id projects as deleted (no navigation)")
+        assertFalse(row.editedSinceShared, "a deleted card never carries the edited banner")
     }
 }

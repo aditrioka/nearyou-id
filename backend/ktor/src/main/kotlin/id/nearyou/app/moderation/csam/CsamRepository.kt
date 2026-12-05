@@ -50,15 +50,19 @@ class CsamRepository(
     /**
      * Tombstone the post carrying the matched image (`posts.image_id = cfImageId`),
      * returning its id. `UPDATE … RETURNING` — a write, no `FROM posts` read. Returns
-     * `null` when the image was uploaded but never attached to a post (still bans the
-     * uploader). Idempotent: a re-trigger finds `deleted_at` already set → no row.
+     * `null` only when the image was uploaded but never attached to a post (still bans
+     * the uploader). An already-deleted post (an author self-delete before the match, or
+     * a re-trigger) still resolves: `COALESCE` keeps the first `deleted_at` and the id
+     * comes back, so the archive + `csam_detected` queue row keep the affected post
+     * (`post-deletion` § Moderation evidence). Idempotent: the queue insert is
+     * `ON CONFLICT DO NOTHING` and the archive upsert `COALESCE`s.
      */
     fun tombstoneAffectedPost(
         conn: Connection,
         cfImageId: String,
     ): UUID? =
         conn.prepareStatement(
-            "UPDATE posts SET deleted_at = now() WHERE image_id = ? AND deleted_at IS NULL RETURNING id",
+            "UPDATE posts SET deleted_at = COALESCE(deleted_at, now()) WHERE image_id = ? RETURNING id",
         ).use { ps ->
             ps.setString(1, cfImageId)
             ps.executeQuery().use { rs -> if (rs.next()) rs.getObject(1, UUID::class.java) else null }

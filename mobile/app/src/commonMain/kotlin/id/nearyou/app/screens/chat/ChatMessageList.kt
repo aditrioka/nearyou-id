@@ -192,8 +192,9 @@ private fun MessageBubble(
                 } else {
                     // chat-embedded-posts: the shared-post context card (embed-only or content+embed), drawn
                     // ABOVE the message text as in frame 5.
-                    // embeddedPostId == null + a present snapshot = the source post was hard-deleted
-                    // ("post telah dihapus", not tappable). Tapping a live card navigates to its detail.
+                    // embeddedPostId == null + a present snapshot = the source post was deleted (hard, soft
+                    // or in this session: "Post ini sudah dihapus", not tappable). Tapping a live card
+                    // navigates to its detail.
                     row.embeddedPostSnapshot?.let { snapshot ->
                         EmbeddedPostCard(
                             snapshot = snapshot,

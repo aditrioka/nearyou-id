@@ -129,6 +129,39 @@ class PostDetailSourceGuardTest {
         )
     }
 
+    // mobile-post-deletion: exactly ONE post-delete implementation — one `DELETE /api/v1/posts/` call site
+    // (the data/post/PostDeleteRepository seam) and ONE feed delete lifecycle (TimelineDeleteController)
+    // that both feed VMs use, so the two feeds' delete flows cannot drift.
+    @Test
+    fun exactlyOnePostDeleteCallSite_andOneSharedFeedDeleteFlow() {
+        val commonMain = File(repoRoot, "mobile/app/src/commonMain")
+        val sources = commonMain.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+        // The guard pattern itself: it must see the dotted interpolation a second call site would naturally use,
+        // and must not see the reply DELETE.
+        assertTrue(POST_DELETE_CALL.containsMatchIn("""client.delete("/api/v1/posts/${'$'}{post.id}")"""))
+        assertTrue(POST_DELETE_CALL.containsMatchIn("""client.delete( "/api/v1/posts/${'$'}postId" )"""))
+        assertFalse(POST_DELETE_CALL.containsMatchIn("""client.delete("/api/v1/posts/${'$'}postId/replies/${'$'}replyId")"""))
+        val deleteCallSites =
+            // `/api/v1/posts/{id}` exactly — the own-reply DELETE (`.../replies/{id}`, ReplyApiClient) is another endpoint.
+            sources.filter { POST_DELETE_CALL.containsMatchIn(it.readText().stripComments()) }.map { it.name }.sorted()
+        // The builder form (`request { method = HttpMethod.Delete }`) aimed at the posts path is a call site too.
+        val builderDeletes =
+            sources.filter { f -> f.readText().stripComments().let { it.contains("HttpMethod.Delete") && it.contains("/api/v1/posts/") } }
+        assertTrue(builderDeletes.isEmpty(), "no HttpMethod.Delete call on the posts path; found: ${builderDeletes.map { it.name }}")
+        assertTrue(
+            deleteCallSites == listOf("PostDeleteRepository.kt"),
+            "exactly ONE post-delete call site (data/post/PostDeleteRepository.kt); found: $deleteCallSites",
+        )
+        val controllers = sources.filter { it.readText().stripComments().contains("class TimelineDeleteController") }.map { it.name }
+        assertTrue(controllers == listOf("TimelineDeleteController.kt"), "exactly ONE feed delete lifecycle; found: $controllers")
+        for (vm in listOf("GlobalTimelineViewModel.kt", "NearbyTimelineViewModel.kt")) {
+            assertTrue(
+                code("mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/timeline/$vm").contains("TimelineDeleteController("),
+                "$vm must use the shared TimelineDeleteController",
+            )
+        }
+    }
+
     @Test
     fun postDetailRoute_declaresNoCoordinate() {
         val navKeys = code("mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/routing/NavKeys.kt")
@@ -203,7 +236,7 @@ class PostDetailSourceGuardTest {
     @Test
     fun postDetailUi_launchesNoRepositoryWorkFromComposition() {
         assertFalse(screen.contains("rememberCoroutineScope"), "no composition-scoped launches (#542)")
-        val call = Regex("""\b(flow|editFlow|selfUserIdProvider|reportSubmitter|blockSubmitter)\.\w+\(""")
+        val call = Regex("""\b(flow|editFlow|selfUserIdProvider|reportSubmitter|blockSubmitter|postDeleteRepository)\.\w+\(""")
         assertFalse(call.containsMatchIn(screen), "UI code must not call an injected dependency: ${call.find(screen)?.value}")
         for (file in uiFiles.drop(1)) {
             val src = code("$postDir/$file")
@@ -213,6 +246,7 @@ class PostDetailSourceGuardTest {
                 "SelfUserIdProvider",
                 "ReportSubmitter",
                 "BlockSubmitter",
+                "PostDeleteRepository",
                 "koinInject",
             )) {
                 assertFalse(src.contains(seam), "$file must stay presentation-only (found $seam)")
@@ -258,6 +292,10 @@ class PostDetailSourceGuardTest {
     }
 
     private companion object {
+        // `$id` or any `${expr}` (dotted forms like `${post.id}` included); `/replies…` and `/like` follow the
+        // id inside the quotes, so the reply and like DELETEs never match.
+        val POST_DELETE_CALL = Regex("""\bdelete\(\s*"/api/v1/posts/\$(\{[^}]+}|\w+)"\s*\)""")
+
         fun findRepoRoot(): File {
             var dir: File? = File(System.getProperty("user.dir")).canonicalFile
             while (dir != null && !File(dir, "settings.gradle.kts").exists()) {

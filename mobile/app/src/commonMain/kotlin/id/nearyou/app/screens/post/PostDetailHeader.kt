@@ -52,6 +52,7 @@ import id.nearyou.resources.generated.resources.post_card_action_like
 import id.nearyou.resources.generated.resources.post_card_handle
 import id.nearyou.resources.generated.resources.post_card_like_state_liked
 import id.nearyou.resources.generated.resources.post_card_like_state_not_liked
+import id.nearyou.resources.generated.resources.post_delete_action
 import id.nearyou.resources.generated.resources.post_detail_like_count
 import id.nearyou.resources.generated.resources.post_detail_posted_from
 import id.nearyou.resources.generated.resources.post_detail_posted_from_no_city
@@ -86,6 +87,7 @@ internal fun PostDetailTopBar(
     onBlockPost: (() -> Unit)?,
     blockUsername: String,
     onShareToChat: () -> Unit,
+    onDeletePost: (() -> Unit)? = null,
 ) {
     TopAppBar(
         title = { Text(text = stringResource(Res.string.post_detail_title)) },
@@ -97,6 +99,7 @@ internal fun PostDetailTopBar(
                 }
             }
             PostActionsMenu(
+                onDeletePost = onDeletePost,
                 onShareToChat = onShareToChat,
                 reportEligible = reportEligible,
                 onReportPost = onReportPost,
@@ -107,12 +110,14 @@ internal fun PostDetailTopBar(
     )
 }
 
-/** The post kebab — "Blokir @{username}" (iff [onBlockPost] is non-null: a non-authored post whose freshness
+/** The post kebab — "Hapus postingan" first (iff [onDeletePost] is non-null: the viewer's own post —
+ *  mobile-post-deletion), then "Blokir @{username}" (iff [onBlockPost] is non-null: a non-authored post whose freshness
  *  read resolved an `authorUserId` and whose payload carries a username — mobile-block-from-content), then
  *  "Bagikan ke chat" (always — chat-embedded-posts; also the action row's share icon), then "Laporkan"
  *  (non-authored post — mobile-content-report). Always present, so own posts keep their share entry point. */
 @Composable
 private fun PostActionsMenu(
+    onDeletePost: (() -> Unit)?,
     onShareToChat: () -> Unit,
     reportEligible: Boolean,
     onReportPost: () -> Unit,
@@ -131,6 +136,16 @@ private fun PostActionsMenu(
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (onDeletePost != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.post_delete_action)) },
+                    onClick = {
+                        expanded = false
+                        onDeletePost()
+                    },
+                    modifier = Modifier.testTag(POST_DETAIL_DELETE_POST_TAG),
+                )
+            }
             if (onBlockPost != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(Res.string.profile_block_action, blockUsername)) },

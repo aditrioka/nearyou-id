@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.profile.ProfileFlow
@@ -20,6 +21,7 @@ import id.nearyou.app.ui.timeline.LoadMorePage
 import id.nearyou.app.ui.timeline.TimelineBlockController
 import id.nearyou.app.ui.timeline.TimelineBlockMessage
 import id.nearyou.app.ui.timeline.TimelineBlockTarget
+import id.nearyou.app.ui.timeline.TimelineDeleteController
 import id.nearyou.app.ui.timeline.TimelineReportController
 import id.nearyou.app.ui.timeline.TimelineReportMessage
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,6 +71,7 @@ class NearbyTimelineViewModel(
     private val selfUserIdProvider: SelfUserIdProvider,
     reportSubmitter: ReportSubmitter,
     blockSubmitter: BlockSubmitter,
+    postDeleteRepository: PostDeleteRepository,
     // premium-entitlement-lifecycle: the client-confirmed purchase (PremiumEntitlementSession). Effective tier
     // = self-profile isPremium OR this, so a buyer returning from the paywall (pushed atop this HomeRoute-scoped
     // VM) unlocks the Premium radii without a cold start; the radius_premium_only 403 still backstops.
@@ -84,13 +87,13 @@ class NearbyTimelineViewModel(
 
     /**
      * The single screen state (docs/11 §2.2): the pure [nearbyTimelineUiState] projection folded into the
-     * ViewModel via [stateIn] — computed once per outcome/initial-load change, NOT re-derived in the
+     * ViewModel via [stateIn] — computed once per outcome/initial-load/session-deleted-ids change, NOT re-derived in the
      * composable. `Loading` until the first outcome arrives; the refresh indicator is the separate
      * [isRefreshing] flag (design D3), never folded in here.
      */
     val uiState: StateFlow<NearbyTimelineUiState> =
-        combine(_outcome, initialLoad) { outcome, isInitialLoad ->
-            nearbyTimelineUiState(outcome, isInitialLoad)
+        combine(_outcome, initialLoad, postDeleteRepository.deletedPostIds) { outcome, isInitialLoad, deleted ->
+            nearbyTimelineUiState(outcome, isInitialLoad, deleted)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NearbyTimelineUiState.Loading)
 
     // mobile-nearby-radius-slider: the selected Nearby radius (default 20 km — the Free anchor). In-session
@@ -213,6 +216,17 @@ class NearbyTimelineViewModel(
     /** The one-shot block-result message (Blocked/RateLimited/NetworkError mapping in the controller). */
     val blockMessage: StateFlow<TimelineBlockMessage?> = blockController.blockMessage
 
+    // mobile-post-deletion: the Nearby instance of the ONE shared own-post delete lifecycle over the shared
+    // PostDeleteRepository. The card leaves through the repository's session-deleted set (filtered in
+    // uiState), so the retained outcome, cursor and anchor are never touched.
+    private val deleteController = TimelineDeleteController(postDeleteRepository, viewModelScope)
+
+    /** Non-null while the delete confirmation dialog should be shown (one-shot, docs/11 § 2.2). */
+    val deleteTarget: StateFlow<String?> = deleteController.deleteTarget
+
+    /** True while the one-shot delete-failure snackbar should be shown. */
+    val deleteFailed: StateFlow<Boolean> = deleteController.deleteFailed
+
     // The viewer's own user id, resolved once on entry — the report + block kebabs' authorship gate.
     // Null until resolved (or unresolvable) → NO kebab (fail-closed: never offer an action we can't gate).
     private val _selfUserId = MutableStateFlow<String?>(null)
@@ -259,6 +273,27 @@ class NearbyTimelineViewModel(
         if (post.authorUserId == selfUserId) return null
         return { blockController.onBlockClicked(post.authorUserId, post.authorUsername) }
     }
+
+    /** The card kebab's delete action for [postId], or null when ineligible — the exact inverse of the
+     *  [blockActionFor] gate: only the viewer's OWN post, fail-closed while the self id is unresolved or the
+     *  post left the loaded set (authorship on the RAW DTO; the card model stays UUID-free). */
+    fun deleteActionFor(
+        postId: String,
+        selfUserId: String?,
+    ): (() -> Unit)? {
+        if (selfUserId == null) return null
+        if (authorUserIdForPost(postId) != selfUserId) return null
+        return { deleteController.onDeleteClicked(postId) }
+    }
+
+    /** Dismiss the delete dialog without a request. */
+    fun onDeleteDialogDismissed() = deleteController.onDialogDismissed()
+
+    /** Confirm the delete for the targeted post (dialog closes; the card leaves at once). */
+    fun onDeleteConfirmed() = deleteController.onConfirmed()
+
+    /** Clears the one-shot delete-failure message after the screen has shown it. */
+    fun onDeleteMessageShown() = deleteController.onMessageShown()
 
     /** Dismiss the block dialog without submitting. */
     fun onBlockDialogDismissed() = blockController.onDialogDismissed()

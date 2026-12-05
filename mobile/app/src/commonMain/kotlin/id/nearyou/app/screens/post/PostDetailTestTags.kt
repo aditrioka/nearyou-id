@@ -68,6 +68,12 @@ const val POST_DETAIL_BLOCK_DIALOG_TAG: String = "postDetailBlockDialog"
 /** Test tag on a reply row's "Hapus balasan" menu item (the viewer's own reply only). */
 const val POST_DETAIL_DELETE_REPLY_TAG: String = "postDetailDeleteReply"
 
+/** Test tag on the post kebab's "Hapus postingan" item (the viewer's own post only — mobile-post-deletion). */
+const val POST_DETAIL_DELETE_POST_TAG: String = "postDetailDeletePost"
+
+/** Test tag on the own-post delete confirmation dialog. */
+const val POST_DETAIL_DELETE_POST_DIALOG_TAG: String = "postDetailDeletePostDialog"
+
 /** Test tag on the own-reply delete confirmation dialog. */
 const val POST_DETAIL_DELETE_REPLY_DIALOG_TAG: String = "postDetailDeleteReplyDialog"
 

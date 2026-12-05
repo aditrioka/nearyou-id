@@ -13,6 +13,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.screens.routing.PaywallEntry
@@ -51,6 +52,9 @@ const val GLOBAL_REPORT_DIALOG_TAG: String = "globalReportDialog"
 
 /** Test tag on the timeline block confirmation dialog (timeline-card-block-kebab). */
 const val GLOBAL_BLOCK_DIALOG_TAG: String = "globalBlockDialog"
+
+/** Test tag on the own-post delete confirmation dialog (`mobile-post-deletion`). */
+const val GLOBAL_DELETE_DIALOG_TAG: String = "globalDeleteDialog"
 
 /**
  * The Global feed — the all-Indonesia chronological feed and the onboarding entry-point surface
@@ -98,8 +102,12 @@ fun GlobalTimelineScreen(
     val reportSubmitter = koinInject<ReportSubmitter>()
     val selfUserIdProvider = koinInject<SelfUserIdProvider>()
     val blockSubmitter = koinInject<BlockSubmitter>()
+    // mobile-post-deletion: the shared own-post delete seam (the SAME singleton post-detail + search observe).
+    val postDeleteRepository = koinInject<PostDeleteRepository>()
     val viewModel =
-        viewModel { GlobalTimelineViewModel(flow, likeFlow, reportSubmitter, selfUserIdProvider, blockSubmitter) }
+        viewModel {
+            GlobalTimelineViewModel(flow, likeFlow, reportSubmitter, selfUserIdProvider, blockSubmitter, postDeleteRepository)
+        }
     // #173: hand the HomeRoute feed reload key to the VM — it records the first key and re-fetches page 1 on a
     // change (a successful post). Re-entering composition with the same key is a no-op in the VM.
     LaunchedEffect(viewModel, feedReloadKey) { viewModel.onFeedReloadKey(feedReloadKey) }
@@ -117,6 +125,8 @@ fun GlobalTimelineScreen(
     val reportMessage by viewModel.reportMessage.collectAsStateWithLifecycle()
     val blockTarget by viewModel.blockTarget.collectAsStateWithLifecycle()
     val blockMessage by viewModel.blockMessage.collectAsStateWithLifecycle()
+    val deleteTarget by viewModel.deleteTarget.collectAsStateWithLifecycle()
+    val deleteFailed by viewModel.deleteFailed.collectAsStateWithLifecycle()
 
     GlobalTimelineContent(
         // Initial load → Loading skeleton; a retained Loaded outcome during a refresh → Content (the
@@ -157,6 +167,12 @@ fun GlobalTimelineScreen(
         onBlockConfirm = viewModel::onBlockConfirmed,
         onBlockDismiss = viewModel::onBlockDialogDismissed,
         onBlockMessageShown = viewModel::onBlockMessageShown,
+        deleteActionOf = { post -> viewModel.deleteActionFor(post.id, selfUserId) },
+        deleteTarget = deleteTarget,
+        deleteFailed = deleteFailed,
+        onDeleteConfirm = viewModel::onDeleteConfirmed,
+        onDeleteDismiss = viewModel::onDeleteDialogDismissed,
+        onDeleteMessageShown = viewModel::onDeleteMessageShown,
     )
 
     // The Free like-cap dialog (mobile-cap-upsell-dialog, frame 18) — same one-shot wiring as Nearby;
@@ -210,6 +226,12 @@ private fun GlobalTimelineContent(
     onBlockConfirm: () -> Unit,
     onBlockDismiss: () -> Unit,
     onBlockMessageShown: () -> Unit,
+    deleteActionOf: (GlobalTimelinePost) -> (() -> Unit)?,
+    deleteTarget: String?,
+    deleteFailed: Boolean,
+    onDeleteConfirm: () -> Unit,
+    onDeleteDismiss: () -> Unit,
+    onDeleteMessageShown: () -> Unit,
 ) {
     PullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -258,6 +280,7 @@ private fun GlobalTimelineContent(
                     adSlot = { timelineAds.Slot(it) },
                     reportActionOf = reportActionOf,
                     blockActionOf = blockActionOf,
+                    deleteActionOf = deleteActionOf,
                 )
             is GlobalTimelineUiState.SoftLimit ->
                 PostFeedList(
@@ -279,6 +302,7 @@ private fun GlobalTimelineContent(
                     adSlot = { timelineAds.Slot(it) },
                     reportActionOf = reportActionOf,
                     blockActionOf = blockActionOf,
+                    deleteActionOf = deleteActionOf,
                 )
         }
         // timeline-card-report-kebab + timeline-card-block-kebab: the shared kebab-action dialogs +
@@ -298,6 +322,12 @@ private fun GlobalTimelineContent(
             onBlockMessageShown = onBlockMessageShown,
             blockDialogTestTag = GLOBAL_BLOCK_DIALOG_TAG,
             modifier = Modifier.align(Alignment.BottomCenter),
+            deleteTarget = deleteTarget,
+            deleteFailed = deleteFailed,
+            onDeleteConfirm = onDeleteConfirm,
+            onDeleteDismiss = onDeleteDismiss,
+            onDeleteMessageShown = onDeleteMessageShown,
+            deleteDialogTestTag = GLOBAL_DELETE_DIALOG_TAG,
         )
     }
 }

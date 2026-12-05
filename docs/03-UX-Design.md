@@ -224,7 +224,16 @@ Toggle "Tampilkan preview pesan chat di notifikasi", default OFF; ON then body =
 - Tap embed → post detail at the **current content version**, with banner "Post ini sudah di-edit setelah kamu chat" if current version ≠ snapshot version
 - Tap "Riwayat edit" → modal of all content versions, the version at chat initiation highlighted
 
-**Hard-delete state**: snapshot still renders + permanent label "Post ini sudah dihapus" + author label "Akun Dihapus" if the author is tombstoned.
+**Deleted state (soft or hard)**: snapshot still renders + permanent label "Post ini sudah dihapus" (no tap-through) + author label "Akun Dihapus" if the author is tombstoned. A post its author soft-deleted renders the same way as a hard-deleted one.
+
+---
+
+## Post Delete UX
+
+- Own post only (feed card in Nearby / Global, and post detail): the kebab carries "Hapus postingan" — and no "Laporkan" / "Blokir"
+- Confirmation dialog: "Hapus postingan ini?" / "Postingan akan dihapus dan tidak bisa dikembalikan. Salinannya disimpan sementara untuk keperluan moderasi sesuai Kebijakan Privasi." Red "Hapus" button, secondary "Batal"
+- On confirm the post leaves every list on screen at once (feeds, search results) with no refetch; post detail pops back once the server confirms
+- Failure: the card comes back at its place + snackbar "Gagal menghapus postingan. Coba lagi."
 
 ---
 

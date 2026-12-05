@@ -282,6 +282,12 @@
     <string name="post_detail_reply_delete_body">Balasan akan dihapus dan tidak bisa dikembalikan.</string>
     <string name="cta_delete">Hapus</string>
     <string name="post_detail_reply_delete_failed">Gagal menghapus balasan. Coba lagi.</string>
+    <!-- post-self-delete: the author's own-post delete (feed-card + post-detail kebab item, the shared
+         confirmation dialog, the failure snackbar). Mirrors the reply-delete copy above. -->
+    <string name="post_delete_action">Hapus postingan</string>
+    <string name="post_delete_title">Hapus postingan ini?</string>
+    <string name="post_delete_body">Postingan akan dihapus dan tidak bisa dikembalikan. Salinannya disimpan sementara untuk keperluan moderasi sesuai Kebijakan Privasi.</string>
+    <string name="post_delete_failed">Gagal menghapus postingan. Coba lagi.</string>
     <!-- mobile-timeline-card-redesign: the shared post card (ui/components/PostCard.kt). The
          @-handle prefix and the meta middot separator are data-driven via resources so no UI
          glyph is hardcoded in Kotlin (CMP-Resources-only invariant). The shell reuses `app_name`
@@ -477,7 +483,7 @@
     <string name="chat_share_failed">Gagal membagikan. Coba lagi.</string>
     <string name="chat_shared_post_label">Postingan dibagikan</string>
     <string name="chat_shared_post_edited_banner">Diedit sejak dibagikan</string>
-    <string name="chat_shared_post_deleted">Postingan telah dihapus</string>
+    <string name="chat_shared_post_deleted">Post ini sudah dihapus</string>
     <string name="notif_permission_rationale">Aktifkan notifikasi agar kamu tahu saat ada pesan baru.</string>
     <!-- Chat thread send states (#494) + the rationale confirm (#487, was chat_send "Kirim pesan"). The
          too-long copy mirrors post_create_error_too_long; the network-retry state REUSES

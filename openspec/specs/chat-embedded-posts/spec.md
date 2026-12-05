@@ -1,7 +1,7 @@
 # chat-embedded-posts Specification
 
 ## Purpose
-The backend send-path for sharing a post into a 1:1 DM. `POST /api/v1/chat/{conversation_id}/messages` accepts an optional `embedded_post_id`; the server resolves the post **for the sender as viewer** through the shipped visibility rules (the `visible_posts` shadow-ban view + the bidirectional `user_blocks` NOT-IN exclusion + auto-hide / soft-delete filters + the own-content self-arm), and a post the sender cannot see returns the project constant-404 (forbidden indistinguishable from absent). From a resolved post it builds a self-contained, coordinate-free `embedded_post_snapshot` (author handle + display name, `content`, `cityName`, `createdAt`, `editedAt` — never `latitude`/`longitude`/`display_location` or the author UUID, preserving the spatial-fuzzing invariant) and sets `embedded_post_edit_id` to the post's latest `post_edits.id` at share time (the version-at-share-time anchor). A schema CHECK bounds the snapshot so the populated Realtime broadcast payload stays within Supabase Realtime's per-message limit; V37 ships the previously-deferred `embedded_post_edit_id → post_edits(id) ON DELETE SET NULL` FK alongside that CHECK. The snapshot is immutable — it survives a later edit or hard-delete of the source post (the `embedded_post_id` FK is `ON DELETE SET NULL`) — with one exception: when the post's author tombstones their account, the snapshot's `authorUsername` / `authorDisplayName` are scrubbed at rest to the tombstoned identity, keyed on the share-time `embedded_post_author_id` linkage (V38 `embedded-snapshot-author-erasure`); a post-insert author re-check in the send transaction closes the share-vs-tombstone race.
+The backend send-path for sharing a post into a 1:1 DM, plus the list-read projection of a shared post its author later soft-deleted: `GET /api/v1/chat/{conversation_id}/messages` returns that embed's `embedded_post_id` as null (a `deleted_at`-only probe; the stored column is never rewritten), so clients render the deleted state. `POST /api/v1/chat/{conversation_id}/messages` accepts an optional `embedded_post_id`; the server resolves the post **for the sender as viewer** through the shipped visibility rules (the `visible_posts` shadow-ban view + the bidirectional `user_blocks` NOT-IN exclusion + auto-hide / soft-delete filters + the own-content self-arm), and a post the sender cannot see returns the project constant-404 (forbidden indistinguishable from absent). From a resolved post it builds a self-contained, coordinate-free `embedded_post_snapshot` (author handle + display name, `content`, `cityName`, `createdAt`, `editedAt` — never `latitude`/`longitude`/`display_location` or the author UUID, preserving the spatial-fuzzing invariant) and sets `embedded_post_edit_id` to the post's latest `post_edits.id` at share time (the version-at-share-time anchor). A schema CHECK bounds the snapshot so the populated Realtime broadcast payload stays within Supabase Realtime's per-message limit; V37 ships the previously-deferred `embedded_post_edit_id → post_edits(id) ON DELETE SET NULL` FK alongside that CHECK. The snapshot is immutable — it survives a later edit or hard-delete of the source post (the `embedded_post_id` FK is `ON DELETE SET NULL`) — with one exception: when the post's author tombstones their account, the snapshot's `authorUsername` / `authorDisplayName` are scrubbed at rest to the tombstoned identity, keyed on the share-time `embedded_post_author_id` linkage (V38 `embedded-snapshot-author-erasure`); a post-insert author re-check in the send transaction closes the share-vs-tombstone race.
 ## Requirements
 ### Requirement: A chat message MAY embed a post the sender can see
 
@@ -186,4 +186,29 @@ The embed snapshot is built from a read that precedes the send transaction, so a
 - **GIVEN** author A is not tombstoned
 - **WHEN** S shares A's post
 - **THEN** the persisted snapshot carries A's live `username` / `display_name` unchanged
+
+### Requirement: Message list projects a soft-deleted source post as a null embedded_post_id
+
+`GET /api/v1/chat/{conversation_id}/messages` SHALL return `embedded_post_id: null` for an embed message whose source post is soft-deleted (`posts.deleted_at IS NOT NULL`). The `embedded_post_snapshot` and `embedded_post_edit_id` of that message SHALL be returned unchanged.
+
+This is the soft-delete half of `docs/02` § Embedded Post Behavior: the snapshot still renders, with the deleted state. A null `embedded_post_id` is the existing wire meaning of "no live post to navigate to", which the hard-delete FK `ON DELETE SET NULL` already produces, so clients render both deletions the same way.
+
+The projection SHALL test ONLY the source post's `deleted_at`. An auto-hidden post, a post by a shadow-banned author, or a post whose author the viewer blocked SHALL keep its non-null `embedded_post_id`, so the recipient never learns moderation or block state.
+
+The stored `chat_messages.embedded_post_id` SHALL NOT be modified. The projection applies at read time only, and the send response and the Realtime broadcast are unchanged: a post must be live to be shared.
+
+#### Scenario: Soft-deleted source post lists with a null id and the snapshot intact
+- **GIVEN** S shared A's post P into a conversation with R AND A later soft-deleted P
+- **WHEN** R lists the conversation's messages
+- **THEN** that message carries `embedded_post_id: null` AND its `embedded_post_snapshot` equals the share-time snapshot AND the stored `chat_messages.embedded_post_id` still equals P
+
+#### Scenario: A live source post keeps its id
+- **GIVEN** S shared A's live post P
+- **WHEN** R lists the conversation's messages
+- **THEN** that message carries `embedded_post_id` = P
+
+#### Scenario: Auto-hidden, shadow-banned-author and blocked-author source posts are not reported as deleted
+- **GIVEN** S shared post P1, later auto-hidden (`is_auto_hidden = TRUE`, `deleted_at IS NULL`), post P2, whose author was later shadow-banned, AND post P3, whose author R later blocked
+- **WHEN** R lists the conversation's messages
+- **THEN** all three messages keep their non-null `embedded_post_id` (P1, P2 and P3)
 

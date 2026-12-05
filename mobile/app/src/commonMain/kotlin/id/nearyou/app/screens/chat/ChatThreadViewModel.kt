@@ -58,6 +58,8 @@ class ChatThreadViewModel(
     private val nowIso: () -> String = { Clock.System.now().toString() },
     private val resubscribeDelayMillis: Long = RESUBSCRIBE_DELAY_MILLIS,
     private val diagnosticLog: (String) -> Unit = {},
+    // mobile-post-deletion: the app-wide session-deleted set; an embed of a post in it renders deleted.
+    private val deletedPostIds: StateFlow<Set<String>>,
 ) : ViewModel() {
     // The three id-keyed sources (a map = update-in-place dedupe; the pure merge unions their values).
     private val rest = LinkedHashMap<String, ChatMessage>()
@@ -127,6 +129,9 @@ class ChatThreadViewModel(
             viewerId = viewerIdProvider.viewerId().orEmpty()
             recompute()
         }
+        // A post deleted on this device (e.g. from a post-detail opened off a card) re-projects its cards.
+        // recompute() is idempotent, so the replayed current value is harmless (and never lost).
+        viewModelScope.launch { deletedPostIds.collect { recompute() } }
         // The realtime loop: each iteration does a REST first-page resync THEN (re)subscribes. The first
         // iteration's resync IS the initial load (drives the skeleton); a later iteration is the no-outbox
         // recovery on a dropped/ended subscription (design D4). A realtime failure degrades to REST-only.
@@ -321,7 +326,7 @@ class ChatThreadViewModel(
 
     private fun recompute() {
         val merged = mergeChatMessages(rest.values.toList(), optimistic.values.toList(), realtime.values.toList())
-        val rows = chatMessageRows(merged, viewerId, liveEditedAt)
+        val rows = chatMessageRows(merged, viewerId, liveEditedAt, deletedPostIds.value)
         _rows.value = markDayStarts(rows, hasOlder = olderCursor != null)
         // Only a live card is read: a redacted row has no card, and a deleted-source row carries a null post id.
         rows.forEach { row -> if (row.hasEmbeddedPost) row.embeddedPostId?.let(::readLiveEditState) }

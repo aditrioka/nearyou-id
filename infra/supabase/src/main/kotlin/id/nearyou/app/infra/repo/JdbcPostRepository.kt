@@ -179,4 +179,19 @@ class JdbcPostRepository : PostRepository {
             ps.executeUpdate()
         }
     }
+
+    // Author-scoped UPDATE only (no `FROM posts`) — the raw-posts lint rule does not
+    // fire. The `deleted_at IS NULL` guard keeps the first delete timestamp on a repeat.
+    override fun softDeleteOwn(
+        conn: Connection,
+        postId: UUID,
+        authorId: UUID,
+    ): Boolean =
+        conn.prepareStatement(
+            "UPDATE posts SET deleted_at = NOW() WHERE id = ? AND author_id = ? AND deleted_at IS NULL",
+        ).use { ps ->
+            ps.setObject(1, postId)
+            ps.setObject(2, authorId)
+            ps.executeUpdate() == 1
+        }
 }

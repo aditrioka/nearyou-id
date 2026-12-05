@@ -88,7 +88,9 @@ class ReferralGrantRepository {
      * engagement leg (docs/01 §212, ≥ 2). A self-count of the invitee's OWN posts,
      * not a visibility-sensitive read: shadow-ban / block exclusion is irrelevant
      * (you measure the invitee's engagement regardless of who can see it), so the
-     * two `posts` lint rules are satisfied by annotation, not a join.
+     * two `posts` lint rules are satisfied by annotation, not a join. Deleted posts
+     * (author self-delete — `post-deletion` — or a moderation tombstone) do not count:
+     * post-then-delete throwaways must not clear the leg.
      */
     @AllowRawPostsRead("referral activity gate counts the invitee's OWN authored posts")
     @AllowMissingBlockJoin("referral self-count of the invitee's own posts — engagement signal, not a visibility read")
@@ -102,6 +104,7 @@ class ReferralGrantRepository {
             SELECT COUNT(*) FROM posts
              WHERE author_id = ?
                AND created_at >= ?
+               AND deleted_at IS NULL
             """.trimIndent(),
         ).use { ps ->
             ps.setObject(1, inviteeId)

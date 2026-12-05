@@ -19,6 +19,8 @@ import id.nearyou.app.post.PostRefreshOutcome
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -68,7 +70,7 @@ class ChatThreadViewModelTest {
             editedAt = editedAt,
         )
 
-    // An embed-only message sharing [postId] (null = the source post was hard-deleted, snapshot kept).
+    // An embed-only message sharing [postId] (null = the source post was deleted, snapshot kept).
     private fun embedDto(
         id: String,
         postId: String?,
@@ -98,6 +100,7 @@ class ChatThreadViewModelTest {
         subscriber: FakeChatRealtimeSubscriber,
         reportSubmitter: ReportSubmitter = FakeReportSubmitter(),
         postEditFlow: FakePostEditFlow = FakePostEditFlow(),
+        deletedPostIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
     ) = ChatThreadViewModel(
         conversationId = CONV,
         flow = flow,
@@ -107,6 +110,7 @@ class ChatThreadViewModelTest {
         postEditFlow = postEditFlow,
         nowIso = { "2026-06-01T12:00:00Z" },
         resubscribeDelayMillis = 3000L,
+        deletedPostIds = deletedPostIds,
     )
 
     private fun test(block: suspend TestScope.() -> Unit) =
@@ -585,6 +589,7 @@ class ChatThreadViewModelTest {
                     nowIso = { "2026-06-01T12:00:00Z" },
                     resubscribeDelayMillis = 3000L,
                     diagnosticLog = { loggedLines += it },
+                    deletedPostIds = MutableStateFlow(emptySet()),
                 )
             advanceUntilIdle()
             // Snapshot any (non-report) log lines from init/realtime, then isolate the report action's
@@ -777,6 +782,29 @@ class ChatThreadViewModelTest {
             advanceUntilIdle()
             assertTrue(edits.refreshedPostIds.isEmpty(), "no live read for a deleted-source or redacted embed")
             assertEquals(mapOf("m1" to false, "m2" to false), viewModel.bannerById())
+            viewModel.tearDown()
+        }
+
+    // --- mobile-post-deletion: a post deleted on this device renders its card deleted, without a resync ---
+
+    @Test
+    fun aSessionDeletedPostRendersItsCardDeleted_withoutAResync() =
+        test {
+            val deleted = MutableStateFlow<Set<String>>(emptySet())
+            val flow = FakeChatFlow(listOf(ChatThreadOutcome.Loaded(listOf(embedDto("m1", POST_A), embedDto("m2", POST_B)), null)))
+            val viewModel = vm(flow, FakeChatRealtimeSubscriber(), deletedPostIds = deleted)
+            advanceUntilIdle()
+            val loads = flow.loadHistoryCount
+            assertEquals(POST_A, viewModel.rows.value.first { it.id == "m1" }.embeddedPostId)
+
+            deleted.value = setOf(POST_A)
+            advanceUntilIdle()
+
+            val m1 = viewModel.rows.value.first { it.id == "m1" }
+            assertNull(m1.embeddedPostId, "the deleted post's card renders deleted (no navigation)")
+            assertTrue(m1.hasEmbeddedPost, "the snapshot still renders")
+            assertEquals(POST_B, viewModel.rows.value.first { it.id == "m2" }.embeddedPostId, "other cards are untouched")
+            assertEquals(loads, flow.loadHistoryCount, "no REST resync")
             viewModel.tearDown()
         }
 }

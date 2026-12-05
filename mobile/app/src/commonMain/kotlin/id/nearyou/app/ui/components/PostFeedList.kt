@@ -62,6 +62,7 @@ fun <T> PostFeedList(
     // One parameter per action carries eligibility AND the callback (design D2).
     reportActionOf: (T) -> (() -> Unit)? = { null },
     blockActionOf: (T) -> (() -> Unit)? = { null },
+    deleteActionOf: (T) -> (() -> Unit)? = { null },
 ) {
     val listState = rememberLazyListState()
     LoadMoreOnScrollEnd(listState = listState, onLoadMore = onLoadMore)
@@ -115,6 +116,7 @@ fun <T> PostFeedList(
                         modifier = Modifier.testTag(cardTag),
                         onReport = reportActionOf(item.post),
                         onBlock = blockActionOf(item.post),
+                        onDelete = deleteActionOf(item.post),
                     )
                 }
                 // mobile-admob-ads-foundation: the interleaved native-ad slot (host-supplied; loads its

@@ -350,6 +350,26 @@ class ReferralActivityCheckWorkerTest : StringSpec({
         grantCount() shouldBe 0
     }
 
+    "a deleted post does not count toward the 2-post leg (post-deletion)" {
+        val inviter = seedUser()
+        val invitee = seedUser()
+        seedPosts(invitee, 2)
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(
+                "UPDATE posts SET deleted_at = NOW() WHERE id = (SELECT id FROM posts WHERE author_id = ? LIMIT 1)",
+            ).use { ps ->
+                ps.setObject(1, invitee)
+                ps.executeUpdate()
+            }
+        }
+        val ticket = seedTicket(inviter, invitee)
+
+        worker(FakeGranter()).execute()
+
+        ticketStatus(ticket) shouldBe "pending_activity"
+        grantCount() shouldBe 0
+    }
+
     "a hard-banned inviter voids the ticket (distinct 'voided' status, not 'expired')" {
         val inviter = seedUser(isBanned = true)
         val invitee = seedUser()

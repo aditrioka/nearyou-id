@@ -19,6 +19,8 @@ import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.location.FakeLocationPermissionController
@@ -43,6 +45,8 @@ import id.nearyou.app.ui.components.HARD_LIMIT_PREMIUM_TAG
 import id.nearyou.app.ui.components.HARD_LIMIT_RETRY_TAG
 import id.nearyou.app.ui.components.LOAD_MORE_FOOTER_TAG
 import id.nearyou.app.ui.components.LOAD_MORE_RETRY_TAG
+import id.nearyou.app.ui.components.POST_CARD_DELETE_ITEM_TAG
+import id.nearyou.app.ui.components.POST_CARD_KEBAB_TAG
 import id.nearyou.app.ui.components.POST_CARD_LIKE_ACTION_TAG
 import id.nearyou.app.ui.components.POST_CARD_LIKE_FILLED_TAG
 import id.nearyou.app.ui.components.POST_CARD_LIKE_OUTLINED_TAG
@@ -99,6 +103,7 @@ private const val HOME_PLACEHOLDER_TITLE = "NearYouID" // home_placeholder_title
 class NearbyTimelineScreenTest {
     private lateinit var fake: FakeNearbyTimelineFlow
     private lateinit var likeFake: FakeLikeFlow
+    private lateinit var deleteBackend: FakePostDeleteBackend
 
     // The Nearby surface is gated on location permission (mobile-location-permission-flow): bind a
     // GRANTED FakeLocationPermissionController so these render assertions reach the fetch path.
@@ -123,6 +128,7 @@ class NearbyTimelineScreenTest {
                 loadMorePages = loadMorePages,
             )
         likeFake = FakeLikeFlow(likeOutcome)
+        deleteBackend = FakePostDeleteBackend()
         startKoin {
             modules(
                 module {
@@ -131,6 +137,7 @@ class NearbyTimelineScreenTest {
                     // timeline-card-report-kebab: the report seam (self id already registered above/below).
                     single<ReportSubmitter> { FakeReportSubmitter() }
                     single<BlockSubmitter> { FakeBlockSubmitter() }
+                    single<PostDeleteRepository> { deleteBackend.repository }
                     single<LocationPermissionController> {
                         FakeLocationPermissionController(current = LocationPermissionStatus.GRANTED)
                     }
@@ -696,6 +703,43 @@ class NearbyTimelineScreenTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(LOADING).fetchSemanticsNodes().isNotEmpty() }
             onAllNodesWithTag(LOAD_MORE_FOOTER_TAG).assertCountEquals(0)
             onAllNodesWithTag(LOAD_MORE_RETRY_TAG).assertCountEquals(0)
+        }
+    }
+
+    // mobile-post-deletion — Nearby's own wiring (deleteActionOf + the overlay's delete dialog): own post kebab →
+    // "Hapus postingan" → NEARBY_DELETE_DIALOG_TAG → confirm → the card leaves with exactly one DELETE.
+    @Test
+    fun ownPostDeleteConfirm_removesTheCard_withOneDelete() {
+        installKoin(
+            NearbyTimelineOutcome.Loaded(
+                listOf(
+                    fakeNearbyPost(id = "mine", content = "MY_NEARBY_POST", authorUserId = "self"),
+                    fakeNearbyPost(id = "theirs", content = "THEIR_NEARBY_POST"),
+                ),
+                null,
+                null,
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NearbyTimelineScreen() } } }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(POST_CARD_KEBAB_TAG).fetchSemanticsNodes().size == 2
+            }
+            onAllNodesWithTag(POST_CARD_KEBAB_TAG)[0].performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(POST_CARD_DELETE_ITEM_TAG).fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithTag(POST_CARD_DELETE_ITEM_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(NEARBY_DELETE_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Hapus postingan ini?").assertExists()
+            onNodeWithText("Hapus").performClick() // the destructive confirm (exact match ≠ the title)
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("MY_NEARBY_POST").fetchSemanticsNodes().isEmpty()
+            }
+            assertEquals(listOf("mine"), deleteBackend.requests, "exactly one DELETE for the own post")
+            onNodeWithText("THEIR_NEARBY_POST").assertExists()
         }
     }
 }

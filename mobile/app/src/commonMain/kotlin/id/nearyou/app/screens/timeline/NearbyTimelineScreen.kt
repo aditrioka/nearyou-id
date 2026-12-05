@@ -32,6 +32,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.location.LocationConsentModal
@@ -89,6 +90,9 @@ const val NEARBY_REPORT_DIALOG_TAG: String = "nearbyReportDialog"
 
 /** Test tag on the timeline block confirmation dialog (timeline-card-block-kebab). */
 const val NEARBY_BLOCK_DIALOG_TAG: String = "nearbyBlockDialog"
+
+/** Test tag on the own-post delete confirmation dialog (`mobile-post-deletion`). */
+const val NEARBY_DELETE_DIALOG_TAG: String = "nearbyDeleteDialog"
 
 /**
  * The first product surface — the authenticated Nearby feed, gated on a granted location permission
@@ -212,6 +216,8 @@ private fun NearbyFeed(
     // timeline-card-block-kebab: the shared block seam (the SAME BlockSubmitter singleton the
     // profile/post-detail surfaces use).
     val blockSubmitter = koinInject<BlockSubmitter>()
+    // mobile-post-deletion: the shared own-post delete seam (the SAME singleton post-detail + search observe).
+    val postDeleteRepository = koinInject<PostDeleteRepository>()
     // premium-entitlement-lifecycle: the confirmed-purchase signal (fail-safe: never-confirmed when unbound).
     val premiumConfirmed = rememberPremiumConfirmed()
     val viewModel =
@@ -223,6 +229,7 @@ private fun NearbyFeed(
                 selfUserIdProvider,
                 reportSubmitter,
                 blockSubmitter,
+                postDeleteRepository,
                 premiumConfirmed,
             )
         }
@@ -247,6 +254,8 @@ private fun NearbyFeed(
     val reportMessage by viewModel.reportMessage.collectAsStateWithLifecycle()
     val blockTarget by viewModel.blockTarget.collectAsStateWithLifecycle()
     val blockMessage by viewModel.blockMessage.collectAsStateWithLifecycle()
+    val deleteTarget by viewModel.deleteTarget.collectAsStateWithLifecycle()
+    val deleteFailed by viewModel.deleteFailed.collectAsStateWithLifecycle()
 
     Column(modifier = Modifier.fillMaxSize()) {
         // The 4-position radius control above the feed (Premium-gated). Free sliding bounces back to 20 km
@@ -300,6 +309,12 @@ private fun NearbyFeed(
                 onBlockConfirm = viewModel::onBlockConfirmed,
                 onBlockDismiss = viewModel::onBlockDialogDismissed,
                 onBlockMessageShown = viewModel::onBlockMessageShown,
+                deleteActionOf = { post -> viewModel.deleteActionFor(post.id, selfUserId) },
+                deleteTarget = deleteTarget,
+                deleteFailed = deleteFailed,
+                onDeleteConfirm = viewModel::onDeleteConfirmed,
+                onDeleteDismiss = viewModel::onDeleteDialogDismissed,
+                onDeleteMessageShown = viewModel::onDeleteMessageShown,
             )
         }
     }
@@ -462,6 +477,12 @@ private fun NearbyTimelineContent(
     onBlockConfirm: () -> Unit,
     onBlockDismiss: () -> Unit,
     onBlockMessageShown: () -> Unit,
+    deleteActionOf: (NearbyTimelinePost) -> (() -> Unit)?,
+    deleteTarget: String?,
+    deleteFailed: Boolean,
+    onDeleteConfirm: () -> Unit,
+    onDeleteDismiss: () -> Unit,
+    onDeleteMessageShown: () -> Unit,
 ) {
     PullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -509,6 +530,7 @@ private fun NearbyTimelineContent(
                     adSlot = { timelineAds.Slot(it) },
                     reportActionOf = reportActionOf,
                     blockActionOf = blockActionOf,
+                    deleteActionOf = deleteActionOf,
                 )
             is NearbyTimelineUiState.SoftLimit ->
                 PostFeedList(
@@ -530,6 +552,7 @@ private fun NearbyTimelineContent(
                     adSlot = { timelineAds.Slot(it) },
                     reportActionOf = reportActionOf,
                     blockActionOf = blockActionOf,
+                    deleteActionOf = deleteActionOf,
                 )
         }
         // timeline-card-report-kebab: the shared report dialog + one-shot result snackbar
@@ -549,6 +572,12 @@ private fun NearbyTimelineContent(
             onBlockMessageShown = onBlockMessageShown,
             blockDialogTestTag = NEARBY_BLOCK_DIALOG_TAG,
             modifier = Modifier.align(Alignment.BottomCenter),
+            deleteTarget = deleteTarget,
+            deleteFailed = deleteFailed,
+            onDeleteConfirm = onDeleteConfirm,
+            onDeleteDismiss = onDeleteDismiss,
+            onDeleteMessageShown = onDeleteMessageShown,
+            deleteDialogTestTag = NEARBY_DELETE_DIALOG_TAG,
         )
     }
 }

@@ -64,8 +64,9 @@ class SearchViewModelTest {
         confirmed: StateFlow<Boolean> = MutableStateFlow(false),
         profile: FakeProfileFlow = FakeProfileFlow(selfProfile(isPremium = true)),
         selfId: String? = "self-id",
+        deletedPostIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
     ): SearchViewModel =
-        SearchViewModel(flow, profile, FakeSelfUserIdProvider(selfId), confirmed).also { vm ->
+        SearchViewModel(flow, profile, FakeSelfUserIdProvider(selfId), confirmed, deletedPostIds).also { vm ->
             collectors += CoroutineScope(UnconfinedTestDispatcher(scheduler)).launch { vm.uiState.collect {} }
         }
 
@@ -673,5 +674,40 @@ class SearchViewModelTest {
         gate.complete(Unit)
         scheduler.advanceUntilIdle()
         assertNull(vm.uiState.value.pendingNavTarget, "the superseded results' post is never opened")
+    }
+
+    // ---- mobile-post-deletion ----
+
+    @Test
+    fun aSessionDeletedPost_isFilteredFromTheResults_withoutAReQuery() {
+        val deleted = MutableStateFlow<Set<String>>(emptySet())
+        val fake = FakeSearchFlow(SearchOutcome.Results(listOf(fakeSearchHit(postId = "p1"), fakeSearchHit(postId = "p2")), null))
+        val vm = searchVm(fake, deletedPostIds = deleted)
+        vm.onQueryChange("jakarta")
+        vm.onSubmit()
+        scheduler.advanceUntilIdle()
+        val before = fake.invocationCount
+
+        deleted.value = setOf("p1")
+        scheduler.advanceUntilIdle()
+
+        val surface = vm.surface()
+        assertTrue(surface is SearchUiState.Results, "remaining hits still render: $surface")
+        assertEquals(listOf("p2"), surface.hits.map { it.postId })
+        assertEquals(before, fake.invocationCount, "the filter issues no re-query")
+    }
+
+    @Test
+    fun aResultsPageEmptiedByDeletion_projectsEmptyResults() {
+        val state =
+            searchUiState(
+                query = "jakarta",
+                outcome = SearchOutcome.Results(listOf(fakeSearchHit(postId = "p1")), null),
+                isLoading = false,
+                isLoadingMore = false,
+                viewerKnownFree = false,
+                deletedPostIds = setOf("p1"),
+            )
+        assertTrue(state is SearchUiState.EmptyResults)
     }
 }

@@ -50,6 +50,7 @@ import id.nearyou.app.data.dataexport.DataExportApiClient
 import id.nearyou.app.data.dataexport.DataExportFlow
 import id.nearyou.app.data.dataexport.DataExportRepository
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.ReportApiClient
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.diagnostics.CompositeDiagnosticSink
@@ -127,6 +128,7 @@ import id.nearyou.app.timeline.SessionIdProvider
 import id.nearyou.app.username.UsernameApiClient
 import id.nearyou.app.username.UsernameFlow
 import id.nearyou.app.username.UsernameRepository
+import io.ktor.client.HttpClient
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import kotlin.time.TimeSource
@@ -492,6 +494,13 @@ val mobileModule =
                 get(),
                 diagnosticLog = { status, errorCode -> sink.log("block_error: status=$status code=$errorCode") },
             )
+        }
+
+        // post-self-delete — the single own-post delete seam + the app-wide session-deleted set
+        // (`deletedPostIds`) every post-listing surface observes (docs/11 §2.3). Status-only sink.
+        single {
+            val sink = get<DiagnosticSink>()
+            PostDeleteRepository(get<HttpClient>(), diagnosticLog = { status: Int -> sink.log("post_delete_error: status=$status") })
         }
 
         // mobile-profile — the profile surface graph (read + follow/block/report). Reuses the shared
