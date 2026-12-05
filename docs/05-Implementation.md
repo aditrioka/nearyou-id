@@ -1473,8 +1473,10 @@ Literal checks use `InetSanitizer.isInetLiteral`, which does no DNS lookup. Valu
 - **Unset slot = fail-soft:** `CF-Connecting-IP` stays trusted (pre-#530 behaviour) and the plugin logs one `event=client_ip_origin_secret_unset` line at boot: ERROR (Sentry) on staging/production, WARN elsewhere. The raw slot value is dropped once digested. Failing closed would key every proxied request on a varying edge IP.
 - **Hygiene:** the header value and the secret never reach logs, spans or Sentry.
 - **Operator procedure:** `07-Operations.md` § Secret Management Runbook → Cloudflare origin secret.
+- **Our own Workers (future, e.g. the CSAM ingest Worker):** a Worker subrequest to the origin is trusted only if it carries the secret header. The change that ships such a Worker must verify that the Transform Rule reaches its subrequests, or have the Worker set the header itself. Otherwise its calls key on Cloudflare's shared Worker egress IP, and any Cloudflare account's Worker could exhaust that bucket (`CsamWebhookRoutes` rate-limits per IP before its HMAC check).
+- **IPv6 prefixes:** a client with an IPv6 /64 can still rotate source addresses per request; limiter keys hash the full address (#620).
 
-Stored under `ClientIpAttributeKey` (`AttributeKey<String>("ClientIp")`); consumers read via `call.clientIp`. Used by every rate-limit key, audit log entry, `admin_sessions.ip`, `admin_actions_log.ip`, `login_events.ip`. Direct reads of `X-Forwarded-For` are forbidden by Detekt rule `RawXForwardedForRule`. Local dev falls through to `remoteAddress`.
+Stored under `ClientIpAttributeKey` (`AttributeKey<String>("ClientIp")`); consumers read via `call.clientIp`. Used by every rate-limit key, audit log entry, `admin_sessions.ip`, `admin_actions_log.ip`, `login_events.ip`. Direct reads of `X-Forwarded-For` / `CF-Connecting-IP` (and Ktor's forwarded-headers plugins) are forbidden by Detekt rule `RawXForwardedForRule`. Local dev falls through to `remoteAddress`.
 
 ---
 
