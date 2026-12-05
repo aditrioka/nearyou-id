@@ -1,0 +1,26 @@
+# #627 local E2E: real Ktor (dist, KTOR_ENV=test) on :8182 + fresh postgis container, dev-flavor APKs on an android-36 AVD.
+# Trigger (local DB only, dropped afterwards):
+#   CREATE OR REPLACE FUNCTION e2e627_bump_token_version() RETURNS trigger AS $$
+#   BEGIN
+#       UPDATE users SET token_version = token_version + 1 WHERE id = NEW.user_id;
+#       RETURN NEW;
+#   END;
+#   $$ LANGUAGE plpgsql;
+#   
+#   CREATE TRIGGER e2e627_after_refresh
+#       AFTER INSERT ON login_events
+#       FOR EACH ROW WHEN (NEW.event_type = 'refresh')
+#       EXECUTE FUNCTION e2e627_bump_token_version();
+# Each run: sign in via the dev test-login deep link with a REAL refresh_tokens row, bump users.token_version once, pull-to-refresh Following.
+
+## BEFORE (origin/main 81db2a53), CallLogging lines after the pull-to-refresh, 25 s window:
+05:39:28 401 Unauthorized GET /api/v1/timeline/following
+05:39:28 200 OK POST /api/v1/auth/refresh
+05:39:28 401 Unauthorized GET /api/v1/timeline/following
+UI after 25 s: "Mengalihkan ke halaman masuk…" (stranded)
+
+## AFTER (branch post-refresh-401-invalidates-session), same window:
+05:41:22 401 Unauthorized GET /api/v1/timeline/following
+05:41:23 200 OK POST /api/v1/auth/refresh
+05:41:23 401 Unauthorized GET /api/v1/timeline/following
+UI: sign-in with "Sesi kamu berakhir. Masuk lagi untuk lanjut."
