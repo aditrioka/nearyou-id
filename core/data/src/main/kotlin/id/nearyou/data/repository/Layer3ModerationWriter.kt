@@ -34,7 +34,8 @@ interface Layer3ModerationWriter {
      * If the UPDATE returns zero affected rows (the author soft-deleted the target
      * before the async dispatch), the flag stays untouched on the deleted row but the
      * INSERT still runs in the same transaction and commits, so the evidence row is
-     * kept. The caller observes [Layer3WriteResult.SoftDeletedTarget].
+     * kept. The caller observes [Layer3WriteResult.SoftDeletedTarget]. The admin report queue is
+     * report-driven, so a queue row with no report is not listed there yet (#624).
      */
     fun applyAutoHideAndQueue(
         targetType: ReportTargetType,
