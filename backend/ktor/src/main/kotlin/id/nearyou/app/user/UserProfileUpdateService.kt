@@ -130,7 +130,7 @@ private const val DEFAULT_IGNORABLE_RANGES =
 private val DEFAULT_IGNORABLE = Regex("[$DEFAULT_IGNORABLE_RANGES]")
 
 // Spaces and invisible characters right before a line break: without this, "a\n \n \n \nb" would never
-// form the 3-LF run that [NEWLINE_RUN] collapses.
+// form the 3-LF run that [NEWLINE_RUN] collapses. Blanks inside a line are kept.
 private val BLANK_BEFORE_NEWLINE = Regex("[\\p{Zs}$DEFAULT_IGNORABLE_RANGES]+(?=\n)")
 
 /** The text with every default-ignorable code point removed: what the keyword matcher and the
