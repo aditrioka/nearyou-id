@@ -133,4 +133,43 @@ class JdbcSinglePostRepository(
             }
         }
     }
+
+    override fun findVisibleReplyParentId(
+        viewerId: UUID,
+        replyId: UUID,
+    ): UUID? {
+        // Reply gate for the reply-target deep-link: the JdbcPostReplyRepository.listByPost predicate set,
+        // keyed on pr.id instead of pr.post_id (one literal, so BlockExclusionJoinRule sees all four tokens):
+        //  - deleted_at IS NULL (own soft-deleted replies included);
+        //  - LEFT JOIN visible_users + (vu.id IS NOT NULL OR author = viewer): shadow-ban exclusion with the
+        //    own-reply bypass;
+        //  - (is_auto_hidden = FALSE OR author = viewer): the auto-hide own-reply bypass. The post_auto_hidden
+        //    recipient IS the hidden reply's author, so this arm is the main case;
+        //  - bidirectional user_blocks NOT-IN on the reply author.
+        // Only post_id is projected; the parent is then read via findById (its own visible_posts gate).
+        val sql =
+            """
+            SELECT pr.post_id
+              FROM post_replies pr
+              LEFT JOIN visible_users vu ON vu.id = pr.author_id
+             WHERE pr.id = ?
+               AND pr.deleted_at IS NULL
+               AND (vu.id IS NOT NULL OR pr.author_id = ?)
+               AND (pr.is_auto_hidden = FALSE OR pr.author_id = ?)
+               AND pr.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
+               AND pr.author_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = ?)
+            """.trimIndent()
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(sql).use { ps ->
+                ps.setObject(1, replyId)
+                ps.setObject(2, viewerId) // shadow-ban own-reply bypass
+                ps.setObject(3, viewerId) // auto-hide own-reply bypass
+                ps.setObject(4, viewerId) // blocker_id direction
+                ps.setObject(5, viewerId) // blocked_id direction
+                ps.executeQuery().use { rs ->
+                    return if (rs.next()) rs.getObject("post_id", UUID::class.java) else null
+                }
+            }
+        }
+    }
 }

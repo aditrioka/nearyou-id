@@ -38,6 +38,8 @@ import java.util.UUID
  *  - **GET /api/v1/conversations** — paginated active-participant list, ordered
  *    `last_message_at DESC NULLS LAST, created_at DESC`. Default 50, hard cap 100 (silent
  *    clamp, NOT 400). Malformed cursor → 400.
+ *  - **GET /api/v1/conversations/{id}** — one active-participant conversation in the list-item shape;
+ *    unknown or not-a-participant → bodiless 404 (no existence leak). Not block-filtered.
  *  - **GET /api/v1/chat/{id}/messages** — paginated chat messages, `(created_at, id) DESC`
  *    composite cursor. Active-participant required (403 otherwise). Unknown conv → 404.
  *    Malformed UUID path → 400. Malformed cursor → 400. Default 50, hard cap 100.
@@ -126,6 +128,29 @@ fun Application.chatRoutes(
                         nextCursor = next,
                     ),
                 )
+            }
+
+            // Single conversation by id (the actor-less chat_message_redacted deep-link resolves its thread
+            // partner here). Unknown conversation and not-an-active-participant collapse to the same bodiless
+            // 404, so the read does not reveal whether a conversation exists. Not block-filtered (history stays
+            // readable after a block, like the list).
+            get("/api/v1/conversations/{conversation_id}") {
+                val principal =
+                    call.principal<UserPrincipal>() ?: run {
+                        call.respond(HttpStatusCode.Unauthorized)
+                        return@get
+                    }
+                val conversationId =
+                    parseUuid(call.parameters["conversation_id"]) ?: run {
+                        call.respondInvalidUuid("conversation_id must be a UUID.")
+                        return@get
+                    }
+                val row =
+                    service.getMyConversation(viewerId = principal.userId, conversationId = conversationId) ?: run {
+                        call.respond(HttpStatusCode.NotFound)
+                        return@get
+                    }
+                call.respond(row.toListItemDto())
             }
 
             get("/api/v1/chat/{conversation_id}/messages") {
