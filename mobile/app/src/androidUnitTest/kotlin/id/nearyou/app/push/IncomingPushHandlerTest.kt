@@ -22,8 +22,8 @@ import kotlin.test.assertTrue
 
 /**
  * `mobile-push-message-handling` task 5.6 — the Android `onMessageReceived` display path, exercised
- * directly through [IncomingPushHandler] (the SDK never invokes the service without operator
- * Firebase config — the PR #250 precedent): default-private chat body; masked-actor verbatim
+ * directly through [IncomingPushHandler] (no live Firebase needed, whatever the variant's config):
+ * default-private chat body; masked-actor verbatim
  * render; blank-actor username-free degradation; malformed `body_data` never throwing; the
  * preview-ON projections; type-keyed post-interaction copy; the tap `PendingIntent` extras feeding
  * the SHARED resolver; and the per-conversation batching window (merge + only-alert-once within,

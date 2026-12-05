@@ -1,0 +1,62 @@
+{
+  "project_info": {
+    "project_number": "27815942904",
+    "project_id": "nearyou-staging",
+    "storage_bucket": "nearyou-staging.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:27815942904:android:fafa5745e229068c42790d",
+        "android_client_info": {
+          "package_name": "id.nearyou.app.staging"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "27815942904-6b9rb6o10gfc2snsg3dqdgjmkll9nkb4.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "id.nearyou.app.staging",
+            "certificate_hash": "9a14ce3e30741aade9ecf74941c32681bda11105"
+          }
+        },
+        {
+          "client_id": "27815942904-8i1rtbtvkjbous54b55ovhit9339tkpo.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "id.nearyou.app.staging",
+            "certificate_hash": "e5cc494064d324612eda196dcc915bbbe94ad180"
+          }
+        },
+        {
+          "client_id": "27815942904-egrmb6ou96poualok9gooi63mjo2a0om.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBCMYDL5LU_CP3YDaqZ1UuFx0e41EWiz3w"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "27815942904-egrmb6ou96poualok9gooi63mjo2a0om.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "27815942904-gd1es5imb5q3ksgijvk95r278oe95vu2.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "id.nearyou.app.staging"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

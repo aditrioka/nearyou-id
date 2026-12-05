@@ -56,10 +56,9 @@ google-cloud-vision = "3.89.0"
 # Pinned at apply (2026-06-13); the dated pre-implementation library re-check (tasks.md 1.1) confirms /
 # bumps this. The BoM manages the firebase-messaging artifact version; no per-artifact pin.
 firebase-bom = "33.7.0"
-# mobile-fcm-token-registration — the Google Services Gradle plugin is declared in the catalog for the
-# OPERATOR to apply alongside google-services.json; it is deliberately NOT applied in build.gradle.kts
-# (it hard-fails the build without the config, which would break CI). See design.md D8 / Open Questions.
-googleServices = "4.4.2"
+# android-fcm-staging-config — the Google Services Gradle plugin, applied in :mobile:app with
+# missingGoogleServicesStrategy = WARN so flavors without a google-services.json still build.
+googleServices = "4.6.0"
 flyway = "11.10.5"
 h2database = "2.4.240"
 hikaricp = "6.3.3"
@@ -370,8 +369,6 @@ composeMultiplatform = { id = "org.jetbrains.compose", version.ref = "composeMul
 composeCompiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 detekt = { id = "io.gitlab.arturbosch.detekt", version.ref = "detekt" }
 flyway = { id = "org.flywaydb.flyway", version.ref = "flyway" }
-# mobile-fcm-token-registration — declared for the OPERATOR to apply with google-services.json; NOT
-# applied in this change's build.gradle.kts (it hard-fails without the config). See design.md D8.
 googleServices = { id = "com.google.gms.google-services", version.ref = "googleServices" }
 kotlinJvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

@@ -19,7 +19,7 @@ interface FcmTokenProvider {
     /**
      * Acquire the current device FCM registration token, or `null` when none is available — the token
      * is not yet issued, or a platform prerequisite is unmet (iOS notification authorization denied; no
-     * configured `FirebaseApp` because the operator Firebase client config is absent). A `null` return is
+     * configured `FirebaseApp` because the variant ships no Firebase client config). A `null` return is
      * a normal, non-exceptional outcome the registrar short-circuits on (`NoTokenAvailable`).
      */
     suspend fun currentToken(): String?

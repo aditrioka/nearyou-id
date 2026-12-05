@@ -35,7 +35,7 @@ The recurring failure this file prevents: an agent runs *a* gate, it greens, and
 | **supabase-parity Flyway migrate** | migration | `flyway/flyway:10 migrate` on a parity-init DB | pre-merge | ❌ (Docker) | **yes** |
 | README module sync | docs/static | `dev/scripts/sync-readme.sh --check` (warn-only) | pre-merge | ➖ manual | no |
 | `verifyBusinessModulesNoOtel` | infra/static | runs via `./gradlew check`/`test` | pre-merge | ✅ (via `check`) | no |
-| mobile JVM/Robolectric unit | mobile unit | `:mobile:app:testDevDebugUnitTest` + `:mobile:app:testDevReleaseUnitTest` (flavor-qualified) | pre-merge (in full `./gradlew test`) | ⚠️ add for mobile diffs | no |
+| mobile JVM/Robolectric unit | mobile unit | `:mobile:app:testDevDebugUnitTest` + `:mobile:app:testDevReleaseUnitTest` + `:mobile:app:testStagingDebugUnitTest` (flavor-qualified; only `staging` ships a Firebase config, so `FirebaseClientConfigTest` branches on the flavor) | pre-merge (in full `./gradlew test`) | ⚠️ add for mobile diffs | no |
 | device Robo crawl | mobile instrumented | `scripts/run_on_device.sh` → Firebase Test Lab Robo | pre-merge (mobile/shared paths) | ➖ via script (needs creds) | surfaced in CI; not in gate |
 | on-device instrumented | mobile instrumented | `scripts/test_android.sh` (local: adb device, else `FARM=firebase`; cloud: Firebase Test Lab) | pre-merge (mobile/shared paths) | ➖ via script (needs a device or creds) | surfaced in CI; not in gate |
 | **iOS sim / K-Native** | iOS | `:mobile:app:iosSimulatorArm64Test` + `:mobile:app:linkDebugFrameworkIosSimulatorArm64` | pre-merge (PRs touching the mobile surface) | ➖ optional during the Android-first staging push (2026-12-06); macOS + Xcode only | no — CI `ios-test` lane (`macos-15`, in `merge-gate`) since [#348](https://github.com/aditrioka/nearyou-id/issues/348); iOS stays in the "100 %" gate under Android-first sequencing (`docs/08` Open Decision #37). `:shared:*` / `:infra:*` iOS actuals outside `:mobile:app` still verify locally |
@@ -67,8 +67,8 @@ CLAUDE.md's pre-push gate:
 
 ```bash
 ./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test
-# mobile diffs additionally:
-./gradlew :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest
+# mobile diffs additionally (staging is the only flavor with a Firebase config):
+./gradlew :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest :mobile:app:testStagingDebugUnitTest
 ```
 
 CI runs **more** than this. The gate does **not** cover (each has bitten `main` before):

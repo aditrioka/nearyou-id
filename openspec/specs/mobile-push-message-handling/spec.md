@@ -2,8 +2,7 @@
 
 ## Purpose
 
-The `:mobile:app` device-side receipt, rendering, batching, content-privacy gating, and deep-link tap-through of incoming FCM pushes — the display half of the push loop whose dispatch (`fcm-push-dispatch`) and token registration (`mobile-fcm-token-registration`) already shipped. Android renders the data-only payload as a local notification (`onMessageReceived` on the shared `NearYouFirebaseMessagingService`) with type-keyed Bahasa Indonesia copy and per-conversation batching; iOS handles the alert-push tap via a `UNUserNotificationCenterDelegate` and optionally rewrites the body in a Notification Service Extension per the App-Group content-privacy preference. Both platforms route the tap through the `mobile-notifications-list` resolver via the consumed-once nav signal (no second navigation pattern). The content-privacy preference store ships here defaulting OFF (content-private); the Settings control row ships in `mobile-settings` (via `mobile-notification-preview-toggle`, closing #431), and live end-to-end delivery is gated on operator Firebase/APNs + NSE Xcode setup (#258 / #430) — the code builds, unit-tests, and assembles without that config.
-
+The `:mobile:app` device-side receipt, rendering, batching, content-privacy gating, and deep-link tap-through of incoming FCM pushes — the display half of the push loop whose dispatch (`fcm-push-dispatch`) and token registration (`mobile-fcm-token-registration`) already shipped. Android renders the data-only payload as a local notification (`onMessageReceived` on the shared `NearYouFirebaseMessagingService`) with type-keyed Bahasa Indonesia copy and per-conversation batching; iOS handles the alert-push tap via a `UNUserNotificationCenterDelegate` and optionally rewrites the body in a Notification Service Extension per the App-Group content-privacy preference. Both platforms route the tap through the `mobile-notifications-list` resolver via the consumed-once nav signal (no second navigation pattern). The content-privacy preference store ships here defaulting OFF (content-private); the Settings control row ships in `mobile-settings` (via `mobile-notification-preview-toggle`, closing #431), Android live end-to-end delivery is verified on staging (`android-fcm-staging-config`), and iOS live delivery waits on the apple-paid lane (APNs key + NSE Xcode setup, #258 / #430); the code builds, unit-tests, and assembles without that config.
 ## Requirements
 ### Requirement: Android renders an incoming data-only FCM push as a local notification
 
@@ -133,13 +132,13 @@ The user-facing Settings control row "Tampilkan preview pesan chat di notifikasi
 - **WHEN** the "Tampilkan preview pesan chat di notifikasi" Settings row is toggled on
 - **THEN** the value is persisted through `NotificationContentPreference` (on iOS, the App-Group store) AND a subsequent `previewEnabled()` read by the Android render path or the iOS NSE returns `true`
 
-### Requirement: Push-display code builds, unit-tests, and assembles without the operator Firebase / App-Group config
+### Requirement: Push-display code builds and unit-tests config-free; flavors without a Firebase config still assemble
 
-The push-display code SHALL build, unit-test, and `assembleStagingDebug` green **without** the operator Firebase client config (`google-services.json` / `GoogleService-Info.plist` / APNs `.p8`) and **without** the iOS App-Group / NSE Xcode setup (the PR #250 precedent). Absent the config, the Android `onMessageReceived` is never invoked by the SDK and the iOS NSE / delegate are inert; the handler logic is exercised directly by unit tests. The vendor-isolation guard test (`FcmPushSourceGuardTest` or its successor) SHALL be extended to assert no Firebase / platform-notification import leaks into commonMain. Android `POST_NOTIFICATIONS` SHALL be declared in the manifest, but the runtime-permission **prompt** SHALL NOT be added here (it is owned by the chat surface, #257).
+The push-display code SHALL build and unit-test green without depending on any Firebase client config, APNs `.p8`, or the iOS App-Group / NSE Xcode setup (the PR #250 precedent). Every Android flavor that ships no `google-services.json` (`dev`, `production`) SHALL build green: CI's per-variant unit-test tasks run each flavor's `process<Variant>GoogleServices` step, which only warns about the missing file. The `staging` flavor ships its config, so `assembleStagingDebug` builds with a `FirebaseApp` and the SDK invokes `onMessageReceived` for real staging pushes. Absent a config, `onMessageReceived` is never invoked by the SDK and the iOS NSE / delegate stay inert. The handler logic is exercised directly by unit tests in either case. The vendor-isolation guard test (`FcmPushSourceGuardTest` or its successor) SHALL be extended to assert that no Firebase / platform-notification import leaks into commonMain. Android `POST_NOTIFICATIONS` SHALL be declared in the manifest, but the runtime-permission **prompt** SHALL NOT be added here (it is owned by the chat surface, #257).
 
 #### Scenario: Build and unit tests are green config-free
 
-- **WHEN** the module is built and unit-tested without any Firebase / App-Group config present
+- **WHEN** the module is built and unit-tested for a flavor without any Firebase / App-Group config present (`dev`)
 - **THEN** the build and unit tests pass AND the commonMain source contains no Firebase / `UserNotifications` / `NotificationCompat` import (vendor isolation holds)
 
 #### Scenario: Manifest declares the permission but ships no runtime prompt
@@ -152,3 +151,4 @@ The push-display code SHALL build, unit-test, and `assembleStagingDebug` green *
 - **GIVEN** the push-display source under `androidMain` push + the iOS delegate/NSE
 - **WHEN** the display + tap-routing paths are exercised
 - **THEN** no log sink receives `actor_user_id`, `target_id`, `conversation_id`, the message `preview`/content, or the raw FCM token (a guard mirroring the shipped token-log guard in `mobile-fcm-token-registration` — prose alone is insufficient)
+

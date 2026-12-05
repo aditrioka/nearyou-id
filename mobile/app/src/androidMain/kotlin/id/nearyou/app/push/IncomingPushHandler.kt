@@ -17,8 +17,8 @@ import kotlinx.serialization.json.JsonPrimitive
  * Renders an incoming data-only FCM push as a local notification
  * (`mobile-push-message-handling` § "Android renders an incoming data-only FCM push"). Invoked by
  * `NearYouFirebaseMessagingService.onMessageReceived` with the raw data map; exercised directly by
- * Robolectric tests (the SDK never invokes the service without operator Firebase config — the PR
- * #250 precedent).
+ * Robolectric tests, independent of whether the variant ships a Firebase config (only `staging` does,
+ * `android-fcm-staging-config`).
  *
  * Defensive contract: [handle] NEVER throws (an uncaught throw in the high-priority FCM callback
  * silently drops the push); a malformed `body_data` renders the non-content private form; a blank

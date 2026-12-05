@@ -13,6 +13,9 @@ plugins {
     // only on :backend:ktor; the multiplatform convention applies ktlint only).
     alias(libs.plugins.detekt)
     kotlin("native.cocoapods")
+    // android-fcm-staging-config — turns a flavor's google-services.json into the FirebaseApp resources that
+    // FirebaseInitProvider reads. Android-only (hooks AGP variants); iOS tasks never touch it.
+    alias(libs.plugins.googleServices)
 }
 
 kotlin {
@@ -61,8 +64,8 @@ kotlin {
             version = libs.versions.googleSigninIos.get()
         }
         // mobile-fcm-token-registration — Firebase iOS Messaging Pod (token acquisition + refresh on iOS).
-        // The iosApp Xcode project supplies GoogleService-Info.plist + the APNs entitlement (OPERATOR setup,
-        // tied to the separate staging Firebase project per docs/04 § 259); IosFcmTokenProvider returns null
+        // The iosApp Xcode project supplies GoogleService-Info.plist + the APNs entitlement (deferred to the
+        // apple-paid lane, #258; android-fcm-staging-config ships only the Android config); IosFcmTokenProvider returns null
         // when no FirebaseApp is configured, so the app runs without it. The KMP cocoapods plugin links the
         // Pod into the ComposeApp framework (the GoogleSignIn Pod precedent above).
         pod("FirebaseMessaging") {
@@ -118,9 +121,8 @@ kotlin {
             // mobile-location-permission-flow — Fused Location Provider (coarse device location).
             implementation(libs.google.playServicesLocation)
             // mobile-fcm-token-registration — Firebase Cloud Messaging client (token acquisition + refresh).
-            // The BoM co-versions firebase-messaging. The google-services Gradle plugin + google-services.json
-            // are OPERATOR setup (NOT applied here — the plugin hard-fails CI without the config; design D8);
-            // AndroidFcmTokenProvider returns null when no FirebaseApp is configured, so the app runs without it.
+            // The BoM co-versions firebase-messaging. Only the staging flavor ships a google-services.json (see the
+            // googleServices block); in a flavor without one AndroidFcmTokenProvider returns null (no FirebaseApp).
             implementation(project.dependencies.platform(libs.firebase.bom))
             implementation(libs.firebase.messaging)
             implementation(libs.ktor.kmp.clientOkhttp)
@@ -388,6 +390,14 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+}
+
+// android-fcm-staging-config — only src/staging/ carries a google-services.json (the nearyou-staging Firebase
+// Android app; client identifiers only, its API key restricted to this package + the registered SHA-1s). dev has
+// no Firebase project and production is not provisioned yet, so a missing file must not fail those variants:
+// WARN keeps them building (no FirebaseApp → no token, as before) while still naming the gap in the build log.
+googleServices {
+    missingGoogleServicesStrategy = com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy.WARN
 }
 
 // A signingConfig on the staging flavor would lose to the debug build type's own (the build

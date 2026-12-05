@@ -117,6 +117,28 @@ class FcmPushSourceGuardTest {
         assertTrue(iosProvider.contains("FIRMessaging"), "the iOS actual must use the FirebaseMessaging Pod (FIRMessaging)")
     }
 
+    // ---- apple-paid deferral (android-fcm-staging-config) ----
+
+    @Test
+    fun iosFirebaseClientConfig_isNotTrackedUntilTheApplePaidLane() {
+        // Negative guard: only the Android staging config ships. The apple-paid change that commits the plist
+        // MODIFIES the "iOS FCM client config is deferred" requirement and flips this. Asks git (not the disk):
+        // operators keep a real, git-ignored plist locally for iOS Google Sign-In.
+        val ignoreRules = rawSource(".gitignore").lines().map { it.trim() }
+        assertTrue(
+            "iosApp/**/GoogleService-Info.plist" in ignoreRules,
+            "the iOS Firebase client config must stay git-ignored until the apple-paid lane (#258)",
+        )
+        val git =
+            ProcessBuilder("git", "ls-files", "--", "iosApp/*GoogleService-Info.plist")
+                .directory(repoRoot)
+                .redirectErrorStream(true)
+                .start()
+        val tracked = git.inputStream.bufferedReader().readText()
+        assertTrue(git.waitFor() == 0, "git ls-files failed: $tracked")
+        assertTrue(tracked.isBlank(), "no GoogleService-Info.plist may be tracked before the apple-paid lane (#258): $tracked")
+    }
+
     // ---- token confidentiality: no-token-in-logs ----
 
     @Test

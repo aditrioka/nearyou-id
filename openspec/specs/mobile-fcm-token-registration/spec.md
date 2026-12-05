@@ -2,8 +2,7 @@
 
 ## Purpose
 
-The mobile FCM push-token acquisition + backend-registration lifecycle in `:mobile:app` — the device-side consumer of the shipped `POST /api/v1/user/fcm-token` endpoint + `user_fcm_tokens` table (`docs/04-Architecture.md` § Push Notification Infrastructure / `docs/05-Implementation.md` § FCM Token Registration). A platform-free commonMain `FcmTokenProvider` interface (Android `firebase-messaging` actual + iOS `FirebaseMessaging` Pod actual — the vendor SDK confined to the platform source sets) acquires the device registration token; a `FcmTokenApiClient` over the shared `Auth`-plugin `HttpClient` registers it via the `{token, platform, app_version}` body, mapping responses to a closed `FcmRegistrationOutcome` vocabulary (`Registered` / `Rejected(code)` / `Unauthorized` / `TransportError` / `NoTokenAvailable`) with client-side guards mirroring the backend validators; and a `FcmTokenRegistrar` orchestrates acquire→register, fired once from the authenticated app shell (`AppShellScreen`, where cold-start / sign-in / signup converge) and re-registering on SDK token rotation for the shell's lifetime — so registration is structurally never attempted while unauthenticated. The raw token is never logged (a device-addressed credential). iOS requests only the minimal notification authorization that token acquisition structurally requires (APNs registration); Android requests no `POST_NOTIFICATIONS` (token issuance needs none). Push message display/handling is implemented by the separate `mobile-push-message-handling` capability (#256); the contextual notification-permission prompt UX is the consuming feature's (#257, shipped with the chat screen); the Firebase client config + APNs key are operator setup (#258) — the code builds, unit-tests, and runs without them (the providers return `null` when no `FirebaseApp` is configured).
-
+The mobile FCM push-token acquisition + backend-registration lifecycle in `:mobile:app` — the device-side consumer of the shipped `POST /api/v1/user/fcm-token` endpoint + `user_fcm_tokens` table (`docs/04-Architecture.md` § Push Notification Infrastructure / `docs/05-Implementation.md` § FCM Token Registration). A platform-free commonMain `FcmTokenProvider` interface (Android `firebase-messaging` actual + iOS `FirebaseMessaging` Pod actual — the vendor SDK confined to the platform source sets) acquires the device registration token; a `FcmTokenApiClient` over the shared `Auth`-plugin `HttpClient` registers it via the `{token, platform, app_version}` body, mapping responses to a closed `FcmRegistrationOutcome` vocabulary (`Registered` / `Rejected(code)` / `Unauthorized` / `TransportError` / `NoTokenAvailable`) with client-side guards mirroring the backend validators; and a `FcmTokenRegistrar` orchestrates acquire→register, fired once from the authenticated app shell (`AppShellScreen`, where cold-start / sign-in / signup converge) and re-registering on SDK token rotation for the shell's lifetime — so registration is structurally never attempted while unauthenticated. The raw token is never logged (a device-addressed credential). iOS requests only the minimal notification authorization that token acquisition structurally requires (APNs registration); Android requests no `POST_NOTIFICATIONS` (token issuance needs none). Push message display/handling is implemented by the separate `mobile-push-message-handling` capability (#256); the contextual notification-permission prompt UX is the consuming feature's (#257, shipped with the chat screen); the staging flavor ships its Android Firebase client config (`android-fcm-staging-config`), so Android registration runs live on staging, while flavors without a config (`dev`, `production`) and iOS build, unit-test, and run without one (the providers return `null` when no `FirebaseApp` is configured); the iOS client config + APNs key wait on the apple-paid lane (#258).
 ## Requirements
 ### Requirement: FcmTokenProvider is a platform-free commonMain seam with Koin-bound platform actuals
 
@@ -208,15 +207,6 @@ The product-level notification-permission rationale + prompt timing (e.g. the ch
 - **WHEN** inspecting this change's diff
 - **THEN** no in-app notification-permission rationale screen and no Android `POST_NOTIFICATIONS` runtime-prompt flow are added AND the deferral is tracked by a `follow-up` GitHub issue referencing the chat surface ([#257](https://github.com/aditrioka/nearyou-id/issues/257))
 
-### Requirement: Code builds and unit-tests without the operator Firebase client config; live verification is gated on it
-
-The registrar, provider interface, api client, and their fakes SHALL build and pass unit tests WITHOUT the Firebase client config files (`google-services.json` per flavor; `GoogleService-Info.plist`) present — the commonTest surface uses `FakeFcmTokenProvider` + a Ktor `MockEngine`-backed api client and depends on no live Firebase initialization. Live end-to-end verification (real device token → real `204`) is gated on the operator placing the config files (tied to the separate staging Firebase project per `docs/04-Architecture.md` § 259) and SHALL be recorded as a manual-verification step, not a blocking automated gate.
-
-#### Scenario: The unit-test surface needs no Firebase config
-
-- **WHEN** the mobile unit tests run in CI with no `google-services.json` / `GoogleService-Info.plist` present
-- **THEN** the `FcmTokenRegistrar` / `FcmTokenApiClient` tests pass (they exercise fakes + `MockEngine`, never live Firebase)
-
 ### Requirement: Test coverage for the registration lifecycle
 
 The change SHALL include: a Compose-free `FcmTokenRegistrarTest` (acquire→register happy path; `NoTokenAvailable` on null token; the iOS-denied→`NoTokenAvailable` chain; token-refresh re-registration; `TransportError` swallowed + re-attempt; no-register-while-unauthenticated with the session-presence check; concurrent-registration tolerance); a `FcmTokenApiClientTest` over Ktor `MockEngine` (canonical body shape incl. platform constant + present/null `app_version`; the 204→`Registered`, each documented 400→`Rejected(code)`, unknown-400→`Rejected(unknown)`, 401→`Unauthorized`, transport→`TransportError` mappings; the client-side guards: over-length token→`Rejected(token_too_long)`, empty-after-trim→`Rejected(empty_token)`, over-length app_version→`Rejected(app_version_too_long)`, each issuing NO request); a Koin-resolution test for the new bindings; the `FcmPushSourceGuardTest` (commonMain Firebase-confinement); and the no-token-in-logs guard across all push files.
@@ -225,3 +215,59 @@ The change SHALL include: a Compose-free `FcmTokenRegistrarTest` (acquire→regi
 
 - **WHEN** the test suite runs
 - **THEN** every `FcmRegistrationOutcome` variant (`Registered`, each `Rejected(code)` including `Rejected(unknown)`, `Unauthorized`, `TransportError`, `NoTokenAvailable`) is asserted by at least one scenario AND the `FcmPushSourceGuardTest` and the no-token-in-logs guard pass
+
+### Requirement: The staging flavor ships the Firebase client config; config-less flavors still build and unit-test
+
+The registrar, provider interface, api client, and their fakes SHALL build and pass unit tests without depending on any Firebase client config. The commonTest surface uses `FakeFcmTokenProvider` and a Ktor `MockEngine`-backed api client and depends on no live Firebase initialization, whether or not the variant's `google-services.json` is present.
+
+The `:mobile:app` module SHALL apply the `com.google.gms.google-services` Gradle plugin with `missingGoogleServicesStrategy = WARN`. A flavor with no `google-services.json` therefore builds and runs with no `FirebaseApp` (`currentToken()` returns `null`, which maps to `NoTokenAvailable`) instead of failing the build, and the build log names the missing file.
+
+The **staging** flavor SHALL ship its Firebase Android client config in the repository at `mobile/app/src/staging/google-services.json`, so every staging build (local, CI, Test Lab) carries the `FirebaseApp` resources. The config is the `nearyou-staging` Firebase project's `id.nearyou.app.staging` app (the separate per-environment Firebase project, `docs/04-Architecture.md` § staging) and holds client identifiers only: no service-account key or other secret. Its API key is restricted to that package plus its registered signing SHA-1s, and to the token-issuance APIs (`firebaseinstallations.googleapis.com`, `fcmregistrations.googleapis.com`). The `dev` flavor (local backend, no Firebase project) and the `production` flavor (Firebase project not yet provisioned) ship no config.
+
+Android live end-to-end verification SHALL be recorded as manual-verification evidence, not a blocking automated gate. The chain is: a real staging sign-in produces a device token, the registration returns `204`, a `user_fcm_tokens` row appears, and a backend-dispatched push is rendered and tapped through.
+
+#### Scenario: The unit-test surface needs no Firebase config
+
+- **WHEN** the mobile unit tests run, for a variant with or without a `google-services.json`
+- **THEN** the `FcmTokenRegistrar` / `FcmTokenApiClient` tests pass (they exercise fakes + `MockEngine`, never live Firebase)
+
+#### Scenario: A flavor without a config still builds and has no FirebaseApp resources
+
+- **WHEN** `:mobile:app:assembleDevDebug` runs (no `google-services.json` exists for `dev`)
+- **THEN** the build succeeds AND the build log carries the plugin's "google-services.json is missing" warning AND the `dev` variant has no generated `google_app_id` or `gcm_defaultSenderId` string resource
+
+#### Scenario: The staging build carries the staging Firebase app
+
+- **WHEN** the `stagingDebug` variant is built and its resources are inspected
+- **THEN** the generated `google_app_id` string resource equals `1:27815942904:android:fafa5745e229068c42790d` (the `nearyou-staging` app for `id.nearyou.app.staging`) AND `gcm_defaultSenderId` equals `27815942904` AND the build succeeding shows the config's `client` entry matches `id.nearyou.app.staging` (the plugin rejects a config with no client for the variant's package)
+
+#### Scenario: The committed API key is restricted (manual evidence)
+
+- **WHEN** the operator reads the restrictions of the key in `mobile/app/src/staging/google-services.json` (`gcloud services api-keys describe` on `nearyou-staging`)
+- **THEN** its Android application restriction lists only `id.nearyou.app.staging` with the two registered SHA-1s AND its API targets are only `firebaseinstallations.googleapis.com` and `fcmregistrations.googleapis.com` AND a fresh `stagingDebug` install signed with a registered key still registers its Firebase installation and obtains an FCM token under that restriction
+
+#### Scenario: Live Android registration and delivery on staging (manual evidence)
+
+- **GIVEN** a `stagingDebug` build, signed with a registered key, on a Google-Play-services device
+- **WHEN** the user signs in with Google against `api-staging.nearyou.id`, and a second account then likes that user's post
+- **THEN** `POST /api/v1/user/fcm-token` returns `204` AND a `user_fcm_tokens` row with `platform = 'android'` exists for that user AND the backend logs `fcm_dispatched` AND the device renders the like notification AND tapping it opens that post's detail
+
+### Requirement: iOS FCM client config is deferred to the apple-paid lane
+
+Only the Android staging Firebase client config ships. The iOS layer is deferred under `docs/12-Integration-Contracts.md` §3.1, blocker category (d) `apple-paid`: iOS token acquisition needs an APNs device token, which needs the paid Apple Developer Program (the APNs `.p8` auth key plus the push entitlement). Until that lane lands, no `GoogleService-Info.plist` SHALL be committed to the repository (the `iosApp/**/GoogleService-Info.plist` path stays git-ignored; an operator may still place one locally for iOS Google Sign-In per `dev/docs/google-cloud-oauth-clients.md`), and with no configured `FirebaseApp` and no APNs entitlement `IosFcmTokenProvider` yields no token, so the registrar issues no iOS registration. When the apple-paid lane lands, its change SHALL MODIFY this requirement: the iOS app target bundles a `GoogleService-Info.plist` for each scheme and carries the APNs entitlement, so `IosFcmTokenProvider.currentToken()` returns a real token that registers with `platform = "ios"`; its live end-to-end verification is recorded as manual-verification evidence, as for Android. The remainder is tracked by [#258](https://github.com/aditrioka/nearyou-id/issues/258), narrowed to iOS and labelled `follow-up` + `apple-paid` + `deferred`.
+
+#### Scenario: Android ships its config while iOS stays config-free (current state)
+
+- **WHEN** the repository is inspected
+- **THEN** `mobile/app/src/staging/google-services.json` is tracked AND no `GoogleService-Info.plist` is tracked under `iosApp/` (only the `.template` placeholder)
+
+#### Scenario: The iOS config path stays git-ignored and the iOS token stays null (negative guard)
+
+- **WHEN** the push source guard test (`FcmPushSourceGuardTest`) and the registrar tests run
+- **THEN** `git ls-files` lists no `GoogleService-Info.plist` under `iosApp/` AND `.gitignore` still carries the `iosApp/**/GoogleService-Info.plist` rule AND a provider yielding `null` maps to `NoTokenAvailable` without issuing a registration request (the existing iOS-denied chain scenario)
+
+#### Scenario: The deferral is tracked
+
+- **WHEN** looking up the iOS remainder
+- **THEN** GitHub issue #258 is open, scoped to the iOS layer, and labelled `follow-up` + `apple-paid` + `deferred`
+
