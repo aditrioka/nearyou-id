@@ -505,8 +505,11 @@ class AppShellScreenTest {
         }
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
-            // Let the shell settle (the one-shot badge unread-count request fires on composition).
-            waitForIdle()
+            // Baseline AFTER the one-shot badge unread-count request (fired from the shell VM's init on
+            // composition) is recorded. MockEngine records on its IO thread, which waitForIdle does not await:
+            // a baseline taken after waitForIdle alone could miss it, and a late record would then fail the
+            // "no new request" assert below (#607 sweep).
+            waitUntil(timeoutMillis = 30_000) { recordedPaths.isNotEmpty() }
             val pathsAfterCompose = recordedPaths.toList()
 
             onNodeWithText(SECTION_PROFILE).performClick()

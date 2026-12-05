@@ -1,5 +1,6 @@
 package id.nearyou.app.screens.post
 
+import android.os.Looper
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
@@ -74,6 +75,7 @@ import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -331,9 +333,6 @@ class PostCreationScreenTest {
     fun success_doesNotRenderTheEchoedActualCoordinate() {
         // Drives the REAL repository over a MockEngine whose 201 echoes the author's actual
         // coordinate; the minimal CreatedPostDto reads only `id`, so the echo must never render.
-        // The real submit runs on viewModelScope (a real coroutine + MockEngine, async w.r.t. compose
-        // idle), so poll the CAPTURED request path directly (the PostDetailScreenTest real-repo idiom),
-        // NOT a post-response callback — then assert the echoed coordinate is absent from the tree.
         val captured = mutableListOf<String>()
         val mockHttp =
             HttpClientFactory.create(
@@ -367,13 +366,19 @@ class PostCreationScreenTest {
             )
         }
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}) } } }
+            var created = 0
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = { created++ }) } } }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText(CTA_POST).performClick()
-            // Poll the captured request (generous ceiling for batch Robolectric CPU contention, #228) —
-            // proves the real DTO round-trip (the 201 echoes the coordinate) actually fired.
-            waitUntil(timeoutMillis = 30_000) { captured.contains("/api/v1/posts") }
-            waitForIdle()
+            // Wait for the PROCESSED 201 (the Success effect), not just the captured request: otherwise the
+            // negative asserts below can run before the response lands and pass vacuously. The submit resumes
+            // on viewModelScope (Dispatchers.Main = Robolectric's paused main looper) after the MockEngine
+            // round-trip, and waitUntil never runs that looper, so idle it on every poll (#607).
+            waitUntil(timeoutMillis = 30_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                created == 1
+            }
+            assertEquals(listOf("/api/v1/posts"), captured.toList(), "the real create round-trip fired once")
             // The echoed actual coordinate must NEVER reach the rendered tree (CreatedPostDto reads only id).
             onNodeWithText("-6.21", substring = true).assertDoesNotExist()
             onNodeWithText("106.85", substring = true).assertDoesNotExist()
