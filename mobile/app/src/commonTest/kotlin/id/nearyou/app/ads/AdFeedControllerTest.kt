@@ -58,6 +58,8 @@ private class FakeConsentStore(private val snapshot: ConsentSnapshot?) : Consent
     override fun read(): ConsentSnapshot? = snapshot
 
     override fun write(snapshot: ConsentSnapshot) = Unit
+
+    override fun clear() = Unit
 }
 
 private fun consent(adsPersonalization: Boolean) =

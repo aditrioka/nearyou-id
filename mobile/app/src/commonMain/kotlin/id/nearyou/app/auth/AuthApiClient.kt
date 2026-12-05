@@ -1,5 +1,6 @@
 package id.nearyou.app.auth
 
+import id.nearyou.app.network.clearCachedBearerTokens
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.post
@@ -152,6 +153,13 @@ class AuthApiClient(
         } catch (_: Throwable) {
             false
         }
+
+    /**
+     * Drops the shared client's cached bearer tokens so the next request re-runs `loadTokens` (reads the
+     * store). Called when a new session's pair is persisted ([AuthRepository]) and after a proactive refresh
+     * (`ProactiveTokenRefreshTrigger`).
+     */
+    fun clearCachedBearerTokens() = client.clearCachedBearerTokens()
 
     suspend fun signIn(idToken: String): SignInApiResult {
         val response: HttpResponse =

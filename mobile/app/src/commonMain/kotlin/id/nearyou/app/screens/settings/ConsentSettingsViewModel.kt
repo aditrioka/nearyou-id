@@ -4,85 +4,116 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.nearyou.app.consent.ConsentFlow
 import id.nearyou.app.consent.ConsentOutcome
+import id.nearyou.app.consent.ConsentReconciler
 import id.nearyou.app.data.consent.ConsentSnapshot
 import id.nearyou.app.data.consent.ConsentSnapshotStore
+import id.nearyou.app.data.consent.V2_DEFAULT_CONSENT
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
+/** The consent Settings screen state: the three toggles, the last submit outcome, the in-flight flag. */
+data class ConsentSettingsUiState(
+    val analytics: Boolean,
+    val crash: Boolean,
+    val ads: Boolean,
+    val outcome: ConsentOutcome? = null,
+    val inFlight: Boolean = false,
+)
+
 /**
- * `ConsentSettingsRoute`-scoped ViewModel for the Settings › "Privasi & data" sub-screen. Initializes
- * the three toggles from the device-local [ConsentSnapshotStore] (the last-submitted triple) or — when
- * no snapshot exists — the **V2 column defaults: analytics OFF, crash ON, ads OFF** (no consent-read is
- * issued; there is no GET endpoint). Submits via the REUSED [ConsentFlow] (`PATCH /api/v1/user/consent`,
- * `mobile-analytics-consent` seam — NO second consent path), and on `200` writes the just-submitted
- * triple back to the snapshot store so a later re-entry seeds from it.
+ * `ConsentSettingsRoute`-scoped ViewModel for the Settings › "Privasi & data" sub-screen (docs/11 §2.2: ONE
+ * [uiState] via `stateIn`). The first frame comes from the device-local [ConsentSnapshotStore] (the last
+ * server-acknowledged triple) or — when no snapshot exists — the **V2 column defaults: analytics OFF, crash
+ * ON, ads OFF**. It then reconciles from the server (`GET /api/v1/user/consent`, `consent-read-reconcile`):
+ * while the user has not touched a toggle or saved, the read replaces the toggles, the snapshot and the crash
+ * gate, so a change made on another device shows here; once the user acts, a late read is discarded.
  *
- * The double-submit guard is twofold: the [inFlight] flag here AND the `ConsentRepository`'s `Mutex`
- * (returns `Cancelled` on a concurrent call) — so a rapid double-tap issues exactly one `PATCH`.
+ * Submits via the REUSED [ConsentFlow] (`PATCH /api/v1/user/consent` — NO second consent path); on `200`
+ * writes the submitted triple to the snapshot store so a later re-entry seeds from it. The double-submit
+ * guard is twofold: the `inFlight` flag here AND the `ConsentRepository`'s `Mutex` (returns `Cancelled` on a
+ * concurrent call) — so a rapid double-tap issues exactly one `PATCH`.
  */
 class ConsentSettingsViewModel(
     private val flow: ConsentFlow,
-    private val snapshotStore: ConsentSnapshotStore,
-    // mobile-crash-reporting — apply the new `crash` consent immediately on a successful save (close on
-    // decline / re-init on re-consent), per docs/06 § Enforcement "toggles apply immediately". Defaults
-    // no-op so the screen/tests that don't wire it are unaffected; the screen passes
-    // `CrashReportingController::applyConsent`.
-    private val onCrashConsentChanged: (Boolean) -> Unit = {},
+    snapshotStore: ConsentSnapshotStore,
+    // The app-wide reconciler (Koin single): it mirrors the read or the save to the snapshot AND applies the
+    // `crash` value at once (mobile-crash-reporting, docs/06 § Enforcement "toggles apply immediately"), and its
+    // generation lets a save outlive this screen without landing on another account's mirror.
+    private val reconciler: ConsentReconciler,
 ) : ViewModel() {
-    private val seed: ConsentSnapshot =
-        snapshotStore.read() ?: ConsentSnapshot(analytics = false, crash = true, adsPersonalization = false)
+    private data class VmState(
+        val toggles: ConsentSnapshot,
+        val outcome: ConsentOutcome? = null,
+        val inFlight: Boolean = false,
+        // Any toggle change or save — after that a server read must not move the switches or the snapshot.
+        val touched: Boolean = false,
+    )
 
-    private val _analytics = MutableStateFlow(seed.analytics)
-    val analytics: StateFlow<Boolean> = _analytics.asStateFlow()
+    private val state =
+        MutableStateFlow(
+            VmState(
+                toggles = snapshotStore.read() ?: V2_DEFAULT_CONSENT,
+            ),
+        )
 
-    private val _crash = MutableStateFlow(seed.crash)
-    val crash: StateFlow<Boolean> = _crash.asStateFlow()
+    val uiState: StateFlow<ConsentSettingsUiState> =
+        state
+            .map { it.toUiState() }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), state.value.toUiState())
 
-    private val _ads = MutableStateFlow(seed.adsPersonalization)
-    val ads: StateFlow<Boolean> = _ads.asStateFlow()
+    private fun VmState.toUiState() =
+        ConsentSettingsUiState(
+            analytics = toggles.analytics,
+            crash = toggles.crash,
+            ads = toggles.adsPersonalization,
+            outcome = outcome,
+            inFlight = inFlight,
+        )
 
-    private val _outcome = MutableStateFlow<ConsentOutcome?>(null)
-    val outcome: StateFlow<ConsentOutcome?> = _outcome.asStateFlow()
-
-    private val _inFlight = MutableStateFlow(false)
-    val inFlight: StateFlow<Boolean> = _inFlight.asStateFlow()
-
-    fun setAnalytics(value: Boolean) {
-        _analytics.value = value
+    init {
+        viewModelScope.launch {
+            // The guard is evaluated after the read on the main-confined scope, so it and the toggle update
+            // below see the same state — a save that started while the read was in flight wins.
+            reconciler
+                .reconcile { !state.value.touched }
+                ?.let { server -> state.update { it.copy(toggles = server) } }
+        }
     }
 
-    fun setCrash(value: Boolean) {
-        _crash.value = value
-    }
+    fun setAnalytics(value: Boolean) = state.update { it.copy(toggles = it.toggles.copy(analytics = value), touched = true) }
 
-    fun setAds(value: Boolean) {
-        _ads.value = value
-    }
+    fun setCrash(value: Boolean) = state.update { it.copy(toggles = it.toggles.copy(crash = value), touched = true) }
+
+    fun setAds(value: Boolean) = state.update { it.copy(toggles = it.toggles.copy(adsPersonalization = value), touched = true) }
 
     fun save() {
-        if (_inFlight.value) return
+        if (state.value.inFlight) return
+        state.update { it.copy(inFlight = true, touched = true) }
+        val submitted = state.value.toggles
+        val generation = reconciler.generation()
         viewModelScope.launch {
-            _inFlight.value = true
             try {
-                val result = flow.submitConsent(_analytics.value, _crash.value, _ads.value)
-                _outcome.value = result
-                if (result == ConsentOutcome.Success) {
-                    snapshotStore.write(
-                        ConsentSnapshot(
-                            analytics = _analytics.value,
-                            crash = _crash.value,
-                            adsPersonalization = _ads.value,
-                        ),
-                    )
-                    onCrashConsentChanged(_crash.value)
-                }
+                // docs/11 §2.2 must-complete write: leaving Settings mid-PATCH must not abort it, nor skip mirroring
+                // the acknowledged triple to the snapshot + crash gate (non-suspending, so they share the block).
+                val result =
+                    withContext(NonCancellable) {
+                        flow.submitConsent(submitted.analytics, submitted.crash, submitted.adsPersonalization).also { r ->
+                            if (r == ConsentOutcome.Success) reconciler.mirrorSubmitted(submitted, since = generation)
+                        }
+                    }
+                state.update { it.copy(outcome = result) }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } finally {
-                _inFlight.value = false
+                state.update { it.copy(inFlight = false) }
             }
         }
     }

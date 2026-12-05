@@ -128,7 +128,7 @@ class ConsentScreenTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { ConsentScreen(onDone = {}) } } }
             waitForIdle()
-            assertEquals(0, fake.submitInvocationCount, "consent must not submit on screen entry (no GET, no PATCH)")
+            assertEquals(0, fake.submitInvocationCount, "consent must not submit on screen entry (the entry read is display-only)")
         }
     }
 

@@ -30,6 +30,11 @@ actual class DurableConsentSnapshotStore(context: Context) : ConsentSnapshotStor
             .apply()
     }
 
+    actual override fun clear() {
+        // commit, not apply: the clear must be on disk before the new session's tokens are (see AuthRepository).
+        prefs.edit().clear().commit()
+    }
+
     private companion object {
         const val PREFS_NAME = "nearyou_consent_snapshot"
         const val KEY_PRESENT = "present"

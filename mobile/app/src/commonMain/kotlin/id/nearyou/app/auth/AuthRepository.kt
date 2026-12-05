@@ -2,18 +2,25 @@ package id.nearyou.app.auth
 
 import id.nearyou.app.appeal.AppealSession
 import id.nearyou.app.billing.PremiumEntitlementSession
+import id.nearyou.app.consent.ConsentReconciler
 import id.nearyou.app.infra.amplitude.AnalyticsTracker
 import id.nearyou.app.infra.amplitude.NoOpAnalyticsTracker
 import id.nearyou.app.infra.sentry.CrashReporter
 import id.nearyou.app.infra.sentry.NoOpCrashReporter
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDate
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 /** Upper bound on the sign-in RevenueCat identity bind (premium-entitlement-lifecycle) — sign-in never waits longer. */
 internal val IDENTITY_SYNC_TIMEOUT = 3.seconds
+
+/** Upper bound on the sign-in consent reconcile (consent-read-reconcile) — runs concurrently with the identity bind. */
+internal val CONSENT_RECONCILE_TIMEOUT = 3.seconds
 
 /**
  * The auth orchestration contract consumed by `SignInScreen` / `AgeGateScreen` / `RootRouterScreen`.
@@ -46,6 +53,13 @@ interface AuthFlow {
      * even fully offline (the caller still guards it).
      */
     suspend fun revokeSession(fcmToken: String?)
+
+    /**
+     * Drops the shared client's cached bearer tokens. A logout calls it right after wiping the store, so no
+     * request before the next session (that session's sign-in POST included) carries the signed-out token,
+     * which stays valid ≤ 15 min (logout does not bump `token_version`). No-op for fakes.
+     */
+    fun clearCachedBearerTokens() = Unit
 }
 
 /**
@@ -85,6 +99,9 @@ class AuthRepository(
     // premium-entitlement-lifecycle (#490) — binds the RevenueCat identity to the new users.id on sign-in /
     // sign-up success. Null (tests) skips it; a failed sync never blocks sign-in (resume / pre-purchase heal).
     private val premiumEntitlement: PremiumEntitlementSession? = null,
+    // consent-read-reconcile — mirrors the account's server consent onto the device on sign-in, so a returning
+    // account on a new device honors its server-side choices. Null (tests) skips it; a failure never blocks sign-in.
+    private val consentReconciler: ConsentReconciler? = null,
 ) : AuthFlow {
     private val signInMutex = Mutex()
     private val signUpMutex = Mutex()
@@ -97,6 +114,44 @@ class AuthRepository(
     private suspend fun bindBillingIdentity() {
         premiumEntitlement?.let { session -> withTimeoutOrNull(IDENTITY_SYNC_TIMEOUT) { session.syncIdentity() } }
     }
+
+    /** Sign-in post-steps: the billing bind and the consent reconcile run concurrently, each bounded. */
+    private suspend fun afterSignIn() {
+        coroutineScope {
+            launch { bindBillingIdentity() }
+            launch { consentReconciler?.let { reconcileConsent(it) } }
+        }
+    }
+
+    /**
+     * The read already maps every transport / HTTP / parse failure to "unavailable"; this also contains a local
+     * throw (the snapshot store, the crash SDK's init/close) — the tokens are persisted, so sign-in has succeeded
+     * and must not throw past it (nor cancel the sibling billing bind).
+     */
+    private suspend fun reconcileConsent(reconciler: ConsentReconciler) {
+        try {
+            withTimeoutOrNull(CONSENT_RECONCILE_TIMEOUT) { reconciler.reconcile() }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (cause: Throwable) {
+            diagnosticLog("consent_reconcile_failed: ${cause::class.simpleName}")
+        }
+    }
+
+    /**
+     * A new session must never ride the previous session's state: the Auth plugin caches the loaded tokens
+     * (and logout does not bump `token_version` — the old access token stays valid ≤ 15 min), and the device
+     * consent mirror belongs to whoever signed in last. Sign-in then reconciles the mirror from the server;
+     * sign-up fills it at ConsentScreen. The mirror is cleared BEFORE the tokens are persisted, so a process death
+     * between the two can never leave the new session's tokens beside the previous account's consent.
+     */
+    private suspend fun startSession(tokens: TokenPair) {
+        consentReconciler?.clear()
+        tokenStore.write(tokens)
+        authApiClient.clearCachedBearerTokens()
+    }
+
+    override fun clearCachedBearerTokens() = authApiClient.clearCachedBearerTokens()
 
     override suspend fun signInWithGoogle(): SignInOutcome {
         if (!signInMutex.tryLock()) {
@@ -152,12 +207,14 @@ class AuthRepository(
     ): SignInOutcome =
         when (val api = authApiClient.signIn(idToken)) {
             is SignInApiResult.Success -> {
-                tokenStore.write(api.tokens)
+                startSession(api.tokens)
                 // Drop any appeal token from an earlier banned attempt: a held token means "on the banned
                 // sign-in path", so a stale one would route the signed-in appeal read through it (#390).
                 appealSession.clear()
+                afterSignIn()
+                // After the reconcile, so the crash user is attached to the SDK state the account's consent
+                // leaves running (belt-and-braces: a re-init also re-applies the stored user).
                 decodeJwtSubject(api.tokens.accessToken)?.let(crashReporter::setUser)
-                bindBillingIdentity()
                 SignInOutcome.Success
             }
             is SignInApiResult.NetworkError -> {
@@ -240,7 +297,7 @@ class AuthRepository(
     ): SignUpOutcome =
         when (val api = authApiClient.signUp(idToken, dateOfBirth, inviteCode)) {
             is SignInApiResult.Success -> {
-                tokenStore.write(api.tokens)
+                startSession(api.tokens)
                 // Drop any appeal token from an earlier banned attempt: a held token means "on the banned
                 // sign-in path", so a stale one would route the signed-in appeal read through it (#390).
                 appealSession.clear()

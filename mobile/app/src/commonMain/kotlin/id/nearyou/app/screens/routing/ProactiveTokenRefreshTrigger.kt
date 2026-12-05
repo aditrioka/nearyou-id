@@ -2,9 +2,8 @@ package id.nearyou.app.screens.routing
 
 import id.nearyou.app.auth.TokenRefresher
 import id.nearyou.app.auth.TokenStore
+import id.nearyou.app.network.clearCachedBearerTokens
 import io.ktor.client.HttpClient
-import io.ktor.client.plugins.auth.authProviders
-import io.ktor.client.plugins.auth.providers.BearerAuthProvider
 import kotlin.time.Clock
 
 /**
@@ -51,9 +50,7 @@ class ProactiveTokenRefreshTrigger(
                 // round-trip this feature exists to avoid, plus a redundant second
                 // rotation (2026-06-10 audit, finding 05-#4). Clearing makes the next
                 // request re-run loadTokens, which reads the fresh pair from the store.
-                httpClient.authProviders
-                    .filterIsInstance<BearerAuthProvider>()
-                    .forEach { it.clearToken() }
+                httpClient.clearCachedBearerTokens()
             }
         }
     }

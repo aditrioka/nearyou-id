@@ -23,8 +23,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.consent.ConsentFlow
 import id.nearyou.app.consent.ConsentOutcome
+import id.nearyou.app.consent.ConsentReconciler
 import id.nearyou.app.data.consent.ConsentSnapshotStore
-import id.nearyou.app.diagnostics.CrashReportingController
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.consent_ads_desc
 import id.nearyou.resources.generated.resources.consent_ads_label
@@ -44,7 +44,8 @@ import org.koin.compose.koinInject
  * The Settings › Privasi › "Privasi & data" sub-surface (`mobile-settings` § "Consent settings"). A
  * pushed root-stack overlay owning its own Scaffold + back bar. Renders the three analytics-consent
  * toggles (REUSING the `consent_*` strings) seeded by a `ConsentSettingsRoute`-scoped
- * [ConsentSettingsViewModel] (from the device-local snapshot or the V2 defaults) and submits via the
+ * [ConsentSettingsViewModel] (the device-local snapshot or the V2 defaults, then the server's stored
+ * consent while the user has not acted) and submits via the
  * reused [ConsentFlow] (`PATCH /api/v1/user/consent`). A terminal `401` routes to sign-in via
  * [onTokenInvalid]; a `5xx`/IO/`400` shows a retryable in-screen banner. No token/sub/body is logged
  * (PII discipline, reusing the `mobile-analytics-consent` posture). All copy via `:shared:resources`.
@@ -56,17 +57,12 @@ fun ConsentSettingsScreen(
 ) {
     val flow = koinInject<ConsentFlow>()
     val snapshotStore = koinInject<ConsentSnapshotStore>()
-    val crashController = koinInject<CrashReportingController>()
-    val viewModel =
-        viewModel {
-            ConsentSettingsViewModel(flow, snapshotStore, onCrashConsentChanged = crashController::applyConsent)
-        }
+    val reconciler = koinInject<ConsentReconciler>()
+    val viewModel = viewModel { ConsentSettingsViewModel(flow, snapshotStore, reconciler) }
 
-    val analytics by viewModel.analytics.collectAsStateWithLifecycle()
-    val crash by viewModel.crash.collectAsStateWithLifecycle()
-    val ads by viewModel.ads.collectAsStateWithLifecycle()
-    val outcome by viewModel.outcome.collectAsStateWithLifecycle()
-    val inFlight by viewModel.inFlight.collectAsStateWithLifecycle()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val outcome = state.outcome
+    val inFlight = state.inFlight
 
     // Terminal 401 → route to sign-in (the just-verified token failed; rare).
     LaunchedEffect(outcome) {
@@ -97,21 +93,21 @@ fun ConsentSettingsScreen(
             ConsentSettingsToggleRow(
                 label = stringResource(Res.string.consent_analytics_label),
                 description = stringResource(Res.string.consent_analytics_desc),
-                checked = analytics,
+                checked = state.analytics,
                 onCheckedChange = viewModel::setAnalytics,
                 enabled = !inFlight,
             )
             ConsentSettingsToggleRow(
                 label = stringResource(Res.string.consent_crash_label),
                 description = stringResource(Res.string.consent_crash_desc),
-                checked = crash,
+                checked = state.crash,
                 onCheckedChange = viewModel::setCrash,
                 enabled = !inFlight,
             )
             ConsentSettingsToggleRow(
                 label = stringResource(Res.string.consent_ads_label),
                 description = stringResource(Res.string.consent_ads_desc),
-                checked = ads,
+                checked = state.ads,
                 onCheckedChange = viewModel::setAds,
                 enabled = !inFlight,
             )

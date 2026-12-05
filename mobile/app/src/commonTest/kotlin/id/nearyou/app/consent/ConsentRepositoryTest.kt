@@ -1,5 +1,6 @@
 package id.nearyou.app.consent
 
+import id.nearyou.app.data.consent.ConsentSnapshot
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandler
@@ -12,7 +13,10 @@ import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
@@ -20,6 +24,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private val JSON_HEADERS = headersOf(io.ktor.http.HttpHeaders.ContentType, "application/json")
@@ -161,5 +167,77 @@ class ConsentRepositoryTest {
             assertEquals(ConsentOutcome.Cancelled, second, "the concurrent second submit is rejected")
             assertEquals(ConsentOutcome.Success, first.await())
             assertEquals(1, calls, "exactly one PATCH")
+        }
+
+    // ---- consent-read-reconcile: fetchConsent (GET) ----
+
+    @Test
+    fun `fetchConsent GETs the canonical path and maps 200 to the stored triple`() =
+        runTest {
+            var method = ""
+            var path = ""
+            val repo =
+                repo {
+                    method = it.method.value
+                    path = it.url.encodedPath
+                    respond("""{"analytics":true,"crash":false,"ads_personalization":true,"extra":1}""", HttpStatusCode.OK, JSON_HEADERS)
+                }
+            assertEquals(ConsentSnapshot(analytics = true, crash = false, adsPersonalization = true), repo.fetchConsent())
+            assertEquals("GET", method)
+            assertEquals("/api/v1/user/consent", path)
+        }
+
+    @Test
+    fun `fetchConsent maps a non-200 to null with a status-only diagnostic`() =
+        runTest {
+            val logged = mutableListOf<String>()
+            val repo = repo(diagnosticLog = { logged += it }) { respond("", HttpStatusCode.ServiceUnavailable) }
+            assertNull(repo.fetchConsent())
+            assertEquals(listOf("consent_read_failed: status=503"), logged)
+        }
+
+    @Test
+    fun `fetchConsent maps an unparseable 200 to null with a status-only diagnostic`() =
+        runTest {
+            val logged = mutableListOf<String>()
+            val repo = repo(diagnosticLog = { logged += it }) { respond("""{"analytics":"yes"}""", HttpStatusCode.OK, JSON_HEADERS) }
+            assertNull(repo.fetchConsent())
+            assertEquals(listOf("consent_read_failed: status=200"), logged)
+        }
+
+    @Test
+    fun `fetchConsent maps a transport failure to null with a type-only diagnostic`() =
+        runTest {
+            val logged = mutableListOf<String>()
+            val repo = repo(diagnosticLog = { logged += it }) { throw RuntimeException("connection refused to http://test.local") }
+            assertNull(repo.fetchConsent())
+            assertEquals(listOf("consent_read_network_error: RuntimeException"), logged)
+        }
+
+    @Test
+    fun `fetchConsent maps a 401 to null with a status-only diagnostic`() =
+        runTest {
+            val logged = mutableListOf<String>()
+            val repo = repo(diagnosticLog = { logged += it }) { respond("", HttpStatusCode.Unauthorized) }
+            assertNull(repo.fetchConsent())
+            assertEquals(listOf("consent_read_failed: status=401"), logged)
+        }
+
+    @Test
+    fun `fetchConsent propagates cancellation instead of mapping it to null`() =
+        runTest {
+            val logged = mutableListOf<String>()
+            val repo = repo(diagnosticLog = { logged += it }) { awaitCancellation() }
+            var returned = false
+            val job =
+                launch {
+                    repo.fetchConsent()
+                    returned = true // only reachable if the cancellation was swallowed into a null
+                }
+            testScheduler.runCurrent()
+            job.cancelAndJoin()
+            assertTrue(job.isCancelled)
+            assertFalse(returned)
+            assertEquals(emptyList(), logged, "a cancelled read is not a network error")
         }
 }

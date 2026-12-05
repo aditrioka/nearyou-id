@@ -57,8 +57,9 @@ import org.koin.compose.koinInject
  *
  * **Defaults (design D3):** the toggles start at the V2 column default the just-created account
  * already holds — analytics OFF, crash ON, ads OFF — hardcoded via the [initialAnalytics] /
- * [initialCrash] / [initialAdsPersonalization] params (injectable for testability). The screen
- * issues NO GET on entry (the values are known, not fetched).
+ * [initialCrash] / [initialAdsPersonalization] params (injectable for testability). The ViewModel then
+ * shows the server's stored consent until the user acts (`consent-read-reconcile`; display only, never
+ * written to the snapshot — a no-op at signup, the account's real choices at a RootRouter re-gate).
  *
  * **Non-trapping failure (design D4):** on a [ConsentOutcome.RetryableError] the screen shows a
  * retryable banner + the `consent_skip` proceed-to-Home affordance; on the happy path (before any

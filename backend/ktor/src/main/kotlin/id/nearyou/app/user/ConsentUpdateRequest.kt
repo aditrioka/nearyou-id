@@ -28,7 +28,8 @@ data class ConsentUpdateRequest(
 )
 
 /**
- * Response body for `PATCH /api/v1/user/consent` — echoes the stored triple.
+ * Response body for `PATCH /api/v1/user/consent` (echoes the stored triple) and
+ * `GET /api/v1/user/consent` (the stored triple).
  */
 @Serializable
 data class ConsentResponse(

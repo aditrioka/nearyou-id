@@ -56,6 +56,11 @@ Stored in `users.analytics_consent JSONB`:
 
 All three are prompted at the onboarding consent screen; `analytics` + `ads_personalization` default OFF (opt-in model), `crash` defaults ON (opt-out model — essential for bug fixes, still declinable).
 
+The server value is authoritative across devices. The client keeps a device mirror for its synchronous gates:
+- A new session (sign-in or sign-up) clears the mirror.
+- Sign-in and Settings entry refill it from `GET /api/v1/user/consent`.
+- A V2-default value is never written into an empty mirror, so an account that never confirmed consent is still re-gated (`consent-read-reconcile`).
+
 ### Enforcement
 
 - Amplitude: check `analytics_consent.analytics` before firing; silently suppress if FALSE

@@ -1,10 +1,10 @@
 package id.nearyou.app.data.consent
 
 /**
- * The last-submitted analytics-consent triple, mirrored on the device so `ConsentSettingsScreen` can
- * seed its toggles without a server read (there is NO consent-GET endpoint — `analytics-consent-update`
- * ships `PATCH` only). The value written is the triple the server **echoes in the `PATCH` `200` body**
- * (`ConsentResponse`) — the server's authoritative acknowledgement, not a client guess.
+ * The account's last server-acknowledged analytics-consent triple, mirrored on the device for the
+ * synchronous consumers (crash startup gate, analytics/ads gates, RootRouter re-gate, Settings first frame).
+ * Written with the submitted triple once its `PATCH` returns `200` (the server stores exactly that full object),
+ * or from the `GET /api/v1/user/consent` read (`ConsentReconciler`).
  */
 data class ConsentSnapshot(
     val analytics: Boolean,
@@ -12,15 +12,22 @@ data class ConsentSnapshot(
     val adsPersonalization: Boolean,
 )
 
+/** The `users.analytics_consent` V2 column default (docs/06): analytics OFF, crash ON, ads OFF. */
+val V2_DEFAULT_CONSENT = ConsentSnapshot(analytics = false, crash = true, adsPersonalization = false)
+
 /**
  * Read/write contract for the consent snapshot (`mobile-settings` § "Consent settings initialize from
- * the last-submitted snapshot"). [read] returns `null` when nothing has been submitted from settings yet
- * (the caller falls back to the V2 column defaults — analytics OFF, crash ON, ads OFF).
+ * the last-submitted snapshot"). [read] returns `null` when no server-acknowledged triple is mirrored —
+ * a fresh install, a new session, or a never-confirmed account — and the caller falls back to the V2
+ * column defaults (analytics OFF, crash ON, ads OFF).
  */
 interface ConsentSnapshotStore {
     fun read(): ConsentSnapshot?
 
     fun write(snapshot: ConsentSnapshot)
+
+    /** Forget the snapshot when a new session starts — consent is per account, so it must not carry over. */
+    fun clear()
 }
 
 /**
@@ -41,6 +48,8 @@ expect class DurableConsentSnapshotStore : ConsentSnapshotStore {
     override fun read(): ConsentSnapshot?
 
     override fun write(snapshot: ConsentSnapshot)
+
+    override fun clear()
 }
 
 /**
@@ -56,5 +65,9 @@ class InMemoryConsentSnapshotStore : ConsentSnapshotStore {
 
     override fun write(snapshot: ConsentSnapshot) {
         this.snapshot = snapshot
+    }
+
+    override fun clear() {
+        snapshot = null
     }
 }

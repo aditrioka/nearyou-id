@@ -27,9 +27,11 @@ import org.koin.compose.koinInject
  * `Auth` plugin refreshes a stale access token lazily on the first authenticated call) or
  * [onUnauthenticated] (no token). An authenticated user is additionally consent-gated
  * (`consent-rootrouter-regate`, resolving #199): a `null` [ConsentSnapshotStore] read means no
- * consent `PATCH 200` was ever acknowledged on this device (the snapshot is written only on a
- * `200` — snapshot presence IS the completion flag; no separate `consent_completed_at`), so
- * [onConsentPending] interposes `ConsentRoute` instead of Home. The [appEntryProvider] wires
+ * server-acknowledged consent is mirrored on this device — snapshot presence IS the completion flag
+ * (no separate `consent_completed_at`). It is written by a consent `PATCH 200` and by the sign-in /
+ * settings reconcile (never a V2-default read into an empty mirror, so a never-confirmed account stays
+ * gated), and cleared at every new session (`consent-read-reconcile`). The router itself never reads
+ * the server. On `null`, [onConsentPending] interposes `ConsentRoute` instead of Home. The [appEntryProvider] wires
  * these lambdas to `backStack.replaceAll(HomeRoute)` / `replaceAll(SignInRoute)` /
  * `replaceAll(ConsentRoute)`. Renders the branded
  * [NearYouLoader] (the mark itself is the activity indicator — no separate static logo or

@@ -34,6 +34,7 @@ import id.nearyou.app.config.sentryConfig
 import id.nearyou.app.config.supabaseConfig
 import id.nearyou.app.consent.ConsentApiClient
 import id.nearyou.app.consent.ConsentFlow
+import id.nearyou.app.consent.ConsentReconciler
 import id.nearyou.app.consent.ConsentRepository
 import id.nearyou.app.data.accountdeletion.AccountDeletionApiClient
 import id.nearyou.app.data.accountdeletion.AccountDeletionFlow
@@ -226,6 +227,7 @@ val mobileModule =
                 appealSession = get(),
                 analytics = get(),
                 premiumEntitlement = get(),
+                consentReconciler = get(),
             )
         }
         // Bind the AuthFlow interface to the concrete AuthRepository so screens depend on the
@@ -371,6 +373,8 @@ val mobileModule =
         // diagnosticLog wired to the real sink (2026-06-10 audit, 06 medium: sink-wiring drift).
         single { ConsentRepository(get(), diagnosticLog = get<DiagnosticSink>()::log) }
         single<ConsentFlow> { get<ConsentRepository>() }
+        // consent-read-reconcile — server consent → durable snapshot + immediate crash gate, run on sign-in.
+        single { ConsentReconciler(get(), get(), onCrashConsentChanged = get<CrashReportingController>()::applyConsent) }
 
         // hide-distance capability — the Settings Premium toggle seam. ApiClient (GET state + PATCH) →
         // DefaultHideDistanceRepository bound behind the HideDistanceRepository interface so a fake drives

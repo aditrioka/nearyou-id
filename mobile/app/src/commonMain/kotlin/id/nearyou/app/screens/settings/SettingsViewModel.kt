@@ -142,6 +142,8 @@ class SettingsViewModel(
                 // wipe — the server may already have revoked the refresh token.
                 withContext(NonCancellable) {
                     tokenStore.clear()
+                    // consent-read-reconcile: the Auth plugin would otherwise keep sending the signed-out token.
+                    authFlow?.clearCachedBearerTokens()
                     crashReporter?.clearUser()
                     _loggedOut.value = true
                     // After the route flip so the RevenueCat logOut round-trip never delays sign-in routing.
