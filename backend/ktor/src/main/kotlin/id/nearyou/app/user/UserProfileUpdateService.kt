@@ -134,7 +134,7 @@ private val DEFAULT_IGNORABLE = Regex("[$DEFAULT_IGNORABLE_RANGES]")
 private val BLANK_BEFORE_NEWLINE = Regex("[\\p{Zs}$DEFAULT_IGNORABLE_RANGES]+(?=\n)")
 
 /** The text with every default-ignorable code point removed: what the keyword matcher and the
- *  visible-emptiness check see. */
+ *  visible-emptiness check see. The stored value keeps ZWJ so emoji sequences survive. */
 internal fun visibleText(text: String): String = text.replace(DEFAULT_IGNORABLE, "")
 
 /** Single-line: format characters removed, then every run of control / Unicode line-break characters
