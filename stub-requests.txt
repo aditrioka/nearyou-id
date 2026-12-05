@@ -1,0 +1,19 @@
+# Stub request log, guard disabled (pre-fix behaviour)
+=== mark: tapping Following ===
+01:39:55 GET /api/v1/timeline/following auth=[Bearer at-0] -> 401
+01:39:55 GET /api/v1/config/ads auth=[Bearer at-0] -> 503
+01:39:55 POST /api/v1/auth/refresh auth=[-] -> 200
+01:39:56 GET /api/v1/timeline/global auth=[Bearer at-0] -> 503
+01:39:56 GET /api/v1/timeline/following auth=[Bearer at-1] -> 401
+01:39:57 GET /api/v1/timeline/global auth=[Bearer at-0] -> 503
+01:39:57 GET /api/v1/config/ads auth=[Bearer at-0] -> 503
+01:39:59 GET /api/v1/timeline/global auth=[Bearer at-0] -> 503
+01:40:00 GET /api/v1/config/ads auth=[Bearer at-0] -> 503
+
+# Stub request log, with the fix
+=== mark: tapping Following ===
+01:41:18 GET /api/v1/timeline/following auth=[Bearer at-0] -> 401
+01:41:18 GET /api/v1/timeline/global auth=[Bearer at-0] -> 503
+01:41:18 GET /api/v1/config/ads auth=[Bearer at-0] -> 503
+01:41:18 POST /api/v1/auth/refresh auth=[-] -> 200
+01:41:18 GET /api/v1/timeline/following auth=[Bearer at-1] -> 401
