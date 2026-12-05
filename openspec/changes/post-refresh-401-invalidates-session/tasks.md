@@ -25,6 +25,6 @@
 
 ## 5. Verification
 
-- [ ] 5.1 Gate: `./gradlew ktlintCheck detekt :lint:detekt-rules:test` + `:mobile:app:ktlintCheck` + all-flavor mobile unit tests (`testDevDebugUnitTest testDevReleaseUnitTest` and the staging/prod variants). Backend is untouched, so `:backend:ktor:test` is not required
-- [ ] 5.2 Android emulator device verify (operator 2026-12-06: Android only) against a stub backend: feed `401`, refresh `200`, retry `401` → the app re-routes to sign-in with the session-expired notice. Evidence: screenshots + stub request log in the PR body
-- [ ] 5.3 Four-lens review (auth path: general / security-and-invariant / OpenSpec / test-coverage), at most 2 sub-agents in flight; apply findings
+- [x] 5.1 Gate: `./gradlew ktlintCheck detekt :lint:detekt-rules:test` + `:mobile:app:ktlintCheck` + all-flavor mobile unit tests (`testDevDebugUnitTest testDevReleaseUnitTest` and the staging/prod variants). Backend is untouched, so `:backend:ktor:test` is not required
+- [x] 5.2 Android emulator device verify (operator 2026-12-06: Android only) against a stub backend: feed `401`, refresh `200`, retry `401` → the app re-routes to sign-in with the session-expired notice. Evidence: screenshots + stub request log in the PR body
+- [x] 5.3 Four-lens review (auth path: general / security-and-invariant / OpenSpec / test-coverage), at most 2 sub-agents in flight; apply findings

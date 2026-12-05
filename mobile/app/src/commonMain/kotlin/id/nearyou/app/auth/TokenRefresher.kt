@@ -13,6 +13,8 @@ import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -95,13 +97,16 @@ class TokenRefresher(
                 result
             }
         } catch (cancellation: CancellationException) {
-            // Module convention (mirrors AuthApiClient): never treat a CancellationException as a
-            // refresh FAILURE, and never republish a foreign CE to followers. The leader's own cancellation
-            // is suppressed above, but the round-trip itself can throw one (client/engine closed at
-            // teardown) before the deferred is completed: fail it as a transport-style error so no follower
-            // or `invalidateRejected` waiter hangs. A no-op when the deferred is already completed.
-            deferred.completeExceptionally(IllegalStateException("Token refresh was cancelled", cancellation))
-            throw cancellation
+            // Module convention (mirrors AuthApiClient): a GENUINE cancellation of this caller propagates as
+            // cancellation, and a foreign CE is never republished to followers. The leader's own cancellation is
+            // suppressed above, but the round-trip itself can throw one (client/engine closed at teardown)
+            // before the deferred is completed: fail it as a transport-style error so no follower or
+            // `invalidateRejected` waiter hangs (a no-op when the deferred is already completed), and surface
+            // the same error to this caller unless it really was cancelled, so its screen gets an outcome.
+            val failure = IllegalStateException("Token refresh was cancelled", cancellation)
+            deferred.completeExceptionally(failure)
+            currentCoroutineContext().ensureActive()
+            throw failure
         } catch (cause: Throwable) {
             // A real (non-cancellation) failure — publish it to any follower (so it does not hang),
             // then propagate so the caller surfaces a connectivity error.

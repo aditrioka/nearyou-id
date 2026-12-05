@@ -75,7 +75,7 @@ Consequences:
   - it is rejected → it invalidated already → no match;
   - it hits a transport failure or `429` → the store is unchanged → the retry `401` stands → invalidate.
 - A completed-but-not-yet-cleared deferred (between the leader's `complete` and its `finally`) counts as not in flight (`isActive == false`). That avoids a lost invalidation.
-- Cancellation of the caller rethrows; a failed refresh outcome is swallowed and re-checked.
+- Cancellation of the caller rethrows; a failed refresh outcome is swallowed and re-checked. A caller cancelled while it waits (screen popped) drops that one rejection; the store keeps the rejected token until the next authed request `401`s, whose refresh the server then rejects, which invalidates. Holding a cancelled caller for up to the refresh timeout is not worth closing that window.
 
 *Alternatives:*
 - *Call `SessionInvalidator.invalidate()` straight from the guard.* Rejected: N invalidations for N concurrent requests, and it can clear a session the user signed into meanwhile.
