@@ -25,6 +25,10 @@ import java.security.MessageDigest
  *     internal link-local proxy, so rung 2 always wins there.
  *  4. Literal `"unknown"` — deterministic bucket key when every source is empty.
  *
+ * **Hop depth = 1** (Cloud Run behind Google's front end, no load balancer). If an
+ * external Application Load Balancer is added (BARU-1b), it appends
+ * `CLIENT_IP,LB_IP`, so rung 2 must move to the second entry from the right.
+ *
  * ## Origin-secret trust gate (#530)
  *
  * The Cloud Run origin is reachable without Cloudflare (`*.run.app`, or

@@ -124,10 +124,10 @@ Backend-only infrastructure capability. It has no wire field, no admin surface a
   → Mitigations:
   - The operator order is Transform Rule and slot **before** merge.
   - The rotation format (D4) removes the rotation window.
-  - The staging smoke step that sends through Cloudflare **fails** in exactly this state, because the bucket would not be shared with the direct path.
+  - The staging smoke's cross-path step catches this state. Right after the direct spray fills the real-IP bucket, a Cloudflare connection leaving from the same public IP must get 429; under an edge-IP key it gets 200. The operator's carrier-grade NAT picks a new egress IP per connection, so the step retries fresh connections, reading each one's IP from `/cdn-cgi/trace`, until one matches. A plain 70-request spray through Cloudflare cannot tell the two keys apart: one client connection reaches the origin through one Cloudflare edge connection, so both the client IP and the edge IP stay constant.
   - Rollback: add a comma-only slot version (Secret Manager refuses an empty payload; `,` parses to no secrets) and redeploy, which returns to unset mode.
 - **[XFF shape differs from the assumption]** For example, Cloud Run appends nothing (the rightmost entry would be client-supplied) or appends two hops (the rightmost would be a Google IP).
-  → The smoke catches both: rotating spoofed XFF on the direct path must still reach a 429. If the shape differs, the depth constant changes. The design does not depend on it otherwise.
+  → The smoke catches both: rotating spoofed XFF (two header lines) on both direct paths, `*.run.app` and the `ghs.googlehosted.com` domain mapping, must still reach a 429 by request 61. If the shape differs, the depth constant changes. The design does not depend on it otherwise.
 - **[Slot unset in a deployed environment]** Fail-soft keeps today's spoofable behaviour.
   → Boot ERROR (Sentry) `event=client_ip_origin_secret_unset` on staging/production, plus the docs/07 runbook entry.
 - **[Deploys fail before the slot exists]** `--set-secrets` against a missing secret fails the deploy.
@@ -138,9 +138,9 @@ Backend-only infrastructure capability. It has no wire field, no admin surface a
 
 1. Operator, pre-merge: create the slot from `openssl rand` in one pipe, grant it to the runtime SA, copy it to the clipboard, and create the Transform Rule. Exact commands are in the PR body and docs/07. The value is never printed.
 2. Merge. The main deploy maps `CLOUDFLARE_ORIGIN_SECRET`, and enforcement starts with the rule already in place.
-3. Smoke with `dev/scripts/smoke-client-ip-origin-check.sh`:
-   - direct-origin spoofed `CF-Connecting-IP` plus XFF rotation reaches a 429;
-   - an immediate request through Cloudflare shares that bucket (429), which proves both paths key on the real client IP.
+3. Smoke with `dev/scripts/smoke-client-ip-origin-check.sh`. It runs three 70-request sprays, each on one kept-alive connection, so a carrier-grade NAT keeps one egress IP. Each request rotates a spoofed `CF-Connecting-IP` and two `X-Forwarded-For` lines:
+   - direct `*.run.app`, and direct domain mapping (`ghs.googlehosted.com` via `--resolve`): each must reach a 429 by request 61;
+   - through Cloudflare, cross-path: right after the direct spray, a Cloudflare connection from the same public IP must get 429. That proves the Cloudflare path keys on the real client, not on an edge IP.
 
 **Rollback:** add a comma-only slot version (docs/07), or drop the mapping, and redeploy, which gives unset mode (today's behaviour). Alternatively, toggle the DNS record back to DNS-only; the extractor then sees no secret, `CF-Connecting-IP` is distrusted, and the IP comes from the rightmost hop, which is the real client IP when traffic is not proxied.
 

@@ -4,6 +4,7 @@ import io.gitlab.arturbosch.detekt.test.lint
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.string.shouldContain
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.writeText
@@ -103,6 +104,48 @@ class RawXForwardedForRuleTest : StringSpec({
             fun wire() = install(XForwardedHeaders)
             """.trimIndent()
         rule.lint(code) shouldHaveSize 1
+    }
+
+    "ForwardedHeaders (RFC 7239) plugin reference fires" {
+        val code =
+            """
+            package id.nearyou.app.somefeature
+
+            import io.ktor.server.plugins.forwardedheaders.ForwardedHeaders
+
+            fun install(plugin: Any) = Unit
+
+            fun wire() = install(ForwardedHeaders)
+            """.trimIndent()
+        rule.lint(code) shouldHaveSize 1
+    }
+
+    "an aliased import of a forwarded-headers plugin is reported at the import" {
+        val code =
+            """
+            package id.nearyou.app.somefeature
+
+            import io.ktor.server.plugins.forwardedheaders.XForwardedHeaders as Xfh
+
+            fun install(plugin: Any) = Unit
+
+            fun wire() = install(Xfh)
+            """.trimIndent()
+        rule.lint(code) shouldHaveSize 1
+    }
+
+    "the finding points at call.clientIp and docs/05 § Client IP Extraction" {
+        val message =
+            rule.lint(
+                """
+                package id.nearyou.app.somefeature
+
+                val raw = "CF-Connecting-IP"
+                """.trimIndent(),
+            ).single().message
+        message shouldContain "call.clientIp"
+        message shouldContain "ClientIpExtractor"
+        message shouldContain "§ Client IP Extraction"
     }
 
     "ClientIpExtractor.kt may read CF-Connecting-IP" {

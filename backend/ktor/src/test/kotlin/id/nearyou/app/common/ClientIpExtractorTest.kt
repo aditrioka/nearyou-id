@@ -12,9 +12,9 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotBeEmpty
+import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
-import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.request.HttpRequestBuilder
@@ -26,11 +26,14 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.createApplicationPlugin
+import io.ktor.server.application.hooks.CallSetup
 import io.ktor.server.application.install
 import io.ktor.server.plugins.callid.CallId
 import io.ktor.server.plugins.callid.callIdMdc
 import io.ktor.server.plugins.calllogging.CallLogging
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.plugins.mutableOriginConnectionPoint
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
@@ -72,16 +75,23 @@ private fun clientIpVia(
     return resolved
 }
 
+private var activeExtractorLog: ListAppender<ILoggingEvent>? = null
+
 private fun <T> captureExtractorLog(block: () -> T): Pair<T, List<ILoggingEvent>> {
     val logger = LoggerFactory.getLogger("id.nearyou.app.common.ClientIpExtractor") as Logger
     val appender = ListAppender<ILoggingEvent>().apply { start() }
     logger.addAppender(appender)
+    activeExtractorLog = appender
     try {
         return block() to appender.list.toList()
     } finally {
+        activeExtractorLog = null
         logger.detachAppender(appender)
     }
 }
+
+/** `event=client_ip_origin_secret_unset` lines captured so far by the enclosing [captureExtractorLog]. */
+private fun unsetLines(): Int = activeExtractorLog!!.list.count { it.formattedMessage.contains("event=client_ip_origin_secret_unset") }
 
 class ClientIpExtractorTest : StringSpec({
 
@@ -149,12 +159,14 @@ class ClientIpExtractorTest : StringSpec({
             "CF-Connecting-IP" to listOf("1.2.3.4"),
             "X-Forwarded-For" to listOf("203.0.113.9"),
         ) shouldBe "203.0.113.9"
-        resolve(
-            SET,
-            ORIGIN_VERIFY_HEADER to listOf(SECRET, "attacker-appended"),
-            "CF-Connecting-IP" to listOf("1.2.3.4"),
-            "X-Forwarded-For" to listOf("203.0.113.9"),
-        ) shouldBe "203.0.113.9"
+        for (values in listOf(listOf(SECRET, "attacker-appended"), listOf("attacker-prepended", SECRET))) {
+            resolve(
+                SET,
+                ORIGIN_VERIFY_HEADER to values,
+                "CF-Connecting-IP" to listOf("1.2.3.4"),
+                "X-Forwarded-For" to listOf("203.0.113.9"),
+            ) shouldBe "203.0.113.9"
+        }
     }
 
     "a blank or comma-only slot is unset mode" {
@@ -201,6 +213,39 @@ class ClientIpExtractorTest : StringSpec({
         // A configured slot never alerts, whatever the flag.
         captureExtractorLog { clientIpVia(SECRET, alertIfUnset = true) }.second
             .filter { it.formattedMessage.contains("client_ip_origin_secret_unset") }.shouldBeEmpty()
+    }
+
+    "the unset line is logged once per install, before and independent of any request" {
+        for (alert in listOf(false, true)) {
+            val (counts, _) =
+                captureExtractorLog {
+                    val seen = mutableListOf<Int>()
+                    testApplication {
+                        application {
+                            install(ClientIpExtractorPlugin) {
+                                originSecret = null
+                                alertIfUnset = alert
+                            }
+                            routing { get("/ip") { call.respondText(call.clientIp) } }
+                        }
+                        startApplication()
+                        seen += unsetLines()
+                        repeat(2) { client.get("/ip") { header("CF-Connecting-IP", "1.2.3.4") }.bodyAsText() shouldBe "1.2.3.4" }
+                        seen += unsetLines()
+                    }
+                    seen
+                }
+            counts shouldBe listOf(1, 1)
+        }
+    }
+
+    "the alertIfUnset ERROR reaches Sentry (Sentry starts before the plugin in Application.kt)" {
+        SentryEventRecorder.start(env = "test").use { sentry ->
+            clientIpVia(null, alertIfUnset = true)
+            sentry.rawItems.any { it.contains("event=client_ip_origin_secret_unset") } shouldBe true
+        }
+        val src = File("src/main/kotlin/id/nearyou/app/Application.kt").readText()
+        src.indexOf("SentryBootstrap.start(") shouldBeLessThan src.indexOf("install(ClientIpExtractorPlugin)")
     }
 
     "installed plugin clears the raw secret from its config after digesting it" {
@@ -266,6 +311,16 @@ class ClientIpExtractorTest : StringSpec({
         resolve(SET, "X-Forwarded-For" to listOf("198.51.100.7, 2001:db8::2")) shouldBe "2001:db8::2"
     }
 
+    "IPv6 with an embedded IPv4 tail is an IP literal on both header rungs" {
+        resolve(
+            SET,
+            ORIGIN_VERIFY_HEADER to listOf(SECRET),
+            "CF-Connecting-IP" to listOf("::ffff:1.2.3.4"),
+            "X-Forwarded-For" to listOf("::ffff:1.2.3.4, $CF_EDGE"),
+        ) shouldBe "::ffff:1.2.3.4"
+        resolve(SET, "X-Forwarded-For" to listOf("198.51.100.7, 64:ff9b::1.2.3.4")) shouldBe "64:ff9b::1.2.3.4"
+    }
+
     "malformed trusted CF-Connecting-IP drops to the XFF hop" {
         resolve(
             SET,
@@ -295,8 +350,24 @@ class ClientIpExtractorTest : StringSpec({
 
     "falls back to remoteAddress when both proxy headers are absent" {
         resolve(SET, remoteAddress = "127.0.0.1") shouldBe "127.0.0.1"
-        // Through the real plugin + test engine: whatever the engine reports, never the unknown sentinel.
-        clientIpVia(null) shouldNotBe UNKNOWN_CLIENT_IP
+        // Through the real plugin: the socket peer's address, never its (reverse-DNS) host name.
+        var resolved = ""
+        testApplication {
+            application {
+                install(
+                    createApplicationPlugin("FakePeer") {
+                        on(CallSetup) { call ->
+                            call.mutableOriginConnectionPoint.remoteAddress = "10.9.8.7"
+                            call.mutableOriginConnectionPoint.remoteHost = "peer.example"
+                        }
+                    },
+                )
+                install(ClientIpExtractorPlugin) { originSecret = SECRET }
+                routing { get("/ip") { call.respondText(call.clientIp) } }
+            }
+            resolved = client.get("/ip").bodyAsText()
+        }
+        resolved shouldBe "10.9.8.7"
     }
 
     "returns \"unknown\" when every source is empty or invalid" {
@@ -395,8 +466,9 @@ class ClientIpExtractorTest : StringSpec({
                         }
                     boom.status shouldBe HttpStatusCode.InternalServerError
                 }
-                // Positive controls: every sink actually captured this request.
-                lines.list.shouldNotBeEmpty()
+                // Positive controls: every sink actually captured these requests.
+                lines.list.any { it.mdcPropertyMap["call_id"] == "hygiene-530" } shouldBe true // MDC populated
+                lines.list.any { it.formattedMessage.orEmpty().contains("/ip") } shouldBe true // CallLogging line
                 spans.recordedSpans().shouldNotBeEmpty()
                 sentry.events.single { it.tags["call_id"] == "hygiene-530" }
                 val payloads = sentry.rawItems
@@ -410,6 +482,7 @@ class ClientIpExtractorTest : StringSpec({
                     }
                     for (span in spans.recordedSpans()) {
                         span.attributes.asMap().values.joinToString() shouldNotContain secret
+                        span.events.joinToString { "${it.name} ${it.attributes.asMap().values}" } shouldNotContain secret
                         span.name shouldNotContain secret
                     }
                     // The full serialized envelope (request, contexts, extras, breadcrumbs), not a projection.
@@ -429,6 +502,7 @@ class ClientIpExtractorTest : StringSpec({
             """install\(ClientIpExtractorPlugin\)\s*\{\s*originSecret\s*=\s*\w+\.resolve\(\s*"cloudflare-origin-secret"\s*\)\s*""" +
                 """alertIfUnset\s*=\s*otelEnv\s*==\s*"staging"\s*\|\|\s*otelEnv\s*==\s*"production"\s*}""",
         ).findAll(src).count() shouldBe 1
+        src shouldContain """val otelEnv = environment.config.propertyOrNull("ktor.environment")"""
     }
 
     "deploy-staging.yml binds CLOUDFLARE_ORIGIN_SECRET to the staging slot" {

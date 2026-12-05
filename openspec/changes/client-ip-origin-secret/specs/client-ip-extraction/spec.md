@@ -40,6 +40,10 @@ The intercept MUST run **before** authentication, rate-limiting, and any busines
 - **WHEN** an untrusted request arrives with `X-Forwarded-For: 198.51.100.7, 2001:db8::2`
 - **THEN** `call.clientIp == "2001:db8::2"`
 
+#### Scenario: IPv6 with an embedded IPv4 tail is an IP literal
+- **WHEN** a trusted `CF-Connecting-IP: ::ffff:1.2.3.4` arrives, OR an untrusted request's rightmost XFF entry is `64:ff9b::1.2.3.4`
+- **THEN** `call.clientIp` is that value verbatim (the embedded tail must itself be a valid dotted quad)
+
 #### Scenario: Malformed CF-Connecting-IP drops to the XFF hop
 - **WHEN** a trusted request carries `CF-Connecting-IP: not-an-ip` AND `X-Forwarded-For: 9.10.11.12`
 - **THEN** `call.clientIp == "9.10.11.12"`

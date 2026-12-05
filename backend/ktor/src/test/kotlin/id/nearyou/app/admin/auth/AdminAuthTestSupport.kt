@@ -198,6 +198,18 @@ object AdminAuthTestSupport {
             }
         }
 
+    /** `host(ip)` of every session row for [adminId]. */
+    fun sessionIps(
+        dataSource: DataSource,
+        adminId: UUID,
+    ): List<String?> =
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("SELECT host(ip) FROM admin_sessions WHERE admin_id = ?").use { ps ->
+                ps.setObject(1, adminId)
+                ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getString(1)) } }
+            }
+        }
+
     fun sessionByTokenHash(
         dataSource: DataSource,
         sessionToken: String,
@@ -407,10 +419,10 @@ object AdminAuthTestSupport {
     /**
      * Install a test-only plugin that pre-seeds the `ClientIp` request
      * attribute to a valid INET (`127.0.0.1`) WHEN no `CF-Connecting-IP`
-     * header is present. testApplication's `remoteHost` is `"localhost"`
-     * (not INET-valid → the `admin_sessions.ip` / `admin_actions_log.ip`
-     * INSERTs would fail), and the production `ClientIpExtractorPlugin`
-     * isn't installed by `admin()`. By pre-seeding only when the CF header
+     * header is present. testApplication's `remoteAddress` is `"localhost"`
+     * (not INET-valid; the write sites would sanitize it to the sentinel / NULL),
+     * and the production `ClientIpExtractorPlugin` isn't installed by `admin()`,
+     * so `call.clientIp` resolves through the plugin-less accessor (unset mode). By pre-seeding only when the CF header
      * is absent, tests that assert IP propagation (sending their own
      * `CF-Connecting-IP: 1.2.3.4`) still resolve from the header — no
      * production code changes, no `DefaultRequest` header-append artifact.

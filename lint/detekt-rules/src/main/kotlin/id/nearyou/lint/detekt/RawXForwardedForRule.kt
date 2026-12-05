@@ -32,8 +32,9 @@ import org.jetbrains.kotlin.psi.psiUtil.getParentOfType
  *    `call.request.header("CF-Connecting-IP")` and `headers.get(...)` uniformly;
  *  - references to `HttpHeaders.XForwardedFor`, and to Ktor's `XForwardedHeaders` /
  *    `ForwardedHeaders` plugins, which rewrite `origin.remoteAddress` from the
- *    client-written first `X-Forwarded-For` entry (#530). Import lines are skipped so
- *    one use reports once.
+ *    client-written `X-Forwarded-For` / RFC 7239 `Forwarded` header (#530). Plain
+ *    import lines are skipped so one use reports once; an aliased import is reported
+ *    itself, since uses of the alias carry another name.
  *
  * ## Allow-list
  *
@@ -72,6 +73,14 @@ class RawXForwardedForRule(config: Config = Config.empty) : Rule(config) {
         if (expression.getParentOfType<KtImportDirective>(strict = true) != null) return
         if (isExtractorFile(expression.containingKtFile)) return
         report(CodeSmell(issue, Entity.from(expression), issue.description))
+    }
+
+    override fun visitImportDirective(importDirective: KtImportDirective) {
+        super.visitImportDirective(importDirective)
+        if (importDirective.aliasName == null) return
+        if (importDirective.importedFqName?.shortName()?.asString() !in FORBIDDEN_NAMES) return
+        if (isExtractorFile(importDirective.containingKtFile)) return
+        report(CodeSmell(issue, Entity.from(importDirective), issue.description))
     }
 
     private fun isExtractorFile(file: KtFile): Boolean {
