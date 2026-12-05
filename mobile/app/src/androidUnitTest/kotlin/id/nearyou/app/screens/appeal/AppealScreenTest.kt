@@ -1,5 +1,6 @@
 package id.nearyou.app.screens.appeal
 
+import android.os.Looper
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
@@ -48,6 +49,7 @@ import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -321,9 +323,15 @@ class AppealScreenTest {
                 }
             }
             // The re-route waits on real coroutines + MockEngine (401 → refresh → retry 401 → invalidate →
-            // SessionExpiryEffect), async w.r.t. compose idle. Generous ceiling for batch Robolectric CPU
-            // contention (#228): 5 s timed out once on a loaded CI runner while passing locally.
-            waitUntil(timeoutMillis = 30_000) { backStack.lastOrNull() == SignInRoute }
+            // SessionExpiryEffect), async w.r.t. compose idle. Each round-trip resumes the appeal read on
+            // viewModelScope (Dispatchers.Main = Robolectric's paused main looper), and waitUntil only advances
+            // the compose clock and sleeps: it never runs that looper. A chain that outlives setContent's own
+            // idle (a loaded CI runner) therefore stalled until the timeout, however long (#607). Idle the
+            // looper on every poll; the 30 s is a ceiling only.
+            waitUntil(timeoutMillis = 30_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                backStack.lastOrNull() == SignInRoute
+            }
             assertEquals(listOf<NavKey>(SignInRoute), backStack.toList())
             assertNull(store.read(), "the fresh-but-rejected session is cleared")
             assertEquals(AppealRoute, returnDestination.peek(), "re-auth returns to the appeal")
