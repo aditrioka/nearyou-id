@@ -47,6 +47,18 @@ class InetSanitizerTest : StringSpec({
         InetSanitizer.isInetLiteral("f".repeat(46)) shouldBe false
     }
 
+    "accepts IPv6 with an embedded IPv4 tail; rejects dotted junk without a DNS lookup" {
+        InetSanitizer.isInetLiteral("::ffff:1.2.3.4") shouldBe true
+        InetSanitizer.isInetLiteral("64:ff9b::1.2.3.4") shouldBe true
+        InetSanitizer.isInetLiteral("::ffff:1.2.3.256") shouldBe false
+        InetSanitizer.isInetLiteral("::ffff:1.2.3") shouldBe false
+        InetSanitizer.isInetLiteral("1.2.3.4:443") shouldBe false // IPv4 with a port
+        InetSanitizer.isInetLiteral("dead:beef.cafe") shouldBe false
+        // A leading '.' would make InetAddress treat the value as a hostname (DNS): screened out.
+        InetSanitizer.isInetLiteral(".:1") shouldBe false
+        InetSanitizer.isInetLiteral(".1.2.3:") shouldBe false
+    }
+
     "orFallback returns the IP when literal, the fallback otherwise" {
         InetSanitizer.orFallback("1.2.3.4", "0.0.0.0") shouldBe "1.2.3.4"
         InetSanitizer.orFallback("localhost", "0.0.0.0") shouldBe "0.0.0.0"
