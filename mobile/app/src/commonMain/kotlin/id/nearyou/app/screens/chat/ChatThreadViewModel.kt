@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -131,7 +130,8 @@ class ChatThreadViewModel(
             recompute()
         }
         // A post deleted on this device (e.g. from a post-detail opened off a card) re-projects its cards.
-        viewModelScope.launch { deletedPostIds.drop(1).collect { recompute() } }
+        // recompute() is idempotent, so the replayed current value is harmless (and never lost).
+        viewModelScope.launch { deletedPostIds.collect { recompute() } }
         // The realtime loop: each iteration does a REST first-page resync THEN (re)subscribes. The first
         // iteration's resync IS the initial load (drives the skeleton); a later iteration is the no-outbox
         // recovery on a dropped/ended subscription (design D4). A realtime failure degrades to REST-only.
