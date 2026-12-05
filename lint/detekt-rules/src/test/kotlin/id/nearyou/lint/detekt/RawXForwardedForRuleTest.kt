@@ -68,6 +68,60 @@ class RawXForwardedForRuleTest : StringSpec({
         }
     }
 
+    "header read with CF-Connecting-IP literal fires (it would skip the origin-secret gate)" {
+        val code =
+            """
+            package id.nearyou.app.somefeature
+
+            fun ip(headers: Map<String, String>): String? = headers["cf-connecting-ip"]
+            """.trimIndent()
+        rule.lint(code) shouldHaveSize 1
+    }
+
+    "HttpHeaders.XForwardedFor reference fires" {
+        val code =
+            """
+            package id.nearyou.app.somefeature
+
+            object HttpHeaders { const val XForwardedFor = "x" }
+
+            fun name(): String = HttpHeaders.XForwardedFor
+            """.trimIndent()
+        // The declaration name is not a reference; only the read fires.
+        rule.lint(code) shouldHaveSize 1
+    }
+
+    "installing a forwarded-headers plugin fires once, not on its import" {
+        val code =
+            """
+            package id.nearyou.app.somefeature
+
+            import io.ktor.server.plugins.forwardedheaders.XForwardedHeaders
+
+            fun install(plugin: Any) = Unit
+
+            fun wire() = install(XForwardedHeaders)
+            """.trimIndent()
+        rule.lint(code) shouldHaveSize 1
+    }
+
+    "ClientIpExtractor.kt may read CF-Connecting-IP" {
+        val dir = Files.createTempDirectory("xff-rule-extractor-cf")
+        val path = dir.resolve("ClientIpExtractor.kt")
+        path.writeText(
+            """
+            package id.nearyou.app.common
+
+            private const val CF_CONNECTING_IP = "CF-Connecting-IP"
+            """.trimIndent(),
+        )
+        try {
+            rule.lint(path).shouldBeEmpty()
+        } finally {
+            cleanupDir(dir)
+        }
+    }
+
     "unrelated string does not fire" {
         val code =
             """

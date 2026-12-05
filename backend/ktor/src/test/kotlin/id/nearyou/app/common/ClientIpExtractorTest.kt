@@ -12,6 +12,7 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotBeEmpty
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
@@ -54,12 +55,16 @@ private fun resolve(
 /** Boots the plugin as production installs it and returns `call.clientIp` for one request. */
 private fun clientIpVia(
     originSecret: String?,
+    alertIfUnset: Boolean = false,
     request: HttpRequestBuilder.() -> Unit = {},
 ): String {
     var resolved = ""
     testApplication {
         application {
-            install(ClientIpExtractorPlugin) { this.originSecret = originSecret }
+            install(ClientIpExtractorPlugin) {
+                this.originSecret = originSecret
+                this.alertIfUnset = alertIfUnset
+            }
             routing { get("/ip") { call.respondText(call.clientIp) } }
         }
         resolved = client.get("/ip", request).bodyAsText()
@@ -182,6 +187,38 @@ class ClientIpExtractorTest : StringSpec({
             warns.single().level.toString() shouldBe "WARN"
             warns.single().formattedMessage shouldContain "slot=cloudflare-origin-secret"
         }
+    }
+
+    "installed plugin: alertIfUnset logs the unset slot at ERROR (Sentry) instead, still fail-soft" {
+        val (ip, events) =
+            captureExtractorLog {
+                clientIpVia(null, alertIfUnset = true) { header("CF-Connecting-IP", "1.2.3.4") }
+            }
+        ip shouldBe "1.2.3.4"
+        val lines = events.filter { it.formattedMessage.contains("event=client_ip_origin_secret_unset") }
+        lines shouldHaveSize 1
+        lines.single().level.toString() shouldBe "ERROR"
+        // A configured slot never alerts, whatever the flag.
+        captureExtractorLog { clientIpVia(SECRET, alertIfUnset = true) }.second
+            .filter { it.formattedMessage.contains("client_ip_origin_secret_unset") }.shouldBeEmpty()
+    }
+
+    "installed plugin clears the raw secret from its config after digesting it" {
+        var config: ClientIpExtractorConfig? = null
+        testApplication {
+            application {
+                install(ClientIpExtractorPlugin) {
+                    originSecret = SECRET
+                    config = this
+                }
+                routing { get("/ip") { call.respondText(call.clientIp) } }
+            }
+            client.get("/ip") {
+                header(ORIGIN_VERIFY_HEADER, SECRET)
+                header("CF-Connecting-IP", "1.2.3.4")
+            }.bodyAsText() shouldBe "1.2.3.4" // the digest still verifies
+        }
+        config.shouldNotBeNull().originSecret shouldBe null
     }
 
     "installed plugin: configured slot enforces the gate and logs no unset warning" {
@@ -361,7 +398,9 @@ class ClientIpExtractorTest : StringSpec({
                 // Positive controls: every sink actually captured this request.
                 lines.list.shouldNotBeEmpty()
                 spans.recordedSpans().shouldNotBeEmpty()
-                val event = sentry.events.single { it.tags["call_id"] == "hygiene-530" }
+                sentry.events.single { it.tags["call_id"] == "hygiene-530" }
+                val payloads = sentry.rawItems
+                payloads.any { it.contains("hygiene-530") } shouldBe true
 
                 for (secret in listOf(SECRET, OLD_SECRET)) {
                     for (e in lines.list) {
@@ -373,7 +412,8 @@ class ClientIpExtractorTest : StringSpec({
                         span.attributes.asMap().values.joinToString() shouldNotContain secret
                         span.name shouldNotContain secret
                     }
-                    event.toString() shouldNotContain secret
+                    // The full serialized envelope (request, contexts, extras, breadcrumbs), not a projection.
+                    payloads.forEach { it shouldNotContain secret }
                 }
             }
         } finally {
@@ -386,7 +426,8 @@ class ClientIpExtractorTest : StringSpec({
     "Application.kt installs the plugin with the bare cloudflare-origin-secret slot" {
         val src = File("src/main/kotlin/id/nearyou/app/Application.kt").readText()
         Regex(
-            """install\(ClientIpExtractorPlugin\)\s*\{\s*originSecret\s*=\s*\w+\.resolve\(\s*"cloudflare-origin-secret"\s*\)\s*}""",
+            """install\(ClientIpExtractorPlugin\)\s*\{\s*originSecret\s*=\s*\w+\.resolve\(\s*"cloudflare-origin-secret"\s*\)\s*""" +
+                """alertIfUnset\s*=\s*otelEnv\s*==\s*"staging"\s*\|\|\s*otelEnv\s*==\s*"production"\s*}""",
         ).findAll(src).count() shouldBe 1
     }
 

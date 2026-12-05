@@ -24,12 +24,14 @@ _None._
 ### Modified Capabilities
 
 - `client-ip-extraction`: the precedence ladder gains the origin-secret trust gate, the rightmost-XFF-hop fallback (replacing first-entry), `remoteAddress` (replacing `remoteHost`), and IP-literal validation. The "Spoof-protection guidance" requirement becomes an enforced in-app check, with the fail-soft unset mode and the rotation format.
-- `admin-login`: the concurrency-gate rationale in "Login POST is throttled per client IP and per submitted email" no longer claims the host is "not yet behind Cloudflare". The gate's behaviour is unchanged.
+- `admin-login`: the concurrency-gate rationale in "Login POST is throttled per client IP and per submitted email" no longer claims the host is "not yet behind Cloudflare", and its field-forgery scenario forges through `User-Agent` (a non-IP `CF-Connecting-IP` can no longer reach the `ip` field). The audit-row IP scenario drops the stale `remoteHost` wording. The gate's behaviour is unchanged.
+- `rate-limit-infrastructure`: the IP-keyed caller convention cites the new ladder instead of "read from `CF-Connecting-IP`".
+- `client-ip-extraction` (lint): `RawXForwardedForRule` also flags `CF-Connecting-IP` literals, `HttpHeaders.XForwardedFor`, and the Ktor forwarded-headers plugins, each of which would bypass the gate.
 
 ## Impact
 
-- **Code:** `backend/ktor/src/main/kotlin/id/nearyou/app/common/ClientIpExtractor.kt` (plugin becomes configurable), `Application.kt` (passes the resolved secret at install), `admin/auth/InetSanitizer.kt` (KDoc only).
-- **Tests:** `ClientIpExtractorTest` covers spoof / match / mismatch / unset / rotation / IPv6 / malformed / InetSanitizer / secret hygiene. Existing route tests that send `CF-Connecting-IP` without installing the plugin keep passing, because the plugin-less accessor path stays in unset mode.
+- **Code:** `backend/ktor/src/main/kotlin/id/nearyou/app/common/ClientIpExtractor.kt` (plugin becomes configurable), `Application.kt` (passes the resolved secret and the staging/production alert flag at install), `admin/auth/InetSanitizer.kt` + `AdminAuditLogger.kt` + `AdminLoginRoutes.kt` (comments only), `lint/detekt-rules/.../RawXForwardedForRule.kt` (wider match).
+- **Tests:** `ClientIpExtractorTest` covers spoof / match / mismatch / unset / rotation / IPv6 / malformed / InetSanitizer / secret hygiene. Existing route tests that send an IP-literal `CF-Connecting-IP` without installing the plugin keep passing, because the plugin-less accessor path stays in unset mode. `AdminLoginThrottleTest`'s field-forgery test sent a non-IP `CF-Connecting-IP`, which the ladder now rejects; it forges through `User-Agent` instead, plus a negative test. The Sentry test fixture gains `rawItems` (the serialized envelope) for the hygiene check.
 - **CI/deploy:** `.github/workflows/deploy-staging.yml` adds one `--set-secrets` entry.
 - **Operator (pre-merge):** create the `staging-cloudflare-origin-secret` slot and grant it to the runtime SA, then add the Cloudflare Transform Rule with the same value. The value is never printed.
 - **No migration, no wire-contract change, no mobile or admin UI change.** IP-keyed limiter keys keep their shape (`IpHasher.hash(call.clientIp)`); only the resolved value becomes trustworthy.

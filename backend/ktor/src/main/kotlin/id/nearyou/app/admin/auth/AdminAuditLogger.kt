@@ -1225,10 +1225,11 @@ class AdminAuditLogger(
         private val json = Json { encodeDefaults = false }
 
         /**
-         * A client-controlled value as one quoted, escaped log field. `ip` is the
-         * unvalidated `CF-Connecting-IP` until the host sits behind Cloudflare (#530),
-         * so a raw value carrying ` axis=email` or an embedded `"` would forge fields in
-         * Cloud Logging queries.
+         * A client-controlled value as one quoted, escaped log field. `user_agent` is
+         * whatever the client sent, so a raw value carrying ` axis=email` or an embedded
+         * `"` would forge fields in Cloud Logging queries. `ip` is quoted the same way as
+         * defence in depth: since #530 `call.clientIp` is an IP literal, the test
+         * engine's `localhost`, or `"unknown"`.
          */
         fun logQuoted(value: String): String =
             buildString {

@@ -39,10 +39,12 @@ import java.security.MessageDigest
  *  - **Rotation:** the slot may hold `NEW,OLD`. Either value is accepted, so the
  *    Transform Rule can switch without a mismatch window.
  *  - **Unset slot = fail-soft:** `CF-Connecting-IP` stays trusted, as before #530, and
- *    one WARN `event=client_ip_origin_secret_unset` is logged at install. Failing
- *    closed would key every Cloudflare-proxied request on a (varying) edge IP.
- *  - **Hygiene:** neither the header value nor the secret is ever logged; only the
- *    digests are retained.
+ *    one `event=client_ip_origin_secret_unset` line is logged at install: WARN locally,
+ *    ERROR (so it reaches Sentry) where [ClientIpExtractorConfig.alertIfUnset] is set
+ *    (staging/production). Failing closed would key every Cloudflare-proxied request
+ *    on a (varying) edge IP.
+ *  - **Hygiene:** neither the header value nor the secret is ever logged; the plugin
+ *    keeps only the digests and clears the raw value from its config at install.
  *
  * Operator runbook (slot creation, Transform Rule, rotation, rollback):
  * `docs/07-Operations.md` § Secret Management Runbook → Cloudflare origin secret.
@@ -74,6 +76,9 @@ class ClientIpExtractorConfig {
      * comma-separated during a rotation. Null/blank = unset mode (fail-soft).
      */
     var originSecret: String? = null
+
+    /** Log an unset slot at ERROR instead of WARN: set where the slot must exist (staging/production). */
+    var alertIfUnset: Boolean = false
 }
 
 /**
@@ -84,8 +89,10 @@ class ClientIpExtractorConfig {
 val ClientIpExtractorPlugin =
     createApplicationPlugin(name = "ClientIpExtractor", createConfiguration = ::ClientIpExtractorConfig) {
         val gate = OriginSecretGate.of(pluginConfig.originSecret)
+        pluginConfig.originSecret = null // the plugin instance outlives install; keep only the digests
         if (gate.isUnset) {
-            log.warn("event=client_ip_origin_secret_unset slot=cloudflare-origin-secret cf_connecting_ip=unverified")
+            val line = "event=client_ip_origin_secret_unset slot=cloudflare-origin-secret cf_connecting_ip=unverified"
+            if (pluginConfig.alertIfUnset) log.error(line) else log.warn(line)
         }
         on(CallSetup) { call ->
             if (call.attributes.contains(ClientIpAttributeKey)) return@on

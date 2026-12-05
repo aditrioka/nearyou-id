@@ -400,7 +400,9 @@ class SignInFlowTest : StringSpec({
         setup(InMemoryUsers(listOf(user)), StaticVerifier(sub), events) { _ ->
             val client = createClient { install(ClientCN) { json() } }
             client.post("/api/v1/auth/signin") {
-                header("CF-Connecting-IP", "unknown") // forces call.clientIp == "unknown"
+                // Not an IP literal, so the ladder skips it and lands on the test engine's
+                // remoteAddress "localhost" — also a non-IP clientIp (#530).
+                header("CF-Connecting-IP", "unknown")
                 contentType(ContentType.Application.Json)
                 setBody(SignInRequest(provider = "google", idToken = "ok"))
             }

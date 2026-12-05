@@ -8,23 +8,32 @@ import io.gitlab.arturbosch.detekt.api.Issue
 import io.gitlab.arturbosch.detekt.api.Rule
 import io.gitlab.arturbosch.detekt.api.Severity
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtImportDirective
+import org.jetbrains.kotlin.psi.KtNameReferenceExpression
+import org.jetbrains.kotlin.psi.KtReferenceExpression
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
+import org.jetbrains.kotlin.psi.psiUtil.getParentOfType
 
 /**
- * Forbids direct reads of the `X-Forwarded-For` header outside the canonical
+ * Forbids direct reads of the client-IP headers outside the canonical
  * `ClientIpExtractor`.
  *
  * Per the project critical-invariant in
  * [`CLAUDE.md`](../../../../../../../../CLAUDE.md) and
  * [`openspec/project.md`](../../../../../../../../openspec/project.md): client IP
- * MUST be read via the `clientIp` request-context value populated from
- * `CF-Connecting-IP` (with the documented precedence ladder). Direct `X-Forwarded-For`
- * reads bypass that ladder and the spoof-protection layer that the extractor enforces.
+ * MUST be read via the `clientIp` request-context value, which the extractor resolves
+ * through its ladder (`CF-Connecting-IP` only behind the origin-secret gate, then the
+ * rightmost `X-Forwarded-For` hop). A direct read of either header skips that gate
+ * and lets a client choose its own IP.
  *
- * The rule fires on Kotlin string literals containing `"X-Forwarded-For"` — the
- * grep-level shape catches `request.headers["X-Forwarded-For"]`,
- * `call.request.header("X-Forwarded-For")`, and
- * `call.request.headers.get("X-Forwarded-For")` uniformly.
+ * The rule fires on:
+ *  - Kotlin string literals containing `X-Forwarded-For` or `CF-Connecting-IP` — the
+ *    grep-level shape catches `request.headers["X-Forwarded-For"]`,
+ *    `call.request.header("CF-Connecting-IP")` and `headers.get(...)` uniformly;
+ *  - references to `HttpHeaders.XForwardedFor`, and to Ktor's `XForwardedHeaders` /
+ *    `ForwardedHeaders` plugins, which rewrite `origin.remoteAddress` from the
+ *    client-written first `X-Forwarded-For` entry (#530). Import lines are skipped so
+ *    one use reports once.
  *
  * ## Allow-list
  *
@@ -41,9 +50,10 @@ class RawXForwardedForRule(config: Config = Config.empty) : Rule(config) {
             id = RULE_ID,
             severity = Severity.Defect,
             description =
-                "Direct reads of the `X-Forwarded-For` header are forbidden. " +
-                    "Use `call.clientIp` (populated by the `ClientIpExtractor` Ktor plugin) " +
-                    "instead. See docs/05-Implementation.md § Cloudflare-Fronted IP Extraction.",
+                "Direct reads of the `X-Forwarded-For` / `CF-Connecting-IP` headers (and the " +
+                    "Ktor forwarded-headers plugins) are forbidden. Use `call.clientIp` " +
+                    "(populated by the `ClientIpExtractor` Ktor plugin) instead. " +
+                    "See docs/05-Implementation.md § Client IP Extraction.",
             debt = Debt.TEN_MINS,
         )
 
@@ -51,15 +61,17 @@ class RawXForwardedForRule(config: Config = Config.empty) : Rule(config) {
         super.visitStringTemplateExpression(expression)
         val file: KtFile = expression.containingKtFile
         if (isExtractorFile(file)) return
-        if (!XFF_PATTERN.containsMatchIn(expression.text)) return
+        if (!HEADER_PATTERN.containsMatchIn(expression.text)) return
+        report(CodeSmell(issue, Entity.from(expression), issue.description))
+    }
 
-        report(
-            CodeSmell(
-                issue,
-                Entity.from(expression),
-                issue.description,
-            ),
-        )
+    override fun visitReferenceExpression(expression: KtReferenceExpression) {
+        super.visitReferenceExpression(expression)
+        if (expression !is KtNameReferenceExpression) return
+        if (expression.getReferencedName() !in FORBIDDEN_NAMES) return
+        if (expression.getParentOfType<KtImportDirective>(strict = true) != null) return
+        if (isExtractorFile(expression.containingKtFile)) return
+        report(CodeSmell(issue, Entity.from(expression), issue.description))
     }
 
     private fun isExtractorFile(file: KtFile): Boolean {
@@ -74,6 +86,9 @@ class RawXForwardedForRule(config: Config = Config.empty) : Rule(config) {
 
         // Case-insensitive — header names are case-insensitive per HTTP RFC, and
         // both `X-Forwarded-For` and `x-forwarded-for` appear in the wild.
-        private val XFF_PATTERN: Regex = Regex("""X-Forwarded-For""", RegexOption.IGNORE_CASE)
+        private val HEADER_PATTERN: Regex = Regex("""X-Forwarded-For|CF-Connecting-IP""", RegexOption.IGNORE_CASE)
+
+        // `HttpHeaders.XForwardedFor` and the Ktor forwarded-headers plugins.
+        private val FORBIDDEN_NAMES: Set<String> = setOf("XForwardedFor", "XForwardedHeaders", "ForwardedHeaders")
     }
 }

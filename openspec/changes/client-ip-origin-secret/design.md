@@ -69,7 +69,7 @@ Values stay strings and are not normalised. IPv6 is returned exactly as received
 
 ### D4 — Constant-time compare over SHA-256 digests, with a two-value rotation format
 
-- At boot, the slot value is split on `,`, trimmed, and blanks are dropped. **Each value is kept only as its SHA-256 digest**, so the plain secret is not held for the process lifetime.
+- At boot, the slot value is split on `,`, trimmed, and blanks are dropped. **Each value is kept only as its SHA-256 digest**, and the plugin clears the raw value from its config (Ktor keeps the plugin builder for the process lifetime), so the plain secret is not held by the plugin. The `CLOUDFLARE_ORIGIN_SECRET` env var still holds it, as for every Secret Manager-bound value.
 - Per request: no header, or more than one `X-Origin-Verify` value, means no match. Otherwise `MessageDigest.isEqual(sha256(header), digest)` is evaluated against **every** configured digest without short-circuiting.
 - Equal-length digests make the compare constant-time whatever the header's length; a raw `isEqual` on differing lengths returns early. The pattern mirrors `CsamWebhookRoutes` and `HashUtil` (`MessageDigest.isEqual`).
 - **Rotation without a mismatch window:**
@@ -81,13 +81,13 @@ Values stay strings and are not normalised. IPv6 is returned exactly as received
 
 ### D5 — Unset slot = today's behaviour (fail-soft), announced once at boot
 
-If `SecretResolver.resolve("cloudflare-origin-secret")` returns null or blank, `CF-Connecting-IP` is still trusted, as it is today. That matches the project's `SecretResolver` convention: a null value is a fail-soft no-op. One `WARN event=client_ip_origin_secret_unset` is logged at plugin install, so a missing slot in a deployed environment is visible in Cloud Logging.
+If `SecretResolver.resolve("cloudflare-origin-secret")` returns null or blank, `CF-Connecting-IP` is still trusted, as it is today. That matches the project's `SecretResolver` convention: a null value is a fail-soft no-op. One `event=client_ip_origin_secret_unset` line is logged at plugin install: ERROR on `ktor.environment` staging/production (Sentry picks up ERROR logs, so a missing slot in a deployed environment alerts), WARN elsewhere.
 
 Fail-closed was rejected: with the slot unset, every request through Cloudflare would key on the varying edge IP, the "many users in one bucket" outcome the rollout must never produce.
 
 The D2 fallback (rightmost hop) applies in **both** modes. Changing it in unset mode cannot pool real users, because through Cloudflare `CF-Connecting-IP` is always present and trusted in that mode.
 
-**Plugin-less accessor.** The `call.clientIp` accessor's defensive path, used when the plugin is not installed (only in tests), resolves in unset mode. Existing route tests that send `CF-Connecting-IP` without installing the plugin therefore keep their meaning. Production installs the plugin at application level, before anything reads the attribute.
+**Plugin-less accessor.** The `call.clientIp` accessor's defensive path, used when the plugin is not installed (only in tests), resolves in unset mode. Existing route tests that send an IP-literal `CF-Connecting-IP` without installing the plugin therefore keep their meaning. A test that sends a non-literal one now lands on the engine's `remoteAddress` (`localhost`) instead. Production installs the plugin at application level, before anything reads the attribute.
 
 ### D6 — Secret hygiene
 
@@ -125,11 +125,11 @@ Backend-only infrastructure capability. It has no wire field, no admin surface a
   - The operator order is Transform Rule and slot **before** merge.
   - The rotation format (D4) removes the rotation window.
   - The staging smoke step that sends through Cloudflare **fails** in exactly this state, because the bucket would not be shared with the direct path.
-  - Rollback: delete the slot mapping or clear the slot's value and redeploy, which returns to unset mode.
+  - Rollback: add a comma-only slot version (Secret Manager refuses an empty payload; `,` parses to no secrets) and redeploy, which returns to unset mode.
 - **[XFF shape differs from the assumption]** For example, Cloud Run appends nothing (the rightmost entry would be client-supplied) or appends two hops (the rightmost would be a Google IP).
   → The smoke catches both: rotating spoofed XFF on the direct path must still reach a 429. If the shape differs, the depth constant changes. The design does not depend on it otherwise.
 - **[Slot unset in a deployed environment]** Fail-soft keeps today's spoofable behaviour.
-  → Boot WARN `event=client_ip_origin_secret_unset`, plus the docs/07 runbook entry.
+  → Boot ERROR (Sentry) `event=client_ip_origin_secret_unset` on staging/production, plus the docs/07 runbook entry.
 - **[Deploys fail before the slot exists]** `--set-secrets` against a missing secret fails the deploy.
   → Creating the slot is a pre-merge operator step in the PR body. The pre-archive branch deploy is dispatched from a commit before the mapping lands, or after the slot exists.
 - **[Cross-zone Worker traffic]** It shares the `2a06:98c0:3600::103` bucket. That only throttles the sender. Acceptable.
@@ -142,7 +142,7 @@ Backend-only infrastructure capability. It has no wire field, no admin surface a
    - direct-origin spoofed `CF-Connecting-IP` plus XFF rotation reaches a 429;
    - an immediate request through Cloudflare shares that bucket (429), which proves both paths key on the real client IP.
 
-**Rollback:** set the slot to an empty value, or drop the mapping, and redeploy, which gives unset mode (today's behaviour). Alternatively, toggle the DNS record back to DNS-only; the extractor then sees no secret, `CF-Connecting-IP` is distrusted, and the IP comes from the rightmost hop, which is the real client IP when traffic is not proxied.
+**Rollback:** add a comma-only slot version (docs/07), or drop the mapping, and redeploy, which gives unset mode (today's behaviour). Alternatively, toggle the DNS record back to DNS-only; the extractor then sees no secret, `CF-Connecting-IP` is distrusted, and the IP comes from the rightmost hop, which is the real client IP when traffic is not proxied.
 
 ## Open Questions
 

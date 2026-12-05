@@ -73,10 +73,10 @@ The intercept MUST run **before** authentication, rate-limiting, and any busines
 The extractor SHALL trust `CF-Connecting-IP` only when the request provably transited our Cloudflare zone. The proof is a secret header that a Cloudflare Transform Rule on our zone sets on every request to the API host: `X-Origin-Verify: <secret>`. A check that the peer belongs to Cloudflare's published IP ranges MUST NOT be used as the proof. A Worker on any Cloudflare account can fetch the origin with an arbitrary `CF-Connecting-IP` from inside those ranges.
 
 - The secret SHALL be resolved once, when the plugin is installed, from the Secret Manager slot `cloudflare-origin-secret` via `SecretResolver.resolve("cloudflare-origin-secret")` (env `CLOUDFLARE_ORIGIN_SECRET`; staging slot `staging-cloudflare-origin-secret`, bound by `--set-secrets` in `.github/workflows/deploy-staging.yml`).
-- The slot value MAY hold several secrets separated by `,` (whitespace trimmed, blanks dropped), so a rotation can accept the old and new value at once. Each configured value SHALL be retained only as its SHA-256 digest.
+- The slot value MAY hold several secrets separated by `,` (whitespace trimmed, blanks dropped), so a rotation can accept the old and new value at once. Each configured value SHALL be retained only as its SHA-256 digest: the plugin SHALL clear the raw value from its configuration once it has computed the digests.
 - A request SHALL be **trusted** when it carries exactly one `X-Origin-Verify` value whose SHA-256 digest equals one of the configured digests. The comparison MUST be constant-time (`MessageDigest.isEqual` over fixed-length digests) and MUST evaluate every configured digest without short-circuiting.
 - A request with no `X-Origin-Verify`, a blank one, more than one value, or a non-matching one is **untrusted**. Its `CF-Connecting-IP` MUST be ignored and the ladder continues at the rightmost-XFF rung.
-- **Fail-soft when unset:** when the slot resolves to null or blank, `CF-Connecting-IP` SHALL be trusted, as before this gate existed, so the limiters never fall back to keying every Cloudflare-proxied request on a Cloudflare edge IP. The plugin SHALL then emit exactly one WARN at install, `event=client_ip_origin_secret_unset`, naming only the slot. The `call.clientIp` accessor's defensive path, used when the plugin is not installed, SHALL resolve in this unset mode.
+- **Fail-soft when unset:** when the slot resolves to null or blank, `CF-Connecting-IP` SHALL be trusted, as before this gate existed, so the limiters never fall back to keying every Cloudflare-proxied request on a Cloudflare edge IP. The plugin SHALL then emit exactly one log line at install, `event=client_ip_origin_secret_unset`, naming only the slot. It SHALL be a WARN by default and an ERROR (which reaches Sentry) where the deployment requires the slot, which `Application.module()` sets for `ktor.environment` `staging` and `production`. Either way the request path stays fail-soft. The `call.clientIp` accessor's defensive path, used when the plugin is not installed, SHALL resolve in this unset mode.
 - The `X-Origin-Verify` value and the configured secret MUST NOT appear in any log line, MDC value, span attribute or Sentry event.
 - The operator guidance (slot creation, Transform Rule, rotation order, rollback) SHALL live in `docs/07-Operations.md`. The extractor's KDoc SHALL cite it together with [`docs/05-Implementation.md` § Client IP Extraction](docs/05-Implementation.md) and the load-balancer hop-depth note.
 
@@ -111,15 +111,56 @@ The extractor SHALL trust `CF-Connecting-IP` only when the request provably tran
 - **THEN** `call.clientIp == "1.2.3.4"`
 - **AND** exactly one WARN log line carrying `event=client_ip_origin_secret_unset` was emitted at install
 
+#### Scenario: Unset slot where the slot is required alerts at ERROR
+- **GIVEN** the slot resolves to null AND the plugin is installed with the required-slot flag (staging / production)
+- **WHEN** a request arrives with `CF-Connecting-IP: 1.2.3.4` and no `X-Origin-Verify`
+- **THEN** `call.clientIp == "1.2.3.4"` (still fail-soft)
+- **AND** exactly one ERROR log line carrying `event=client_ip_origin_secret_unset` was emitted at install
+- **AND** a configured slot emits no such line, whatever the flag
+
+#### Scenario: The raw secret is not retained after install
+- **GIVEN** the plugin is installed with a configured secret
+- **WHEN** installation completes
+- **THEN** the plugin configuration's raw secret value is null
+- **AND** a request carrying the matching `X-Origin-Verify` is still trusted (the digest verifies)
+
 #### Scenario: The secret never reaches logs, spans or Sentry
 - **GIVEN** the origin secret is configured AND the request passes through `CallLogging`, the Ktor server OTel telemetry and a handler that logs an ERROR (a Sentry event)
 - **WHEN** the request carries the matching `X-Origin-Verify`
-- **THEN** the secret value appears in no captured log message or MDC value, no span attribute, and no Sentry event field
+- **THEN** the secret value appears in no captured log message or MDC value, no span attribute, and nowhere in the serialized Sentry envelope
 
 #### Scenario: Production wiring binds the bare slot
 - **WHEN** reading `Application.module()` and `.github/workflows/deploy-staging.yml`
-- **THEN** `ClientIpExtractorPlugin` is installed with the value of `resolve("cloudflare-origin-secret")` (the bare slot, never `secretKey(...)` output) AND the staging deploy's `--set-secrets` maps `CLOUDFLARE_ORIGIN_SECRET=staging-cloudflare-origin-secret:latest`
+- **THEN** `ClientIpExtractorPlugin` is installed with the value of `resolve("cloudflare-origin-secret")` (the bare slot, never `secretKey(...)` output) and with the required-slot flag set for `ktor.environment` `staging` or `production`, AND the staging deploy's `--set-secrets` maps `CLOUDFLARE_ORIGIN_SECRET=staging-cloudflare-origin-secret:latest`
 
 #### Scenario: Operator guidance documented
 - **WHEN** reading the `ClientIpExtractor` source file
 - **THEN** its KDoc cites `docs/05-Implementation.md` § Client IP Extraction and the `docs/07-Operations.md` origin-secret runbook AND states the fail-soft unset mode and the load-balancer hop-depth note
+
+### Requirement: Detekt rule `RawXForwardedForRule`
+
+A Detekt rule under `:lint:detekt-rules` SHALL flag, outside the `ClientIpExtractor` source file:
+
+- any string literal naming `X-Forwarded-For` or `CF-Connecting-IP` (case-insensitive), which covers `request.headers["X-Forwarded-For"]`, `call.request.header("CF-Connecting-IP")` and `call.request.headers.get(...)` alike. A direct `CF-Connecting-IP` read would skip the origin-secret trust gate;
+- any reference to `HttpHeaders.XForwardedFor`;
+- any reference to Ktor's `XForwardedHeaders` or `ForwardedHeaders` plugins, which rewrite `origin.remoteAddress` from the client-written first `X-Forwarded-For` entry. Import directives SHALL NOT be reported, so one use reports once.
+
+The rule's allow-list MUST include the extractor itself; everything else fails the lint with a message pointing at the canonical extractor and at `docs/05-Implementation.md` § Client IP Extraction.
+
+The rule MUST be wired into the Detekt configuration so that `./gradlew :lint:detekt-rules:test` AND `./gradlew detekt` both run it on every CI build.
+
+#### Scenario: Direct XFF read flagged
+- **WHEN** a Kotlin file outside `ClientIpExtractor.kt` contains `call.request.header("X-Forwarded-For")`
+- **THEN** the Detekt rule fails the build with a message naming the file and pointing to `ClientIpExtractor` as the canonical reader
+
+#### Scenario: ClientIpExtractor itself is allow-listed
+- **WHEN** the extractor's own source file reads `X-Forwarded-For` as part of the precedence ladder
+- **THEN** the Detekt rule does NOT flag the read (the extractor is the single sanctioned consumer)
+
+#### Scenario: Direct CF-Connecting-IP read flagged
+- **WHEN** a Kotlin file outside `ClientIpExtractor.kt` contains `headers["cf-connecting-ip"]`
+- **THEN** the Detekt rule reports exactly one finding
+
+#### Scenario: Header constant and forwarded-headers plugin flagged
+- **WHEN** a Kotlin file outside `ClientIpExtractor.kt` reads `HttpHeaders.XForwardedFor`, OR imports and installs `XForwardedHeaders`
+- **THEN** the Detekt rule reports exactly one finding per use (the import line is not reported)

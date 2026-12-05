@@ -109,9 +109,11 @@ class AdminLoginRoutes(
         // Credential-check concurrency gate (#532, design D11): at most
         // CREDENTIAL_CHECK_PERMITS Argon2id verifies in flight per instance; a request
         // that cannot get a permit within CREDENTIAL_GATE_WAIT_MS is shed with a 429
-        // before it costs any Redis, DB or hash work. The IP tier is spoofable until
-        // the host sits behind Cloudflare (#530), so this — not the rate tiers — is
-        // what keeps a spoofed-IP spray from exhausting the ~128 MiB heap (19 MiB per
+        // before it costs any Redis, DB or hash work. The IP tier cannot bound
+        // concurrency: a sprayer with many real addresses (an IPv6 range, a proxy
+        // pool) gets a fresh bucket per address, and while the cloudflare-origin-secret
+        // slot is unset `CF-Connecting-IP` is still client-chosen (#530). So this — not
+        // the rate tiers — keeps a spray from exhausting the ~128 MiB heap (19 MiB per
         // verify) or the vCPUs. `admitted` is set right after acquire() returns (no
         // suspension point between them), NOT derived from withTimeoutOrNull's result:
         // a timeout that fires after acquire() returned still makes withTimeoutOrNull

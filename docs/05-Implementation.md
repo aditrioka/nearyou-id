@@ -1470,7 +1470,7 @@ Literal checks use `InetSanitizer.isInetLiteral`, which does no DNS lookup. Valu
 **Trust gate (origin secret, #530).** A Cloudflare Transform Rule on our zone sets `X-Origin-Verify: <secret>` on every request to the API host. `CF-Connecting-IP` is trusted only when that header carries exactly one value whose SHA-256 digest matches (constant-time `MessageDigest.isEqual`) a value of the `cloudflare-origin-secret` slot, resolved once at boot via `SecretResolver`.
 - **Why not an IP-range check:** a Worker on any Cloudflare account can fetch our origin with an arbitrary `CF-Connecting-IP`, from inside Cloudflare's published ranges.
 - **Rotation:** the slot may hold `NEW,OLD`, and either value is accepted.
-- **Unset slot = fail-soft:** `CF-Connecting-IP` stays trusted (pre-#530 behaviour) and the plugin logs one WARN `event=client_ip_origin_secret_unset` at boot. Failing closed would key every proxied request on a varying edge IP.
+- **Unset slot = fail-soft:** `CF-Connecting-IP` stays trusted (pre-#530 behaviour) and the plugin logs one `event=client_ip_origin_secret_unset` line at boot: ERROR (Sentry) on staging/production, WARN elsewhere. The raw slot value is dropped once digested. Failing closed would key every proxied request on a varying edge IP.
 - **Hygiene:** the header value and the secret never reach logs, spans or Sentry.
 - **Operator procedure:** `07-Operations.md` § Secret Management Runbook → Cloudflare origin secret.
 

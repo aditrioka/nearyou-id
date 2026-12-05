@@ -71,10 +71,16 @@ The throttle SHALL fail open, consistent with `rate-limit-infrastructure`. When 
 
 #### Scenario: Client-controlled log fields cannot forge extra fields
 
-- **GIVEN** a throttled attempt whose `CF-Connecting-IP` header carries `203.0.113.7 axis=email "x`
+- **GIVEN** an attempt throttled on the IP tier whose `User-Agent` header carries `throttle-probe axis=email "x`
 - **WHEN** the throttle WARN line is emitted
-- **THEN** the line SHALL carry `ip="203.0.113.7 axis=email \"x"` (quoted, inner quote escaped)
+- **THEN** the line SHALL carry `user_agent="throttle-probe axis=email \"x"` (quoted, inner quote escaped) and a quoted `ip`
 - **AND** the line SHALL contain exactly one unquoted `axis=` field: the tier that actually answered
+
+#### Scenario: A non-IP CF-Connecting-IP never keys the IP tier
+
+- **GIVEN** the IP-tier bucket for the raw string `203.0.113.7 axis=email "x` is full
+- **WHEN** an attempt for an unknown email carries that string as `CF-Connecting-IP`
+- **THEN** the attempt SHALL NOT be throttled: `call.clientIp` never resolves to a value that is not an IP literal from a header rung (`client-ip-extraction`)
 
 #### Scenario: A successful login hands its slots back
 
@@ -119,3 +125,79 @@ The throttle SHALL fail open, consistent with `rate-limit-infrastructure`. When 
 
 - **WHEN** a login POST carries an `email` field longer than the oversized-input limit
 - **THEN** the response SHALL be the existing 400, and no throttle slot SHALL be consumed
+
+### Requirement: Login POST writes audit row when an admin actor is identified
+
+The system SHALL insert a row into `admin_actions_log` for every login attempt WHERE an admin row was matched (success OR matched-but-failed paths). Successful logins SHALL be logged with `action_type = 'admin_login_success'`, `admin_id` = the matched admin's UUID, `ip` from `call.clientIp`, `user_agent` from request header (NULL-tolerant), and `after_state` JSON containing the session metadata (`session_id`, `expires_at`, `last_active_at`) but NEVER the plaintext token, the CSRF token, or any hash thereof.
+
+Failed logins matched to an admin row SHALL be logged with `action_type = 'admin_login_failure'`, `admin_id` = the matched admin's UUID, `ip`, `user_agent`, and `reason` ∈ `{'password_mismatch', 'totp_mismatch', 'inactive_admin', 'totp_secret_missing'}`. The audit row SHALL NOT contain the submitted password, the submitted TOTP code, or any value derived from them (no hash of submitted password, no truncation).
+
+The `email_not_found` failure mode (the submitted email did not resolve to any `admin_users` row, regardless of `is_active` state) is NOT written to `admin_actions_log` per `design.md` Decision 14 — the V16 schema's `admin_actions_log.admin_id NOT NULL` invariant forbids unowned audit rows, and an attacker probing for valid admin emails is not an admin actor. Instead, the system SHALL emit a structured INFO log line at the application logger (Sentry + Cloud Logging reach) carrying fields `event=admin_login_attempt_email_not_found`, `ip`, `user_agent`, `email_hash` (SHA-256 of the submitted email, base64url-encoded, so the same email is correlatable across attempts without exposing plaintext), `timestamp`.
+
+#### Scenario: Successful login writes admin_login_success audit row
+
+- **WHEN** a login succeeds (per the success scenario in the verification requirement)
+- **THEN** an `admin_actions_log` row SHALL exist with `action_type = 'admin_login_success'`
+- **AND** `admin_id` = the matched admin's UUID
+- **AND** `ip` = the value from `call.clientIp`
+- **AND** `user_agent` = the request's `User-Agent` header value (or NULL when absent)
+- **AND** `after_state` SHALL be a JSON object containing `session_id`, `expires_at`, `last_active_at` keys (and MAY contain other non-secret session metadata)
+- **AND** `after_state` SHALL NOT contain `session_token`, `csrf_token`, `password`, `totp`, or any key whose value matches the plaintext or hash of those values (verified by scanning the JSON for any substring match against the test fixtures' known values, including SHA-256 of the cookie value)
+
+#### Scenario: Audit row records NULL user_agent when the request omitted the header
+
+- **WHEN** a login attempt POSTs `/admin/login` with no `User-Agent` request header
+- **AND** an `admin_actions_log` row is written for the attempt (success or matched-but-failed)
+- **THEN** the row's `user_agent` column SHALL be NULL
+
+#### Scenario: Audit row records the forwarded client IP (CF-Connecting-IP)
+
+- **GIVEN** the request carries `CF-Connecting-IP: 1.2.3.4` that the `client-ip-extraction` capability trusts (a matching `X-Origin-Verify`, or the origin-secret slot unset)
+- **WHEN** a login attempt POSTs `/admin/login` and an audit row is written
+- **THEN** the row's `ip` column SHALL be `1.2.3.4` (NOT the Cloudflare edge IP that would appear as the rightmost `X-Forwarded-For` hop or as the socket peer `remoteAddress`)
+
+#### Scenario: Email-not-found does NOT write to admin_actions_log
+
+- **GIVEN** no `admin_users` row exists with `email = 'phantom@nearyou.id'`
+- **WHEN** the client sends `POST /admin/login` with `email=phantom@nearyou.id&password=anything&totp=000000`
+- **THEN** no new `admin_actions_log` row SHALL be inserted (the `admin_id NOT NULL` invariant from V16 forbids it; per design.md D14, this attempt is captured at the application logger instead)
+- **AND** the response body SHALL still contain the generic error message (no-enumeration contract preserved at the HTTP layer)
+
+#### Scenario: Email-not-found writes a structured INFO log line at the application logger
+
+- **GIVEN** no `admin_users` row exists with `email = 'phantom@nearyou.id'`
+- **WHEN** the client sends `POST /admin/login` with `email=phantom@nearyou.id&password=anything&totp=000000`
+- **AND** the application's log capture (via Logback `ListAppender` or equivalent) captures emitted log lines
+- **THEN** an INFO-level log line SHALL be captured carrying the substring `event=admin_login_attempt_email_not_found`
+- **AND** the log line SHALL include the `ip`, `user_agent`, and `email_hash` fields
+- **AND** the log line SHALL NOT include the plaintext email (only its SHA-256 hash)
+- **AND** the log line SHALL NOT include the submitted password or TOTP code
+
+#### Scenario: Password mismatch failure records the matched admin's UUID
+
+- **WHEN** a login fails because the password does not match
+- **THEN** an `admin_actions_log` row SHALL exist with `action_type = 'admin_login_failure'`
+- **AND** `admin_id` = the matched admin's UUID (the email did resolve to an admin row; only the password failed)
+- **AND** `reason = 'password_mismatch'`
+
+#### Scenario: TOTP mismatch failure records reason and admin
+
+- **WHEN** a login fails because the TOTP code does not match
+- **THEN** an `admin_actions_log` row SHALL exist with `action_type = 'admin_login_failure'`, `admin_id` = the matched admin's UUID, `reason = 'totp_mismatch'`
+
+#### Scenario: Inactive admin failure records reason
+
+- **WHEN** a login fails because the matched admin has `is_active = FALSE`
+- **THEN** an `admin_actions_log` row SHALL exist with `action_type = 'admin_login_failure'`, `admin_id` = the matched admin's UUID, `reason = 'inactive_admin'`
+
+#### Scenario: TOTP secret missing failure records reason
+
+- **WHEN** a login fails because the matched admin's `totp_secret_encrypted` is NULL
+- **THEN** an `admin_actions_log` row SHALL exist with `action_type = 'admin_login_failure'`, `admin_id` = the matched admin's UUID, `reason = 'totp_secret_missing'`
+
+#### Scenario: Audit row never contains submitted password or TOTP
+
+- **WHEN** a login attempt fails with the submitted password `'P@ssw0rd!Secret'` and TOTP `'123456'`
+- **THEN** no value in the resulting `admin_actions_log` row SHALL contain the substring `'P@ssw0rd!Secret'`
+- **AND** no value SHALL contain the substring `'123456'`
+- **AND** no hash of `'P@ssw0rd!Secret'` SHALL appear in any column (verified by checking `reason`, `before_state`, `after_state` JSON values against the test fixtures' known plaintexts AND their SHA-256, MD5, and Argon2id hashes)

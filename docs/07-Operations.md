@@ -282,24 +282,26 @@ gcloud secrets versions access latest --secret=staging-cloudflare-origin-secret 
    - action **Set static**: header `X-Origin-Verify`, value = paste (⌘V)
    - Deploy.
 5. Clear the clipboard: `pbcopy < /dev/null`.
-6. Deploy (merge, or re-run `deploy-staging.yml`). Cloud Logging must **not** show `event=client_ip_origin_secret_unset` for the new revision.
-7. Smoke: `dev/scripts/smoke-client-ip-origin-check.sh`.
+6. Deploy (merge, or re-run `deploy-staging.yml`). Cloud Logging and Sentry must **not** show `event=client_ip_origin_secret_unset` for the new revision.
+7. Smoke: `dev/scripts/smoke-client-ip-origin-check.sh` (needs a network whose public IP stays stable for one connection; it also reads Cloud Logging). Re-run it after every rotation or Transform Rule edit: a slot/rule mismatch is otherwise silent and only shows as spurious 429s.
 
 **Order matters.** Have the rule in place before (or together with) the first deploy that maps the slot. With the slot set but no rule, every Cloudflare-proxied request fails the check and is keyed on a Cloudflare edge IP, so many users share one limiter bucket.
 
 **Rotation (no mismatch window).**
-1. Add a version holding `NEW,OLD` without printing either value:
+1. Add a version holding `NEW,OLD` without printing either value. The subshell keeps both values out of your shell afterwards:
    ```bash
+   (
    OLD=$(gcloud secrets versions access latest --secret=staging-cloudflare-origin-secret --project=nearyou-staging)
    NEW=$(openssl rand -hex 32)
    printf '%s,%s' "$NEW" "$OLD" | gcloud secrets versions add staging-cloudflare-origin-secret --project=nearyou-staging --data-file=-
    printf '%s' "$NEW" | pbcopy
+   )
    ```
    Redeploy.
 2. Edit the Transform Rule value: paste NEW, deploy the rule, then `pbcopy < /dev/null`.
 3. Add a version holding only `NEW` (`gcloud secrets versions access latest --secret=staging-cloudflare-origin-secret --project=nearyou-staging | cut -d, -f1 | tr -d '\n' | gcloud secrets versions add staging-cloudflare-origin-secret --project=nearyou-staging --data-file=-`), then redeploy.
 
-**Rollback.** Add a version holding just a comma (`printf ',' | gcloud secrets versions add staging-cloudflare-origin-secret --project=nearyou-staging --data-file=-`; Secret Manager may refuse an empty payload, and a comma-only value parses to no secrets) and redeploy. The extractor returns to unset mode (pre-#530 behaviour, WARN at boot). Do not delete the slot while the mapping exists, because that fails deploys. Toggling the DNS record to DNS-only is also safe: the check then fails, and the IP comes from the rightmost `X-Forwarded-For` hop, which is the real client when traffic is not proxied.
+**Rollback.** Add a version holding just a comma (`printf ',' | gcloud secrets versions add staging-cloudflare-origin-secret --project=nearyou-staging --data-file=-`; Secret Manager may refuse an empty payload, and a comma-only value parses to no secrets) and redeploy. The extractor returns to unset mode (pre-#530 behaviour; on staging/production it logs `event=client_ip_origin_secret_unset` at ERROR, so Sentry shows it until the secret is back). Do not delete the slot while the mapping exists, because that fails deploys. Toggling the DNS record to DNS-only is also safe: the check then fails, and the IP comes from the rightmost `X-Forwarded-For` hop, which is the real client when traffic is not proxied.
 
 ## Moderation Runbook
 
