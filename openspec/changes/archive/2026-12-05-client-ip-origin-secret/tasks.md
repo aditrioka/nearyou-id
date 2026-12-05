@@ -43,7 +43,7 @@
 ## 5. Gate + review
 
 - [x] 5.1 `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` against fresh throwaway PG + Redis containers (docs/13 §5).
-- [ ] 5.2 Four-lens sub-agent review (general / security-and-invariant / OpenSpec format-and-correctness / test-coverage), at most two in flight. Apply findings and record the count in the PR body.
+- [x] 5.2 Four-lens sub-agent review (general / security-and-invariant / OpenSpec format-and-correctness / test-coverage), at most two in flight. Apply findings and record the count in the PR body.
 
 ## 6. Staging verification
 
