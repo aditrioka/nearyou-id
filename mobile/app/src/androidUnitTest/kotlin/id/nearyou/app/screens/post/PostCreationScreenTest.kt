@@ -376,8 +376,9 @@ class PostCreationScreenTest {
             // round-trip, and waitUntil never runs that looper, so idle it on every poll (#607).
             waitUntil(timeoutMillis = 30_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                created == 1
+                created >= 1
             }
+            assertEquals(1, created, "Success invokes onPostCreated exactly once")
             assertEquals(listOf("/api/v1/posts"), captured.toList(), "the real create round-trip fired once")
             // The echoed actual coordinate must NEVER reach the rendered tree (CreatedPostDto reads only id).
             onNodeWithText("-6.21", substring = true).assertDoesNotExist()

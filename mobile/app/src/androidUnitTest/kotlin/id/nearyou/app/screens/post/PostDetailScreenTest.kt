@@ -94,6 +94,7 @@ import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -1279,7 +1280,10 @@ class PostDetailScreenTest {
 
     @Test
     fun postDetail_issuesSinglePostRefresh_plusSubResourceRequests() {
-        val captured = mutableListOf<String>()
+        // Three entry loads run concurrently, so three MockEngine handlers write this from IO threads: a plain
+        // ArrayList can lose an add (the wait below then times out) or throw ConcurrentModificationException
+        // while the asserts iterate it.
+        val captured = CopyOnWriteArrayList<String>()
         val mockClient =
             HttpClientFactory.create(
                 installTimeouts = false,
