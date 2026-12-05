@@ -72,12 +72,13 @@ Mockup frames consulted: frame 1 (Beranda feed card, the `.post .head .more` keb
 - **The repository:**
   - It is the single write seam. It wraps `DELETE /api/v1/posts/{id}` on the shared bearer `HttpClient` and maps `204` to `Deleted` and anything else to `NetworkError`. 401 refresh stays with the `Auth` plugin.
   - It adds the id to `deletedPostIds` **before** the request (optimistic) and removes it on `NetworkError`.
-  - Each listing VM projects its `uiState` from `combine(outcome, …, deletedPostIds)` and filters at projection time. The raw outcome, the controllers and the paging cursors stay untouched.
+  - The Global and Nearby feed VMs project their `uiState` from `combine(outcome, …, deletedPostIds)` and filter at projection time. `SearchViewModel` instead folds the set into its own held state through a collector: under Robolectric a `combine` delayed the result-tap one-shot, and one `state.map` pipeline keeps the tap target and the filtered results together. Search still filters in its pure projection. In every case the raw outcome, the controllers and the paging cursors stay untouched.
+  - Test seam: the repository's network call is an `internal` `send` constructor parameter. The commonTest `FakePostDeleteBackend` wraps it, so VM and screen tests need no MockEngine; only the repository's own test uses one.
   - The rate-limit copy is decided from the **raw** page, not the filtered one. A Global page emptied by deletion shows the empty state, never the hourly-cap copy that a server-empty `upsell.hard` page shows.
 - **Other observers of the set:**
   - The chat thread VM renders an embed whose post id is in the set as the deleted card. This covers the author deleting from a post-detail they opened from that card.
   - A post-detail VM pops back when its own post id appears in the set while it is not the one deleting it. This covers a second post-detail of the same post lower on the back stack (Feed → Detail(P) → chat → card → Detail(P) → delete).
-  - VMs that only observe take the set as a `StateFlow<Set<String>>` constructor parameter, the `SearchViewModel` `premiumConfirmed` shape; only the VMs that issue the delete take the repository.
+  - VMs that only observe take the set as a `StateFlow<Set<String>>` constructor parameter with no default, so a screen cannot silently drop the wiring (the `SearchViewModel` `premiumConfirmed` shape). Only the VMs that issue the delete take the repository.
 - **Alternatives considered:**
   - A feed reload after an overlay returns: the `onFeedReloadKey` per-navigation pattern. Rejected: it costs a network refetch, it is not optimistic, and it does not reach search results.
   - Mutating each feed's outcome from a callback, as the block controller's `removeAuthorPosts` does: rejected because it does not cross screens.
@@ -98,7 +99,7 @@ Mockup frames consulted: frame 1 (Beranda feed card, the `.post .head .more` keb
 - **Visibility:** the kebab shows the item iff `isAuthor`, the server-authoritative freshness-read gate already used by Edit. The item leads the menu; "Bagikan ke chat" stays.
 - **Flow:**
   - Confirming closes the dialog and claims an in-flight guard. `PostDeleteRepository.delete` runs under `NonCancellable`. Because the repository marks the id optimistically, the feeds behind detail have already dropped it.
-  - `Deleted` raises a `postDeletedPopBack` one-shot (the `blockPopBack` shape).
+  - On `Deleted` the screen pops back. The pop-back is derived in `uiState`, not stored as a one-shot: it is raised while the post id is in the session-deleted set, no delete is in flight, and the screen has not popped yet (`sessionDeleted && !postDeleteInFlight && !postDeletePoppedBack`). The repository un-marks a failed id before the VM clears its in-flight flag, so a failure never pops, even briefly. The same derivation covers the stale copies below.
   - `NetworkError` raises a `postDeleteFailed` snackbar and the post stays on screen. The repository has already un-marked it, so the feeds show it again.
 - **Why detail waits for the result:** popping back optimistically would leave a failure with no screen on which to explain it. The feeds already give the optimistic feel, and detail stays honest.
 - **Stale copies:** while its own delete is in flight, the deleting VM ignores the set (it is waiting for the result). Every other post-detail of the same post pops back as soon as the set contains the id (D4).

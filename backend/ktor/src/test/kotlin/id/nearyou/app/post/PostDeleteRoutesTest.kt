@@ -133,6 +133,17 @@ class PostDeleteRoutesTest : StringSpec({
             textModerator = TextModerator(allowAll),
             moderationQueue = JdbcModerationQueueRepository(),
         )
+    // Mounted only for GET /api/v1/posts/{id}/edits (the self-deleted post's history read).
+    val editService =
+        PostEditService(
+            dataSource = dataSource,
+            posts = JdbcPostRepository(),
+            contentGuard = ContentLengthGuard(mapOf("post.content" to 280)),
+            textModerator = TextModerator(allowAll),
+            moderationQueue = JdbcModerationQueueRepository(),
+            rateLimiter = PostEditRateLimiter(InMemoryRateLimiter()),
+            remoteConfig = StubRemoteConfig(),
+        )
     val lat = -10.5
     val lng = 105.0
 
@@ -288,6 +299,7 @@ class PostDeleteRoutesTest : StringSpec({
                 timelineRoutes(NearbyTimelineService(JdbcPostsTimelineRepository(dataSource)), timelineLimiter, ImageDeliveryUrls { null })
                 likeRoutes(likeService)
                 replyRoutes(replyService, ContentLengthGuard(mapOf(REPLY_CONTENT_KEY to 280)))
+                postEditRoutes(editService, PostEditHistoryQuery(dataSource))
             }
             block()
         }
@@ -517,13 +529,13 @@ class PostDeleteRoutesTest : StringSpec({
                 reply.status shouldBe HttpStatusCode.NotFound
                 reply.bodyAsText() shouldBe POST_NOT_FOUND_BODY
 
-                listOf("/api/v1/posts/$p/replies", "/api/v1/posts/$p/likes/count").forEach { path ->
+                listOf("/api/v1/posts/$p/replies", "/api/v1/posts/$p/likes/count", "/api/v1/posts/$p/edits").forEach { path ->
                     val read = client.get(path) { header(HttpHeaders.Authorization, "Bearer ${a.token}") }
                     read.status shouldBe HttpStatusCode.NotFound
                     read.bodyAsText() shouldBe POST_NOT_FOUND_BODY
                 }
             }
-            // Edit history (GET /api/v1/posts/{id}/edits) resolves nothing → the route's 404.
+            // The edit-history query behind GET /api/v1/posts/{id}/edits resolves nothing (the route's 404 above).
             PostEditHistoryQuery(dataSource).history(p, a.id).shouldBeNull()
         } finally {
             cleanup(a.id)

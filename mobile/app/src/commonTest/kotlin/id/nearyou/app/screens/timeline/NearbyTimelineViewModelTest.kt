@@ -11,6 +11,7 @@ import id.nearyou.app.profile.ProfileOutcome
 import id.nearyou.app.timeline.FakeNearbyTimelineFlow
 import id.nearyou.app.timeline.NearbyPostDto
 import id.nearyou.app.timeline.NearbyTimelineOutcome
+import id.nearyou.app.timeline.UpsellDto
 import id.nearyou.app.timeline.fakeNearbyPost
 import id.nearyou.distance.LatLng
 import io.ktor.http.HttpStatusCode
@@ -686,6 +687,7 @@ class NearbyTimelineViewModelTest {
         viewModel.deleteActionFor("mine", "own")!!.invoke()
         viewModel.onDeleteConfirmed()
         assertEquals(listOf("a", "b"), viewModel.contentIds(), "the card leaves while the DELETE is in flight")
+        assertEquals(listOf("mine"), backend.requests, "exactly one DELETE for the confirmed post")
 
         backend.gate!!.complete(Unit)
         assertEquals(listOf("a", "mine", "b"), viewModel.contentIds(), "a failed delete restores the card at its index")
@@ -700,6 +702,19 @@ class NearbyTimelineViewModelTest {
         viewModel.deleteActionFor("mine", "own")!!.invoke()
         viewModel.onDeleteConfirmed()
         assertEquals(NearbyTimelineUiState.Empty, viewModel.uiState.value)
+    }
+
+    @Test
+    fun capCopy_isDecidedFromTheRawPage_soAPageEmptiedByDeletionIsEmpty_notHardLimit() {
+        val hard = UpsellDto(hard = true)
+        assertEquals(
+            NearbyTimelineUiState.Empty,
+            nearbyTimelineUiState(NearbyTimelineOutcome.Loaded(listOf(fakeNearbyPost(id = "mine")), null, hard), false, setOf("mine")),
+        )
+        assertEquals(
+            NearbyTimelineUiState.HardLimit,
+            nearbyTimelineUiState(NearbyTimelineOutcome.Loaded(emptyList(), null, hard), false, setOf("mine")),
+        )
     }
 
     // Activates the WhileSubscribed(5000) uiState share (on the Unconfined Main) so uiState.value reflects

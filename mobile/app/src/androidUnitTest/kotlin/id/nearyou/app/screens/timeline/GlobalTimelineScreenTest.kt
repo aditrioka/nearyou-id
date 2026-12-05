@@ -49,6 +49,7 @@ import id.nearyou.app.ui.components.POST_CARD_REPORT_ITEM_TAG
 import id.nearyou.app.ui.components.PREMIUM_ACTIVATING_DIALOG_CLOSE_TAG
 import id.nearyou.app.ui.components.PREMIUM_ACTIVATING_DIALOG_TAG
 import id.nearyou.app.ui.components.SOFT_LIMIT_PREMIUM_TAG
+import io.ktor.http.HttpStatusCode
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
 import org.koin.core.context.startKoin
@@ -571,8 +572,9 @@ class GlobalTimelineScreenTest {
 
     // Spec § "The viewer's own post exposes no report entry point": both cards render a kebab, but the
     // viewer's own (authorUserId == the injected self id) carries only "Hapus postingan" — no "Laporkan".
+    // The other user's half (Laporkan present, Hapus absent) is reportEntryPoint_kebabOffersLaporkan_forAnotherUsersPost.
     @Test
-    fun reportItem_presentOnAnotherUsersPost_absentFromTheOwnPostKebab() {
+    fun ownPostKebab_carriesHapus_butNoLaporkan() {
         installKoin(
             GlobalTimelineOutcome.Loaded(
                 listOf(
@@ -616,6 +618,7 @@ class GlobalTimelineScreenTest {
             onNodeWithTag(POST_CARD_KEBAB_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CARD_REPORT_ITEM_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(POST_CARD_REPORT_ITEM_TAG).assertExists()
+            onAllNodesWithTag(POST_CARD_DELETE_ITEM_TAG).assertCountEquals(0) // not the viewer's post: no Hapus
         }
     }
 
@@ -702,6 +705,36 @@ class GlobalTimelineScreenTest {
             }
             assertEquals(listOf("mine"), deleteBackend.requests, "exactly one DELETE for the own post")
             onNodeWithText("THEIR_POST").assertExists()
+        }
+    }
+
+    // Spec § "A failed delete restores the card and shows the failure snackbar": the overlay's
+    // LaunchedEffect(deleteFailed) must actually surface post_delete_failed (not just flip the VM flag).
+    @Test
+    fun ownPostDeleteFailure_restoresTheCard_andShowsTheFailureSnackbar() {
+        installKoin(
+            GlobalTimelineOutcome.Loaded(listOf(fakeGlobalPost(id = "mine", content = "MY_POST", authorUserId = "self")), null, null),
+        )
+        deleteBackend.status = HttpStatusCode.InternalServerError
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { GlobalTimelineScreen() } } }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(POST_CARD_KEBAB_TAG).fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithTag(POST_CARD_KEBAB_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(POST_CARD_DELETE_ITEM_TAG).fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithTag(POST_CARD_DELETE_ITEM_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(GLOBAL_DELETE_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Hapus").performClick()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Gagal menghapus postingan. Coba lagi.").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(listOf("mine"), deleteBackend.requests, "one DELETE was attempted")
+            onNodeWithText("MY_POST").assertExists() // restored in place
         }
     }
 

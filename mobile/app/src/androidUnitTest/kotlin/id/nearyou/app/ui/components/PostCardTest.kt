@@ -229,6 +229,20 @@ class PostCardTest {
             onNodeWithTag(POST_CARD_BLOCK_ITEM_TAG).assertDoesNotExist()
         }
 
+    // mobile-post-card: with all three actions the own-content destructive item leads — Hapus, Laporkan, Blokir.
+    // positionInRoot (not boundsInRoot): the three items share the menu popup's root.
+    @Test
+    fun kebabOrder_withAllThreeActions_isHapusThenLaporkanThenBlokir() =
+        runComposeUiTest {
+            setContent { Card(model = model(), onReport = {}, onBlock = {}, onDelete = {}) }
+            onNodeWithTag(POST_CARD_KEBAB_TAG).performClick()
+            val y =
+                listOf(POST_CARD_DELETE_ITEM_TAG, POST_CARD_REPORT_ITEM_TAG, POST_CARD_BLOCK_ITEM_TAG)
+                    .map { onNodeWithTag(it).fetchSemanticsNode().positionInRoot.y }
+            assertEquals(3, y.distinct().size, "three distinct rows (y = $y)")
+            assertEquals(y.sorted(), y, "menu order is Hapus, Laporkan, Blokir (y = $y)")
+        }
+
     @Test
     fun suppliedReportAction_addsExactlyTheKebabAsAFifthClickTarget() =
         runComposeUiTest {

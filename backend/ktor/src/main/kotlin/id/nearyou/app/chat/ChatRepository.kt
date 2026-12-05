@@ -326,6 +326,7 @@ open class ChatRepository(
                                cm.content,
                                cm.created_at,
                                cm.redacted_at,
+                               -- @AllowRawPostsRead on listMessages covers ONLY this deleted_at probe.
                                CASE WHEN EXISTS (
                                         SELECT 1 FROM posts p
                                          WHERE p.id = cm.embedded_post_id

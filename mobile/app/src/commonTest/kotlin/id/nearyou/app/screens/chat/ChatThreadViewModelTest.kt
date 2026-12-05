@@ -589,6 +589,7 @@ class ChatThreadViewModelTest {
                     nowIso = { "2026-06-01T12:00:00Z" },
                     resubscribeDelayMillis = 3000L,
                     diagnosticLog = { loggedLines += it },
+                    deletedPostIds = MutableStateFlow(emptySet()),
                 )
             advanceUntilIdle()
             // Snapshot any (non-report) log lines from init/realtime, then isolate the report action's
