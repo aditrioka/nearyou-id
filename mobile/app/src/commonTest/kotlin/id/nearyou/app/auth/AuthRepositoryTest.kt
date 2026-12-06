@@ -143,7 +143,7 @@ class AuthRepositoryTest {
         }
 
     // appeal-sign-in-ban-distinction (5.2): a 403 with a null suspended_until ⇒ the PERMANENT
-    // sub-state (Banned(null)) → support copy, no appeal entry downstream.
+    // sub-state (Banned(null)) → permanent-ban copy + the appeal entry downstream (#503).
     @Test
     fun `403 with null suspended_until maps to permanent Banned`() =
         runTest {

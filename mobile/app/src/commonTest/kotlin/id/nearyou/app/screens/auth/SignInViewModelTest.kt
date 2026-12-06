@@ -140,13 +140,15 @@ class SignInViewModelTest {
             assertFalse(viewModel.uiState.value.ctaEnabled, "Banned disables the CTA")
         }
 
-    /** A suspended sign-in whose 403 stashed [token] in [session] (what `AuthRepository` does), then opens the appeal. */
+    /** A banned sign-in (a suspension by default; [suspendedUntil] = null is a permanent ban) whose 403 stashed
+     *  [token] in [session] (what `AuthRepository` does), then opens the appeal. */
     private fun TestScope.suspendedThenAppealOpened(
         session: AppealSession,
         token: String?,
+        suspendedUntil: Instant? = Instant.parse("2026-07-03T00:00:00Z"),
     ): SignInViewModel {
         val viewModel =
-            vm(authFlow = FakeAuthFlow(outcome = SignInOutcome.Banned(Instant.parse("2026-07-03T00:00:00Z"))), appealSession = session)
+            vm(authFlow = FakeAuthFlow(outcome = SignInOutcome.Banned(suspendedUntil)), appealSession = session)
         backgroundScope.launch { viewModel.uiState.collect {} }
         advanceUntilIdle()
         token?.let(session::set)
@@ -160,7 +162,7 @@ class SignInViewModelTest {
     private fun SignInViewModel.assertUsableCleanSignIn() {
         assertTrue(uiState.value.ctaEnabled, "the returned-to CTA is usable")
         assertFalse(uiState.value.showAppealEntry, "no stale appeal entry")
-        assertNull(uiState.value.errorBanner, "no stale suspension banner")
+        assertNull(uiState.value.errorBanner, "no stale banned banner")
         assertNull(uiState.value.navigation)
     }
 
@@ -196,19 +198,42 @@ class SignInViewModelTest {
         }
 
     @Test
-    fun permanentBanned_hidesTheAppealEntry_withoutNavigating() =
+    fun permanentBanned_surfacesTheAppealEntry_withoutNavigating() =
         runTest(dispatcher) {
-            // appeal-sign-in-ban-distinction: a PERMANENT ban (null suspended_until) shows the BANNED
-            // "Hubungi support" banner with NO appeal entry (the support path), still on the screen, CTA disabled.
+            // mobile-permanent-ban-appeal (#503): a PERMANENT ban (null suspended_until — also the safe degrade
+            // for an absent/unparseable one) keeps the BANNED banner AND now surfaces the appeal entry, still on
+            // the screen, CTA disabled.
             val viewModel = vm(authFlow = FakeAuthFlow(outcome = SignInOutcome.Banned(suspendedUntil = null)))
             backgroundScope.launch { viewModel.uiState.collect {} }
             advanceUntilIdle()
             viewModel.onSignInClick()
             advanceUntilIdle()
-            assertFalse(viewModel.uiState.value.showAppealEntry, "a permanent ban surfaces no appeal entry")
+            assertTrue(viewModel.uiState.value.showAppealEntry, "a permanent ban surfaces the appeal entry")
             assertNull(viewModel.uiState.value.navigation, "Banned does not navigate")
             assertEquals(SignInErrorBanner.BANNED, viewModel.uiState.value.errorBanner)
             assertFalse(viewModel.uiState.value.ctaEnabled, "Banned disables the CTA")
+        }
+
+    @Test
+    fun permanentBan_openingTheAppealWithNoTokenHeld_consumesTheBannedOutcomeAtOnce() =
+        runTest(dispatcher) {
+            // mobile-appeal "Permanent-ban entry with no appeal token routes to re-sign-in" (VM half): with no token
+            // the appeal can only redirect to re-sign-in, so the permanent-ban outcome is consumed immediately.
+            suspendedThenAppealOpened(AppealSession(), token = null, suspendedUntil = null).assertUsableCleanSignIn()
+        }
+
+    @Test
+    fun permanentBan_theAppealDroppingItsToken_consumesTheBannedOutcome() =
+        runTest(dispatcher) {
+            // #581 parity for a permanent ban: a back keeps the BANNED state + entry while the token is held; the
+            // appeal's re-sign-in exits drop the token, which consumes the outcome.
+            val session = AppealSession()
+            val viewModel = suspendedThenAppealOpened(session, token = "appeal-tok", suspendedUntil = null)
+            assertEquals(SignInErrorBanner.BANNED, viewModel.uiState.value.errorBanner)
+            assertTrue(viewModel.uiState.value.showAppealEntry, "the appeal entry is still offered")
+            session.clear()
+            advanceUntilIdle()
+            viewModel.assertUsableCleanSignIn()
         }
 
     @Test

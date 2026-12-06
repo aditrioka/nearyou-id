@@ -1,20 +1,20 @@
 ## 1. Mobile — entry gate + copy
 
-- [ ] 1.1 `SignInViewModel.toUiState()`: `showAppealEntry = outcome is SignInOutcome.Banned` (both sub-states); refresh the KDoc/comments that say a permanent ban has no entry
-- [ ] 1.2 `SignInUiState.kt` (`SignInErrorBanner.BANNED` KDoc), `AuthRepository.kt` (`Banned` + safe-degrade KDoc), `SignInScreen.kt` (entry comment): drop the "support copy, no entry" wording
-- [ ] 1.3 `strings.xml`: re-word `signin_error_banned` to "Akun kamu telah dinonaktifkan secara permanen. Kamu bisa mengajukan banding jika menurutmu ini keliru."; delete the orphaned `appeal_contact_support`
+- [x] 1.1 `SignInViewModel.toUiState()`: `showAppealEntry = outcome is SignInOutcome.Banned` (both sub-states); refresh the KDoc/comments that say a permanent ban has no entry
+- [x] 1.2 `SignInUiState.kt` (`SignInErrorBanner.BANNED` KDoc), `AuthRepository.kt` (`Banned` + safe-degrade KDoc), `SignInScreen.kt` (entry comment): drop the "support copy, no entry" wording
+- [x] 1.3 `strings.xml`: re-word `signin_error_banned` to "Akun kamu telah dinonaktifkan secara permanen. Kamu bisa mengajukan banding jika menurutmu ini keliru."; delete the orphaned `appeal_contact_support`
 
 ## 2. Mobile — tests
 
-- [ ] 2.1 `SignInViewModelTest`: the permanent-ban test asserts the entry IS shown (BANNED banner, CTA disabled, no navigation); the absent-`suspended_until` safe-degrade path (`Banned(null)`) is the same VM input
-- [ ] 2.2 `SignInScreenTest`: update the `ERR_BANNED` literal; the permanent-ban screen test asserts the permanent copy + the "Ajukan banding" entry, and that tapping it invokes `onOpenAppeal` (scenario "Permanent ban surfaces the appeal entry")
-- [ ] 2.3 `SignInViewModelTest`: a permanent ban with no appeal token held, entry tapped → the banned outcome is consumed (scenario "Permanent-ban entry with no appeal token routes to re-sign-in", VM half)
-- [ ] 2.4 `AppealViewModelTest` / `AppealScreenTest`: the existing submit → pending, pending-on-entry and no-token/no-session redirect tests cover the action-agnostic appeal surface. Confirm each scenario in the "Permanent-ban appellants use the in-app appeal form" requirement maps to a named test; add any missing one (a `Pending(actionType = "permanent_ban")` status read renders the pending surface)
-- [ ] 2.5 `AuthRepositoryTest`: refresh the comments on the permanent / absent / unparseable `suspended_until` tests (behavior unchanged: they still map to `Banned(null)`)
+- [x] 2.1 `SignInViewModelTest`: the permanent-ban test asserts the entry IS shown (BANNED banner, CTA disabled, no navigation); the absent-`suspended_until` safe-degrade path (`Banned(null)`) is the same VM input
+- [x] 2.2 `SignInScreenTest`: update the `ERR_BANNED` literal; the permanent-ban screen test asserts the permanent copy + the "Ajukan banding" entry, and that tapping it invokes `onOpenAppeal` (scenario "Permanent ban surfaces the appeal entry")
+- [x] 2.3 `SignInViewModelTest`: a permanent ban with no appeal token held, entry tapped → the banned outcome is consumed (scenario "Permanent-ban entry with no appeal token routes to re-sign-in", VM half)
+- [x] 2.4 `AppealViewModelTest` / `AppealScreenTest`: the existing submit → pending, pending-on-entry and no-token/no-session redirect tests cover the action-agnostic appeal surface. Confirm each scenario in the "Permanent-ban appellants use the in-app appeal form" requirement maps to a named test; add any missing one (a `Pending(actionType = "permanent_ban")` status read renders the pending surface)
+- [x] 2.5 `AuthRepositoryTest`: refresh the comments on the permanent / absent / unparseable `suspended_until` tests (behavior unchanged: they still map to `Banned(null)`)
 
 ## 3. Docs
 
-- [ ] 3.1 `docs/03-UX-Design.md` § Suspension UX: a permanent ban shows the re-worded `signin_error_banned` copy AND the in-app "Ajukan banding" entry
+- [x] 3.1 `docs/03-UX-Design.md` § Suspension UX: a permanent ban shows the re-worded `signin_error_banned` copy AND the in-app "Ajukan banding" entry
 
 ## 4. Verification
 
