@@ -115,4 +115,7 @@ private fun UserProfileResponse.toDomain(): UserProfile =
         // Fail-soft: the field only drives advisory UI (the PATCH cooldown is authoritative), so a malformed
         // value reads as "never changed" instead of failing the whole profile read.
         usernameLastChangedAt = usernameLastChangedAt?.let { runCatching { Instant.parse(it) }.getOrNull() },
+        postCount = postCount,
+        joinedAt = joinedAt,
+        locationCity = locationCity,
     )

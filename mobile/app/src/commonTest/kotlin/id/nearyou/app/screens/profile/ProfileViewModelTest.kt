@@ -127,6 +127,46 @@ class ProfileViewModelTest {
             assertNull(viewModel.uiState.value.message)
         }
 
+    // profile-post-tabs: the settled follow (the profile lists' re-read input) never shows the optimistic flip.
+    @Test
+    fun `settledFollowedByViewer is null until load, withheld while a toggle is in flight, then settled`() =
+        runTest {
+            val flow =
+                FakeProfileFlow(
+                    profileOutcome = ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile(followedByViewer = false)),
+                    followOutcome = FollowToggleOutcome.Followed,
+                )
+            flow.loadGate = CompletableDeferred()
+            val viewModel = vm(flow)
+            assertNull(viewModel.settledFollowedByViewer.value, "null before the profile loads")
+            flow.loadGate!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(false, viewModel.settledFollowedByViewer.value)
+
+            flow.actionGate = CompletableDeferred()
+            viewModel.onToggleFollow()
+            assertTrue(viewModel.uiState.value.followedByViewer, "the uiState flips optimistically")
+            assertNull(viewModel.settledFollowedByViewer.value, "the settled value is withheld while the POST is in flight")
+            flow.actionGate!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(true, viewModel.settledFollowedByViewer.value, "settles once the POST lands")
+        }
+
+    @Test
+    fun `a failed follow settles back to the prior value`() =
+        runTest {
+            val flow =
+                FakeProfileFlow(
+                    profileOutcome = ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile(followedByViewer = false)),
+                    followOutcome = FollowToggleOutcome.NetworkError,
+                )
+            val viewModel = vm(flow)
+            advanceUntilIdle()
+            viewModel.onToggleFollow()
+            advanceUntilIdle()
+            assertEquals(false, viewModel.settledFollowedByViewer.value, "a reverted toggle settles to the prior value")
+        }
+
     @Test
     fun `unfollow 429 reverts to followed and surfaces the churn-limit message`() =
         runTest {

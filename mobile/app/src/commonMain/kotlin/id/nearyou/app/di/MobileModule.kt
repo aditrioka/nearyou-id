@@ -54,6 +54,9 @@ import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.profile.ProfileEditApiClient
 import id.nearyou.app.data.profile.ProfileEditFlow
 import id.nearyou.app.data.profile.ProfileEditRepository
+import id.nearyou.app.data.profile.ProfilePostsApiClient
+import id.nearyou.app.data.profile.ProfilePostsFlow
+import id.nearyou.app.data.profile.ProfilePostsRepository
 import id.nearyou.app.data.report.ReportApiClient
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.diagnostics.CompositeDiagnosticSink
@@ -526,6 +529,11 @@ val mobileModule =
             )
         }
         single<ProfileFlow> { get<ProfileRepository>() }
+        // profile-post-tabs — the profile "Postingan" / "Disukai" list reads, on the shared HttpClient (no
+        // X-Session-Id: not session-soft-capped). Bound behind ProfilePostsFlow so a fake drives the tests.
+        single { ProfilePostsApiClient(get()) }
+        single { ProfilePostsRepository(get(), diagnosticLog = get<DiagnosticSink>()::log) }
+        single<ProfilePostsFlow> { get<ProfilePostsRepository>() }
         single<SelfUserIdProvider> { TokenStoreSelfUserIdProvider(get()) }
         // profile-edit — the self display-name + bio write (PATCH /api/v1/user/profile) on the shared
         // HttpClient (Bearer via the Auth plugin), behind the ProfileEditFlow seam for the VM tests.

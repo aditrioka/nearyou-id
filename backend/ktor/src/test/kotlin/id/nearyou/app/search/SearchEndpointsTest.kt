@@ -37,8 +37,11 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.sql.Date
+import java.sql.Timestamp
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientCN
 
@@ -72,6 +75,7 @@ class SearchEndpointsTest : StringSpec({
         privateProfile: Boolean = false,
         shadowBanned: Boolean = false,
         usernameOverride: String? = null,
+        privacyFlipAt: Instant? = null,
     ): Triple<UUID, String, String> {
         val id = UUID.randomUUID()
         val short = id.toString().replace("-", "").take(8)
@@ -81,8 +85,8 @@ class SearchEndpointsTest : StringSpec({
                 """
                 INSERT INTO users (
                     id, username, display_name, date_of_birth, invite_code_prefix,
-                    subscription_status, private_profile_opt_in, is_shadow_banned
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    subscription_status, private_profile_opt_in, is_shadow_banned, privacy_flip_scheduled_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """.trimIndent(),
             ).use { ps ->
                 ps.setObject(1, id)
@@ -93,6 +97,7 @@ class SearchEndpointsTest : StringSpec({
                 ps.setString(6, subscriptionStatus)
                 ps.setBoolean(7, privateProfile)
                 ps.setBoolean(8, shadowBanned)
+                ps.setTimestamp(9, privacyFlipAt?.let(Timestamp::from))
                 ps.executeUpdate()
             }
         }
@@ -710,6 +715,28 @@ class SearchEndpointsTest : StringSpec({
             }
         } finally {
             cleanup(viewer, author)
+        }
+    }
+
+    // profile-post-tabs 2.8: the gate is the effective-private formula, so the downgrade grace window
+    // (privacy_flip_scheduled_at in the future, Free again) still hides from a non-follower.
+    "ppt 2.8 grace window hides from a non-follower, shows to a follower; a stale Free opt-in shows" {
+        val (viewer, tok, _) = seedUser(subscriptionStatus = "premium_active")
+        val (follower, followerTok, _) = seedUser(subscriptionStatus = "premium_active")
+        val (grace, _, _) =
+            seedUser(privateProfile = true, privacyFlipAt = Instant.now().plus(1, ChronoUnit.DAYS))
+        val (stale, _, _) = seedUser(privateProfile = true)
+        seedPost(grace, "gracewindow kafe")
+        seedPost(stale, "staleoptin kafe")
+        follow(follower, grace)
+        try {
+            withSearchService { _ ->
+                parse(search(tok, "gracewindow").bodyAsText())["results"]!!.jsonArray.shouldBeEmpty()
+                parse(search(followerTok, "gracewindow").bodyAsText())["results"]!!.jsonArray shouldHaveSize 1
+                parse(search(tok, "staleoptin").bodyAsText())["results"]!!.jsonArray shouldHaveSize 1
+            }
+        } finally {
+            cleanup(viewer, follower, grace, stale)
         }
     }
 

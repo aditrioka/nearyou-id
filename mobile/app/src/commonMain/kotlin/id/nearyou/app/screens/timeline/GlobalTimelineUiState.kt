@@ -25,7 +25,7 @@ data class GlobalTimelinePost(
     val imageUrl: String?,
 )
 
-private fun GlobalPostDto.toUi(): GlobalTimelinePost =
+internal fun GlobalPostDto.toUi(): GlobalTimelinePost =
     GlobalTimelinePost(
         id = id,
         authorUsername = authorUsername,

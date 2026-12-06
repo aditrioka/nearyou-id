@@ -333,7 +333,7 @@ private fun GlobalTimelineContent(
 }
 
 /** Global → shared-card model: identity + content + city; `distanceM = null` (no spatial filter). */
-private fun GlobalTimelinePost.toCardModel(): PostCardModel =
+internal fun GlobalTimelinePost.toCardModel(): PostCardModel =
     PostCardModel(
         id = id,
         authorUsername = authorUsername,

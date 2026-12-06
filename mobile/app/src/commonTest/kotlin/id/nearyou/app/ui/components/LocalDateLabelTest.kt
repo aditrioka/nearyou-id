@@ -1,5 +1,6 @@
 package id.nearyou.app.ui.components
 
+import kotlinx.datetime.Month
 import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -54,5 +55,26 @@ class LocalDateLabelTest {
         assertEquals(1, localDaysAgo("2026-10-11T16:59:00Z", now, wib)) // 23.59 WIB on the 11th
         assertEquals(3, localDaysAgo("2026-10-09T02:00:00Z", now, wib))
         assertNull(localDaysAgo("not-an-instant", now, wib))
+    }
+
+    @Test
+    fun `the join month is read in the zone so a WIB month boundary flips the month`() {
+        assertEquals(Month.FEBRUARY to 2026, localMonthYear("2026-02-14T03:00:00Z", wib))
+        // 31 Jan 18:00 UTC is already 1 Feb in WIB.
+        assertEquals(Month.FEBRUARY to 2026, localMonthYear("2026-01-31T18:00:00Z", wib))
+        assertEquals(Month.JANUARY to 2026, localMonthYear("2026-01-31T18:00:00Z", TimeZone.UTC))
+        // New Year's Eve in UTC is already the next year in WIB.
+        assertEquals(Month.JANUARY to 2027, localMonthYear("2026-12-31T17:30:00Z", wib))
+    }
+
+    @Test
+    fun `a value that is not a full instant has no join month`() {
+        assertNull(localMonthYear("2026-02-14", wib))
+        assertNull(localMonthYear("", wib))
+    }
+
+    @Test
+    fun `every month maps to its own short label`() {
+        assertEquals(12, Month.entries.map(::monthShortLabel).toSet().size)
     }
 }

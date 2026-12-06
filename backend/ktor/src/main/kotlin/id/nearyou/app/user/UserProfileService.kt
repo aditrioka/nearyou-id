@@ -42,6 +42,9 @@ class UserProfileService(
             isPremium = row.isPremium,
             isPrivate = row.isPrivate,
             usernameLastChangedAt = row.usernameLastChangedAt?.toString(),
+            postCount = row.postCount,
+            joinedAt = row.joinedAt?.toString(),
+            locationCity = row.locationCity,
         )
     }
 }

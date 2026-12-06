@@ -34,8 +34,10 @@ data class GlobalPostDto(
     val authorUsername: String,
     val authorDisplayName: String,
     val content: String,
-    val latitude: Double,
-    val longitude: Double,
+    // Optional: Global always sends them, but the profile post lists (profile-post-lists) reuse this element
+    // and omit coordinates (data minimisation). No mobile surface reads them.
+    val latitude: Double? = null,
+    val longitude: Double? = null,
     @SerialName("city_name") val cityName: String,
     val createdAt: String,
     @SerialName("liked_by_viewer") val likedByViewer: Boolean,

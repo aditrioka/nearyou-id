@@ -1,12 +1,12 @@
 ## 1. Backend — profile read fields
 
-- [ ] 1.1 `core/data` `UserProfileRow`: add `postCount: Long`, `joinedAt: Instant`, `locationCity: String?`.
-- [ ] 1.2 `JdbcUserProfileReader`:
+- [x] 1.1 `core/data` `UserProfileRow`: add `postCount: Long`, `joinedAt: Instant`, `locationCity: String?`.
+- [x] 1.2 `JdbcUserProfileReader`:
   - Self SQL: `postCount` over own non-deleted `posts`, `u.created_at`, and the newest own non-deleted post's `NULLIF(city_name, '')`.
   - Other SQL: `postCount` over `visible_posts`, `vu.created_at`, and the newest visible post's city, `NULL` when effectively private and not followed. The gate interpolates the shared `effectivePrivateSql("vu")` fragment (task 2.2), and the self `is_private` projection moves onto `effectivePrivateSql("u")` too (design D9).
   - Keep the existing allowlist annotations and reasons. `SQL_SELF` gains `@AllowRawPostsRead` (own-content reason, scoped `author_id = u.id`) for its new raw `posts` subqueries.
-- [ ] 1.3 `UserProfileService` / `UserProfileResponse`: map `postCount`, `joinedAt` (`Instant.toString()`) and `locationCity` (omitted when null).
-- [ ] 1.4 DB integration tests (extend the existing profile-read spec):
+- [x] 1.3 `UserProfileService` / `UserProfileResponse`: map `postCount`, `joinedAt` (`Instant.toString()`) and `locationCity` (omitted when null).
+- [x] 1.4 DB integration tests (extend the existing profile-read spec):
   - post count: other excludes auto-hidden/deleted, self includes auto-hidden, shown for gated private; the modified public-profile test asserts `postCount` and `joinedAt`;
   - `joinedAt` round-trip;
   - location: from the newest post; a newer auto-hidden post with a different city → another viewer gets the older visible city, the author gets the hidden post's city; NULL and `''` city → absent key; gated private → absent / follower → present; grace → absent, stale Free opt-in → present; no posts → `postCount = 0` with no location.
@@ -14,45 +14,45 @@
 
 ## 2. Backend — profile post lists
 
-- [ ] 2.1 Extract `internal fun TimelineRow.toGlobalPostDto(imageUrls, withCoordinates)` in `TimelineRoutes.kt`; `globalTimelineRoutes` uses it with coordinates (no Global wire change). `GlobalPostDto.latitude` / `longitude` become nullable (omitted when null). Hoist `USER_NOT_FOUND_BODY` to one `internal const` used by `UserProfileRoutes`, `FollowRoutes` and the new routes.
-- [ ] 2.2 `infra/supabase` `JdbcProfilePostsRepository` (+ `ProfilePostsRepository` interface):
+- [x] 2.1 Extract `internal fun TimelineRow.toGlobalPostDto(imageUrls, withCoordinates)` in `TimelineRoutes.kt`; `globalTimelineRoutes` uses it with coordinates (no Global wire change). `GlobalPostDto.latitude` / `longitude` become nullable (omitted when null). Hoist `USER_NOT_FOUND_BODY` to one `internal const` used by `UserProfileRoutes`, `FollowRoutes` and the new routes.
+- [x] 2.2 `infra/supabase` `JdbcProfilePostsRepository` (+ `ProfilePostsRepository` interface):
   - `authorAccess(viewer, target)`: `visible_users` + bidirectional block → `NotFound | Private | Allowed`. Effective-private formula incl. grace; follows EXISTS.
   - `ownPosts(viewer, cursor, limit)`: raw `posts` self arm, `deleted_at IS NULL`, `@AllowRawPostsRead` + `@AllowMissingBlockJoin` with reasons.
   - `authorPosts(viewer, target, cursor, limit)`: `visible_posts JOIN users` + block NOT-INs.
   - `likedPosts(viewer, cursor, limit)`: the two-arm shape keyed on `(pl.created_at, p.id)`, with the private gate on the visible arm. Returns `LikedPostRow(row, likedAt)`.
   - All of them: `liked_by_viewer` via a PK-scoped `LEFT JOIN post_likes` (constant TRUE for liked), the Global lateral reply counter, `image_id`. No coordinates are selected (design D8).
   - The effective-private formula comes from one shared `effectivePrivateSql(alias)` fragment (design D9).
-- [ ] 2.3 `ProfilePostsService` (`backend/ktor/.../user/`, beside `UserProfileService`): page 30 + probe → `nextCursor` (the liked list's cursor from `likedAt`); the self / other / access decision (block check before the private gate); runs on `DbDispatchers.db`.
-- [ ] 2.4 `ProfilePostsRoutes`:
+- [x] 2.3 `ProfilePostsService` (`backend/ktor/.../user/`, beside `UserProfileService`): page 30 + probe → `nextCursor` (the liked list's cursor from `likedAt`); the self / other / access decision (block check before the private gate); runs on `DbDispatchers.db`.
+- [x] 2.4 `ProfilePostsRoutes`:
   - `GET /api/v1/users/{user_id}/posts` and `GET /api/v1/user/liked-posts`;
   - `400 invalid_request` (non-UUID), `400 invalid_cursor`, `401`;
   - the constant `404 user_not_found` body via `respondText`, byte-identical to `UserProfileRoutes`;
   - `403 {"error":{"code":"profile_private"}}`;
   - response `{posts: [GlobalPostDto], nextCursor}`; no rate limiter, no `upsell`.
-- [ ] 2.5 Wire the repository, service and routes in `Application.kt`.
-- [ ] 2.6 DB integration tests (`ProfilePostsRoutesTest`, `autoClose` pools): every `profile-post-lists` scenario, plus the cross-route constant-404 byte equality.
+- [x] 2.5 Wire the repository, service and routes in `Application.kt`.
+- [x] 2.6 DB integration tests (`ProfilePostsRoutesTest`, `autoClose` pools): every `profile-post-lists` scenario, plus the cross-route constant-404 byte equality.
   - Hygiene: per-test `try/finally` cleanup (`post_likes` → `posts` → `users`; never `afterTest` on an `autoClose`d DataSource); deep-ocean coordinates; explicit MICROS-truncated `created_at` on posts AND `post_likes`; assert exact id lists, not sizes.
   - Author list: ordering, 35-post pagination with two posts sharing a `created_at` at the 30/31 boundary (the `id` tie-break), `liked_by_viewer` (a third user's like on another of T's posts stays `false`, no duplicate rows), no coordinate keys, malformed cursor, block both directions, a block beating the private gate (404 not 403, both directions), shadow-banned / deleted / unknown target, auto-hidden / deleted exclusion, bad UUID / no auth, own list (shadow-banned, auto-hidden, deleted, private self, paginated), private gate (non-follower 403, follower 200, grace, stale Free).
   - Repository level: `authorPosts` after a block in each direction returns no rows (the route test stops at `authorAccess`).
   - Liked list: like-time order, 32-like pagination seeded in the reverse of creation order with 2–3 own-post likes straddling the page boundary, a non-shadow-banned V's like on their own visible post listed exactly once (the self arm's `author_id <> viewer` split), no coordinate keys, malformed cursor, the seven-way exclusion matrix, grace vs stale Free, shadow-banned own like, unlike.
   - No limiter: a test app with the Global routes plus `TimelineReadRateLimiter(InMemoryRateLimiter)` pre-filled to the Free cap; both profile endpoints answer 200 with no `upsell`, and the timeline bucket count is unchanged afterwards.
   - A SQL-literal test (like `TimelineSelfArmLiteralTest`): the profile-list SQL never names `display_location` / `actual_location`.
-- [ ] 2.7 Confirm Detekt `RawFromPostsRule` / `BlockExclusionJoinRule` pass on the new SQL without weakening any rule.
-- [ ] 2.8 Found-while (design D9): the `JdbcSearchRepository` private gate becomes `NOT (effectivePrivateSql("u")) OR EXISTS follows`, adding the grace term. Add a search test (extend `SearchEndpointsTest.seedUser` with `privacy_flip_scheduled_at`): a Free author in the grace window is hidden from a non-follower and shown to a follower; the stale Free opt-in still shows. Update the docs/05 search query. The PR body records it under `## Also fixed`.
+- [x] 2.7 Confirm Detekt `RawFromPostsRule` / `BlockExclusionJoinRule` pass on the new SQL without weakening any rule.
+- [x] 2.8 Found-while (design D9): the `JdbcSearchRepository` private gate becomes `NOT (effectivePrivateSql("u")) OR EXISTS follows`, adding the grace term. Add a search test (extend `SearchEndpointsTest.seedUser` with `privacy_flip_scheduled_at`): a Free author in the grace window is hidden from a non-follower and shown to a follower; the stale Free opt-in still shows. Update the docs/05 search query. The PR body records it under `## Also fixed`.
 
 ## 3. Mobile — data layer
 
-- [ ] 3.0 `timeline/GlobalTimelineApiClient` `GlobalPostDto.latitude` / `longitude` → `Double? = null`; test a coordinate-less post decodes (`mobile-global-timeline` delta).
-- [ ] 3.1 `profile/ProfileApiClient` DTO: `postCount: Int = 0`, `joinedAt: String? = null`, `locationCity: String? = null`. Map them onto `UserProfile` in `ProfileRepository`. Update `ProfileApiClientTest` / `ProfileRepositoryTest` (full fixture + omitted-fields defaults).
-- [ ] 3.2 `data/profile/ProfilePostsApiClient` + `ProfilePostsRepository` implementing `ProfilePostsFlow` (`loadUserPosts`, `loadLikedPosts`) → sealed `ProfilePostsOutcome`. Status-keyed, with the 403 `profile_private` code split; `CancellationException` rethrown; `GlobalPostDto` reused.
-- [ ] 3.3 Koin: bind `ProfilePostsApiClient`, `ProfilePostsRepository`, `ProfilePostsFlow` in `di/MobileModule.kt`.
-- [ ] 3.4 commonTest: `ProfilePostsApiClientTest` / `ProfilePostsRepositoryTest`. Cover 200 decode, 403 private vs 403 account_banned, 404, 400, terminal 401, 500, transport, cancellation, the liked path + cursor, and no `X-Session-Id`. Add a `FakeProfilePostsFlow`.
+- [x] 3.0 `timeline/GlobalTimelineApiClient` `GlobalPostDto.latitude` / `longitude` → `Double? = null`; test a coordinate-less post decodes (`mobile-global-timeline` delta).
+- [x] 3.1 `profile/ProfileApiClient` DTO: `postCount: Int = 0`, `joinedAt: String? = null`, `locationCity: String? = null`. Map them onto `UserProfile` in `ProfileRepository`. Update `ProfileApiClientTest` / `ProfileRepositoryTest` (full fixture + omitted-fields defaults).
+- [x] 3.2 `data/profile/ProfilePostsApiClient` + `ProfilePostsRepository` implementing `ProfilePostsFlow` (`loadUserPosts`, `loadLikedPosts`) → sealed `ProfilePostsOutcome`. Status-keyed, with the 403 `profile_private` code split; `CancellationException` rethrown; `GlobalPostDto` reused.
+- [x] 3.3 Koin: bind `ProfilePostsApiClient`, `ProfilePostsRepository`, `ProfilePostsFlow` in `di/MobileModule.kt`.
+- [x] 3.4 commonTest: `ProfilePostsApiClientTest` / `ProfilePostsRepositoryTest`. Cover 200 decode, 403 private vs 403 account_banned, 404, 400, terminal 401, 500, transport, cancellation, the liked path + cursor, and no `X-Session-Id`. Add a `FakeProfilePostsFlow`.
 - [ ] 3.5 commonTest `ProfilePostsKoinResolutionTest` (precedent `LikeFlowKoinResolutionTest`): the real `MobileModule` resolves `ProfilePostsFlow`.
 
 ## 4. Mobile — list ViewModel + state
 
-- [ ] 4.1 `screens/profile/ProfilePostsUiState.kt`: `profilePostsUiState(outcome, isInitialLoad, deletedPostIds)` with the seven states, reusing the PII-free `GlobalTimelinePost` projection (its `toUi` / `toCardModel` / post-detail target mappers made `internal`).
-- [ ] 4.2 `screens/profile/ProfilePostsViewModel.kt` (source = `Authored(userId)` / `Liked`):
+- [x] 4.1 `screens/profile/ProfilePostsUiState.kt`: `profilePostsUiState(outcome, isInitialLoad, deletedPostIds)` with the seven states, reusing the PII-free `GlobalTimelinePost` projection (its `toUi` / `toCardModel` / post-detail target mappers made `internal`).
+- [x] 4.2 `screens/profile/ProfilePostsViewModel.kt` (source = `Authored(userId)` / `Liked`):
   - `uiState` via `combine(outcome, initialLoad, deletedPostIds)`; `deletedPostIds` is a REQUIRED param;
   - `isRefreshing`, `reload()` (indicator) and `refresh()` (silent, guarded);
   - a REQUIRED `viewerFollows: Flow<Boolean?>` constructor input = `ProfileViewModel.settledFollowedByViewer` (new; the follow state only while no toggle is in flight; `flowOf(null)` for the self lists), reloading on a change after the first non-null value;
@@ -60,13 +60,13 @@
   - the shared `InlineLikeController` / `LoadMoreController` / `TimelineReportController` / `TimelineBlockController` / `TimelineDeleteController`;
   - `deleteActionFor` / `reportActionFor` / `blockActionFor` per surface, fail-closed;
   - `authorUserIdForPost`.
-- [ ] 4.3 commonTest `ProfilePostsUiStateTest` + `ProfilePostsViewModelTest`: every projection state; the deleted filter + emptied list; load-more appends; silent refresh never passes Loading; a resume after load-more issues no read; a resume during the initial load issues no second read; a settled follow change reloads (none while in flight), also end to end through a real `ProfileViewModel` with the follow POST held; the PII sentinel check on the projection; `ProfileViewModel.settledFollowedByViewer` (null before load, stays put while in flight); the kebab matrix (self posts delete-only, other posts report-only, liked own delete / others report+block); unresolved self id → no actions; delete optimistic + failure restore (the failure one-shot raised exactly once); block in Disukai drops the author; a card tap yields the `PostDetailTarget` with `distanceM = null`.
-- [ ] 4.4 `PostDeletionCrossSurfaceTest`: a delete made elsewhere drops the post from a Postingan VM and a Disukai VM over one `FakePostDeleteBackend`, with no list refetch (`mobile-post-deletion` scenario).
+- [x] 4.3 commonTest `ProfilePostsUiStateTest` + `ProfilePostsViewModelTest`: every projection state; the deleted filter + emptied list; load-more appends; silent refresh never passes Loading; a resume after load-more issues no read; a resume during the initial load issues no second read; a settled follow change reloads (none while in flight), also end to end through a real `ProfileViewModel` with the follow POST held; the PII sentinel check on the projection; `ProfileViewModel.settledFollowedByViewer` (null before load, stays put while in flight); the kebab matrix (self posts delete-only, other posts report-only, liked own delete / others report+block); unresolved self id → no actions; delete optimistic + failure restore (the failure one-shot raised exactly once); block in Disukai drops the author; a card tap yields the `PostDetailTarget` with `distanceM = null`.
+- [x] 4.4 `PostDeletionCrossSurfaceTest`: a delete made elsewhere drops the post from a Postingan VM and a Disukai VM over one `FakePostDeleteBackend`, with no list refetch (`mobile-post-deletion` scenario).
 
 ## 5. Mobile — screen
 
 - [ ] 5.1 `PostFeedList`: add an optional `header: (LazyListScope.() -> Unit)? = null` slot rendered before the posts (feeds unchanged). Split the list-state kit into public in-list bodies (`ListLoadingContent` / `ListMessageContent` / `ListErrorContent`) that the existing wrappers call; existing list-state tests stay green.
-- [ ] 5.2 `ui/components/LocalDateLabel.kt`: `localMonthYear(instantIso)` + `monthShortLabel(month)` with `month_short_*` resources. Add the Indonesian `groupedCount` helper (`ui/components/CountLabel.kt`). commonTest both (zone seam: WIB month boundary; an unparseable `joinedAt` → null).
+- [x] 5.2 `ui/components/LocalDateLabel.kt`: `localMonthYear(instantIso)` + `monthShortLabel(month)` with `month_short_*` resources. Add the Indonesian `groupedCount` helper (`ui/components/CountLabel.kt`). commonTest both (zone seam: WIB month boundary; an unparseable `joinedAt` → null).
 - [ ] 5.3 `ProfileScreen` frame-3 header (consult mockup frame 3 + the `mockup-measure.sh` annex):
   - avatar 84 dp left + name / Premium badge / handle;
   - bio;

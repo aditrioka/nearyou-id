@@ -62,6 +62,19 @@ class ProfileViewModel(
             .map { it.toUiState() }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), state.value.toUiState())
 
+    /**
+     * The viewer's follow of the profile owner once SETTLED: null until the profile loads and while a follow
+     * toggle is in flight (the uiState's `followedByViewer` is optimistic and flips before the POST lands).
+     * Read-only sibling input for the profile's post-list ViewModels (docs/11 § 2.2), which re-read the list
+     * when it changes, so following a private user opens their posts and unfollowing re-gates them.
+     */
+    val settledFollowedByViewer: StateFlow<Boolean?> =
+        state
+            .map { s ->
+                val profile = (s.outcome as? ProfileOutcome.Loaded)?.profile
+                if (profile == null || s.isFollowInFlight) null else s.optimisticFollowed ?: profile.followedByViewer
+            }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     init {
         resolveAndLoad()
     }

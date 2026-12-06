@@ -56,7 +56,8 @@ class ProfileRepositoryTest {
                     respond(
                         """
                         {"userId":"u1","username":"raka.jkt","displayName":"Raka","bio":null,"followerCount":3,
-                         "followingCount":5,"isSelf":false,"followedByViewer":true,"isPremium":true}
+                         "followingCount":5,"postCount":1204,"joinedAt":"2026-02-14T03:00:00Z",
+                         "locationCity":"Jakarta Selatan","isSelf":false,"followedByViewer":true,"isPremium":true}
                         """.trimIndent(),
                         HttpStatusCode.OK,
                         JSON,
@@ -67,6 +68,9 @@ class ProfileRepositoryTest {
             assertEquals(3, loaded.profile.followerCount)
             assertEquals(true, loaded.profile.isPremium)
             assertEquals(true, loaded.profile.followedByViewer)
+            assertEquals(1204, loaded.profile.postCount)
+            assertEquals("2026-02-14T03:00:00Z", loaded.profile.joinedAt)
+            assertEquals("Jakarta Selatan", loaded.profile.locationCity)
         }
 
     @Test

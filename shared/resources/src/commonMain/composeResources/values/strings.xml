@@ -448,6 +448,31 @@
     <string name="profile_not_found">Pengguna tidak ditemukan.</string>
     <string name="profile_action_user_unavailable">Pengguna tidak tersedia.</string>
     <string name="profile_action_failed">Gagal. Coba lagi.</string>
+    <!-- profile-post-tabs (mockup frame 3): the header stat row + join date, the Postingan / Disukai tabs and
+         their empty / private states. The month abbreviations feed "Gabung Feb 2026". -->
+    <string name="profile_stat_posts">Postingan</string>
+    <string name="profile_stat_followers">Pengikut</string>
+    <string name="profile_stat_following">Mengikuti</string>
+    <string name="profile_joined" formatted="true">Gabung %1$s %2$d</string>
+    <string name="profile_tab_posts">Postingan</string>
+    <string name="profile_tab_liked">Disukai</string>
+    <string name="profile_posts_empty_self">Kamu belum membuat postingan.</string>
+    <string name="profile_posts_empty_other">Belum ada postingan.</string>
+    <string name="profile_liked_empty">Postingan yang kamu sukai akan muncul di sini.</string>
+    <string name="profile_private_title">Profil ini privat</string>
+    <string name="profile_private_body">Ikuti untuk melihat postingannya.</string>
+    <string name="month_short_jan">Jan</string>
+    <string name="month_short_feb">Feb</string>
+    <string name="month_short_mar">Mar</string>
+    <string name="month_short_apr">Apr</string>
+    <string name="month_short_mei">Mei</string>
+    <string name="month_short_jun">Jun</string>
+    <string name="month_short_jul">Jul</string>
+    <string name="month_short_agu">Agu</string>
+    <string name="month_short_sep">Sep</string>
+    <string name="month_short_okt">Okt</string>
+    <string name="month_short_nov">Nov</string>
+    <string name="month_short_des">Des</string>
     <!-- profile-edit (mockup frame 8 + the frame-3 self-profile button). The moderated copy is the
          canonical keyword-moderation message (post_edit_error_moderated / the backend envelope). -->
     <string name="profile_edit_action">Edit Profil</string>
