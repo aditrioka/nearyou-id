@@ -1,7 +1,7 @@
 # mobile-notifications-list Specification
 
 ## Purpose
-The mobile in-app notifications surface — the Notifikasi bottom-nav section's `NotificationsScreen` and its supporting seam (`NotificationsApiClient` / `NotificationsRepository` behind a `NotificationsFlow` interface / a shell-`NavEntry`-scoped `NotificationsViewModel` / a Compose-free `NotificationsUiState` projection) over the **shipped** `/api/v1/notifications` read API. It renders the authenticated caller's notification feed (loading / content / empty / error states; type-keyed generic-actor Bahasa Indonesia copy + `body_data` excerpts; the `actor_user_id` / `target_id` UUID is never rendered or logged), with optimistic mark-read / mark-all-read (per-id revert on transport failure) and pull-to-refresh, parsing the SHIPPED mixed-case wire (opaque base64url `next_cursor`, non-null `body_data`, `{count}`, `{marked_read}`, `204`/`404 not_found`) — guarded by a negative-regression test against the stale `in-app-notifications` spec. Cursor load-more (infinite scroll) is wired (the list appends pages on scroll-to-end via the shared `LoadMoreController`). Tapping a row also deep-links to its target (post detail, profile, or chat thread, resolved from the row's `(type, target_type, target_id, actor)`): a reply target opens its parent post focused on the reply via `GET /api/v1/replies/{reply_id}/post`, and an actor-less `chat_message_redacted` opens its thread with the partner read from `GET /api/v1/conversations/{conversation_id}`; a failed by-id read shows a transient "tidak tersedia" affordance instead of navigating ([#379](https://github.com/aditrioka/nearyou-id/issues/379)). Actor-username rendering ([#194](https://github.com/aditrioka/nearyou-id/issues/194)) and live unread-badge updates ([#197](https://github.com/aditrioka/nearyou-id/issues/197)) remain explicitly deferred.
+The mobile in-app notifications surface — the Notifikasi bottom-nav section's `NotificationsScreen` and its supporting seam (`NotificationsApiClient` / `NotificationsRepository` behind a `NotificationsFlow` interface / a shell-`NavEntry`-scoped `NotificationsViewModel` / a Compose-free `NotificationsUiState` projection) over the **shipped** `/api/v1/notifications` read API. It renders the authenticated caller's notification feed (loading / content / empty / error states; type-keyed Bahasa Indonesia copy that names the actor in bold — display name, else username, from the list's read-time `actor_display_name` / `actor_username` — falling back to generic-actor copy for system or masked actors, + `body_data` excerpts; the `actor_user_id` / `target_id` UUID is never rendered or logged), with optimistic mark-read / mark-all-read (per-id revert on transport failure) and pull-to-refresh, parsing the SHIPPED mixed-case wire (opaque base64url `next_cursor`, non-null `body_data`, `{count}`, `{marked_read}`, `204`/`404 not_found`) — guarded by a negative-regression test against the stale `in-app-notifications` spec. Cursor load-more (infinite scroll) is wired (the list appends pages on scroll-to-end via the shared `LoadMoreController`). Tapping a row also deep-links to its target (post detail, profile, or chat thread, resolved from the row's `(type, target_type, target_id, actor)`): a reply target opens its parent post focused on the reply via `GET /api/v1/replies/{reply_id}/post`, and an actor-less `chat_message_redacted` opens its thread with the partner read from `GET /api/v1/conversations/{conversation_id}`; a failed by-id read shows a transient "tidak tersedia" affordance instead of navigating ([#379](https://github.com/aditrioka/nearyou-id/issues/379)). Actor-name rendering shipped with `notification-actor-identity` ([#194](https://github.com/aditrioka/nearyou-id/issues/194)); live unread-badge updates ([#197](https://github.com/aditrioka/nearyou-id/issues/197)) remain explicitly deferred.
 ## Requirements
 ### Requirement: NotificationsScreen renders the in-app notifications surface
 
@@ -36,7 +36,7 @@ The mobile app SHALL ship a composable `NotificationsScreen` (file: `mobile/app/
 ### Requirement: Response DTOs mirror the SHIPPED notifications wire
 
 `NotificationsApiClient` SHALL define `@Serializable` response DTOs whose wire field names match the **shipped** backend serialization in `backend/ktor/src/main/kotlin/id/nearyou/app/notifications/NotificationRoutes.kt` (`NotificationListResponse` / `NotificationDto`) — which is **mixed-case, NOT uniformly snake_case** — and which the stale `in-app-notifications` spec prose does NOT accurately describe. The mobile DTOs MUST be generated from that shipped source. Specifically:
-- `NotificationDto`: bare (camelCase, no `@SerialName`) `id` (String), `type` (String); `@SerialName` snake_case `actor_user_id` (String?, nullable), `target_type` (String?, nullable), `target_id` (String?, nullable), `body_data` (a non-null JSON object — the backend defaults absent/invalid to `{}`; the DTO field is non-nullable), `created_at` (String), `read_at` (String?, nullable).
+- `NotificationDto`: bare (camelCase, no `@SerialName`) `id` (String), `type` (String); `@SerialName` snake_case `actor_user_id` (String?, nullable), `actor_username` (String?, nullable, default null), `actor_display_name` (String?, nullable, default null), `target_type` (String?, nullable), `target_id` (String?, nullable), `body_data` (a non-null JSON object — the backend defaults absent/invalid to `{}`; the DTO field is non-nullable), `created_at` (String), `read_at` (String?, nullable).
 - `NotificationListResponse`: `items: List<NotificationDto>`, `@SerialName("next_cursor") nextCursor: String? = null` where `next_cursor` is an **opaque base64url token** (NOT an ISO timestamp).
 - The unread-count response DTO SHALL parse `{ "count": <Long> }` (NOT `unread_count`); the read-all response DTO SHALL parse `{ "marked_read": <Int> }` (NOT `marked`).
 
@@ -58,30 +58,11 @@ The shared `Json` (`ignoreUnknownKeys = true`, `explicitNulls = false`) SHALL be
 - **GIVEN** a MockEngine returning an item with `body_data` present as `{}` and a top-level body with no `next_cursor`
 - **THEN** parsing succeeds AND `bodyData` is a non-null empty JSON object AND `nextCursor` is null
 
-### Requirement: Notification row renders type-keyed generic-actor copy, with no PII, tolerating every enum value
+#### Scenario: Actor identity fields parse when present and default to null when absent
 
-Each notification row SHALL render type-keyed Bahasa Indonesia copy via `stringResource`, derived from `NotificationDto.type` plus `body_data` excerpts (e.g. `post_excerpt`, `reply_excerpt`, `preview`). Because the shipped list endpoint returns only `actor_user_id` (a UUID) and NO actor username, rows SHALL render a **generic actor** ("Seseorang …") and SHALL NEVER render the raw `actor_user_id` or `target_id` UUID in any UI node, nor log it. (This includes `chat_message`, which `docs/03-UX-Design.md` renders as "Pesan baru dari {username}" — v1 drops to generic copy WITHOUT the `{username}`, e.g. "Pesan baru", pending the deferred actor-username enrichment. The `notif_chat_message` string is type-distinct but carries no actor handle.) The row SHALL map at minimum `post_liked`, `post_replied`, `followed`, `post_auto_hidden`, and `chat_message` to distinct copy, and SHALL render a safe generic fallback (e.g. "Notifikasi baru") for the remaining reserved `type` values AND for any unknown/future `type` value (no crash). A row's read/unread state (derived from `read_at`) SHALL be visually distinct. A row whose `body_data` is missing its expected excerpt key SHALL render the base type copy without crashing.
-
-#### Scenario: actor_user_id and target_id UUIDs are not in the rendered tree
-
-- **GIVEN** a loaded `post_liked` row with `actor_user_id = "11111111-1111-1111-1111-111111111111"`, `target_id = "22222222-2222-2222-2222-222222222222"`, and `body_data = {"post_excerpt":"halo dunia"}`
-- **WHEN** the row is rendered
-- **THEN** the rendered tree contains NO node whose text contains either UUID AND contains the generic `post_liked` copy AND the excerpt "halo dunia"
-
-#### Scenario: Unknown type renders the generic fallback without crashing
-
-- **WHEN** a row has `type = "some_future_type"` not in the known set
-- **THEN** the row renders the generic fallback copy (`stringResource`) AND no exception is thrown
-
-#### Scenario: Missing body_data excerpt renders base copy without crashing
-
-- **WHEN** a `post_liked` row has `body_data = {}` (no `post_excerpt` key)
-- **THEN** the row renders the base `post_liked` copy AND no exception is thrown
-
-#### Scenario: Read vs unread rows are visually distinct
-
-- **GIVEN** one row with `read_at = null` and one with `read_at` set
-- **THEN** the two rows render with a distinguishable read/unread treatment (e.g. an unread indicator present on the first and absent on the second)
+- **GIVEN** a MockEngine returning one item with `actor_username = "bob_x"` and `actor_display_name = "Bob Builder"` and a second item with neither key (the masked / system case)
+- **WHEN** the response is parsed
+- **THEN** the first item exposes `actorUsername = "bob_x"` and `actorDisplayName = "Bob Builder"` AND the second item's `actorUsername` and `actorDisplayName` are null AND parsing does not fail
 
 ### Requirement: Fetch outcome mapping is HTTP-status-driven with no generic fallthrough
 
@@ -291,7 +272,7 @@ The mobile app SHALL resolve a tapped notification to a deep-link destination as
 - **`target_type = "reply"`** (the dynamic reply case of `post_auto_hidden`) → fetch the parent post via `GET /api/v1/replies/{target_id}/post`, and on a visible result go to the post-detail destination with `focusReplyId = target_id`. See § "Reply-target and actor-less chat notifications deep-link via by-id reads".
 - **`followed`** (`target_type` absent, `actor_user_id` present) → the actor's profile destination (`onOpenProfile(actor_user_id)`), with NO fetch (the profile screen fetches its own data).
 - **`chat_message`** (`target_type = "message"`, `actor_user_id` present) → the chat-thread destination, addressed by `body_data.conversation_id`.
-  - The notifications wire carries no actor display name, so the resolution SHALL fetch the partner's display identity via the SHIPPED `user-profile-read` read (`GET /api/v1/users/{actor_user_id}`; the sender of a 1:1 chat message IS the partner).
+  - The notifications wire's actor identity (`actor_username` / `actor_display_name`) carries no Premium flag and is masked under a block, so the resolution SHALL fetch the partner's display identity via the SHIPPED `user-profile-read` read (`GET /api/v1/users/{actor_user_id}`; the sender of a 1:1 chat message IS the partner).
   - It SHALL then invoke `onOpenChatThread(conversation_id, partnerUsername, partnerDisplayName, partnerIsPremium)`, where `partnerIsPremium` is the read's `isPremium` (the thread header's Premium badge).
   - If that profile fetch fails (`404`/IO), the resolution SHALL still invoke `onOpenChatThread(conversation_id, "", "", false)`. The conversation (messages) is independently valid, so the thread top bar degrades to its existing blank-name placeholder rather than blocking a reachable conversation.
 - **`chat_message_redacted`** (`target_type = "message"`, `actor_user_id` = NULL, `body_data.conversation_id` present) → fetch the conversation via `GET /api/v1/conversations/{conversation_id}`, and on success go to the chat-thread destination with the read partner fields. On failure there is NO destination and the "Percakapan tidak tersedia" affordance shows. See § "Reply-target and actor-less chat notifications deep-link via by-id reads". A `chat_message` row whose sender account was since hard-deleted (`actor_user_id` set NULL by the column's `ON DELETE SET NULL`) is indistinguishable from it on the wire and takes this same path.
@@ -509,4 +490,58 @@ The two cases `mobile-notifications-deep-link-targets` deferred SHALL now naviga
 - **GIVEN** a `chat_message_redacted` row whose `GET /api/v1/conversations/{conversation_id}` returns `404` (or a non-200 / IO failure)
 - **WHEN** the row is tapped
 - **THEN** the row is marked read AND the "Percakapan tidak tersedia" affordance is shown AND no navigation destination is invoked
+
+### Requirement: Notification row renders type-keyed actor-named copy with a generic fallback, with no UUID, tolerating every enum value
+
+Each notification row SHALL render type-keyed Bahasa Indonesia copy via `stringResource`, derived from `NotificationDto.type` plus `body_data` excerpts (e.g. `post_excerpt`, `reply_excerpt`, `preview`). For the four actor-bearing types the row SHALL name the actor: `post_liked` → "{name} menyukai postingan kamu", `post_replied` → "{name} membalas postingan kamu", `followed` → "{name} mulai mengikuti kamu", `chat_message` → "Pesan baru dari {name}" (formatted `:shared:resources` strings `notif_post_liked_actor` / `notif_post_replied_actor` / `notif_followed_actor` / `notif_chat_message_actor`), with `{name}` rendered bold (mockup frame 4) at the placeholder position and wrapped in invisible Unicode isolate marks (U+2068 … U+2069), so a right-to-left name cannot change the line's paragraph direction. `{name}` SHALL be the item's `actor_display_name` when non-blank, else its `actor_username` when non-blank; when both are null/blank (system row, or an actor the backend masked — deleted / shadow-banned / blocked either way) the row SHALL render the existing generic-actor copy ("Seseorang …" / "Pesan baru"). The `NotificationRow` projection carries the resolved name as a display string (`actorName`), never the UUID. Rows SHALL NEVER render the raw `actor_user_id` or `target_id` UUID in any UI node, nor log it. The row SHALL map at minimum `post_liked`, `post_replied`, `followed`, `post_auto_hidden`, and `chat_message` to distinct copy, and SHALL render a safe generic fallback (e.g. "Notifikasi baru") for the remaining reserved `type` values AND for any unknown/future `type` value (no crash). A row's read/unread state (derived from `read_at`) SHALL be visually distinct. A row whose `body_data` is missing its expected excerpt key SHALL render the base type copy without crashing.
+
+#### Scenario: actor_user_id and target_id UUIDs are not in the rendered tree
+
+- **GIVEN** a loaded `post_liked` row with `actor_user_id = "11111111-1111-1111-1111-111111111111"`, `target_id = "22222222-2222-2222-2222-222222222222"`, and `body_data = {"post_excerpt":"halo dunia"}`
+- **WHEN** the row is rendered
+- **THEN** the rendered tree contains NO node whose text contains either UUID AND contains the generic `post_liked` copy AND the excerpt "halo dunia"
+
+#### Scenario: Unknown type renders the generic fallback without crashing
+
+- **WHEN** a row has `type = "some_future_type"` not in the known set
+- **THEN** the row renders the generic fallback copy (`stringResource`) AND no exception is thrown
+
+#### Scenario: Missing body_data excerpt renders base copy without crashing
+
+- **WHEN** a `post_liked` row has `body_data = {}` (no `post_excerpt` key)
+- **THEN** the row renders the base `post_liked` copy AND no exception is thrown
+
+#### Scenario: Read vs unread rows are visually distinct
+
+- **GIVEN** one row with `read_at = null` and one with `read_at` set
+- **THEN** the two rows render with a distinguishable read/unread treatment (e.g. an unread indicator present on the first and absent on the second)
+
+#### Scenario: A visible actor's display name is rendered in the copy
+
+- **GIVEN** a loaded `post_liked` row with `actor_display_name = "Bob Builder"` and `actor_username = "bob_x"`
+- **WHEN** the row is rendered
+- **THEN** the rendered tree contains the text "Bob Builder menyukai postingan kamu" with "Bob Builder" in a bold span AND does not contain "Seseorang"
+
+#### Scenario: Username is the fallback when the display name is blank
+
+- **GIVEN** a loaded `followed` row with `actor_display_name = ""` and `actor_username = "bob_x"`
+- **WHEN** the row is rendered
+- **THEN** the rendered tree contains "bob_x mulai mengikuti kamu"
+
+#### Scenario: chat_message names the sender, bolding the name slot
+
+- **GIVEN** a loaded `chat_message` row with `actor_display_name = "Pesan"` (a name that also occurs in the surrounding copy)
+- **WHEN** the row is rendered
+- **THEN** the rendered tree contains "Pesan baru dari Pesan" (the isolate marks aside) AND the bold span covers exactly the trailing name slot, not the leading word "Pesan"
+
+#### Scenario: A masked or absent identity falls back to the generic copy
+
+- **GIVEN** a loaded `post_replied` row with an `actor_user_id` but no `actor_username` and no `actor_display_name`
+- **WHEN** the row is rendered
+- **THEN** the rendered tree contains the generic `post_replied` copy ("Seseorang membalas postingan kamu") AND no UUID
+
+#### Scenario: The projection resolves the actor name display-name-first
+
+- **WHEN** `notificationsUiState` projects items with (display "Bob Builder", username "bob_x"), (display blank, username "bob_x"), and (neither)
+- **THEN** the rows' `actorName` values are `"Bob Builder"`, `"bob_x"`, and `null` respectively
 
