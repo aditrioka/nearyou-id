@@ -137,7 +137,7 @@ class NotificationsUiStateTest {
     }
 
     @Test
-    fun `actor name resolves display name first, then username, else null`() {
+    fun `actor name resolves display name first then username else null`() {
         val rows =
             assertIs<NotificationsUiState.Content>(
                 notificationsUiState(
