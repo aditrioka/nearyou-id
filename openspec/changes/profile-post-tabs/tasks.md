@@ -100,16 +100,16 @@
 
 ## 6. Docs
 
-- [ ] 6.1 `docs/02-Product.md` § User Profiles: profile post tabs (Postingan for everyone, Disukai self-only), header post count / location (newest visible post's city) / join date, the private-profile follower gate on the profile post list.
-- [ ] 6.2 `docs/03-UX-Design.md`: § Profile / Account UX gets the tab, empty and private copy; § Post Delete UX's kebab bullet gains the profile lists; § Block User UX notes that another user's Postingan cards carry only "Laporkan" (blocking the owner stays on the profile header kebab).
-- [ ] 6.3 `docs/05-Implementation.md`:
+- [x] 6.1 `docs/02-Product.md` § User Profiles: profile post tabs (Postingan for everyone, Disukai self-only), header post count / location (newest visible post's city) / join date, the private-profile follower gate on the profile post list.
+- [x] 6.2 `docs/03-UX-Design.md`: § Profile / Account UX gets the tab, empty and private copy; § Post Delete UX's kebab bullet gains the profile lists; § Block User UX notes that another user's Postingan cards carry only "Laporkan" (blocking the owner stays on the profile header kebab).
+- [x] 6.3 `docs/05-Implementation.md`:
   - the § Layer 2 rate-limit table row "Profile post list / liked list: no limit (operator decision 2026-12-06)";
   - the search query's private gate with the grace term (task 2.8);
   - the canonical author-list and liked-list SQL (beside the Global query);
   - the follows-gate note at § Follows made concrete (profile post list + header location + liked list + search);
   - § Effective private: the formula with the grace term, the list of gates, and the shared `effectivePrivateSql` fragment;
   - no new index.
-- [ ] 6.4 `docs/11-Engineering-Standards.md` § 2.1: register the list-state kit's in-list bodies (a list that renders a state below its own items uses the bodies, never a private copy).
+- [x] 6.4 `docs/11-Engineering-Standards.md` § 2.1: register the list-state kit's in-list bodies (a list that renders a state below its own items uses the bodies, never a private copy).
 
 ## 7. Gate, review, verification
 
