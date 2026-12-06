@@ -83,7 +83,7 @@ Keyset `(p.created_at, p.id) < (?, ?)`, `ORDER BY created_at DESC, id DESC`, `LI
   - other read: `COUNT(*) FROM visible_posts WHERE author_id = target`;
   - self read: `COUNT(*) FROM posts WHERE author_id = self AND deleted_at IS NULL`, which matches what each list renders.
   - Like the follower counts it is a raw aggregate: not viewer-block-filtered (a blocked pair 404s anyway), and also shown for a gated private profile.
-- `joinedAt: String`: the ISO-8601 `users.created_at`. Client-formatted to "Gabung Feb 2026" in the device zone. Alternative considered: server-side month truncation → rejected. Post `createdAt` instants are already public at full precision, and the device-zone month must be computed client-side anyway.
+- `joinedAt: String?`: the ISO-8601 `users.created_at` (nullable in V2 with `DEFAULT NOW()`, so absent only for a hand-inserted NULL). Client-formatted to "Gabung Feb 2026" in the device zone. Alternative considered: server-side month truncation → rejected. Post `createdAt` instants are already public at full precision, and the device-zone month must be computed client-side anyway.
 - `locationCity: String?`: the `NULLIF(city_name, '')` of the newest post in the same set the list shows.
   - Other read: `NULL` when the target is effectively private and not followed. The gate expression is shared verbatim with D2.
   - Omitted on the wire when null (`explicitNulls = false`).
@@ -173,6 +173,7 @@ The formula, which now appears in several SQL literals, moves into one shared fr
 - **Two-query author read (access, then list) races a block** → the list query repeats the block NOT-INs, so a block landing in between still excludes the rows.
 - **Header `postCount` after an own-post delete** → the count is never adjusted locally. A server-confirmed delete (not the optimistic removal) triggers one silent profile re-read, so a failed delete never shows a wrong count.
 - **Header location staleness after a follow** → the follow toggle does not re-read the profile (shipped contract), so a newly visible location appears on the next resume or pull-to-refresh. The list itself reloads on the follow change.
+- **`joinedAt` is the exact `users.created_at`** → it could let someone link accounts created in the same batch. Accepted by operator decision (2026-12-06): exact value, no truncation. The client shows only month and year.
 - **`COUNT(*)` per profile read** → index-served (`posts_author_idx`) per author; fine at MVP scale. A denormalised counter can come later if profiling shows a need.
 
 ## Migration Plan

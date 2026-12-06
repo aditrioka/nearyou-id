@@ -85,7 +85,7 @@ The JSON above shows the logical shape. A consuming client MUST treat an absent 
 
 ### Requirement: joinedAt is the account creation instant
 
-`joinedAt` MUST be the target's `users.created_at`, serialized as an ISO-8601 UTC instant string (`java.time.Instant.toString()`). It MUST be present on both self and other-user reads. Clients format it to a month and year in the device time zone.
+`joinedAt` MUST be the target's `users.created_at`, serialized as an ISO-8601 UTC instant string (`java.time.Instant.toString()`). It MUST be present on both self and other-user reads. The one exception: `users.created_at` has `DEFAULT NOW()` but no `NOT NULL`, so a row holding NULL omits the key instead of failing the read. Clients format it to a month and year in the device time zone.
 
 #### Scenario: joinedAt round-trips the creation instant
 - **GIVEN** T's `created_at` is `2026-02-14T03:00:00Z`
