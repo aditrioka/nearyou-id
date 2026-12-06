@@ -29,7 +29,8 @@
 - [x] 4.3 Local E2E (verify-loop, Android, E2E slot from the parent session): permanently ban a test user via the local admin (`POST /admin/users/{id}/ban`) → the app's sign-in shows the permanent copy + "Ajukan banding" → submit → pending; re-open → pending on entry; `/admin/appeals` lists the appeal with `action_type = permanent_ban`. SEBELUM/SESUDAH evidence kept out of the repo
 - [x] 4.4 Review per CLAUDE.md lens rules (moderation/auth path → four lenses in two waves of two)
 - [ ] 4.5 CI green including `ios-test`
+- [x] 4.6 Staging smoke moved to post-merge (operator decision 2026-12-05: staging smokes run on the automatic `main` deploy so branch deploys do not clobber each other). The local E2E (4.3) exercised backend, admin and mobile together, including the D5 re-ban path.
 
 ## 5. Archive
 
-- [ ] 5.1 Hand-edit the `mobile-appeal` Purpose (permanent-ban appellants use the in-app form, no longer routed to support); grep `openspec/specs` for "TBD - created by archiving"
+- [x] 5.1 Hand-edit the `mobile-appeal` Purpose (permanent-ban appellants use the in-app form, no longer routed to support); grep `openspec/specs` for "TBD - created by archiving"

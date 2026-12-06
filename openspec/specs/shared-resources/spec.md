@@ -129,7 +129,7 @@ The `:shared:resources` module SHALL provide a foundational set of Bahasa Indone
 - `cta_signin_google`: "Masuk dengan Google" (the user-facing primary CTA per [`docs/03-UX-Design.md`](../../../../docs/03-UX-Design.md) § Auth Flow)
 - `signin_screen_title`: "Masuk ke NearYouID"
 - `signin_error_no_account`: "Akun belum terdaftar. Daftar dulu lewat pembaruan aplikasi berikutnya." (Mobile #3 temporary copy; **as of Mobile #4 this string is no longer rendered on the `404` path** — the `mobile-auth-signin` `404` handler now navigates to `AgeGateScreen`. The string is retained in the catalog for now; full removal or repurpose-to-network-edge is an implementation-time decision per the `mobile-age-gate-screen` design Open Questions)
-- `signin_error_banned`: "Akun kamu telah dinonaktifkan. Hubungi support jika ini keliru." (matching [`docs/03-UX-Design.md`](../../../../docs/03-UX-Design.md) § Suspension UX permanent-ban wording byte-identical)
+- `signin_error_banned`: "Akun kamu telah dinonaktifkan secara permanen. Kamu bisa mengajukan banding jika menurutmu ini keliru." (matching [`docs/03-UX-Design.md`](../../../../docs/03-UX-Design.md) § Suspension UX permanent-ban wording byte-identical; re-worded from the earlier "Hubungi support" copy by `mobile-permanent-ban-appeal` (#503), since a permanent ban now pairs with the in-app appeal entry)
 - `signin_error_network`: "Tidak bisa terhubung. Periksa koneksi internet kamu." (REUSED by the Mobile #4 signup flow for its `5xx` / network / `503` retryable-error path — generic network copy, no new key)
 - `signin_error_token_invalid`: "Sesi Google bermasalah. Coba lagi." (REUSED by the Mobile #4 signup flow for its terminal `invalid_id_token` path — generic Google-session copy, no new key)
 - `signin_loading`: "Sedang masuk…"
@@ -171,7 +171,7 @@ Text content for all strings SHALL match the Bahasa Indonesia copy in [`docs/03-
 - **THEN** the text is exactly `"Masuk dengan Google"` (matching [`docs/03-UX-Design.md`](../../../../docs/03-UX-Design.md) § Auth Flow paragraph beginning `1. Android: "Masuk dengan Google"`)
 
 - **WHEN** reading the `<string name="signin_error_banned">` value
-- **THEN** the text is exactly `"Akun kamu telah dinonaktifkan. Hubungi support jika ini keliru."` (matching [`docs/03-UX-Design.md`](../../../../docs/03-UX-Design.md) § Suspension UX byte-identical)
+- **THEN** the text is exactly `"Akun kamu telah dinonaktifkan secara permanen. Kamu bisa mengajukan banding jika menurutmu ini keliru."` (matching [`docs/03-UX-Design.md`](../../../../docs/03-UX-Design.md) § Suspension UX byte-identical)
 
 - **WHEN** reading the `<string name="account_separation_disclosure">` value
 - **THEN** the text is exactly `"Akun Google dan akun Apple terpisah. Satu identifier = satu akun NearYouID"` (matching [`docs/03-UX-Design.md`](../../../../docs/03-UX-Design.md) § Auth Flow paragraph beginning `**Account separation disclosure**` byte-identical)
