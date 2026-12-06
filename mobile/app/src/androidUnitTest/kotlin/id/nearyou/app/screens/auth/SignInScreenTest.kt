@@ -37,7 +37,8 @@ private const val CTA_RETRY = "Coba lagi"
 private const val TITLE = "Masuk ke NearYouID"
 private const val DISCLOSURE = "Akun Google dan akun Apple terpisah. Satu identifier = satu akun NearYouID"
 private const val ERR_NO_ACCOUNT = "Akun belum terdaftar. Daftar dulu lewat pembaruan aplikasi berikutnya."
-private const val ERR_BANNED = "Akun kamu telah dinonaktifkan. Hubungi support jika ini keliru."
+private const val ERR_BANNED =
+    "Akun kamu telah dinonaktifkan secara permanen. Kamu bisa mengajukan banding jika menurutmu ini keliru." // signin_error_banned
 private const val ERR_SUSPENDED = "Akun kamu sedang ditangguhkan sementara. Kamu bisa mengajukan banding." // signin_error_suspended
 private const val ERR_NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
 private const val SESSION_EXPIRED = "Sesi kamu berakhir. Masuk lagi untuk lanjut." // signin_session_expired
@@ -227,7 +228,7 @@ class SignInScreenTest {
             }
             onNodeWithText(CTA_GOOGLE).performClick()
             waitForIdle()
-            // Suspension copy (not the permanent-ban "Hubungi support" copy).
+            // Suspension copy (not the permanent-ban copy).
             onNodeWithText(ERR_SUSPENDED).assertExists()
             onNodeWithText(ERR_BANNED).assertDoesNotExist()
             onNodeWithText(APPEAL_ENTRY).assertExists()
@@ -237,27 +238,41 @@ class SignInScreenTest {
         }
     }
 
-    // appeal-sign-in-ban-distinction — a PERMANENT ban (null suspended_until) shows the "Hubungi support"
-    // copy and NO appeal entry (the support path). The negative guard for the suspension-only entry.
+    // mobile-permanent-ban-appeal (#503, mobile-appeal "Permanent ban surfaces the appeal entry") — a PERMANENT
+    // ban (null suspended_until) shows the permanent-ban copy (not the suspension copy) AND the "Ajukan
+    // banding" entry, and tapping the entry invokes onOpenAppeal.
     @Test
-    fun permanentBanOutcome_showsSupportCopyAndHidesAppealEntry() {
+    fun permanentBanOutcome_showsPermanentCopyAndAppealEntry_andTapInvokesOnOpenAppeal() {
         installKoin(SignInOutcome.Banned(suspendedUntil = null))
+        var appealTaps = 0
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { SignInScreen(onSignedIn = {}, onNoAccount = {}) } } }
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        SignInScreen(onSignedIn = {}, onNoAccount = {}, onOpenAppeal = { appealTaps++ })
+                    }
+                }
+            }
             onNodeWithText(CTA_GOOGLE).performClick()
             waitForIdle()
             onNodeWithText(ERR_BANNED).assertExists()
             onNodeWithText(ERR_SUSPENDED).assertDoesNotExist()
-            onNodeWithText(APPEAL_ENTRY).assertDoesNotExist()
+            onNodeWithText(APPEAL_ENTRY).assertExists()
+            onNodeWithText(APPEAL_ENTRY).performClick()
+            waitForIdle()
+            assertEquals(1, appealTaps, "tapping the appeal entry opens the appeal screen")
         }
     }
 
-    // Negative guard — a non-banned (un-actioned) outcome shows NO appeal entry.
+    // Negative guard — a non-banned (un-actioned) outcome shows NO appeal entry. The CTA is tapped so the
+    // Cancelled outcome is actually held (a non-null outcome), which is what the `is Banned` gate must reject.
     @Test
     fun nonBannedOutcome_hidesAppealEntry() {
         installKoin(SignInOutcome.Cancelled)
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { SignInScreen(onSignedIn = {}, onNoAccount = {}) } } }
+            onNodeWithText(CTA_GOOGLE).performClick()
+            waitForIdle()
             onNodeWithText(APPEAL_ENTRY).assertDoesNotExist()
         }
     }

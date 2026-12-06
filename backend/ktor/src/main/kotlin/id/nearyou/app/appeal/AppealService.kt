@@ -2,6 +2,7 @@ package id.nearyou.app.appeal
 
 import id.nearyou.app.core.domain.ratelimit.computeTTLToNextReset
 import id.nearyou.app.infra.repo.UserRepository
+import id.nearyou.app.infra.repo.UserRow
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -69,19 +70,38 @@ class AppealService(
         }
 
         // Server-derived action_type: timed suspension vs permanent ban.
-        val actionType = if (user.suspendedUntil == null) ACTION_PERMANENT_BAN else ACTION_SUSPENSION
-        return when (val result = appeals.insertPending(userId, actionType, appealText)) {
+        return when (val result = appeals.insertPending(userId, actionTypeOf(user), appealText)) {
             is JdbcAppealRepository.InsertResult.Inserted -> SubmitOutcome.Created(result.id)
             // A concurrent submission won the partial-unique race backstop.
             JdbcAppealRepository.InsertResult.PendingConflict -> SubmitOutcome.AlreadyPending
         }
     }
 
-    /** The caller's most-recent appeal (the pull-only decision-outcome surface), or null. */
-    suspend fun latestStatus(userId: UUID): AppealRow? = appeals.findLatest(userId)
+    /**
+     * The caller's appeal for their CURRENT moderation action (the pull-only decision-outcome surface), or
+     * null. While the caller is banned, a decided appeal that provably belongs to an EARLIER action is skipped,
+     * so a re-banned user gets the form instead of a stale read-only decision (#503): an `approved` one (an
+     * approval lifts the ban, so a live ban is a newer action) or a `rejected` one whose `action_type` differs
+     * from the live one (an escalation). A non-banned caller still reads its decision (the post-unban
+     * `appeal_decided` notification path).
+     */
+    suspend fun latestStatus(userId: UUID): AppealRow? {
+        val latest = appeals.findLatest(userId) ?: return null
+        if (latest.status == STATUS_PENDING) return latest
+        val user = withContext(dbDispatcher) { users.findById(userId) } ?: return latest
+        if (!user.isBanned) return latest
+        // ponytail: a same-type rejection (a rejected suspension that lapsed before a new suspension, or a
+        // rejected permanent ban later lifted and re-imposed) stays ambiguous without a ban-start timestamp, so
+        // it is still returned; exact scoping needs that column (a migration, #632).
+        val stale = latest.status == STATUS_APPROVED || latest.actionType != actionTypeOf(user)
+        return if (stale) null else latest
+    }
+
+    private fun actionTypeOf(user: UserRow): String = if (user.suspendedUntil == null) ACTION_PERMANENT_BAN else ACTION_SUSPENSION
 
     private companion object {
         const val STATUS_PENDING = "pending"
+        const val STATUS_APPROVED = "approved"
         const val ACTION_SUSPENSION = "suspension"
         const val ACTION_PERMANENT_BAN = "permanent_ban"
     }

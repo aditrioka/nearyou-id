@@ -142,6 +142,25 @@ class AppealEndpointsTest : StringSpec({
         }
     }
 
+    fun setBan(
+        userId: UUID,
+        banned: Boolean,
+        suspendedUntil: Instant?,
+    ) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("UPDATE users SET is_banned = ?, suspended_until = ? WHERE id = ?").use { ps ->
+                ps.setBoolean(1, banned)
+                if (suspendedUntil != null) {
+                    ps.setTimestamp(2, Timestamp.from(suspendedUntil))
+                } else {
+                    ps.setNull(2, Types.TIMESTAMP_WITH_TIMEZONE)
+                }
+                ps.setObject(3, userId)
+                ps.executeUpdate()
+            }
+        }
+    }
+
     fun cleanup(vararg ids: UUID) {
         dataSource.connection.use { conn ->
             ids.forEach { id ->
@@ -340,6 +359,71 @@ class AppealEndpointsTest : StringSpec({
             }
         } finally {
             cleanup(none, pending, rejected)
+        }
+    }
+
+    // mobile-permanent-ban-appeal (#503): the status read scopes to the CURRENT action, so a re-banned user
+    // gets the form (has_appeal=false) instead of a stale read-only decision from an earlier action.
+    "own-status: banned again after an approved appeal → has_appeal=false, and the new ban is appealable" {
+        val uid = seedUser(banned = true, suspendedUntil = Instant.now().plus(7, ChronoUnit.DAYS))
+        try {
+            withAppeals {
+                postAppeal(jwtIssuer.issueAppealToken(uid, 0), "first ban").status shouldBe HttpStatusCode.Created
+                decideLatest(uid, "approved")
+                // Same action type again (a new suspension), so only the approved rule can hide the old decision.
+                setBan(uid, banned = true, suspendedUntil = Instant.now().plus(7, ChronoUnit.DAYS))
+                Json.parseToJsonElement(getAppeal(jwtIssuer.issueAppealToken(uid, 0)).bodyAsText())
+                    .jsonObject["has_appeal"]!!.jsonPrimitive.content shouldBe "false"
+                postAppeal(jwtIssuer.issueAppealToken(uid, 0), "second ban").status shouldBe HttpStatusCode.Created
+                actionTypeOf(uid) shouldBe "suspension"
+            }
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "own-status: a rejected suspension appeal after an escalation to a permanent ban → has_appeal=false" {
+        val uid = seedUser(banned = true, suspendedUntil = Instant.now().plus(7, ChronoUnit.DAYS))
+        try {
+            withAppeals {
+                postAppeal(jwtIssuer.issueAppealToken(uid, 0), "suspension").status shouldBe HttpStatusCode.Created
+                decideLatest(uid, "rejected", reason = "Insufficient grounds.")
+                setBan(uid, banned = true, suspendedUntil = null)
+                Json.parseToJsonElement(getAppeal(jwtIssuer.issueAppealToken(uid, 0)).bodyAsText())
+                    .jsonObject["has_appeal"]!!.jsonPrimitive.content shouldBe "false"
+            }
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "own-status: a pending appeal is returned even after an escalation (the form would only 409)" {
+        val uid = seedUser(banned = true, suspendedUntil = Instant.now().plus(7, ChronoUnit.DAYS))
+        try {
+            withAppeals {
+                postAppeal(jwtIssuer.issueAppealToken(uid, 0), "suspension").status shouldBe HttpStatusCode.Created
+                setBan(uid, banned = true, suspendedUntil = null)
+                val body = Json.parseToJsonElement(getAppeal(jwtIssuer.issueAppealToken(uid, 0)).bodyAsText()).jsonObject
+                body["status"]!!.jsonPrimitive.content shouldBe "pending"
+                body["action_type"]!!.jsonPrimitive.content shouldBe "suspension"
+            }
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "own-status: a rejected permanent-ban appeal under the same live permanent ban is still returned" {
+        val uid = seedUser(banned = true, suspendedUntil = null)
+        try {
+            withAppeals {
+                postAppeal(jwtIssuer.issueAppealToken(uid, 0), "permanent").status shouldBe HttpStatusCode.Created
+                decideLatest(uid, "rejected", reason = "Upheld.")
+                val body = Json.parseToJsonElement(getAppeal(jwtIssuer.issueAppealToken(uid, 0)).bodyAsText()).jsonObject
+                body["status"]!!.jsonPrimitive.content shouldBe "rejected"
+                body["action_type"]!!.jsonPrimitive.content shouldBe "permanent_ban"
+            }
+        } finally {
+            cleanup(uid)
         }
     }
 

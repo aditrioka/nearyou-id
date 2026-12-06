@@ -161,8 +161,9 @@ fun SignInScreen(
                 modifier = Modifier.padding(top = 16.dp),
             )
         }
-        // content-moderation-appeal: a banned/suspended user gets an "Ajukan banding" entry that opens the
-        // appeal surface (which reads the limited appeal token AuthRepository stashed from the 403 body).
+        // content-moderation-appeal: every banned user (suspension OR permanent ban — #503) gets an "Ajukan
+        // banding" entry that opens the appeal surface (which reads the limited appeal token AuthRepository
+        // stashed from the 403 body).
         if (uiState.showAppealEntry) {
             TextButton(
                 onClick = {

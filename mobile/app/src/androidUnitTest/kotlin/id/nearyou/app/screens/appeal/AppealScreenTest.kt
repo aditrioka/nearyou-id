@@ -73,6 +73,9 @@ private const val COUNTER_FULL = "1000/1000"
 private const val SESSION_REDIRECT = "Mengalihkan ke halaman masuk…" // timeline_session_redirect
 private const val CTA_GOOGLE = "Masuk dengan Google" // cta_signin_google
 private const val ERR_SUSPENDED = "Akun kamu sedang ditangguhkan sementara. Kamu bisa mengajukan banding." // signin_error_suspended
+private const val ERR_BANNED =
+    "Akun kamu telah dinonaktifkan secara permanen. Kamu bisa mengajukan banding jika menurutmu ini keliru." // signin_error_banned
+private val PERMANENT_BAN = SignInOutcome.Banned(suspendedUntil = null)
 
 /**
  * Render + behavior coverage of `AppealScreen` via the Robolectric-backed CMP UI runner (task 5.5). Drives
@@ -352,21 +355,24 @@ class AppealScreenTest {
     }
 
     /**
-     * The real banned path through the real [TestNavHost] back stack (`[SignInRoute, AppealRoute]`): a suspended
-     * sign-in → "Ajukan banding" → [act] re-routes to sign-in. The kept `SignInRoute` entry (same content key, so
+     * The real banned path through the real [TestNavHost] back stack (`[SignInRoute, AppealRoute]`): a banned
+     * (suspended or permanent) sign-in → "Ajukan banding" → [act] re-routes to sign-in. The kept `SignInRoute` entry (same content key, so
      * its ViewModel survives the `replaceAll`) must show a fresh, actionable sign-in — enabled CTA, no stale
      * suspension banner or appeal entry — and the dead appeal token must be gone (#581).
      */
-    private fun ComposeUiTest.assertBannedPathReSignInLandsOnAFreshSignIn(act: ComposeUiTest.() -> Unit) {
+    private fun ComposeUiTest.assertBannedPathReSignInLandsOnAFreshSignIn(
+        banner: String = ERR_SUSPENDED,
+        act: ComposeUiTest.() -> Unit,
+    ) {
         setContent { KoinContext { TestNavHost(SignInRoute) } }
         onNodeWithText(CTA_GOOGLE).performClick()
         waitForIdle()
-        onNodeWithText(ERR_SUSPENDED).assertExists()
+        onNodeWithText(banner).assertExists()
         onNodeWithTag(SIGNIN_APPEAL_TAG).performClick()
         waitForIdle()
         act()
         waitForIdle()
-        onNodeWithText(ERR_SUSPENDED).assertDoesNotExist()
+        onNodeWithText(banner).assertDoesNotExist()
         onNodeWithTag(SIGNIN_APPEAL_TAG).assertDoesNotExist()
         onNodeWithText(CTA_GOOGLE).assertIsEnabled().performClick()
         waitForIdle()
@@ -422,6 +428,55 @@ class AppealScreenTest {
             onNodeWithText(CTA_GOOGLE).assertIsNotEnabled()
             assertEquals("tok-1", appealSession.peek(), "a back keeps the still-valid token for a re-open")
         }
+    }
+
+    // mobile-permanent-ban-appeal (#503) — the permanent-ban path through the real TestNavHost: sign-in 403 with
+    // a null suspended_until → the permanent copy + "Ajukan banding" → the same action-agnostic form → submit →
+    // pending (mobile-appeal "Permanently-banned user submits an appeal from the sign-in screen").
+    @Test
+    fun permanentBanPath_entryOpensTheForm_andSubmitShowsPending() {
+        installKoin(status = AppealStatusOutcome.None, submit = AppealSubmitOutcome.Submitted("a1"), signIn = PERMANENT_BAN)
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(SignInRoute) } }
+            onNodeWithText(CTA_GOOGLE).performClick()
+            waitForIdle()
+            onNodeWithText(ERR_BANNED).assertExists()
+            onNodeWithTag(SIGNIN_APPEAL_TAG).performClick()
+            waitForIdle()
+            onNodeWithText(INTRO).assertExists()
+            onNodeWithTag(APPEAL_FIELD_TAG).performTextInput("Mohon tinjau ulang pemblokiran permanen ini.")
+            waitForIdle()
+            onNodeWithTag(APPEAL_SUBMIT_TAG).performClick()
+            waitForIdle()
+            onNodeWithText(PENDING_TITLE).assertExists()
+            assertEquals("tok-1", appealSession.peek(), "the submit used (and kept) the 403's appeal token")
+        }
+    }
+
+    // mobile-appeal "Permanently-banned user with a pending appeal sees its status": the on-entry read wins over
+    // the form, so no re-submit is offered.
+    @Test
+    fun permanentBanPath_pendingOnEntry_showsTheStatus_notTheForm() {
+        installKoin(status = AppealStatusOutcome.Pending(actionType = "permanent_ban", createdAt = null), signIn = PERMANENT_BAN)
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(SignInRoute) } }
+            onNodeWithText(CTA_GOOGLE).performClick()
+            waitForIdle()
+            onNodeWithTag(SIGNIN_APPEAL_TAG).performClick()
+            waitForIdle()
+            onNodeWithText(PENDING_TITLE).assertExists()
+            onNodeWithTag(APPEAL_FIELD_TAG).assertDoesNotExist()
+            onNodeWithTag(APPEAL_SUBMIT_TAG).assertDoesNotExist()
+        }
+    }
+
+    // mobile-appeal "Permanent-ban entry with no appeal token routes to re-sign-in": no token + no stored session
+    // resolves to the screen-routed redirect (the repository short-circuit, no request — AppealRepositoryTest), and
+    // the kept SignInRoute lands on a fresh, usable sign-in.
+    @Test
+    fun permanentBanPath_noAppealToken_landsOnAFreshSignIn() {
+        installKoin(status = AppealStatusOutcome.SessionExpired(viaSession = false), token = null, signIn = PERMANENT_BAN)
+        runComposeUiTest { assertBannedPathReSignInLandsOnAFreshSignIn(banner = ERR_BANNED) {} }
     }
 
     @Test
