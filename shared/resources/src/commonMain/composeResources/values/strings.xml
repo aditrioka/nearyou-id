@@ -404,8 +404,6 @@
          Counts are static (lists deferred). Report categories mirror docs/03-UX-Design.md § Report UX;
          block copy mirrors docs/03 § Block User UX. The neutral follow-TargetGone / generic-failure copy
          is direction-less (the constant 404 carries no cause). -->
-    <string name="profile_followers_count" formatted="true">%1$d Pengikut</string>
-    <string name="profile_following_count" formatted="true">%1$d Mengikuti</string>
     <string name="profile_premium_badge">Premium</string>
     <string name="profile_premium_badge_icon_description">Akun Premium</string>
     <string name="profile_follow">Ikuti</string>

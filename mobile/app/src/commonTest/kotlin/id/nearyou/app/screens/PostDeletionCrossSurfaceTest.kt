@@ -143,8 +143,16 @@ class PostDeletionCrossSurfaceTest {
             val backend = FakePostDeleteBackend()
             val lists =
                 FakeProfilePostsFlow(
-                    userPosts = ProfilePostsOutcome.Loaded(listOf(fakeGlobalPost(id = "P", authorUserId = "self"), fakeGlobalPost(id = "A")), null),
-                    likedPosts = ProfilePostsOutcome.Loaded(listOf(fakeGlobalPost(id = "P", authorUserId = "self"), fakeGlobalPost(id = "B")), null),
+                    userPosts =
+                        ProfilePostsOutcome.Loaded(
+                            listOf(fakeGlobalPost(id = "P", authorUserId = "self"), fakeGlobalPost(id = "A")),
+                            null,
+                        ),
+                    likedPosts =
+                        ProfilePostsOutcome.Loaded(
+                            listOf(fakeGlobalPost(id = "P", authorUserId = "self"), fakeGlobalPost(id = "B")),
+                            null,
+                        ),
                 )
 
             fun listVm(source: ProfilePostsSource) =

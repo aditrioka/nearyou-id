@@ -16,17 +16,22 @@ class FakeProfilePostsFlow(
     /** When set, every call suspends on it first (to observe in-flight states). */
     var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+    /** When true, every call yields once before answering, like a real HTTP read (screen tests). */
+    var suspendLikeNetwork = false
+
     override suspend fun loadUserPosts(
         userId: String,
         cursor: String?,
     ): ProfilePostsOutcome {
         userPostsCalls += userId to cursor
+        if (suspendLikeNetwork) kotlinx.coroutines.yield()
         gate?.await()
         return userPostsQueue.removeFirstOrNull() ?: userPosts
     }
 
     override suspend fun loadLikedPosts(cursor: String?): ProfilePostsOutcome {
         likedPostsCalls += cursor
+        if (suspendLikeNetwork) kotlinx.coroutines.yield()
         gate?.await()
         return likedPostsQueue.removeFirstOrNull() ?: likedPosts
     }

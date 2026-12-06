@@ -296,6 +296,12 @@ fun appEntryProvider(
                 onOpenChatThread = { conversationId, partnerUsername, partnerDisplayName, partnerIsPremium ->
                     backStack.add(ChatThreadRoute(conversationId, partnerUsername, partnerDisplayName, partnerIsPremium))
                 },
+                // profile-post-tabs: the profile list's cards open post-detail (the ONE target→route mapping), the
+                // reply shortcut focuses the composer, an identity tap opens that author, the like cap opens the paywall.
+                onOpenPost = { target -> backStack.add(target.toRoute()) },
+                onOpenPostReply = { target -> backStack.add(target.toRoute(focusReplyComposer = true)) },
+                onOpenProfile = { authorUserId -> backStack.add(ProfileRoute(authorUserId)) },
+                onActivatePremium = backStack::openPaywall,
             )
         }
         entry<FollowListRoute> { route ->

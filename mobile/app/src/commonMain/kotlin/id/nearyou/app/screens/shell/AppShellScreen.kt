@@ -246,6 +246,12 @@ fun AppShellScreen(
                         onSettings = onOpenSettings,
                         onEditProfile = onOpenEditProfile,
                         onOpenFollowList = onOpenFollowList,
+                        // profile-post-tabs: the self lists' card taps / reply shortcut / identity tap / like-cap
+                        // paywall reuse the Home feed's root-stack pushes.
+                        onOpenPost = onOpenPost,
+                        onOpenPostReply = onOpenPostReply,
+                        onOpenProfile = onOpenProfile,
+                        onActivatePremium = onActivatePremium,
                     )
             }
         }

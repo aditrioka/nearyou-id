@@ -76,7 +76,8 @@ class ProfilePostsViewModelTest {
         next: String? = null,
     ) = ProfilePostsOutcome.Loaded(posts.toList(), next)
 
-    private fun ProfilePostsViewModel.ids(): List<String> = (uiState.value as? ProfilePostsUiState.Content)?.posts?.map { it.id } ?: emptyList()
+    private fun ProfilePostsViewModel.ids(): List<String> =
+        (uiState.value as? ProfilePostsUiState.Content)?.posts?.map { it.id } ?: emptyList()
 
     private fun page(
         prefix: String,
@@ -278,7 +279,8 @@ class ProfilePostsViewModelTest {
 
     @Test
     fun noKebabActionBeforeTheSelfIdResolves() {
-        val viewModel = vm(FakeProfilePostsFlow(likedPosts = loaded(fakeGlobalPost(id = "p1", authorUserId = other))), ProfilePostsSource.Liked)
+        val viewModel =
+            vm(FakeProfilePostsFlow(likedPosts = loaded(fakeGlobalPost(id = "p1", authorUserId = other))), ProfilePostsSource.Liked)
         assertNull(viewModel.deleteActionFor("p1", selfUserId = null))
         assertNull(viewModel.reportActionFor("p1", selfUserId = null))
         assertNull(viewModel.blockActionFor("p1", selfUserId = null))
@@ -295,7 +297,10 @@ class ProfilePostsViewModelTest {
     @Test
     fun anotherUsersPostinganOffersOnlyReport() {
         val viewModel =
-            vm(FakeProfilePostsFlow(userPosts = loaded(fakeGlobalPost(id = "theirs", authorUserId = other))), ProfilePostsSource.Authored(other))
+            vm(
+                FakeProfilePostsFlow(userPosts = loaded(fakeGlobalPost(id = "theirs", authorUserId = other))),
+                ProfilePostsSource.Authored(other),
+            )
         assertNull(viewModel.deleteActionFor("theirs", self))
         assertNotNull(viewModel.reportActionFor("theirs", self))
         assertNull(viewModel.blockActionFor("theirs", self), "blocking the owner stays on the profile header kebab")
@@ -305,7 +310,9 @@ class ProfilePostsViewModelTest {
     fun disukaiOffersDeleteOnOwnPosts_andReportPlusBlockOnOthers() {
         val viewModel =
             vm(
-                FakeProfilePostsFlow(likedPosts = loaded(fakeGlobalPost(id = "P1", authorUserId = self), fakeGlobalPost(id = "P2", authorUserId = other))),
+                FakeProfilePostsFlow(
+                    likedPosts = loaded(fakeGlobalPost(id = "P1", authorUserId = self), fakeGlobalPost(id = "P2", authorUserId = other)),
+                ),
                 ProfilePostsSource.Liked,
             )
         assertNotNull(viewModel.deleteActionFor("P1", self))
@@ -344,7 +351,10 @@ class ProfilePostsViewModelTest {
     @Test
     fun confirmingRemovesTheCardBeforeTheServerAnswers_withOneDelete() {
         val backend = FakePostDeleteBackend().apply { gate = CompletableDeferred() }
-        val flow = FakeProfilePostsFlow(userPosts = loaded(fakeGlobalPost(id = "a", authorUserId = self), fakeGlobalPost(id = "P", authorUserId = self)))
+        val flow =
+            FakeProfilePostsFlow(
+                userPosts = loaded(fakeGlobalPost(id = "a", authorUserId = self), fakeGlobalPost(id = "P", authorUserId = self)),
+            )
         val viewModel = vm(flow, deleteBackend = backend)
 
         viewModel.deleteActionFor("P", self)!!.invoke()

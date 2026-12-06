@@ -47,7 +47,7 @@
 - [x] 3.2 `data/profile/ProfilePostsApiClient` + `ProfilePostsRepository` implementing `ProfilePostsFlow` (`loadUserPosts`, `loadLikedPosts`) → sealed `ProfilePostsOutcome`. Status-keyed, with the 403 `profile_private` code split; `CancellationException` rethrown; `GlobalPostDto` reused.
 - [x] 3.3 Koin: bind `ProfilePostsApiClient`, `ProfilePostsRepository`, `ProfilePostsFlow` in `di/MobileModule.kt`.
 - [x] 3.4 commonTest: `ProfilePostsApiClientTest` / `ProfilePostsRepositoryTest`. Cover 200 decode, 403 private vs 403 account_banned, 404, 400, terminal 401, 500, transport, cancellation, the liked path + cursor, and no `X-Session-Id`. Add a `FakeProfilePostsFlow`.
-- [ ] 3.5 commonTest `ProfilePostsKoinResolutionTest` (precedent `LikeFlowKoinResolutionTest`): the real `MobileModule` resolves `ProfilePostsFlow`.
+- [x] 3.5 androidUnitTest `ProfilePostsKoinResolutionTest` (beside its precedent `LikeFlowKoinResolutionTest`): the real `MobileModule` resolves `ProfilePostsFlow`.
 
 ## 4. Mobile — list ViewModel + state
 
@@ -65,15 +65,15 @@
 
 ## 5. Mobile — screen
 
-- [ ] 5.1 `PostFeedList`: add an optional `header: (LazyListScope.() -> Unit)? = null` slot rendered before the posts (feeds unchanged). Split the list-state kit into public in-list bodies (`ListLoadingContent` / `ListMessageContent` / `ListErrorContent`) that the existing wrappers call; existing list-state tests stay green.
+- [x] 5.1 `PostFeedList`: add an optional `header: (LazyListScope.() -> Unit)? = null` slot rendered before the posts (feeds unchanged). Split the list-state kit into public in-list bodies (`ListLoadingContent` / `ListMessageContent` / `ListErrorContent`) that the existing wrappers call; existing list-state tests stay green.
 - [x] 5.2 `ui/components/LocalDateLabel.kt`: `localMonthYear(instantIso)` + `monthShortLabel(month)` with `month_short_*` resources. Add the Indonesian `groupedCount` helper (`ui/components/CountLabel.kt`). commonTest both (zone seam: WIB month boundary; an unparseable `joinedAt` → null).
-- [ ] 5.3 `ProfileScreen` frame-3 header (consult mockup frame 3 + the `mockup-measure.sh` annex):
+- [x] 5.3 `ProfileScreen` frame-3 header (consult mockup frame 3 + the `mockup-measure.sh` annex):
   - avatar 84 dp left + name / Premium badge / handle;
   - bio;
   - the location · Gabung row;
   - the Postingan / Pengikut / Mengikuti stat row (followers / following stay tappable);
   - the existing Edit Profil / follow / message / kebab rows.
-- [ ] 5.4 `ProfileScreen` tabs + list:
+- [x] 5.4 `ProfileScreen` tabs + list:
   - a `PullToRefreshBox`;
   - the self `SecondaryTabRow` (`rememberSaveable` selection);
   - `viewModel(key = …)` tab VMs, with Disukai created lazily;
@@ -84,9 +84,9 @@
   - `ON_RESUME` → silent list refresh;
   - `ProfileViewModel.settledFollowedByViewer` passed as the Postingan VM's `viewerFollows` input;
   - the author-identity no-op for the shown profile.
-- [ ] 5.5 Hoist `onOpenPost` / `onOpenPostReply` / `onOpenProfile` / `onActivatePremium` on `ProfileScreen`. Wire them in `AppShellScreen` (Profil section) and the `ProfileRoute` entry in `AppEntryProvider`.
-- [ ] 5.6 Strings in `shared/resources` `strings.xml`: the tabs, the empty texts, private title/body, stat labels, `profile_joined`, `month_short_jan`…`month_short_des`. `SharedStringsCatalogTest` passes.
-- [ ] 5.7 Robolectric `ProfileScreenTest`:
+- [x] 5.5 Hoist `onOpenPost` / `onOpenPostReply` / `onOpenProfile` / `onActivatePremium` on `ProfileScreen`. Wire them in `AppShellScreen` (Profil section) and the `ProfileRoute` entry in `AppEntryProvider`.
+- [x] 5.6 Strings in `shared/resources` `strings.xml`: the tabs, the empty texts, private title/body, stat labels, `profile_joined`, `month_short_jan`…`month_short_des`. `SharedStringsCatalogTest` passes.
+- [x] 5.7 Robolectric `ProfileScreenTest`:
   - self shows both tabs, other shows no Disukai, Disukai loads once;
   - the empty self copy, the private state, the location + join row, the null-location row, the "1.204" post count;
   - own-post kebab → dialog → card gone + one DELETE.
@@ -96,7 +96,7 @@
   - Selectors by test tag: "Postingan" is both the stat label and the tab, the card kebab shares the header kebab's "Opsi lainnya" description, and the null-location row asserts the location icon's tag is absent.
   - Bind `FakeProfilePostsFlow` + `PostDeleteRepository` + the like/report/block seams in every test graph that composes `ProfileScreen`: `ProfileScreenTest`, both `AppShellScreenTest` graphs (the "Profil issues no new request" guard), `EditProfileScreenTest` (`ProfileRoute("self-id")`), and the instrumented `ProfileScreenInstrumentedTest` (`instrumented-test.yml`).
   - Any new `*ScreenTest` file joins `ProfileScreenTest` in the Release-variant exclude list.
-- [ ] 5.8 iOS: bind `ProfilePostsFlow` in `FlowTestKoin.flowTestDefaults`; keep `ProfileFlowIosTest` green.
+- [x] 5.8 iOS: bind `ProfilePostsFlow` in `FlowTestKoin.flowTestDefaults`; keep `ProfileFlowIosTest` green.
 
 ## 6. Docs
 

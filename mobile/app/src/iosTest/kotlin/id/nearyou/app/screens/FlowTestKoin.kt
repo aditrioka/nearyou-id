@@ -12,6 +12,8 @@ import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
 import id.nearyou.app.data.post.PostDeleteRepository
+import id.nearyou.app.data.profile.FakeProfilePostsFlow
+import id.nearyou.app.data.profile.ProfilePostsFlow
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.notifications.FakeNotificationsFlow
@@ -63,6 +65,8 @@ private val flowTestDefaults =
         single<SelfUserIdProvider> { FakeSelfUserIdProvider() }
         single<PostEditFlow> { FakePostEditFlow() }
         single<ProfileFlow> { FakeProfileFlow() }
+        // profile-post-tabs: a loaded profile reads its Postingan (and the self Disukai) list through this seam.
+        single<ProfilePostsFlow> { FakeProfilePostsFlow() }
         single<ConsentSnapshotStore> { InMemoryConsentSnapshotStore() }
         single<ConsentFlow> { FakeConsentFlow() }
         // The sign-in screen observes the appeal-token holder (its banned state lasts while a token is held).

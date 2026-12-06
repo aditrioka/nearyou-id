@@ -3,6 +3,7 @@ package id.nearyou.app.ui.components
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -37,6 +38,10 @@ import androidx.compose.ui.unit.dp
  * own post — #173, mobile-design-system § "A feed list stays pinned to the top when posts are prepended").
  * LazyColumn otherwise keeps the old first item's key in view, hiding the new post just above the viewport.
  * A scrolled-down viewer keeps their position.
+ *
+ * profile-post-tabs: the optional [header] slot renders items BEFORE the posts, so a host whose header must
+ * scroll with the list (the profile's header, tab row and in-list state body) stays on this one list. Null for
+ * the feeds (unchanged).
  */
 @Composable
 fun <T> PostFeedList(
@@ -63,6 +68,7 @@ fun <T> PostFeedList(
     reportActionOf: (T) -> (() -> Unit)? = { null },
     blockActionOf: (T) -> (() -> Unit)? = { null },
     deleteActionOf: (T) -> (() -> Unit)? = { null },
+    header: (LazyListScope.() -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
     LoadMoreOnScrollEnd(listState = listState, onLoadMore = onLoadMore)
@@ -85,6 +91,7 @@ fun <T> PostFeedList(
         // the last card's like/reply row never sits under it at scroll end (2026-06-10 audit, 06 low).
         contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
     ) {
+        header?.invoke(this)
         if (softLimitUpsell != null) {
             item {
                 SoftLimitBanner(onActivatePremium = softLimitUpsell)

@@ -129,7 +129,10 @@ class ProfilePostsViewModel(
         TimelineBlockController(
             blockSubmitter = blockSubmitter,
             scope = viewModelScope,
-            removeAuthorPosts = { authorUserId -> loadedPosts?.let { posts -> writePosts(posts.filterNot { it.authorUserId == authorUserId }) } },
+            removeAuthorPosts = {
+                    authorUserId ->
+                loadedPosts?.let { posts -> writePosts(posts.filterNot { it.authorUserId == authorUserId }) }
+            },
         )
     val blockTarget: StateFlow<TimelineBlockTarget?> = blockController.blockTarget
     val blockMessage: StateFlow<TimelineBlockMessage?> = blockController.blockMessage

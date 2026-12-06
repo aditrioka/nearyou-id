@@ -36,7 +36,8 @@ class ProfilePostsUiStateTest {
     @Test
     fun theCardProjectionCarriesNoAuthorUuidOrCoordinates() {
         val post = fakeGlobalPost(id = "p1", authorUserId = "AUTHOR-SENTINEL", latitude = -6.2101, longitude = 106.8456)
-        val content = assertIs<ProfilePostsUiState.Content>(profilePostsUiState(ProfilePostsOutcome.Loaded(listOf(post), null), false, none))
+        val content =
+            assertIs<ProfilePostsUiState.Content>(profilePostsUiState(ProfilePostsOutcome.Loaded(listOf(post), null), false, none))
         val rendered = content.toString()
         assertFalse(rendered.contains("AUTHOR-SENTINEL"), "the author UUID must not reach the UI state: $rendered")
         assertFalse(rendered.contains("-6.2101"), "latitude must not reach the UI state: $rendered")
