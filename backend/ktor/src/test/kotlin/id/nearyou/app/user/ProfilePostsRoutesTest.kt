@@ -681,11 +681,14 @@ class ProfilePostsRoutesTest : StringSpec({
             reply(replier.id, p)
             reply(banned.id, p) // a shadow-banned replier is not counted
             withApp {
-                for ((path, token, liked) in listOf(
-                    Triple("/api/v1/users/${v.id}/posts", v.token, true), // own list
-                    Triple("/api/v1/user/liked-posts", v.token, true),
-                    Triple("/api/v1/users/${v.id}/posts", replier.token, false), // another viewer
-                )) {
+                // (path, viewer token, expected liked_by_viewer): the own list, the liked list, another viewer's read.
+                val reads =
+                    listOf(
+                        Triple("/api/v1/users/${v.id}/posts", v.token, true),
+                        Triple("/api/v1/user/liked-posts", v.token, true),
+                        Triple("/api/v1/users/${v.id}/posts", replier.token, false),
+                    )
+                for ((path, token, liked) in reads) {
                     val post = call(path, token).second.obj().posts().single()
                     post["reply_count"]!!.jsonPrimitive.content shouldBe "1"
                     post["liked_by_viewer"]!!.jsonPrimitive.boolean shouldBe liked
