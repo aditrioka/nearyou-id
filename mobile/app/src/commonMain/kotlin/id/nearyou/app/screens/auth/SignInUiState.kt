@@ -23,7 +23,7 @@ enum class SignInCtaLabel {
  *  from this path per the `mobile-auth-signin` MODIFIED routing). */
 enum class SignInErrorBanner {
     /** `signin_error_banned` — a PERMANENT ban (403 `account_banned`, `suspended_until` null): the
-     *  "Hubungi support" copy, no appeal entry (appeal-sign-in-ban-distinction). */
+     *  permanent-ban copy, paired with the "Ajukan banding" appeal entry (mobile-permanent-ban-appeal). */
     BANNED,
 
     /** `signin_error_suspended` — a 7-day SUSPENSION (403 `account_banned`, non-null `suspended_until`):
@@ -65,9 +65,9 @@ fun signInUiState(
     }
     return when (outcome) {
         is SignInOutcome.Banned ->
-            // appeal-sign-in-ban-distinction: a non-null suspended_until ⇒ suspension (SUSPENDED copy
-            // pairing with the appeal entry); null ⇒ permanent ban (BANNED "Hubungi support" copy). Both
-            // disable the CTA (tap-rejected) to prevent a retry.
+            // appeal-sign-in-ban-distinction: a non-null suspended_until ⇒ suspension (SUSPENDED copy);
+            // null ⇒ permanent ban (BANNED copy). Both pair with the appeal entry and both disable the CTA
+            // (tap-rejected) to prevent a retry.
             SignInUiState(
                 SignInCtaLabel.GOOGLE,
                 ctaEnabled = false,

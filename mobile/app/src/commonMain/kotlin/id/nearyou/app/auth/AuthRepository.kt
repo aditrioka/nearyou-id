@@ -232,9 +232,9 @@ class AuthRepository(
                         // Capture is sub-state-independent — done BEFORE the suspension/permanent branch.
                         api.appealToken?.let { appealSession.set(it) }
                         // appeal-sign-in-ban-distinction: branch on `suspended_until` null-ness.
-                        // A non-null (parseable) timestamp ⇒ suspension (appeal entry + suspension copy);
-                        // null OR absent OR unparseable ⇒ permanent ban (support copy, no entry — the
-                        // safe degrade). `SignInOutcome.Banned` carries the parsed expiry so #208 can
+                        // A non-null (parseable) timestamp ⇒ suspension copy; null OR absent OR unparseable
+                        // ⇒ permanent-ban copy (the safe degrade). Both get the appeal entry; the server
+                        // re-derives eligibility on submit. `SignInOutcome.Banned` carries the parsed expiry so #208 can
                         // reuse it for a countdown without a second wire field.
                         SignInOutcome.Banned(suspendedUntil = parseSuspendedUntil(api.suspendedUntil))
                     }
@@ -389,9 +389,12 @@ sealed interface SignInOutcome {
      * `403 account_banned` — the matched account is under a moderation action. The sub-state is the
      * null-ness of [suspendedUntil] (appeal-sign-in-ban-distinction):
      * - **non-null** (the ISO-8601 suspension expiry, even if already in the past) ⇒ a 7-day
-     *   suspension → suspension copy + the "Ajukan banding" appeal entry (per `mobile-appeal`).
+     *   suspension → the suspension copy.
      * - **null** (a permanent ban, OR an older backend that omits / sends an unparseable field —
-     *   the safe degrade) ⇒ the permanent-ban "Hubungi support" copy, NO appeal entry.
+     *   the safe degrade) ⇒ the permanent-ban copy.
+     *
+     * Both sub-states surface the "Ajukan banding" appeal entry (per `mobile-appeal`,
+     * mobile-permanent-ban-appeal #503).
      *
      * The limited appeal token is captured into the appeal-session holder BEFORE this outcome is
      * built (capture is sub-state-independent). [suspendedUntil] is carried (not just a boolean) so

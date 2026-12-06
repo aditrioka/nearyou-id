@@ -16,7 +16,9 @@
     <string name="cta_signin_google">Masuk dengan Google</string>
     <string name="signin_screen_title">Masuk ke NearYouID</string>
     <string name="signin_error_no_account">Akun belum terdaftar. Daftar dulu lewat pembaruan aplikasi berikutnya.</string>
-    <string name="signin_error_banned">Akun kamu telah dinonaktifkan. Hubungi support jika ini keliru.</string>
+    <!-- mobile-permanent-ban-appeal (#503): a permanent ban (403 account_banned with no suspended_until,
+         also the safe degrade for an absent/unparseable one). Pairs with the "Ajukan banding" appeal entry. -->
+    <string name="signin_error_banned">Akun kamu telah dinonaktifkan secara permanen. Kamu bisa mengajukan banding jika menurutmu ini keliru.</string>
     <!-- appeal-sign-in-ban-distinction: shown on a 403 account_banned with a non-null suspended_until
          (a 7-day suspension, distinct from a permanent ban). Pairs with the "Ajukan banding" appeal
          entry — the suspended user can contest the action in-app. -->
@@ -626,8 +628,9 @@
     <string name="username_premium_gate_body">Ganti username adalah fitur Premium.</string>
     <string name="username_retained_banner" formatted="true">Username @%1$s tetap milikmu. Untuk mengubahnya lagi, aktifkan Premium.</string>
 
-    <!-- content-moderation-appeal (mobile-appeal). The ban/suspension appeal surface — docs/03 §228
-         ("appeal path via Settings") + docs/08 Open Decision #2. Reuses cta_retry / timeline_loading /
+    <!-- content-moderation-appeal (mobile-appeal). The ban/suspension appeal surface — docs/03 § Suspension UX
+         (the "Ajukan banding" entry on the banned sign-in screen, for a suspension and a permanent ban
+         alike) + docs/08 Open Decision #2. Reuses cta_retry / timeline_loading /
          timeline_session_redirect / signin_error_network / ic_nav_back (declared elsewhere). -->
     <string name="appeal_title">Ajukan banding</string>
     <string name="appeal_back_cd">Kembali</string>
@@ -649,7 +652,6 @@
     <string name="appeal_error_not_eligible">Tidak ada tindakan moderasi yang bisa dibanding saat ini.</string>
     <string name="appeal_error_rate_limited" formatted="true">Terlalu banyak permintaan. Coba lagi dalam %1$d menit.</string>
     <string name="appeal_error_invalid">Teks banding tidak valid (maksimal 1000 karakter).</string>
-    <string name="appeal_contact_support">Untuk pemblokiran permanen, hubungi support lewat email yang tertera di kebijakan kami.</string>
     <!-- mobile-nearby-radius-slider: the Premium-gated 4-position Nearby radius slider (10/20/50/100 km;
          docs/02-Product.md § Nearby Timeline). The upsell mirrors the search_premium_gate_body /
          settings_hide_distance_premium_only register; radius_value_km formats each km tick + the selected

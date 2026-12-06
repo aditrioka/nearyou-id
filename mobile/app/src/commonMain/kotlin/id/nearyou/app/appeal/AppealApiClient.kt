@@ -35,7 +35,7 @@ data class AppealCreatedResponseDto(
 
 /**
  * `200` own-status body — the shipped `AppealStatusResponse`. `has_appeal = false` (no fields) when the
- * caller has never appealed; otherwise the latest appeal's snake_case fields.
+ * caller has no appeal for their current action; otherwise that appeal's snake_case fields.
  */
 @Serializable
 data class AppealStatusResponseDto(

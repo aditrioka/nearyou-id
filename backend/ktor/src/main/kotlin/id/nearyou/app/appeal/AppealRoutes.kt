@@ -54,8 +54,9 @@ data class AppealStatusResponse(
  *    `429 rate_limited` (daily cap, with `Retry-After`). `appeal_text` is length-
  *    guarded ≤1000 code points BEFORE any DB work (→ `400 content_empty` /
  *    `content_too_long` via StatusPages).
- *  - `GET`  — the caller's latest appeal status (the pull-only decision-outcome
- *    surface), or `has_appeal = false` when they have never appealed.
+ *  - `GET`  — the caller's appeal status for their current action (the pull-only
+ *    decision-outcome surface), or `has_appeal = false` when they have never appealed
+ *    or only an earlier action's decision exists (`AppealService.latestStatus`).
  */
 fun Application.appealRoutes(
     service: AppealService,
