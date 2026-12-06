@@ -34,6 +34,9 @@ class FakePostDetailFlow(
     private val toggleGate: CompletableDeferred<Unit>? = null,
     private val replyGate: CompletableDeferred<Unit>? = null,
     private val deleteGate: CompletableDeferred<Unit>? = null,
+    // When set, every loadMoreReplies call suspends on it AFTER recording its cursor (a test holds a page
+    // in flight, moves the list, then releases it).
+    private val loadMoreGate: CompletableDeferred<Unit>? = null,
 ) : PostDetailFlow {
     private val loadMorePages = ArrayDeque(loadMoreRepliesPages)
 
@@ -81,6 +84,7 @@ class FakePostDetailFlow(
         cursor: String,
     ): RepliesOutcome {
         loadMoreRepliesCalls += cursor
+        loadMoreGate?.await()
         return if (loadMorePages.isEmpty()) RepliesOutcome.Loaded(emptyList(), nextCursor = null) else loadMorePages.removeFirst()
     }
 

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.runComposeUiTest
 import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.auth.SessionInvalidator
+import id.nearyou.app.chat.ConversationsApiClient
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
@@ -496,6 +497,7 @@ class AppShellScreenTest {
                             NotificationsApiClient(httpClient),
                             SinglePostApiClient(httpClient),
                             ProfileApiClient(httpClient),
+                            ConversationsApiClient(httpClient),
                         )
                     }
                     // The Profil section's profile read goes through this fake ProfileFlow (NOT the

@@ -1,5 +1,7 @@
 package id.nearyou.app.notifications
 
+import id.nearyou.app.chat.ConversationByIdResult
+import id.nearyou.app.chat.ConversationsApiClient
 import id.nearyou.app.post.PostTargetResolution
 import id.nearyou.app.post.SinglePostApiClient
 import id.nearyou.app.post.toPostTargetResolution
@@ -23,6 +25,7 @@ class NotificationsRepository(
     private val apiClient: NotificationsApiClient,
     private val singlePostApiClient: SinglePostApiClient,
     private val profileApiClient: ProfileApiClient,
+    private val conversationsApiClient: ConversationsApiClient,
     private val diagnosticLog: (String) -> Unit = {},
 ) : NotificationsFlow {
     override suspend fun loadFirstPage(): NotificationsOutcome =
@@ -117,6 +120,31 @@ class NotificationsRepository(
         singlePostApiClient.fetchFullPost(postId).toPostTargetResolution().also {
             // Type only — never the post id / body / any PII.
             if (it == PostTargetResolution.Unavailable) diagnosticLog("notifications_post_target_unavailable")
+        }
+
+    override suspend fun resolveReplyParent(replyId: String): PostTargetResolution =
+        singlePostApiClient.fetchReplyParentPost(replyId).toPostTargetResolution().also {
+            // Type only — never the reply id / body / any PII.
+            if (it == PostTargetResolution.Unavailable) diagnosticLog("notifications_reply_target_unavailable")
+        }
+
+    override suspend fun resolveConversationPartner(conversationId: String): PartnerResolution =
+        when (val result = conversationsApiClient.getConversation(conversationId)) {
+            // Display fields only — the partner's user UUID (`partner.id`) is dropped here, never carried on.
+            is ConversationByIdResult.Success ->
+                PartnerResolution.Resolved(
+                    username = result.body.partner.username,
+                    displayName = result.body.partner.displayName,
+                    isPremium = result.body.partner.isPremium,
+                )
+            is ConversationByIdResult.Unavailable -> {
+                // Status / outcome type only — never the conversation id.
+                diagnosticLog(
+                    "notifications_conversation_unavailable: " +
+                        (result.status?.let { "status=$it" } ?: "outcome=NetworkError"),
+                )
+                PartnerResolution.Unavailable
+            }
         }
 
     override suspend fun resolvePartner(userId: String): PartnerResolution =

@@ -13,6 +13,37 @@ import java.util.UUID
 import javax.sql.DataSource
 
 /**
+ * The conversation-list projection shared by [ChatRepository.listMyConversations] and
+ * [ChatRepository.findMyConversation]: the caller's active participation (`me`), the other active
+ * participant (`other`), and the partner identity via `LEFT JOIN visible_users` with COALESCE
+ * placeholders (shadow-banned / filtered partner → 'akun_dihapus'). Binds `?` = viewer twice.
+ * No `user_blocks` filter: chat history stays readable after a block (docs/02-Product.md:234). The lint
+ * allowlist marker is function-scoped, so each function that runs this literal carries its own
+ * `@allow-no-block-exclusion` comment; none is needed (or effective) on this top-level value.
+ */
+private val CONVERSATION_LIST_SELECT: String =
+    """
+    SELECT c.id AS conv_id,
+           c.created_at AS conv_created_at,
+           c.created_by AS conv_created_by,
+           c.last_message_at AS conv_last_message_at,
+           other.user_id AS partner_id,
+           COALESCE(u.username, 'akun_dihapus') AS partner_username,
+           COALESCE(u.display_name, 'Akun Dihapus') AS partner_display_name,
+           COALESCE(u.subscription_status = 'premium_active', FALSE) AS partner_is_premium
+      FROM conversations c
+      JOIN conversation_participants me
+        ON me.conversation_id = c.id
+       AND me.user_id = ?
+       AND me.left_at IS NULL
+      JOIN conversation_participants other
+        ON other.conversation_id = c.id
+       AND other.user_id <> ?
+       AND other.left_at IS NULL
+      LEFT JOIN visible_users u ON u.id = other.user_id
+    """.trimIndent()
+
+/**
  * Chat data-plane repository per `chat-foundation` design.
  *
  * **Lock layering (design.md § D1)**: [findOrCreate1to1] takes a per-user-pair advisory lock
@@ -192,28 +223,7 @@ open class ChatRepository(
         // @allow-no-block-exclusion: chat-history-readable-after-block
         val sql =
             buildString {
-                append(
-                    """
-                    SELECT c.id AS conv_id,
-                           c.created_at AS conv_created_at,
-                           c.created_by AS conv_created_by,
-                           c.last_message_at AS conv_last_message_at,
-                           other.user_id AS partner_id,
-                           COALESCE(u.username, 'akun_dihapus') AS partner_username,
-                           COALESCE(u.display_name, 'Akun Dihapus') AS partner_display_name,
-                           COALESCE(u.subscription_status = 'premium_active', FALSE) AS partner_is_premium
-                      FROM conversations c
-                      JOIN conversation_participants me
-                        ON me.conversation_id = c.id
-                       AND me.user_id = ?
-                       AND me.left_at IS NULL
-                      JOIN conversation_participants other
-                        ON other.conversation_id = c.id
-                       AND other.user_id <> ?
-                       AND other.left_at IS NULL
-                      LEFT JOIN visible_users u ON u.id = other.user_id
-                    """.trimIndent(),
-                )
+                append(CONVERSATION_LIST_SELECT)
                 if (cursor != null) {
                     // NULLS-LAST keyset pagination. The list is ordered:
                     //   last_message_at DESC NULLS LAST, created_at DESC, id DESC
@@ -256,27 +266,50 @@ open class ChatRepository(
                 ps.setInt(i, limit)
                 ps.executeQuery().use { rs ->
                     val out = mutableListOf<ConversationListRow>()
-                    while (rs.next()) {
-                        out +=
-                            ConversationListRow(
-                                conversation =
-                                    ConversationRow(
-                                        id = rs.getObject("conv_id", UUID::class.java),
-                                        createdAt = rs.getTimestamp("conv_created_at").toInstant(),
-                                        createdBy = rs.getObject("conv_created_by", UUID::class.java),
-                                        lastMessageAt = rs.getTimestamp("conv_last_message_at")?.toInstant(),
-                                    ),
-                                partnerId = rs.getObject("partner_id", UUID::class.java),
-                                partnerUsername = rs.getString("partner_username"),
-                                partnerDisplayName = rs.getString("partner_display_name"),
-                                partnerIsPremium = rs.getBoolean("partner_is_premium"),
-                            )
-                    }
+                    while (rs.next()) out += rs.toConversationListRow()
                     return out
                 }
             }
         }
     }
+
+    /**
+     * One of the caller's active conversations by id (`GET /api/v1/conversations/{conversation_id}`, the
+     * actor-less `chat_message_redacted` deep-link): the [listMyConversations] SELECT narrowed to `c.id`,
+     * so the participant joins, the partner masking and the no-block-filter posture cannot drift from the
+     * list. `null` when the conversation is unknown OR the caller is not an active participant (never
+     * joined, or left) — the route collapses both to one 404.
+     */
+    fun findMyConversation(
+        viewerId: UUID,
+        conversationId: UUID,
+    ): ConversationListRow? {
+        // @allow-no-block-exclusion: chat-history-readable-after-block
+        val sql = "$CONVERSATION_LIST_SELECT\n WHERE c.id = ?"
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(sql).use { ps ->
+                ps.setObject(1, viewerId)
+                ps.setObject(2, viewerId)
+                ps.setObject(3, conversationId)
+                ps.executeQuery().use { rs -> return if (rs.next()) rs.toConversationListRow() else null }
+            }
+        }
+    }
+
+    private fun ResultSet.toConversationListRow(): ConversationListRow =
+        ConversationListRow(
+            conversation =
+                ConversationRow(
+                    id = getObject("conv_id", UUID::class.java),
+                    createdAt = getTimestamp("conv_created_at").toInstant(),
+                    createdBy = getObject("conv_created_by", UUID::class.java),
+                    lastMessageAt = getTimestamp("conv_last_message_at")?.toInstant(),
+                ),
+            partnerId = getObject("partner_id", UUID::class.java),
+            partnerUsername = getString("partner_username"),
+            partnerDisplayName = getString("partner_display_name"),
+            partnerIsPremium = getBoolean("partner_is_premium"),
+        )
 
     /**
      * List messages in [conversationId] for [viewerId].

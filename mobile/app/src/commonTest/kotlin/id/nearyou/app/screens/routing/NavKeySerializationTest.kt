@@ -44,6 +44,8 @@ class NavKeySerializationTest {
                 samplePostDetailRoute(distanceM = 1234.5),
                 samplePostDetailRoute(distanceM = null),
                 samplePostDetailRoute(distanceM = null, focusReplyComposer = true),
+                // notification-reply-and-redaction-deep-link: the deep-link focus variant.
+                samplePostDetailRoute(distanceM = null, focusReplyId = "r9"),
                 // mobile-settings — the three parameterless settings routes (no identity payload).
                 SettingsRoute,
                 BlockedUsersRoute,
@@ -145,6 +147,25 @@ class NavKeySerializationTest {
         assertEquals("p1", decoded.postId)
     }
 
+    /** mobile-post-detail § "A payload predating focusReplyId still decodes" — a back stack serialized
+     *  BEFORE notification-reply-and-redaction-deep-link lacks the field; the null default keeps process-death
+     *  restore decoding (the detail simply does not scroll). The focus variant round-trips intact. */
+    @Test
+    fun postDetailRoute_payloadWithoutFocusReplyId_decodesToNull_andTheFocusVariantRoundTrips() {
+        val withoutFocus =
+            json
+                .encodeToString(navKeySerializer, samplePostDetailRoute(distanceM = 1234.5))
+                .replace(Regex(""","focusReplyId":("[^"]*"|null)"""), "")
+        val decoded = json.decodeFromString(navKeySerializer, withoutFocus) as PostDetailRoute
+        assertEquals(null, decoded.focusReplyId, "a pre-change payload decodes with the null default")
+        assertEquals("p1", decoded.postId)
+
+        val focused = samplePostDetailRoute(distanceM = null, focusReplyId = "r9")
+        val roundTripped =
+            json.decodeFromString(navKeySerializer, json.encodeToString(navKeySerializer, focused)) as PostDetailRoute
+        assertEquals(focused, roundTripped)
+    }
+
     /** The reply-shortcut variant survives the round-trip with the flag intact. */
     @Test
     fun postDetailRoute_replyShortcutVariant_roundTripsWithTheFlag() {
@@ -187,6 +208,7 @@ class NavKeySerializationTest {
         distanceM: Double?,
         focusReplyComposer: Boolean = false,
         imageUrl: String? = null,
+        focusReplyId: String? = null,
     ): PostDetailRoute =
         PostDetailRoute(
             postId = "p1",
@@ -200,5 +222,6 @@ class NavKeySerializationTest {
             authorDisplayName = "Raka Pratama",
             focusReplyComposer = focusReplyComposer,
             imageUrl = imageUrl,
+            focusReplyId = focusReplyId,
         )
 }

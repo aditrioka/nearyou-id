@@ -130,6 +130,8 @@ data class PostDetailRoute(
     val authorDisplayName: String = "",
     val focusReplyComposer: Boolean = false,
     val imageUrl: String? = null,
+    // notification-reply-and-redaction-deep-link: reply id detail scrolls to once; defaulted for old payloads.
+    val focusReplyId: String? = null,
 ) : NavKey
 
 /**

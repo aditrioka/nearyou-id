@@ -30,7 +30,7 @@ import org.koin.compose.koinInject
  * Navigation waits until [HomeRoute] is on the stack (the authenticated shell): a cold start from a
  * tap parks the signal through RootRouter routing (and an unauthenticated session parks it until
  * sign-in) instead of pushing a detail route over the auth flow. No-destination taps (resolver
- * `None` / post `Unavailable`) consume silently — the tap just opens the app.
+ * `None` / `Unavailable` (post or conversation)) consume silently — the tap just opens the app.
  */
 @Composable
 fun PushTapNavigationEffect(backStack: NavBackStack<NavKey>) {
@@ -54,7 +54,7 @@ fun PushTapNavigationEffect(backStack: NavBackStack<NavKey>) {
                 when (val res = resolver.resolve(intent)) {
                     is NotificationNavTargetResolver.Resolution.Target -> backStack.add(res.target.toNavKey())
                     // The tap only opens the app — no navigation, no blocking affordance.
-                    NotificationNavTargetResolver.Resolution.PostUnavailable,
+                    is NotificationNavTargetResolver.Resolution.Unavailable,
                     NotificationNavTargetResolver.Resolution.None,
                     -> Unit
                 }
@@ -67,7 +67,7 @@ fun PushTapNavigationEffect(backStack: NavBackStack<NavKey>) {
 
 /** Defensive parse of the wire `body_data` — empty / non-JSON / non-object degrades to `{}` (→ no chat
  *  destination), mirroring the display handler's malformed-payload posture. */
-private fun parseBodyData(routing: PushTapRouting): JsonElement {
+internal fun parseBodyData(routing: PushTapRouting): JsonElement {
     val raw = routing.bodyDataJson ?: return JsonObject(emptyMap())
     return try {
         Json.parseToJsonElement(raw)

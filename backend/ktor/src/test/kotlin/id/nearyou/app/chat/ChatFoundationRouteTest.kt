@@ -130,6 +130,16 @@ class ChatFoundationRouteTest : StringSpec({
         return id to token
     }
 
+    // A Premium partner makes `is_premium` discriminating: the real value (7.9.e) vs the masked FALSE (7.9.f).
+    fun makePremium(id: UUID) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("UPDATE users SET subscription_status = 'premium_active' WHERE id = ?").use { ps ->
+                ps.setObject(1, id)
+                ps.executeUpdate()
+            }
+        }
+    }
+
     fun seedBlock(
         blockerId: UUID,
         blockedId: UUID,
@@ -995,6 +1005,119 @@ class ChatFoundationRouteTest : StringSpec({
             }
         } finally {
             cleanup(a, b)
+        }
+    }
+
+    // ---- GET /conversations/{id} (notification-reply-and-redaction-deep-link) -----------------
+
+    suspend fun io.ktor.server.testing.ApplicationTestBuilder.getConversation(
+        id: String,
+        token: String?,
+    ): Pair<HttpStatusCode, String> {
+        val resp =
+            createClient { install(ClientCN) { json() } }.get("/api/v1/conversations/$id") {
+                if (token != null) header(HttpHeaders.Authorization, "Bearer $token")
+            }
+        return resp.status to resp.bodyAsText()
+    }
+
+    "7.9.e GET /conversations/{id} — active participant gets the nested list-item shape with the partner" {
+        val (a, ta) = seedUser()
+        val (b, _) = seedUser()
+        makePremium(b)
+        try {
+            val conv = createConversationDirect(a, b)
+            withChat {
+                val (status, body) = getConversation(conv.toString(), ta)
+                status shouldBe HttpStatusCode.OK
+                val o = Json.parseToJsonElement(body).jsonObject
+                o["conversation"]!!.jsonObject["id"]!!.jsonPrimitive.content shouldBe conv.toString()
+                o["conversation"]!!.jsonObject.containsKey("created_at") shouldBe true
+                val partner = o["partner"]!!.jsonObject
+                partner["id"]!!.jsonPrimitive.content shouldBe b.toString()
+                partner["username"]!!.jsonPrimitive.content shouldBe "ch_${b.toString().replace("-", "").take(8)}"
+                partner["display_name"]!!.jsonPrimitive.content shouldBe "Chat Endpoint Tester"
+                partner["is_premium"]!!.jsonPrimitive.booleanOrNull shouldBe true
+            }
+        } finally {
+            cleanup(a, b)
+        }
+    }
+
+    "7.9.f GET /conversations/{id} — shadow-banned partner is masked" {
+        val (a, ta) = seedUser()
+        val (b, _) = seedUser(shadowBanned = true)
+        makePremium(b)
+        try {
+            val conv = createConversationDirect(a, b)
+            withChat {
+                val (status, body) = getConversation(conv.toString(), ta)
+                status shouldBe HttpStatusCode.OK
+                val partner = Json.parseToJsonElement(body).jsonObject["partner"]!!.jsonObject
+                partner["username"]!!.jsonPrimitive.content shouldBe "akun_dihapus"
+                partner["display_name"]!!.jsonPrimitive.content shouldBe "Akun Dihapus"
+                partner["is_premium"]!!.jsonPrimitive.booleanOrNull shouldBe false
+            }
+        } finally {
+            cleanup(a, b)
+        }
+    }
+
+    "7.9.g GET /conversations/{id} — a block in either direction does not hide the conversation" {
+        val (a, ta) = seedUser()
+        val (b, tb) = seedUser()
+        try {
+            val conv = createConversationDirect(a, b)
+            seedBlock(b, a)
+            withChat {
+                getConversation(conv.toString(), ta).first shouldBe HttpStatusCode.OK
+                getConversation(conv.toString(), tb).first shouldBe HttpStatusCode.OK
+            }
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("DELETE FROM user_blocks WHERE blocker_id = ?").use { ps ->
+                    ps.setObject(1, b)
+                    ps.executeUpdate()
+                }
+            }
+            seedBlock(a, b)
+            withChat {
+                getConversation(conv.toString(), ta).first shouldBe HttpStatusCode.OK
+                getConversation(conv.toString(), tb).first shouldBe HttpStatusCode.OK
+            }
+        } finally {
+            cleanup(a, b)
+        }
+    }
+
+    "7.9.h GET /conversations/{id} — non-participant, left participant, unknown id all get a bodiless 404" {
+        val (a, ta) = seedUser()
+        val (b, _) = seedUser()
+        val (c, _) = seedUser()
+        try {
+            val bc = createConversationDirect(b, c)
+            val ab = createConversationDirect(a, b)
+            setParticipantLeftAt(ab, a, Instant.now())
+            withChat {
+                listOf(bc.toString(), ab.toString(), UUID.randomUUID().toString()).forEach { id ->
+                    val (status, body) = getConversation(id, ta)
+                    status shouldBe HttpStatusCode.NotFound
+                    body shouldBe ""
+                }
+            }
+        } finally {
+            cleanup(a, b, c)
+        }
+    }
+
+    "7.9.i GET /conversations/{id} — malformed id returns 400, unauthenticated returns 401" {
+        val (a, ta) = seedUser()
+        try {
+            withChat {
+                getConversation("not-a-uuid", ta).first shouldBe HttpStatusCode.BadRequest
+                getConversation(UUID.randomUUID().toString(), token = null).first shouldBe HttpStatusCode.Unauthorized
+            }
+        } finally {
+            cleanup(a)
         }
     }
 

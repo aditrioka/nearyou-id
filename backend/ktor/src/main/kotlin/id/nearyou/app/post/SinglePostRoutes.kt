@@ -18,10 +18,11 @@ import kotlinx.serialization.Serializable
 import java.util.UUID
 
 /**
- * `GET /api/v1/posts/{post_id}` — single-post by-id read (`single-post-read` capability).
+ * `GET /api/v1/posts/{post_id}` — single-post by-id read (`single-post-read` capability) — plus
+ * `GET /api/v1/replies/{reply_id}/post`, the same projection for the parent of a visible reply.
  *
  * Bearer JWT via [AUTH_PROVIDER_USER]. Error mapping:
- *  - non-UUID `post_id`        → 400 `invalid_request`
+ *  - non-UUID `post_id` / `reply_id` → 400 `invalid_request`
  *  - missing/invalid principal → 401
  *  - unresolvable target       → 404 [POST_NOT_FOUND_BODY]
  *
@@ -42,7 +43,7 @@ fun Application.singlePostRoutes(service: PostReadService) {
                         return@get
                     }
                 val postId =
-                    parsePostId(call.parameters["post_id"]) ?: run {
+                    parseUuid(call.parameters["post_id"]) ?: run {
                         call.respondError(HttpStatusCode.BadRequest, "invalid_request", "post_id must be a UUID.")
                         return@get
                     }
@@ -51,6 +52,35 @@ fun Application.singlePostRoutes(service: PostReadService) {
                         service.getById(viewerId = principal.userId, postId = postId)
                     } catch (_: PostNotFoundException) {
                         // Constant body, no cause/direction hint — see KDoc above.
+                        call.respondText(
+                            text = POST_NOT_FOUND_BODY,
+                            contentType = ContentType.Application.Json,
+                            status = HttpStatusCode.NotFound,
+                        )
+                        return@get
+                    }
+                call.respond(response)
+            }
+
+            // Reply-target notification deep-link: the parent post of a reply the caller can see, in the
+            // SAME projection. Every miss (reply or parent) is the constant POST_NOT_FOUND_BODY, so the
+            // caller cannot tell which entity is hidden (single-post-read delta, notification-reply-and-
+            // redaction-deep-link).
+            get("/api/v1/replies/{reply_id}/post") {
+                val principal =
+                    call.principal<UserPrincipal>() ?: run {
+                        call.respond(HttpStatusCode.Unauthorized)
+                        return@get
+                    }
+                val replyId =
+                    parseUuid(call.parameters["reply_id"]) ?: run {
+                        call.respondError(HttpStatusCode.BadRequest, "invalid_request", "reply_id must be a UUID.")
+                        return@get
+                    }
+                val response =
+                    try {
+                        service.getByReplyId(viewerId = principal.userId, replyId = replyId)
+                    } catch (_: PostNotFoundException) {
                         call.respondText(
                             text = POST_NOT_FOUND_BODY,
                             contentType = ContentType.Application.Json,
@@ -106,7 +136,7 @@ data class SinglePostResponse(
 
 private const val POST_NOT_FOUND_BODY = """{"error":{"code":"post_not_found"}}"""
 
-private fun parsePostId(raw: String?): UUID? = raw?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+private fun parseUuid(raw: String?): UUID? = raw?.let { runCatching { UUID.fromString(it) }.getOrNull() }
 
 private suspend fun ApplicationCall.respondError(
     status: HttpStatusCode,

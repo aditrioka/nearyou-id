@@ -114,10 +114,19 @@ class SinglePostApiClient(
      * `CancellationException` is rethrown (a superseded in-flight resolution must cancel cleanly, never map
      * to a failure). Never `println`s/logs (the projection is no-PII anyway).
      */
-    suspend fun fetchFullPost(postId: String): SinglePostFullResult {
+    suspend fun fetchFullPost(postId: String): SinglePostFullResult = fetchFull("/api/v1/posts/$postId")
+
+    /**
+     * The parent post of a reply, in the SAME full projection (`GET /api/v1/replies/{reply_id}/post` — the
+     * reply-target notification deep-link). The route answers the single-post-read constant 404 for every
+     * miss (reply or parent hidden), so the result discipline is identical to [fetchFullPost].
+     */
+    suspend fun fetchReplyParentPost(replyId: String): SinglePostFullResult = fetchFull("/api/v1/replies/$replyId/post")
+
+    private suspend fun fetchFull(path: String): SinglePostFullResult {
         val response: HttpResponse =
             try {
-                client.get("/api/v1/posts/$postId")
+                client.get(path)
             } catch (cause: CancellationException) {
                 throw cause
             } catch (_: Throwable) {

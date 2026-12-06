@@ -92,6 +92,19 @@ sealed interface ConversationsApiResult {
 }
 
 /**
+ * Low-level result of `GET /api/v1/conversations/{id}` (one conversation + its partner, the list-item shape).
+ * `200` → [Success]; the server's bodiless 404 (unknown, or the caller is not an active participant), any other
+ * non-200, a transport failure, or an unparseable body → [Unavailable]. Non-2xx is a VALUE.
+ */
+sealed interface ConversationByIdResult {
+    data class Success(val body: ConversationListItemDto) : ConversationByIdResult
+
+    /** [status] = the HTTP status of a non-200 (404 is the expected "left / unknown" case), or null for a
+     *  transport failure or an unparseable body — so the caller's diagnostic can tell the two apart. */
+    data class Unavailable(val status: Int?) : ConversationByIdResult
+}
+
+/**
  * Low-level result of a create-or-return call. The 201 (new) / 200 (existing) split is preserved as
  * two distinct members even though the mobile flow treats both as "navigate to the thread" — so the
  * MockEngine test can assert the differential. 400 → [SelfConversation], 404 → [RecipientNotFound]
@@ -144,6 +157,26 @@ class ConversationsApiClient(
             }
         }
         return ConversationsApiResult.HttpError(status = response.status.value)
+    }
+
+    /** One of the caller's conversations by id (the actor-less `chat_message_redacted` deep-link's partner read). */
+    suspend fun getConversation(conversationId: String): ConversationByIdResult {
+        val response: HttpResponse =
+            try {
+                client.get("/api/v1/conversations/$conversationId")
+            } catch (cause: CancellationException) {
+                throw cause
+            } catch (_: Throwable) {
+                return ConversationByIdResult.Unavailable(status = null)
+            }
+        if (response.status != HttpStatusCode.OK) return ConversationByIdResult.Unavailable(response.status.value)
+        return try {
+            ConversationByIdResult.Success(response.body<ConversationListItemDto>())
+        } catch (cause: CancellationException) {
+            throw cause
+        } catch (_: Throwable) {
+            ConversationByIdResult.Unavailable(status = null)
+        }
     }
 
     suspend fun createOrReturnConversation(recipientUserId: String): CreateConversationApiResult {

@@ -190,6 +190,44 @@ class ConversationsApiClientTest {
             )
         }
 
+    // notification-reply-and-redaction-deep-link task 7.4: the by-id read returns ONE nested list item.
+    @Test
+    fun `getConversation targets the by-id path and parses the nested item`() =
+        runTest {
+            var captured: HttpRequestData? = null
+            val body =
+                """{"conversation":{"id":"c1","created_at":"2026-06-01T10:00:00Z","last_message_at":null},""" +
+                    """"partner":{"id":"u2","username":"dewi.kuliner","display_name":"Dewi Lestari","is_premium":true}}"""
+            val api =
+                ConversationsApiClient(
+                    client { request ->
+                        captured = request
+                        respond(body, HttpStatusCode.OK, JSON_HEADERS)
+                    },
+                )
+
+            val result = api.getConversation("c1")
+
+            assertEquals("/api/v1/conversations/c1", requireNotNull(captured).url.encodedPath)
+            assertTrue(result is ConversationByIdResult.Success, "expected Success, got $result")
+            assertEquals("c1", result.body.conversation.id)
+            assertNull(result.body.conversation.lastMessageAt)
+            assertEquals("dewi.kuliner", result.body.partner.username)
+            assertEquals("Dewi Lestari", result.body.partner.displayName)
+            assertEquals(true, result.body.partner.isPremium)
+        }
+
+    @Test
+    fun `getConversation maps 404 a malformed body and transport failure to Unavailable`() =
+        runTest {
+            val notFound = ConversationsApiClient(client { respond("", HttpStatusCode.NotFound) })
+            val malformed = ConversationsApiClient(client { respond("not json", HttpStatusCode.OK, JSON_HEADERS) })
+            val transport = ConversationsApiClient(client { throw RuntimeException("refused") })
+            assertEquals(ConversationByIdResult.Unavailable(status = 404), notFound.getConversation("c1"))
+            assertEquals(ConversationByIdResult.Unavailable(status = null), malformed.getConversation("c1"))
+            assertEquals(ConversationByIdResult.Unavailable(status = null), transport.getConversation("c1"))
+        }
+
     @Test
     fun `transport failure maps to NetworkError`() =
         runTest {

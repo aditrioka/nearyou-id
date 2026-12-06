@@ -314,11 +314,14 @@ val mobileModule =
         // SinglePostApiClient + ProfileApiClient (both bound below) back the deep-link target resolution
         // (mobile-notifications-deep-link-targets): post-target → full-projection single-post-read;
         // chat_message partner top-bar identity → user-profile-read (actor = the 1:1 sender = partner).
+        // ConversationsApiClient (bound below) backs the actor-less chat_message_redacted partner read and
+        // SinglePostApiClient the reply-target parent read (notification-reply-and-redaction-deep-link).
         single {
             NotificationsRepository(
                 get(),
                 get<SinglePostApiClient>(),
                 get<ProfileApiClient>(),
+                get<ConversationsApiClient>(),
                 diagnosticLog = get<DiagnosticSink>()::log,
             )
         }

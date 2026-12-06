@@ -27,6 +27,21 @@ class PostReadService(
     // Pool-bounded JDBC dispatcher (docs/11 §3.2); production passes DbDispatchers.db.
     private val dbDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
+    /**
+     * `GET /api/v1/replies/{reply_id}/post`: the reply gate ([SinglePostRepository.findVisibleReplyParentId]),
+     * then the unchanged [getById] for the parent. A miss at either step throws [PostNotFoundException], so the
+     * route answers the same constant 404 whichever entity is hidden.
+     */
+    suspend fun getByReplyId(
+        viewerId: UUID,
+        replyId: UUID,
+    ): SinglePostResponse {
+        val postId =
+            withContext(dbDispatcher) { repository.findVisibleReplyParentId(viewerId = viewerId, replyId = replyId) }
+                ?: throw PostNotFoundException()
+        return getById(viewerId = viewerId, postId = postId)
+    }
+
     suspend fun getById(
         viewerId: UUID,
         postId: UUID,

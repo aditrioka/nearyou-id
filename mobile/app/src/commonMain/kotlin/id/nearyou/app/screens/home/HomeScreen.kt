@@ -221,6 +221,8 @@ data class PostDetailTarget(
     // by-id lookups (a notification deep-link #388, a search-result tap) pass the single-post-read's
     // `imageUrl`. NOT a coordinate — safe to serialize.
     val imageUrl: String? = null,
+    // notification-reply-and-redaction-deep-link: the reply detail scrolls to once (a reply id, not PII).
+    val focusReplyId: String? = null,
 )
 
 /**

@@ -217,6 +217,9 @@ fun PostDetailScreen(
     }
 }
 
+/** The items ahead of the first reply row: the header, the action row, the "N balasan" subhead. */
+private const val FIXED_LEADING_ITEMS = 3
+
 /** The one scrolling column: header, action row, "N balasan", the replies states / rows, the load-more footer.
  *  Every item carries a stable `key` + `contentType` (docs/11 § 2.4). */
 @Composable
@@ -233,6 +236,20 @@ private fun PostDetailContent(
     // Replies load-more: the LoadMoreController guards make an eager fire a no-op; the end-relative threshold
     // keys off the list tail (the footer), AFTER the header / action-row / subhead items.
     LoadMoreOnScrollEnd(listState = listState, onLoadMore = viewModel::onLoadMore)
+    // notification-reply-and-redaction-deep-link: a deep-linked entry (route.focusReplyId) scrolls its reply
+    // into view ONCE, decided on the FIRST Content replies state — found → scroll; not in the first page →
+    // stay at the top (best effort, no auto-paging, no later jump on a load-more page). The consumed marker is
+    // saveable, so recomposition / config change / process-death restore never re-scroll. UI-local list
+    // state only (no repository / flow work from composition).
+    var focusReplyConsumed by rememberSaveable { mutableStateOf(false) }
+    val repliesState = uiState.replies
+    LaunchedEffect(repliesState is RepliesUiState.Content) {
+        val focusId = route.focusReplyId ?: return@LaunchedEffect
+        if (focusReplyConsumed || repliesState !is RepliesUiState.Content) return@LaunchedEffect
+        focusReplyConsumed = true
+        val index = repliesState.replies.indexOfFirst { it.id == focusId }
+        if (index >= 0) listState.scrollToItem(FIXED_LEADING_ITEMS + index)
+    }
     LazyColumn(state = listState, modifier = modifier) {
         item(key = "header", contentType = "header") {
             PostHeader(

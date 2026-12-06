@@ -58,4 +58,16 @@ interface SinglePostRepository {
         viewerId: UUID,
         postId: UUID,
     ): SinglePostRow?
+
+    /**
+     * Resolve a reply [viewerId] can see to its parent `post_id` (`GET /api/v1/replies/{reply_id}/post`,
+     * the reply-target notification deep-link). The reply gate is the canonical reply-list predicate set
+     * (not soft-deleted; shadow-ban + auto-hide exclusion with the own-reply bypass; bidirectional block
+     * on the reply author). Returns `null` for every miss; the caller then reads the parent through
+     * [findById], so the post's own visibility gate still applies.
+     */
+    fun findVisibleReplyParentId(
+        viewerId: UUID,
+        replyId: UUID,
+    ): UUID?
 }

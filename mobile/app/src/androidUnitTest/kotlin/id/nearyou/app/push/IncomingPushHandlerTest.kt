@@ -230,8 +230,9 @@ class IncomingPushHandlerTest {
     }
 
     @Test
-    fun noDestinationPush_tapResolvesToNone_navigatesNowhere() {
-        // A reply-target post_auto_hidden: rendered, but the resolver yields no destination.
+    fun replyTargetPush_tapResolvesToTheReplyRead() {
+        // A reply-target post_auto_hidden: the tap carries the reply id to the by-id parent-post read
+        // (notification-reply-and-redaction-deep-link; it was a no-destination tap before).
         handler().handle(
             mapOf(
                 "type" to "post_auto_hidden",
@@ -252,7 +253,7 @@ class IncomingPushHandlerTest {
                 actorUserId = tapped.getStringExtra(IncomingPushHandler.EXTRA_ACTOR_USER_ID)!!.ifBlank { null },
                 bodyData = JsonObject(emptyMap()),
             )
-        assertEquals(NotificationNavIntent.None, intent)
+        assertEquals(NotificationNavIntent.OpenReply("reply-uuid-1"), intent)
     }
 
     // ---- batching ---------------------------------------------------------

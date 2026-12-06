@@ -233,6 +233,7 @@
          notification's target no longer resolves (deleted / blocked / shadow-banned / auto-hidden — the
          single-post-read endpoint collapses all to one 404). No navigation occurs; the row is still read. -->
     <string name="notifications_post_unavailable">Postingan tidak tersedia</string>
+    <string name="notifications_conversation_unavailable">Percakapan tidak tersedia</string>
 
     <!-- mobile-push-message-handling: the incoming-push display copy (docs/03 §163–176 type-keyed forms,
          actor-parameterized — the push wire carries the dispatcher-masked `actor_username`, unlike the

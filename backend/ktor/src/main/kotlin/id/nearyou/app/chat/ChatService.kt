@@ -173,6 +173,12 @@ class ChatService(
         limit: Int,
     ): List<ConversationListRow> = withContext(dbDispatcher) { repository.listMyConversations(viewerId, cursor, limit) }
 
+    /** One of the viewer's active conversations (`GET /api/v1/conversations/{id}`); `null` → 404. */
+    suspend fun getMyConversation(
+        viewerId: UUID,
+        conversationId: UUID,
+    ): ConversationListRow? = withContext(dbDispatcher) { repository.findMyConversation(viewerId, conversationId) }
+
     suspend fun listMessages(
         conversationId: UUID,
         viewerId: UUID,

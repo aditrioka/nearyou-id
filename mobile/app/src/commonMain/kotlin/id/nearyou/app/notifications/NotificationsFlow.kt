@@ -57,6 +57,22 @@ interface NotificationsFlow {
      * degrades to its existing placeholder).
      */
     suspend fun resolvePartner(userId: String): PartnerResolution
+
+    /**
+     * Resolves a `reply`-target notification (`post_auto_hidden` on a reply) to its PARENT post via
+     * `GET /api/v1/replies/{reply_id}/post` — the same full projection and the same mapping as
+     * [resolvePostTarget]. [PostTargetResolution.Unavailable] (the route's constant 404 for a hidden reply OR
+     * parent, any failure) → the caller shows "Postingan tidak tersedia" and does NOT navigate.
+     */
+    suspend fun resolveReplyParent(replyId: String): PostTargetResolution
+
+    /**
+     * Resolves an actor-less `chat_message_redacted` notification's thread partner via
+     * `GET /api/v1/conversations/{conversation_id}`. [PartnerResolution.Unavailable] (the server's 404 for an
+     * unknown / no-longer-participant conversation, any failure) → the caller shows "Percakapan tidak
+     * tersedia" and does NOT open a blank-partner thread.
+     */
+    suspend fun resolveConversationPartner(conversationId: String): PartnerResolution
 }
 
 /** Neutral resolution of a chat partner's DISPLAY identity (no user UUID — display fields only; [Resolved.isPremium]

@@ -2,7 +2,11 @@ package id.nearyou.app.notifications
 
 import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SessionInvalidator
+import id.nearyou.app.chat.ConversationsApiClient
 import id.nearyou.app.network.HttpClientFactory
+import id.nearyou.app.post.PostTargetResolution
+import id.nearyou.app.post.SinglePostApiClient
+import id.nearyou.app.profile.ProfileApiClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
@@ -17,6 +21,12 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 private val JSON_HEADERS = headersOf("Content-Type", "application/json")
+
+// UUID-shaped so the "never in the diagnostic" substring checks are meaningful.
+private const val CONV_ID = "0f3c1d2e-4a5b-4c6d-8e7f-901234567890"
+private const val PARTNER_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+private const val REPLY_ID = "9e8d7c6b-5a49-4382-9172-6a5b4c3d2e1f"
+private const val POST_ID = "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"
 
 private fun itemJson(id: String): String =
     """{"id":"$id","type":"post_liked","actor_user_id":"a-$id","target_type":"post","target_id":"t-$id",""" +
@@ -44,10 +54,10 @@ class NotificationsRepositoryTest {
             )
         return NotificationsRepository(
             apiClient = NotificationsApiClient(httpClient),
-            // The deep-link resolution clients are not exercised by these list/badge/mark-read tests —
-            // they reuse the recording client and are never called here.
-            singlePostApiClient = id.nearyou.app.post.SinglePostApiClient(httpClient),
-            profileApiClient = id.nearyou.app.profile.ProfileApiClient(httpClient),
+            // The deep-link resolution clients share the one MockEngine client (the by-id reads below use it).
+            singlePostApiClient = SinglePostApiClient(httpClient),
+            profileApiClient = ProfileApiClient(httpClient),
+            conversationsApiClient = ConversationsApiClient(httpClient),
             diagnosticLog = log,
         )
     }
@@ -63,6 +73,92 @@ class NotificationsRepositoryTest {
             val repo = repository { respond(body, HttpStatusCode.OK, JSON_HEADERS) }
 
             assertEquals(PartnerResolution.Resolved("budi", "Budi", isPremium = true), repo.resolvePartner("u1"))
+        }
+
+    // notification-reply-and-redaction-deep-link: the production seam behind the reply-target + redacted-chat
+    // deep-links (the VM / screen / push tests only drive FakeNotificationsFlow).
+    @Test
+    fun `resolveConversationPartner reads the conversation by id and maps the partner display identity`() =
+        runTest {
+            val paths = mutableListOf<String>()
+            val body =
+                """{"conversation":{"id":"$CONV_ID","created_at":"2026-05-31T10:00:00Z","last_message_at":null},""" +
+                    """"partner":{"id":"$PARTNER_ID","username":"dewi.kuliner","display_name":"Dewi Lestari","is_premium":true}}"""
+            val repo =
+                repository { request ->
+                    paths += request.url.encodedPath
+                    respond(body, HttpStatusCode.OK, JSON_HEADERS)
+                }
+
+            assertEquals(
+                PartnerResolution.Resolved("dewi.kuliner", "Dewi Lestari", isPremium = true),
+                repo.resolveConversationPartner(CONV_ID),
+            )
+            assertEquals(listOf("/api/v1/conversations/$CONV_ID"), paths, "one conversation read, no /api/v1/users/ fetch")
+        }
+
+    @Test
+    fun `resolveConversationPartner maps 404 and transport failure to Unavailable with an id-free diagnostic`() =
+        runTest {
+            val logs = mutableListOf<String>()
+            val notFound = repository(log = { logs.add(it) }) { respond("", HttpStatusCode.NotFound) }
+            assertEquals(PartnerResolution.Unavailable, notFound.resolveConversationPartner(CONV_ID))
+            val transport = repository(log = { logs.add(it) }) { throw RuntimeException("refused") }
+            assertEquals(PartnerResolution.Unavailable, transport.resolveConversationPartner(CONV_ID))
+
+            assertEquals(
+                listOf(
+                    "notifications_conversation_unavailable: status=404",
+                    "notifications_conversation_unavailable: outcome=NetworkError",
+                ),
+                logs,
+            )
+            assertFalse(logs.joinToString().contains(CONV_ID), "no conversation id in the diagnostic: $logs")
+        }
+
+    @Test
+    fun `resolveReplyParent reads the reply's parent post and maps it like a post target`() =
+        runTest {
+            val paths = mutableListOf<String>()
+            val body =
+                """{"id":"$POST_ID","authorUsername":"budi","authorDisplayName":"Budi","content":"halo dunia",""" +
+                    """"createdAt":"2026-05-31T10:00:00Z","city_name":"Jakarta","liked_by_viewer":true,"reply_count":5,""" +
+                    """"imageUrl":null}"""
+            val repo =
+                repository { request ->
+                    paths += request.url.encodedPath
+                    respond(body, HttpStatusCode.OK, JSON_HEADERS)
+                }
+
+            assertEquals(
+                PostTargetResolution.Resolved(
+                    postId = POST_ID,
+                    authorUsername = "budi",
+                    authorDisplayName = "Budi",
+                    content = "halo dunia",
+                    cityName = "Jakarta",
+                    createdAtIso = "2026-05-31T10:00:00Z",
+                    likedByViewer = true,
+                    replyCount = 5,
+                    imageUrl = null,
+                ),
+                repo.resolveReplyParent(REPLY_ID),
+            )
+            assertEquals(listOf("/api/v1/replies/$REPLY_ID/post"), paths, "the reply read, not the post read")
+        }
+
+    @Test
+    fun `resolveReplyParent maps 404 to Unavailable with an id-free diagnostic`() =
+        runTest {
+            val logs = mutableListOf<String>()
+            val repo =
+                repository(log = { logs.add(it) }) {
+                    respond("""{"error":{"code":"post_not_found"}}""", HttpStatusCode.NotFound, JSON_HEADERS)
+                }
+
+            assertEquals(PostTargetResolution.Unavailable, repo.resolveReplyParent(REPLY_ID))
+            assertEquals(listOf("notifications_reply_target_unavailable"), logs)
+            assertFalse(logs.joinToString().contains(REPLY_ID), "no reply id in the diagnostic: $logs")
         }
 
     @Test
