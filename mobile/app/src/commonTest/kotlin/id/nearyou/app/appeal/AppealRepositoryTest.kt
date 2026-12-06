@@ -56,7 +56,6 @@ class AppealRepositoryTest {
         AppealRepository(
             AppealApiClient(rawClient(handler), sessionClient = rawClient { error("session client must not be used") }),
             tokenStore = InMemoryTokenStore(),
-            sessionInvalidator = SessionInvalidator(InMemoryTokenStore()),
         )
 
     private fun sessionRepository(
@@ -73,7 +72,6 @@ class AppealRepositoryTest {
                 sessionClient = rawClient(sessionHandler),
             ),
             tokenStore = store,
-            sessionInvalidator = SessionInvalidator(store),
         )
 
     @Test
@@ -276,7 +274,6 @@ class AppealRepositoryTest {
                     ),
             ),
             tokenStore = store,
-            sessionInvalidator = invalidator,
         )
 
     @Test
@@ -331,19 +328,21 @@ class AppealRepositoryTest {
         }
 
     @Test
-    fun `null token session read 401 that fired no invalidation invalidates the session`() =
+    fun `null token session read 401 maps to SessionExpired without invalidating on its own`() =
         runTest {
-            val store = InMemoryTokenStore(TokenPair("at", "rt", Long.MAX_VALUE))
+            // A bare 401 with no Auth plugin: only the shared client invalidates (#595), never the repository.
+            val pair = TokenPair("at", "rt", Long.MAX_VALUE)
+            val store = InMemoryTokenStore(pair)
             val repo =
                 sessionRepository(store) {
                     respond("", HttpStatusCode.Unauthorized, JSON_HEADERS)
                 }
             assertEquals(AppealStatusOutcome.SessionExpired(viaSession = true), repo.status(null))
-            assertNull(store.read(), "the canonical SessionInvalidator path clears the session")
+            assertEquals(pair, store.read(), "the repository leaves session invalidation to the shared client")
         }
 
     @Test
-    fun `null token through the shared client whose refresh succeeds but whose retry still 401s invalidates the session`() =
+    fun `null token through the shared client whose refresh succeeds but whose retry still 401s is invalidated by the shared client`() =
         runTest {
             val store = InMemoryTokenStore(TokenPair("at-stale", "rt-1", Long.MAX_VALUE))
             val invalidator = SessionInvalidator(store)

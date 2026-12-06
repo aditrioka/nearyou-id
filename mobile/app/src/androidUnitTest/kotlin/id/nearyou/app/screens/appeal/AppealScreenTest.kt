@@ -267,10 +267,10 @@ class AppealScreenTest {
 
     @Test
     fun session401AfterASuccessfulRefresh_invalidates_soSessionExpiryEffectReRoutesWithTheReturnDestination() {
-        // The signed-in read (appeal_decided notification): the refresh succeeds but the retry still 401s, which
-        // the shared client hands back without invalidating (#595). The appeal goes through the canonical
-        // SessionInvalidator path, so the app-wide effect re-routes, keeps the return to this screen and marks
-        // the sign-in involuntary (its session-expired notice); the screen itself never navigates.
+        // The signed-in read (appeal_decided notification): the refresh succeeds but the retry still 401s. The
+        // SHARED client's guard invalidates (#595; the appeal-local workaround from #587 is gone), so the app-wide
+        // effect re-routes, keeps the return to this screen and marks the sign-in involuntary (its session-expired
+        // notice); the screen itself never navigates.
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
         val store = InMemoryTokenStore(TokenPair("at-stale", "rt-1", Long.MAX_VALUE))
         val invalidator = SessionInvalidator(store)
@@ -300,7 +300,6 @@ class AppealScreenTest {
             AppealRepository(
                 AppealApiClient(HttpClient(MockEngine { error("no appeal token is held") }), sessionClient = sessionClient),
                 tokenStore = store,
-                sessionInvalidator = invalidator,
             )
         startKoin {
             modules(

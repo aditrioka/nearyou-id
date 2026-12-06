@@ -16,13 +16,16 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -61,13 +64,14 @@ class AuthApiClientTest {
         tokenStore: TokenStore,
         installLogging: Boolean = false,
         logger: Logger = NoopLogger,
+        sessionInvalidator: SessionInvalidator = SessionInvalidator(tokenStore),
         handler: MockRequestHandler,
     ): HttpClient =
         HttpClientFactory.create(
             installTimeouts = false,
             apiBaseUrl = "http://test.local",
             tokenStore = tokenStore,
-            sessionInvalidator = SessionInvalidator(tokenStore),
+            sessionInvalidator = sessionInvalidator,
             engine = MockEngine(handler),
             installLogging = installLogging,
             logger = logger,
@@ -182,6 +186,7 @@ class AuthApiClientTest {
             assertTrue(authHeadersSeen.contains("Bearer at-stale"), "stale token sent first")
             assertTrue(authHeadersSeen.contains("Bearer at-new"), "fresh token sent on retry")
             assertEquals(TokenPair("at-new", "rt-new", 900_000L), store.read())
+            assertEquals(0, store.clearCount, "a 401 → refresh → 200 never invalidates the session (#595 guard)")
         }
 
     // (d) 401 → refresh-fails (refresh 401) → terminal 401 + store cleared (both tokens).
@@ -189,15 +194,18 @@ class AuthApiClientTest {
     fun `refresh failure surfaces terminal 401 and clears the whole token pair`() =
         runTest {
             val store = InMemoryTokenStore(TokenPair("at-stale", "rt-revoked", PAST_EPOCH))
+            var refreshAuth: String? = "unset"
             val httpClient =
                 client(store) { request ->
                     when (request.url.encodedPath) {
-                        "/api/v1/auth/refresh" ->
+                        "/api/v1/auth/refresh" -> {
+                            refreshAuth = bearerOf(request)
                             respond(
                                 """{"error":{"code":"token_reuse_detected"}}""",
                                 HttpStatusCode.Unauthorized,
                                 headersOf(HttpHeaders.ContentType, "application/json"),
                             )
+                        }
                         else ->
                             respond(
                                 "",
@@ -209,7 +217,10 @@ class AuthApiClientTest {
             val response: HttpResponse = httpClient.get("/api/v1/posts")
 
             assertEquals(HttpStatusCode.Unauthorized, response.status)
-            assertTrue(store.clearCount >= 1, "SessionInvalidator must clear the store on refresh failure")
+            // The circuit-breaker-tagged refresh POST must carry no bearer: the post-refresh guard keys on one, and
+            // invalidating from inside the refresh leader would deadlock on its own in-flight deferred.
+            assertNull(refreshAuth, "the refresh POST is sent without an Authorization header")
+            assertEquals(1, store.clearCount, "invalidated exactly once: the post-refresh guard adds no second one")
             assertNull(store.read(), "both access AND refresh tokens cleared")
         }
 
@@ -255,6 +266,95 @@ class AuthApiClientTest {
 
             assertEquals(1, refreshCalls, "exactly one refresh for three concurrent 401s")
             assertTrue(responses.all { it.status == HttpStatusCode.OK }, "all three retried to 200")
+            assertEquals(0, store.clearCount, "the session stays signed in")
+        }
+
+    // (f2) #595 — refresh OK but the retry with the fresh token still 401s (user deleted / token_version bumped
+    // between the refresh and the retry) → terminal 401 AND the session is invalidated exactly once.
+    @Test
+    fun `retry rejected after a successful refresh invalidates the session once`() =
+        runTest {
+            var refreshCalls = 0
+            val authHeadersSeen = mutableListOf<String?>()
+            val store = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", PAST_EPOCH))
+            val invalidator = SessionInvalidator(store)
+            val httpClient =
+                client(store, sessionInvalidator = invalidator) { request ->
+                    when (request.url.encodedPath) {
+                        "/api/v1/auth/refresh" -> {
+                            refreshCalls++
+                            respond(SIGNIN_OK_BODY, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                        }
+                        else -> {
+                            authHeadersSeen.add(bearerOf(request))
+                            respond("", HttpStatusCode.Unauthorized, headersOf(HttpHeaders.WWWAuthenticate, "Bearer realm=\"nearyou\""))
+                        }
+                    }
+                }
+            val response = httpClient.get("/api/v1/posts")
+
+            assertEquals(HttpStatusCode.Unauthorized, response.status, "the caller still gets the terminal 401")
+            assertEquals(1, refreshCalls)
+            assertEquals(listOf<String?>("Bearer at-stale", "Bearer at-new"), authHeadersSeen, "the retry carried the fresh token")
+            assertEquals(1, store.clearCount, "invalidated exactly once")
+            assertNull(store.read(), "the fresh-but-rejected pair is cleared")
+            assertNotNull(withTimeoutOrNull(1_000) { invalidator.sessionExpired.first() }, "the re-route signal fires")
+        }
+
+    // (f3) #595 — three concurrent requests, one refresh, every retry rejected → ONE invalidation, not three.
+    @Test
+    fun `concurrent retries rejected after one refresh invalidate the session once`() =
+        runTest {
+            var refreshCalls = 0
+            val store = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", PAST_EPOCH))
+            val invalidator = SessionInvalidator(store)
+            val httpClient =
+                client(store, sessionInvalidator = invalidator) { request ->
+                    when (request.url.encodedPath) {
+                        "/api/v1/auth/refresh" -> {
+                            refreshCalls++
+                            delay(10) // widen the in-flight window so the other two queue
+                            respond(SIGNIN_OK_BODY, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                        }
+                        else -> respond("", HttpStatusCode.Unauthorized, headersOf(HttpHeaders.WWWAuthenticate, "Bearer"))
+                    }
+                }
+            val responses =
+                listOf("/api/v1/posts", "/api/v1/timeline", "/api/v1/profile")
+                    .map { path -> async { httpClient.get(path) } }
+                    .awaitAll()
+
+            assertEquals(1, refreshCalls, "exactly one refresh for three concurrent 401s")
+            assertTrue(responses.all { it.status == HttpStatusCode.Unauthorized }, "all three callers get the terminal 401")
+            assertEquals(1, store.clearCount, "one invalidation for the whole burst")
+            assertNull(store.read())
+            assertNotNull(withTimeoutOrNull(1_000) { invalidator.sessionExpired.first() }, "the re-route signal fires")
+        }
+
+    // (f4) #595 — a newer session (a new sign-in or refresh) replaced the token before the rejected retry landed:
+    // the stale rejection must not end the newer session.
+    @Test
+    fun `retry rejected for a superseded token does not end the newer session`() =
+        runTest {
+            val newer = TokenPair("at-other", "rt-other", FUTURE_EPOCH)
+            val store = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", PAST_EPOCH))
+            val httpClient =
+                client(store) { request ->
+                    when {
+                        request.url.encodedPath == "/api/v1/auth/refresh" ->
+                            respond(SIGNIN_OK_BODY, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                        bearerOf(request) == "Bearer at-new" -> {
+                            store.write(newer) // e.g. a new sign-in landed while this retry was in flight
+                            respond("", HttpStatusCode.Unauthorized, headersOf(HttpHeaders.WWWAuthenticate, "Bearer"))
+                        }
+                        else -> respond("", HttpStatusCode.Unauthorized, headersOf(HttpHeaders.WWWAuthenticate, "Bearer"))
+                    }
+                }
+            val response = httpClient.get("/api/v1/posts")
+
+            assertEquals(HttpStatusCode.Unauthorized, response.status)
+            assertEquals(0, store.clearCount, "the superseded token's rejection does not invalidate")
+            assertEquals(newer, store.read(), "the newer session is kept")
         }
 
     // (g) Logging plugin sanitizes the Authorization header.
