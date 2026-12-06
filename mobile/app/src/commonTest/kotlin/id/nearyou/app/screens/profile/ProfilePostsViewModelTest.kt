@@ -234,6 +234,44 @@ class ProfilePostsViewModelTest {
         assertEquals(3, flow.userPostsCalls.size, "the queued re-read runs once, after the in-flight one")
     }
 
+    @Test
+    fun aPullQueuedBehindASilentRead_keepsItsIndicator_andSurfacesItsFailure() {
+        val flow = FakeProfilePostsFlow(userPosts = loaded(fakeGlobalPost(id = "p1")))
+        val viewModel = vm(flow)
+        val gate = CompletableDeferred<Unit>()
+        flow.gate = gate
+
+        viewModel.refresh() // a silent resume read is in flight
+        viewModel.reload() // the user pulls meanwhile
+        assertTrue(viewModel.isRefreshing.value, "the queued pull shows its indicator at once")
+
+        flow.gate = null
+        flow.userPosts = ProfilePostsOutcome.NetworkError
+        gate.complete(Unit)
+        assertEquals(3, flow.userPostsCalls.size, "the queued pull ran after the silent read")
+        assertIs<ProfilePostsUiState.Error>(viewModel.uiState.value, "the queued pull surfaces its failure")
+        assertFalse(viewModel.isRefreshing.value)
+    }
+
+    @Test
+    fun aFailedFollowDrivenReload_keepsThePagesAndThePagingGuard() {
+        val follows = MutableStateFlow<Boolean?>(false)
+        val flow = FakeProfilePostsFlow(userPosts = ProfilePostsOutcome.Loaded(page("a", 30), null))
+        flow.userPostsQueue += ProfilePostsOutcome.Loaded(page("a", 30), "c2")
+        flow.userPostsQueue += ProfilePostsOutcome.Loaded(page("b", 5), null)
+        val viewModel = vm(flow, ProfilePostsSource.Authored(other), viewerFollows = follows)
+        viewModel.onLoadMore()
+        assertEquals(35, viewModel.ids().size)
+
+        flow.userPosts = ProfilePostsOutcome.NetworkError
+        follows.value = true // a settled follow change re-reads silently, and that read fails
+        assertEquals(3, flow.userPostsCalls.size)
+        assertEquals(35, viewModel.ids().size, "the failed silent read keeps both pages")
+
+        viewModel.refresh()
+        assertEquals(3, flow.userPostsCalls.size, "the next resume is still skipped while the pages are loaded")
+    }
+
     // ---- follow-driven re-read ----
 
     @Test
@@ -390,10 +428,12 @@ class ProfilePostsViewModelTest {
 
         assertEquals(listOf("P"), backend.requests, "exactly one DELETE")
         assertEquals(listOf("a"), viewModel.ids(), "the card leaves while the DELETE is in flight")
-        assertEquals(0, viewModel.deletesConfirmed.value, "not confirmed before the server answers")
+        assertFalse(viewModel.headerStale.value, "the header is not stale before the server answers")
         backend.gate!!.complete(Unit)
         assertEquals(listOf("a"), viewModel.ids())
-        assertEquals(1, viewModel.deletesConfirmed.value, "the confirmed delete is counted (header re-read signal)")
+        assertTrue(viewModel.headerStale.value, "a confirmed delete flags the header for one re-read")
+        viewModel.onHeaderRefreshRequested()
+        assertFalse(viewModel.headerStale.value, "consumed once handled")
         assertEquals(1, flow.userPostsCalls.size, "removal issues no list refetch")
     }
 
@@ -416,7 +456,7 @@ class ProfilePostsViewModelTest {
         viewModel.onDeleteConfirmed()
         assertEquals(listOf("a", "P", "b"), viewModel.ids())
         assertTrue(viewModel.deleteFailed.value)
-        assertEquals(0, viewModel.deletesConfirmed.value, "a failed delete never signals a header re-read")
+        assertFalse(viewModel.headerStale.value, "a failed delete never signals a header re-read")
         viewModel.onDeleteMessageShown()
         assertFalse(viewModel.deleteFailed.value)
     }

@@ -10,14 +10,18 @@ import id.nearyou.app.core.domain.ratelimit.InMemoryRateLimiter
 import id.nearyou.app.core.domain.ratelimit.RateLimiter
 import id.nearyou.app.image.imageDeliveryUrls
 import id.nearyou.app.infra.repo.JdbcPostsGlobalRepository
+import id.nearyou.app.infra.repo.JdbcPostsTimelineRepository
 import id.nearyou.app.infra.repo.JdbcProfilePostsRepository
 import id.nearyou.app.infra.repo.JdbcUserRepository
 import id.nearyou.app.timeline.GlobalTimelineService
+import id.nearyou.app.timeline.NearbyTimelineService
 import id.nearyou.app.timeline.TimelineReadRateLimiter
 import id.nearyou.app.timeline.globalTimelineRoutes
+import id.nearyou.app.timeline.timelineRoutes
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.ktor.client.request.get
@@ -37,6 +41,7 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import java.sql.Date
 import java.sql.Timestamp
 import java.time.Duration
@@ -206,10 +211,17 @@ class ProfilePostsRoutesTest : StringSpec({
         blocked: UUID,
     ) = exec("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", blocker, blocked)
 
+    fun reply(
+        author: UUID,
+        post: UUID,
+    ) = exec("INSERT INTO post_replies (post_id, author_id, content) VALUES (?, ?, 'a reply')", post, author)
+
     fun cleanup(vararg ids: U) {
         dataSource.connection.use { conn ->
             conn.createStatement().use { st ->
                 ids.forEach {
+                    st.executeUpdate("DELETE FROM post_replies WHERE author_id = '${it.id}'")
+                    st.executeUpdate("DELETE FROM post_replies WHERE post_id IN (SELECT id FROM posts WHERE author_id = '${it.id}')")
                     st.executeUpdate("DELETE FROM post_likes WHERE user_id = '${it.id}'")
                     st.executeUpdate("DELETE FROM post_likes WHERE post_id IN (SELECT id FROM posts WHERE author_id = '${it.id}')")
                 }
@@ -257,6 +269,11 @@ class ProfilePostsRoutesTest : StringSpec({
                 profilePostsRoutes(service, imageDeliveryUrls(null))
                 globalTimelineRoutes(
                     GlobalTimelineService(JdbcPostsGlobalRepository(dataSource)),
+                    TimelineReadRateLimiter(limiter),
+                    imageDeliveryUrls(null),
+                )
+                timelineRoutes(
+                    NearbyTimelineService(JdbcPostsTimelineRepository(dataSource)),
                     TimelineReadRateLimiter(limiter),
                     imageDeliveryUrls(null),
                 )
@@ -611,6 +628,74 @@ class ProfilePostsRoutesTest : StringSpec({
         }
     }
 
+    "liked list — a liked own post leaves once deleted; a liked own auto-hidden post stays" {
+        val v = seedUser()
+        try {
+            val deleted = seedPost(v.id, t0, deleted = true)
+            val hidden = seedPost(v.id, t0.plusSeconds(1), autoHidden = true)
+            val plain = seedPost(v.id, t0.plusSeconds(2))
+            like(v.id, deleted, t0.plusSeconds(100))
+            like(v.id, hidden, t0.plusSeconds(101))
+            like(v.id, plain, t0.plusSeconds(102))
+            withApp { pageIds("/api/v1/user/liked-posts", v.token).first shouldBe listOf(plain, hidden).map(UUID::toString) }
+        } finally {
+            cleanup(v)
+        }
+    }
+
+    "liked list — two likes at one instant split across the 30/31 boundary by post id, one from each arm" {
+        val v = seedUser()
+        val a = seedUser()
+        try {
+            // Ranks 1..29 are strictly newer likes; ranks 30 and 31 share one like instant: V's own post (self
+            // arm) and A's post (visible arm). The keyset must split them by post id DESC with no gap or repeat.
+            val newer = (0 until 29).map { seedPost(a.id, t0.plusSeconds(it.toLong())) }
+            newer.forEachIndexed { k, post -> like(v.id, post, t0.plusSeconds(2_000L - k)) }
+            val own = seedPost(v.id, t0)
+            val other = seedPost(a.id, t0)
+            val tie = t0.plusSeconds(1_000)
+            like(v.id, own, tie)
+            like(v.id, other, tie)
+            // Postgres orders uuid bytewise, which is the lexicographic order of the canonical lowercase string.
+            val expected = newer.map(UUID::toString) + listOf(own, other).map(UUID::toString).sortedDescending()
+            withApp {
+                val (page1, c1) = pageIds("/api/v1/user/liked-posts", v.token)
+                page1 shouldBe expected.take(30)
+                c1 shouldNotBe null
+                val (page2, c2) = pageIds("/api/v1/user/liked-posts?cursor=$c1", v.token)
+                page2 shouldBe expected.drop(30)
+                c2 shouldBe null
+            }
+        } finally {
+            cleanup(v, a)
+        }
+    }
+
+    "reply_count counts visible replies on all three lists; liked_by_viewer is per viewer on the author list" {
+        val v = seedUser()
+        val replier = seedUser()
+        val banned = seedUser(shadowBanned = true)
+        try {
+            val p = seedPost(v.id, t0)
+            like(v.id, p, t0.plusSeconds(100))
+            reply(replier.id, p)
+            reply(banned.id, p) // a shadow-banned replier is not counted
+            withApp {
+                for ((path, token, liked) in listOf(
+                    Triple("/api/v1/users/${v.id}/posts", v.token, true), // own list
+                    Triple("/api/v1/user/liked-posts", v.token, true),
+                    Triple("/api/v1/users/${v.id}/posts", replier.token, false), // another viewer
+                )) {
+                    val post = call(path, token).second.obj().posts().single()
+                    post["reply_count"]!!.jsonPrimitive.content shouldBe "1"
+                    post["liked_by_viewer"]!!.jsonPrimitive.boolean shouldBe liked
+                }
+            }
+        } finally {
+            cleanup(v, replier, banned)
+        }
+    }
+
     "liked list — unliking removes the post" {
         val v = seedUser()
         val a = seedUser()
@@ -619,6 +704,28 @@ class ProfilePostsRoutesTest : StringSpec({
             like(v.id, p, t0.plusSeconds(100))
             exec("DELETE FROM post_likes WHERE user_id = ? AND post_id = ?", v.id, p)
             withApp { pageIds("/api/v1/user/liked-posts", v.token).first.shouldBeEmpty() }
+        } finally {
+            cleanup(v, a)
+        }
+    }
+
+    // ---- timelines unaffected ----
+
+    "an effectively-private author's posts still reach a non-follower's Global and Nearby timelines" {
+        val v = seedUser()
+        val a = seedUser(subscriptionStatus = "premium_active", privateOptIn = true)
+        try {
+            // The newest post in the table, so page 1 of both timelines carries it whatever else is seeded.
+            val p = seedPost(a.id, Instant.now())
+            withApp {
+                call("/api/v1/users/${a.id}/posts", v.token).first shouldBe HttpStatusCode.Forbidden // the gate is real
+                pageIds("/api/v1/timeline/global", v.token).first shouldContain p.toString()
+                val nearby = "/api/v1/timeline/nearby?lat=-10.5&lng=105.0&radius_m=${NearbyTimelineService.FREE_RADIUS_M}"
+                pageIds(nearby, v.token).first shouldContain p.toString()
+                val (status, body) = call("/api/v1/users/${a.id}", v.token)
+                status shouldBe HttpStatusCode.OK
+                body.obj()["postCount"]!!.jsonPrimitive.long shouldBe 1L
+            }
         } finally {
             cleanup(v, a)
         }

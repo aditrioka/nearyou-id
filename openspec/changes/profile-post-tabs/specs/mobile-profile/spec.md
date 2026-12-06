@@ -123,3 +123,19 @@ It is the same composable, parameterized by the resolved profile and the endpoin
 - **GIVEN** a loaded profile with `isSelf = false`
 - **WHEN** `ProfileScreen` is rendered
 - **THEN** a follow/unfollow control AND a "Kirim pesan" action AND a kebab exposing Blokir + Laporkan are present
+
+### Requirement: Profile rendering carries no PII and does not log bodies
+
+`ProfileScreen` and its data layer SHALL render only display fields: the display name, @handle, bio, the counts (including the post count), the Premium badge, the header city (`locationCity`), the join month and year ("Gabung {bulan} {tahun}", formatted from `joinedAt`; the raw instant is never shown), and the post cards of the profile lists, whose fields are governed by `mobile-profile-post-tabs`. The target `userId` and the listed posts' ids and author ids (UUIDs) MUST NOT be rendered in any UI node. No raw coordinates exist on this surface: the profile lists carry none. Tokens and response bodies MUST NOT be logged (`HttpClientFactory` stays at `LogLevel.HEADERS` with `Authorization` sanitization; this capability MUST NOT widen logging).
+
+#### Scenario: The userId UUID is not in the rendered tree and not logged
+
+- **GIVEN** a profile reached via `ProfileRoute("11111111-1111-1111-1111-111111111111")` with `username = "raka.jkt"`
+- **WHEN** the screen is rendered
+- **THEN** no UI node contains the UUID `11111111-1111-1111-1111-111111111111` (the display identity is shown) AND `HttpClientFactory` remains at `LogLevel.HEADERS` (bodies not logged)
+
+#### Scenario: The header and the post list render display fields only
+
+- **GIVEN** that profile with `joinedAt = "2026-02-14T03:00:00Z"`, `locationCity = "Jakarta Selatan"`, and one listed post whose `id` is a UUID and whose `author_user_id` is the profile's UUID
+- **WHEN** the screen is rendered
+- **THEN** the header shows "Jakarta Selatan" and "Gabung Feb 2026" AND no UI node contains either UUID or the raw `2026-02-14T` instant

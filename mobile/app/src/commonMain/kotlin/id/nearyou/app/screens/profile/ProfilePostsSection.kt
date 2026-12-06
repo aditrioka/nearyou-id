@@ -139,9 +139,15 @@ internal fun ProfileLoaded(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { listViewModel.refresh() }
     // A server-confirmed own-post delete (either list) silently re-reads the header, so its post count and
     // location follow; the count itself is never adjusted locally.
-    val postsDeletes by postsViewModel.deletesConfirmed.collectAsState()
-    val likedDeletes = likedViewModel?.deletesConfirmed?.collectAsState()?.value ?: 0
-    LaunchedEffect(postsDeletes, likedDeletes) { if (postsDeletes + likedDeletes > 0) onRefreshProfile() }
+    val postsHeaderStale by postsViewModel.headerStale.collectAsState()
+    val likedHeaderStale = likedViewModel?.headerStale?.collectAsState()?.value ?: false
+    LaunchedEffect(postsHeaderStale, likedHeaderStale) {
+        if (postsHeaderStale || likedHeaderStale) {
+            postsViewModel.onHeaderRefreshRequested()
+            likedViewModel?.onHeaderRefreshRequested()
+            onRefreshProfile()
+        }
+    }
 
     var showBlockDialog by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }

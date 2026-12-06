@@ -139,13 +139,15 @@ class ProfilePostsViewModel(
     val blockTarget: StateFlow<TimelineBlockTarget?> = blockController.blockTarget
     val blockMessage: StateFlow<TimelineBlockMessage?> = blockController.blockMessage
 
-    private val _deletesConfirmed = MutableStateFlow(0)
+    private val _headerStale = MutableStateFlow(false)
 
-    /** Server-confirmed own-post deletes from this list; the screen re-reads the header (post count) on each. */
-    val deletesConfirmed: StateFlow<Int> = _deletesConfirmed.asStateFlow()
+    /** One-shot: a server-confirmed own-post delete made the header's post count stale. The screen re-reads the
+     *  header, then calls [onHeaderRefreshRequested]. A flag, not a counter, so re-entering composition after it
+     *  was handled (a return from post detail) never re-reads again. */
+    val headerStale: StateFlow<Boolean> = _headerStale.asStateFlow()
 
     private val deleteController =
-        TimelineDeleteController(postDeleteRepository, viewModelScope, onDeleted = { _deletesConfirmed.value += 1 })
+        TimelineDeleteController(postDeleteRepository, viewModelScope, onDeleted = { _headerStale.value = true })
     val deleteTarget: StateFlow<String?> = deleteController.deleteTarget
     val deleteFailed: StateFlow<Boolean> = deleteController.deleteFailed
 
@@ -153,7 +155,17 @@ class ProfilePostsViewModel(
     val selfUserId: StateFlow<String?> = _selfUserId.asStateFlow()
 
     // True once load-more appended a page: the silent resume refresh then keeps the loaded pages + scroll.
+    // Cleared only when a fresh page 1 is applied (a failed silent read keeps the pages, so it stays set).
     private var paged = false
+
+    // Declared before `init`, whose initial load writes them.
+    private var loading = false
+
+    // A follow-driven or pull re-read requested while one is in flight runs once that one lands (e.g. a follow
+    // that settles during the initial load), so the newest gate state always wins. `pendingIndicator` carries a
+    // queued pull's indicator onto that re-read.
+    private var pendingReload = false
+    private var pendingIndicator = false
 
     init {
         load(initial = true)
@@ -202,6 +214,10 @@ class ProfilePostsViewModel(
 
     fun onDeleteMessageShown() = deleteController.onMessageShown()
 
+    fun onHeaderRefreshRequested() {
+        _headerStale.value = false
+    }
+
     fun onBlockDialogDismissed() = blockController.onDialogDismissed()
 
     fun onBlockConfirmed() = blockController.onConfirmed()
@@ -247,19 +263,17 @@ class ProfilePostsViewModel(
             ProfilePostsSource.Liked -> flow.loadLikedPosts(cursor)
         }
 
-    private var loading = false
-
-    // A follow-driven or pull re-read requested while one is in flight runs once that one lands (e.g. a follow
-    // that settles during the initial load), so the newest gate state always wins.
-    private var pendingReload = false
-
     private fun requestLoad(showIndicator: Boolean) {
         if (loading) {
             pendingReload = true
+            if (showIndicator) {
+                // A pull during a silent read keeps its indicator and its error surfacing on the queued read.
+                pendingIndicator = true
+                _isRefreshing.value = true
+            }
             return
         }
         loadMoreController.reset()
-        paged = false
         load(initial = false, showIndicator = showIndicator)
     }
 
@@ -285,15 +299,18 @@ class ProfilePostsViewModel(
                 val transient = result == ProfilePostsOutcome.NetworkError || result == ProfilePostsOutcome.Error
                 if (!(transient && !initial && !showIndicator && outcome.value is ProfilePostsOutcome.Loaded)) {
                     outcome.value = result
+                    paged = false
                 }
             } finally {
                 if (initial) initialLoad.value = false
-                _isRefreshing.value = false
+                if (!pendingIndicator) _isRefreshing.value = false
                 loading = false
             }
             if (pendingReload) {
+                val indicator = pendingIndicator
                 pendingReload = false
-                requestLoad(showIndicator = false)
+                pendingIndicator = false
+                requestLoad(showIndicator = indicator)
             }
         }
     }
