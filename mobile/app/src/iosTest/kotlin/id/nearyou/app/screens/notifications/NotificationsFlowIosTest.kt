@@ -72,6 +72,20 @@ class NotificationsFlowIosTest {
     }
 
     @Test
+    fun actorIdentity_rendersTheActorNameInTheRowCopy() {
+        installKoin(
+            NotificationsOutcome.Loaded(
+                listOf(fakeNotification(type = "post_liked", actorUsername = "bob_x", actorDisplayName = "Bob Builder")),
+                null,
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
+            onNodeWithText("${FIRST_STRONG_ISOLATE}Bob Builder$POP_DIRECTIONAL_ISOLATE menyukai postingan kamu").assertExists()
+        }
+    }
+
+    @Test
     fun loading_showsLoadingCopy() {
         installKoin(suspendForever = true)
         runComposeUiTest {

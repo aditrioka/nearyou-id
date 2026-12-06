@@ -118,6 +118,9 @@ data class NotificationDto(
     val id: String,
     val type: String,
     @SerialName("actor_user_id") val actorUserId: String?,
+    // Read-time, block- and shadow-ban-safe actor identity; omitted (explicitNulls = false) when masked.
+    @SerialName("actor_username") val actorUsername: String? = null,
+    @SerialName("actor_display_name") val actorDisplayName: String? = null,
     @SerialName("target_type") val targetType: String?,
     @SerialName("target_id") val targetId: String?,
     @SerialName("body_data") val bodyData: JsonElement,
@@ -146,6 +149,8 @@ private fun NotificationRow.toDto(): NotificationDto =
         id = id.toString(),
         type = type.wire,
         actorUserId = actorUserId?.toString(),
+        actorUsername = actorUsername,
+        actorDisplayName = actorDisplayName,
         targetType = targetType,
         targetId = targetId?.toString(),
         bodyData = parseBodyDataJson(bodyDataJson ?: "{}"),

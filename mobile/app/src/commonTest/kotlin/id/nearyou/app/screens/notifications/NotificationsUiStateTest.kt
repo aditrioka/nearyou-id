@@ -137,6 +137,29 @@ class NotificationsUiStateTest {
     }
 
     @Test
+    fun `actor name resolves display name first then username else null`() {
+        val rows =
+            assertIs<NotificationsUiState.Content>(
+                notificationsUiState(
+                    NotificationsOutcome.Loaded(
+                        listOf(
+                            fakeNotification(id = "both", actorUsername = "bob_x", actorDisplayName = "Bob Builder"),
+                            fakeNotification(id = "blank", actorUsername = "bob_x", actorDisplayName = " "),
+                            fakeNotification(id = "none"),
+                            fakeNotification(id = "allBlank", actorUsername = " ", actorDisplayName = " "),
+                        ),
+                        null,
+                    ),
+                    isInitialLoad = false,
+                ),
+            ).rows.associateBy { it.id }
+        assertEquals("Bob Builder", rows.getValue("both").actorName)
+        assertEquals("bob_x", rows.getValue("blank").actorName)
+        assertNull(rows.getValue("allBlank").actorName, "blank username is not a name either")
+        assertNull(rows.getValue("none").actorName, "no identity (system / masked actor) → generic copy")
+    }
+
+    @Test
     fun `projected content carries no actor or target UUID`() {
         val piiRow =
             fakeNotification(

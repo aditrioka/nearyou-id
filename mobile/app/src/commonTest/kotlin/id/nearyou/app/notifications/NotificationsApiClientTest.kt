@@ -161,6 +161,24 @@ class NotificationsApiClientTest {
             assertNull(body.nextCursor, "absent next_cursor tolerated → null")
         }
 
+    @Test
+    fun `actor identity fields parse when present and default to null when absent`() =
+        runTest {
+            // First item: a visible actor; second: masked / system (the backend omits both keys).
+            val bodyJson =
+                """{"items":[""" +
+                    """{"id":"n1","type":"post_liked","actor_user_id":"a-1","actor_username":"bob_x",""" +
+                    """"actor_display_name":"Bob Builder","body_data":{},"created_at":"t"},""" +
+                    """{"id":"n2","type":"followed","actor_user_id":"a-2","body_data":{},"created_at":"t"}]}"""
+            val api = NotificationsApiClient(client { respond(bodyJson, HttpStatusCode.OK, JSON_HEADERS) })
+
+            val (visible, masked) = assertIs<NotificationsApiResult.Success>(api.fetch()).body.items
+            assertEquals("bob_x", visible.actorUsername)
+            assertEquals("Bob Builder", visible.actorDisplayName)
+            assertNull(masked.actorUsername, "absent actor_username tolerated → null")
+            assertNull(masked.actorDisplayName, "absent actor_display_name tolerated → null")
+        }
+
     // ---- Negative regression: the shipped wire is `count` / `marked_read`, NOT the spec's
     // ---- `unread_count` / `marked`. A stale-key body must NOT populate the shipped field.
     @Test

@@ -39,23 +39,6 @@ import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.LoadMoreFooter
 import id.nearyou.app.ui.components.LoadMoreOnScrollEnd
 import id.nearyou.resources.generated.resources.Res
-import id.nearyou.resources.generated.resources.notif_account_action_applied
-import id.nearyou.resources.generated.resources.notif_appeal_approved
-import id.nearyou.resources.generated.resources.notif_appeal_decided
-import id.nearyou.resources.generated.resources.notif_appeal_rejected
-import id.nearyou.resources.generated.resources.notif_apple_relay_email_changed
-import id.nearyou.resources.generated.resources.notif_chat_message
-import id.nearyou.resources.generated.resources.notif_chat_message_redacted
-import id.nearyou.resources.generated.resources.notif_data_export_ready
-import id.nearyou.resources.generated.resources.notif_followed
-import id.nearyou.resources.generated.resources.notif_generic
-import id.nearyou.resources.generated.resources.notif_post_auto_hidden
-import id.nearyou.resources.generated.resources.notif_post_liked
-import id.nearyou.resources.generated.resources.notif_post_replied
-import id.nearyou.resources.generated.resources.notif_privacy_flip_warning
-import id.nearyou.resources.generated.resources.notif_privacy_flip_warning_soon
-import id.nearyou.resources.generated.resources.notif_subscription_billing_issue
-import id.nearyou.resources.generated.resources.notif_subscription_expired
 import id.nearyou.resources.generated.resources.notifications_conversation_unavailable
 import id.nearyou.resources.generated.resources.notifications_empty
 import id.nearyou.resources.generated.resources.notifications_loading
@@ -96,8 +79,9 @@ private const val TARGET_UNAVAILABLE_DURATION_MS: Long = 3000L
  * switches with no re-fetch.
  *
  * The four states (loading / content / empty / error) follow the screen-state-mapping spec, all copy via
- * `stringResource` (zero literals), under `NearYouTheme`. Rows render type-keyed GENERIC-actor copy +
- * `body_data` excerpts and NEVER the `actor_user_id`/`target_id` UUID (design D4). Tapping a row marks it
+ * `stringResource` (zero literals), under `NearYouTheme`. Rows render type-keyed copy naming the actor
+ * (display name, else username — notification-actor-identity; generic "Seseorang …" when the backend
+ * masked it) + `body_data` excerpts and NEVER the `actor_user_id`/`target_id` UUID (design D4). Tapping a row marks it
  * read (optimistic; `204`/`404` keep, other revert) AND deep-links to its target
  * (`mobile-notifications-deep-link-targets`): `post` → post detail (via the full-projection by-id fetch;
  * unavailable → the transient [notifications_post_unavailable] affordance, no nav), `reply` → the parent post
@@ -323,7 +307,8 @@ private fun NotificationList(
 
 /**
  * One notification row: an unread dot (present only when unread — the read/unread visual distinction),
- * the type-keyed generic-actor copy, and the optional `body_data` excerpt. Tapping the row invokes
+ * the type-keyed copy (actor-named when [NotificationRow.actorName] is set, else generic-actor), and the
+ * optional `body_data` excerpt. Tapping the row invokes
  * [onTap] (mark-read). Renders NO `actor_user_id`/`target_id` UUID (they are not on [NotificationRow]).
  * Tolerates any `type` (unknown → generic fallback) and a missing excerpt (base copy only) without crash.
  */
@@ -380,43 +365,3 @@ private fun NotificationRowItem(
         }
     }
 }
-
-/**
- * Maps a notification row's `type` wire string to its Bahasa Indonesia copy. The five original types
- * (`post_liked` / `post_replied` / `followed` / `post_auto_hidden` / `chat_message`) plus the six
- * now-emitted types (follow-up #343: `privacy_flip_warning` / `subscription_billing_issue` /
- * `subscription_expired` / `chat_message_redacted` / `account_action_applied` / `data_export_ready`)
- * and `apple_relay_email_changed` (follow-up #433, the Apple S2S email-relay writer)
- * get specific copy; `appeal_decided` (#390) is keyed by [NotificationRow.appealDecision] — approved /
- * rejected, or the neutral appeal copy when the decision is absent/unknown; the still-unemitted reserved
- * value (`username_release_scheduled`) AND any unknown/future `type` fall back to the generic copy (no crash).
- * `privacy_flip_warning` renders the flip deadline
- * date ([NotificationRow.flipDeadlineDate]) into its copy, degrading to the dateless `_soon` variant
- * when `body_data` carries no parseable deadline. These are wire-protocol keys matched against
- * `row.type`, NOT rendered UI literals — the rendered text is always a `stringResource`.
- */
-@Composable
-private fun notificationCopy(row: NotificationRow): String =
-    when (row.type) {
-        "post_liked" -> stringResource(Res.string.notif_post_liked)
-        "post_replied" -> stringResource(Res.string.notif_post_replied)
-        "followed" -> stringResource(Res.string.notif_followed)
-        "post_auto_hidden" -> stringResource(Res.string.notif_post_auto_hidden)
-        "chat_message" -> stringResource(Res.string.notif_chat_message)
-        "privacy_flip_warning" ->
-            row.flipDeadlineDate?.let { stringResource(Res.string.notif_privacy_flip_warning, it) }
-                ?: stringResource(Res.string.notif_privacy_flip_warning_soon)
-        "subscription_billing_issue" -> stringResource(Res.string.notif_subscription_billing_issue)
-        "subscription_expired" -> stringResource(Res.string.notif_subscription_expired)
-        "chat_message_redacted" -> stringResource(Res.string.notif_chat_message_redacted)
-        "account_action_applied" -> stringResource(Res.string.notif_account_action_applied)
-        "data_export_ready" -> stringResource(Res.string.notif_data_export_ready)
-        "apple_relay_email_changed" -> stringResource(Res.string.notif_apple_relay_email_changed)
-        "appeal_decided" ->
-            when (row.appealDecision) {
-                "approved" -> stringResource(Res.string.notif_appeal_approved)
-                "rejected" -> stringResource(Res.string.notif_appeal_rejected)
-                else -> stringResource(Res.string.notif_appeal_decided)
-            }
-        else -> stringResource(Res.string.notif_generic)
-    }
