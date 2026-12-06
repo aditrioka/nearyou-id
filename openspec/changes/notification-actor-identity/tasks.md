@@ -17,7 +17,7 @@
   - system row
   - suspended (`is_banned`) still resolves
   - mixed page: one statement, per-row identity, exact paging, null cursor
-- [ ] 2.5 Found while: correct the list requirement prose in the delta (the `type IN` filter, the `limit + 1` probe, `next_cursor` only when more rows exist). Add the missing EXPLAIN test for its "unread filter uses partial index" scenario. Plan the `notifications` predicate alone, not the joined query (precedent PR #599).
+- [ ] 2.5 Found while: correct the list requirement prose in the delta (the `type IN` filter, the `limit + 1` probe, `next_cursor` only when more rows exist). Add the missing tests for the restated scenarios: the EXPLAIN "unread filter uses partial index" (plan the repository's own `UNREAD_ONLY_PREDICATE` alone, not the joined query, precedent PR #599), "limit out of range is clamped" and "malformed cursor".
 - [ ] 2.6 `fcm-push-dispatch` delta: make the actor-lookup rationale historical, now that the in-app list masks the same way.
 
 ## 3. Mobile: DTO + projection + copy (`mobile-notifications-list`, design D4)
@@ -25,7 +25,7 @@
 - [ ] 3.1 `NotificationsApiClient.NotificationDto`: add `@SerialName("actor_username") actorUsername: String? = null` and `@SerialName("actor_display_name") actorDisplayName: String? = null`, and update the KDoc.
 - [ ] 3.2 `NotificationsUiState.NotificationRow`: add `actorName: String? = null`. `toRow()` resolves display name, then username (both non-blank), then null. Update the KDoc: a display string, never a UUID.
 - [ ] 3.3 `:shared:resources` `strings.xml`: add `notif_post_liked_actor`, `notif_post_replied_actor`, `notif_followed_actor` and `notif_chat_message_actor` (formatted `%1$s`). Keep the generic strings as the fallback.
-- [ ] 3.4 `NotificationsScreen.notificationCopy` → `AnnotatedString`. For the four actor types with a non-null `actorName`, use the actor string with the name bolded (SemiBold) at the placeholder position, found by formatting with a sentinel. Otherwise keep the existing copy. Update the KDoc on the row composable and the copy function.
+- [ ] 3.4 `NotificationsScreen.notificationCopy` → `AnnotatedString`. For the four actor types with a non-null `actorName`, use the actor string with the name bolded (`FontWeight.Bold`) at the placeholder position, found by formatting with a sentinel, and wrapped in FSI/PDI isolate marks. The copy functions move to `NotificationCopy.kt`. Otherwise keep the existing copy. Update the KDoc on the row composable and the copy function.
 
 ## 4. Mobile tests
 
@@ -36,7 +36,9 @@
   - Username fallback on `followed`.
   - `chat_message` renders "Pesan baru dari Bob Builder".
   - A masked `post_replied` renders the generic copy and no UUID.
+  - A non-actor type (`post_auto_hidden`) carrying an identity keeps its type copy.
   - The existing no-UUID / unknown-type / missing-excerpt tests stay green.
+- [ ] 4.4 `NotificationsFlowIosTest`: the actor-named `post_liked` copy renders on Kotlin/Native (CI `ios-test` lane).
 
 ## 5. Docs
 

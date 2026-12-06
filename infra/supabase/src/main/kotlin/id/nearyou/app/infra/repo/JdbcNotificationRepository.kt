@@ -103,7 +103,7 @@ class JdbcNotificationRepository(
                 // Read-time actor identity (design D1/D2): visible_users masks a soft-deleted or
                 // shadow-banned actor; the bidirectional user_blocks clause masks an actor blocked
                 // in either direction since the emit. LEFT JOIN: the row itself is never dropped.
-                append("\n").append(ACTOR_IDENTITY_JOIN)
+                append(ACTOR_IDENTITY_JOIN)
                 append("\n WHERE n.user_id = ?")
                 // Unknown types are filtered in SQL so LIMIT semantics stay exact —
                 // the previous post-fetch skip (toRowOrNull → drop) made a page with
@@ -111,7 +111,7 @@ class JdbcNotificationRepository(
                 // nextCursor=null and silently truncated all older notifications
                 // (2026-06-10 audit, finding 03-#8). toRowOrNull stays as defense.
                 append("\n   AND n.type IN (${NotificationType.entries.joinToString(",") { "?" }})")
-                if (unreadOnly) append("\n   AND n.read_at IS NULL")
+                if (unreadOnly) append("\n   AND ").append(UNREAD_ONLY_PREDICATE)
                 if (cursorCreatedAt != null && cursorId != null) {
                     append("\n   AND (n.created_at, n.id) < (?, ?)")
                 }
@@ -251,6 +251,10 @@ class JdbcNotificationRepository(
 
     companion object {
         private val log = LoggerFactory.getLogger(JdbcNotificationRepository::class.java)
+
+        /** The list's unread filter, matching the `notifications_user_unread_idx` partial-index predicate.
+         *  Public so `NotificationReadPathTest` EXPLAINs the exact text this repository emits. */
+        const val UNREAD_ONLY_PREDICATE = "n.read_at IS NULL"
 
         /**
          * The list read's actor-identity join (in-app-notifications § "List items carry a block- and

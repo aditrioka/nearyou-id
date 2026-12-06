@@ -28,11 +28,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -44,27 +39,6 @@ import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.LoadMoreFooter
 import id.nearyou.app.ui.components.LoadMoreOnScrollEnd
 import id.nearyou.resources.generated.resources.Res
-import id.nearyou.resources.generated.resources.notif_account_action_applied
-import id.nearyou.resources.generated.resources.notif_appeal_approved
-import id.nearyou.resources.generated.resources.notif_appeal_decided
-import id.nearyou.resources.generated.resources.notif_appeal_rejected
-import id.nearyou.resources.generated.resources.notif_apple_relay_email_changed
-import id.nearyou.resources.generated.resources.notif_chat_message
-import id.nearyou.resources.generated.resources.notif_chat_message_actor
-import id.nearyou.resources.generated.resources.notif_chat_message_redacted
-import id.nearyou.resources.generated.resources.notif_data_export_ready
-import id.nearyou.resources.generated.resources.notif_followed
-import id.nearyou.resources.generated.resources.notif_followed_actor
-import id.nearyou.resources.generated.resources.notif_generic
-import id.nearyou.resources.generated.resources.notif_post_auto_hidden
-import id.nearyou.resources.generated.resources.notif_post_liked
-import id.nearyou.resources.generated.resources.notif_post_liked_actor
-import id.nearyou.resources.generated.resources.notif_post_replied
-import id.nearyou.resources.generated.resources.notif_post_replied_actor
-import id.nearyou.resources.generated.resources.notif_privacy_flip_warning
-import id.nearyou.resources.generated.resources.notif_privacy_flip_warning_soon
-import id.nearyou.resources.generated.resources.notif_subscription_billing_issue
-import id.nearyou.resources.generated.resources.notif_subscription_expired
 import id.nearyou.resources.generated.resources.notifications_conversation_unavailable
 import id.nearyou.resources.generated.resources.notifications_empty
 import id.nearyou.resources.generated.resources.notifications_loading
@@ -74,7 +48,6 @@ import id.nearyou.resources.generated.resources.notifications_title
 import id.nearyou.resources.generated.resources.timeline_session_redirect
 import id.nearyou.resources.theme.locationPin
 import kotlinx.coroutines.delay
-import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
@@ -392,83 +365,3 @@ private fun NotificationRowItem(
         }
     }
 }
-
-/**
- * Maps a notification row's `type` wire string to its Bahasa Indonesia copy. The five original types
- * (`post_liked` / `post_replied` / `followed` / `post_auto_hidden` / `chat_message`) plus the six
- * now-emitted types (follow-up #343: `privacy_flip_warning` / `subscription_billing_issue` /
- * `subscription_expired` / `chat_message_redacted` / `account_action_applied` / `data_export_ready`)
- * and `apple_relay_email_changed` (follow-up #433, the Apple S2S email-relay writer)
- * get specific copy; `appeal_decided` (#390) is keyed by [NotificationRow.appealDecision] — approved /
- * rejected, or the neutral appeal copy when the decision is absent/unknown; the still-unemitted reserved
- * value (`username_release_scheduled`) AND any unknown/future `type` fall back to the generic copy (no crash).
- * `privacy_flip_warning` renders the flip deadline
- * date ([NotificationRow.flipDeadlineDate]) into its copy, degrading to the dateless `_soon` variant
- * when `body_data` carries no parseable deadline. These are wire-protocol keys matched against
- * `row.type`, NOT rendered UI literals — the rendered text is always a `stringResource`. The four
- * actor-bearing types (`post_liked` / `post_replied` / `followed` / `chat_message`) name the actor via
- * their `*_actor` strings when [NotificationRow.actorName] is set (notification-actor-identity); a null
- * name (system row, or an actor the backend masked) keeps the generic-actor copy.
- */
-@Composable
-private fun notificationCopy(row: NotificationRow): AnnotatedString {
-    val actorCopy =
-        when (row.type) {
-            "post_liked" -> Res.string.notif_post_liked_actor
-            "post_replied" -> Res.string.notif_post_replied_actor
-            "followed" -> Res.string.notif_followed_actor
-            "chat_message" -> Res.string.notif_chat_message_actor
-            else -> null
-        }
-    val name = row.actorName
-    return if (actorCopy != null && name != null) actorNamedCopy(actorCopy, name) else AnnotatedString(typeCopy(row))
-}
-
-/**
- * The actor-named copy with the name bold at the `%1$s` slot (mockup frame 4). The template is formatted
- * with [NAME_SLOT] to find the slot, so the bold span lands on the placeholder even when the name also
- * occurs in the surrounding copy (e.g. a user named "Pesan").
- */
-@Composable
-private fun actorNamedCopy(
-    res: StringResource,
-    name: String,
-): AnnotatedString {
-    val template = stringResource(res, NAME_SLOT)
-    val at = template.indexOf(NAME_SLOT)
-    if (at < 0) return AnnotatedString(template)
-    return buildAnnotatedString {
-        append(template, 0, at)
-        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(name) }
-        append(template, at + NAME_SLOT.length, template.length)
-    }
-}
-
-private const val NAME_SLOT = "\uFFFC"
-
-/** The type-keyed copy without an actor name: generic-actor for the social types ("Seseorang …"). */
-@Composable
-private fun typeCopy(row: NotificationRow): String =
-    when (row.type) {
-        "post_liked" -> stringResource(Res.string.notif_post_liked)
-        "post_replied" -> stringResource(Res.string.notif_post_replied)
-        "followed" -> stringResource(Res.string.notif_followed)
-        "post_auto_hidden" -> stringResource(Res.string.notif_post_auto_hidden)
-        "chat_message" -> stringResource(Res.string.notif_chat_message)
-        "privacy_flip_warning" ->
-            row.flipDeadlineDate?.let { stringResource(Res.string.notif_privacy_flip_warning, it) }
-                ?: stringResource(Res.string.notif_privacy_flip_warning_soon)
-        "subscription_billing_issue" -> stringResource(Res.string.notif_subscription_billing_issue)
-        "subscription_expired" -> stringResource(Res.string.notif_subscription_expired)
-        "chat_message_redacted" -> stringResource(Res.string.notif_chat_message_redacted)
-        "account_action_applied" -> stringResource(Res.string.notif_account_action_applied)
-        "data_export_ready" -> stringResource(Res.string.notif_data_export_ready)
-        "apple_relay_email_changed" -> stringResource(Res.string.notif_apple_relay_email_changed)
-        "appeal_decided" ->
-            when (row.appealDecision) {
-                "approved" -> stringResource(Res.string.notif_appeal_approved)
-                "rejected" -> stringResource(Res.string.notif_appeal_rejected)
-                else -> stringResource(Res.string.notif_appeal_decided)
-            }
-        else -> stringResource(Res.string.notif_generic)
-    }

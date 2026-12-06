@@ -464,6 +464,37 @@ class NotificationReadPathTest : StringSpec({
 
     fun kotlinx.serialization.json.JsonObject.str(key: String): String? = this[key]?.jsonPrimitive?.contentOrNull()
 
+    "limit out of range is clamped, not rejected (51 to 50, 0 to 1, non-integer to default 20)" {
+        val (alice, ta) = seedUser()
+        try {
+            val now = Instant.now()
+            (0 until 51).forEach { i -> insertNotificationAt(alice, createdAt = now.minusSeconds(i + 1L)) }
+            val (over, overCursor) = listItems(ta, "?limit=51")
+            over.size shouldBe 50
+            (overCursor?.jsonPrimitive?.contentOrNull() != null) shouldBe true
+            listItems(ta, "?limit=0").first.size shouldBe 1
+            listItems(ta, "?limit=abc").first.size shouldBe 20
+        } finally {
+            cleanup(alice)
+        }
+    }
+
+    "malformed cursor returns 400 invalid_cursor" {
+        val (alice, ta) = seedUser()
+        try {
+            withApp {
+                val resp =
+                    createClient { install(ClientCN) { json() } }
+                        .get("/api/v1/notifications?cursor=not-a-valid-token") { header(HttpHeaders.Authorization, "Bearer $ta") }
+                resp.status shouldBe HttpStatusCode.BadRequest
+                val error = Json.parseToJsonElement(resp.bodyAsText()).jsonObject["error"]!!.jsonObject
+                error["code"]!!.jsonPrimitive.content shouldBe "invalid_cursor"
+            }
+        } finally {
+            cleanup(alice)
+        }
+    }
+
     "actor identity: visible actor carries the current username and display name" {
         val (alice, ta) = seedUser()
         val (bob, _) = seedUser()
@@ -512,6 +543,7 @@ class NotificationReadPathTest : StringSpec({
             insertNotificationAt(alice, type = "post_liked", actor = bob)
             exec("UPDATE users SET deleted_at = NOW() WHERE id = ?", bob)
             val item = listItems(ta).first.single()
+            item.str("actor_user_id") shouldBe bob.toString()
             item.str("actor_username") shouldBe null
             item.str("actor_display_name") shouldBe null
         } finally {
@@ -530,7 +562,7 @@ class NotificationReadPathTest : StringSpec({
             item.str("actor_username") shouldBe null
             item.str("actor_display_name") shouldBe null
         } finally {
-            cleanup(alice)
+            cleanup(alice, bob) // idempotent; covers a failure before the in-test delete
         }
     }
 
@@ -542,8 +574,12 @@ class NotificationReadPathTest : StringSpec({
             exec("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", alice, bob)
             val items = listItems(ta).first
             items.size shouldBe 1
+            items.single().str("actor_user_id") shouldBe bob.toString()
             items.single().str("actor_username") shouldBe null
             items.single().str("actor_display_name") shouldBe null
+            // Evaluated at read time: lifting the block restores the name on the same row.
+            exec("DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", alice, bob)
+            listItems(ta).first.single().str("actor_username") shouldBe usernameOf(bob)
         } finally {
             cleanup(alice, bob)
         }
@@ -557,6 +593,7 @@ class NotificationReadPathTest : StringSpec({
             exec("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", bob, alice)
             val items = listItems(ta).first
             items.size shouldBe 1
+            items.single().str("actor_user_id") shouldBe bob.toString()
             items.single().str("actor_username") shouldBe null
             items.single().str("actor_display_name") shouldBe null
         } finally {
@@ -573,6 +610,11 @@ class NotificationReadPathTest : StringSpec({
             insertNotificationAt(carol, type = "post_liked", actor = bob)
             // Carol blocks Bob: only Carol's row is masked; Alice's row keeps Bob's name.
             exec("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", carol, bob)
+            listItems(ta).first.single().str("actor_username") shouldBe usernameOf(bob)
+            listItems(tc).first.single().str("actor_username") shouldBe null
+            // Mirror arm: Bob blocks Carol — again only Carol's row is masked.
+            exec("DELETE FROM user_blocks WHERE blocker_id = ?", carol)
+            exec("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", bob, carol)
             listItems(ta).first.single().str("actor_username") shouldBe usernameOf(bob)
             listItems(tc).first.single().str("actor_username") shouldBe null
         } finally {
@@ -594,7 +636,7 @@ class NotificationReadPathTest : StringSpec({
                         conn.prepareStatement(
                             """
                             EXPLAIN SELECT n.id FROM notifications n
-                             WHERE n.user_id = ? AND n.read_at IS NULL
+                             WHERE n.user_id = ? AND ${JdbcNotificationRepository.UNREAD_ONLY_PREDICATE}
                              ORDER BY n.created_at DESC, n.id DESC LIMIT 21
                             """.trimIndent(),
                         ).use { ps ->

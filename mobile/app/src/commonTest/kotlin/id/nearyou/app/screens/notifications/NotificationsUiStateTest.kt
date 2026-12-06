@@ -146,6 +146,7 @@ class NotificationsUiStateTest {
                             fakeNotification(id = "both", actorUsername = "bob_x", actorDisplayName = "Bob Builder"),
                             fakeNotification(id = "blank", actorUsername = "bob_x", actorDisplayName = " "),
                             fakeNotification(id = "none"),
+                            fakeNotification(id = "allBlank", actorUsername = " ", actorDisplayName = " "),
                         ),
                         null,
                     ),
@@ -154,6 +155,7 @@ class NotificationsUiStateTest {
             ).rows.associateBy { it.id }
         assertEquals("Bob Builder", rows.getValue("both").actorName)
         assertEquals("bob_x", rows.getValue("blank").actorName)
+        assertNull(rows.getValue("allBlank").actorName, "blank username is not a name either")
         assertNull(rows.getValue("none").actorName, "no identity (system / masked actor) → generic copy")
     }
 

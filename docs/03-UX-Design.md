@@ -181,7 +181,7 @@ Backed by the `notifications` table (`05-Implementation.md`). Pull-to-refresh + 
 - `apple_relay_email_changed`: "Email bayangan Apple kamu sudah diperbarui."
 - `appeal_decided` (keyed by `body_data.decision`): approved → "Banding kamu diterima — akunmu aktif kembali"; rejected → "Banding kamu ditolak"; decision absent → "Ada keputusan atas banding kamu". Tapping opens the appeal screen (status + reason).
 
-`{name}` is the actor's display name, else their username, rendered bold (mockup frame 4). The list API resolves it at read time (`actor_display_name` / `actor_username`, `notification-actor-identity`). It is omitted for a system row or a masked actor (deleted, shadow-banned, or blocked in either direction). The row then shows the generic copy: "Seseorang menyukai postingan kamu" / "Seseorang membalas postingan kamu" / "Seseorang mulai mengikuti kamu" / "Pesan baru".
+`{name}` is the actor's display name, else their username, rendered bold (mockup frame 4). The push copy above deliberately keeps the username: it is resolved once at emit time for a lock-screen surface, while the list re-resolves the name on every read. The list API resolves it at read time (`actor_display_name` / `actor_username`, `notification-actor-identity`). It is omitted for a system row or a masked actor (deleted, shadow-banned, or blocked in either direction). The row then shows the generic copy: "Seseorang menyukai postingan kamu" / "Seseorang membalas postingan kamu" / "Seseorang mulai mengikuti kamu" / "Pesan baru".
 
 ### User Toggle in Settings
 

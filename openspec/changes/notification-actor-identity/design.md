@@ -68,7 +68,7 @@ The display name comes first because mockup frame 4 (the canonical visual refere
 
 Copy uses four new formatted CMP resources: `notif_post_liked_actor`, `notif_post_replied_actor`, `notif_followed_actor` and `notif_chat_message_actor`, each with `%1$s`. The existing generic strings stay as the null-name fallback.
 
-The name renders bold (`FontWeight.SemiBold` span) per frame 4. To place the span, the composable formats the resource with a sentinel character, finds the sentinel and splices the bold name in its place. This bolds the placeholder position, not the first substring match, so a name that also appears in the surrounding copy (e.g. "Pesan") is still bolded in the right place.
+The name renders bold (`FontWeight.Bold` span: frame 4's `.nitem .txt b` is weight 700, matching `PostIdentity` and the conversation list) and sits inside Unicode first-strong isolate marks (U+2068 … U+2069) so a right-to-left (e.g. Jawi) name cannot flip the paragraph direction. The copy functions live in `NotificationCopy.kt`, keeping `NotificationsScreen.kt` under the docs/11 §4 file-size soft cap. To place the span, the composable formats the resource with a sentinel character, finds the sentinel and splices the bold name in its place. This bolds the placeholder position, not the first substring match, so a name that also appears in the surrounding copy (e.g. "Pesan") is still bolded in the right place.
 
 ### D5 — The chat deep-link keeps its partner profile fetch
 
@@ -87,7 +87,7 @@ This follows the existing Pattern-Registry patterns and introduces no second pat
 
 - **[Join regresses the list plan]** The page could switch away from `notifications_user_all_idx` / `notifications_user_unread_idx`. → The LEFT JOIN cannot drop or reorder outer rows, so the outer index scan plus LIMIT still drives the plan, and the `notifications` predicate is unchanged. A manual `EXPLAIN` of the joined page on the local DB is recorded in the PR verification log. There is no automated EXPLAIN test on the joined query: index toggles penalise the join partner and make such a test plan-unstable (precedent PR #599).
 - **[A blocked actor's UUID is still on the wire]** `actor_user_id` was always returned, and this change does not widen it. → The name is masked; navigating to a blocked profile already 404s. Nulling the UUID is out of scope: it would change deep-link behaviour.
-- **[Display names are not unique]** A display name could imitate someone else. → The same risk already exists on timeline rows and the profile header, and tapping the row opens the real profile. Username fallback only applies when the display name is blank.
+- **[Display names are not unique]** A display name could imitate someone else. → The same risk already exists on timeline rows and the profile header, and tapping the row opens the real profile. Username fallback only applies when the display name is blank. Whether to reserve brand / staff / system names in display names (e.g. "Tim NearYou", now shown beside system rows) is a product decision tracked in [#622](https://github.com/aditrioka/nearyou-id/issues/622).
 - **[Old clients]** → The fields are additive and old clients use `ignoreUnknownKeys`. No breaking change.
 
 ## Migration Plan
