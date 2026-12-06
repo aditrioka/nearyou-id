@@ -117,13 +117,14 @@ When the resolved other-user target is **effectively private** and the caller ha
 
 A Ktor route SHALL be registered at `GET /api/v1/user/liked-posts` (Bearer JWT via `AUTH_PROVIDER_USER`, optional `cursor`). It SHALL respond `200` with the same `{ "posts": [GlobalPostDto…], "nextCursor" }` envelope, listing the posts the **caller** has liked.
 
-- **Ordering.** Posts SHALL be ordered by like time descending: `(post_likes.created_at DESC, post id DESC)`, page 30 with a 31-row probe. The cursor SHALL encode the last row's **like** time and post id, never the post's creation time.
+- **Post shape.** Each element SHALL be the same coordinate-free `GlobalPostDto` as the author list: no `latitude` / `longitude` keys, and the SQL SHALL NOT read `display_location` or `actual_location`.
+- **Ordering.** Posts SHALL be ordered by like time descending: `(post_likes.created_at DESC, post id DESC)`, page 30 with a 31-row probe. When the 31st row exists, the cursor SHALL encode the 30th row's **like** time and post id, never the post's creation time.
 - **`liked_by_viewer`** SHALL be `true` on every row.
 - **Self-only.** There SHALL be no endpoint that lists another user's liked posts. The route takes no user id, so the caller's likes are the only ones reachable.
 - **Visibility.** The read SHALL use the viewer-aware two-arm shape:
   - a visible arm for posts authored by others: `visible_posts`, the bidirectional `user_blocks` exclusion against the author, and the private gate below;
   - an own-content self arm for the caller's likes on their own non-deleted posts (raw `posts`, allowlisted). A shadow-banned caller keeps seeing a liked own post.
-- **Private gate (visible arm).** A post whose author is effectively private (the canonical formula) SHALL be listed only when the caller follows that author.
+- **Private gate (visible arm).** A post whose author is effectively private (the canonical formula, including the 72 h grace term) SHALL be listed only when the caller follows that author.
 
 #### Scenario: Liked posts are listed most recently liked first
 - **GIVEN** V liked post P1 at l1 and then post P2 at l2 > l1, where P2 is older than P1 by creation time
@@ -139,6 +140,11 @@ A Ktor route SHALL be registered at `GET /api/v1/user/liked-posts` (Bearer JWT v
 - **GIVEN** V liked posts by: an author V blocked, an author who blocked V, a shadow-banned author, an auto-hidden post, a soft-deleted post, an effectively-private author V does not follow, and an effectively-private author V follows
 - **WHEN** V reads the liked list
 - **THEN** only the post by the followed private author is returned
+
+#### Scenario: The grace window gates the liked list
+- **GIVEN** V liked a post by a Free author A whose `privacy_flip_scheduled_at` is in the future, and a post by a Free author B with a stale `private_profile_opt_in = TRUE` and no grace, and V follows neither
+- **WHEN** V reads the liked list
+- **THEN** B's post is returned AND A's post is not
 
 #### Scenario: A liked own post stays listed for a shadow-banned liker
 - **GIVEN** V is shadow-banned and has liked their own non-deleted post

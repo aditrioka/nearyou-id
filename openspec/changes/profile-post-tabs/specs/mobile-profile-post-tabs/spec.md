@@ -160,10 +160,11 @@ Each `ProfilePostsViewModel` SHALL:
 - **Reload on pull.** The profile SHALL be wrapped in a `PullToRefreshBox`. A pull SHALL re-read the profile header and reload the selected tab's first page (resetting paging), with `isRefreshing` driving the indicator.
 - **Refresh on resume.** On `ON_RESUME` the selected tab's list SHALL re-request its first page silently: the content stays mounted, with no indicator. A like given elsewhere therefore appears in Disukai on return.
   - It SHALL be skipped once load-more has appended a page, so returning from post-detail keeps the loaded pages and the scroll position. Pull-to-refresh still resets the list.
-  - A re-read requested while one is in flight SHALL run once that read lands, never in parallel.
+  - It SHALL also be skipped while a read is in flight (the first `ON_RESUME` lands during the initial load): that read is already fresh.
+- **One read at a time.** A pull or follow-driven re-read requested while a read is in flight SHALL run once that read lands, never in parallel.
 - **Follow the follow state.** On an other-user profile, a change of the viewer's **settled** follow of the owner, after the first observed value, SHALL reload the Postingan list. A follow therefore opens a gated private list, and an unfollow re-gates it.
   - "Settled" means the follow state while no follow toggle is in flight. `ProfileUiState.followedByViewer` is optimistic and flips before the POST lands.
-  - `ProfileViewModel` SHALL expose it as a read-only `settledFollowedByViewer: StateFlow<Boolean?>` (null until the profile loads), passed to the list ViewModel as a constructor input: the registered sibling-VM `StateFlow` input (docs/11 § 2.2).
+  - `ProfileViewModel` SHALL expose it as a read-only `settledFollowedByViewer: StateFlow<Boolean?>` (null until the profile loads), passed to the list ViewModel as a REQUIRED `viewerFollows` constructor input (no default; the self lists pass `flowOf(null)`): the registered sibling-VM `StateFlow` input (docs/11 § 2.2).
 
 #### Scenario: Scrolling to the end loads the next page
 - **GIVEN** a Postingan list whose first page returned 30 posts and `nextCursor = "c2"`
@@ -179,6 +180,11 @@ Each `ProfilePostsViewModel` SHALL:
 - **GIVEN** a Postingan list with 30 posts on page 1 and 5 more appended by load-more
 - **WHEN** the screen resumes
 - **THEN** no list request is issued AND the 35 posts stay listed
+
+#### Scenario: A resume during the initial load issues no second read
+- **GIVEN** a Postingan list whose first-page read is still in flight
+- **WHEN** the screen resumes
+- **THEN** exactly one first-page request is issued in total
 
 #### Scenario: Following a private user loads their posts
 - **GIVEN** an other-user profile whose posts read was `Private`, and the next posts read will return 2 posts

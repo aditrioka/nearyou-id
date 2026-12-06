@@ -1,3 +1,8 @@
+## RENAMED Requirements
+
+- FROM: `### Requirement: Broader read-hiding is out of scope (deferred)`
+- TO: `### Requirement: Private-profile read-hiding is limited to the listed gates`
+
 ## MODIFIED Requirements
 
 ### Requirement: private_profile_opt_in is effective only while the user is Premium (canonical formula, unchanged)
@@ -20,14 +25,14 @@ A Free user with a stale `private_profile_opt_in = TRUE` is treated as NOT effec
 
 #### Scenario: The existing search gate is the read enforcement (unchanged)
 - **WHEN** an effectively-private Premium author A's posts are searched by a viewer V who does NOT follow A
-- **THEN** A's posts are excluded from V's search results (the shipped `premium-search` Premium private-profile gate). The other read gates are listed in § "Broader read-hiding is out of scope (deferred)"
+- **THEN** A's posts are excluded from V's search results (the shipped `premium-search` Premium private-profile gate). The other read gates are listed in § "Private-profile read-hiding is limited to the listed gates"
 
 #### Scenario: Every gate honours the grace window
-- **GIVEN** a Free author A whose `privacy_flip_scheduled_at` is in the future, and a viewer V who does not follow A
-- **WHEN** V searches for one of A's posts and lists A's profile posts
-- **THEN** the search excludes A's posts AND the profile list answers `403 profile_private`
+- **GIVEN** a Free author A whose `privacy_flip_scheduled_at` is in the future, a post P by A that viewer V liked, and V does not follow A
+- **WHEN** V searches for P, lists A's profile posts, reads A's profile, and lists V's own liked posts
+- **THEN** the search excludes P, the profile list answers `403 profile_private`, the profile read omits `locationCity`, AND the liked list excludes P
 
-### Requirement: Broader read-hiding is out of scope (deferred)
+### Requirement: Private-profile read-hiding is limited to the listed gates
 
 This capability SHALL add ONLY the user-facing opt-in writer and the Settings toggle. The private-profile read effect SHALL be exactly:
 
@@ -53,7 +58,7 @@ Their continued non-hiding is intentional (declared per docs/12 §3), not a gap 
 - **WHEN** an effectively-private Premium user A's profile and posts are read via `GET /api/v1/users/{A}` and the Nearby/Following/Global timelines by a non-follower V
 - **THEN** A's profile identity, raw follower/following/post counts, and timeline posts are returned exactly as before (no new private-hiding). The gated reads are `premium-search`, A's profile post list, A's profile header location, and A's posts in V's liked list.
 
-#### Scenario: The profile post list is the one new gated read
+#### Scenario: The profile post list gates non-followers
 - **WHEN** a non-follower V lists effectively-private A's posts via `GET /api/v1/users/{A}/posts`, and a follower F does the same
 - **THEN** V receives `403 profile_private` AND F receives `200` with A's visible posts
 

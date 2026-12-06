@@ -19,6 +19,7 @@ The `authorUsername` / `authorDisplayName` fields (added by `mobile-timeline-car
 #### Scenario: snake_case-only body would fail — guards against the stale-spec assumption
 
 - **GIVEN** a MockEngine returning a post object using snake_case `author_user_id` / `author_username` / `author_display_name` / `created_at` / top-level `next_cursor` (a stale-spec JSON shape, NOT the shipped wire)
+- **WHEN** the client decodes it
 - **THEN** those fields do NOT populate the mobile DTO (they are absent under the shipped wire names) — a test fixture MUST use the shipped mixed-case keys so this regression cannot slip in
 
 #### Scenario: No distance field is defined or rendered

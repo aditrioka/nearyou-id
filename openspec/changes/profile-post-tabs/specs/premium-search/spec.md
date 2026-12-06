@@ -2,7 +2,7 @@
 
 ### Requirement: Canonical FTS query reads visible_posts joined with visible_users
 
-The repository SHALL execute the canonical query from `docs/05-Implementation.md:1163-1181` verbatim. It MUST read `FROM visible_posts p JOIN visible_users u ON p.author_id = u.id` (per `docs/05-Implementation.md:1881` shadow-ban rule), and MUST include all of: the FTS-or-trigram match clause `p.content_tsv @@ plainto_tsquery('simple', :query) OR p.content % :query OR u.username % :query`, the auto-hide filter `p.is_auto_hidden = FALSE`, the bidirectional block exclusion via two `NOT IN (SELECT ... FROM user_blocks ...)` clauses, the Premium-private-profile gate, and `ORDER BY rank DESC, p.created_at DESC LIMIT 20 OFFSET :offset`. Reading raw `FROM posts` or `FROM users` is a CI lint violation and is forbidden.
+The repository SHALL execute the canonical query from `docs/05-Implementation.md` § Search Implementation (PostgreSQL FTS + pg_trgm) verbatim. It MUST read `FROM visible_posts p JOIN visible_users u ON p.author_id = u.id` (per the `docs/05-Implementation.md` § Shadow Ban Implementation rule), and MUST include all of: the FTS-or-trigram match clause `p.content_tsv @@ plainto_tsquery('simple', :query) OR p.content % :query OR u.username % :query`, the auto-hide filter `p.is_auto_hidden = FALSE`, the bidirectional block exclusion via two `NOT IN (SELECT ... FROM user_blocks ...)` clauses, the Premium-private-profile gate, and `ORDER BY rank DESC, p.created_at DESC LIMIT 20 OFFSET :offset`. Reading raw `FROM posts` or `FROM users` is a CI lint violation and is forbidden.
 
 The Premium-private-profile gate SHALL be `NOT (<canonical effective-private formula>) OR EXISTS (SELECT 1 FROM follows WHERE follower_id = :viewer_id AND followee_id = u.id)`. The formula is the shared fragment (`private-profile`), including the 72 h `privacy_flip_scheduled_at > now()` grace term, so search hides exactly the authors the other private read gates hide.
 
@@ -28,7 +28,7 @@ The Premium-private-profile gate SHALL be `NOT (<canonical effective-private for
 
 #### Scenario: Shadow-banned viewer searches their own posts
 - **WHEN** a viewer V has `is_shadow_banned = TRUE` AND V issues a search whose query matches one of V's own posts
-- **THEN** V does NOT see their own posts in the search results — the canonical FTS query reads `JOIN visible_users` and `visible_posts`, both of which filter out V's own author rows; the own-content bypass documented at `docs/05-Implementation.md:1885` is for the Repository-layer "my posts" path, NOT the search endpoint
+- **THEN** V does NOT see their own posts in the search results — the canonical FTS query reads `JOIN visible_users` and `visible_posts`, both of which filter out V's own author rows; the own-content bypass documented in `docs/05-Implementation.md` § Shadow Ban Implementation is for the Repository-layer "my posts" path, NOT the search endpoint
 - **AND** this is intentional: search is a discovery surface, not a self-archive surface; shadow-banned users still access their own posts via the user-profile own-content path which is NOT in scope of this capability
 
 #### Scenario: Premium private-profile gate hides posts from non-followers

@@ -5,7 +5,7 @@ The profile screen shows identity and follower counts but none of the user's con
 ## What Changes
 
 - **Backend — two new read endpoints** (new capability `profile-post-lists`):
-  - `GET /api/v1/users/{user_id}/posts?cursor=` — the author's posts, newest first, keyset-paginated on `(created_at, id)` (page 30 + probe). Other-user reads go through `visible_posts` with the bidirectional block exclusion. A self read uses the own-content arm, so a shadow-banned or auto-hidden author still sees their own posts. Unknown, deleted, shadow-banned or blocked targets get the same constant `404 user_not_found` as the profile read. An **effectively private** target whose posts the viewer does not follow returns `403 profile_private`.
+  - `GET /api/v1/users/{user_id}/posts?cursor=` — the author's posts, newest first, keyset-paginated on `(created_at, id)` (page 30 + probe). Other-user reads go through `visible_posts` with the bidirectional block exclusion. A self read uses the own-content arm, so a shadow-banned or auto-hidden author still sees their own posts. Unknown, deleted, shadow-banned or blocked targets get the same constant `404 user_not_found` as the profile read. An **effectively private** target whom the viewer does not follow returns `403 profile_private`.
   - `GET /api/v1/user/liked-posts?cursor=` — the caller's liked posts, most recently liked first, keyset on `(post_likes.created_at, post_id)`. It uses the viewer-aware two-arm shape (visible arm + own-content self arm), the bidirectional block exclusion and the private-profile follower gate. It is self-only by construction, and there is no other-user likes list.
   - Both reuse the Global post wire shape (`GlobalPostDto`) and are **not** charged to the timeline read limiter (operator decision 4A).
 - **Backend — profile read gains three fields** (`user-profile-read`):
@@ -32,9 +32,8 @@ The profile screen shows identity and follower counts but none of the user's con
 - `user-profile-read`: the response shape adds `postCount`, `joinedAt` and `locationCity`, with their visibility rules.
 - `private-profile`: the deferred read-hiding requirement is narrowed so the profile post list, header location and liked list are follower-gated for effectively-private authors.
   - The canonical-formula requirement now names every read gate, which share one SQL fragment.
-- `mobile-profile`: the profile renders the frame-3 header (post count, location, join date), and the API client parses the new fields.
+- `mobile-profile`: the profile renders the frame-3 header (post count, location, join date), and the API client parses the new fields. The self profile's "no block/report kebab" rule is scoped to the header, since the Disukai cards carry their own kebab.
 - `mobile-post-deletion`: the profile Postingan and Disukai lists join the surfaces that drop session-deleted posts and offer own-post delete.
-- `mobile-profile` (also): the self profile's "no block/report kebab" rule is scoped to the header, since the Disukai cards carry their own kebab.
 - `mobile-global-timeline`: `GlobalPostDto.latitude` / `longitude` become optional, because the profile lists reuse the element and omit coordinates (data minimisation).
 - `premium-search` (found-while): the private gate gains the canonical formula's 72 h grace term it was missing.
 
@@ -49,7 +48,7 @@ The profile screen shows identity and follower counts but none of the user's con
   - new `data/profile/ProfilePostsApiClient` + `ProfilePostsRepository` (`ProfilePostsFlow`);
   - new `screens/profile/ProfilePostsViewModel` + `ProfilePostsUiState`;
   - `ProfileScreen` header and tab rework, plus a `header` slot on `PostFeedList`;
-  - a `localMonthYearLabel` helper;
+  - `localMonthYear` + `monthShortLabel` date helpers and a `groupedCount` helper;
   - Koin bindings, and host wiring in `AppShellScreen` + `AppEntryProvider` (open post / reply / author profile / like-cap paywall);
   - new Indonesian strings.
 - **Tests**:

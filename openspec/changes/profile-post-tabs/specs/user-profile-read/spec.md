@@ -63,7 +63,7 @@ The JSON above shows the logical shape. A consuming client MUST treat an absent 
 - **Other-user read:** `COUNT(*)` over `visible_posts` where `author_id` is the target. Auto-hidden and soft-deleted posts are excluded.
 - **Self read:** `COUNT(*)` over raw `posts` where `author_id` is the caller AND `deleted_at IS NULL`. This is the own-content path, so a shadow-banned caller's and an auto-hidden post still count for their author.
 
-Like the follower counts, `postCount` is a raw aggregate:
+`postCount` is a viewer-independent aggregate over the list's visibility set:
 
 - it MUST NOT be filtered per viewer;
 - it MUST be returned even when the private gate hides the list from a non-follower (a blocked pair already gets the constant 404).
@@ -118,6 +118,11 @@ It MUST be `null`, and therefore omitted on the wire, when any of these holds:
 - **THEN** the `locationCity` key is absent
 - **WHEN** a follower of T reads the same profile
 - **THEN** `locationCity` is the newest visible post's city
+
+#### Scenario: The grace window hides the location; a stale Free opt-in does not
+- **GIVEN** T is Free with a future `privacy_flip_scheduled_at` and visible posts, and separately T is Free with `private_profile_opt_in = TRUE` and no grace, and V does not follow T
+- **WHEN** V reads T's profile each time
+- **THEN** the `locationCity` key is absent in the grace case AND present in the stale-opt-in case
 
 #### Scenario: A user with no posts has no location
 - **WHEN** a viewer reads the profile of a user who has never posted

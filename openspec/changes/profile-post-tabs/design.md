@@ -111,8 +111,8 @@ Neither endpoint calls `TimelineReadRateLimiter`. That matches the other non-tim
   - Disukai → the full feed kebab: delete for own posts; report and block for others, where block drops the author's loaded posts.
 - **States.** Loading (skeleton), Content, Empty (per-surface copy), Private ("Profil ini privat"), NotFound (`profile_not_found`), Error (retry), SessionRedirect, plus the `LoadMoreFooter`.
   - The profile becomes a `PullToRefreshBox`: pull re-reads the header and reloads the selected list.
-  - `ON_RESUME` re-reads the header (shipped) and silently refreshes the selected list (no indicator). A like given in Global therefore shows in Disukai on return. The silent refresh is **skipped once load-more has appended a page**, so returning from post-detail after opening a card on page 3 keeps the loaded pages and the scroll position. Pull-to-refresh still resets the list.
-  - A **settled** change in the viewer's follow of the profile owner reloads the other-user Postingan list, so a follow opens a gated private list and an unfollow re-gates it. `ProfileUiState.followedByViewer` is optimistic and flips before the follow POST lands, so a reload keyed to it would read the list while the gate still holds. `ProfileViewModel` therefore exposes a read-only `settledFollowedByViewer: StateFlow<Boolean?>`: the follow state only while no toggle is in flight, null before the profile loads. It is passed as the `viewerFollows` constructor input, the registered sibling-VM `StateFlow` input (docs/11 § 2.2). The list VM reloads on a change after the first non-null value.
+  - `ON_RESUME` re-reads the header (shipped) and silently refreshes the selected list (no indicator). A like given in Global therefore shows in Disukai on return. The silent refresh is **skipped once load-more has appended a page**, so returning from post-detail after opening a card on page 3 keeps the loaded pages and the scroll position. Pull-to-refresh still resets the list. It is also skipped while a read is in flight (the first `ON_RESUME` lands during the initial load), so opening a tab costs exactly one read; pull and follow re-reads queue behind an in-flight read instead.
+  - A **settled** change in the viewer's follow of the profile owner reloads the other-user Postingan list, so a follow opens a gated private list and an unfollow re-gates it. `ProfileUiState.followedByViewer` is optimistic and flips before the follow POST lands, so a reload keyed to it would read the list while the gate still holds. `ProfileViewModel` therefore exposes a read-only `settledFollowedByViewer: StateFlow<Boolean?>`: the follow state only while no toggle is in flight, null before the profile loads. It is passed as the REQUIRED `viewerFollows` constructor input (no default, so a host cannot forget it; the self lists pass `flowOf(null)`), the registered sibling-VM `StateFlow` input (docs/11 § 2.2). The list VM reloads on a change after the first non-null value.
   - **One snackbar host per surface.** The other-user overlay keeps its `Scaffold` `SnackbarHost` for the profile's own messages. The list's card-action results (report / block / delete) go through the `TimelineActionsOverlay` host mounted in the list's `PullToRefreshBox`, as in every feed. The two never show at once: each message follows a distinct user action.
 - **Navigation.** `ProfileScreen` gains hoisted `onOpenPost` / `onOpenPostReply` (`PostDetailTarget`), `onOpenProfile`, and `onActivatePremium` (like-cap paywall). `AppShellScreen` (self section) and the `ProfileRoute` entry wire them to the existing `PostDetailTarget.toRoute()` / `ProfileRoute` / `openPaywall` pushes. An identity tap on a card whose author is the profile being shown is a no-op.
 
@@ -122,7 +122,7 @@ The header switches from the centered column to frame 3:
 
 - a row of `LetterAvatar` 84 dp + a column (name `titleLarge` bold + the existing Premium badge, `@handle`);
 - bio;
-- the `location_on` (`locationPin` colour) city · "Gabung {Mon} {yyyy}" row. The city part is hidden when `locationCity` is null; the join part is always shown;
+- the `location_on` (`locationPin` colour) city · "Gabung {Mon} {yyyy}" row. The city part is hidden when `locationCity` is null; the join part is hidden only when `joinedAt` is absent or unparseable;
 - three stat columns (count `titleMedium` bold over a `bodySmall` label): Postingan (not tappable), Pengikut and Mengikuti (tappable, the shipped follow-list navigation);
 - the shipped self "Edit Profil" button, or the other-user follow / message / kebab row;
 - the tab row (self only).
@@ -153,7 +153,7 @@ This is a small fix inside the found-while bounds (one file cluster, no migratio
 - the docs/05 search query is updated;
 - one test is added.
 
-The formula, which now appears in several SQL literals, moves into one shared fragment: `effectivePrivateSql(alias)` in `infra/supabase`. The new profile SQL and the search SQL interpolate it. The shipped `JdbcUserProfileReader` self projection keeps its literal, which this change does not otherwise touch.
+The formula, which now appears in several SQL literals, moves into one shared fragment: `effectivePrivateSql(alias)` in `infra/supabase`. The new profile SQL and the search SQL interpolate it. `JdbcUserProfileReader` uses it too: its self `is_private` projection moves onto the fragment, and its new `locationCity` gate interpolates it, so every reader of the formula shares one source.
 
 ## Standards conformance (docs/11 Pattern Registry)
 
@@ -162,7 +162,7 @@ The formula, which now appears in several SQL literals, moves into one shared fr
 - **Data layer:** `data/profile/ProfilePostsApiClient` (DTOs reused from `timeline/GlobalTimelineApiClient`) + `ProfilePostsRepository` behind a `ProfilePostsFlow` seam, with a sealed `ProfilePostsOutcome` keyed on HTTP status. 401 is left to the shared `Auth` plugin (§ 2.6). New data code goes under `data/<feature>/` (§ 2.1).
 - **Shared UI seams:** `PostFeedList` / `PostCard` / `LoadMoreController` / `InlineLikeController` / `TimelineReportController` / `TimelineBlockController` / `TimelineDeleteController` / `TimelineActionsOverlay` (`ui/components`, `ui/timeline`). The `PostFeedList` header slot is an additive parameter of the existing seam, not a new pattern.
 - **Backend layering:** Routes (parse, auth, respond) → Service (access decision, paging) → Repository (SQL) on the pool-bounded `DbDispatchers.db` (§ 3.1/3.2). Cursor pagination, no OFFSET (§ 3.3).
-- **Deviation:** one, declared. The list-state kit gains public in-list state bodies (`ListLoadingContent` / `ListMessageContent` / `ListErrorContent`); the existing wrappers call them (D6). docs/11 § 2.1 is amended in this PR (task 5.9). Everything else builds on registered patterns, including the sibling-VM `StateFlow` input (§ 2.2) for the settled follow state.
+- **Deviation:** one, declared. The list-state kit gains public in-list state bodies (`ListLoadingContent` / `ListMessageContent` / `ListErrorContent`); the existing wrappers call them (D6). docs/11 § 2.1 is amended in this PR (task 6.4). Everything else builds on registered patterns, including the sibling-VM `StateFlow` input (§ 2.2) for the settled follow state.
 
 ## Risks / Trade-offs
 
