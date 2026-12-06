@@ -21,6 +21,8 @@ import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.profile.FakeProfileEditFlow
 import id.nearyou.app.data.profile.ProfileEditFlow
 import id.nearyou.app.data.profile.ProfileEditOutcome
@@ -103,6 +105,7 @@ class EditProfileScreenTest {
                     single<LocationPermissionController> { FakeLocationPermissionController(current = LocationPermissionStatus.GRANTED) }
                     single<NotificationsFlow> { FakeNotificationsFlow() }
                     single { fakeFcmTokenRegistrar() }
+                    single<PostDeleteRepository> { FakePostDeleteBackend().repository }
                 },
             )
         }
