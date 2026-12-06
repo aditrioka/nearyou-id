@@ -32,6 +32,10 @@ None.
   - The row-copy requirement is renamed from "generic-actor" to "actor-named copy with generic fallback".
   - The deep-link requirement's chat-partner rationale is corrected. The chat thread still fetches the partner profile, because the wire identity has no Premium flag.
   - The capability purpose drops #194 from its deferred list.
+- `in-app-notifications` (found while): the list requirement's prose is corrected to the shipped behaviour.
+  - It states the `type IN (known)` filter and the `limit + 1` has-more probe.
+  - `next_cursor` is set only when more rows exist. The old prose said "page full", which contradicted the 10-row cursor scenario.
+- `fcm-push-dispatch`: the actor-lookup requirement's rationale no longer says, in the present tense, that the in-app list carries no username. It now records that the list masks the same way. Behaviour is unchanged.
 
 ## Impact
 

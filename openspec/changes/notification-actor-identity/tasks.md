@@ -5,7 +5,7 @@
 ## 2. Backend: read-time actor identity (`in-app-notifications`, design D1–D3)
 
 - [ ] 2.1 `NotificationRow` (`:core:data`): add `actorUsername: String? = null` and `actorDisplayName: String? = null`, with KDoc saying `listByUser` is the only producer.
-- [ ] 2.2 `JdbcNotificationRepository.listByUser`: qualify the existing columns with `n.`. Add `LEFT JOIN visible_users vu ON vu.id = n.actor_user_id AND NOT EXISTS (<bidirectional user_blocks, directional-fragment form>)` and project `vu.username AS actor_username, vu.display_name AS actor_display_name`. The WHERE, ORDER BY and LIMIT are otherwise unchanged. Read the two columns in `toRowOrNull` only when present (`findById` keeps its join-less SELECT). Update the class KDoc, which today says no literal touches `users`.
+- [ ] 2.2 `JdbcNotificationRepository.listByUser`: qualify the existing columns with `n.`. Add `LEFT JOIN visible_users vu ON vu.id = n.actor_user_id AND NOT EXISTS (<bidirectional user_blocks, directional-fragment form>)` and project `vu.username AS actor_username, vu.display_name AS actor_display_name`. The WHERE, ORDER BY and LIMIT are otherwise unchanged. Read the two columns in `listByUser` (`.copy()` onto the mapped row). `findById` keeps its join-less SELECT. Update the class KDoc, which today says no literal touches `users`.
 - [ ] 2.3 `NotificationRoutes.NotificationDto`: add `@SerialName("actor_username") actorUsername: String?` and `@SerialName("actor_display_name") actorDisplayName: String?`, and map them in `toDto()`.
 - [ ] 2.4 `NotificationReadPathTest` (`@Tags("database")`): cover every scenario of the ADDED `in-app-notifications` requirement:
   - visible actor (both fields)
@@ -17,6 +17,8 @@
   - system row
   - suspended (`is_banned`) still resolves
   - mixed page: one statement, per-row identity, exact paging, null cursor
+- [ ] 2.5 Found while: correct the list requirement prose in the delta (the `type IN` filter, the `limit + 1` probe, `next_cursor` only when more rows exist). Add the missing EXPLAIN test for its "unread filter uses partial index" scenario. Plan the `notifications` predicate alone, not the joined query (precedent PR #599).
+- [ ] 2.6 `fcm-push-dispatch` delta: make the actor-lookup rationale historical, now that the in-app list masks the same way.
 
 ## 3. Mobile: DTO + projection + copy (`mobile-notifications-list`, design D4)
 

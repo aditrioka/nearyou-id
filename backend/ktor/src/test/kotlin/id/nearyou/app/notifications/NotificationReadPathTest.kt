@@ -564,6 +564,58 @@ class NotificationReadPathTest : StringSpec({
         }
     }
 
+    "actor identity: a block masks only that recipient-actor pair (negative control)" {
+        val (alice, ta) = seedUser()
+        val (carol, tc) = seedUser()
+        val (bob, _) = seedUser()
+        try {
+            insertNotificationAt(alice, type = "post_liked", actor = bob)
+            insertNotificationAt(carol, type = "post_liked", actor = bob)
+            // Carol blocks Bob: only Carol's row is masked; Alice's row keeps Bob's name.
+            exec("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", carol, bob)
+            listItems(ta).first.single().str("actor_username") shouldBe usernameOf(bob)
+            listItems(tc).first.single().str("actor_username") shouldBe null
+        } finally {
+            cleanup(alice, carol, bob)
+        }
+    }
+
+    "unread filter is served by notifications_user_unread_idx (EXPLAIN on the notifications predicate)" {
+        // Plans the list's notifications predicate alone, not the actor-identity join: index toggles
+        // penalise a join partner and make a joined EXPLAIN plan-unstable (PR #599). The LEFT JOIN
+        // cannot filter outer rows, so the outer access path is what this scenario pins.
+        val (alice, _) = seedUser()
+        try {
+            val plan =
+                dataSource.connection.use { conn ->
+                    conn.autoCommit = false
+                    try {
+                        conn.createStatement().use { it.execute("SET LOCAL enable_seqscan = off") }
+                        conn.prepareStatement(
+                            """
+                            EXPLAIN SELECT n.id FROM notifications n
+                             WHERE n.user_id = ? AND n.read_at IS NULL
+                             ORDER BY n.created_at DESC, n.id DESC LIMIT 21
+                            """.trimIndent(),
+                        ).use { ps ->
+                            ps.setObject(1, alice)
+                            ps.executeQuery().use { rs ->
+                                buildString { while (rs.next()) appendLine(rs.getString(1)) }
+                            }
+                        }
+                    } finally {
+                        conn.rollback()
+                        conn.autoCommit = true
+                    }
+                }
+            io.kotest.assertions.withClue("EXPLAIN:\n$plan") {
+                plan.contains("notifications_user_unread_idx") shouldBe true
+            }
+        } finally {
+            cleanup(alice)
+        }
+    }
+
     "actor identity: system-originated row carries no identity" {
         val (alice, ta) = seedUser()
         try {

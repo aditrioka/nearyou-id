@@ -65,7 +65,7 @@ Each notification row SHALL render type-keyed Bahasa Indonesia copy via `stringR
 
 - **GIVEN** a loaded `post_liked` row with `actor_display_name = "Bob Builder"` and `actor_username = "bob_x"`
 - **WHEN** the row is rendered
-- **THEN** the rendered tree contains the text "Bob Builder menyukai postingan kamu" AND does not contain "Seseorang"
+- **THEN** the rendered tree contains the text "Bob Builder menyukai postingan kamu" with "Bob Builder" in a bold span AND does not contain "Seseorang"
 
 #### Scenario: Username is the fallback when the display name is blank
 
@@ -73,11 +73,11 @@ Each notification row SHALL render type-keyed Bahasa Indonesia copy via `stringR
 - **WHEN** the row is rendered
 - **THEN** the rendered tree contains "bob_x mulai mengikuti kamu"
 
-#### Scenario: chat_message names the sender
+#### Scenario: chat_message names the sender, bolding the name slot
 
-- **GIVEN** a loaded `chat_message` row with `actor_display_name = "Bob Builder"`
+- **GIVEN** a loaded `chat_message` row with `actor_display_name = "Pesan"` (a name that also occurs in the surrounding copy)
 - **WHEN** the row is rendered
-- **THEN** the rendered tree contains "Pesan baru dari Bob Builder"
+- **THEN** the rendered tree contains "Pesan baru dari Pesan" AND the bold span covers the trailing name slot (characters 16–21), not the leading word "Pesan"
 
 #### Scenario: A masked or absent identity falls back to the generic copy
 

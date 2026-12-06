@@ -170,8 +170,6 @@ Backed by the `notifications` table (`05-Implementation.md`). Pull-to-refresh + 
 - `post_replied`: "{name} membalas postingan kamu"
 - `followed`: "{name} mulai mengikuti kamu"
 - `chat_message`: "Pesan baru dari {name}"
-
-`{name}` is the actor's display name, else their username, rendered bold (mockup frame 4). The list API resolves it at read time (`actor_display_name` / `actor_username`, `notification-actor-identity`). It is omitted for a system row or a masked actor (deleted, shadow-banned, or blocked in either direction). The row then shows the generic copy: "Seseorang menyukai postingan kamu" / "Seseorang membalas postingan kamu" / "Seseorang mulai mengikuti kamu" / "Pesan baru".
 - `subscription_billing_issue`: "Ada masalah pembayaran. Perbarui sebelum {grace_end_at} untuk menjaga Premium."
 - `subscription_expired`: "Premium kamu telah berakhir."
 - `post_auto_hidden`: "Salah satu postingan kamu disembunyikan untuk ditinjau tim moderasi."
@@ -182,6 +180,8 @@ Backed by the `notifications` table (`05-Implementation.md`). Pull-to-refresh + 
 - `username_release_scheduled`: "Username lama kamu akan dilepas pada {released_at}."
 - `apple_relay_email_changed`: "Email bayangan Apple kamu sudah diperbarui."
 - `appeal_decided` (keyed by `body_data.decision`): approved → "Banding kamu diterima — akunmu aktif kembali"; rejected → "Banding kamu ditolak"; decision absent → "Ada keputusan atas banding kamu". Tapping opens the appeal screen (status + reason).
+
+`{name}` is the actor's display name, else their username, rendered bold (mockup frame 4). The list API resolves it at read time (`actor_display_name` / `actor_username`, `notification-actor-identity`). It is omitted for a system row or a masked actor (deleted, shadow-banned, or blocked in either direction). The row then shows the generic copy: "Seseorang menyukai postingan kamu" / "Seseorang membalas postingan kamu" / "Seseorang mulai mengikuti kamu" / "Pesan baru".
 
 ### User Toggle in Settings
 
