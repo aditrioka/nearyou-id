@@ -605,8 +605,9 @@
     <string name="username_premium_gate_body">Ganti username adalah fitur Premium.</string>
     <string name="username_retained_banner" formatted="true">Username @%1$s tetap milikmu. Untuk mengubahnya lagi, aktifkan Premium.</string>
 
-    <!-- content-moderation-appeal (mobile-appeal). The ban/suspension appeal surface — docs/03 §228
-         ("appeal path via Settings") + docs/08 Open Decision #2. Reuses cta_retry / timeline_loading /
+    <!-- content-moderation-appeal (mobile-appeal). The ban/suspension appeal surface — docs/03 § Suspension UX
+         (the "Ajukan banding" entry on the banned sign-in screen, for a suspension and a permanent ban
+         alike) + docs/08 Open Decision #2. Reuses cta_retry / timeline_loading /
          timeline_session_redirect / signin_error_network / ic_nav_back (declared elsewhere). -->
     <string name="appeal_title">Ajukan banding</string>
     <string name="appeal_back_cd">Kembali</string>

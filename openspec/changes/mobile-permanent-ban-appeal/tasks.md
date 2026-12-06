@@ -16,6 +16,12 @@
 
 - [x] 3.1 `docs/03-UX-Design.md` § Suspension UX: a permanent ban shows the re-worded `signin_error_banned` copy AND the in-app "Ajukan banding" entry
 
+## 3a. Backend — own-status read scoped to the live action
+
+- [x] 3a.1 `AppealService.latestStatus`: for a caller still `is_banned`, skip an `approved` latest appeal or a `rejected` one whose `action_type` differs from the live one (D5); `actionTypeOf` shared with `submit`
+- [x] 3a.2 `AppealEndpointsTest`: re-banned after an approval → `has_appeal=false` and a new appeal is accepted; rejected suspension then escalated to permanent → `has_appeal=false`; rejected permanent-ban appeal under the same live ban → still returned
+- [x] 3a.3 Deltas: `content-moderation-appeal` "Own-appeal-status read" and `auth-signin` "Banned user blocked at sign-in" (support-path wording)
+
 ## 4. Verification
 
 - [ ] 4.1 Gate: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` with fresh throwaway DB containers

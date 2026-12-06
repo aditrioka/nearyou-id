@@ -57,9 +57,17 @@ The task asked whether the appeal endpoint sits behind the banned-user 403. It d
 
 Nothing here changes. The mobile change only stops hiding an entry the backend already serves.
 
+### D5: The own-status read scopes to the live action
+
+Opening the entry first reads `GET /api/v1/appeals`, and a decided appeal renders a read-only outcome screen with no form. Before this change the read returned the user's most-recent appeal whatever ban it belonged to. A user whose earlier suspension appeal was approved, or rejected and then escalated, and who is now permanently banned, would land on that stale decision and could not appeal the live ban. The new entry would be a dead end for exactly the users it is meant for.
+
+`AppealService.latestStatus` now skips, for a caller who is still `is_banned`, a decided appeal that provably belongs to an earlier action: an `approved` one (an approval lifts the ban, so a live ban is newer) or a `rejected` one whose `action_type` differs from the live one. The client then shows the form. A `pending` appeal is always returned, and a caller who is not banned still reads the decision (the post-approval `appeal_decided` path). This is one service function, no migration and no wire change, so it ships in this PR.
+
+A same-type rejection stays ambiguous: a suspension that was appealed, rejected, lapsed, and then followed by a new suspension. Telling those apart needs a ban-start timestamp, which is a migration. It is tracked as a follow-up and not attempted here.
+
 ### D3: Safe-degrade still lands on the permanent sub-state, now with the entry
 
-An absent or unparseable `suspended_until` (an older backend) still maps to `Banned(null)`, and that state now shows the entry. Showing it is safe: the server re-derives eligibility on submit, and a caller who is no longer banned gets `409 no_actionable_moderation`, which renders `AppealFormError.NotEligible` inline. No path can misroute an appeal into the wrong action type.
+An absent or unparseable `suspended_until` (an older backend) still maps to `Banned(null)`, and that state now shows the entry. Showing it is safe: the server re-derives eligibility on submit, and a caller who is no longer banned gets `409 no_actionable_moderation`, which renders `AppealFormError.NotEligible` inline. No path can misroute an appeal into the wrong action type. On a backend older than the `suspended_until` field, a suspended user lands here too: they read the permanent copy, but unlike before they still reach the form, and the server files the appeal as a `suspension`.
 
 ### D4: Re-word `signin_error_banned` in place, remove the orphaned `appeal_contact_support`
 
@@ -74,14 +82,14 @@ An absent or unparseable `suspended_until` (an older backend) still maps to `Ban
 - **§2.6 Data layer:** reuses `AppealRepository` / `AppealFlow` / `AppealSession` unchanged.
 - **Copy:** `:shared:resources` CMP Resources only (critical invariant).
 - **§2.7 Mobile testing:** `kotlin.test` VM tests in `commonTest` plus the Robolectric Compose screen test in `androidUnitTest`.
-- **§3 Backend / §3.6 Admin:** no code change. The admin frame 23 (Appeal Review) is already shipped and is verified by E2E.
+- **§3 Backend:** one service-layer change (D5) inside the existing `AppealService`, with no new route, repository or layer. **§3.6 Admin:** no code change; the admin frame 23 (Appeal Review) is already shipped and is verified by E2E.
 - No deviation from the Pattern Registry, so no docs/11 amendment.
 
 ## Cross-layer scope (docs/12)
 
 | Layer | State |
 |---|---|
-| Backend | Ships today: wire contract and `permanent_ban` acceptance (D2). No change. |
+| Backend | Ships today: wire contract and `permanent_ban` acceptance (D2). Changed: the own-status read scopes to the live action (D5). |
 | Admin | Ships today: `/admin/appeals` lists `action_type`; owner/admin approve/reject. No change; verified by local E2E. |
 | Mobile | This change: the entry gate, the copy, and the tests. |
 

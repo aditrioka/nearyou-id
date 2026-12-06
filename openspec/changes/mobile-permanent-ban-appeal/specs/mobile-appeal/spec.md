@@ -8,7 +8,7 @@ The sign-in/banned screen SHALL show an "Ajukan banding" entry that navigates to
 
 The discriminator is null-ness, matching the server-side `content-moderation-appeal` derivation (`suspended_until IS NULL → permanent_ban`). A non-null value already in the past (the unban worker has not yet cleared `is_banned`) still selects the suspension copy. The entry MUST NOT be shown after a successful (un-actioned) sign-in.
 
-The entry lives at **sign-in, not Settings**. A banned or suspended user is 403'd at the auth boundary: every authenticated request is rejected while `is_banned = TRUE` by the per-request `AuthPlugin` gate. That enforcement is the per-request `is_banned` check, **not** `token_version` revocation; the shipped suspend and ban actions do not bump `token_version` (cf. the `docs/06` § Suspension reconciliation tracked in #377). So neither sub-state holds a usable in-app session from which to open Settings.
+The entry lives at **sign-in, not Settings**. A banned or suspended user is 403'd at the auth boundary: every authenticated request is rejected while `is_banned = TRUE` by the per-request `AuthPlugin` gate. That enforcement is the per-request `is_banned` check, **not** `token_version` revocation; the shipped suspend and ban actions (the CSAM handler's ban excepted) do not bump `token_version` (cf. the `docs/06` § Suspension reconciliation tracked in #377). So neither sub-state holds a usable in-app session from which to open Settings.
 
 The limited appeal token is captured from the sign-in 403 body into the in-memory appeal-session holder regardless of sub-state. All copy MUST come from `:shared:resources` CMP Resources (no hardcoded UI strings).
 

@@ -355,8 +355,8 @@ class AppealScreenTest {
     }
 
     /**
-     * The real banned path through the real [TestNavHost] back stack (`[SignInRoute, AppealRoute]`): a suspended
-     * sign-in → "Ajukan banding" → [act] re-routes to sign-in. The kept `SignInRoute` entry (same content key, so
+     * The real banned path through the real [TestNavHost] back stack (`[SignInRoute, AppealRoute]`): a banned
+     * (suspended or permanent) sign-in → "Ajukan banding" → [act] re-routes to sign-in. The kept `SignInRoute` entry (same content key, so
      * its ViewModel survives the `replaceAll`) must show a fresh, actionable sign-in — enabled CTA, no stale
      * suspension banner or appeal entry — and the dead appeal token must be gone (#581).
      */

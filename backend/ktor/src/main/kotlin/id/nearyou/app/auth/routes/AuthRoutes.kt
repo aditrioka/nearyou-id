@@ -77,7 +77,8 @@ data class ApiError(val error: Envelope) {
 // the ban-exempt appeal realm (auth-signin § "Banned user blocked at sign-in").
 //
 // appeal-sign-in-ban-distinction: the 403 ALSO carries `suspended_until` so the client can
-// route a suspension (in-app appeal form) differently from a permanent ban (support path).
+// word a suspension differently from a permanent ban; both get the in-app appeal form
+// (mobile-permanent-ban-appeal, #503).
 // A non-null ISO-8601 timestamp ⇒ a 7-day suspension's expiry (present on the wire); a permanent
 // ban ⇒ `suspendedUntil = null`, which the shared server `AppJson` (`explicitNulls = false`)
 // OMITS from the wire entirely — so a permanent-ban body has no `suspended_until` key at all. The
