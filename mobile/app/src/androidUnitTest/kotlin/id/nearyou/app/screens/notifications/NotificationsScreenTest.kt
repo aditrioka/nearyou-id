@@ -234,7 +234,8 @@ class NotificationsScreenTest {
 
             fun boldRange(text: String): IntRange {
                 val node = onNodeWithText(text).fetchSemanticsNode()
-                val annotated = node.config.getOrNull(SemanticsProperties.Text)!!.single()
+                // The clickable row merges its texts (copy + excerpt) — pick the copy.
+                val annotated = node.config.getOrNull(SemanticsProperties.Text)!!.single { it.text == text }
                 val span = annotated.spanStyles.single { it.item.fontWeight == FontWeight.SemiBold }
                 return span.start until span.end
             }
