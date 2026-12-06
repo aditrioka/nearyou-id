@@ -29,7 +29,7 @@ class UserProfileRepository(
         dataSource.connection.use { conn ->
             conn.prepareStatement(
                 """
-                SELECT id, username, display_name, subscription_status, created_at,
+                SELECT id, username, display_name, bio, subscription_status, created_at,
                        private_profile_opt_in, is_banned, suspended_until, is_shadow_banned
                   FROM users
                  WHERE id = ?
@@ -42,6 +42,7 @@ class UserProfileRepository(
                         id = rs.getObject("id", UUID::class.java),
                         username = rs.getString("username"),
                         displayName = rs.getString("display_name"),
+                        bio = rs.getString("bio"),
                         // `is_premium` (spec) maps to the shipped enum column
                         // subscription_status (no `is_premium` column exists).
                         subscriptionStatus = rs.getString("subscription_status"),
@@ -141,6 +142,8 @@ data class UserProfile(
     val id: UUID,
     val username: String,
     val displayName: String,
+    /** Self-written bio (`profile-edit`); NULL when the user never set one. */
+    val bio: String?,
     val subscriptionStatus: String,
     val createdAt: Instant?,
     val privateProfileOptIn: Boolean,

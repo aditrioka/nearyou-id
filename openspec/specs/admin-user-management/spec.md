@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The `admin-user-management` capability is the admin panel's per-user **profile + history browse surface** — the read-only `GET /admin/users/{id}` page that complements the state-changing `admin-user-moderation` actions. It renders a target user's identity (`id`, `username`, `display_name`, premium status, account age, `private_profile_opt_in`) and current moderation state (`is_banned`, `suspended_until`, `is_shadow_banned`), a merged newest-first **history timeline** combining `admin_actions_log` (admin actions against the user) and `username_history`, the moderation action controls (suspend / unban / warn, each carrying the session CSRF token), and the acting admin's live destructive-action quota chip. The page is session-gated (any admin role MAY view), strictly read-only (writes no `admin_actions_log` row, mutates nothing), and safe against malformed / unknown / SQL-metacharacter `{id}` (a 4xx or inline empty-state, never a 500 or 404). The user-lookup result on `admin-user-moderation` deep-links here. It is the browse half of admin user management; the account-state mutations live in `admin-user-moderation`.
+The `admin-user-management` capability is the admin panel's per-user **profile + history browse surface** — the read-only `GET /admin/users/{id}` page that complements the state-changing `admin-user-moderation` actions. It renders a target user's identity (`id`, `username`, `display_name`, `bio` (autoescaped, line breaks kept, `—` when empty), premium status, account age, `private_profile_opt_in`) and current moderation state (`is_banned`, `suspended_until`, `is_shadow_banned`), a merged newest-first **history timeline** combining `admin_actions_log` (admin actions against the user) and `username_history`, the moderation action controls (suspend / unban / warn, each carrying the session CSRF token), and the acting admin's live destructive-action quota chip. The page is session-gated (any admin role MAY view), strictly read-only (writes no `admin_actions_log` row, mutates nothing), and safe against malformed / unknown / SQL-metacharacter `{id}` (a 4xx or inline empty-state, never a 500 or 404). The user-lookup result on `admin-user-moderation` deep-links here. It is the browse half of admin user management; the account-state mutations live in `admin-user-moderation`.
 ## Requirements
 ### Requirement: Authenticated GET /admin/users/{id} renders the per-user profile page
 
@@ -28,7 +28,7 @@ The system SHALL serve `GET /admin/users/{id}` as an authenticated route wired I
 
 ### Requirement: The profile block renders the user's identity and current moderation state
 
-The profile block SHALL display the target user's `id` (UUID), `username`, `display_name`, `is_premium`, `created_at` (account age), and `private_profile_opt_in`, together with the current moderation state `is_banned`, `suspended_until`, and `is_shadow_banned`. Every rendered value SHALL pass through Pebble autoescape (no `| raw`).
+The profile block SHALL display the target user's `id` (UUID), `username`, `display_name`, `bio` (the user-written profile text, set via `profile-edit`; an em dash when `NULL`, line breaks preserved), `is_premium`, `created_at` (account age), and `private_profile_opt_in`, together with the current moderation state `is_banned`, `suspended_until`, and `is_shadow_banned`. Every rendered value SHALL pass through Pebble autoescape (no `| raw`).
 
 #### Scenario: Identity and moderation state are rendered
 
@@ -41,6 +41,12 @@ The profile block SHALL display the target user's `id` (UUID), `username`, `disp
 - **GIVEN** an authenticated session AND a user whose `display_name` contains `<script>alert(1)</script>`
 - **WHEN** the profile page is served
 - **THEN** the rendered body SHALL contain the escaped form (no executable `<script>` element from the `display_name` value)
+
+#### Scenario: The bio is rendered escaped, and a missing bio shows a placeholder
+
+- **GIVEN** an authenticated session AND a user whose `bio` is `Suka <b>kopi</b>`, and another user whose `bio` is `NULL`
+- **WHEN** each profile page is served
+- **THEN** the first body contains the escaped `Suka &lt;b&gt;kopi&lt;/b&gt;` in the Profile card AND the second shows the placeholder in the Bio row
 
 ### Requirement: The action-history view merges admin_actions_log and username_history, newest-first
 

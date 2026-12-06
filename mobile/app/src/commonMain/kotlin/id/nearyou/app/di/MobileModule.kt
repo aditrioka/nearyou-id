@@ -50,6 +50,9 @@ import id.nearyou.app.data.dataexport.DataExportApiClient
 import id.nearyou.app.data.dataexport.DataExportFlow
 import id.nearyou.app.data.dataexport.DataExportRepository
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.profile.ProfileEditApiClient
+import id.nearyou.app.data.profile.ProfileEditFlow
+import id.nearyou.app.data.profile.ProfileEditRepository
 import id.nearyou.app.data.report.ReportApiClient
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.diagnostics.CompositeDiagnosticSink
@@ -512,6 +515,11 @@ val mobileModule =
         }
         single<ProfileFlow> { get<ProfileRepository>() }
         single<SelfUserIdProvider> { TokenStoreSelfUserIdProvider(get()) }
+        // profile-edit — the self display-name + bio write (PATCH /api/v1/user/profile) on the shared
+        // HttpClient (Bearer via the Auth plugin), behind the ProfileEditFlow seam for the VM tests.
+        single { ProfileEditApiClient(get()) }
+        single { ProfileEditRepository(get(), diagnosticLog = get<DiagnosticSink>()::log) }
+        single<ProfileEditFlow> { get<ProfileEditRepository>() }
         // mobile-follow-lists — the follower/following list graph (the tappable profile counts → tabbed
         // member lists). Reuses the shared HttpClient (Bearer via the Auth plugin; NO X-Session-Id — these
         // list reads are not session-soft-capped). FollowListRepository is bound behind the FollowListFlow

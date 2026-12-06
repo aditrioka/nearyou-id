@@ -128,6 +128,7 @@ fun AppShellScreen(
     onOpenProfile: (authorUserId: String) -> Unit = {},
     onOpenSearch: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
+    onOpenEditProfile: () -> Unit = {},
     onOpenFollowList: (userId: String, tab: FollowListTab) -> Unit = { _, _ -> },
     onActivatePremium: (PaywallEntry) -> Unit = {},
     onOpenAppeal: () -> Unit = {},
@@ -236,12 +237,14 @@ fun AppShellScreen(
                 // The live self profile (mobile-profile): targetUserId = null → the VM resolves the self
                 // id from the session; onBack = null → inset-free section body, no own Scaffold/back bar.
                 // onSettings → the gear pushes SettingsRoute (#288); onOpenFollowList → the tappable
-                // follower/following counts push FollowListRoute (#298). Both hoisted to appEntryProvider.
+                // follower/following counts push FollowListRoute (#298); onEditProfile → the "Edit Profil"
+                // button pushes EditProfileRoute (profile-edit). All hoisted to appEntryProvider.
                 Section.Profil ->
                     ProfileScreen(
                         targetUserId = null,
                         onBack = null,
                         onSettings = onOpenSettings,
+                        onEditProfile = onOpenEditProfile,
                         onOpenFollowList = onOpenFollowList,
                     )
             }

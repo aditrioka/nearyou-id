@@ -127,7 +127,8 @@ private const val LEGAL_URL: String = "https://nearyou.id/kebijakan-privasi"
 /**
  * The Settings surface (`mobile-settings` capability — mockup frame 16 "Pengaturan"). A pushed root-stack
  * overlay owning its own Scaffold + back bar, rendering the grouped AKUN / PREMIUM / PRIVASI / LAINNYA
- * list. **Backed** rows act: "Privasi & data" → [onOpenConsent], "Pengguna diblokir" → [onOpenBlocked],
+ * list. **Backed** rows act: "Edit profil" → [onOpenEditProfile], "Privasi & data" → [onOpenConsent],
+ * "Pengguna diblokir" → [onOpenBlocked],
  * the legal row opens [LEGAL_URL], "Keluar" → a confirm dialog → best-effort server revoke, then the
  * client-side token wipe → [onLoggedOut] (logout-revocation: the wipe never waits on a failed call).
  * **Deferred** rows (Premium/DESIGN — no backend yet) render their mockup chrome but on activation show a
@@ -146,6 +147,7 @@ private const val LEGAL_URL: String = "https://nearyou.id/kebijakan-privasi"
 fun SettingsScreen(
     onBack: () -> Unit,
     onOpenUsernameCustomization: () -> Unit = {},
+    onOpenEditProfile: () -> Unit = {},
     onOpenBlocked: () -> Unit,
     onOpenConsent: () -> Unit,
     onOpenReferral: () -> Unit = {},
@@ -338,14 +340,14 @@ fun SettingsScreen(
                 UsernameRetainedBanner(username = retained.username)
             }
 
-            // AKUN — "Edit profil" deferred (no profile-write backend); "Ganti username" is BACKED
+            // AKUN — "Edit profil" is BACKED (profile-edit): the row pushes EditProfileRoute; "Ganti username" is BACKED
             // (mobile-premium-username): the row pushes UsernameCustomizationRoute — the route-scoped screen
             // owns the Free/Premium gate — except during the 30-day cooldown, when it is disabled (#333).
             SettingsSectionHeader(stringResource(Res.string.settings_section_account))
             SettingsRow(
                 icon = Res.drawable.ic_nav_profile,
                 title = stringResource(Res.string.settings_row_edit_profile),
-                onClick = onComingSoon,
+                onClick = onOpenEditProfile,
             )
             val cooldown = usernameEntry as? UsernameEntryState.Cooldown
             SettingsRow(

@@ -3,6 +3,7 @@ package id.nearyou.app.guard
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import io.ktor.server.testing.testApplication
 
 class ContentLengthGuardTest : StringSpec({
     val guard = ContentLengthGuard(mapOf("post.content" to 280))
@@ -58,5 +59,18 @@ class ContentLengthGuardTest : StringSpec({
 
     "unknown key is a programmer error (not a runtime rejection)" {
         shouldThrow<IllegalStateException> { guard.enforce("bogus.key", "x") }
+    }
+
+    // The production registration (Application.installContentLengthGuard), not a hand-built map: a key typo
+    // there would make enforce() throw IllegalStateException → every profile save a 500.
+    "the production guard registers the profile-edit keys at 50 / 160 code points" {
+        testApplication {
+            application {
+                val production = installContentLengthGuard()
+                production.limitFor("user.display_name") shouldBe 50
+                production.limitFor("user.bio") shouldBe 160
+            }
+            startApplication()
+        }
     }
 })

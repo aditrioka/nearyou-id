@@ -25,6 +25,7 @@ import id.nearyou.app.screens.post.EditPostScreen
 import id.nearyou.app.screens.post.PostCreationScreen
 import id.nearyou.app.screens.post.PostDetailScreen
 import id.nearyou.app.screens.profile.ProfileScreen
+import id.nearyou.app.screens.profileedit.EditProfileScreen
 import id.nearyou.app.screens.referral.ReferralScreen
 import id.nearyou.app.screens.search.SearchScreen
 import id.nearyou.app.screens.settings.BlockedUsersScreen
@@ -152,6 +153,8 @@ fun appEntryProvider(
                 // SettingsRoute onto the root stack (above the shell). Same call-site mechanism as the
                 // others; AppShellScreen forwards this to ProfileScreen's onSettings on the Profil section.
                 onOpenSettings = { backStack.add(SettingsRoute) },
+                // profile-edit: the self profile's "Edit Profil" button → the parameterless EditProfileRoute.
+                onOpenEditProfile = { backStack.add(EditProfileRoute) },
                 // The self profile's tappable follower/following counts (mobile-follow-lists): push the
                 // tabbed list onto the root stack at the tapped count's tab. The self ProfileScreen resolves
                 // its own userId from the session and supplies it here; the route carries only userId + tab.
@@ -214,10 +217,13 @@ fun appEntryProvider(
             // `removeLastOrNull()` is size-safe: EditPostRoute is only ever appended ATOP a PostDetailRoute
             // (the detail Edit affordance), so popping it reveals that detail — never an empty stack. On a
             // successful edit it pops; post-detail refreshes its content + "Diedit" label on the resumed entry.
+            // Both pops are guarded on this entry still being on top: a save landing after a close (the VM
+            // outlives the pop during the exit transition) must not pop the detail underneath.
+            val pop = { if (backStack.lastOrNull() == route) backStack.removeLastOrNull() }
             EditPostScreen(
                 route = route,
-                onBack = { backStack.removeLastOrNull() },
-                onPostEdited = { backStack.removeLastOrNull() },
+                onBack = { pop() },
+                onPostEdited = { pop() },
                 // cap-upsell-parity: the reactive 403 premium_required upsell opens the paywall.
                 onActivatePremium = { backStack.openPaywall(PaywallEntry.EDIT_GATE) },
             )
@@ -232,6 +238,8 @@ fun appEntryProvider(
                 // The "Ganti username" row pushes the Ganti Username surface (the route-scoped screen owns
                 // the Free/Premium gate — mobile-premium-username); Settings disables it during the cooldown.
                 onOpenUsernameCustomization = { backStack.add(UsernameCustomizationRoute) },
+                // profile-edit: the AKUN "Edit profil" row (no longer a "Segera hadir" stub).
+                onOpenEditProfile = { backStack.add(EditProfileRoute) },
                 onOpenBlocked = { backStack.add(BlockedUsersRoute) },
                 onOpenConsent = { backStack.add(ConsentSettingsRoute) },
                 // mobile-referral: the "Undang teman" row pushes the parameterless ReferralRoute onto the
@@ -281,6 +289,9 @@ fun appEntryProvider(
             ProfileScreen(
                 targetUserId = route.userId,
                 onBack = { backStack.removeLastOrNull() },
+                // A ProfileRoute can name the caller (their own card's identity tap) — its isSelf "Edit
+                // Profil" button must then work too, not fall to the no-op default.
+                onEditProfile = { backStack.add(EditProfileRoute) },
                 onOpenFollowList = { followUserId, tab -> backStack.add(FollowListRoute(followUserId, tab)) },
                 onOpenChatThread = { conversationId, partnerUsername, partnerDisplayName, partnerIsPremium ->
                     backStack.add(ChatThreadRoute(conversationId, partnerUsername, partnerDisplayName, partnerIsPremium))
@@ -381,6 +392,19 @@ fun appEntryProvider(
             PaywallScreen(
                 entry = route.entry,
                 onClose = { backStack.removeLastOrNull() },
+            )
+        }
+        entry<EditProfileRoute> {
+            // The Edit Profil surface (profile-edit). Only ever appended ATOP HomeRoute (the self profile's
+            // button, a self ProfileRoute, or the Settings row), so `removeLastOrNull()` is size-safe. Both
+            // close and a committed save pop; the self profile's ON_RESUME re-read shows the new values. Both
+            // pops are guarded on this entry still being on top: a save landing after a close (the VM outlives
+            // the pop during the exit transition) must not pop the screen underneath — from the Profil tab
+            // that would empty the stack.
+            val pop = { if (backStack.lastOrNull() == EditProfileRoute) backStack.removeLastOrNull() }
+            EditProfileScreen(
+                onBack = { pop() },
+                onSaved = { pop() },
             )
         }
         entry<UsernameCustomizationRoute> {

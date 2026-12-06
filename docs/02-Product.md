@@ -67,7 +67,7 @@ Premium users may replace the auto-generated username with a custom handle via S
 
 **Re-subscribe**: customization unlocks again; the 30-day cooldown resumes from the last change (NOT reset by subscription cycle).
 
-**Content limits**: username schema `VARCHAR(60)` (fits the auto-generated fallback with UUID suffix), Premium custom capped at 30 chars at the application layer; bio 160 chars; display name 50 chars.
+**Content limits**: username schema `VARCHAR(60)` (fits the auto-generated fallback with UUID suffix), Premium custom capped at 30 chars at the application layer; bio 160 chars; display name 50 chars. Any user edits display name + bio from the app's Edit Profil screen (`PATCH /api/v1/user/profile`, shipped `profile-edit`): limits are counted in Unicode code points after NFKC normalization via the shared `ContentLengthGuard` keys `user.display_name` / `user.bio`, and the text is keyword-moderated (`06-Security-Privacy.md` § Profile Text Moderation).
 
 > Schema (`users`, `username_history`, `reserved_usernames`), atomic generation algorithm, customization transaction flow: `05-Implementation.md`.
 
