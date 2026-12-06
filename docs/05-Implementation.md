@@ -971,6 +971,8 @@ SELECT p.id, p.author_id, u.username AS author_username, u.display_name AS autho
  WHERE p.author_id = :target_id
    AND p.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = :viewer_id)
    AND p.author_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = :viewer_id)
+   AND (NOT effectivePrivateSql("u")   -- re-checked here, not only in the access step
+        OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = :viewer_id AND f.followee_id = p.author_id))
    AND (p.created_at, p.id) < (:cursor_created_at, :cursor_id)   -- page 2+
  ORDER BY p.created_at DESC, p.id DESC
  LIMIT 31;

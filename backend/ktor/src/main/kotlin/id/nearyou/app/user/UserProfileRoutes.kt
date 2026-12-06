@@ -91,10 +91,11 @@ data class UserProfileResponse(
     val usernameLastChangedAt: String?,
     // profile-post-tabs: the frame-3 header fields. `postCount` counts the profile post list's visibility set;
     // `joinedAt` is `users.created_at` (ISO-8601); `locationCity` is the newest listed post's city, omitted when
-    // absent or hidden by the private gate.
-    val postCount: Long = 0,
-    val joinedAt: String? = null,
-    val locationCity: String? = null,
+    // absent or hidden by the private gate. No defaults: `AppJson.encodeDefaults = false` would drop a
+    // `postCount` of 0 from the wire.
+    val postCount: Long,
+    val joinedAt: String?,
+    val locationCity: String?,
 )
 
 /**

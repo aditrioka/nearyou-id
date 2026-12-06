@@ -25,6 +25,8 @@ import kotlinx.coroutines.withContext
 class TimelineDeleteController(
     private val repository: PostDeleteRepository,
     private val scope: CoroutineScope,
+    // Runs once the server confirms a delete (never on failure): the profile re-reads its header count.
+    private val onDeleted: () -> Unit = {},
 ) {
     private val _deleteTarget = MutableStateFlow<String?>(null)
 
@@ -53,7 +55,7 @@ class TimelineDeleteController(
         _deleteTarget.value = null
         scope.launch {
             val outcome = withContext(NonCancellable) { repository.delete(postId) }
-            if (outcome == PostDeleteOutcome.NetworkError) _deleteFailed.value = true
+            if (outcome == PostDeleteOutcome.NetworkError) _deleteFailed.value = true else onDeleted()
         }
     }
 

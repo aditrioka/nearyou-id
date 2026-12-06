@@ -247,7 +247,7 @@ Selecting "Hapus postingan" on a profile list card SHALL run the shipped `mobile
 - the card leaves immediately through the session-deleted set;
 - a `NetworkError` brings the card back at its position with the one-shot `post_delete_failed` snackbar.
 
-`:mobile:app` SHALL keep exactly one `delete("/api/v1/posts/$id")` call site and one delete controller class: the existing source guard holds. The header `postCount` is a read snapshot (like the follower counts). It SHALL NOT be adjusted locally on delete; the next profile re-read reflects it.
+`:mobile:app` SHALL keep exactly one `delete("/api/v1/posts/$id")` call site and one delete controller class: the existing source guard holds. The header `postCount` is a read snapshot (like the follower counts). It SHALL NOT be adjusted locally on delete. Once the server confirms a delete (not on the optimistic removal, and not on a `NetworkError`), the screen SHALL silently re-read the profile header once, so the count reflects the deletion without a pull.
 
 #### Scenario: Confirming removes the card before the server answers
 - **WHEN** the viewer confirms deleting their post P from the self Postingan list
@@ -256,6 +256,14 @@ Selecting "Hapus postingan" on a profile list card SHALL run the shipped `mobile
 #### Scenario: A failed delete restores the card with the failure snackbar
 - **WHEN** that delete resolves `NetworkError`
 - **THEN** P is listed again at its original index AND `post_delete_failed` is shown once
+
+#### Scenario: A confirmed delete re-reads the profile header
+- **WHEN** the server confirms deleting the viewer's post P from the self Postingan list
+- **THEN** the profile header is re-read exactly once without the pull indicator AND the header `postCount` comes from that read, never from a local decrement
+
+#### Scenario: A failed delete does not re-read the header
+- **WHEN** a delete resolves `NetworkError`
+- **THEN** no profile header re-read is issued for it
 
 #### Scenario: Cancelling issues no request
 - **WHEN** the viewer opens the delete dialog from a profile card and taps "Batal"

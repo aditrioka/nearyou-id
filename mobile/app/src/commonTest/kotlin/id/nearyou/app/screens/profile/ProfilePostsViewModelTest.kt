@@ -190,6 +190,34 @@ class ProfilePostsViewModelTest {
     }
 
     @Test
+    fun loadMoreDuringASilentRefreshIssuesNoRead() {
+        val flow = FakeProfilePostsFlow(userPosts = ProfilePostsOutcome.Loaded(page("a", 30), "c2"))
+        val viewModel = vm(flow)
+        val gate = CompletableDeferred<Unit>()
+        flow.gate = gate
+
+        viewModel.refresh() // silent: no indicator, but a read is in flight
+        viewModel.onLoadMore()
+
+        assertEquals(listOf<Pair<String, String?>>(self to null, self to null), flow.userPostsCalls, "no page-2 read")
+        gate.complete(Unit)
+        assertEquals(30, viewModel.ids().size, "no stale page appended onto the fresh page 1")
+    }
+
+    @Test
+    fun aFailedSilentRefreshKeepsTheLoadedList_butAFailedPullShowsTheError() {
+        val flow = FakeProfilePostsFlow(userPosts = loaded(fakeGlobalPost(id = "p1")))
+        val viewModel = vm(flow)
+        flow.userPosts = ProfilePostsOutcome.NetworkError
+
+        viewModel.refresh()
+        assertEquals(listOf("p1"), viewModel.ids(), "a failed resume refresh changes nothing")
+
+        viewModel.reload()
+        assertIs<ProfilePostsUiState.Error>(viewModel.uiState.value, "a failed pull still surfaces the error")
+    }
+
+    @Test
     fun aPullRequestedInFlightRunsOnceItLands_neverInParallel() {
         val flow = FakeProfilePostsFlow(userPosts = loaded(fakeGlobalPost(id = "p1")))
         val viewModel = vm(flow)
@@ -362,8 +390,10 @@ class ProfilePostsViewModelTest {
 
         assertEquals(listOf("P"), backend.requests, "exactly one DELETE")
         assertEquals(listOf("a"), viewModel.ids(), "the card leaves while the DELETE is in flight")
+        assertEquals(0, viewModel.deletesConfirmed.value, "not confirmed before the server answers")
         backend.gate!!.complete(Unit)
         assertEquals(listOf("a"), viewModel.ids())
+        assertEquals(1, viewModel.deletesConfirmed.value, "the confirmed delete is counted (header re-read signal)")
         assertEquals(1, flow.userPostsCalls.size, "removal issues no list refetch")
     }
 
@@ -386,6 +416,7 @@ class ProfilePostsViewModelTest {
         viewModel.onDeleteConfirmed()
         assertEquals(listOf("a", "P", "b"), viewModel.ids())
         assertTrue(viewModel.deleteFailed.value)
+        assertEquals(0, viewModel.deletesConfirmed.value, "a failed delete never signals a header re-read")
         viewModel.onDeleteMessageShown()
         assertFalse(viewModel.deleteFailed.value)
     }

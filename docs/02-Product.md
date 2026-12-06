@@ -41,7 +41,7 @@ Losing the Google/Apple account means losing the NearYouID account — by design
 **Profile screen** (`profile-post-tabs`, mockup frame 3): the header shows the avatar, name, Premium badge, handle and bio, then a location · join-date row ("Gabung Feb 2026"; the location is the `city_name` of the user's newest visible post, hidden when absent or when the private gate hides the list), then the Postingan / Pengikut / Mengikuti counts (the post count covers the same visible set the list shows). Below the header:
 
 - **Postingan** (every profile) — the user's posts, newest first, paginated. Another user's list is gated by the private profile: an effectively-private user's posts are listed only to followers; a non-follower sees the header and "Profil ini privat". Own cards carry "Hapus postingan"; another user's cards carry "Laporkan".
-- **Disukai** (own profile only) — the posts the user liked, most recently liked first, with the same block + private-profile visibility as every other read. It is never shown on another user's profile.
+- **Disukai** (own profile only) — the posts the user liked, most recently liked first, with the same block exclusion and private follower gate as the Postingan list. It is never shown on another user's profile.
 
 Both lists are read-only and not rate-limited; blocked pairs see the constant "user not found" state.
 

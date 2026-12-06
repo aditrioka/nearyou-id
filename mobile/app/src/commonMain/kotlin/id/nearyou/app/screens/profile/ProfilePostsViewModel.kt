@@ -102,7 +102,9 @@ class ProfilePostsViewModel(
         LoadMoreController<GlobalPostDto>(
             scope = viewModelScope,
             currentCursor = { (outcome.value as? ProfilePostsOutcome.Loaded)?.nextCursor },
-            canLoadMore = { !initialLoad.value && !_isRefreshing.value },
+            // `loading` too: a silent re-read (resume / follow) sets no indicator, and a page appended from the old
+            // cursor onto the fresh page 1 would repeat or skip posts.
+            canLoadMore = { !initialLoad.value && !_isRefreshing.value && !loading },
             fetchPage = { cursor ->
                 when (val page = fetch(cursor)) {
                     is ProfilePostsOutcome.Loaded -> LoadMorePage.Success(page.posts, page.nextCursor)
@@ -137,7 +139,13 @@ class ProfilePostsViewModel(
     val blockTarget: StateFlow<TimelineBlockTarget?> = blockController.blockTarget
     val blockMessage: StateFlow<TimelineBlockMessage?> = blockController.blockMessage
 
-    private val deleteController = TimelineDeleteController(postDeleteRepository, viewModelScope)
+    private val _deletesConfirmed = MutableStateFlow(0)
+
+    /** Server-confirmed own-post deletes from this list; the screen re-reads the header (post count) on each. */
+    val deletesConfirmed: StateFlow<Int> = _deletesConfirmed.asStateFlow()
+
+    private val deleteController =
+        TimelineDeleteController(postDeleteRepository, viewModelScope, onDeleted = { _deletesConfirmed.value += 1 })
     val deleteTarget: StateFlow<String?> = deleteController.deleteTarget
     val deleteFailed: StateFlow<Boolean> = deleteController.deleteFailed
 
@@ -225,7 +233,7 @@ class ProfilePostsViewModel(
 
     /**
      * ON_RESUME: re-reads page 1 silently (no indicator; the list stays mounted, never back to Loading), so a
-     * like given elsewhere shows in Disukai on return. Skipped once load-more appended a page: returning from
+     * like given elsewhere shows in Disukai on return. A failed silent read keeps the loaded list. Skipped once load-more appended a page: returning from
      * post-detail keeps the loaded pages and the scroll position (pull-to-refresh still resets). Also skipped
      * while a read is in flight (the first ON_RESUME lands during the initial load): that read is fresh.
      */
@@ -263,11 +271,21 @@ class ProfilePostsViewModel(
         viewModelScope.launch {
             if (showIndicator) _isRefreshing.value = true
             try {
-                outcome.value = fetch(null)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Throwable) {
-                outcome.value = ProfilePostsOutcome.NetworkError
+                val result =
+                    try {
+                        fetch(null)
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Throwable) {
+                        ProfilePostsOutcome.NetworkError
+                    }
+                // A transient failure of a silent re-read keeps the loaded list mounted (the ProfileViewModel.refresh
+                // rule); pull-to-refresh and retry still surface it. Authoritative answers (Private / NotFound /
+                // SessionExpired) always apply.
+                val transient = result == ProfilePostsOutcome.NetworkError || result == ProfilePostsOutcome.Error
+                if (!(transient && !initial && !showIndicator && outcome.value is ProfilePostsOutcome.Loaded)) {
+                    outcome.value = result
+                }
             } finally {
                 if (initial) initialLoad.value = false
                 _isRefreshing.value = false

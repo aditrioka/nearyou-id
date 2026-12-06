@@ -62,7 +62,7 @@ The service resolves access before listing:
 2. **Other** → one access query on `visible_users` that carries the bidirectional `user_blocks` predicate. It returns `effectively_private` (the canonical formula including the 72 h grace) and `followed_by_viewer`.
    - No row → the constant `404 user_not_found` body, byte-identical to `UserProfileRoutes`. Because the block predicate is in the access query, a blocked pair always gets this 404 before the private check runs. A blocked viewer therefore can never learn "is private" from a 403.
    - Private and not followed → `403 {"error":{"code":"profile_private"}}`.
-   - Otherwise → the visible arm: `visible_posts` joined to raw `users` for identity (the Global visible-arm choice, so a tombstoned identity renders anonymised), with the block NOT-INs repeated. The lint rule needs them, and they are defence in depth against a block landing between the two queries.
+   - Otherwise → the visible arm: `visible_posts` joined to `visible_users` for identity (the author already passed the `visible_users` access check, so a shadow-banned author lists nothing even if the ban lands between the two queries), with the block NOT-INs and the private follower gate repeated. The lint rule needs the NOT-INs, and both repeats are defence in depth against a block or a privacy flip landing between the two queries.
 
 Alternative considered: one SQL statement with the gate folded in → rejected. It cannot tell "404" from "403" from "empty", and the client needs all three.
 
@@ -157,7 +157,7 @@ The formula, which now appears in several SQL literals, moves into one shared fr
 
 ## Standards conformance (docs/11 Pattern Registry)
 
-- **State holder:** androidx `ViewModel` in commonMain, ONE `uiState` `StateFlow` via `stateIn(WhileSubscribed(5_000))`, one-shots as nullable state (§ 2.2). Sibling tab VMs live in the same Nav3 entry store.
+- **State holder:** androidx `ViewModel` in commonMain, ONE `uiState` `StateFlow` via `stateIn(WhileSubscribed(5_000))`, one-shots as nullable state (§ 2.2). Sibling tab VMs live in the same Nav3 entry store. The list VM follows the feed-ViewModel precedent (`GlobalTimelineViewModel`): the shared timeline controllers expose their own one-shot `StateFlow`s beside `uiState` (docs/11 § 2.2 known debt), rather than folding them in.
 - **Navigation:** Nav3 hoisted callbacks; the screen stays navigation-free (§ 2.3). No new `NavKey`.
 - **Data layer:** `data/profile/ProfilePostsApiClient` (DTOs reused from `timeline/GlobalTimelineApiClient`) + `ProfilePostsRepository` behind a `ProfilePostsFlow` seam, with a sealed `ProfilePostsOutcome` keyed on HTTP status. 401 is left to the shared `Auth` plugin (§ 2.6). New data code goes under `data/<feature>/` (§ 2.1).
 - **Shared UI seams:** `PostFeedList` / `PostCard` / `LoadMoreController` / `InlineLikeController` / `TimelineReportController` / `TimelineBlockController` / `TimelineDeleteController` / `TimelineActionsOverlay` (`ui/components`, `ui/timeline`). The `PostFeedList` header slot is an additive parameter of the existing seam, not a new pattern.
@@ -171,6 +171,7 @@ The formula, which now appears in several SQL literals, moves into one shared fr
 - **The private state is observable by non-followers** (a `403 profile_private`) → inherent to decision 2A ("Profil ini privat"). The `user-profile-read` `isPrivate` field stays self-only. Combined with `isPremium = false`, a 403 also hints at the `premium_billing_retry` or downgrade-grace state (private requires premium-or-billing-retry, or a pending flip). That inference already exists through `premium-search` result sets and is accepted the same way.
 - **Per-author coordinate aggregation** → removed by D8: the profile lists carry no coordinates.
 - **Two-query author read (access, then list) races a block** → the list query repeats the block NOT-INs, so a block landing in between still excludes the rows.
+- **Header `postCount` after an own-post delete** → the count is never adjusted locally. A server-confirmed delete (not the optimistic removal) triggers one silent profile re-read, so a failed delete never shows a wrong count.
 - **Header location staleness after a follow** → the follow toggle does not re-read the profile (shipped contract), so a newly visible location appears on the next resume or pull-to-refresh. The list itself reloads on the follow change.
 - **`COUNT(*)` per profile read** → index-served (`posts_author_idx`) per author; fine at MVP scale. A denormalised counter can come later if profiling shows a need.
 

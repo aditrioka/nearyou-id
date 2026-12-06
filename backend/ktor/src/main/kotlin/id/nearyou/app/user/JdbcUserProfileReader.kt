@@ -103,7 +103,8 @@ class JdbcUserProfileReader(
             isPrivate = if (isSelf) getBoolean("is_private") else null,
             usernameLastChangedAt = if (isSelf) getTimestamp("username_last_changed_at")?.toInstant() else null,
             postCount = getLong("post_count"),
-            joinedAt = getTimestamp("joined_at").toInstant(),
+            // users.created_at is nullable in V2 (DEFAULT NOW(), no NOT NULL).
+            joinedAt = getTimestamp("joined_at")?.toInstant(),
             locationCity = getString("location_city"),
         )
 

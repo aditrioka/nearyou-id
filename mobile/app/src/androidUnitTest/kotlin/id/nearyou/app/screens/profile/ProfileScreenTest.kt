@@ -622,17 +622,18 @@ class ProfileScreenTest {
     @Test
     fun ownPostKebab_deleteConfirmed_removesTheCard_withOneDelete() =
         runComposeUiTest {
-            installKoin(
-                selfLoaded(),
-                posts =
-                    FakeProfilePostsFlow(
-                        userPosts =
-                            page(
-                                fakeGlobalPost(id = "mine", content = "MY_POST", authorUserId = "self-1"),
-                                fakeGlobalPost(id = "mine2", content = "MY_OTHER_POST", authorUserId = "self-1"),
-                            ),
-                    ),
-            )
+            val fake =
+                installKoin(
+                    selfLoaded(),
+                    posts =
+                        FakeProfilePostsFlow(
+                            userPosts =
+                                page(
+                                    fakeGlobalPost(id = "mine", content = "MY_POST", authorUserId = "self-1"),
+                                    fakeGlobalPost(id = "mine2", content = "MY_OTHER_POST", authorUserId = "self-1"),
+                                ),
+                        ),
+                )
             setContent { SelfProfile() }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CARD_KEBAB_TAG).fetchSemanticsNodes().size == 2 }
             onAllNodesWithTag(POST_CARD_KEBAB_TAG)[0].performClick()
@@ -640,10 +641,13 @@ class ProfileScreenTest {
             onAllNodesWithTag(POST_CARD_REPORT_ITEM_TAG).assertCountEquals(0) // self Postingan: delete only
             onNodeWithTag(POST_CARD_DELETE_ITEM_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_POST_DELETE_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty() }
+            val profileReads = fake.loadCalls
             onNodeWithText("Hapus").performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("MY_POST").fetchSemanticsNodes().isEmpty() }
             assertEquals(listOf("mine"), deleteBackend.requests, "exactly one DELETE for the own post")
             onNodeWithText("MY_OTHER_POST").assertExists()
+            // The confirmed delete silently re-reads the header, so its post count follows.
+            waitUntil(timeoutMillis = 5_000) { fake.loadCalls == profileReads + 1 }
         }
 
     @Test

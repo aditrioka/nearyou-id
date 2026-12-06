@@ -488,6 +488,22 @@ class ProfilePostsRoutesTest : StringSpec({
         }
     }
 
+    // The read re-checks the private gate itself, so a caller that skips authorAccess (or an author who turns
+    // private between that check and the read) still gets nothing; a follow lifts it, as in the route.
+    "repository — authorPosts returns no rows for a gated private author, and the follower gets them" {
+        val v = seedUser()
+        val follower = seedUser()
+        val p = seedUser(subscriptionStatus = "premium_active", privateOptIn = true)
+        follow(follower.id, p.id)
+        try {
+            seedPost(p.id, t0)
+            repository.authorPosts(v.id, p.id, null, null, 31).shouldBeEmpty()
+            repository.authorPosts(follower.id, p.id, null, null, 31).size shouldBe 1
+        } finally {
+            cleanup(v, follower, p)
+        }
+    }
+
     // ---- liked list ----
 
     "liked list — most recently liked first (not creation order), liked_by_viewer true, no coordinates" {

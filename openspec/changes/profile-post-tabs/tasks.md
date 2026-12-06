@@ -60,7 +60,7 @@
   - the shared `InlineLikeController` / `LoadMoreController` / `TimelineReportController` / `TimelineBlockController` / `TimelineDeleteController`;
   - `deleteActionFor` / `reportActionFor` / `blockActionFor` per surface, fail-closed;
   - `authorUserIdForPost`.
-- [x] 4.3 commonTest `ProfilePostsUiStateTest` + `ProfilePostsViewModelTest`: every projection state; the deleted filter + emptied list; load-more appends; silent refresh never passes Loading; a resume after load-more issues no read; a resume during the initial load issues no second read; a settled follow change reloads (none while in flight), also end to end through a real `ProfileViewModel` with the follow POST held; the PII sentinel check on the projection; `ProfileViewModel.settledFollowedByViewer` (null before load, stays put while in flight); the kebab matrix (self posts delete-only, other posts report-only, liked own delete / others report+block); unresolved self id → no actions; delete optimistic + failure restore (the failure one-shot raised exactly once); block in Disukai drops the author; a card tap yields the `PostDetailTarget` with `distanceM = null`.
+- [x] 4.3 commonTest `ProfilePostsUiStateTest` + `ProfilePostsViewModelTest`: every projection state; the deleted filter + emptied list; load-more appends; silent refresh never passes Loading; a resume after load-more issues no read; a resume during the initial load issues no second read; a settled follow change reloads (none while in flight), also end to end through a real `ProfileViewModel` with the follow POST held; the PII sentinel check on the projection; `ProfileViewModel.settledFollowedByViewer` (null before load, stays put while in flight); the kebab matrix (self posts delete-only, other posts report-only, liked own delete / others report+block); unresolved self id → no actions; delete optimistic + failure restore (the failure one-shot raised exactly once); `deletesConfirmed` counts only a server-confirmed delete (0 while in flight and after a failure), and `TimelineDeleteControllerTest` covers the `onDeleted` hook; block in Disukai drops the author; a card tap yields the `PostDetailTarget` with `distanceM = null`.
 - [x] 4.4 `PostDeletionCrossSurfaceTest`: a delete made elsewhere drops the post from a Postingan VM and a Disukai VM over one `FakePostDeleteBackend`, with no list refetch (`mobile-post-deletion` scenario).
 
 ## 5. Mobile — screen
@@ -90,7 +90,7 @@
   - self shows both tabs, other shows no Disukai, Disukai loads once;
   - the empty self copy, the private state, the location + join row, the null-location row, the "1.204" post count;
   - own-post kebab → dialog → card gone + one DELETE.
-  - delete dialog "Batal" → no DELETE, card stays; error state retry → the list's first page re-requested, the profile header not;
+  - a confirmed own-post delete → exactly one DELETE and one silent profile header re-read; delete dialog "Batal" → no DELETE, card stays; error state retry → the list's first page re-requested, the profile header not;
   - card tap pushes `PostDetailRoute` from both hosts (the shell's Profil section and an other-user `ProfileRoute`).
   - the Postingan call count stays 1 across Disukai → Postingan → Disukai switches.
   - Selectors by test tag: "Postingan" is both the stat label and the tab, the card kebab shares the header kebab's "Opsi lainnya" description, and the null-location row asserts the location icon's tag is absent.

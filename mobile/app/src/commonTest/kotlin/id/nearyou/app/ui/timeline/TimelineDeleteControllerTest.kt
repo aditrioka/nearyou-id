@@ -41,6 +41,28 @@ class TimelineDeleteControllerTest {
         }
 
     @Test
+    fun onDeleted_runsOnlyOnceTheServerConfirms() =
+        runTest {
+            var confirmed = 0
+            val ok = TimelineDeleteController(FakePostDeleteBackend().repository, backgroundScope, onDeleted = { confirmed++ })
+            ok.onDeleteClicked("p1")
+            ok.onConfirmed()
+            testScheduler.runCurrent()
+            assertEquals(1, confirmed, "a confirmed delete reports once")
+
+            val failing =
+                TimelineDeleteController(
+                    FakePostDeleteBackend(HttpStatusCode.InternalServerError).repository,
+                    backgroundScope,
+                    onDeleted = { confirmed++ },
+                )
+            failing.onDeleteClicked("p2")
+            failing.onConfirmed()
+            testScheduler.runCurrent()
+            assertEquals(1, confirmed, "a failed delete never reports")
+        }
+
+    @Test
     fun networkError_raisesTheOneShot_andMessageShownClearsIt() =
         runTest {
             val backend = FakePostDeleteBackend(HttpStatusCode.InternalServerError)

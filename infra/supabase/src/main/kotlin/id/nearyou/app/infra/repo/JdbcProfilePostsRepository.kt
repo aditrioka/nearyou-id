@@ -150,8 +150,9 @@ class JdbcProfilePostsRepository(
         limit: Int,
     ): List<TimelineRow> {
         val cursorPredicate = if (cursorCreatedAt != null && cursorPostId != null) "AND (p.created_at, p.id) < (?, ?)" else ""
-        // visible_posts (shadow-ban / auto-hide / soft-delete safe) + the bidirectional block exclusion, so the
-        // list is empty for a blocked pair even if a caller skips authorAccess. No coordinates are selected.
+        // visible_posts (shadow-ban / auto-hide / soft-delete safe) + the bidirectional block exclusion + the private
+        // gate, so the list is empty for a blocked pair or a gated private author even if a caller skips
+        // authorAccess, or the author turns private between that check and this read. No coordinates are selected.
         val sql =
             """
             SELECT p.id, p.author_id, u.username AS author_username, u.display_name AS author_display_name,
@@ -165,6 +166,10 @@ class JdbcProfilePostsRepository(
              WHERE p.author_id = ?
                AND p.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
                AND p.author_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = ?)
+               AND (
+                       NOT ${effectivePrivateSql("u")}
+                    OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ? AND f.followee_id = p.author_id)
+                   )
                $cursorPredicate
              ORDER BY p.created_at DESC, p.id DESC
              LIMIT ?
@@ -176,6 +181,7 @@ class JdbcProfilePostsRepository(
                 ps.setObject(i++, targetId) // p.author_id = ?
                 ps.setObject(i++, viewerId) // blocker_id = ?
                 ps.setObject(i++, viewerId) // blocked_id = ?
+                ps.setObject(i++, viewerId) // f.follower_id = ?
                 i = ps.bindCursor(i, cursorCreatedAt, cursorPostId)
                 ps.setInt(i, limit)
                 return ps.readRows()
