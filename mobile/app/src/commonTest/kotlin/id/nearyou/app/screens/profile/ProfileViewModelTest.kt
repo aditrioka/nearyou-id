@@ -129,7 +129,7 @@ class ProfileViewModelTest {
 
     // profile-post-tabs: the settled follow (the profile lists' re-read input) never shows the optimistic flip.
     @Test
-    fun `settledFollowedByViewer is null until load, withheld while a toggle is in flight, then settled`() =
+    fun `settledFollowedByViewer is null until load - withheld while a toggle is in flight - then settled`() =
         runTest {
             val flow =
                 FakeProfileFlow(

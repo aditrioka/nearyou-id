@@ -169,7 +169,7 @@ class ProfilePostsRepositoryTest {
         }
 
     @Test
-    fun `cancellation is rethrown, never mapped`() =
+    fun `cancellation is rethrown and never mapped`() =
         runTest {
             val repo = repository { throw CancellationException("cancelled") }
             assertFailsWith<CancellationException> { repo.loadUserPosts("u1", null) }
