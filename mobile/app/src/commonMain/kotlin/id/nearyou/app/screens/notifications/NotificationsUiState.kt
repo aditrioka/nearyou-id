@@ -17,7 +17,9 @@ import kotlinx.serialization.json.JsonPrimitive
  * `privacy_flip_warning` rows (follow-up #343): the device-local date of `body_data.privacy_flip_scheduled_at`,
  * rendered into the type copy so the 72h privacy-downgrade deadline is explicit. [appealDecision] is set ONLY
  * for `appeal_decided` rows (#390): the raw `body_data.decision` string (`approved` / `rejected`), keying the
- * row copy; null when absent or non-string (→ the neutral appeal copy).
+ * row copy; null when absent or non-string (→ the neutral appeal copy). [actorName] is the actor's
+ * display string (notification-actor-identity): the display name, else the username, else null (system row
+ * or an actor the backend masked) → the generic "Seseorang …" copy. A display string, never the UUID.
  */
 data class NotificationRow(
     val id: String,
@@ -26,6 +28,7 @@ data class NotificationRow(
     val excerpt: String?,
     val flipDeadlineDate: String? = null,
     val appealDecision: String? = null,
+    val actorName: String? = null,
 )
 
 /** The `body_data` keys that carry a human-readable excerpt (content, never PII). The first present
@@ -75,6 +78,7 @@ private fun NotificationDto.toRow(): NotificationRow =
         excerpt = extractExcerpt(bodyData),
         flipDeadlineDate = extractFlipDeadlineDate(type, bodyData),
         appealDecision = extractAppealDecision(type, bodyData),
+        actorName = actorDisplayName?.takeIf { it.isNotBlank() } ?: actorUsername?.takeIf { it.isNotBlank() },
     )
 
 /**

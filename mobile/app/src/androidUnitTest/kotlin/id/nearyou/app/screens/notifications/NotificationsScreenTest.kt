@@ -1,5 +1,7 @@
 package id.nearyou.app.screens.notifications
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -10,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.text.font.FontWeight
 import id.nearyou.app.notifications.FakeNotificationsFlow
 import id.nearyou.app.notifications.MarkReadResult
 import id.nearyou.app.notifications.NotificationsFlow
@@ -41,6 +44,12 @@ private const val ERROR_NETWORK = "Tidak bisa terhubung. Periksa koneksi interne
 private const val RETRY = "Coba lagi" // cta_retry
 private const val COPY_POST_LIKED = "Seseorang menyukai postingan kamu" // notif_post_liked
 private const val COPY_GENERIC = "Notifikasi baru" // notif_generic
+private const val COPY_POST_REPLIED = "Seseorang membalas postingan kamu" // notif_post_replied
+
+// notification-actor-identity (#194): the *_actor strings with %1$s substituted.
+private const val COPY_POST_LIKED_BOB = "Bob Builder menyukai postingan kamu" // notif_post_liked_actor
+private const val COPY_FOLLOWED_BOBX = "bob_x mulai mengikuti kamu" // notif_followed_actor
+private const val COPY_CHAT_PESAN = "Pesan baru dari Pesan" // notif_chat_message_actor (name = "Pesan")
 
 // Follow-up #343: the now-emitted types' specific copy (byte-identical to strings.xml).
 // COPY_PRIVACY_FLIP_DATED is notif_privacy_flip_warning with %1$s already substituted with the
@@ -185,6 +194,68 @@ class NotificationsScreenTest {
             assertEquals(0, onAllNodesWithText(ACTOR_UUID, substring = true).fetchSemanticsNodes().size, "no actor UUID in the tree")
             assertEquals(0, onAllNodesWithText(TARGET_UUID, substring = true).fetchSemanticsNodes().size, "no target UUID in the tree")
             onNodeWithText("halo dunia", substring = true).assertExists()
+        }
+    }
+
+    @Test
+    fun actorIdentity_rendersTheActorNameBold_displayNameFirst() {
+        installKoin(
+            NotificationsOutcome.Loaded(
+                listOf(
+                    fakeNotification(id = "l", type = "post_liked", actorUsername = "bob_x", actorDisplayName = "Bob Builder"),
+                    fakeNotification(
+                        id = "f",
+                        type = "followed",
+                        targetType = null,
+                        targetId = null,
+                        actorUsername = "bob_x",
+                        actorDisplayName = "",
+                    ),
+                    // A name that also occurs in the copy: the bold span must sit on the %1$s slot, not "Pesan" at 0.
+                    fakeNotification(
+                        id = "c",
+                        type = "chat_message",
+                        targetType = "message",
+                        actorDisplayName = "Pesan",
+                        bodyData = buildJsonObject {},
+                    ),
+                ),
+                null,
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(COPY_POST_LIKED_BOB).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(COPY_FOLLOWED_BOBX).assertExists()
+            onNodeWithText(COPY_CHAT_PESAN).assertExists()
+            val generic = onAllNodesWithText("Seseorang", substring = true).fetchSemanticsNodes()
+            assertEquals(0, generic.size, "named rows drop the generic actor")
+            assertEquals(0, onAllNodesWithText(ACTOR_UUID, substring = true).fetchSemanticsNodes().size, "no actor UUID in the tree")
+
+            fun boldRange(text: String): IntRange {
+                val node = onNodeWithText(text).fetchSemanticsNode()
+                val annotated = node.config.getOrNull(SemanticsProperties.Text)!!.single()
+                val span = annotated.spanStyles.single { it.item.fontWeight == FontWeight.SemiBold }
+                return span.start until span.end
+            }
+            assertEquals(0 until "Bob Builder".length, boldRange(COPY_POST_LIKED_BOB))
+            val slot = COPY_CHAT_PESAN.lastIndexOf("Pesan")
+            assertEquals(slot until slot + "Pesan".length, boldRange(COPY_CHAT_PESAN), "bold sits on the name slot")
+        }
+    }
+
+    @Test
+    fun actorIdentity_absent_fallsBackToGenericCopyWithNoUuid() {
+        installKoin(
+            NotificationsOutcome.Loaded(
+                listOf(fakeNotification(type = "post_replied", actorUserId = ACTOR_UUID, bodyData = buildJsonObject {})),
+                null,
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(COPY_POST_REPLIED).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(0, onAllNodesWithText(ACTOR_UUID, substring = true).fetchSemanticsNodes().size, "no actor UUID in the tree")
         }
     }
 

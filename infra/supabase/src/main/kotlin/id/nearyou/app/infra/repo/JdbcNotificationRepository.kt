@@ -18,9 +18,10 @@ import javax.sql.DataSource
  *
  * Write-side methods accept a [Connection]; read-side methods open their own
  * connection from [dataSource]. No literals in this file touch `posts`,
- * `post_replies`, `users`, or `chat_messages` — the only cross-table read is
- * [isBlockedBetween]'s `SELECT 1 FROM user_blocks` existence check, which is
- * outside the `RawFromPostsRule` protected set.
+ * `post_replies`, raw `users`, or `chat_messages`. The cross-table reads are
+ * [isBlockedBetween]'s `user_blocks` existence check and [listByUser]'s actor
+ * identity LEFT JOIN over `visible_users` (shadow-ban + soft-delete safe) with a
+ * bidirectional `user_blocks` exclusion between the recipient and the actor.
  */
 class JdbcNotificationRepository(
     private val dataSource: DataSource,
@@ -93,23 +94,28 @@ class JdbcNotificationRepository(
             buildString {
                 append(
                     """
-                    SELECT id, user_id, type, actor_user_id, target_type, target_id,
-                           body_data::text AS body_data_json, created_at, read_at
-                      FROM notifications
-                     WHERE user_id = ?
+                    SELECT n.id, n.user_id, n.type, n.actor_user_id, n.target_type, n.target_id,
+                           n.body_data::text AS body_data_json, n.created_at, n.read_at,
+                           vu.username AS actor_username, vu.display_name AS actor_display_name
+                      FROM notifications n
                     """.trimIndent(),
                 )
+                // Read-time actor identity (design D1/D2): visible_users masks a soft-deleted or
+                // shadow-banned actor; the bidirectional user_blocks clause masks an actor blocked
+                // in either direction since the emit. LEFT JOIN: the row itself is never dropped.
+                append("\n").append(ACTOR_IDENTITY_JOIN)
+                append("\n WHERE n.user_id = ?")
                 // Unknown types are filtered in SQL so LIMIT semantics stay exact —
                 // the previous post-fetch skip (toRowOrNull → drop) made a page with
                 // a version-skewed row look short, so the service emitted
                 // nextCursor=null and silently truncated all older notifications
                 // (2026-06-10 audit, finding 03-#8). toRowOrNull stays as defense.
-                append("\n   AND type IN (${NotificationType.entries.joinToString(",") { "?" }})")
-                if (unreadOnly) append("\n   AND read_at IS NULL")
+                append("\n   AND n.type IN (${NotificationType.entries.joinToString(",") { "?" }})")
+                if (unreadOnly) append("\n   AND n.read_at IS NULL")
                 if (cursorCreatedAt != null && cursorId != null) {
-                    append("\n   AND (created_at, id) < (?, ?)")
+                    append("\n   AND (n.created_at, n.id) < (?, ?)")
                 }
-                append("\n ORDER BY created_at DESC, id DESC")
+                append("\n ORDER BY n.created_at DESC, n.id DESC")
                 append("\n LIMIT ?")
             }
         dataSource.connection.use { conn ->
@@ -125,7 +131,11 @@ class JdbcNotificationRepository(
                 ps.executeQuery().use { rs ->
                     val out = mutableListOf<NotificationRow>()
                     while (rs.next()) {
-                        val row = rs.toRowOrNull()
+                        val row =
+                            rs.toRowOrNull()?.copy(
+                                actorUsername = rs.getString("actor_username"),
+                                actorDisplayName = rs.getString("actor_display_name"),
+                            )
                         if (row != null) out += row
                     }
                     return out
@@ -241,5 +251,20 @@ class JdbcNotificationRepository(
 
     companion object {
         private val log = LoggerFactory.getLogger(JdbcNotificationRepository::class.java)
+
+        /**
+         * The list read's actor-identity join (in-app-notifications § "List items carry a block- and
+         * shadow-ban-safe actor identity"). `visible_users` sits outside `BlockExclusionJoinRule`'s
+         * protected-table pattern, so `NotificationReadPathTest` (not lint) guards this predicate. Same
+         * directional-fragment form as the profile other-user read (`JdbcUserProfileReader`).
+         */
+        private const val ACTOR_IDENTITY_JOIN = """
+  LEFT JOIN visible_users vu
+         ON vu.id = n.actor_user_id
+        AND NOT EXISTS (
+              SELECT 1 FROM user_blocks
+               WHERE (blocker_id = n.user_id AND blocked_id = vu.id)
+                  OR (blocker_id = vu.id AND blocked_id = n.user_id)
+            )"""
     }
 }

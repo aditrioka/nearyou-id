@@ -206,6 +206,13 @@
     <string name="notif_post_auto_hidden">Postingan kamu disembunyikan otomatis</string>
     <string name="notif_chat_message">Pesan baru</string>
     <string name="notif_generic">Notifikasi baru</string>
+    <!-- notification-actor-identity (#194): actor-named copy (docs/03 § In-App Notification List). %1$s is
+         the actor's display name (else username), rendered bold. The generic strings above stay as the
+         fallback for a system row or a masked actor (deleted / shadow-banned / blocked). -->
+    <string name="notif_post_liked_actor" formatted="true">%1$s menyukai postingan kamu</string>
+    <string name="notif_post_replied_actor" formatted="true">%1$s membalas postingan kamu</string>
+    <string name="notif_followed_actor" formatted="true">%1$s mulai mengikuti kamu</string>
+    <string name="notif_chat_message_actor" formatted="true">Pesan baru dari %1$s</string>
     <!-- Follow-up #343: specific copy for the now-emitted notification types that previously fell to
          `notif_generic` — privacy_flip_warning (privacy-flip-worker #321), subscription_billing_issue +
          subscription_expired (premium billing #291), chat_message_redacted (admin chat redaction #290),

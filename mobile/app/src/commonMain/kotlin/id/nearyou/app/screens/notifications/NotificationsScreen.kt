@@ -28,6 +28,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -45,13 +50,17 @@ import id.nearyou.resources.generated.resources.notif_appeal_decided
 import id.nearyou.resources.generated.resources.notif_appeal_rejected
 import id.nearyou.resources.generated.resources.notif_apple_relay_email_changed
 import id.nearyou.resources.generated.resources.notif_chat_message
+import id.nearyou.resources.generated.resources.notif_chat_message_actor
 import id.nearyou.resources.generated.resources.notif_chat_message_redacted
 import id.nearyou.resources.generated.resources.notif_data_export_ready
 import id.nearyou.resources.generated.resources.notif_followed
+import id.nearyou.resources.generated.resources.notif_followed_actor
 import id.nearyou.resources.generated.resources.notif_generic
 import id.nearyou.resources.generated.resources.notif_post_auto_hidden
 import id.nearyou.resources.generated.resources.notif_post_liked
+import id.nearyou.resources.generated.resources.notif_post_liked_actor
 import id.nearyou.resources.generated.resources.notif_post_replied
+import id.nearyou.resources.generated.resources.notif_post_replied_actor
 import id.nearyou.resources.generated.resources.notif_privacy_flip_warning
 import id.nearyou.resources.generated.resources.notif_privacy_flip_warning_soon
 import id.nearyou.resources.generated.resources.notif_subscription_billing_issue
@@ -65,6 +74,7 @@ import id.nearyou.resources.generated.resources.notifications_title
 import id.nearyou.resources.generated.resources.timeline_session_redirect
 import id.nearyou.resources.theme.locationPin
 import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
@@ -96,8 +106,9 @@ private const val TARGET_UNAVAILABLE_DURATION_MS: Long = 3000L
  * switches with no re-fetch.
  *
  * The four states (loading / content / empty / error) follow the screen-state-mapping spec, all copy via
- * `stringResource` (zero literals), under `NearYouTheme`. Rows render type-keyed GENERIC-actor copy +
- * `body_data` excerpts and NEVER the `actor_user_id`/`target_id` UUID (design D4). Tapping a row marks it
+ * `stringResource` (zero literals), under `NearYouTheme`. Rows render type-keyed copy naming the actor
+ * (display name, else username — notification-actor-identity; generic "Seseorang …" when the backend
+ * masked it) + `body_data` excerpts and NEVER the `actor_user_id`/`target_id` UUID (design D4). Tapping a row marks it
  * read (optimistic; `204`/`404` keep, other revert) AND deep-links to its target
  * (`mobile-notifications-deep-link-targets`): `post` → post detail (via the full-projection by-id fetch;
  * unavailable → the transient [notifications_post_unavailable] affordance, no nav), `reply` → the parent post
@@ -323,7 +334,8 @@ private fun NotificationList(
 
 /**
  * One notification row: an unread dot (present only when unread — the read/unread visual distinction),
- * the type-keyed generic-actor copy, and the optional `body_data` excerpt. Tapping the row invokes
+ * the type-keyed copy (actor-named when [NotificationRow.actorName] is set, else generic-actor), and the
+ * optional `body_data` excerpt. Tapping the row invokes
  * [onTap] (mark-read). Renders NO `actor_user_id`/`target_id` UUID (they are not on [NotificationRow]).
  * Tolerates any `type` (unknown → generic fallback) and a missing excerpt (base copy only) without crash.
  */
@@ -393,10 +405,50 @@ private fun NotificationRowItem(
  * `privacy_flip_warning` renders the flip deadline
  * date ([NotificationRow.flipDeadlineDate]) into its copy, degrading to the dateless `_soon` variant
  * when `body_data` carries no parseable deadline. These are wire-protocol keys matched against
- * `row.type`, NOT rendered UI literals — the rendered text is always a `stringResource`.
+ * `row.type`, NOT rendered UI literals — the rendered text is always a `stringResource`. The four
+ * actor-bearing types (`post_liked` / `post_replied` / `followed` / `chat_message`) name the actor via
+ * their `*_actor` strings when [NotificationRow.actorName] is set (notification-actor-identity); a null
+ * name (system row, or an actor the backend masked) keeps the generic-actor copy.
  */
 @Composable
-private fun notificationCopy(row: NotificationRow): String =
+private fun notificationCopy(row: NotificationRow): AnnotatedString {
+    val actorCopy =
+        when (row.type) {
+            "post_liked" -> Res.string.notif_post_liked_actor
+            "post_replied" -> Res.string.notif_post_replied_actor
+            "followed" -> Res.string.notif_followed_actor
+            "chat_message" -> Res.string.notif_chat_message_actor
+            else -> null
+        }
+    val name = row.actorName
+    return if (actorCopy != null && name != null) actorNamedCopy(actorCopy, name) else AnnotatedString(typeCopy(row))
+}
+
+/**
+ * The actor-named copy with the name bold at the `%1$s` slot (mockup frame 4). The template is formatted
+ * with [NAME_SLOT] to find the slot, so the bold span lands on the placeholder even when the name also
+ * occurs in the surrounding copy (e.g. a user named "Pesan").
+ */
+@Composable
+private fun actorNamedCopy(
+    res: StringResource,
+    name: String,
+): AnnotatedString {
+    val template = stringResource(res, NAME_SLOT)
+    val at = template.indexOf(NAME_SLOT)
+    if (at < 0) return AnnotatedString(template)
+    return buildAnnotatedString {
+        append(template, 0, at)
+        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(name) }
+        append(template, at + NAME_SLOT.length, template.length)
+    }
+}
+
+private const val NAME_SLOT = "\uFFFC"
+
+/** The type-keyed copy without an actor name: generic-actor for the social types ("Seseorang …"). */
+@Composable
+private fun typeCopy(row: NotificationRow): String =
     when (row.type) {
         "post_liked" -> stringResource(Res.string.notif_post_liked)
         "post_replied" -> stringResource(Res.string.notif_post_replied)

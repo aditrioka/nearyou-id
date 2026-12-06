@@ -158,6 +158,8 @@ fun fakeNotification(
     bodyData: JsonElement = buildJsonObject { put("post_excerpt", "halo dunia") },
     createdAt: String = "2026-05-31T10:00:00Z",
     readAt: String? = null,
+    actorUsername: String? = null,
+    actorDisplayName: String? = null,
 ): NotificationDto =
     NotificationDto(
         id = id,
@@ -168,4 +170,6 @@ fun fakeNotification(
         bodyData = bodyData,
         createdAt = createdAt,
         readAt = readAt,
+        actorUsername = actorUsername,
+        actorDisplayName = actorDisplayName,
     )
