@@ -19,7 +19,7 @@ Two tokens, one primary key pair:
 
 **Third-Party Auth migration path** (~2-3 days when MAU >10k makes it affordable): enable Third-Party Auth in Supabase Dashboard, point at the existing JWKS URL, swap WSS token generation from HS256 to RS256 (same key pair as REST). Zero REST refactor.
 
-**Secrets** (GCP Secret Manager): `ktor-rsa-private-key` (kid rotation via versions), `supabase-jwt-secret`, `apns-key-p8`, `firebase-admin-sa`, `openai-api-key`, `invite-code-secret`, `revenuecat-webhook-secret`(+`-hmac-secret`), `resend-api-key`, `jitter-secret` (256-bit), `backup-age-private-key`, `admin-app-db-connection-string`, `admin-session-cookie-signing-key` (optional), `cloudflare-images-api-token`, `cloudflare-images-account-id`, `cloudflare-images-account-hash`, `gcp-vision-sa` (the last four added by `premium-image-upload-pipeline`; `:infra:cloudflare-images` + `:infra:cloud-vision` fail soft when unset, so the slots are operator-provisioned at the Month-6 launch). DESIGN-reserved: `csam-archive-aes-key`, `cf-worker-csam-secret`, `content-moderation-fallback-list`. Staging mirrors the list with a `staging-*` prefix.
+**Secrets** (GCP Secret Manager): `ktor-rsa-private-key` (kid rotation via versions), `supabase-jwt-secret`, `apns-key-p8`, `firebase-admin-sa`, `openai-api-key`, `invite-code-secret`, `revenuecat-webhook-secret`(+`-hmac-secret`), `resend-api-key`, `jitter-secret` (256-bit), `cloudflare-origin-secret` (the `X-Origin-Verify` value; fail-soft when unset, #530), `backup-age-private-key`, `admin-app-db-connection-string`, `admin-session-cookie-signing-key` (optional), `cloudflare-images-api-token`, `cloudflare-images-account-id`, `cloudflare-images-account-hash`, `gcp-vision-sa` (the last four added by `premium-image-upload-pipeline`; `:infra:cloudflare-images` + `:infra:cloud-vision` fail soft when unset, so the slots are operator-provisioned at the Month-6 launch). DESIGN-reserved: `csam-archive-aes-key`, `cf-worker-csam-secret`, `content-moderation-fallback-list`. Staging mirrors the list with a `staging-*` prefix.
 
 **HS256 incident rotation**: new Supabase JWT secret → Dashboard update (Realtime sessions kicked within ~20 min) → GCP slot update → rolling Ktor deploy → audit-log pre-rotation refresh tokens.
 
@@ -1318,7 +1318,7 @@ Hash tag `{scope:<value>}` ensures same-scope keys land on the same Redis slot (
 
 **CGNAT mitigation**: IP limit hit but fingerprint not yet → allow 1 token + log `cgnat_suspected=true`. Both hit → block + user-facing "terlalu banyak permintaan dari jaringan ini, coba WiFi lain atau login". Global circuit breaker prevents DDoS amplification.
 
-**Authenticated user IP baseline**: 1000 req/min/IP (measured off `CF-Connecting-IP` via the shipped `ClientIpExtractor` plugin).
+**Authenticated user IP baseline**: 1000 req/min/IP (measured off `call.clientIp` from the shipped `ClientIpExtractor` plugin — see § Client IP Extraction).
 
 **Guest permissions**: read Global timeline (latest 10 posts) only — no write, no profile view. **Upgrade path**: on Google/Apple sign-in + attestation, the guest token is invalidated and replaced with an authenticated JWT.
 
@@ -1345,7 +1345,7 @@ Hash tag `{scope:<value>}` ensures same-scope keys land on the same Redis slot (
 > | Per submitted email | `{scope:rate_admin_login}:{email:<sha256-base64url>}` | 5 | 15 min (sliding) |
 > | Sustained per-email lockout | `{scope:rate_admin_login_lockout}:{email:<sha256-base64url>}` | 20 | 24 h (rolling, not a `_day` quota) |
 >
-> **The IP tier is spoofable until the origin check lands (#530).** `ClientIpExtractor` trusts a client-sent `CF-Connecting-IP` while the host is not behind Cloudflare; this is true of every IP-axis row in this section. The email tiers and the gate are the bounds that hold. Ops break-glass: `docs/07-Operations.md` § Security.
+> **The IP tier is only as strong as the origin-secret check (#530).** `ClientIpExtractor` trusts `CF-Connecting-IP` only when our Cloudflare zone's `X-Origin-Verify` header matches the `cloudflare-origin-secret` slot (§ Client IP Extraction). While that slot is unset, a client that bypasses Cloudflare can still pick its own `CF-Connecting-IP`, and an attacker with many real addresses gets a bucket per address either way. This applies to every IP-axis row in this section. The email tiers and the gate are the bounds that always hold. Ops break-glass: `docs/07-Operations.md` § Security.
 
 ### Layer 2: Per User (with WIB Stagger)
 
@@ -1468,14 +1468,26 @@ WHERE u.deleted_at IS NULL
 
 > Mirrors `backend/ktor/src/main/kotlin/id/nearyou/app/common/ClientIpExtractor.kt`.
 
-All inbound HTTPS to `api.nearyou.id` / `admin.nearyou.id` transits Cloudflare; Cloud Run sees the CF edge IP in `X-Forwarded-For`. The real client IP is carried in `CF-Connecting-IP`.
+Public traffic to the API host transits Cloudflare (staging `api-staging.nearyou.id` is proxied since 2026-12-04). Cloud Run's front end appends the connecting peer, a Cloudflare edge IP, as the last `X-Forwarded-For` entry, and Cloudflare carries the real client IP in `CF-Connecting-IP`. The Cloud Run origin is still reachable without Cloudflare (`*.run.app`, or `ghs.googlehosted.com` with a `Host` override) until BARU-1b adds ingress control, so the extractor cannot take either header on faith.
 
-The `ClientIpExtractorPlugin` (top of the request pipeline) resolves IP with this precedence:
-1. `CF-Connecting-IP` header (Cloudflare origin-pull path; production + staging trustworthy).
-2. First entry in `X-Forwarded-For` (fallback for local dev without Cloudflare).
-3. `call.request.origin.remoteHost` (last-resort).
+The `ClientIpExtractorPlugin` (top of the request pipeline) resolves the IP with this precedence:
+1. `CF-Connecting-IP`, only when **trusted** and a single IPv4/IPv6 literal.
+2. The **rightmost** `X-Forwarded-For` entry across all XFF lines, when it is an IP literal. Google's front end appends that hop, so the client cannot write it. Earlier entries are client-supplied and are never used, not even when the last one is malformed.
+3. `call.request.origin.remoteAddress`: the socket peer, with no reverse-DNS lookup. This is the client in local dev; on Cloud Run it is an internal proxy address, so rung 2 always wins there.
+4. The literal `"unknown"`.
 
-Stored under `ClientIpAttributeKey` (`AttributeKey<String>("ClientIp")`); consumers read via `call.clientIp`. Used by every rate-limit key, audit log entry, `admin_sessions.ip`, `admin_actions_log.ip`. Direct reads of `X-Forwarded-For` are forbidden by Detekt rule `RawXForwardedForRule`. Staging (`api-staging.nearyou.id`) sits behind Cloudflare; local dev falls through to remoteHost.
+Literal checks use `InetSanitizer.isInetLiteral`, which does no DNS lookup. Values are returned as strings, trimmed but not normalised (IPv6 stays verbatim). The trusted-hop depth is one, for Cloud Run without a load balancer. An external Application Load Balancer appends `CLIENT_IP,LB_IP`, so BARU-1b must move rung 2 to the second entry from the right.
+
+**Trust gate (origin secret, #530).** A Cloudflare Transform Rule on our zone sets `X-Origin-Verify: <secret>` on every request to the API host. `CF-Connecting-IP` is trusted only when that header carries exactly one value whose SHA-256 digest matches (constant-time `MessageDigest.isEqual`) a value of the `cloudflare-origin-secret` slot, resolved once at boot via `SecretResolver`.
+- **Why not an IP-range check:** a Worker on any Cloudflare account can fetch our origin with an arbitrary `CF-Connecting-IP`, from inside Cloudflare's published ranges. (A plain client cannot inject one through our zone: Cloudflare answers 403 to a client-supplied `CF-Connecting-IP`, observed 2026-12-05.)
+- **Rotation:** the slot may hold `NEW,OLD`, and either value is accepted.
+- **Unset slot = fail-soft:** `CF-Connecting-IP` stays trusted (pre-#530 behaviour) and the plugin logs one `event=client_ip_origin_secret_unset` line at boot: ERROR (Sentry) on staging/production, WARN elsewhere. The raw slot value is dropped once digested. Failing closed would key every proxied request on a varying edge IP.
+- **Hygiene:** the header value and the secret never reach logs, spans or Sentry.
+- **Operator procedure:** `07-Operations.md` § Secret Management Runbook → Cloudflare origin secret.
+- **Our own Workers (future, e.g. the CSAM ingest Worker):** a Worker subrequest to the origin is trusted only if it carries the secret header. The change that ships such a Worker must verify that the Transform Rule reaches its subrequests, or have the Worker set the header itself. Otherwise its calls key on Cloudflare's shared Worker egress IP, and any Cloudflare account's Worker could exhaust that bucket (`CsamWebhookRoutes` rate-limits per IP before its HMAC check).
+- **IPv6 prefixes:** a client with an IPv6 /64 can still rotate source addresses per request; limiter keys hash the full address (#620).
+
+Stored under `ClientIpAttributeKey` (`AttributeKey<String>("ClientIp")`); consumers read via `call.clientIp`. Used by every rate-limit key, audit log entry, `admin_sessions.ip`, `admin_actions_log.ip`, `login_events.ip`. Direct reads of `X-Forwarded-For` / `CF-Connecting-IP` (and Ktor's forwarded-headers plugins) are forbidden by Detekt rule `RawXForwardedForRule`. Local dev falls through to `remoteAddress`.
 
 ---
 
@@ -1517,7 +1529,7 @@ Stored under `ClientIpAttributeKey` (`AttributeKey<String>("ClientIp")`); consum
 - HMAC-based jitter for anti-triangulation. Backup `pg_dump` + `age` stream encryption before R2 upload.
 - Block filter at repository layer + `BlockExclusionJoinRule`. Admin panel via scoped `admin_app` DB role.
 - Environment separation at every layer (Cloud Run, Supabase, Upstash, R2, GCP Secret Manager).
-- Client IP via `CF-Connecting-IP` + shipped `ClientIpExtractor` plugin.
+- Client IP via the shipped `ClientIpExtractor` plugin: `CF-Connecting-IP` only behind the origin-secret check, else the rightmost (GFE-appended) `X-Forwarded-For` hop.
 
 ### Performance
 

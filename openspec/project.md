@@ -191,7 +191,7 @@ Enforced by CI (full list: [`docs/08-Roadmap-Risk.md`](../docs/08-Roadmap-Risk.m
 - **Shadow-ban safety**: business code must query `visible_*` views, never raw `FROM posts|users|post_replies|chat_messages`. Raw reads allowed only in Repository own-content paths and the admin module.
 - **Block enforcement**: business queries touching posts/users/chat_messages/post_replies must include the block-exclusion join.
 - **Spatial**: non-admin paths must use `display_location` (HMAC-fuzzed), never `actual_location`, for `ST_DWithin`/`ST_Distance`. Exceptions: admin module + the one sanctioned reverse-geocode path (`posts_set_city_tg` trigger, DB-side only).
-- **Client IP**: use the `clientIp` request-context value (populated by Cloudflare-aware middleware reading `CF-Connecting-IP`). Direct `X-Forwarded-For` reads are forbidden.
+- **Client IP**: use the `clientIp` request-context value (populated by the `ClientIpExtractor` plugin: `CF-Connecting-IP` only behind the `cloudflare-origin-secret` gate, else the rightmost `X-Forwarded-For` hop — docs/05 § Client IP Extraction). Direct `X-Forwarded-For` / `CF-Connecting-IP` reads are forbidden.
 - **Rate-limit TTL**: must call `computeTTLToNextReset(user_id)` (per-user WIB midnight stagger). No hardcoded midnight math.
 - **Redis keys**: must include hash tag `{scope:<value>}` for cluster-safe multi-key ops.
 - **Username writes**: `UPDATE users SET username = ...` allowed only in signup flow + the single Premium customization transaction + admin module. Legitimate writers annotate `// @allow-username-write: signup|customization`.

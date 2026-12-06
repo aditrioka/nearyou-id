@@ -58,11 +58,12 @@ class AdminLoginThrottleTest : StringSpec({
         ip: String = PROBE_IP,
         password: String = "wrong-password",
         totp: String = "000000",
+        userAgent: String = PROBE_AGENT,
     ): HttpResponse =
         post("/admin/login") {
             contentType(ContentType.Application.FormUrlEncoded)
             header("CF-Connecting-IP", ip)
-            header(HttpHeaders.UserAgent, PROBE_AGENT)
+            header(HttpHeaders.UserAgent, userAgent)
             setBody(listOf("email" to email, "password" to password, "totp" to totp).formUrlEncode())
         }
 
@@ -177,19 +178,32 @@ class AdminLoginThrottleTest : StringSpec({
 
     "client-controlled log fields are quoted and escaped (no field forgery)" {
         val target = phantom("forge")
+        val forgedAgent = "$PROBE_AGENT axis=email \"x"
+        val limiter = InMemoryRateLimiter().also { it.exhaust(ipKey(PROBE_IP), AdminLoginRoutes.IP_CAP) }
+        val lines =
+            captureAuditWarnings {
+                AdminAuthTestSupport.withAdminApp(dataSource, loginRateLimiter = limiter) { client ->
+                    client.login(target, userAgent = forgedAgent).status shouldBe HttpStatusCode.TooManyRequests
+                }
+            }
+        val line = lines.single { it.contains("event=admin_login_throttled") }
+        line shouldContain "axis=ip "
+        line shouldContain "ip=\"$PROBE_IP\""
+        line shouldContain "user_agent=\"$PROBE_AGENT axis=email \\\"x\""
+        // Exactly one unquoted axis field: the forged one stays inside the user_agent value.
+        Regex("""(?<!user_agent="$PROBE_AGENT )axis=""").findAll(line).count() shouldBe 1
+    }
+
+    "a non-IP CF-Connecting-IP never keys the IP tier (#530: only an IP literal is trusted)" {
         val forgedIp = "$PROBE_IP axis=email \"x"
         val limiter = InMemoryRateLimiter().also { it.exhaust(ipKey(forgedIp), AdminLoginRoutes.IP_CAP) }
         val lines =
             captureAuditWarnings {
                 AdminAuthTestSupport.withAdminApp(dataSource, loginRateLimiter = limiter) { client ->
-                    client.login(target, ip = forgedIp).status shouldBe HttpStatusCode.TooManyRequests
+                    client.login(phantom("forge-ip"), ip = forgedIp).status shouldBe HttpStatusCode.OK
                 }
             }
-        val line = lines.single { it.contains("event=admin_login_throttled") }
-        line shouldContain "axis=ip "
-        line shouldContain "ip=\"$PROBE_IP axis=email \\\"x\""
-        // Exactly one unquoted axis field: the forged one stays inside the ip value.
-        Regex("""(?<!ip="$PROBE_IP )axis=""").findAll(line).count() shouldBe 1
+        lines.none { it.contains("event=admin_login_throttled") } shouldBe true
     }
 
     "a successful login hands its slot back in every tier (failed attempts only count)" {

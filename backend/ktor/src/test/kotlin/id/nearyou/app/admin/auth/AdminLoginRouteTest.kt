@@ -300,6 +300,8 @@ class AdminLoginRouteTest : StringSpec({
                     contentType(ContentType.Application.FormUrlEncoded)
                     header(HttpHeaders.UserAgent, "Mozilla/5.0 (Test)")
                     header("CF-Connecting-IP", "1.2.3.4")
+                    // The Cloudflare edge is the rightmost hop; it must NOT become the row's ip.
+                    header("X-Forwarded-For", "1.2.3.4, 172.68.242.34")
                     setBody(formBody("email" to admin.email, "password" to admin.password, "totp" to code))
                 }
             val cookie = AdminAuthTestSupport.parseSessionCookieValue(res.headers.getAll(HttpHeaders.SetCookie).orEmpty())!!
@@ -573,9 +575,10 @@ class AdminLoginRouteTest : StringSpec({
     }
 
     "non-INET clientIp does not 500 the login (INET guard) — session row gets the sentinel" {
-        // Drive a request whose resolved clientIp is NOT an IP literal by
-        // sending a hostname-shaped CF-Connecting-IP. The login must still
-        // succeed (303), not throw at the admin_sessions.ip ?::inet cast.
+        // Drive a request whose resolved clientIp is NOT an IP literal: the
+        // hostname-shaped CF-Connecting-IP is skipped by the ladder (#530) and, with
+        // no XFF, clientIp lands on the test engine's remoteAddress "localhost".
+        // The login must still succeed (303), not throw at the ?::inet casts.
         val admin = track(AdminAuthTestSupport.seedAdmin(dataSource))
         val code = AdminAuthTestSupport.currentTotpCode(admin.totpSecret!!)
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
@@ -588,6 +591,11 @@ class AdminLoginRouteTest : StringSpec({
             res.status shouldBe HttpStatusCode.SeeOther
             res.headers[HttpHeaders.Location] shouldBe "/admin/"
             AdminAuthTestSupport.countSessions(dataSource, admin.id) shouldBe 1
+            // Each INET write site applies its own fallback.
+            AdminAuthTestSupport.sessionIps(dataSource, admin.id) shouldBe listOf(InetSanitizer.UNKNOWN_IP_SENTINEL)
+            val audit = AdminAuthTestSupport.latestAuditRows(dataSource, admin.id).single()
+            audit.actionType shouldBe "admin_login_success"
+            audit.ip shouldBe null
         }
     }
 

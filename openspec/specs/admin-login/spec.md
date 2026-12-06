@@ -175,9 +175,9 @@ The `email_not_found` failure mode (the submitted email did not resolve to any `
 
 #### Scenario: Audit row records the forwarded client IP (CF-Connecting-IP)
 
-- **GIVEN** the request carries `CF-Connecting-IP: 1.2.3.4` (per the `client-ip-extraction` capability)
+- **GIVEN** the request carries `CF-Connecting-IP: 1.2.3.4` that the `client-ip-extraction` capability trusts (a matching `X-Origin-Verify`, or the origin-secret slot unset)
 - **WHEN** a login attempt POSTs `/admin/login` and an audit row is written
-- **THEN** the row's `ip` column SHALL be `1.2.3.4` (NOT the LB / Cloudflare edge IP that would appear in `X-Forwarded-For`'s last hop or `remoteHost`)
+- **THEN** the row's `ip` column SHALL be `1.2.3.4` (NOT the Cloudflare edge IP that would appear as the rightmost `X-Forwarded-For` hop or as the socket peer `remoteAddress`)
 
 #### Scenario: Email-not-found does NOT write to admin_actions_log
 
@@ -632,7 +632,7 @@ The system SHALL throttle `POST /admin/login` through the shared `RateLimiter.tr
 
 The first tier that is exhausted SHALL answer, and later tiers SHALL NOT be consulted for that attempt. So a throttled attempt has used one slot in each earlier tier and none in any later tier. Only failed attempts SHALL count: when the credential checks succeed and a session is created, the attempt SHALL hand back the slot it took in each of the three tiers. That way the operator's own logins and the staging smoke scripts never consume throttle budget, and the counters say nothing about legitimate activity on an address. None of the keys is a daily-quota key (no `_day` scope suffix): they are rolling windows, not WIB-staggered calendar-day resets.
 
-Independently of the rate tiers, at most 2 login credential checks SHALL run at once per application instance. A credential check is everything from the throttle tiers through the Argon2id and TOTP verifies. The per-IP tier alone cannot bound concurrent Argon2id work while `call.clientIp` trusts a client-supplied `CF-Connecting-IP` (the host is not yet behind Cloudflare). So this gate is what keeps a spoofed-IP spray from exhausting instance memory (19 MiB per verify against a ~128 MiB heap) or CPU. A POST that cannot obtain a permit within 2 seconds SHALL be shed: it is answered as a throttled attempt with `axis=concurrency` and `Retry-After: 60`, before any limiter call, `admin_users` lookup or hash work. A permit SHALL be returned on every outcome (success, credential failure, throttle, error), so the gate never leaks capacity.
+Independently of the rate tiers, at most 2 login credential checks SHALL run at once per application instance. A credential check is everything from the throttle tiers through the Argon2id and TOTP verifies. The per-IP tier alone cannot bound concurrent Argon2id work. An attacker who holds many real addresses (an IPv6 range, a proxy pool) gets a fresh IP bucket per address. While the `cloudflare-origin-secret` slot is unset, `call.clientIp` also still trusts a client-supplied `CF-Connecting-IP` (the fail-soft mode of the `client-ip-extraction` capability). So this gate is what keeps a many-address spray from exhausting instance memory (19 MiB per verify against a ~128 MiB heap) or CPU. A POST that cannot obtain a permit within 2 seconds SHALL be shed: it is answered as a throttled attempt with `axis=concurrency` and `Retry-After: 60`, before any limiter call, `admin_users` lookup or hash work. A permit SHALL be returned on every outcome (success, credential failure, throttle, error), so the gate never leaks capacity.
 
 A throttled (or shed) attempt SHALL:
 - respond `429 Too Many Requests` with a `Retry-After` header carrying the exhausted tier's retry-after in whole seconds;
@@ -693,10 +693,16 @@ The throttle SHALL fail open, consistent with `rate-limit-infrastructure`. When 
 
 #### Scenario: Client-controlled log fields cannot forge extra fields
 
-- **GIVEN** a throttled attempt whose `CF-Connecting-IP` header carries `203.0.113.7 axis=email "x`
+- **GIVEN** an attempt throttled on the IP tier whose `User-Agent` header carries `throttle-probe axis=email "x`
 - **WHEN** the throttle WARN line is emitted
-- **THEN** the line SHALL carry `ip="203.0.113.7 axis=email \"x"` (quoted, inner quote escaped)
+- **THEN** the line SHALL carry `user_agent="throttle-probe axis=email \"x"` (quoted, inner quote escaped) and a quoted `ip`
 - **AND** the line SHALL contain exactly one unquoted `axis=` field: the tier that actually answered
+
+#### Scenario: A non-IP CF-Connecting-IP never keys the IP tier
+
+- **GIVEN** the IP-tier bucket for the raw string `203.0.113.7 axis=email "x` is full
+- **WHEN** an attempt for an unknown email carries that string as `CF-Connecting-IP`
+- **THEN** the attempt SHALL NOT be throttled: `call.clientIp` never resolves to a value that is not an IP literal from a header rung (`client-ip-extraction`)
 
 #### Scenario: A successful login hands its slots back
 

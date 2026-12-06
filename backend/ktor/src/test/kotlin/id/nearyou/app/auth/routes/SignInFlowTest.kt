@@ -391,16 +391,19 @@ class SignInFlowTest : StringSpec({
     }
 
     "a non-IP clientIp ('unknown') is sanitized to NULL — the row is recorded, not dropped" {
-        // Regression guard: call.clientIp falls back to the literal "unknown" with no CF/XFF
-        // source; without sanitization the `?::inet` cast throws and (fail-soft) drops the whole
-        // row. The recorder must store NULL instead so the login-history still persists.
+        // Regression guard: call.clientIp can be a non-literal (the "unknown" sentinel in
+        // production, the test engine's "localhost" here); without sanitization the `?::inet`
+        // cast throws and (fail-soft) drops the whole row. The recorder must store NULL
+        // instead so the login-history still persists.
         val sub = "google-le-badip"
         val user = userRow(googleIdHash = sha256Hex(sub))
         val events = InMemoryLoginEvents()
         setup(InMemoryUsers(listOf(user)), StaticVerifier(sub), events) { _ ->
             val client = createClient { install(ClientCN) { json() } }
             client.post("/api/v1/auth/signin") {
-                header("CF-Connecting-IP", "unknown") // forces call.clientIp == "unknown"
+                // Not an IP literal, so the ladder skips it and lands on the test engine's
+                // remoteAddress "localhost" — also a non-IP clientIp (#530).
+                header("CF-Connecting-IP", "unknown")
                 contentType(ContentType.Application.Json)
                 setBody(SignInRequest(provider = "google", idToken = "ok"))
             }

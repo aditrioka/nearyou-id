@@ -38,6 +38,13 @@ data class CapturedSentryEvent(
 class SentryEventRecorder private constructor(
     private val envelopes: MutableList<Pair<SentryEnvelope, ISerializer>>,
 ) : AutoCloseable {
+    /**
+     * Every envelope item exactly as it would be uploaded (its serialized JSON, all fields:
+     * request, contexts, extras, breadcrumbs), for "this value never leaves the process" checks.
+     */
+    val rawItems: List<String>
+        get() = envelopes.flatMap { (envelope, _) -> envelope.items.map { String(it.data, Charsets.UTF_8) } }
+
     val events: List<CapturedSentryEvent>
         get() =
             envelopes.flatMap { (envelope, serializer) ->
