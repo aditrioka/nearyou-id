@@ -626,13 +626,21 @@ class NotificationReadPathTest : StringSpec({
         // Plans the list's notifications predicate alone, not the actor-identity join: index toggles
         // penalise a join partner and make a joined EXPLAIN plan-unstable (PR #599). The LEFT JOIN
         // cannot filter outer rows, so the outer access path is what this scenario pins.
+        // notifications_user_all_idx has the same keys (user_id, created_at DESC), so on a near-empty
+        // table the two indexes tie on cost and the choice flips between planners (CI picked the full
+        // index + a read_at filter, PR #631). Dropping it inside this rolled-back transaction leaves the
+        // partial index as the only index path: the plan then pins that the predicate implies its WHERE.
         val (alice, _) = seedUser()
         try {
             val plan =
                 dataSource.connection.use { conn ->
                     conn.autoCommit = false
                     try {
-                        conn.createStatement().use { it.execute("SET LOCAL enable_seqscan = off") }
+                        conn.createStatement().use {
+                            it.execute("SET LOCAL lock_timeout = '10s'")
+                            it.execute("SET LOCAL enable_seqscan = off")
+                            it.execute("DROP INDEX notifications_user_all_idx")
+                        }
                         conn.prepareStatement(
                             """
                             EXPLAIN SELECT n.id FROM notifications n
