@@ -63,7 +63,7 @@ Opening the entry first reads `GET /api/v1/appeals`, and a decided appeal render
 
 `AppealService.latestStatus` now skips, for a caller who is still `is_banned`, a decided appeal that provably belongs to an earlier action: an `approved` one (an approval lifts the ban, so a live ban is newer) or a `rejected` one whose `action_type` differs from the live one. The client then shows the form. A `pending` appeal is always returned, and a caller who is not banned still reads the decision (the post-approval `appeal_decided` path). This is one service function, no migration and no wire change, so it ships in this PR.
 
-A same-type rejection stays ambiguous: a suspension that was appealed, rejected, lapsed, and then followed by a new suspension. Telling those apart needs a ban-start timestamp, which is a migration. It is tracked as a follow-up and not attempted here.
+A same-type rejection stays ambiguous: a suspension that was appealed, rejected, lapsed, and then followed by a new suspension. A rejected permanent ban that was later lifted and re-imposed has the same problem. Telling those apart needs a ban-start timestamp, which is a migration. It is tracked in #632 (item 4) and not attempted here. Inferring the start time from `suspended_until` minus the hard-coded 7 days was rejected, because it breaks as soon as suspension lengths vary.
 
 ### D3: Safe-degrade still lands on the permanent sub-state, now with the entry
 
@@ -98,12 +98,13 @@ No layer is deferred.
 ## Risks / Trade-offs
 
 - **Appeal volume from permanent bans, mostly bad-faith.** Bounded by one pending appeal per user and 5 per day, and reviewed only by owner/admin. A rejected appeal leaves the ban in place, and the user can see the rejection reason.
-- **A CSAM-handler ban bumps `token_version`.** The appeal token is minted at sign-in with the *current* `token_version`, so a CSAM-banned user can still appeal. That is policy-neutral: the decision stays human (owner/admin), and docs/06 sets no "no appeal for CSAM" rule. A product decision to exclude CSAM bans would be a backend eligibility change and belongs in its own change.
+- **A CSAM-handler ban bumps `token_version`.** The appeal token is minted at sign-in with the *current* `token_version`, so a CSAM-banned user can still appeal. That is policy-neutral: the decision stays human (owner/admin), and docs/06 sets no "no appeal for CSAM" rule. A product decision to exclude CSAM bans would be a backend eligibility change and belongs in its own change. Tracked in #632 (item 2).
+- **A pending suspension appeal survives an escalation to a permanent ban.** Approving it runs the unconditional unban, so it lifts the permanent ban under a `suspension` label. This predates this change; the fix needs a product decision on the stale appeal and an `admin-appeal-review` contract change, so it is tracked in #632 (item 1). D5 keeps returning the pending appeal, so the user sees its status rather than a form that would only 409.
 - **Copy change on a shipped string.** One call site, covered by `SignInScreenTest`'s literal assertion, which is updated in the same PR.
 
 ## Migration Plan
 
-Mobile-only behavior change; nothing to migrate. Rollback = revert the PR. The backend accepts permanent-ban appeals either way.
+No schema or wire change, so nothing to migrate. Rollback = revert the PR. The backend accepts permanent-ban appeals either way; reverting D5 only brings back the stale-decision read for a re-banned user.
 
 ## Open Questions
 

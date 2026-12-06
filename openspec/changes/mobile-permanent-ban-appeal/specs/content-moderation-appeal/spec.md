@@ -22,7 +22,7 @@ The read MUST scope to the caller's CURRENT moderation action. While the caller 
 - **THEN** the response is a successful empty/no-appeal result (not a 4xx error)
 
 #### Scenario: An approved appeal from an earlier ban is not returned to a re-banned caller
-- **GIVEN** caller F's latest appeal is `approved` and F is banned again (`is_banned = TRUE`)
+- **GIVEN** caller F's latest appeal is `approved` and F is banned again (`is_banned = TRUE`), with the same action type as the approved appeal
 - **WHEN** F reads their appeal status
 - **THEN** the response is the empty/no-appeal result
 - **AND** F can submit a new appeal for the live action
@@ -32,6 +32,12 @@ The read MUST scope to the caller's CURRENT moderation action. While the caller 
 - **AND** G is now permanently banned (`is_banned = TRUE`, `suspended_until IS NULL`)
 - **WHEN** G reads their appeal status
 - **THEN** the response is the empty/no-appeal result
+
+#### Scenario: A pending appeal is returned even when the live action changed
+- **GIVEN** caller J has a `pending` appeal with `action_type = 'suspension'`
+- **AND** J is now permanently banned
+- **WHEN** J reads their appeal status
+- **THEN** the response reports `status = 'pending'` and `action_type = 'suspension'`
 
 #### Scenario: A rejected appeal for the same live action type is still returned
 - **GIVEN** caller H is permanently banned and H's latest appeal is a `rejected` appeal with `action_type = 'permanent_ban'`

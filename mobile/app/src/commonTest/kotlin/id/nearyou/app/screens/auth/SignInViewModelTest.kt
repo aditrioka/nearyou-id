@@ -66,6 +66,7 @@ class SignInViewModelTest {
             // NetworkError → RETRY label + NETWORK banner, exactly what signInUiState(NetworkError, false) maps.
             assertEquals(SignInCtaLabel.RETRY, viewModel.uiState.value.ctaLabel)
             assertEquals(SignInErrorBanner.NETWORK, viewModel.uiState.value.errorBanner)
+            assertFalse(viewModel.uiState.value.showAppealEntry)
         }
 
     @Test
@@ -245,6 +246,8 @@ class SignInViewModelTest {
             viewModel.onSignInClick()
             advanceUntilIdle()
             assertEquals(SignInNavTarget.Home, viewModel.uiState.value.navigation)
+            // #503: the entry gate is `outcome is Banned`, not `outcome != null`; a kept Success shows no entry.
+            assertFalse(viewModel.uiState.value.showAppealEntry)
             viewModel.onNavigationHandled()
             assertNull(viewModel.uiState.value.navigation)
         }

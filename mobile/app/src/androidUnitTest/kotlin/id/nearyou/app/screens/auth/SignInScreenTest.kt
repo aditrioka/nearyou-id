@@ -264,12 +264,15 @@ class SignInScreenTest {
         }
     }
 
-    // Negative guard — a non-banned (un-actioned) outcome shows NO appeal entry.
+    // Negative guard — a non-banned (un-actioned) outcome shows NO appeal entry. The CTA is tapped so the
+    // Cancelled outcome is actually held (a non-null outcome), which is what the `is Banned` gate must reject.
     @Test
     fun nonBannedOutcome_hidesAppealEntry() {
         installKoin(SignInOutcome.Cancelled)
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { SignInScreen(onSignedIn = {}, onNoAccount = {}) } } }
+            onNodeWithText(CTA_GOOGLE).performClick()
+            waitForIdle()
             onNodeWithText(APPEAL_ENTRY).assertDoesNotExist()
         }
     }

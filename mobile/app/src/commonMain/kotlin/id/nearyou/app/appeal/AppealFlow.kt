@@ -43,7 +43,7 @@ sealed interface AppealSubmitOutcome {
 
 /** Outcome of `GET /api/v1/appeals` (own-status read). */
 sealed interface AppealStatusOutcome {
-    /** `has_appeal = false` — the user has never submitted an appeal. */
+    /** `has_appeal = false` — no appeal for the current action (never appealed, or only an earlier action's decision). */
     data object None : AppealStatusOutcome
 
     /** A pending appeal awaiting review. */

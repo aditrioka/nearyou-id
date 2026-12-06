@@ -147,15 +147,20 @@ class AuthRepositoryTest {
     @Test
     fun `403 with null suspended_until maps to permanent Banned`() =
         runTest {
+            val session = AppealSession()
             val repo =
-                repository(FakeGoogleSignInGateway(GoogleSignInResult.Success("g-id", null, null))) {
+                repository(
+                    FakeGoogleSignInGateway(GoogleSignInResult.Success("g-id", null, null)),
+                    appealSession = session,
+                ) {
                     respond(
-                        """{"error":{"code":"account_banned"},"suspended_until":null}""",
+                        """{"error":{"code":"account_banned"},"appeal_token":"appeal-tok-1","suspended_until":null}""",
                         HttpStatusCode.Forbidden,
                         JSON_HEADERS,
                     )
                 }
             assertEquals(SignInOutcome.Banned(suspendedUntil = null), repo.signInWithGoogle())
+            assertEquals("appeal-tok-1", session.peek(), "the permanent-ban appeal token is stashed for the appeal screen")
         }
 
     // appeal-sign-in-ban-distinction (5.1): a 403 with a non-null future suspended_until ⇒ the

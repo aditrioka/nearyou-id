@@ -90,8 +90,9 @@ class AppealService(
         if (latest.status == STATUS_PENDING) return latest
         val user = withContext(dbDispatcher) { users.findById(userId) } ?: return latest
         if (!user.isBanned) return latest
-        // ponytail: a same-type rejection (a suspension, rejected, lapsed, then a new suspension) stays
-        // ambiguous without a ban-start timestamp, so it is still returned; exact scoping needs that column.
+        // ponytail: a same-type rejection (a rejected suspension that lapsed before a new suspension, or a
+        // rejected permanent ban later lifted and re-imposed) stays ambiguous without a ban-start timestamp, so
+        // it is still returned; exact scoping needs that column (a migration, #632).
         val stale = latest.status == STATUS_APPROVED || latest.actionType != actionTypeOf(user)
         return if (stale) null else latest
     }

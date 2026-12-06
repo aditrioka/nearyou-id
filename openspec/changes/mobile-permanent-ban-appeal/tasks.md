@@ -24,10 +24,10 @@
 
 ## 4. Verification
 
-- [ ] 4.1 Gate: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` with fresh throwaway DB containers
-- [ ] 4.2 Mobile gate: `:mobile:app:ktlintCheck :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest`
-- [ ] 4.3 Local E2E (verify-loop, Android, E2E slot from the parent session): permanently ban a test user via the local admin (`POST /admin/users/{id}/ban`) → the app's sign-in shows the permanent copy + "Ajukan banding" → submit → pending; re-open → pending on entry; `/admin/appeals` lists the appeal with `action_type = permanent_ban`. SEBELUM/SESUDAH evidence kept out of the repo
-- [ ] 4.4 Review per CLAUDE.md lens rules (moderation/auth path → four lenses in two waves of two)
+- [x] 4.1 Gate: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` with fresh throwaway DB containers
+- [x] 4.2 Mobile gate: `:mobile:app:ktlintCheck :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest`
+- [x] 4.3 Local E2E (verify-loop, Android, E2E slot from the parent session): permanently ban a test user via the local admin (`POST /admin/users/{id}/ban`) → the app's sign-in shows the permanent copy + "Ajukan banding" → submit → pending; re-open → pending on entry; `/admin/appeals` lists the appeal with `action_type = permanent_ban`. SEBELUM/SESUDAH evidence kept out of the repo
+- [x] 4.4 Review per CLAUDE.md lens rules (moderation/auth path → four lenses in two waves of two)
 - [ ] 4.5 CI green including `ios-test`
 
 ## 5. Archive

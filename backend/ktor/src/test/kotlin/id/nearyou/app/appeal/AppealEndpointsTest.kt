@@ -370,11 +370,12 @@ class AppealEndpointsTest : StringSpec({
             withAppeals {
                 postAppeal(jwtIssuer.issueAppealToken(uid, 0), "first ban").status shouldBe HttpStatusCode.Created
                 decideLatest(uid, "approved")
-                setBan(uid, banned = true, suspendedUntil = null)
+                // Same action type again (a new suspension), so only the approved rule can hide the old decision.
+                setBan(uid, banned = true, suspendedUntil = Instant.now().plus(7, ChronoUnit.DAYS))
                 Json.parseToJsonElement(getAppeal(jwtIssuer.issueAppealToken(uid, 0)).bodyAsText())
                     .jsonObject["has_appeal"]!!.jsonPrimitive.content shouldBe "false"
                 postAppeal(jwtIssuer.issueAppealToken(uid, 0), "second ban").status shouldBe HttpStatusCode.Created
-                actionTypeOf(uid) shouldBe "permanent_ban"
+                actionTypeOf(uid) shouldBe "suspension"
             }
         } finally {
             cleanup(uid)
@@ -390,6 +391,21 @@ class AppealEndpointsTest : StringSpec({
                 setBan(uid, banned = true, suspendedUntil = null)
                 Json.parseToJsonElement(getAppeal(jwtIssuer.issueAppealToken(uid, 0)).bodyAsText())
                     .jsonObject["has_appeal"]!!.jsonPrimitive.content shouldBe "false"
+            }
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "own-status: a pending appeal is returned even after an escalation (the form would only 409)" {
+        val uid = seedUser(banned = true, suspendedUntil = Instant.now().plus(7, ChronoUnit.DAYS))
+        try {
+            withAppeals {
+                postAppeal(jwtIssuer.issueAppealToken(uid, 0), "suspension").status shouldBe HttpStatusCode.Created
+                setBan(uid, banned = true, suspendedUntil = null)
+                val body = Json.parseToJsonElement(getAppeal(jwtIssuer.issueAppealToken(uid, 0)).bodyAsText()).jsonObject
+                body["status"]!!.jsonPrimitive.content shouldBe "pending"
+                body["action_type"]!!.jsonPrimitive.content shouldBe "suspension"
             }
         } finally {
             cleanup(uid)
