@@ -10,7 +10,7 @@
 - `loadLikedPosts(cursor)` issues `GET /api/v1/user/liked-posts`.
 - The optional `cursor` is a query parameter. Neither call sends an `X-Session-Id` header.
 
-**Body.** The body SHALL be decoded with the existing `GlobalPostDto` element type (the shipped mixed-case wire), not a re-declared post DTO.
+**Body.** The body SHALL be decoded with the existing `GlobalPostDto` element type (the shipped mixed-case wire), not a re-declared post DTO. The profile lists omit `latitude` / `longitude` (`profile-post-lists`), so `GlobalPostDto.latitude` / `longitude` SHALL be `Double? = null`. No mobile surface reads them, and Global still sends them.
 
 **Outcome.** Each read SHALL map to exactly one member of a sealed `ProfilePostsOutcome`, keyed on the HTTP status:
 
@@ -29,7 +29,7 @@
 - The client SHALL NOT reimplement token attachment or refresh, and SHALL NOT log bodies.
 
 #### Scenario: A 200 page decodes with the Global post wire
-- **GIVEN** a MockEngine answering `GET /api/v1/users/u1/posts` with `200` and one post in the shipped `GlobalPostDto` shape plus `"nextCursor": "c2"`
+- **GIVEN** a MockEngine answering `GET /api/v1/users/u1/posts` with `200` and one post in the shipped `GlobalPostDto` shape without `latitude` / `longitude`, plus `"nextCursor": "c2"`
 - **WHEN** `loadUserPosts("u1", null)` runs
 - **THEN** the outcome is `Loaded` with that post AND `nextCursor = "c2"`
 
@@ -104,7 +104,7 @@ The states SHALL be:
 | `Error` | `NetworkError` or `Error` |
 | `SessionRedirect` | `SessionExpired` |
 
-- **Card model.** `Content` posts SHALL be a PII-free projection: the Global card fields with no `authorUserId` and no coordinates. Author UUIDs stay on the raw outcome for the authorship gates.
+- **Card model.** `Content` posts SHALL be the shipped PII-free `GlobalTimelinePost` projection (no `authorUserId`, no coordinates, no distance), reused with its card and post-detail mappers rather than copied. Author UUIDs stay on the raw outcome for the authorship gates.
 - **Refresh.** A refresh SHALL keep the retained outcome projecting (no flash back to `Loading`). The refresh indicator is a separate `isRefreshing` flag.
 
 #### Scenario: Projection covers every state
@@ -122,9 +122,9 @@ The states SHALL be:
 
 ### Requirement: Each list state renders below the header with the right copy
 
-The tab's state SHALL render as a list item below the header and tab row, with all copy from `:shared:resources`:
+The tab's state SHALL render as a list item below the header and tab row, with all copy from `:shared:resources`. Each non-`Content` state SHALL use the list-state kit's **in-list body** (`ListLoadingContent` / `ListMessageContent` / `ListErrorContent`, `ui/components/ListStates.kt`). The full-screen wrappers (`ListLoadingState` etc.) cannot sit inside a list item, because their `ListScrollableState` is itself a `LazyColumn`. The bodies are the same composables those wrappers render, so the two presentations cannot drift.
 
-- `Loading` → the shared loading skeleton (`ListLoadingState` presentation);
+- `Loading` → the shared loading skeleton (`ListLoadingContent` with the skeleton);
 - `Content` → `PostCard`s via `PostFeedList`, with the canonical `LoadMoreFooter`;
 - `Empty`, with per-surface copy:
   - self Postingan → "Kamu belum membuat postingan.";
@@ -158,8 +158,12 @@ Each `ProfilePostsViewModel` SHALL:
 
 - **Load more** through the shared `LoadMoreController`: the scroll-end trigger appends the next page into the retained outcome, the footer shows a spinner or a non-destructive retry, and nothing is requested past the end.
 - **Reload on pull.** The profile SHALL be wrapped in a `PullToRefreshBox`. A pull SHALL re-read the profile header and reload the selected tab's first page (resetting paging), with `isRefreshing` driving the indicator.
-- **Refresh on resume.** On every `ON_RESUME` the selected tab's list SHALL re-request its first page silently: the content stays mounted, with no indicator. It SHALL be a no-op while the initial load or another refresh is in flight. A like given elsewhere therefore appears in Disukai on return.
-- **Follow the follow state.** On an other-user profile, a change of the header's settled `followedByViewer` after the first observed value SHALL reload the Postingan list. A follow therefore opens a gated private list, and an unfollow re-gates it.
+- **Refresh on resume.** On `ON_RESUME` the selected tab's list SHALL re-request its first page silently: the content stays mounted, with no indicator. A like given elsewhere therefore appears in Disukai on return.
+  - It SHALL be skipped once load-more has appended a page, so returning from post-detail keeps the loaded pages and the scroll position. Pull-to-refresh still resets the list.
+  - A re-read requested while one is in flight SHALL run once that read lands, never in parallel.
+- **Follow the follow state.** On an other-user profile, a change of the viewer's **settled** follow of the owner, after the first observed value, SHALL reload the Postingan list. A follow therefore opens a gated private list, and an unfollow re-gates it.
+  - "Settled" means the follow state while no follow toggle is in flight. `ProfileUiState.followedByViewer` is optimistic and flips before the POST lands.
+  - `ProfileViewModel` SHALL expose it as a read-only `settledFollowedByViewer: StateFlow<Boolean?>` (null until the profile loads), passed to the list ViewModel as a constructor input: the registered sibling-VM `StateFlow` input (docs/11 § 2.2).
 
 #### Scenario: Scrolling to the end loads the next page
 - **GIVEN** a Postingan list whose first page returned 30 posts and `nextCursor = "c2"`
@@ -171,10 +175,15 @@ Each `ProfilePostsViewModel` SHALL:
 - **WHEN** the screen resumes and the refresh returns a page with one new liked post
 - **THEN** the state never passes through `Loading` AND the new post is listed
 
+#### Scenario: A resume after paging keeps the loaded pages
+- **GIVEN** a Postingan list with 30 posts on page 1 and 5 more appended by load-more
+- **WHEN** the screen resumes
+- **THEN** no list request is issued AND the 35 posts stay listed
+
 #### Scenario: Following a private user loads their posts
 - **GIVEN** an other-user profile whose posts read was `Private`, and the next posts read will return 2 posts
 - **WHEN** the viewer taps follow and the follow settles as followed
-- **THEN** the Postingan list is reloaded AND renders the 2 posts
+- **THEN** no list request is issued while the follow is in flight, AND the Postingan list is reloaded once the follow settles AND renders the 2 posts
 
 ### Requirement: Profile list cards reuse the shared feed actions with surface-specific kebabs
 
@@ -199,7 +208,7 @@ Profile list cards SHALL be the shared `PostCard`, and their actions SHALL reuse
 
 - Report and block SHALL use per-ViewModel instances of the shared `TimelineReportController` / `TimelineBlockController`, with the shipped dialogs, copy and outcome mapping.
 - A confirmed block in Disukai SHALL drop every loaded post by the blocked author.
-- Dialogs and one-shot snackbars SHALL render through the shared `TimelineActionsOverlay`.
+- Dialogs and one-shot snackbars SHALL render through the shared `TimelineActionsOverlay`, mounted once in the list's `PullToRefreshBox`. The other-user overlay's `Scaffold` `SnackbarHost` keeps only the profile's own follow / block / report messages.
 
 #### Scenario: Own posts offer only delete on the self Postingan tab
 - **GIVEN** the self Postingan list with the viewer's post P

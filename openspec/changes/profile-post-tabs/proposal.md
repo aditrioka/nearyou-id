@@ -31,8 +31,12 @@ The profile screen shows identity and follower counts but none of the user's con
 ### Modified Capabilities
 - `user-profile-read`: the response shape adds `postCount`, `joinedAt` and `locationCity`, with their visibility rules.
 - `private-profile`: the deferred read-hiding requirement is narrowed so the profile post list, header location and liked list are follower-gated for effectively-private authors.
+  - The canonical-formula requirement now names every read gate, which share one SQL fragment.
 - `mobile-profile`: the profile renders the frame-3 header (post count, location, join date), and the API client parses the new fields.
 - `mobile-post-deletion`: the profile Postingan and Disukai lists join the surfaces that drop session-deleted posts and offer own-post delete.
+- `mobile-profile` (also): the self profile's "no block/report kebab" rule is scoped to the header, since the Disukai cards carry their own kebab.
+- `mobile-global-timeline`: `GlobalPostDto.latitude` / `longitude` become optional, because the profile lists reuse the element and omit coordinates (data minimisation).
+- `premium-search` (found-while): the private gate gains the canonical formula's 72 h grace term it was missing.
 
 ## Impact
 

@@ -107,3 +107,19 @@ It is the same composable, parameterized by the resolved profile and the endpoin
 - **GIVEN** a `200` body using snake_case `user_id` / `display_name` / `follower_count` (a stale-spec JSON shape, NOT the shipped wire)
 - **WHEN** the body is parsed into `UserProfileResponse`
 - **THEN** the camelCase fields are NOT populated from the snake_case keys (the casing-drift trap is guarded, per the PR #128 precedent)
+
+### Requirement: Self vs other-user rendering is driven by isSelf
+
+`ProfileScreen` SHALL show the follow/unfollow toggle, the **"Kirim pesan"** action, and the kebab (Blokir / Laporkan) **only when `isSelf = false`**. When `isSelf = true` (the self read) it SHALL render NO follow toggle, NO "Kirim pesan" action, and NO block/report kebab in the profile header (a user cannot follow, message, block, or report themselves; the backend rejects self-follow/self-DM/self-block/self-report anyway). These rules govern the **profile header** only. The post cards in the profile's lists carry their own per-post kebab (`mobile-profile-post-tabs`): on the self "Disukai" tab, another author's card offers Laporkan / Blokir against that author, never against the profile owner. The self profile is reached via the Profil bottom-nav section (its `userId` resolved from the session, per `mobile-home-tab-host`); an other-user profile is reached via `ProfileRoute(userId)`.
+
+#### Scenario: Self read shows no actions
+
+- **GIVEN** a loaded profile with `isSelf = true`
+- **WHEN** `ProfileScreen` is rendered
+- **THEN** no follow/unfollow control, no "Kirim pesan" action, and no profile-header Blokir/Laporkan kebab are present in the tree
+
+#### Scenario: Other-user read shows the actions
+
+- **GIVEN** a loaded profile with `isSelf = false`
+- **WHEN** `ProfileScreen` is rendered
+- **THEN** a follow/unfollow control AND a "Kirim pesan" action AND a kebab exposing Blokir + Laporkan are present

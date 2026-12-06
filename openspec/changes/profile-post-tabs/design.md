@@ -51,7 +51,8 @@ Every read path that returns these posts already exists (Global, Nearby, detail,
 `GET /api/v1/users/{user_id}/posts` and `GET /api/v1/user/liked-posts`, routed by a new `ProfilePostsRoutes` → `ProfilePostsService` → `ProfilePostsRepository` (`JdbcProfilePostsRepository` in `infra/supabase`, beside `JdbcPostsGlobalRepository`).
 
 - **Path.** The liked list lives under the self prefix `/api/v1/user/…`, the same prefix as `/user/profile`, `/user/private-profile` and `/user/username`. There is no target id, so decision 1A is enforced by the URL shape rather than by a 403 branch. Alternative considered: `/users/{id}/likes` with a self check → rejected, because it adds a reachable error branch for a list that must never exist for others.
-- **Wire shape.** Both respond `{ "posts": [GlobalPostDto…], "nextCursor": "…" }`. Reusing `GlobalPostDto` keeps one card wire shape (mixed-case: `city_name` / `liked_by_viewer` / `reply_count`) and lets mobile reuse its `GlobalPostDto` decoder unchanged. The `TimelineRow → GlobalPostDto` mapping inlined in `globalTimelineRoutes` is extracted to one `internal fun TimelineRow.toGlobalPostDto(imageUrls)`, which both routes call. No `upsell` key: the read limiter does not apply (D5).
+- **Wire shape.** Both respond `{ "posts": [GlobalPostDto…], "nextCursor": "…" }`. Reusing `GlobalPostDto` keeps one card wire shape (mixed-case: `city_name` / `liked_by_viewer` / `reply_count`) and lets mobile reuse its `GlobalPostDto` decoder. The posts **omit `latitude` / `longitude`** (D8). The `TimelineRow → GlobalPostDto` mapping inlined in `globalTimelineRoutes` is extracted to one `internal fun TimelineRow.toGlobalPostDto(imageUrls, withCoordinates)`, which both routes call. No `upsell` key: the read limiter does not apply (D5).
+- **404 body.** The constant `{"error":{"code":"user_not_found"}}` literal, today a private copy in both `UserProfileRoutes.kt` and `FollowRoutes.kt`, is hoisted to one `internal const val USER_NOT_FOUND_BODY` that all three routes use. The cross-route byte-equality test then guards one literal.
 
 ### D2 — Author list: access check, then a single-arm list
 
@@ -59,7 +60,7 @@ The service resolves access before listing:
 
 1. **Self** (`user_id == viewer`) → the own-content arm. Raw `posts JOIN users` with `author_id = :viewer AND deleted_at IS NULL`, with no `is_auto_hidden` and no shadow-ban filter: the Global self-arm predicate, `@AllowRawPostsRead` + `@AllowMissingBlockJoin`. A shadow-banned or auto-hidden author sees their own list unchanged (ban-detectability).
 2. **Other** → one access query on `visible_users` that carries the bidirectional `user_blocks` predicate. It returns `effectively_private` (the canonical formula including the 72 h grace) and `followed_by_viewer`.
-   - No row → the constant `404 user_not_found` body, byte-identical to `UserProfileRoutes`.
+   - No row → the constant `404 user_not_found` body, byte-identical to `UserProfileRoutes`. Because the block predicate is in the access query, a blocked pair always gets this 404 before the private check runs. A blocked viewer therefore can never learn "is private" from a 403.
    - Private and not followed → `403 {"error":{"code":"profile_private"}}`.
    - Otherwise → the visible arm: `visible_posts` joined to raw `users` for identity (the Global visible-arm choice, so a tombstoned identity renders anonymised), with the block NOT-INs repeated. The lint rule needs them, and they are defence in depth against a block landing between the two queries.
 
@@ -71,7 +72,7 @@ Keyset `(p.created_at, p.id) < (?, ?)`, `ORDER BY created_at DESC, id DESC`, `LI
 
 - **Visible arm:** `post_likes pl JOIN visible_posts p JOIN users u` with `pl.user_id = :viewer AND p.author_id <> :viewer`, the block NOT-INs, and the private gate `NOT effectively_private(u) OR EXISTS follows(viewer → author)`.
 - **Self arm:** the viewer's likes on their own posts, from raw `posts` with `deleted_at IS NULL`. Self-likes are allowed (`post-likes`), and a shadow-banned liker must keep seeing their own liked post.
-- **Ordering and cursor:** `(pl.created_at DESC, p.id DESC)`. The cursor carries the like time and the post id in the existing `Cursor(createdAt, id)` envelope (the cursor is opaque to clients). `post_likes_user_idx (user_id, created_at DESC)` serves it.
+- **Ordering and cursor:** `(pl.created_at DESC, p.id DESC)`. The repository returns `LikedPostRow(row: TimelineRow, likedAt: Instant)`, because `TimelineRow.createdAt` is the post's time and cannot key this list. The service builds the next cursor as `Cursor(likedAt, id)` in the existing envelope (the cursor is opaque to clients). `post_likes_user_idx (user_id, created_at DESC)` serves it.
 - `liked_by_viewer` is constant `TRUE`. A row disappears from the list once the like is removed.
 
 ### D4 — Profile-read fields
@@ -93,19 +94,26 @@ Neither endpoint calls `TimelineReadRateLimiter`. That matches the other non-tim
 
 ### D6 — Mobile: one list ViewModel per tab, the header as a `PostFeedList` slot
 
-- **ViewModel.** `ProfilePostsViewModel(source, flow, likeFlow, reportSubmitter, selfUserIdProvider, blockSubmitter, postDeleteRepository)`, where `source` is `Authored(userId?)` (null = self) or `Liked`. It mirrors `GlobalTimelineViewModel`: one `uiState` from `combine(outcome, initialLoad, deletedPostIds)`, `isRefreshing`, and the shared `InlineLikeController`, `LoadMoreController`, `TimelineReportController`, `TimelineBlockController` and `TimelineDeleteController`. These are per-surface instances of the shipped controllers, not copies.
-  - `deletedPostIds` is a required constructor parameter (the PR #615 hand-over).
+- **ViewModel.** `ProfilePostsViewModel(source, flow, likeFlow, reportSubmitter, selfUserIdProvider, blockSubmitter, postDeleteRepository, viewerFollows)`, where `source` is `Authored(userId)` or `Liked`. It mirrors `GlobalTimelineViewModel`: one `uiState` from `combine(outcome, initialLoad, postDeleteRepository.deletedPostIds)`, `isRefreshing`, and the shared `InlineLikeController`, `LoadMoreController`, `TimelineReportController`, `TimelineBlockController` and `TimelineDeleteController`. These are per-surface instances of the shipped controllers, not copies.
+  - The `PostDeleteRepository` is a required constructor parameter with no default (the PR #615 hand-over); `deletedPostIds` comes from it.
+  - **Card projection:** the PII-free `GlobalTimelinePost` and its `toUi` / `toCardModel` / post-detail target mappers are reused (made `internal`), not copied. The profile lists consume the same `GlobalPostDto`.
   - "Empty" is decided from the raw page, so a list emptied by session deletions shows its empty state.
   - The tab ViewModels are created with `viewModel(key = …)` inside the profile Nav3 entry, so they share the entry's `ViewModelStore` (docs/11 § 2.2; the per-tab feed VMs under `HomeRoute` are the precedent). Disukai is created lazily on first selection.
 - **Header slot.** The header must scroll with the list, so `PostFeedList` gains one optional `header: (LazyListScope.() -> Unit)?` slot, rendered before the posts (null = unchanged for the three feeds). The profile passes the header, the tab row and the non-content state item (skeleton / empty / error / private) through it. The `posts` argument is empty unless the state is `Content`. This extends the one shared list (`ui/components`); it is not a second list.
+- **In-list state bodies (Pattern-Registry amendment).** The shipped list-state kit (`ListLoadingState` / `ListCenteredMessageState` / `ListErrorState`) wraps each state in `ListScrollableState`, a `LazyColumn(fillMaxSize)` with a `fillParentMaxSize` item. Inside a `PostFeedList` item it would nest a LazyColumn in a LazyColumn of unbounded height, which crashes. Re-writing the bodies privately would be a second list-state pattern, so the kit is split instead:
+  - each state's body becomes a public composable (`ListLoadingContent`, `ListMessageContent`, `ListErrorContent`);
+  - the existing wrappers call those bodies, so the feeds are unchanged;
+  - a list that renders a state below its own items (the profile) uses the bodies.
+  - docs/11 § 2.1 registers this in-list form in the same PR.
 - **Card actions** per surface, with authorship always resolved on the raw `GlobalPostDto.authorUserId` and failing closed while the self id is unresolved:
   - self Postingan → "Hapus postingan" only;
   - other-user Postingan → "Laporkan" only. Blocking the profile owner stays on the profile's own kebab, which pops back. A per-card block would just empty this list.
   - Disukai → the full feed kebab: delete for own posts; report and block for others, where block drops the author's loaded posts.
 - **States.** Loading (skeleton), Content, Empty (per-surface copy), Private ("Profil ini privat"), NotFound (`profile_not_found`), Error (retry), SessionRedirect, plus the `LoadMoreFooter`.
   - The profile becomes a `PullToRefreshBox`: pull re-reads the header and reloads the selected list.
-  - `ON_RESUME` re-reads the header (shipped) and silently refreshes the selected list (no indicator). A like given in Global therefore shows in Disukai on return.
-  - A change in `followedByViewer` reloads the other-user Postingan list, so a follow opens a gated private list and an unfollow re-gates it.
+  - `ON_RESUME` re-reads the header (shipped) and silently refreshes the selected list (no indicator). A like given in Global therefore shows in Disukai on return. The silent refresh is **skipped once load-more has appended a page**, so returning from post-detail after opening a card on page 3 keeps the loaded pages and the scroll position. Pull-to-refresh still resets the list.
+  - A **settled** change in the viewer's follow of the profile owner reloads the other-user Postingan list, so a follow opens a gated private list and an unfollow re-gates it. `ProfileUiState.followedByViewer` is optimistic and flips before the follow POST lands, so a reload keyed to it would read the list while the gate still holds. `ProfileViewModel` therefore exposes a read-only `settledFollowedByViewer: StateFlow<Boolean?>`: the follow state only while no toggle is in flight, null before the profile loads. It is passed as the `viewerFollows` constructor input, the registered sibling-VM `StateFlow` input (docs/11 § 2.2). The list VM reloads on a change after the first non-null value.
+  - **One snackbar host per surface.** The other-user overlay keeps its `Scaffold` `SnackbarHost` for the profile's own messages. The list's card-action results (report / block / delete) go through the `TimelineActionsOverlay` host mounted in the list's `PullToRefreshBox`, as in every feed. The two never show at once: each message follows a distinct user action.
 - **Navigation.** `ProfileScreen` gains hoisted `onOpenPost` / `onOpenPostReply` (`PostDetailTarget`), `onOpenProfile`, and `onActivatePremium` (like-cap paywall). `AppShellScreen` (self section) and the `ProfileRoute` entry wire them to the existing `PostDetailTarget.toRoute()` / `ProfileRoute` / `openPaywall` pushes. An identity tap on a card whose author is the profile being shown is a no-op.
 
 ### D7 — Frame-3 header
@@ -119,7 +127,33 @@ The header switches from the centered column to frame 3:
 - the shipped self "Edit Profil" button, or the other-user follow / message / kebab row;
 - the tab row (self only).
 
-Counts render with the Indonesian `.` thousands separator. Month abbreviations are new `month_short_*` resources (Jan … Des) via a new `localMonthYearLabel` in `ui/components/LocalDateLabel.kt`, the one date-label helper file.
+Counts render with the Indonesian `.` thousands separator (a `groupedCount` helper in `ui/components/CountLabel.kt`). Month abbreviations are new `month_short_*` resources (Jan … Des), resolved through `localMonthYear` + `monthShortLabel` in `ui/components/LocalDateLabel.kt`, the one date-label helper file.
+
+### D8 — The profile lists omit post coordinates
+
+The jitter is deterministic per post, so a single post's `display_location` cannot be averaged. But many posts made from one place (home, office) each carry an independent offset, and averaging about 25 of them converges to within tens of metres of that place.
+
+Global already exposes each post's `display_location`. Collecting one author's history from Global, though, means paging every author's posts under the 150/h Free cap. A per-author, unthrottled list (D5) would hand that whole history over in a few requests.
+
+The profile lists render no map and no distance (the cards pass `distanceM = null`, as Global does). So they omit `latitude` / `longitude` from each post: data minimisation (UU PDP) at no UX cost.
+
+- **Backend:** `GlobalPostDto.latitude` / `longitude` become nullable. Null keys are omitted on the wire (`explicitNulls = false`). Global keeps sending them, so its wire is unchanged. The profile SQL does not select `display_location` at all.
+- **Mobile:** `GlobalPostDto.latitude` / `longitude` become `Double? = null`. No mobile surface reads them; the UI projections already strip them.
+
+Alternative considered: keep the coordinates and record the aggregation risk as accepted → rejected. Omitting them costs nothing and removes the risk.
+
+### D9 — Found-while: the search private gate gains the grace term
+
+`premium-search`'s gate (`JdbcSearchRepository`, the docs/05 search query) omits the 72 h `privacy_flip_scheduled_at > now()` short-circuit of the canonical formula. docs/02 says a user is still effectively private during that window, so search would show posts that the profile list hides with a 403.
+
+This is a small fix inside the found-while bounds (one file cluster, no migration, no new route or string), so it lands here:
+
+- the gate becomes `NOT (<canonical formula>) OR EXISTS follows`;
+- `premium-search` § "Canonical FTS query…" is MODIFIED (the "Free private-profile (legacy)" scenario gains "and no future privacy flip", plus a new grace scenario);
+- the docs/05 search query is updated;
+- one test is added.
+
+The formula, which now appears in several SQL literals, moves into one shared fragment: `effectivePrivateSql(alias)` in `infra/supabase`. The new profile SQL and the search SQL interpolate it. The shipped `JdbcUserProfileReader` self projection keeps its literal, which this change does not otherwise touch.
 
 ## Standards conformance (docs/11 Pattern Registry)
 
@@ -128,13 +162,14 @@ Counts render with the Indonesian `.` thousands separator. Month abbreviations a
 - **Data layer:** `data/profile/ProfilePostsApiClient` (DTOs reused from `timeline/GlobalTimelineApiClient`) + `ProfilePostsRepository` behind a `ProfilePostsFlow` seam, with a sealed `ProfilePostsOutcome` keyed on HTTP status. 401 is left to the shared `Auth` plugin (§ 2.6). New data code goes under `data/<feature>/` (§ 2.1).
 - **Shared UI seams:** `PostFeedList` / `PostCard` / `LoadMoreController` / `InlineLikeController` / `TimelineReportController` / `TimelineBlockController` / `TimelineDeleteController` / `TimelineActionsOverlay` (`ui/components`, `ui/timeline`). The `PostFeedList` header slot is an additive parameter of the existing seam, not a new pattern.
 - **Backend layering:** Routes (parse, auth, respond) → Service (access decision, paging) → Repository (SQL) on the pool-bounded `DbDispatchers.db` (§ 3.1/3.2). Cursor pagination, no OFFSET (§ 3.3).
-- **Deviation:** none. No Pattern-Registry amendment is needed.
+- **Deviation:** one, declared. The list-state kit gains public in-list state bodies (`ListLoadingContent` / `ListMessageContent` / `ListErrorContent`); the existing wrappers call them (D6). docs/11 § 2.1 is amended in this PR (task 5.9). Everything else builds on registered patterns, including the sibling-VM `StateFlow` input (§ 2.2) for the settled follow state.
 
 ## Risks / Trade-offs
 
 - **Free read-cap bypass via per-author lists (D5)** → accepted by operator decision 4A. Revisit only if read telemetry shows scraping.
 - **The location reveals the city of the newest post** → that city is already printed on that post's card for anyone who can see it. It is hidden whenever the list is gated, and absent when the newest post has no `city_name`.
-- **The private state is observable by non-followers** (a `403 profile_private`) → inherent to decision 2A ("Profil ini privat"). The `user-profile-read` `isPrivate` field stays self-only.
+- **The private state is observable by non-followers** (a `403 profile_private`) → inherent to decision 2A ("Profil ini privat"). The `user-profile-read` `isPrivate` field stays self-only. Combined with `isPremium = false`, a 403 also hints at the `premium_billing_retry` or downgrade-grace state (private requires premium-or-billing-retry, or a pending flip). That inference already exists through `premium-search` result sets and is accepted the same way.
+- **Per-author coordinate aggregation** → removed by D8: the profile lists carry no coordinates.
 - **Two-query author read (access, then list) races a block** → the list query repeats the block NOT-INs, so a block landing in between still excludes the rows.
 - **Header location staleness after a follow** → the follow toggle does not re-read the profile (shipped contract), so a newly visible location appears on the next resume or pull-to-refresh. The list itself reloads on the follow change.
 - **`COUNT(*)` per profile read** → index-served (`posts_author_idx`) per author; fine at MVP scale. A denormalised counter can come later if profiling shows a need.
