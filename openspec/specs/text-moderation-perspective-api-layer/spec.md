@@ -278,9 +278,9 @@ Both statements run in the same transaction; if either fails, the transaction is
 
 **Trigger string preservation:** The `moderation_queue` row's `trigger` SHALL be the canonical string `'perspective_api_high_score'` per the V9 Flyway migration (`backend/ktor/src/main/resources/db/migration/V9__reports_moderation.sql:81`). The string retains the historical `perspective_api_*` prefix per the vendor-swap historical-artifact carve-out — the CHECK constraint enum was fixed at V9 before the vendor swap; renaming requires a Flyway migration. The underlying classifier is now OpenAI Moderation. No new Flyway migration is needed for this change.
 
-The `AND deleted_at IS NULL` predicate on the UPDATE matches the canonical V9 writer pattern documented at [`backend/ktor/src/main/resources/db/migration/V9__reports_moderation.sql:36`](../../../../../backend/ktor/src/main/resources/db/migration/V9__reports_moderation.sql) — without it, the async Layer 3 dispatch could flip a soft-deleted row's `is_auto_hidden` flag, surfacing to admin review as a phantom queue entry against deleted content.
+The `AND deleted_at IS NULL` predicate on the UPDATE matches the canonical V9 writer pattern documented at [`backend/ktor/src/main/resources/db/migration/V9__reports_moderation.sql:36`](../../../../../backend/ktor/src/main/resources/db/migration/V9__reports_moderation.sql) — without it, the async Layer 3 dispatch would flip the `is_auto_hidden` flag on a row its author already soft-deleted.
 
-If the UPDATE matches zero rows (race-to-no-op when the row was soft-deleted between INSERT and dispatch), the orchestrator SHALL skip the INSERT and emit a structured INFO log noting the soft-deleted-target race. No queue row is written, no Sentry event is emitted (the soft-delete race is benign — the user voluntarily deleted their content; Layer 3 has nothing to moderate).
+If the UPDATE matches zero rows (the author soft-deleted the row between INSERT and dispatch: own-reply delete always allowed this for replies, and `post-deletion` now allows it for posts), the orchestrator SHALL still execute the INSERT in the same transaction and COMMIT, leaving the deleted row's `is_auto_hidden` untouched, and emit a structured INFO log noting the soft-deleted target. The queue row retains the evidence of a high-severity verdict the author pre-empted by deleting, matching the FlagOnly path, which already queues a soft-deleted target. The admin report queue is report-driven, so it does not list a report-less queue row; a queue-driven admin view is tracked in #624. No Sentry event is emitted. A report filed later against the deleted post itself still gets `404 target_not_found` (the `reports` target check requires `deleted_at IS NULL`, unchanged); a victim can still report the author's account.
 
 The `moderation_queue` row's `priority` field SHALL be set to a value matching the existing `auto_hide_3_reports` priority (whatever value the V9 trigger sets — verify at implementation time). The row's `status` SHALL be the default unreviewed state (typically `'pending'`).
 
@@ -292,10 +292,15 @@ The `moderation_queue` row's `priority` field SHALL be set to a value matching t
 - **WHEN** `moderator.moderate(REPLY, R, content)` produces `Outcome.AutoHide(score = 0.85)`
 - **THEN** the SQL transaction emits `UPDATE post_replies SET is_auto_hidden = TRUE WHERE id = R AND deleted_at IS NULL` (NOT `UPDATE posts ...`) AND `INSERT INTO moderation_queue (target_type, target_id, trigger, ...) VALUES ('reply', R, 'perspective_api_high_score', ...) ON CONFLICT DO NOTHING`
 
-#### Scenario: Soft-deleted target races to no-op
+#### Scenario: Soft-deleted target still gets a queue row without the flip
 - **GIVEN** the post (id `U`) was soft-deleted (`UPDATE posts SET deleted_at = NOW()`) between the user's INSERT and the async Layer 3 dispatch
 - **WHEN** `moderator.moderate(POST, U, content)` produces `Outcome.AutoHide(score = 0.92)`
-- **THEN** `UPDATE posts SET is_auto_hidden = TRUE WHERE id = U AND deleted_at IS NULL` returns `0` (no rows affected) AND the `INSERT INTO moderation_queue ...` is NOT executed (orchestrator detects the zero-affected-rows return and short-circuits) AND a structured INFO log line is emitted noting the soft-deleted-target race AND no Sentry event is emitted (benign race, user voluntarily deleted content)
+- **THEN** `UPDATE posts SET is_auto_hidden = TRUE WHERE id = U AND deleted_at IS NULL` returns `0` (no rows affected, the flag stays `FALSE`) AND `INSERT INTO moderation_queue (target_type, target_id, trigger, ...) VALUES ('post', U, 'perspective_api_high_score', ...) ON CONFLICT DO NOTHING` still runs in the same transaction and commits, leaving exactly one queue row (a retry stays one row) AND a structured INFO log line is emitted noting the soft-deleted target AND no Sentry event is emitted
+
+#### Scenario: Soft-deleted reply still gets a queue row without the flip
+- **GIVEN** the reply (id `R`) was soft-deleted by its author before the async Layer 3 dispatch
+- **WHEN** `moderator.moderate(REPLY, R, content)` produces `Outcome.AutoHide(score = 0.92)`
+- **THEN** `UPDATE post_replies SET is_auto_hidden = TRUE WHERE id = R AND deleted_at IS NULL` returns `0` (the flag stays `FALSE`) AND exactly one `moderation_queue` row `('reply', R, 'perspective_api_high_score')` is committed
 
 #### Scenario: AutoHide idempotent retry does not double-write queue
 - **GIVEN** `moderator.moderate(POST, U, content)` previously wrote a `moderation_queue` row with `(target_type, target_id, trigger) = ('post', U, 'perspective_api_high_score')` AND a retry for the same target produces another `Outcome.AutoHide`

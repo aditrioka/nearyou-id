@@ -737,6 +737,84 @@ class ChatEmbeddedPostSendTest : StringSpec({
         }
     }
 
+    // ---- post-deletion: list projection of a soft-deleted source post ----------
+
+    suspend fun ApplicationTestBuilder.listEmbeds(
+        tok: String,
+        conv: UUID,
+    ): Map<String, kotlinx.serialization.json.JsonObject> {
+        val resp =
+            createClient { install(ClientCN) { json() } }
+                .get("/api/v1/chat/$conv/messages") { header(HttpHeaders.Authorization, "Bearer $tok") }
+        resp.status shouldBe HttpStatusCode.OK
+        return Json.parseToJsonElement(resp.bodyAsText()).jsonObject["messages"]!!.jsonArray
+            .associate { it.jsonObject["id"]!!.jsonPrimitive.content to it.jsonObject }
+    }
+
+    "post-deletion: a soft-deleted source post lists with a null id, the snapshot intact, the stored id unchanged" {
+        val (sender, tok) = seedUser()
+        val (recipient, rTok) = seedUser()
+        val (author, _) = seedUser()
+        try {
+            val conv = createConv(sender, recipient)
+            val post = seedPost(author, content = "dihapus penulisnya")
+            withChat {
+                val mid = send(tok, conv, """{"embedded_post_id":"$post"}""").messageId()
+                val sharedSnapshot = embedColumns(mid).second
+                val live = listEmbeds(rTok, conv)[mid.toString()]!!
+                live["embedded_post_id"]!!.jsonPrimitive.content shouldBe post.toString() // precondition
+                exec("UPDATE posts SET deleted_at = NOW() WHERE id = '$post'")
+
+                val m = listEmbeds(rTok, conv)[mid.toString()]!!
+                m["embedded_post_id"] shouldBe JsonNull
+                m["embedded_post_snapshot"] shouldBe live["embedded_post_snapshot"] // full wire snapshot unchanged
+                m["embedded_post_edit_id"] shouldBe live["embedded_post_edit_id"]
+                m["embedded_post_snapshot"]!!.jsonObject["content"]!!.jsonPrimitive.content shouldBe "dihapus penulisnya"
+                embedColumns(mid).first shouldBe post.toString() // stored column untouched
+                embedColumns(mid).second shouldBe sharedSnapshot
+            }
+        } finally {
+            cleanup(sender, recipient, author)
+        }
+    }
+
+    "post-deletion: a live source post keeps its id; auto-hidden, shadow-banned- and blocked-author posts are not reported deleted" {
+        val (sender, tok) = seedUser()
+        val (recipient, rTok) = seedUser()
+        val (author, _) = seedUser()
+        val (laterBanned, _) = seedUser()
+        val (laterBlocked, _) = seedUser()
+        val (laterBlocker, _) = seedUser()
+        try {
+            val conv = createConv(sender, recipient)
+            val live = seedPost(author, content = "masih hidup")
+            val hidden = seedPost(author, content = "nanti disembunyikan")
+            val bannedPost = seedPost(laterBanned, content = "penulis nanti di-shadow-ban")
+            val blockedPost = seedPost(laterBlocked, content = "penulis nanti diblokir penerima")
+            val blockerPost = seedPost(laterBlocker, content = "penulis nanti memblokir penerima")
+            withChat {
+                val liveMid = send(tok, conv, """{"embedded_post_id":"$live"}""").messageId()
+                val hiddenMid = send(tok, conv, """{"embedded_post_id":"$hidden"}""").messageId()
+                val bannedMid = send(tok, conv, """{"embedded_post_id":"$bannedPost"}""").messageId()
+                val blockedMid = send(tok, conv, """{"embedded_post_id":"$blockedPost"}""").messageId()
+                val blockerMid = send(tok, conv, """{"embedded_post_id":"$blockerPost"}""").messageId()
+                exec("UPDATE posts SET is_auto_hidden = TRUE WHERE id = '$hidden'")
+                exec("UPDATE users SET is_shadow_banned = TRUE WHERE id = '$laterBanned'")
+                seedBlock(recipient, laterBlocked) // the viewer blocks the author
+                seedBlock(laterBlocker, recipient) // the author blocks the viewer
+
+                val byId = listEmbeds(rTok, conv)
+                byId[liveMid.toString()]!!["embedded_post_id"]!!.jsonPrimitive.content shouldBe live.toString()
+                byId[hiddenMid.toString()]!!["embedded_post_id"]!!.jsonPrimitive.content shouldBe hidden.toString()
+                byId[bannedMid.toString()]!!["embedded_post_id"]!!.jsonPrimitive.content shouldBe bannedPost.toString()
+                byId[blockedMid.toString()]!!["embedded_post_id"]!!.jsonPrimitive.content shouldBe blockedPost.toString()
+                byId[blockerMid.toString()]!!["embedded_post_id"]!!.jsonPrimitive.content shouldBe blockerPost.toString()
+            }
+        } finally {
+            cleanup(sender, recipient, author, laterBanned, laterBlocked, laterBlocker)
+        }
+    }
+
     // ---- embedded-snapshot-author-erasure (#425) -------------------------------
 
     "erasure 4.4 embed send records embedded_post_author_id; no author UUID on the wire; plain message NULL" {

@@ -29,7 +29,7 @@ import org.jetbrains.compose.resources.stringResource
 /** Test tag on the shared-post context card (a live, tappable card). */
 const val EMBEDDED_POST_CARD_TAG: String = "embeddedPostCard"
 
-/** Test tag on the hard-deleted-source "post telah dihapus" state (NOT tappable). */
+/** Test tag on the deleted-source "Post ini sudah dihapus" state (NOT tappable). */
 const val EMBEDDED_POST_DELETED_TAG: String = "embeddedPostDeleted"
 
 /** Test tag on the "diedit sejak dibagikan" banner. */
@@ -46,8 +46,9 @@ const val EMBEDDED_POST_EDITED_BANNER_TAG: String = "embeddedPostEditedBanner"
  * shared [PostLocationMeta] pin + city (a tap opens the full post).
  *
  * Two non-default states:
- *  - [isDeleted] (the source post was hard-deleted → `embeddedPostId` is null but the snapshot
- *    survives): renders the "post telah dihapus" state and is NOT tappable ([onTap] is not wired).
+ *  - [isDeleted] (the source post was deleted — hard, soft or in this session — so `embeddedPostId`
+ *    is null but the snapshot survives): renders the "Post ini sudah dihapus" state and is NOT
+ *    tappable ([onTap] is not wired).
  *  - [editedSinceShared] (the live post's `editedAt` differs from the snapshot's): shows the
  *    "diedit sejak dibagikan" banner. The card otherwise still renders the snapshot.
  *

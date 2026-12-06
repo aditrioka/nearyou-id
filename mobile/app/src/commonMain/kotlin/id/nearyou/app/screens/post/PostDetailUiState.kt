@@ -106,6 +106,11 @@ data class PostDetailUiState(
     val blockPopBack: Boolean = false,
     val deleteTarget: String? = null,
     val deleteFailed: Boolean = false,
+    // post-self-delete: the own-post delete confirmation is open; the failure one-shot; the pop-back one-shot
+    // (raised once this post is in the session-deleted set and this screen is not mid-delete).
+    val postDeleteConfirm: Boolean = false,
+    val postDeleteFailed: Boolean = false,
+    val postDeletedPopBack: Boolean = false,
 )
 
 /**

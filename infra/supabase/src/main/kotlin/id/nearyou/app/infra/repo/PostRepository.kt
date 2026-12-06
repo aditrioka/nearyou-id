@@ -108,4 +108,15 @@ interface PostRepository {
         postId: UUID,
         newContent: String,
     )
+
+    /**
+     * Author self-delete (`post-deletion`): `UPDATE posts SET deleted_at = NOW() WHERE id
+     * AND author_id AND deleted_at IS NULL`. Returns true iff a row flipped — false for
+     * not-yours / already-deleted / non-existent, which the route answers identically (204).
+     */
+    fun softDeleteOwn(
+        conn: Connection,
+        postId: UUID,
+        authorId: UUID,
+    ): Boolean
 }

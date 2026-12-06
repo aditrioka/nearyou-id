@@ -2,12 +2,15 @@ package id.nearyou.app.screens.timeline
 
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
+import id.nearyou.app.data.post.FakePostDeleteBackend
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.post.LikeOutcome
 import id.nearyou.app.timeline.FakeGlobalTimelineFlow
 import id.nearyou.app.timeline.GlobalPostDto
 import id.nearyou.app.timeline.GlobalTimelineOutcome
+import id.nearyou.app.timeline.UpsellDto
 import id.nearyou.app.timeline.fakeGlobalPost
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +44,15 @@ class GlobalTimelineViewModelTest {
     private fun viewModelWith(
         flow: FakeGlobalTimelineFlow,
         likeFlow: FakeLikeFlow = FakeLikeFlow(),
-    ) = GlobalTimelineViewModel(flow, likeFlow, FakeReportSubmitter(), FakeSelfUserId("self"), FakeBlockSubmitter())
+        deleteBackend: FakePostDeleteBackend = FakePostDeleteBackend(),
+    ) = GlobalTimelineViewModel(
+        flow,
+        likeFlow,
+        FakeReportSubmitter(),
+        FakeSelfUserId("self"),
+        FakeBlockSubmitter(),
+        deleteBackend.repository,
+    )
 
     @BeforeTest
     fun setMainDispatcher() {
@@ -199,6 +210,7 @@ class GlobalTimelineViewModelTest {
                 FakeReportSubmitter(),
                 FakeSelfUserId("self"),
                 FakeBlockSubmitter(),
+                FakePostDeleteBackend().repository,
             )
 
         viewModel.toggleLike("p1", currentlyLiked = false)
@@ -221,6 +233,7 @@ class GlobalTimelineViewModelTest {
                 FakeReportSubmitter(),
                 FakeSelfUserId("self"),
                 FakeBlockSubmitter(),
+                FakePostDeleteBackend().repository,
             )
 
         viewModel.toggleLike("p1", currentlyLiked = false)
@@ -267,6 +280,7 @@ class GlobalTimelineViewModelTest {
                 FakeReportSubmitter(),
                 FakeSelfUserId("self"),
                 FakeBlockSubmitter(),
+                FakePostDeleteBackend().repository,
             )
 
         viewModel.toggleLike("p1", currentlyLiked = false)
@@ -380,6 +394,103 @@ class GlobalTimelineViewModelTest {
         assertTrue(action != null, "another author's loaded post → an action")
         action.invoke()
         assertEquals("p1", viewModel.reportingPostId.value, "the action opens the dialog targeting the tapped post")
+    }
+
+    // ---- mobile-post-deletion ----
+
+    private val own = "own-uuid"
+
+    private fun GlobalTimelineViewModel.contentIds(): List<String> =
+        (uiState.value as? GlobalTimelineUiState.Content)?.posts?.map { it.id } ?: emptyList()
+
+    @Test
+    fun deleteActionFor_isOwnOnly_andFailClosed() {
+        val viewModel =
+            viewModelWith(
+                FakeGlobalTimelineFlow(loadedWith(fakeGlobalPost(id = "mine", authorUserId = own), fakeGlobalPost(id = "theirs"))),
+            )
+        assertNull(viewModel.deleteActionFor("mine", selfUserId = null), "unresolved self id → no delete item")
+        assertNull(viewModel.deleteActionFor("theirs", selfUserId = own), "another author's post → no delete item")
+        assertNull(viewModel.deleteActionFor("gone", selfUserId = own), "post not in the loaded set → no delete item")
+        assertNull(viewModel.reportActionFor("mine", selfUserId = own), "own post → no report item")
+        assertNull(viewModel.blockActionFor("mine", selfUserId = own), "own post → no block item")
+        val action = viewModel.deleteActionFor("mine", selfUserId = own)
+        assertTrue(action != null, "own loaded post → a delete item")
+        action.invoke()
+        assertEquals("mine", viewModel.deleteTarget.value, "the item opens the dialog targeting the tapped post")
+    }
+
+    @Test
+    fun deleteConfirmed_removesTheCardBeforeTheBackendAnswers_withNoRefetch() {
+        val backend = FakePostDeleteBackend().apply { gate = CompletableDeferred() }
+        val flow = FakeGlobalTimelineFlow(loadedWith(fakeGlobalPost(id = "a"), fakeGlobalPost(id = "mine", authorUserId = own)))
+        val viewModel = viewModelWith(flow, deleteBackend = backend)
+        viewModel.activateUiState()
+        val loads = flow.loadInvocationCount
+
+        viewModel.deleteActionFor("mine", own)!!.invoke()
+        viewModel.onDeleteConfirmed()
+
+        assertNull(viewModel.deleteTarget.value, "confirming closes the dialog")
+        assertEquals(listOf("mine"), backend.requests, "exactly one DELETE")
+        assertEquals(listOf("a"), viewModel.contentIds(), "the card leaves while the DELETE is still in flight")
+        backend.gate!!.complete(Unit)
+        assertEquals(listOf("a"), viewModel.contentIds())
+        assertFalse(viewModel.deleteFailed.value)
+        assertEquals(loads, flow.loadInvocationCount, "removal issues no timeline refetch")
+    }
+
+    @Test
+    fun deleteFailure_restoresTheCardAtItsIndex_andRaisesTheOneShot() {
+        val backend = FakePostDeleteBackend(HttpStatusCode.InternalServerError)
+        val flow =
+            FakeGlobalTimelineFlow(
+                loadedWith(fakeGlobalPost(id = "a"), fakeGlobalPost(id = "mine", authorUserId = own), fakeGlobalPost(id = "b")),
+            )
+        val viewModel = viewModelWith(flow, deleteBackend = backend)
+        viewModel.activateUiState()
+
+        viewModel.deleteActionFor("mine", own)!!.invoke()
+        viewModel.onDeleteConfirmed()
+
+        assertEquals(listOf("a", "mine", "b"), viewModel.contentIds(), "a failed delete restores the card in place")
+        assertTrue(viewModel.deleteFailed.value, "the failure snackbar one-shot is raised")
+        viewModel.onDeleteMessageShown()
+        assertFalse(viewModel.deleteFailed.value)
+    }
+
+    @Test
+    fun deletingTheLastPost_projectsEmpty() {
+        val viewModel = viewModelWith(FakeGlobalTimelineFlow(loadedWith(fakeGlobalPost(id = "mine", authorUserId = own))))
+        viewModel.activateUiState()
+        viewModel.deleteActionFor("mine", own)!!.invoke()
+        viewModel.onDeleteConfirmed()
+        assertEquals(GlobalTimelineUiState.Empty, viewModel.uiState.value)
+    }
+
+    @Test
+    fun capCopy_isDecidedFromTheRawPage_soAPageEmptiedByDeletionIsEmpty_notHardLimit() {
+        val hard = UpsellDto(hard = true)
+        assertEquals(
+            GlobalTimelineUiState.Empty,
+            globalTimelineUiState(GlobalTimelineOutcome.Loaded(listOf(fakeGlobalPost(id = "mine")), null, hard), false, setOf("mine")),
+        )
+        assertEquals(
+            GlobalTimelineUiState.HardLimit,
+            globalTimelineUiState(GlobalTimelineOutcome.Loaded(emptyList(), null, hard), false, setOf("mine")),
+        )
+    }
+
+    @Test
+    fun deleteDismissed_issuesNoRequest() {
+        val backend = FakePostDeleteBackend()
+        val viewModel =
+            viewModelWith(FakeGlobalTimelineFlow(loadedWith(fakeGlobalPost(id = "mine", authorUserId = own))), deleteBackend = backend)
+        viewModel.deleteActionFor("mine", own)!!.invoke()
+        viewModel.onDeleteDialogDismissed()
+        viewModel.onDeleteConfirmed()
+        assertNull(viewModel.deleteTarget.value)
+        assertEquals(emptyList(), backend.requests, "Batal issues no DELETE")
     }
 
     // Activates the WhileSubscribed(5000) uiState share (on the Unconfined Main) so uiState.value reflects

@@ -116,7 +116,7 @@ The shared timeline post card (`PostCard`, `mobile-post-card`) SHALL expose a re
 #### Scenario: The viewer's own post exposes no report entry point
 
 - **WHEN** a feed renders a post whose `authorUserId` equals the viewer's `SelfUserIdProvider` id
-- **THEN** that card renders no report kebab AND no report affordance is reachable for it from the timeline
+- **THEN** that card offers no "Laporkan" item AND no report affordance is reachable for it from the timeline (the card's kebab, when rendered for an own post, carries only the `mobile-post-deletion` "Hapus postingan" item)
 
 #### Scenario: Submitted and duplicate reports render the same success message
 

@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.data.block.BlockSubmitter
+import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.post.LikeOutcome
 import id.nearyou.app.post.PostDetailFlow
@@ -35,13 +36,19 @@ import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.screens.routing.PostDetailRoute
 import id.nearyou.app.ui.components.BlockConfirmDialog
 import id.nearyou.app.ui.components.DailyCapUpsellDialog
+import id.nearyou.app.ui.components.DeleteConfirmDialog
 import id.nearyou.app.ui.components.LoadMoreFooter
 import id.nearyou.app.ui.components.LoadMoreOnScrollEnd
 import id.nearyou.app.ui.components.ReportDialog
 import id.nearyou.resources.generated.resources.Res
+import id.nearyou.resources.generated.resources.post_delete_body
+import id.nearyou.resources.generated.resources.post_delete_failed
+import id.nearyou.resources.generated.resources.post_delete_title
 import id.nearyou.resources.generated.resources.post_detail_likes_cap_upsell
 import id.nearyou.resources.generated.resources.post_detail_reply_cap_upsell
+import id.nearyou.resources.generated.resources.post_detail_reply_delete_body
 import id.nearyou.resources.generated.resources.post_detail_reply_delete_failed
+import id.nearyou.resources.generated.resources.post_detail_reply_delete_title
 import id.nearyou.resources.generated.resources.profile_action_failed
 import id.nearyou.resources.generated.resources.profile_block_rate_limited
 import id.nearyou.resources.generated.resources.profile_block_success_toast
@@ -89,8 +96,11 @@ fun PostDetailScreen(
     val selfUserIdProvider = koinInject<SelfUserIdProvider>()
     val reportSubmitter = koinInject<ReportSubmitter>()
     val blockSubmitter = koinInject<BlockSubmitter>()
+    val postDeleteRepository = koinInject<PostDeleteRepository>()
     val viewModel =
-        viewModel { PostDetailViewModel(route, flow, editFlow, selfUserIdProvider, reportSubmitter, blockSubmitter) }
+        viewModel {
+            PostDetailViewModel(route, flow, editFlow, selfUserIdProvider, reportSubmitter, blockSubmitter, postDeleteRepository)
+        }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     // mobile-post-editing: a freshness re-read on each resume (first open AND the return from the editor —
@@ -154,6 +164,21 @@ fun PostDetailScreen(
             viewModel.onDeleteMessageShown()
         }
     }
+    val postDeleteFailedText = stringResource(Res.string.post_delete_failed)
+    LaunchedEffect(uiState.postDeleteFailed) {
+        if (uiState.postDeleteFailed) {
+            snackbarHostState.showSnackbar(postDeleteFailedText)
+            viewModel.onPostDeleteFailedShown()
+        }
+    }
+    // A deleted post (this screen's own confirmed delete, or a delete elsewhere while this copy sits lower on
+    // the back stack) pops this screen. One-shot, cleared after the pop.
+    LaunchedEffect(uiState.postDeletedPopBack) {
+        if (uiState.postDeletedPopBack) {
+            viewModel.onPostDeletedPoppedBack()
+            onBack()
+        }
+    }
     // A confirmed POST block pops this screen (the just-blocked post 404s on any re-read). One-shot, cleared
     // after the pop so a restored composition never re-pops.
     LaunchedEffect(uiState.blockPopBack) {
@@ -183,6 +208,8 @@ fun PostDetailScreen(
                         },
                     blockUsername = route.authorUsername,
                     onShareToChat = { onShareToChat(route.postId) },
+                    // mobile-post-deletion: the viewer's own post only (server-authoritative `isAuthor`).
+                    onDeletePost = if (uiState.isAuthor) viewModel::onDeletePostClicked else null,
                 )
             },
             bottomBar = {
@@ -338,8 +365,23 @@ private fun PostDetailDialogs(
             testTag = POST_DETAIL_BLOCK_DIALOG_TAG,
         )
     }
+    if (uiState.postDeleteConfirm) {
+        DeleteConfirmDialog(
+            title = Res.string.post_delete_title,
+            body = Res.string.post_delete_body,
+            testTag = POST_DETAIL_DELETE_POST_DIALOG_TAG,
+            onConfirm = viewModel::onDeletePostConfirmed,
+            onDismiss = viewModel::onDeletePostDialogDismissed,
+        )
+    }
     if (uiState.deleteTarget != null) {
-        DeleteReplyDialog(onConfirm = viewModel::onDeleteReplyConfirmed, onDismiss = viewModel::onDeleteReplyDialogDismissed)
+        DeleteConfirmDialog(
+            title = Res.string.post_detail_reply_delete_title,
+            body = Res.string.post_detail_reply_delete_body,
+            testTag = POST_DETAIL_DELETE_REPLY_DIALOG_TAG,
+            onConfirm = viewModel::onDeleteReplyConfirmed,
+            onDismiss = viewModel::onDeleteReplyDialogDismissed,
+        )
     }
     (uiState.likeOutcome as? LikeOutcome.RateLimited)?.let { rateLimited ->
         DailyCapUpsellDialog(

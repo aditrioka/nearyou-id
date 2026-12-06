@@ -201,10 +201,12 @@ import id.nearyou.app.notifications.NotificationService
 import id.nearyou.app.notifications.notificationRoutes
 import id.nearyou.app.post.AreaPostDensityLimiter
 import id.nearyou.app.post.CreatePostService
+import id.nearyou.app.post.PostDeleteService
 import id.nearyou.app.post.PostEditRateLimiter
 import id.nearyou.app.post.PostEditService
 import id.nearyou.app.post.PostRateLimiter
 import id.nearyou.app.post.PostReadService
+import id.nearyou.app.post.postDeleteRoutes
 import id.nearyou.app.post.postEditRoutes
 import id.nearyou.app.post.postRoutes
 import id.nearyou.app.post.singlePostRoutes
@@ -927,6 +929,8 @@ fun Application.module() {
             dbDispatcher = dbDispatchers.db,
         )
     val postEditHistoryQuery = PostEditHistoryQuery(dataSource)
+    // post-deletion: DELETE /api/v1/posts/{post_id} (author self soft-delete).
+    val postDeleteService = PostDeleteService(dataSource, postRepository, dbDispatchers.db)
     val followService =
         FollowService(
             dataSource = dataSource,
@@ -1354,6 +1358,7 @@ fun Application.module() {
     imageRoutes(imageUploadService)
     singlePostRoutes(postReadService)
     postEditRoutes(postEditService, postEditHistoryQuery)
+    postDeleteRoutes(postDeleteService)
     blockRoutes(blockService)
     followRoutes(followService)
     userSocialRoutes(followService)

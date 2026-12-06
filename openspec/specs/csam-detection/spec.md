@@ -40,7 +40,7 @@ The table SHALL carry **no `ON DELETE CASCADE` foreign key to `users`** — the 
 The backend SHALL expose `POST /internal/csam-webhook` which, on a verified invocation carrying the matched image identifier (Cloudflare `image_id`/delivery URL) plus the match metadata (`image_hash`, optional `cf_match_id`, `ncmec_reference`), SHALL execute a **fixed, non-configurable** takedown sequence in a single database transaction:
 
 1. **Resolve** the offending uploader and the affected post from the matched image via the `image_uploads` ledger (`cf_image_id → uploader_user_id`).
-2. **Tombstone the affected post** — set `posts.deleted_at` so it leaves every `visible_*` view immediately, and write an audit row.
+2. **Tombstone the affected post** — set `posts.deleted_at` so it leaves every `visible_*` view immediately, and write an audit row. A post already soft-deleted (for example by its author through `post-deletion`) SHALL still resolve as the affected post and SHALL keep its original `deleted_at`, so the archive metadata, the audit row and step 6 still name it.
 3. **Permanently ban the uploader** — set `users.is_banned = TRUE`, leave `suspended_until` NULL (permanent), and increment `users.token_version` (invalidating live sessions).
 4. **Cascade-tombstone the uploader's other posts** — set `deleted_at` on all of the uploader's remaining posts (abundance of caution).
 5. **Archive** the match metadata into `csam_detection_archive` (plaintext essentials + AES-256-GCM `encrypted_metadata`), with `expires_at = created_at + 90 days` and `kominfo_reported_at = NULL` (pending).
@@ -63,6 +63,11 @@ The endpoint SHALL be **idempotent**: a re-trigger for an already-actioned image
 #### Scenario: Malformed payload is rejected before any mutation
 - **WHEN** a verified invocation supplies a body missing the required `image_hash`
 - **THEN** the response status is `400` AND no post is tombstoned, no user is banned, and no archive row is written
+
+#### Scenario: An image post its author already deleted still resolves as the affected post
+- **GIVEN** A's post P carries image I AND A deleted P via `DELETE /api/v1/posts/{P}` at time T1
+- **WHEN** the CSAM takedown runs for image I
+- **THEN** the takedown's affected post is P AND P's `deleted_at` still equals T1 AND exactly one `moderation_queue` row with `trigger = 'csam_detected'` targets P AND the `csam_takedown` audit row's `after_state.affected_post_id` is P
 
 ### Requirement: CSAM auto-action attributes its audit rows to a resolvable actor
 

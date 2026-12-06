@@ -28,8 +28,8 @@ import kotlin.test.assertTrue
 
 /**
  * Render coverage of [EmbeddedPostCard] via the Robolectric CMP runner (tasks 8.2 + 8.4): a live card
- * shows the snapshot's author/content/city (NO coordinate) and is tappable; a hard-deleted-source card
- * shows the "Postingan telah dihapus" state and is NOT tappable. The pure projection/banner logic is
+ * shows the snapshot's author/content/city (NO coordinate) and is tappable; a deleted-source card
+ * shows the "Post ini sudah dihapus" state and is NOT tappable. The pure projection/banner logic is
  * covered by `EmbeddedPostProjectionTest`.
  */
 @Suppress("DEPRECATION")
@@ -128,7 +128,7 @@ class EmbeddedPostCardTest {
                 }
             }
             onNodeWithTag(EMBEDDED_POST_DELETED_TAG).assertExists()
-            onNodeWithText("Postingan telah dihapus").assertExists()
+            onNodeWithText("Post ini sudah dihapus").assertExists()
             // The post content is NOT shown in the deleted state.
             onNodeWithText("halo dunia ini postingan").assertDoesNotExist()
             // Tapping a deleted card does NOT navigate.

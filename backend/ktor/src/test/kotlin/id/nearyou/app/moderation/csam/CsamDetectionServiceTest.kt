@@ -427,7 +427,7 @@ class CsamDetectionServiceTest : StringSpec({
         // Converges: success, but no new effects.
         second.uploaderResolved shouldBe true
         second.newlyBanned shouldBe false // already banned
-        second.affectedPostId.shouldBeNull() // already tombstoned → no row returned
+        second.affectedPostId shouldBe affectedPost // still resolved; COALESCE keeps the first deleted_at
         second.postsCascadeTombstoned shouldBe 0
 
         archiveCount(hash) shouldBe 1 // ON CONFLICT enrich, still one row
@@ -435,6 +435,40 @@ class CsamDetectionServiceTest : StringSpec({
 
         val (banned, _) = userBanState(uploader)
         banned shouldBe true
+    }
+
+    "post-deletion — an image post the author already self-deleted still yields affectedPostId + a csam_detected row" {
+        val uploader = seedUser()
+        val cfImageId = "$runTag-img-selfdel"
+        seedImageUpload(cfImageId, uploader)
+        val affectedPost = seedPost(uploader, imageId = cfImageId)
+        val hash = "$runTag-hash-selfdel"
+        // The author's own DELETE /api/v1/posts/{id} landed before the CSAM match.
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("UPDATE posts SET deleted_at = NOW() WHERE id = ?").use { ps ->
+                ps.setObject(1, affectedPost)
+                ps.executeUpdate()
+            }
+        }
+        val t1 = postDeletedAt(affectedPost)!!
+
+        val result =
+            service.handleDetection(
+                input(
+                    cfImageId,
+                    hash,
+                    CsamDetectionService.Source.CF_WORKER,
+                    SuspensionUnbanWorker.SYSTEM_ACTOR_ID,
+                    cfMatchId = "$runTag-cf-selfdel",
+                ),
+            )
+
+        result.affectedPostId shouldBe affectedPost
+        postDeletedAt(affectedPost) shouldBe t1 // the author's timestamp survives step 2 + the cascade
+        moderationQueueCount(affectedPost) shouldBe 1
+        archiveCount(hash) shouldBe 1
+        val audit = csamAuditRows(uploader).single()
+        audit.afterState.shouldNotBeNull() shouldContain "\"affected_post_id\": \"$affectedPost\""
     }
 
     "7.7 ledger-miss — cfImageId absent from image_uploads → archive only, no throw, uploaderResolved=false" {

@@ -23,6 +23,8 @@ import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.location.FakeLocationPermissionController
@@ -166,6 +168,7 @@ class AppShellScreenTest {
                     single<LikeFlow> { FakeLikeFlow() }
                     single<ReportSubmitter> { FakeReportSubmitter() }
                     single<BlockSubmitter> { FakeBlockSubmitter() }
+                    single<PostDeleteRepository> { FakePostDeleteBackend().repository }
                     single<NotificationsFlow> { notifFake }
                     // mobile-profile: the Profil section renders the live self ProfileScreen, which
                     // injects ProfileFlow + SelfUserIdProvider. Faked here so the section renders the
@@ -489,6 +492,7 @@ class AppShellScreenTest {
                     single<LikeFlow> { FakeLikeFlow() }
                     single<ReportSubmitter> { FakeReportSubmitter() }
                     single<BlockSubmitter> { FakeBlockSubmitter() }
+                    single<PostDeleteRepository> { FakePostDeleteBackend().repository }
                     // The shell's real notifications graph over the recording MockEngine (the badge's
                     // unread-count request is captured here). The deep-link resolution clients reuse the
                     // recording client; they are not exercised by these shell tests.

@@ -87,18 +87,22 @@ sealed interface GlobalTimelineUiState {
  * - `Loaded` empty + `upsell.hard` ⇒ [HardLimit]; `Loaded` empty otherwise ⇒ [Empty] (skeleton copy).
  * - `Loaded` non-empty + `upsell.soft` ⇒ [SoftLimit]; `Loaded` non-empty otherwise ⇒ [Content].
  * - `NetworkError` / `Error` ⇒ [Error]; `SessionExpired` ⇒ [SessionRedirect] (neutral, no retry).
+ *
+ * [deletedPostIds] (`mobile-post-deletion`) are filtered out at projection time; the hourly-cap copy is
+ * decided from the RAW page, so a page emptied only by session deletions is [Empty], never [HardLimit].
  */
 fun globalTimelineUiState(
     outcome: GlobalTimelineOutcome?,
     isInitialLoad: Boolean,
+    deletedPostIds: Set<String> = emptySet(),
 ): GlobalTimelineUiState {
     if (isInitialLoad) return GlobalTimelineUiState.Loading
     return when (outcome) {
         null -> GlobalTimelineUiState.Loading
         is GlobalTimelineOutcome.Loaded -> {
-            val posts = outcome.posts.map { it.toUi() }
+            val posts = outcome.posts.filterNot { it.id in deletedPostIds }.map { it.toUi() }
             when {
-                posts.isEmpty() && outcome.upsell?.hard == true -> GlobalTimelineUiState.HardLimit
+                outcome.posts.isEmpty() && outcome.upsell?.hard == true -> GlobalTimelineUiState.HardLimit
                 posts.isEmpty() -> GlobalTimelineUiState.Empty
                 outcome.upsell?.soft == true -> GlobalTimelineUiState.SoftLimit(posts)
                 else -> GlobalTimelineUiState.Content(posts)

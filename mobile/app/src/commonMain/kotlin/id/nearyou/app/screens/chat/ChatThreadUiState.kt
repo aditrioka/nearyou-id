@@ -26,7 +26,8 @@ data class ChatMessage(
     val createdAtIso: String,
     val isRedacted: Boolean,
     // chat-embedded-posts: the shared-post context (null for a plain message). [embeddedPostId] is
-    // null after the source post is hard-deleted (snapshot still present → "deleted" card state).
+    // null once the source post is deleted, hard (FK SET NULL) or soft (the list-read projection);
+    // the snapshot is still present → "deleted" card state.
     val embeddedPostId: String? = null,
     val embeddedPostSnapshot: EmbeddedPostSnapshot? = null,
 )
@@ -60,8 +61,9 @@ data class ChatMessageRow(
     // chat-embedded-posts: the context-card data, present ONLY on a non-redacted embed message. A
     // redacted message carries NULL embed fields here (the redaction-precedence rule keys on
     // redacted_at, not on a null content — design D9) so the screen renders the placeholder, not the
-    // card. [embeddedPostId] null + [embeddedPostSnapshot] present = the source post was hard-deleted
-    // ("post telah dihapus" state, not tappable).
+    // card. [embeddedPostId] null + [embeddedPostSnapshot] present = the source post was deleted —
+    // hard (FK SET NULL), soft (list-read projection) or in this session (`deletedPostIds`) —
+    // ("Post ini sudah dihapus" state, not tappable).
     val embeddedPostId: String? = null,
     val embeddedPostSnapshot: EmbeddedPostSnapshot? = null,
     // The live post was edited after the share ([editedSinceShared] over the VM's live read) — the card's banner.
@@ -112,7 +114,9 @@ fun mergeChatMessages(
 }
 
 /** Collapses two same-id versions: redaction wins (terminal); otherwise keep a non-null content; the
- *  earliest `createdAt` is kept (they agree in practice — `minOf` is just deterministic). */
+ *  earliest `createdAt` is kept (they agree in practice — `minOf` is just deterministic). A deleted embed
+ *  (snapshot present, id null — the list read's soft-delete projection) wins the same way redaction does:
+ *  a realtime copy still carrying the stored id never revives it (`mobile-chat-embedded-posts`). */
 private fun mergeOne(
     a: ChatMessage,
     b: ChatMessage,
@@ -124,27 +128,31 @@ private fun mergeOne(
         createdAtIso = minOf(a.createdAtIso, b.createdAtIso),
         senderId = a.senderId,
         // Preserve the embed across a REST↔realtime collapse (both sources carry the same embed for
-        // the same id); prefer whichever source populated it.
-        embeddedPostId = a.embeddedPostId ?: b.embeddedPostId,
+        // the same id); prefer whichever source populated it — unless either copy reports it deleted.
+        embeddedPostId = if (a.embedDeleted() || b.embedDeleted()) null else a.embeddedPostId ?: b.embeddedPostId,
         embeddedPostSnapshot = a.embeddedPostSnapshot ?: b.embeddedPostSnapshot,
     )
 }
 
+private fun ChatMessage.embedDeleted(): Boolean = embeddedPostSnapshot != null && embeddedPostId == null
+
 /** Projects merged messages to display rows: own-vs-other by `senderId == viewerId`; redacted rows carry
  *  null content (the screen substitutes the redacted placeholder). No `senderId` survives the projection.
  *  [liveEditedAt] maps a shared post id to its live `editedAt` (absent / null = unknown or never edited) and
- *  feeds each live card's [ChatMessageRow.editedSinceShared]. */
+ *  feeds each live card's [ChatMessageRow.editedSinceShared]. An embed whose post id is in [deletedPostIds]
+ *  (deleted on this device, `mobile-post-deletion`) projects with a null id → the deleted card, no resync. */
 fun chatMessageRows(
     merged: List<ChatMessage>,
     viewerId: String,
     liveEditedAt: Map<String, String?> = emptyMap(),
+    deletedPostIds: Set<String> = emptySet(),
 ): List<ChatMessageRow> =
     merged.map { message ->
         // Redaction precedence (design D9): a redacted message renders the neutral placeholder and
         // NEVER the context card, so the embed fields are dropped from the row when redacted.
         val redacted = message.isRedacted
         val snapshot = if (redacted) null else message.embeddedPostSnapshot
-        val livePostId = if (redacted) null else message.embeddedPostId
+        val livePostId = if (redacted) null else message.embeddedPostId?.takeUnless { it in deletedPostIds }
         ChatMessageRow(
             id = message.id,
             content = if (redacted) null else message.content,

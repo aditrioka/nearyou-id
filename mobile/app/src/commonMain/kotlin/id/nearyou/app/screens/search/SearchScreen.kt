@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.auth.SelfUserIdProvider
+import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.screens.home.PostDetailTarget
 import id.nearyou.app.search.SearchFlow
@@ -115,7 +116,12 @@ fun SearchScreen(
     val selfUserIdProvider = koinInject<SelfUserIdProvider>()
     // premium-entitlement-lifecycle: the confirmed-purchase signal (fail-safe: never-confirmed when unbound).
     val premiumConfirmed = rememberPremiumConfirmed()
-    val viewModel = viewModel { SearchViewModel(flow, profileFlow, selfUserIdProvider, premiumConfirmed) }
+    // mobile-post-deletion: the session-deleted set from the shared delete seam (filters the results).
+    val postDeleteRepository = koinInject<PostDeleteRepository>()
+    val viewModel =
+        viewModel {
+            SearchViewModel(flow, profileFlow, selfUserIdProvider, premiumConfirmed, postDeleteRepository.deletedPostIds)
+        }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     // #255: forward the resolved detail target to the host exactly once, then clear it (the consumed-once
