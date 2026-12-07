@@ -19,10 +19,12 @@ import kotlin.coroutines.cancellation.CancellationException
  * which is **mixed-case, NOT uniformly snake_case** (design D2), and which the stale `in-app-notifications`
  * spec prose does NOT accurately describe. The field names are regenerated from the shipped DTO:
  *  - bare camelCase (no `@SerialName`): `id`, `type`;
- *  - `@SerialName` snake_case: `actor_user_id`, `target_type`, `target_id`, `body_data`, `created_at`,
- *    `read_at`.
+ *  - `@SerialName` snake_case: `actor_user_id`, `actor_username`, `actor_display_name`, `target_type`,
+ *    `target_id`, `body_data`, `created_at`, `read_at`.
  *
  * [actorUserId] is a UUID and MUST NOT be rendered (PII discipline, design D4); [targetId] likewise.
+ * [actorUsername] / [actorDisplayName] are the actor's display identity (notification-actor-identity) —
+ * omitted by the backend for a system row or a masked actor (deleted / shadow-banned / blocked), so null.
  * [bodyData] is **non-null** (the backend defaults absent/invalid to `{}`); it defaults to an empty JSON
  * object here so an absent key tolerates as `{}` rather than failing the decode.
  */
@@ -31,6 +33,8 @@ data class NotificationDto(
     val id: String,
     val type: String,
     @SerialName("actor_user_id") val actorUserId: String? = null,
+    @SerialName("actor_username") val actorUsername: String? = null,
+    @SerialName("actor_display_name") val actorDisplayName: String? = null,
     @SerialName("target_type") val targetType: String? = null,
     @SerialName("target_id") val targetId: String? = null,
     @SerialName("body_data") val bodyData: JsonElement = JsonObject(emptyMap()),

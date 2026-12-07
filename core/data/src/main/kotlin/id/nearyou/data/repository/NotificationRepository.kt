@@ -52,7 +52,9 @@ interface NotificationRepository {
      * Paginated list for [userId] in `created_at DESC` order. When
      * [unreadOnly] is true, the query hits `notifications_user_unread_idx`
      * (partial). Composite cursor on `(created_at, id)`: rows returned are
-     * strictly before the cursor.
+     * strictly before the cursor. Each row carries the actor's current
+     * [NotificationRow.actorUsername] / [NotificationRow.actorDisplayName],
+     * resolved in the same statement and null when the actor is masked.
      */
     fun listByUser(
         userId: UUID,
@@ -155,4 +157,11 @@ data class NotificationRow(
     val bodyDataJson: String?,
     val createdAt: Instant,
     val readAt: Instant?,
+    // The actor's current identity, resolved by `listByUser` ONLY (read-time `visible_users` +
+    // bidirectional `user_blocks` LEFT JOIN — in-app-notifications § "List items carry a block- and
+    // shadow-ban-safe actor identity"). Null for a system row or a masked actor (deleted /
+    // shadow-banned / blocked either way). `findById` leaves them null — FCM resolves its own actor
+    // via `ActorUsernameLookup`.
+    val actorUsername: String? = null,
+    val actorDisplayName: String? = null,
 )

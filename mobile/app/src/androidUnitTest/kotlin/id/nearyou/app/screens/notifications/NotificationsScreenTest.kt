@@ -1,5 +1,7 @@
 package id.nearyou.app.screens.notifications
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -10,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.text.font.FontWeight
 import id.nearyou.app.notifications.FakeNotificationsFlow
 import id.nearyou.app.notifications.MarkReadResult
 import id.nearyou.app.notifications.NotificationsFlow
@@ -41,6 +44,15 @@ private const val ERROR_NETWORK = "Tidak bisa terhubung. Periksa koneksi interne
 private const val RETRY = "Coba lagi" // cta_retry
 private const val COPY_POST_LIKED = "Seseorang menyukai postingan kamu" // notif_post_liked
 private const val COPY_GENERIC = "Notifikasi baru" // notif_generic
+private const val COPY_POST_REPLIED = "Seseorang membalas postingan kamu" // notif_post_replied
+
+// notification-actor-identity (#194): the *_actor strings with %1$s substituted; the name sits inside
+// invisible Unicode isolates (FSI … PDI) so a right-to-left name cannot flip the line.
+private const val COPY_POST_LIKED_BOB =
+    "${FIRST_STRONG_ISOLATE}Bob Builder$POP_DIRECTIONAL_ISOLATE menyukai postingan kamu" // notif_post_liked_actor
+private const val COPY_FOLLOWED_BOBX = "${FIRST_STRONG_ISOLATE}bob_x$POP_DIRECTIONAL_ISOLATE mulai mengikuti kamu" // notif_followed_actor
+private const val COPY_CHAT_PESAN = "Pesan baru dari ${FIRST_STRONG_ISOLATE}Pesan$POP_DIRECTIONAL_ISOLATE" // name = "Pesan"
+private const val COPY_AUTO_HIDDEN = "Postingan kamu disembunyikan otomatis" // notif_post_auto_hidden
 
 // Follow-up #343: the now-emitted types' specific copy (byte-identical to strings.xml).
 // COPY_PRIVACY_FLIP_DATED is notif_privacy_flip_warning with %1$s already substituted with the
@@ -185,6 +197,74 @@ class NotificationsScreenTest {
             assertEquals(0, onAllNodesWithText(ACTOR_UUID, substring = true).fetchSemanticsNodes().size, "no actor UUID in the tree")
             assertEquals(0, onAllNodesWithText(TARGET_UUID, substring = true).fetchSemanticsNodes().size, "no target UUID in the tree")
             onNodeWithText("halo dunia", substring = true).assertExists()
+        }
+    }
+
+    @Test
+    fun actorIdentity_rendersTheActorNameBold_displayNameFirst() {
+        installKoin(
+            NotificationsOutcome.Loaded(
+                listOf(
+                    fakeNotification(id = "l", type = "post_liked", actorUsername = "bob_x", actorDisplayName = "Bob Builder"),
+                    fakeNotification(
+                        id = "f",
+                        type = "followed",
+                        targetType = null,
+                        targetId = null,
+                        actorUsername = "bob_x",
+                        actorDisplayName = "",
+                    ),
+                    // A name that also occurs in the copy: the bold span must sit on the %1$s slot, not "Pesan" at 0.
+                    fakeNotification(
+                        id = "c",
+                        type = "chat_message",
+                        targetType = "message",
+                        actorDisplayName = "Pesan",
+                        bodyData = buildJsonObject {},
+                    ),
+                    // A non-actor type keeps its type copy even when an identity is present.
+                    fakeNotification(id = "h", type = "post_auto_hidden", actorDisplayName = "Zed", bodyData = buildJsonObject {}),
+                ),
+                null,
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(COPY_POST_LIKED_BOB).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(COPY_FOLLOWED_BOBX).assertExists()
+            onNodeWithText(COPY_CHAT_PESAN).assertExists()
+            onNodeWithText(COPY_AUTO_HIDDEN).assertExists()
+            assertEquals(0, onAllNodesWithText("Zed", substring = true).fetchSemanticsNodes().size, "non-actor type stays unnamed")
+            val generic = onAllNodesWithText("Seseorang", substring = true).fetchSemanticsNodes()
+            assertEquals(0, generic.size, "named rows drop the generic actor")
+            assertEquals(0, onAllNodesWithText(ACTOR_UUID, substring = true).fetchSemanticsNodes().size, "no actor UUID in the tree")
+
+            fun boldRange(text: String): IntRange {
+                val node = onNodeWithText(text).fetchSemanticsNode()
+                // The clickable row merges its texts (copy + excerpt) — pick the copy.
+                val annotated = node.config.getOrNull(SemanticsProperties.Text)!!.single { it.text == text }
+                val span = annotated.spanStyles.single { it.item.fontWeight == FontWeight.Bold }
+                return span.start until span.end
+            }
+            val bob = COPY_POST_LIKED_BOB.indexOf("Bob Builder")
+            assertEquals(bob until bob + "Bob Builder".length, boldRange(COPY_POST_LIKED_BOB))
+            val slot = COPY_CHAT_PESAN.lastIndexOf("Pesan")
+            assertEquals(slot until slot + "Pesan".length, boldRange(COPY_CHAT_PESAN), "bold sits on the name slot")
+        }
+    }
+
+    @Test
+    fun actorIdentity_absent_fallsBackToGenericCopyWithNoUuid() {
+        installKoin(
+            NotificationsOutcome.Loaded(
+                listOf(fakeNotification(type = "post_replied", actorUserId = ACTOR_UUID, bodyData = buildJsonObject {})),
+                null,
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(COPY_POST_REPLIED).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(0, onAllNodesWithText(ACTOR_UUID, substring = true).fetchSemanticsNodes().size, "no actor UUID in the tree")
         }
     }
 

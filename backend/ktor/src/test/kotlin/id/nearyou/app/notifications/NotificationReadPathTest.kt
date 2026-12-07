@@ -420,6 +420,302 @@ class NotificationReadPathTest : StringSpec({
             cleanup(alice)
         }
     }
+
+    // --- notification-actor-identity: read-time, block- and shadow-ban-safe actor identity ---
+
+    fun exec(
+        sql: String,
+        vararg args: Any,
+    ) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(sql).use { ps ->
+                args.forEachIndexed { i, a -> ps.setObject(i + 1, a) }
+                ps.executeUpdate()
+            }
+        }
+    }
+
+    fun usernameOf(id: UUID): String =
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("SELECT username FROM users WHERE id = ?").use { ps ->
+                ps.setObject(1, id)
+                ps.executeQuery().use { rs ->
+                    rs.next()
+                    rs.getString(1)
+                }
+            }
+        }
+
+    suspend fun listItems(
+        token: String,
+        query: String = "",
+    ): Pair<List<kotlinx.serialization.json.JsonObject>, kotlinx.serialization.json.JsonElement?> {
+        var out: Pair<List<kotlinx.serialization.json.JsonObject>, kotlinx.serialization.json.JsonElement?>? = null
+        withApp {
+            val resp =
+                createClient { install(ClientCN) { json() } }
+                    .get("/api/v1/notifications$query") { header(HttpHeaders.Authorization, "Bearer $token") }
+            resp.status shouldBe HttpStatusCode.OK
+            val body = Json.parseToJsonElement(resp.bodyAsText()).jsonObject
+            out = body["items"]!!.jsonArray.map { it.jsonObject } to body["next_cursor"]
+        }
+        return out!!
+    }
+
+    fun kotlinx.serialization.json.JsonObject.str(key: String): String? = this[key]?.jsonPrimitive?.contentOrNull()
+
+    "limit out of range is clamped, not rejected (51 to 50, 0 to 1, non-integer to default 20)" {
+        val (alice, ta) = seedUser()
+        try {
+            val now = Instant.now()
+            (0 until 51).forEach { i -> insertNotificationAt(alice, createdAt = now.minusSeconds(i + 1L)) }
+            val (over, overCursor) = listItems(ta, "?limit=51")
+            over.size shouldBe 50
+            (overCursor?.jsonPrimitive?.contentOrNull() != null) shouldBe true
+            listItems(ta, "?limit=0").first.size shouldBe 1
+            listItems(ta, "?limit=abc").first.size shouldBe 20
+        } finally {
+            cleanup(alice)
+        }
+    }
+
+    "malformed cursor returns 400 invalid_cursor" {
+        val (alice, ta) = seedUser()
+        try {
+            withApp {
+                val resp =
+                    createClient { install(ClientCN) { json() } }
+                        .get("/api/v1/notifications?cursor=not-a-valid-token") { header(HttpHeaders.Authorization, "Bearer $ta") }
+                resp.status shouldBe HttpStatusCode.BadRequest
+                val error = Json.parseToJsonElement(resp.bodyAsText()).jsonObject["error"]!!.jsonObject
+                error["code"]!!.jsonPrimitive.content shouldBe "invalid_cursor"
+            }
+        } finally {
+            cleanup(alice)
+        }
+    }
+
+    "actor identity: visible actor carries the current username and display name" {
+        val (alice, ta) = seedUser()
+        val (bob, _) = seedUser()
+        try {
+            insertNotificationAt(alice, type = "post_liked", actor = bob)
+            val item = listItems(ta).first.single()
+            item.str("actor_user_id") shouldBe bob.toString()
+            item.str("actor_username") shouldBe usernameOf(bob)
+            item.str("actor_display_name") shouldBe "Notif Reader"
+        } finally {
+            cleanup(alice, bob)
+        }
+    }
+
+    "actor identity: reflects a display-name change made after the emit" {
+        val (alice, ta) = seedUser()
+        val (bob, _) = seedUser()
+        try {
+            insertNotificationAt(alice, type = "followed", actor = bob)
+            exec("UPDATE users SET display_name = 'Robert' WHERE id = ?", bob)
+            listItems(ta).first.single().str("actor_display_name") shouldBe "Robert"
+        } finally {
+            cleanup(alice, bob)
+        }
+    }
+
+    "actor identity: shadow-banned actor is masked, row and actor_user_id kept" {
+        val (alice, ta) = seedUser()
+        val (bob, _) = seedUser()
+        try {
+            insertNotificationAt(alice, type = "followed", actor = bob)
+            exec("UPDATE users SET is_shadow_banned = TRUE WHERE id = ?", bob)
+            val item = listItems(ta).first.single()
+            item.str("actor_user_id") shouldBe bob.toString()
+            item.str("actor_username") shouldBe null
+            item.str("actor_display_name") shouldBe null
+        } finally {
+            cleanup(alice, bob)
+        }
+    }
+
+    "actor identity: soft-deleted actor is masked" {
+        val (alice, ta) = seedUser()
+        val (bob, _) = seedUser()
+        try {
+            insertNotificationAt(alice, type = "post_liked", actor = bob)
+            exec("UPDATE users SET deleted_at = NOW() WHERE id = ?", bob)
+            val item = listItems(ta).first.single()
+            item.str("actor_user_id") shouldBe bob.toString()
+            item.str("actor_username") shouldBe null
+            item.str("actor_display_name") shouldBe null
+        } finally {
+            cleanup(alice, bob)
+        }
+    }
+
+    "actor identity: hard-deleted actor leaves the row with no actor fields" {
+        val (alice, ta) = seedUser()
+        val (bob, _) = seedUser()
+        try {
+            insertNotificationAt(alice, type = "post_liked", actor = bob)
+            cleanup(bob) // FK ON DELETE SET NULL on actor_user_id
+            val item = listItems(ta).first.single()
+            item.str("actor_user_id") shouldBe null
+            item.str("actor_username") shouldBe null
+            item.str("actor_display_name") shouldBe null
+        } finally {
+            cleanup(alice, bob) // idempotent; covers a failure before the in-test delete
+        }
+    }
+
+    "actor identity: recipient blocking the actor after the emit masks the identity" {
+        val (alice, ta) = seedUser()
+        val (bob, _) = seedUser()
+        try {
+            insertNotificationAt(alice, type = "post_liked", actor = bob)
+            exec("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", alice, bob)
+            val items = listItems(ta).first
+            items.size shouldBe 1
+            items.single().str("actor_user_id") shouldBe bob.toString()
+            items.single().str("actor_username") shouldBe null
+            items.single().str("actor_display_name") shouldBe null
+            // Evaluated at read time: lifting the block restores the name on the same row.
+            exec("DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?", alice, bob)
+            listItems(ta).first.single().str("actor_username") shouldBe usernameOf(bob)
+        } finally {
+            cleanup(alice, bob)
+        }
+    }
+
+    "actor identity: actor blocking the recipient after the emit masks the identity" {
+        val (alice, ta) = seedUser()
+        val (bob, _) = seedUser()
+        try {
+            insertNotificationAt(alice, type = "post_replied", actor = bob)
+            exec("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", bob, alice)
+            val items = listItems(ta).first
+            items.size shouldBe 1
+            items.single().str("actor_user_id") shouldBe bob.toString()
+            items.single().str("actor_username") shouldBe null
+            items.single().str("actor_display_name") shouldBe null
+        } finally {
+            cleanup(alice, bob)
+        }
+    }
+
+    "actor identity: a block masks only that recipient-actor pair (negative control)" {
+        val (alice, ta) = seedUser()
+        val (carol, tc) = seedUser()
+        val (bob, _) = seedUser()
+        try {
+            insertNotificationAt(alice, type = "post_liked", actor = bob)
+            insertNotificationAt(carol, type = "post_liked", actor = bob)
+            // Carol blocks Bob: only Carol's row is masked; Alice's row keeps Bob's name.
+            exec("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", carol, bob)
+            listItems(ta).first.single().str("actor_username") shouldBe usernameOf(bob)
+            listItems(tc).first.single().str("actor_username") shouldBe null
+            // Mirror arm: Bob blocks Carol — again only Carol's row is masked.
+            exec("DELETE FROM user_blocks WHERE blocker_id = ?", carol)
+            exec("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", bob, carol)
+            listItems(ta).first.single().str("actor_username") shouldBe usernameOf(bob)
+            listItems(tc).first.single().str("actor_username") shouldBe null
+        } finally {
+            cleanup(alice, carol, bob)
+        }
+    }
+
+    "unread filter is served by notifications_user_unread_idx (EXPLAIN on the notifications predicate)" {
+        // Plans the list's notifications predicate alone, not the actor-identity join: index toggles
+        // penalise a join partner and make a joined EXPLAIN plan-unstable (PR #599). The LEFT JOIN
+        // cannot filter outer rows, so the outer access path is what this scenario pins.
+        // notifications_user_all_idx has the same keys (user_id, created_at DESC), so on a near-empty
+        // table the two indexes tie on cost and the choice flips between planners (CI picked the full
+        // index + a read_at filter, PR #631). Dropping it inside this rolled-back transaction leaves the
+        // partial index as the only index path: the plan then pins that the predicate implies its WHERE.
+        val (alice, _) = seedUser()
+        try {
+            val plan =
+                dataSource.connection.use { conn ->
+                    conn.autoCommit = false
+                    try {
+                        conn.createStatement().use {
+                            it.execute("SET LOCAL lock_timeout = '10s'")
+                            it.execute("SET LOCAL enable_seqscan = off")
+                            it.execute("DROP INDEX notifications_user_all_idx")
+                        }
+                        conn.prepareStatement(
+                            """
+                            EXPLAIN SELECT n.id FROM notifications n
+                             WHERE n.user_id = ? AND ${JdbcNotificationRepository.UNREAD_ONLY_PREDICATE}
+                             ORDER BY n.created_at DESC, n.id DESC LIMIT 21
+                            """.trimIndent(),
+                        ).use { ps ->
+                            ps.setObject(1, alice)
+                            ps.executeQuery().use { rs ->
+                                buildString { while (rs.next()) appendLine(rs.getString(1)) }
+                            }
+                        }
+                    } finally {
+                        conn.rollback()
+                        conn.autoCommit = true
+                    }
+                }
+            io.kotest.assertions.withClue("EXPLAIN:\n$plan") {
+                plan.contains("notifications_user_unread_idx") shouldBe true
+            }
+        } finally {
+            cleanup(alice)
+        }
+    }
+
+    "actor identity: system-originated row carries no identity" {
+        val (alice, ta) = seedUser()
+        try {
+            insertNotificationAt(alice, type = "appeal_decided", actor = null)
+            val item = listItems(ta).first.single()
+            item.str("type") shouldBe "appeal_decided"
+            item.str("actor_user_id") shouldBe null
+            item.str("actor_username") shouldBe null
+            item.str("actor_display_name") shouldBe null
+        } finally {
+            cleanup(alice)
+        }
+    }
+
+    "actor identity: suspended (is_banned) actor still resolves" {
+        val (alice, ta) = seedUser()
+        val (bob, _) = seedUser()
+        try {
+            insertNotificationAt(alice, type = "followed", actor = bob)
+            exec("UPDATE users SET is_banned = TRUE, suspended_until = NOW() + INTERVAL '7 days' WHERE id = ?", bob)
+            val item = listItems(ta).first.single()
+            item.str("actor_username") shouldBe usernameOf(bob)
+            item.str("actor_display_name") shouldBe "Notif Reader"
+        } finally {
+            cleanup(alice, bob)
+        }
+    }
+
+    "actor identity: a mixed page resolves per-row identity with exact paging" {
+        val (alice, ta) = seedUser()
+        val actors = List(4) { seedUser().first }
+        try {
+            val now = Instant.now()
+            actors.forEachIndexed { i, a -> exec("UPDATE users SET display_name = ? WHERE id = ?", "Actor $i", a) }
+            exec("UPDATE users SET is_shadow_banned = TRUE WHERE id = ?", actors[3])
+            // newest first: actors[0..3] then one system row
+            actors.forEachIndexed { i, a ->
+                insertNotificationAt(alice, type = "post_liked", actor = a, createdAt = now.minusSeconds(i.toLong() + 1))
+            }
+            insertNotificationAt(alice, type = "post_auto_hidden", actor = null, createdAt = now.minusSeconds(10))
+            val (items, cursor) = listItems(ta, "?limit=5")
+            items.size shouldBe 5
+            items.map { it.str("actor_display_name") } shouldBe listOf("Actor 0", "Actor 1", "Actor 2", null, null)
+            items.take(3).map { it.str("actor_username") } shouldBe actors.take(3).map { usernameOf(it) }
+            items.map { it.str("actor_user_id") } shouldBe actors.map { it.toString() } + listOf(null)
+            (cursor == null || cursor is kotlinx.serialization.json.JsonNull) shouldBe true
+        } finally {
+            cleanup(alice, *actors.toTypedArray())
+        }
+    }
 })
 
 private fun kotlinx.serialization.json.JsonPrimitive.contentOrNull(): String? =
