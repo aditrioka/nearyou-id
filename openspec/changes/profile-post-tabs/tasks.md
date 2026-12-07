@@ -119,14 +119,14 @@
 
 ## 7. Gate, review, verification
 
-- [ ] 7.1 Gate on fresh throwaway DB containers (`docs/13` § 5):
+- [x] 7.1 Gate on fresh throwaway DB containers (`docs/13` § 5):
   - `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`;
   - `:mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest`.
   - The iOS gate is the CI `ios-test` lane (Android-first staging push: no local iOS run).
-- [ ] 7.2 Sub-agent review, four lenses (shadow-ban / block / private-gate read paths): general + security-and-invariant, then OpenSpec + test-coverage. At most two agents in flight. Apply the findings and record the count in the PR body.
-- [ ] 7.3 Local E2E (`verify-loop`, an orchestrator-granted slot): local backend + Android emulator, main build vs branch build.
+- [x] 7.2 Sub-agent review, four lenses (shadow-ban / block / private-gate read paths): general + security-and-invariant, then OpenSpec + test-coverage. At most two agents in flight. Apply the findings and record the count in the PR body.
+- [x] 7.3 Local E2E (`verify-loop`, an orchestrator-granted slot): local backend + Android emulator, main build vs branch build.
   - Flow: self profile header (count / location / join) → Postingan → delete own post → Disukai list → other-user profile Postingan → private gated profile → follow → list opens.
   - Annotated SEBELUM/SESUDAH evidence; never committed.
 - [ ] 7.4 Pre-archive staging check (docs/11 § 5 DoD #4): the backend is runtime-impacting (two endpoints + profile fields + the search gate). Default: a branch deploy to staging before archive, sequenced with the operator because sibling sessions share the one staging service. Then smoke both endpoints and the profile fields (and record the smoke log in the PR body). Post-merge smoke on the automatic `main` deploy only on a recorded operator opt-out.
 - [ ] 7.5 At archive, write the Purposes for the new `profile-post-lists` and `mobile-profile-post-tabs` specs (the "TBD - created by archiving" gate), and refresh the `mobile-profile` / `user-profile-read` / `private-profile` / `mobile-post-deletion` Purposes for the new fields, tabs and gates (including the `mobile-post-deletion` "instantiated by the Nearby and Global feed ViewModels" wording).
-- [ ] 7.6 Review-verified (not unit-testable): `private-profile` "No other new private-hiding field or endpoint is introduced" is checked by the 7.2 security lens against the diff.
+- [x] 7.6 Review-verified (not unit-testable): `private-profile` "No other new private-hiding field or endpoint is introduced" is checked by the 7.2 security lens against the diff.
