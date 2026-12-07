@@ -22,8 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.auth.SelfUserIdProvider
@@ -78,8 +76,8 @@ internal class ProfilePostsCallbacks(
  * Postingan / Disukai tab row and the selected tab's state, all passed through the shared [PostFeedList] header
  * slot, then that tab's cards. Each tab is its own [ProfilePostsViewModel] keyed in the hosting entry's store
  * (docs/11 § 2.2); Disukai is created only on its first selection, and each tab keeps its loaded list across
- * switches. Pull re-reads the header and reloads the selected list; `ON_RESUME` silently refreshes the selected
- * list (the VM skips it while a read is in flight or after paging).
+ * switches. Pull re-reads the header and reloads the selected list; after a screen `ON_RESUME` the shown list
+ * refreshes silently, once per resume (the VM skips it while a read is in flight or after paging).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,6 +85,7 @@ internal fun ProfileLoaded(
     profile: UserProfile,
     header: @Composable (modifier: Modifier, onBlock: () -> Unit, onReport: () -> Unit) -> Unit,
     settledFollowedByViewer: StateFlow<Boolean?>,
+    resumeEpoch: StateFlow<Int>,
     onRefreshProfile: () -> Unit,
     onBlockConfirmed: () -> Unit,
     onReportSubmitted: (ReportReasonCategory, String?) -> Unit,
@@ -101,6 +100,7 @@ internal fun ProfileLoaded(
     val postDeleteRepository = koinInject<PostDeleteRepository>()
 
     var selectedTab by rememberSaveable { mutableStateOf(TAB_POSTS) }
+    val epoch by resumeEpoch.collectAsState()
     var likedOpened by rememberSaveable { mutableStateOf(false) }
 
     val postsViewModel =
@@ -115,6 +115,7 @@ internal fun ProfileLoaded(
                 postDeleteRepository,
                 // The self list has no follow gate; another user's list re-reads on a SETTLED follow change.
                 viewerFollows = if (profile.isSelf) flowOf(null) else settledFollowedByViewer,
+                initialResumeEpoch = epoch,
             )
         }
     // "Disukai" is self-only (operator decision 2026-12-06) and lazy: never created for another user's profile.
@@ -130,13 +131,17 @@ internal fun ProfileLoaded(
                     blockSubmitter,
                     postDeleteRepository,
                     viewerFollows = flowOf(null),
+                    initialResumeEpoch = epoch,
                 )
             }
         } else {
             null
         }
     val listViewModel = if (selectedTab == TAB_LIKED && likedViewModel != null) likedViewModel else postsViewModel
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { listViewModel.refresh() }
+    // The resume refresh: the SHOWN list re-reads page 1 silently when a screen ON_RESUME happened since its last
+    // read. Keyed on the list too, so Disukai shown after a resume on Postingan, or after the section re-entered
+    // (its tab resets to Postingan), refreshes instead of showing its stale cached list.
+    LaunchedEffect(listViewModel, epoch) { listViewModel.onShown(epoch) }
     // A server-confirmed own-post delete (either list) silently re-reads the header, so its post count and
     // location follow; the count itself is never adjusted locally.
     val postsHeaderStale by postsViewModel.headerStale.collectAsState()

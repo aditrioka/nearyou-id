@@ -144,7 +144,7 @@ fun ProfileScreen(
 
     // Re-read on every resume (a return from Settings after a username change, a section switch, a
     // foreground return) — the VM no-ops the first resume while its init load is in flight (#498).
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onResume() }
 
     // One-shot navigate-back after a successful block (other-user overlay only).
     LaunchedEffect(uiState.navigateBack) {
@@ -189,6 +189,7 @@ fun ProfileScreen(
             ProfileBody(
                 uiState = uiState,
                 settledFollowedByViewer = viewModel.settledFollowedByViewer,
+                resumeEpoch = viewModel.resumeEpoch,
                 onRefreshProfile = viewModel::refresh,
                 onToggleFollow = viewModel::onToggleFollow,
                 onSendMessage = onSendMessage,
@@ -212,6 +213,7 @@ fun ProfileScreen(
             ProfileBody(
                 uiState = uiState,
                 settledFollowedByViewer = viewModel.settledFollowedByViewer,
+                resumeEpoch = viewModel.resumeEpoch,
                 onRefreshProfile = viewModel::refresh,
                 onToggleFollow = viewModel::onToggleFollow,
                 onSendMessage = onSendMessage,
@@ -259,6 +261,7 @@ private fun SelfProfileHeader(onSettings: () -> Unit) {
 private fun ProfileBody(
     uiState: ProfileUiState,
     settledFollowedByViewer: StateFlow<Boolean?>,
+    resumeEpoch: StateFlow<Int>,
     onRefreshProfile: () -> Unit,
     onToggleFollow: () -> Unit,
     onSendMessage: (() -> Unit)?,
@@ -298,6 +301,7 @@ private fun ProfileBody(
                     )
                 },
                 settledFollowedByViewer = settledFollowedByViewer,
+                resumeEpoch = resumeEpoch,
                 onRefreshProfile = onRefreshProfile,
                 onBlockConfirmed = onBlockConfirmed,
                 onReportSubmitted = onReportSubmitted,

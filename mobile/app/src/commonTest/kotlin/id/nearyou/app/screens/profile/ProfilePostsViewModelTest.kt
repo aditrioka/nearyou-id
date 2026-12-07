@@ -60,6 +60,7 @@ class ProfilePostsViewModelTest {
         blockSubmitter: FakeBlockSubmitter = FakeBlockSubmitter(),
         likeFlow: FakeLikeFlow = FakeLikeFlow(),
         viewerFollows: MutableStateFlow<Boolean?> = MutableStateFlow(null),
+        initialResumeEpoch: Int = 0,
     ) = ProfilePostsViewModel(
         source = source,
         flow = flow,
@@ -69,6 +70,7 @@ class ProfilePostsViewModelTest {
         blockSubmitter = blockSubmitter,
         postDeleteRepository = deleteBackend.repository,
         viewerFollows = viewerFollows,
+        initialResumeEpoch = initialResumeEpoch,
     ).also { it.activateUiState() }
 
     private fun loaded(
@@ -175,6 +177,24 @@ class ProfilePostsViewModelTest {
         assertEquals(30, viewModel.ids().size, "and resets paging")
         viewModel.refresh()
         assertEquals(4, flow.userPostsCalls.size, "after the reset a resume refreshes again")
+    }
+
+    @Test
+    fun onShown_refreshesOncePerNewerResumeEpoch_andANewListStartsCurrent() {
+        val flow = FakeProfilePostsFlow(likedPosts = loaded(fakeGlobalPost(id = "old")))
+        val viewModel = vm(flow, ProfilePostsSource.Liked, initialResumeEpoch = 2)
+        viewModel.onShown(2)
+        assertEquals(1, flow.likedPostsCalls.size, "a list created at the current epoch is already fresh")
+
+        flow.likedPosts = loaded(fakeGlobalPost(id = "new"), fakeGlobalPost(id = "old"))
+        viewModel.onShown(3)
+        assertEquals(2, flow.likedPostsCalls.size, "shown at a newer epoch: one silent re-read")
+        assertEquals(listOf("new", "old"), viewModel.ids())
+        assertFalse(viewModel.isRefreshing.value, "the resume re-read shows no indicator")
+
+        viewModel.onShown(3)
+        viewModel.onShown(1)
+        assertEquals(2, flow.likedPostsCalls.size, "the same or an older epoch never re-reads")
     }
 
     @Test

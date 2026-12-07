@@ -14,6 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -99,13 +100,31 @@ class ProfileViewModel(
         }
     }
 
+    private val _resumeEpoch = MutableStateFlow(0)
+
+    /** Bumped on every screen `ON_RESUME` ([onResume]), even when the header re-read itself is skipped. Read-only
+     *  sibling input for the profile post lists (docs/11 § 2.2): a list shown at a newer epoch than its last read
+     *  re-reads silently, so Disukai shown after a resume (or after the Profil section re-enters and its tab
+     *  resets to Postingan) is never a stale cached list (profile-post-tabs). */
+    val resumeEpoch: StateFlow<Int> = _resumeEpoch.asStateFlow()
+
+    /** The screen's `ON_RESUME`: bump [resumeEpoch], then [refresh] the header. */
+    fun onResume() {
+        _resumeEpoch.value += 1
+        refresh()
+    }
+
     /** Silent re-read driven by the screen on every `ON_RESUME` (the `LocationGateViewModel.refresh` idiom),
      *  so a return from another screen — e.g. a username change in Settings — shows fresh data (#498). Keeps
      *  the current phase mounted (no Loading flash); a failed re-read changes nothing. No-op during the
      *  initial load (the first resume lands while it is in flight), an in-flight follow, or a refresh already
      *  running; a follow tap cancels a running one — so a re-read never overlaps a follow and a stale GET can
      *  never undo a just-settled toggle. */
-    fun refresh() {
+    fun refresh() = reRead(keepSettledFollow = false)
+
+    // keepSettledFollow: the re-read after a settled follow toggle keeps the toggle's result as the shown follow
+    // state (the POST already succeeded), so only the header fields it gates (the city) and the counts follow.
+    private fun reRead(keepSettledFollow: Boolean) {
         val current = state.value
         if (current.isInitialLoad || current.isFollowInFlight || refreshJob?.isActive == true) return
         val id = resolvedUserId ?: return
@@ -113,7 +132,7 @@ class ProfileViewModel(
             viewModelScope.launch {
                 val outcome = flow.loadProfile(id)
                 if (outcome == ProfileOutcome.NetworkError) return@launch
-                state.update { it.copy(outcome = outcome, optimisticFollowed = null) }
+                state.update { it.copy(outcome = outcome, optimisticFollowed = if (keepSettledFollow) it.optimisticFollowed else null) }
             }
     }
 
@@ -141,6 +160,9 @@ class ProfileViewModel(
                     message = settled.message ?: s.message,
                 )
             }
+            // A follow change the server accepted re-reads the header silently: the header city is follower-gated
+            // on an effectively-private profile (profile-post-tabs), so it appears on follow and leaves on unfollow.
+            if (settled.followed != currentlyFollowed) reRead(keepSettledFollow = true)
         }
     }
 

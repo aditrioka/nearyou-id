@@ -66,6 +66,7 @@ class ProfilePostsViewModel(
     blockSubmitter: BlockSubmitter,
     postDeleteRepository: PostDeleteRepository,
     viewerFollows: Flow<Boolean?>,
+    initialResumeEpoch: Int = 0,
 ) : ViewModel() {
     private val outcome = MutableStateFlow<ProfilePostsOutcome?>(null)
     private val initialLoad = MutableStateFlow(true)
@@ -161,6 +162,10 @@ class ProfilePostsViewModel(
     // Declared before `init`, whose initial load writes them.
     private var loading = false
 
+    // The latest screen-resume epoch (ProfileViewModel.resumeEpoch) this list has read at. A new list starts
+    // current: its initial read is fresh.
+    private var seenResumeEpoch = initialResumeEpoch
+
     // A follow-driven or pull re-read requested while one is in flight runs once that one lands (e.g. a follow
     // that settles during the initial load), so the newest gate state always wins. `pendingIndicator` carries a
     // queued pull's indicator onto that re-read.
@@ -255,6 +260,14 @@ class ProfilePostsViewModel(
      */
     fun refresh() {
         if (!paged && !loading) requestLoad(showIndicator = false)
+    }
+
+    /** The list is shown at screen-resume [epoch]: a silent [refresh] once per resume this list has not read at
+     *  (the resume itself, or the first time it is shown after one). Same skips as [refresh]. */
+    fun onShown(epoch: Int) {
+        if (epoch <= seenResumeEpoch) return
+        seenResumeEpoch = epoch
+        refresh()
     }
 
     private suspend fun fetch(cursor: String?): ProfilePostsOutcome =

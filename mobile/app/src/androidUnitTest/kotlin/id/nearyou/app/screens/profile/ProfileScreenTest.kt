@@ -678,6 +678,52 @@ class ProfileScreenTest {
         }
     }
 
+    // E2E finding: a bottom-nav round trip takes the Profil section out of composition, so its tab resets to
+    // Postingan while the retained Disukai VM keeps its list. The resume that brought the section back must
+    // still reach Disukai the next time it is shown (once), instead of leaving its stale cached list.
+    @Test
+    fun disukai_shownAfterTheSectionReEnters_refreshesOnce_andAPlainTabSwitchReadsNothing() =
+        runComposeUiTest {
+            installKoin(
+                selfLoaded(),
+                posts =
+                    FakeProfilePostsFlow(
+                        userPosts = page(fakeGlobalPost(id = "p1", content = "MY_POST", authorUserId = "self-1")),
+                        likedPosts = page(fakeGlobalPost(id = "l1", content = "LIKED_POST")),
+                    ),
+            )
+            var shown by mutableStateOf(true)
+            setContent { if (shown) SelfProfile() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("MY_POST").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(PROFILE_TAB_LIKED_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("LIKED_POST").fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(1, postsFake.likedPostsCalls.size)
+
+            // A post is liked elsewhere, then the user comes back to Profil.
+            postsFake.likedPosts = page(fakeGlobalPost(id = "l2", content = "NEW_LIKE"), fakeGlobalPost(id = "l1", content = "LIKED_POST"))
+            shown = false
+            waitForIdle()
+            shown = true
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("MY_POST").fetchSemanticsNodes().isNotEmpty() }
+            waitForIdle()
+            onNodeWithTag(PROFILE_TAB_POSTS_TAG).assertIsSelected() // the tab reset with the section
+            assertEquals(1, postsFake.likedPostsCalls.size, "the hidden Disukai list is not read on the resume")
+
+            onNodeWithTag(PROFILE_TAB_LIKED_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("NEW_LIKE").fetchSemanticsNodes().isNotEmpty() }
+            waitForIdle()
+            assertEquals(2, postsFake.likedPostsCalls.size, "shown after the resume: exactly one re-read")
+
+            onNodeWithTag(PROFILE_TAB_POSTS_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("MY_POST").fetchSemanticsNodes().isNotEmpty() }
+            val userReads = postsFake.userPostsCalls.size
+            onNodeWithTag(PROFILE_TAB_LIKED_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("NEW_LIKE").fetchSemanticsNodes().isNotEmpty() }
+            waitForIdle()
+            assertEquals(2, postsFake.likedPostsCalls.size, "a plain tab switch reads nothing")
+            assertEquals(userReads, postsFake.userPostsCalls.size)
+        }
+
     @Test
     fun cardTap_inDisukai_opensPostDetailWithTheCardFields_andNoDistance() =
         runComposeUiTest {
