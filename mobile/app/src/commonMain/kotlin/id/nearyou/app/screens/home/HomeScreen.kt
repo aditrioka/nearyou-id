@@ -258,7 +258,7 @@ private fun NearbyTimelinePost.toTarget(): PostDetailTarget =
         imageUrl = imageUrl,
     )
 
-private fun GlobalTimelinePost.toTarget(): PostDetailTarget =
+internal fun GlobalTimelinePost.toTarget(): PostDetailTarget =
     PostDetailTarget(
         postId = id,
         content = content,

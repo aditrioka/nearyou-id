@@ -1,6 +1,8 @@
 package id.nearyou.app.user
 
 import id.nearyou.app.core.domain.lint.AllowMissingBlockJoin
+import id.nearyou.app.core.domain.lint.AllowRawPostsRead
+import id.nearyou.app.infra.repo.effectivePrivateSql
 import id.nearyou.data.repository.UserProfileReader
 import id.nearyou.data.repository.UserProfileRow
 import java.sql.ResultSet
@@ -66,13 +68,15 @@ class JdbcUserProfileReader(
             conn.prepareStatement(SQL_OTHER).use { ps ->
                 // followed_by_viewer EXISTS subquery
                 ps.setObject(1, viewerId)
+                // location_city private gate: the viewer's follow of the target
+                ps.setObject(2, viewerId)
                 // target id
-                ps.setObject(2, targetId)
+                ps.setObject(3, targetId)
                 // bidirectional user_blocks exclusion (viewer->target OR target->viewer)
-                ps.setObject(3, viewerId)
-                ps.setObject(4, targetId)
+                ps.setObject(4, viewerId)
                 ps.setObject(5, targetId)
-                ps.setObject(6, viewerId)
+                ps.setObject(6, targetId)
+                ps.setObject(7, viewerId)
                 ps.executeQuery().use { rs ->
                     if (!rs.next()) return null
                     return rs.toRow(isSelf = false)
@@ -98,6 +102,10 @@ class JdbcUserProfileReader(
             isPremium = getBoolean("is_premium"),
             isPrivate = if (isSelf) getBoolean("is_private") else null,
             usernameLastChangedAt = if (isSelf) getTimestamp("username_last_changed_at")?.toInstant() else null,
+            postCount = getLong("post_count"),
+            // users.created_at is nullable in V2 (DEFAULT NOW(), no NOT NULL).
+            joinedAt = getTimestamp("joined_at")?.toInstant(),
+            locationCity = getString("location_city"),
         )
 
     private companion object {
@@ -115,10 +123,18 @@ class JdbcUserProfileReader(
          * but a self read needs no `user_blocks` predicate (you cannot block yourself) and MUST NOT be
          * shadow-ban-filtered (a shadow-banned viewer must still see their own profile). Precedent:
          * `JdbcActorUsernameLookup`.
+         *
+         * `profile-post-tabs`: `post_count` / `location_city` read the caller's own non-deleted raw `posts`
+         * (the own-content path, so an auto-hidden post counts for its author and a shadow-banned caller still
+         * sees theirs), matching the own post list. `is_private` is the shared effective-private fragment.
          */
         @AllowMissingBlockJoin(
             "own-profile-read: self read of raw users — a shadow-banned viewer must see their own " +
                 "profile; no block predicate because you cannot block yourself",
+        )
+        @AllowRawPostsRead(
+            "own-profile-read: post_count / location_city over the caller's own raw posts (author_id = u.id, " +
+                "deleted_at IS NULL) — the own-content path the caller's own post list uses",
         )
         val SQL_SELF =
             """
@@ -129,11 +145,15 @@ class JdbcUserProfileReader(
                    (SELECT COUNT(*) FROM follows WHERE followee_id = u.id) AS follower_count,
                    (SELECT COUNT(*) FROM follows WHERE follower_id = u.id) AS following_count,
                    (u.subscription_status = 'premium_active') AS is_premium,
-                   (
-                       (u.private_profile_opt_in AND u.subscription_status IN ('premium_active', 'premium_billing_retry'))
-                       OR (u.privacy_flip_scheduled_at IS NOT NULL AND u.privacy_flip_scheduled_at > now())
-                   ) AS is_private,
-                   u.username_last_changed_at
+                   ${effectivePrivateSql("u")} AS is_private,
+                   u.username_last_changed_at,
+                   (SELECT COUNT(*) FROM posts sp WHERE sp.author_id = u.id AND sp.deleted_at IS NULL) AS post_count,
+                   u.created_at AS joined_at,
+                   (SELECT NULLIF(sp.city_name, '')
+                      FROM posts sp
+                     WHERE sp.author_id = u.id AND sp.deleted_at IS NULL
+                     ORDER BY sp.created_at DESC, sp.id DESC
+                     LIMIT 1) AS location_city
               FROM users u
              WHERE u.id = ?
             """.trimIndent()
@@ -144,6 +164,11 @@ class JdbcUserProfileReader(
          * `ChatRepository.isBlockedBidirectional`. NOTE this predicate is a CORRECTNESS guardrail,
          * not a lint one — `visible_users` does not match `BlockExclusionJoinRule`'s pattern, so the
          * both-direction 404 tests are the real guardrail.
+         *
+         * `profile-post-tabs`: `post_count` and `location_city` read the same `visible_posts` set the post list
+         * shows. The count is viewer-independent; the location is NULL when the target is effectively private
+         * (the shared fragment, grace included) and the viewer does not follow them, so the header never
+         * reveals a location the list hides.
          */
         val SQL_OTHER =
             """
@@ -154,7 +179,19 @@ class JdbcUserProfileReader(
                    (SELECT COUNT(*) FROM follows WHERE followee_id = vu.id) AS follower_count,
                    (SELECT COUNT(*) FROM follows WHERE follower_id = vu.id) AS following_count,
                    EXISTS (SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = vu.id) AS followed_by_viewer,
-                   (vu.subscription_status = 'premium_active') AS is_premium
+                   (vu.subscription_status = 'premium_active') AS is_premium,
+                   (SELECT COUNT(*) FROM visible_posts vp WHERE vp.author_id = vu.id) AS post_count,
+                   vu.created_at AS joined_at,
+                   CASE
+                       WHEN ${effectivePrivateSql("vu")}
+                            AND NOT EXISTS (SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = vu.id)
+                       THEN NULL
+                       ELSE (SELECT NULLIF(vp.city_name, '')
+                               FROM visible_posts vp
+                              WHERE vp.author_id = vu.id
+                              ORDER BY vp.created_at DESC, vp.id DESC
+                              LIMIT 1)
+                   END AS location_city
               FROM visible_users vu
              WHERE vu.id = ?
                AND NOT EXISTS (

@@ -6,6 +6,7 @@ import id.nearyou.app.common.InvalidCursorException
 import id.nearyou.app.common.decodeCursor
 import id.nearyou.app.common.encodeCursor
 import id.nearyou.app.image.ImageDeliveryUrls
+import id.nearyou.app.infra.repo.TimelineRow
 import id.nearyou.app.post.LocationOutOfBoundsException
 import id.nearyou.app.subscription.isPremiumStatus
 import io.ktor.http.HttpStatusCode
@@ -90,8 +91,10 @@ data class GlobalPostDto(
     val authorUsername: String,
     val authorDisplayName: String,
     val content: String,
-    val latitude: Double,
-    val longitude: Double,
+    // Always present on Global; null/omitted (explicitNulls=false) on the profile post lists, which never
+    // expose an author's coordinate history (profile-post-tabs design D8).
+    val latitude: Double? = null,
+    val longitude: Double? = null,
     @SerialName("city_name") val cityName: String,
     val createdAt: String,
     @SerialName("liked_by_viewer") val likedByViewer: Boolean,
@@ -101,6 +104,29 @@ data class GlobalPostDto(
     // bare fields); coordinate-independent (no PII). Built server-side via the shared builder.
     val imageUrl: String? = null,
 )
+
+/**
+ * The one `TimelineRow → GlobalPostDto` mapping: the Global feed passes [withCoordinates] = true (wire
+ * unchanged); the profile post lists pass false, so `latitude` / `longitude` are omitted.
+ */
+internal fun TimelineRow.toGlobalPostDto(
+    imageUrls: ImageDeliveryUrls,
+    withCoordinates: Boolean,
+): GlobalPostDto =
+    GlobalPostDto(
+        id = id.toString(),
+        authorUserId = authorId.toString(),
+        authorUsername = authorUsername,
+        authorDisplayName = authorDisplayName,
+        content = content,
+        latitude = if (withCoordinates) latitude else null,
+        longitude = if (withCoordinates) longitude else null,
+        cityName = cityName.orEmpty(),
+        createdAt = createdAt.toString(),
+        likedByViewer = likedByViewer,
+        replyCount = replyCount,
+        imageUrl = imageUrls.forImage(imageId),
+    )
 
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -364,23 +390,7 @@ fun Application.globalTimelineRoutes(
                         rateLimiter.postIncrement(principal, sanitizedSessionId, page.rows.size)
                         call.respond(
                             GlobalResponse(
-                                posts =
-                                    page.rows.map {
-                                        GlobalPostDto(
-                                            id = it.id.toString(),
-                                            authorUserId = it.authorId.toString(),
-                                            authorUsername = it.authorUsername,
-                                            authorDisplayName = it.authorDisplayName,
-                                            content = it.content,
-                                            latitude = it.latitude,
-                                            longitude = it.longitude,
-                                            cityName = it.cityName.orEmpty(),
-                                            createdAt = it.createdAt.toString(),
-                                            likedByViewer = it.likedByViewer,
-                                            replyCount = it.replyCount,
-                                            imageUrl = imageUrls.forImage(it.imageId),
-                                        )
-                                    },
+                                posts = page.rows.map { it.toGlobalPostDto(imageUrls, withCoordinates = true) },
                                 nextCursor = page.nextCursor?.let(::encodeCursor),
                                 upsell = if (outcome.softCapReached) Upsell(soft = true) else null,
                             ),

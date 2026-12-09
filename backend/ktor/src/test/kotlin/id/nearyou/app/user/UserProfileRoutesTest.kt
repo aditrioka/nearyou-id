@@ -139,10 +139,56 @@ class UserProfileRoutesTest : StringSpec({
         }
     }
 
-    // follows / user_blocks FK to users is ON DELETE CASCADE — deleting users cleans child rows.
+    // profile-post-tabs: a post at deep-ocean coordinates (no kabupaten polygon, far from the timeline suites'
+    // Jakarta seeds) with an explicit city (the V11 trigger keeps a supplied city_name) and created_at.
+    fun seedPost(
+        author: UUID,
+        createdAt: Instant,
+        city: String? = null,
+        autoHidden: Boolean = false,
+        deleted: Boolean = false,
+    ): UUID {
+        val id = UUID.randomUUID()
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(
+                """
+                INSERT INTO posts (id, author_id, content, display_location, actual_location, city_name,
+                                   is_auto_hidden, deleted_at, created_at)
+                VALUES (?, ?, 'profile post', ST_SetSRID(ST_MakePoint(105.0, -10.5), 4326)::geography,
+                        ST_SetSRID(ST_MakePoint(105.0, -10.5), 4326)::geography, ?, ?, ?, ?)
+                """.trimIndent(),
+            ).use { ps ->
+                ps.setObject(1, id)
+                ps.setObject(2, author)
+                ps.setString(3, city)
+                ps.setBoolean(4, autoHidden)
+                ps.setTimestamp(5, if (deleted) Timestamp.from(createdAt) else null)
+                ps.setTimestamp(6, Timestamp.from(createdAt.truncatedTo(ChronoUnit.MICROS)))
+                ps.executeUpdate()
+            }
+        }
+        return id
+    }
+
+    fun setJoinedAt(
+        user: UUID,
+        at: Instant,
+    ) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("UPDATE users SET created_at = ? WHERE id = ?").use { ps ->
+                ps.setTimestamp(1, Timestamp.from(at))
+                ps.setObject(2, user)
+                ps.executeUpdate()
+            }
+        }
+    }
+
+    // follows / user_blocks FK to users is ON DELETE CASCADE — deleting users cleans child rows. posts.author_id
+    // is ON DELETE RESTRICT (V4), so a user's posts go first.
     fun cleanup(vararg ids: UUID) {
         dataSource.connection.use { conn ->
             conn.createStatement().use { st ->
+                ids.forEach { st.executeUpdate("DELETE FROM posts WHERE author_id = '$it'") }
                 ids.forEach { st.executeUpdate("DELETE FROM users WHERE id = '$it'") }
             }
         }
@@ -211,6 +257,10 @@ class UserProfileRoutesTest : StringSpec({
                 o.long("followerCount") shouldBe 0L
                 o.long("followingCount") shouldBe 0L
                 o.bool("isPremium") shouldBe false
+                // profile-post-tabs: the header fields — no posts yet, a join instant, no location.
+                o.long("postCount") shouldBe 0L
+                Instant.parse(o.str("joinedAt")) // parses as an ISO-8601 instant
+                o.hasKey("locationCity") shouldBe false
                 // explicitNulls=false → self-only isPrivate is OMITTED on an other-user read.
                 o.isAbsentOrNull("isPrivate") shouldBe true
                 o.hasKey("isPrivate") shouldBe false
@@ -468,6 +518,123 @@ class UserProfileRoutesTest : StringSpec({
             }
         } finally {
             cleanup(viewer.id)
+        }
+    }
+
+    // ---- profile-post-tabs (user-profile-read: postCount / joinedAt / locationCity) ----
+
+    val t0 = Instant.parse("2026-03-01T08:00:00Z")
+
+    "ppt 1.4 postCount — other excludes auto-hidden + deleted; self counts its auto-hidden post" {
+        val viewer = seedUser()
+        val target = seedUser()
+        try {
+            repeat(3) { seedPost(target.id, t0.plusSeconds(it.toLong())) }
+            seedPost(target.id, t0.plusSeconds(10), autoHidden = true)
+            seedPost(target.id, t0.plusSeconds(11), deleted = true)
+            withApp {
+                getProfile("/api/v1/users/${target.id}", viewer.token).second.obj().long("postCount") shouldBe 3L
+                getProfile("/api/v1/users/${target.id}", target.token).second.obj().long("postCount") shouldBe 4L
+            }
+        } finally {
+            cleanup(viewer.id, target.id)
+        }
+    }
+
+    "ppt 1.4 joinedAt round-trips users.created_at" {
+        val viewer = seedUser()
+        val target = seedUser()
+        try {
+            setJoinedAt(target.id, Instant.parse("2026-02-14T03:00:00Z"))
+            withApp {
+                getProfile("/api/v1/users/${target.id}", viewer.token).second.obj().str("joinedAt") shouldBe "2026-02-14T03:00:00Z"
+            }
+        } finally {
+            cleanup(viewer.id, target.id)
+        }
+    }
+
+    "ppt 1.4 location — the newest visible post's city; a newer auto-hidden post's city reaches only its author" {
+        val viewer = seedUser()
+        val target = seedUser()
+        try {
+            seedPost(target.id, t0, city = "Jakarta Selatan")
+            seedPost(target.id, t0.plusSeconds(60), city = "Bandung", autoHidden = true)
+            withApp {
+                getProfile("/api/v1/users/${target.id}", viewer.token).second.obj().str("locationCity") shouldBe "Jakarta Selatan"
+                getProfile("/api/v1/users/${target.id}", target.token).second.obj().str("locationCity") shouldBe "Bandung"
+            }
+        } finally {
+            cleanup(viewer.id, target.id)
+        }
+    }
+
+    "ppt 1.4 location — a newest post with a NULL or empty city yields no key" {
+        val viewer = seedUser()
+        val nullCity = seedUser()
+        val emptyCity = seedUser()
+        try {
+            seedPost(nullCity.id, t0, city = "Jakarta Selatan")
+            seedPost(nullCity.id, t0.plusSeconds(60), city = null) // deep ocean: the trigger leaves it NULL
+            seedPost(emptyCity.id, t0, city = "Jakarta Selatan")
+            seedPost(emptyCity.id, t0.plusSeconds(60), city = "")
+            withApp {
+                getProfile("/api/v1/users/${nullCity.id}", viewer.token).second.obj().hasKey("locationCity") shouldBe false
+                getProfile("/api/v1/users/${emptyCity.id}", viewer.token).second.obj().hasKey("locationCity") shouldBe false
+            }
+        } finally {
+            cleanup(viewer.id, nullCity.id, emptyCity.id)
+        }
+    }
+
+    "ppt 1.4 private gate — the location is hidden from a non-follower, shown to a follower; postCount stays" {
+        val viewer = seedUser()
+        val follower = seedUser()
+        val target = seedUser(subscriptionStatus = "premium_active", privateOptIn = true)
+        follow(follower.id, target.id)
+        try {
+            seedPost(target.id, t0, city = "Jakarta Selatan")
+            seedPost(target.id, t0.plusSeconds(1), city = "Jakarta Selatan")
+            withApp {
+                val gated = getProfile("/api/v1/users/${target.id}", viewer.token).second.obj()
+                gated.hasKey("locationCity") shouldBe false
+                gated.long("postCount") shouldBe 2L
+                getProfile("/api/v1/users/${target.id}", follower.token).second.obj().str("locationCity") shouldBe "Jakarta Selatan"
+            }
+        } finally {
+            cleanup(viewer.id, follower.id, target.id)
+        }
+    }
+
+    "ppt 1.4 private gate — the grace window hides the location; a stale Free opt-in does not" {
+        val viewer = seedUser()
+        val grace = seedUser(privateOptIn = true, privacyFlipAt = Instant.now().plus(1, ChronoUnit.DAYS))
+        val stale = seedUser(privateOptIn = true)
+        try {
+            seedPost(grace.id, t0, city = "Jakarta Selatan")
+            seedPost(stale.id, t0, city = "Jakarta Selatan")
+            withApp {
+                getProfile("/api/v1/users/${grace.id}", viewer.token).second.obj().hasKey("locationCity") shouldBe false
+                getProfile("/api/v1/users/${stale.id}", viewer.token).second.obj().str("locationCity") shouldBe "Jakarta Selatan"
+            }
+        } finally {
+            cleanup(viewer.id, grace.id, stale.id)
+        }
+    }
+
+    "ppt 1.4 no posts — postCount 0 and no location on the self and other reads" {
+        val viewer = seedUser()
+        val target = seedUser()
+        try {
+            withApp {
+                for (token in listOf(viewer.token, target.token)) {
+                    val o = getProfile("/api/v1/users/${target.id}", token).second.obj()
+                    o.long("postCount") shouldBe 0L
+                    o.hasKey("locationCity") shouldBe false
+                }
+            }
+        } finally {
+            cleanup(viewer.id, target.id)
         }
     }
 

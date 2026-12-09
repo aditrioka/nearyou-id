@@ -85,8 +85,9 @@ class JdbcSearchRepository(
     }
 
     companion object {
-        // Verbatim from docs/05-Implementation.md:1163-1181 — DO NOT paraphrase.
-        // Any change here MUST also amend the canonical doc and the spec scenario.
+        // Verbatim from docs/05-Implementation.md § Search Implementation — DO NOT paraphrase.
+        // Any change here MUST also amend the canonical doc and the spec scenario. The private gate is the
+        // shared effective-private fragment (grace term included, `profile-post-tabs` found-while fix).
         // Hard-bound LIMIT 20 (PAGE_SIZE).
         internal val CANONICAL_FTS_QUERY: String =
             """
@@ -112,8 +113,7 @@ class JdbcSearchRepository(
                        SELECT blocker_id FROM user_blocks WHERE blocked_id = ?
                    )
                AND (
-                       u.private_profile_opt_in = FALSE
-                    OR u.subscription_status NOT IN ('premium_active', 'premium_billing_retry')
+                       NOT ${effectivePrivateSql("u")}
                     OR EXISTS (
                            SELECT 1 FROM follows f
                             WHERE f.follower_id = ? AND f.followee_id = u.id

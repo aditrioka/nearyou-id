@@ -148,6 +148,7 @@ import id.nearyou.app.infra.repo.JdbcPostRepository
 import id.nearyou.app.infra.repo.JdbcPostsFollowingRepository
 import id.nearyou.app.infra.repo.JdbcPostsGlobalRepository
 import id.nearyou.app.infra.repo.JdbcPostsTimelineRepository
+import id.nearyou.app.infra.repo.JdbcProfilePostsRepository
 import id.nearyou.app.infra.repo.JdbcRefreshTokenRepository
 import id.nearyou.app.infra.repo.JdbcRejectedIdentifierRepository
 import id.nearyou.app.infra.repo.JdbcReportRepository
@@ -239,6 +240,7 @@ import id.nearyou.app.user.JdbcUserFcmTokenReader
 import id.nearyou.app.user.JdbcUserProfileReader
 import id.nearyou.app.user.JdbcUsernameHistoryRepository
 import id.nearyou.app.user.PrivateProfileRepository
+import id.nearyou.app.user.ProfilePostsService
 import id.nearyou.app.user.UserProfileService
 import id.nearyou.app.user.UserProfileUpdateRepository
 import id.nearyou.app.user.UserProfileUpdateService
@@ -248,6 +250,7 @@ import id.nearyou.app.user.consentRoutes
 import id.nearyou.app.user.fcmTokenRoutes
 import id.nearyou.app.user.hideDistanceRoutes
 import id.nearyou.app.user.privateProfileRoutes
+import id.nearyou.app.user.profilePostsRoutes
 import id.nearyou.app.user.userProfileRoutes
 import id.nearyou.app.user.userProfileUpdateRoutes
 import id.nearyou.app.user.userUsernameRoutes
@@ -1087,6 +1090,8 @@ fun Application.module() {
     val singlePostRepository: SinglePostRepository = JdbcSinglePostRepository(dataSource)
     val postReadService = PostReadService(singlePostRepository, readImageDeliveryUrls, dbDispatchers.db)
     val globalTimelineService = GlobalTimelineService(postsGlobalRepository, dbDispatchers.db)
+    // profile-post-tabs: the profile post lists (no timeline read limiter, operator decision 2026-12-06).
+    val profilePostsService = ProfilePostsService(JdbcProfilePostsRepository(dataSource), dbDispatchers.db)
     // Per `timeline-read-rate-limit` capability: shared across all three timeline
     // routes. Stateless above the Redis seam, so a single Koin binding suffices.
     val timelineReadRateLimiter = TimelineReadRateLimiter(rateLimiter, dbDispatchers.db)
@@ -1376,6 +1381,7 @@ fun Application.module() {
     timelineRoutes(nearbyTimelineService, timelineReadRateLimiter, readImageDeliveryUrls)
     followingTimelineRoutes(followingTimelineService, timelineReadRateLimiter, readImageDeliveryUrls)
     globalTimelineRoutes(globalTimelineService, timelineReadRateLimiter, readImageDeliveryUrls)
+    profilePostsRoutes(profilePostsService, readImageDeliveryUrls)
     reportRoutes(reportService)
     searchRoutes(searchService)
     userUsernameRoutes(usernameChangeService)

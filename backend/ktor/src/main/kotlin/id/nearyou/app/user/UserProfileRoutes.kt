@@ -27,9 +27,9 @@ import java.util.UUID
  * The 404 covers four indistinguishable causes — unknown UUID, soft-deleted, shadow-banned, and
  * blocked-in-either-direction — and is emitted as a CONSTANT, byte-identical body via `respondText`
  * (NOT `respond`) so a viewer cannot tell which cause applies, nor which direction a block runs
- * (design D4). The follow + social-list endpoints adopted this same contract in
- * `social-list-profile-summaries` — their `USER_NOT_FOUND_BODY` literal in `FollowRoutes.kt`
- * MUST stay byte-identical to the one below (cross-route byte equality is integration-tested).
+ * (design D4). The follow + social-list endpoints (`social-list-profile-summaries`) and the profile post
+ * list (`profile-post-lists`) use the same shared [USER_NOT_FOUND_BODY] (cross-route byte equality is
+ * integration-tested).
  */
 fun Application.userProfileRoutes(service: UserProfileService) {
     routing {
@@ -89,9 +89,21 @@ data class UserProfileResponse(
     val isPremium: Boolean,
     val isPrivate: Boolean?,
     val usernameLastChangedAt: String?,
+    // profile-post-tabs: the frame-3 header fields. `postCount` counts the profile post list's visibility set;
+    // `joinedAt` is `users.created_at` (ISO-8601); `locationCity` is the newest listed post's city, omitted when
+    // absent or hidden by the private gate. No defaults: `AppJson.encodeDefaults = false` would drop a
+    // `postCount` of 0 from the wire.
+    val postCount: Long,
+    val joinedAt: String?,
+    val locationCity: String?,
 )
 
-private val USER_NOT_FOUND_BODY = """{"error":{"code":"user_not_found"}}"""
+/**
+ * The constant, direction-less 404 body shared by every route that resolves a user id (the profile read, the
+ * follow + social-list routes, the profile post list): byte-identical for every unresolvable cause (unknown,
+ * soft-deleted, shadow-banned, blocked in either direction), so no response leaks which applies.
+ */
+internal const val USER_NOT_FOUND_BODY = """{"error":{"code":"user_not_found"}}"""
 
 private fun parseUserId(raw: String?): UUID? = raw?.let { runCatching { UUID.fromString(it) }.getOrNull() }
 

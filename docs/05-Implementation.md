@@ -179,7 +179,7 @@ CREATE INDEX users_privacy_flip_idx ON users(privacy_flip_scheduled_at) WHERE pr
 - `username_last_changed_at` / `privacy_flip_scheduled_at` were DESIGN-reserved at V2; both are live now (`premium-username-customization` and `privacy-flip-worker` / `private-profile` respectively).
 - `invite_code_prefix`: stable 8-char base32 = `base32(HMAC-SHA256(invite-code-secret, user_id.bytes))[0..8]`, populated at signup, resolves O(1). Implemented in `InviteCodePrefixDeriver.kt`.
 
-**Effective private** = `private_profile_opt_in = TRUE AND subscription_status IN ('premium_active', 'premium_billing_retry')`. The 72h privacy-flip-window short-circuit is shipped (`JdbcUserProfileReader`; applied by `privacy-flip-worker`). The user-facing opt-in writer is shipped too: `PATCH /api/v1/user/private-profile` (the `private-profile` capability — the sanctioned `@allow-privacy-write: user_settings` Settings-flow writer; an opt-out also clears `privacy_flip_scheduled_at`, the "confirm switch public" path). The third sanctioned writer is the admin resolve `POST /admin/privacy-flips/{user_id}/resolve` (`@allow-privacy-write: admin_resolve`): for one OVERDUE row it applies the worker's flip only when the locked `subscription_status = 'free'`, and otherwise only clears the stale schedule.
+**Effective private** = `(private_profile_opt_in = TRUE AND subscription_status IN ('premium_active', 'premium_billing_retry')) OR (privacy_flip_scheduled_at IS NOT NULL AND privacy_flip_scheduled_at > now())` — a Premium opt-in, or the 72h privacy-flip grace window after a downgrade (applied by `privacy-flip-worker`). Every private read gate interpolates the ONE shared fragment `effectivePrivateSql(alias)` (`infra/supabase/.../EffectivePrivateSql.kt`), so no gate can drift from the formula (the search gate once dropped the grace term; fixed by `profile-post-tabs`). The gates: the profile read's self `isPrivate`, the profile header's `locationCity` (other-user), the profile post list (`GET /api/v1/users/{user_id}/posts`, 403 `profile_private` for a non-follower), others' posts in the liked list, and search. Each gate is lifted by a `follows` row from the viewer; timelines, counts and the profile identity are NOT gated. The user-facing opt-in writer is shipped too: `PATCH /api/v1/user/private-profile` (the `private-profile` capability — the sanctioned `@allow-privacy-write: user_settings` Settings-flow writer; an opt-out also clears `privacy_flip_scheduled_at`, the "confirm switch public" path). The third sanctioned writer is the admin resolve `POST /admin/privacy-flips/{user_id}/resolve` (`@allow-privacy-write: admin_resolve`): for one OVERDUE row it applies the worker's flip only when the locked `subscription_status = 'free'`, and otherwise only clears the stale schedule.
 
 ---
 
@@ -442,7 +442,7 @@ CREATE INDEX follows_follower_idx ON follows(follower_id, created_at DESC);
 CREATE INDEX follows_followee_idx ON follows(followee_id, created_at DESC);
 ```
 
-**Rules**: block applies bidirectional DELETE on both rows. Following a private-profile user is allowed (server creates the row); visibility of their posts is gated by `follows` EXISTS in the query. Follow/unfollow rate limit: 50/hour.
+**Rules**: block applies bidirectional DELETE on both rows. Following a private-profile user is allowed (server creates the row); visibility of their posts is gated by `follows` EXISTS in the query — concretely in the profile post list, the profile header location, the viewer's liked list, and search (§ Effective private lists the gates; timelines are not gated). Follow/unfollow rate limit: 50/hour.
 
 ---
 
@@ -955,6 +955,68 @@ SELECT p.id,
  LIMIT 31;  -- page-size 30 + one probe row for next_cursor
 ```
 
+**Profile post lists** (`profile-post-tabs`) — mirror `infra/supabase/src/main/kotlin/id/nearyou/app/infra/repo/JdbcProfilePostsRepository.kt`; update both when changing the canonical shape. Keyset `(created_at DESC, id DESC)` (liked list: `(liked_at DESC, id DESC)`), 30 per page (the repository reads 31 to detect `nextCursor`), no coordinates selected. Read-only and **not rate-limited** (operator decision 2026-12-06), so they do not count against the timeline-read budget. No new index: the author list and the header count ride `posts_author_idx` (V20); the liked list rides `post_likes_user_idx (user_id, created_at DESC)` (V7).
+
+`GET /api/v1/users/{user_id}/posts` — another user's posts. The route first resolves access over `visible_users`: unknown / shadow-banned / soft-deleted / blocked in either direction → the constant 404 `user_not_found` body (byte-identical to the profile read); effectively private and not followed → 403 `profile_private`. Then:
+
+```sql
+SELECT p.id, p.author_id, u.username AS author_username, u.display_name AS author_display_name,
+       p.content, p.city_name, p.image_id, p.created_at,
+       (pl.user_id IS NOT NULL) AS liked_by_viewer,
+       (SELECT COUNT(*) FROM post_replies pr JOIN visible_users vu ON vu.id = pr.author_id
+         WHERE pr.post_id = p.id AND pr.deleted_at IS NULL) AS reply_count
+  FROM visible_posts p
+  JOIN visible_users u ON u.id = p.author_id
+  LEFT JOIN post_likes pl ON pl.post_id = p.id AND pl.user_id = :viewer_id
+ WHERE p.author_id = :target_id
+   AND p.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = :viewer_id)
+   AND p.author_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = :viewer_id)
+   AND (NOT effectivePrivateSql("u")   -- re-checked here, not only in the access step
+        OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = :viewer_id AND f.followee_id = p.author_id))
+   AND (p.created_at, p.id) < (:cursor_created_at, :cursor_id)   -- page 2+
+ ORDER BY p.created_at DESC, p.id DESC
+ LIMIT 31;
+```
+
+When `:target_id = :viewer_id` the route takes the **own-content path** instead (`@AllowRawPostsRead`): the same projection over raw `posts JOIN users` with `p.author_id = :viewer_id AND p.deleted_at IS NULL` — a shadow-banned author still sees their own list, auto-hidden posts included.
+
+`GET /api/v1/user/liked-posts` — the caller's liked posts, the viewer-aware two-arm shape of Global, keyed on the like time:
+
+```sql
+SELECT p.*, TRUE AS liked_by_viewer, (/* Global reply counter */) AS reply_count
+  FROM (
+      (SELECT p.id, p.author_id, u.username AS author_username, u.display_name AS author_display_name,
+              p.content, p.city_name, p.image_id, p.created_at, pl.created_at AS liked_at
+         FROM post_likes pl
+         JOIN visible_posts p ON p.id = pl.post_id
+         JOIN users u ON u.id = p.author_id
+        WHERE pl.user_id = :viewer_id
+          AND p.author_id <> :viewer_id
+          AND p.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = :viewer_id)
+          AND p.author_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = :viewer_id)
+          AND (NOT effectivePrivateSql("u")
+               OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = :viewer_id AND f.followee_id = p.author_id))
+          AND (pl.created_at, p.id) < (:cursor_liked_at, :cursor_id)   -- page 2+
+        ORDER BY pl.created_at DESC, p.id DESC
+        LIMIT 31)
+      UNION ALL
+      (SELECT /* same columns */
+         FROM post_likes pl
+         JOIN posts p ON p.id = pl.post_id          -- own-content self arm (@AllowRawPostsRead)
+         JOIN users u ON u.id = p.author_id
+        WHERE pl.user_id = :viewer_id
+          AND p.author_id = :viewer_id
+          AND p.deleted_at IS NULL
+          AND (pl.created_at, p.id) < (:cursor_liked_at, :cursor_id)   -- page 2+
+        ORDER BY pl.created_at DESC, p.id DESC
+        LIMIT 31)
+  ) p
+ ORDER BY p.liked_at DESC, p.id DESC
+ LIMIT 31;
+```
+
+The profile read's header fields read the same sets: `postCount` = `COUNT(*)` over `visible_posts` for the target (own: raw non-deleted posts); `locationCity` = `NULLIF(city_name, '')` of the newest row in that set, NULL when the target is effectively private and not followed; `joinedAt` = `users.created_at`.
+
 `p.city_name` is populated at INSERT by the `posts_set_city_tg` BEFORE INSERT trigger (V11) running the 4-step fallback ladder against the `admin_regions` polygon set (V12). NULL `city_name` (legacy V4 row or polygon-coverage gap) serializes as `""`. Guest Global timeline omits the `user_blocks` subqueries (no viewer identity); guest read-only access is deferred.
 
 ### V11 + V12 Migration History
@@ -1005,8 +1067,8 @@ WHERE (p.content_tsv @@ plainto_tsquery('simple', :query)
   AND p.is_auto_hidden = FALSE
   AND p.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = :viewer_id)
   AND p.author_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = :viewer_id)
-  AND (u.private_profile_opt_in = FALSE
-       OR u.subscription_status NOT IN ('premium_active', 'premium_billing_retry')
+  AND (NOT ((u.private_profile_opt_in AND u.subscription_status IN ('premium_active', 'premium_billing_retry'))
+            OR (u.privacy_flip_scheduled_at IS NOT NULL AND u.privacy_flip_scheduled_at > now()))   -- effectivePrivateSql("u")
        OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = :viewer_id AND f.followee_id = u.id))
 ORDER BY rank DESC, p.created_at DESC
 LIMIT 20 OFFSET :offset;
@@ -1359,6 +1421,7 @@ Hash tag `{scope:<value>}` ensures same-scope keys land on the same Redis slot (
 | Report | 20/h |
 | Block/Unblock | 30/h |
 | Search (Premium) | 60/h |
+| Profile post list / liked list (`profile-post-tabs`) | no limit (operator decision 2026-12-06); not counted against the timeline-read budget |
 | Profile text save — failed attempts only (`profile-edit`) | 10/h sliding, `{scope:rate_profile_edit_fail}:{user:<uuid>}`; a committed save hands its slot back (anti-probing of the moderation lists) |
 | Image upload (Premium, Month 6+) | 50/day + 1/60 sec throttle |
 | Timeline read Free | 150 posts/h rolling (hard); 50/session (soft) |

@@ -5,6 +5,7 @@ import id.nearyou.app.auth.UserPrincipal
 import id.nearyou.app.common.InvalidCursorException
 import id.nearyou.app.common.decodeCursor
 import id.nearyou.app.common.encodeCursor
+import id.nearyou.app.user.USER_NOT_FOUND_BODY
 import id.nearyou.data.repository.FollowBlockedException
 import id.nearyou.data.repository.ProfileUserNotFoundException
 import id.nearyou.data.repository.UserNotFoundException
@@ -223,14 +224,6 @@ private fun FollowPage.toResponse(viewerId: UUID): FollowListResponse =
             },
         nextCursor = nextCursor?.let(::encodeCursor),
     )
-
-/**
- * Constant, direction-less 404 body — byte-identical for every unresolvable cause.
- * MUST stay byte-identical to `UserProfileRoutes.kt`'s `USER_NOT_FOUND_BODY` (that
- * constant is file-private; the integration tests assert cross-route byte equality
- * against the live profile route).
- */
-private const val USER_NOT_FOUND_BODY = """{"error":{"code":"user_not_found"}}"""
 
 private suspend fun ApplicationCall.respondUserNotFound() {
     respondText(

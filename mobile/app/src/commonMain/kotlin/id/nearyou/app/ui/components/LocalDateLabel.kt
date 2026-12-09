@@ -4,6 +4,18 @@ import androidx.compose.runtime.Composable
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.date_today
 import id.nearyou.resources.generated.resources.date_yesterday
+import id.nearyou.resources.generated.resources.month_short_agu
+import id.nearyou.resources.generated.resources.month_short_apr
+import id.nearyou.resources.generated.resources.month_short_des
+import id.nearyou.resources.generated.resources.month_short_feb
+import id.nearyou.resources.generated.resources.month_short_jan
+import id.nearyou.resources.generated.resources.month_short_jul
+import id.nearyou.resources.generated.resources.month_short_jun
+import id.nearyou.resources.generated.resources.month_short_mar
+import id.nearyou.resources.generated.resources.month_short_mei
+import id.nearyou.resources.generated.resources.month_short_nov
+import id.nearyou.resources.generated.resources.month_short_okt
+import id.nearyou.resources.generated.resources.month_short_sep
 import id.nearyou.resources.generated.resources.weekday_short_fri
 import id.nearyou.resources.generated.resources.weekday_short_mon
 import id.nearyou.resources.generated.resources.weekday_short_sat
@@ -12,6 +24,7 @@ import id.nearyou.resources.generated.resources.weekday_short_thu
 import id.nearyou.resources.generated.resources.weekday_short_tue
 import id.nearyou.resources.generated.resources.weekday_short_wed
 import kotlinx.datetime.DayOfWeek
+import kotlinx.datetime.Month
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.toLocalDateTime
@@ -44,6 +57,33 @@ fun localTimeLabel(
 ): String? =
     Instant.parseOrNull(instantIso)?.toLocalDateTime(zone)?.let { t ->
         t.hour.toString().padStart(2, '0') + "." + t.minute.toString().padStart(2, '0')
+    }
+
+/**
+ * ISO-8601 server instant → its local month and year in [zone] ("2026-02-14T03:00:00Z" → FEBRUARY, 2026), or
+ * null when [instantIso] is not a full instant. Feeds the profile header's "Gabung Feb 2026" (mockup frame 3)
+ * through [monthShortLabel]; [zone] is the test seam.
+ */
+fun localMonthYear(
+    instantIso: String,
+    zone: TimeZone = TimeZone.currentSystemDefault(),
+): Pair<Month, Int>? = Instant.parseOrNull(instantIso)?.toLocalDateTime(zone)?.let { it.month to it.year }
+
+/** The Indonesian short month name resource ("Jan" … "Mei" … "Des"). */
+fun monthShortLabel(month: Month): StringResource =
+    when (month) {
+        Month.JANUARY -> Res.string.month_short_jan
+        Month.FEBRUARY -> Res.string.month_short_feb
+        Month.MARCH -> Res.string.month_short_mar
+        Month.APRIL -> Res.string.month_short_apr
+        Month.MAY -> Res.string.month_short_mei
+        Month.JUNE -> Res.string.month_short_jun
+        Month.JULY -> Res.string.month_short_jul
+        Month.AUGUST -> Res.string.month_short_agu
+        Month.SEPTEMBER -> Res.string.month_short_sep
+        Month.OCTOBER -> Res.string.month_short_okt
+        Month.NOVEMBER -> Res.string.month_short_nov
+        Month.DECEMBER -> Res.string.month_short_des
     }
 
 /**

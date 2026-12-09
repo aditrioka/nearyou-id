@@ -109,6 +109,39 @@ class ProfileViewModelTest {
             assertEquals("u1", flow.followedUserId)
         }
 
+    // profile-post-tabs — the header city is follower-gated on a private profile, so a settled follow re-reads it.
+    @Test
+    fun `a settled follow re-reads the header once - the gated city appears and the follow stays settled`() =
+        runTest {
+            val gated = FakeProfileFlow.sampleProfile(followedByViewer = false).copy(locationCity = null)
+            val flow = FakeProfileFlow(profileOutcome = ProfileOutcome.Loaded(gated), followOutcome = FollowToggleOutcome.Followed)
+            val viewModel = vm(flow)
+            advanceUntilIdle()
+            flow.profileOutcome = ProfileOutcome.Loaded(gated.copy(locationCity = "Jakarta Pusat"))
+            viewModel.onToggleFollow()
+            advanceUntilIdle()
+            assertEquals(2, flow.loadCalls, "exactly one header re-read after the follow settles")
+            val phase = assertIs<ProfilePhase.Content>(viewModel.uiState.value.phase)
+            assertEquals("Jakarta Pusat", phase.profile.locationCity)
+            assertTrue(viewModel.uiState.value.followedByViewer, "the settled follow is kept")
+            assertEquals(true, viewModel.settledFollowedByViewer.value)
+        }
+
+    @Test
+    fun `a failed follow issues no header re-read`() =
+        runTest {
+            val flow =
+                FakeProfileFlow(
+                    profileOutcome = ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile(followedByViewer = false)),
+                    followOutcome = FollowToggleOutcome.NetworkError,
+                )
+            val viewModel = vm(flow)
+            advanceUntilIdle()
+            viewModel.onToggleFollow()
+            advanceUntilIdle()
+            assertEquals(1, flow.loadCalls)
+        }
+
     @Test
     fun `unfollow toggles optimistically and settles to not-followed`() =
         runTest {
@@ -125,6 +158,46 @@ class ProfileViewModelTest {
             assertEquals(false, viewModel.uiState.value.followedByViewer)
             assertEquals("u1", flow.unfollowedUserId)
             assertNull(viewModel.uiState.value.message)
+        }
+
+    // profile-post-tabs: the settled follow (the profile lists' re-read input) never shows the optimistic flip.
+    @Test
+    fun `settledFollowedByViewer is null until load - withheld while a toggle is in flight - then settled`() =
+        runTest {
+            val flow =
+                FakeProfileFlow(
+                    profileOutcome = ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile(followedByViewer = false)),
+                    followOutcome = FollowToggleOutcome.Followed,
+                )
+            flow.loadGate = CompletableDeferred()
+            val viewModel = vm(flow)
+            assertNull(viewModel.settledFollowedByViewer.value, "null before the profile loads")
+            flow.loadGate!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(false, viewModel.settledFollowedByViewer.value)
+
+            flow.actionGate = CompletableDeferred()
+            viewModel.onToggleFollow()
+            assertTrue(viewModel.uiState.value.followedByViewer, "the uiState flips optimistically")
+            assertNull(viewModel.settledFollowedByViewer.value, "the settled value is withheld while the POST is in flight")
+            flow.actionGate!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(true, viewModel.settledFollowedByViewer.value, "settles once the POST lands")
+        }
+
+    @Test
+    fun `a failed follow settles back to the prior value`() =
+        runTest {
+            val flow =
+                FakeProfileFlow(
+                    profileOutcome = ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile(followedByViewer = false)),
+                    followOutcome = FollowToggleOutcome.NetworkError,
+                )
+            val viewModel = vm(flow)
+            advanceUntilIdle()
+            viewModel.onToggleFollow()
+            advanceUntilIdle()
+            assertEquals(false, viewModel.settledFollowedByViewer.value, "a reverted toggle settles to the prior value")
         }
 
     @Test
@@ -339,6 +412,26 @@ class ProfileViewModelTest {
             advanceUntilIdle()
             assertEquals(2, flow.loadCalls)
             assertIs<ProfilePhase.Content>(viewModel.uiState.value.phase)
+        }
+
+    // profile-post-tabs — onResume(): the resume epoch the post lists key their resume refresh on.
+    @Test
+    fun `onResume bumps the resume epoch even when the header re-read is skipped`() =
+        runTest {
+            val flow = FakeProfileFlow().apply { loadGate = CompletableDeferred() }
+            val viewModel = vm(flow)
+            advanceUntilIdle()
+            assertEquals(0, viewModel.resumeEpoch.value)
+            viewModel.onResume() // lands while the initial load is in flight: no second header read
+            advanceUntilIdle()
+            assertEquals(1, viewModel.resumeEpoch.value)
+            assertEquals(1, flow.loadCalls)
+            flow.loadGate?.complete(Unit)
+            advanceUntilIdle()
+            viewModel.onResume()
+            advanceUntilIdle()
+            assertEquals(2, viewModel.resumeEpoch.value)
+            assertEquals(2, flow.loadCalls, "a later resume re-reads the header too")
         }
 
     @Test

@@ -85,23 +85,37 @@ fun ListLoadingState(
     modifier: Modifier = Modifier,
 ) {
     ListScrollableState(testTag = testTag, modifier = modifier) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator()
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 16.dp),
-            )
-            if (showSkeleton) {
-                // Skeleton placeholder cards (no content) to signal a list is loading.
-                repeat(3) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(72.dp),
-                        content = {},
-                    )
-                }
+        ListLoadingContent(message = message, showSkeleton = showSkeleton)
+    }
+}
+
+/**
+ * The in-list body of [ListLoadingState] (docs/11 § 2.1): a list that renders a state BELOW its own items
+ * (the profile's header + tabs) places this inside one of its items, since the full-screen wrapper is itself a
+ * `LazyColumn` and cannot nest in a list item. The wrapper renders this same body, so the two cannot drift.
+ */
+@Composable
+fun ListLoadingContent(
+    message: String,
+    showSkeleton: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        CircularProgressIndicator()
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 16.dp),
+        )
+        if (showSkeleton) {
+            // Skeleton placeholder cards (no content) to signal a list is loading.
+            repeat(3) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(72.dp),
+                    content = {},
+                )
             }
         }
     }
@@ -118,12 +132,34 @@ fun ListCenteredMessageState(
     modifier: Modifier = Modifier,
 ) {
     ListScrollableState(testTag = testTag, modifier = modifier) {
+        ListMessageContent(message = message)
+    }
+}
+
+/**
+ * The in-list body of [ListCenteredMessageState]: an optional bold [title] over the centered [message] (the
+ * profile's "Profil ini privat" state uses both; every other caller passes the message only).
+ */
+@Composable
+fun ListMessageContent(
+    message: String,
+    modifier: Modifier = Modifier,
+    title: String? = null,
+) {
+    Column(modifier = modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (title != null) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+        }
         Text(
             text = message,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(24.dp),
         )
     }
 }
@@ -141,19 +177,28 @@ fun ListErrorState(
     modifier: Modifier = Modifier,
 ) {
     ListScrollableState(testTag = testTag, modifier = modifier) {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = stringResource(Res.string.signin_error_network),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Button(onClick = onRetry, modifier = Modifier.padding(top = 16.dp)) {
-                Text(text = stringResource(Res.string.cta_retry))
-            }
+        ListErrorContent(onRetry = onRetry)
+    }
+}
+
+/** The in-list body of [ListErrorState]: the universal network copy + a "Coba lagi" button firing [onRetry]. */
+@Composable
+fun ListErrorContent(
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = stringResource(Res.string.signin_error_network),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Button(onClick = onRetry, modifier = Modifier.padding(top = 16.dp)) {
+            Text(text = stringResource(Res.string.cta_retry))
         }
     }
 }

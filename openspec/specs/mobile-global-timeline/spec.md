@@ -42,7 +42,8 @@ The mobile app SHALL ship a composable `GlobalTimelineScreen` (file: `mobile/app
 ### Requirement: Response DTOs mirror the SHIPPED Global wire and carry no distance
 
 `GlobalTimelineApiClient` SHALL define `@Serializable` response DTOs whose wire field names match the **shipped** backend serialization in `backend/ktor/src/main/kotlin/id/nearyou/app/timeline/TimelineRoutes.kt` (`GlobalPostDto` / `GlobalResponse`) and `Upsell` — which is **mixed-case, NOT uniformly snake_case**, and which has **NO `distanceM`** (Global has no spatial filter). The mobile DTOs MUST be generated from that shipped source, NOT from any spec's snake_case JSON example. Specifically:
-- Per-post bare (camelCase) wire names, no `@SerialName`: `id`, `authorUserId`, `authorUsername` (String), `authorDisplayName` (String), `content`, `latitude` (Double), `longitude` (Double), `createdAt` (String). There SHALL be NO `distanceM` field.
+- Per-post bare (camelCase) wire names, no `@SerialName`: `id`, `authorUserId`, `authorUsername` (String), `authorDisplayName` (String), `content`, `latitude` (`Double? = null`), `longitude` (`Double? = null`), `createdAt` (String). There SHALL be NO `distanceM` field.
+- `latitude` / `longitude` are nullable-with-default because the profile post lists (`profile-post-lists`) reuse this element type and omit coordinates. Global always sends them, so its parse is unchanged, and an absent key MUST decode to `null`, not throw.
 - Per-post `@SerialName` snake_case: `@SerialName("city_name") cityName` (String), `@SerialName("liked_by_viewer") likedByViewer` (Boolean), `@SerialName("reply_count") replyCount` (Int).
 - Top-level: `posts: List<…>`, bare `nextCursor: String? = null` (camelCase on the wire), `upsell: UpsellDto? = null` (bare `soft: Boolean = false`, `hard: Boolean = false`).
 
@@ -57,12 +58,19 @@ The `authorUsername` / `authorDisplayName` fields (added by `mobile-timeline-car
 #### Scenario: snake_case-only body would fail — guards against the stale-spec assumption
 
 - **GIVEN** a MockEngine returning a post object using snake_case `author_user_id` / `author_username` / `author_display_name` / `created_at` / top-level `next_cursor` (a stale-spec JSON shape, NOT the shipped wire)
+- **WHEN** the client decodes it
 - **THEN** those fields do NOT populate the mobile DTO (they are absent under the shipped wire names) — a test fixture MUST use the shipped mixed-case keys so this regression cannot slip in
 
 #### Scenario: No distance field is defined or rendered
 
 - **WHEN** inspecting the `GlobalPostDto` definition and `GlobalTimelineScreen` card
 - **THEN** `GlobalPostDto` declares no `distanceM` field AND the card invokes no `DistanceRenderer` and renders no distance string
+
+#### Scenario: A post without coordinates decodes with null coordinates
+
+- **GIVEN** a post object in the shipped mixed-case wire with no `latitude` / `longitude` keys (the profile post lists' shape)
+- **WHEN** it is parsed as a `GlobalPostDto`
+- **THEN** parsing succeeds AND `latitude` and `longitude` are `null`
 
 ### Requirement: Post card renders only API-returned display fields, no distance, no PII
 

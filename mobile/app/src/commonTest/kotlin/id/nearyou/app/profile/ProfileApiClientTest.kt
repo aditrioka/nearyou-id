@@ -45,7 +45,8 @@ class ProfileApiClientTest {
                         respond(
                             """
                             {"userId":"u1","username":"raka.jkt","displayName":"Raka Pratama","bio":"halo",
-                             "followerCount":3,"followingCount":5,"isSelf":false,"followedByViewer":true,"isPremium":false}
+                             "followerCount":3,"followingCount":5,"postCount":7,"joinedAt":"2026-02-14T03:00:00Z",
+                             "locationCity":"Bandung","isSelf":false,"followedByViewer":true,"isPremium":false}
                             """.trimIndent(),
                             HttpStatusCode.OK,
                             JSON_HEADERS,
@@ -58,6 +59,9 @@ class ProfileApiClientTest {
             assertEquals("halo", result.body.bio)
             assertTrue(result.body.followedByViewer)
             assertNull(result.body.isPrivate, "isPrivate absent on the wire must decode to null")
+            assertEquals(7, result.body.postCount)
+            assertEquals("2026-02-14T03:00:00Z", result.body.joinedAt)
+            assertEquals("Bandung", result.body.locationCity)
         }
 
     @Test
@@ -80,6 +84,10 @@ class ProfileApiClientTest {
             assertNull(result.body.bio)
             assertTrue(result.body.isSelf)
             assertEquals(false, result.body.isPrivate)
+            // profile-post-tabs: the header fields are absent here (a pre-change backend) → their defaults.
+            assertEquals(0, result.body.postCount)
+            assertNull(result.body.joinedAt)
+            assertNull(result.body.locationCity)
         }
 
     @Test

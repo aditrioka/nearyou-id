@@ -33,6 +33,15 @@ data class UserProfileRow(
     val isPremium: Boolean,
     val isPrivate: Boolean?,
     val usernameLastChangedAt: Instant?,
+    // profile-post-tabs: the target's posts in the profile post list's visibility set (own non-deleted posts
+    // on the self read, `visible_posts` otherwise). A viewer-independent aggregate, shown even when the
+    // private gate hides the list.
+    val postCount: Long = 0,
+    // `users.created_at` (the "Gabung {bulan} {tahun}" header row).
+    val joinedAt: Instant? = null,
+    // The newest listed post's non-empty `city_name`; null when absent, or on an other-user read of an
+    // effectively-private target the viewer does not follow (the same gate as the post list).
+    val locationCity: String? = null,
 )
 
 /**

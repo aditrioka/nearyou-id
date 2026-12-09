@@ -5,14 +5,24 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -21,15 +31,48 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.navigation3.runtime.NavBackStack
+import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.chat.CreateConversationOutcome
 import id.nearyou.app.chat.FakeChatFlow
+import id.nearyou.app.data.block.BlockSubmitter
+import id.nearyou.app.data.block.FakeBlockSubmitter
+import id.nearyou.app.data.like.FakeLikeFlow
+import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostDeleteRepository
+import id.nearyou.app.data.profile.FakeProfilePostsFlow
+import id.nearyou.app.data.profile.ProfilePostsFlow
+import id.nearyou.app.data.profile.ProfilePostsOutcome
+import id.nearyou.app.data.report.FakeReportSubmitter
+import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.followlist.FollowListTab
+import id.nearyou.app.location.FakeLocationPermissionController
+import id.nearyou.app.location.LocationPermissionController
+import id.nearyou.app.location.LocationPermissionStatus
+import id.nearyou.app.notifications.FakeNotificationsFlow
+import id.nearyou.app.notifications.NotificationsFlow
 import id.nearyou.app.profile.FakeProfileFlow
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
+import id.nearyou.app.profile.UserProfile
+import id.nearyou.app.push.fakeFcmTokenRegistrar
+import id.nearyou.app.screens.home.PostDetailTarget
+import id.nearyou.app.screens.routing.HomeRoute
+import id.nearyou.app.screens.routing.PostDetailRoute
+import id.nearyou.app.screens.routing.ProfileRoute
+import id.nearyou.app.screens.routing.TestNavHost
 import id.nearyou.app.theme.NearYouTheme
+import id.nearyou.app.timeline.FakeNearbyTimelineFlow
+import id.nearyou.app.timeline.GlobalPostDto
+import id.nearyou.app.timeline.NearbyTimelineFlow
+import id.nearyou.app.timeline.NearbyTimelineOutcome
+import id.nearyou.app.timeline.fakeGlobalPost
+import id.nearyou.app.ui.components.POST_CARD_DELETE_ITEM_TAG
+import id.nearyou.app.ui.components.POST_CARD_KEBAB_TAG
+import id.nearyou.app.ui.components.POST_CARD_REPORT_ITEM_TAG
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
@@ -50,6 +93,13 @@ private class FakeSelfUserId(private val id: String? = "self-1") : SelfUserIdPro
     override suspend fun selfUserId(): String? = id
 }
 
+/** The header's "·" between city and join date (post cards carry their own meta separators). */
+private val HEADER_SEPARATOR = hasText("·") and !hasAnyAncestor(hasTestTag(PROFILE_POST_CARD_TAG))
+
+/** Every indeterminate progress indicator (the initial-load spinner and the refreshing pull indicator). */
+private val INDETERMINATE =
+    SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate)
+
 /**
  * Robolectric render coverage of the profile surface (`mobile-profile`). Covers self-vs-other rendering
  * (the follow toggle + kebab appear only for an other-user read), the null-bio omission, the Premium
@@ -63,16 +113,26 @@ private class FakeSelfUserId(private val id: String? = "self-1") : SelfUserIdPro
  */
 @Suppress("DEPRECATION")
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
+@Config(sdk = [33], qualifiers = "w360dp-h891dp")
 @OptIn(ExperimentalTestApi::class)
 class ProfileScreenTest {
+    private lateinit var postsFake: FakeProfilePostsFlow
+    private lateinit var deleteBackend: FakePostDeleteBackend
+
     private fun installKoin(
         outcome: ProfileOutcome,
         selfId: String? = "self-1",
         chat: ChatFlow? = null,
+        posts: FakeProfilePostsFlow = FakeProfilePostsFlow(),
+        // profile-post-tabs host tests: also bind the shell graph HomeRoute composes (the EditProfileScreenTest set).
+        hostGraph: Boolean = false,
     ): FakeProfileFlow {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
         val fake = FakeProfileFlow(profileOutcome = outcome)
+        // A real read suspends, so the first ON_RESUME (delivered as the list enters composition) lands while
+        // the initial read is in flight and is skipped, as on a device.
+        postsFake = posts.apply { suspendLikeNetwork = true }
+        deleteBackend = FakePostDeleteBackend()
         startKoin {
             modules(
                 module {
@@ -81,10 +141,33 @@ class ProfileScreenTest {
                     // profile-send-message: bound only by the "Kirim pesan" tests (the fail-safe resolution
                     // leaves the action absent otherwise).
                     if (chat != null) single<ChatFlow> { chat }
+                    // profile-post-tabs: the list seams a loaded profile injects.
+                    single<ProfilePostsFlow> { posts }
+                    single<LikeFlow> { FakeLikeFlow() }
+                    single<ReportSubmitter> { FakeReportSubmitter() }
+                    single<BlockSubmitter> { FakeBlockSubmitter() }
+                    single<PostDeleteRepository> { deleteBackend.repository }
+                    if (hostGraph) {
+                        single<NearbyTimelineFlow> { FakeNearbyTimelineFlow(NearbyTimelineOutcome.Loaded(emptyList(), null, null)) }
+                        single<LocationPermissionController> {
+                            FakeLocationPermissionController(current = LocationPermissionStatus.GRANTED)
+                        }
+                        single<NotificationsFlow> { FakeNotificationsFlow() }
+                        single { fakeFcmTokenRegistrar() }
+                    }
                 },
             )
         }
         return fake
+    }
+
+    private fun selfLoaded(profile: UserProfile = FakeProfileFlow.sampleProfile("self-1", isSelf = true)) = ProfileOutcome.Loaded(profile)
+
+    private fun page(vararg posts: GlobalPostDto) = ProfilePostsOutcome.Loaded(posts.toList(), null)
+
+    @Composable
+    private fun SelfProfile(onOpenPost: (PostDetailTarget) -> Unit = {}) {
+        KoinContext { NearYouTheme { ProfileScreen(targetUserId = null, onBack = null, onOpenPost = onOpenPost) } }
     }
 
     @AfterTest
@@ -263,7 +346,11 @@ class ProfileScreenTest {
             assertEquals(0, backCount)
         }
 
+    // Robolectric's default small screen: since the profile became a LazyColumn, the shared ReportDialog (an
+    // OutlinedTextField in an AlertDialog) over it at phone height hits the documented Robolectric-only
+    // never-settling measure pass (see the GlobalTimelineScreenTest NOTE). The device E2E covers phone height.
     @Test
+    @Config(qualifiers = "w320dp-h470dp")
     fun reportKebab_opensPickerWithExactlyTheSixCategories() =
         runComposeUiTest {
             val fake = installKoin(ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile("u1")))
@@ -295,10 +382,23 @@ class ProfileScreenTest {
     @Test
     fun noUserIdUuid_appearsInTheRenderedTree() =
         runComposeUiTest {
-            val fake = installKoin(ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile(OTHER_UUID)), chat = FakeChatFlow())
+            // profile-post-tabs: also the listed posts' ids / author ids, and the raw joinedAt instant.
+            val profile =
+                FakeProfileFlow.sampleProfile(OTHER_UUID).copy(joinedAt = "2026-02-14T03:00:00Z", locationCity = "Jakarta Selatan")
+            val posts =
+                FakeProfilePostsFlow(
+                    userPosts =
+                        page(
+                            fakeGlobalPost(id = "22222222-2222-2222-2222-222222222222", content = "THEIR_POST", authorUserId = OTHER_UUID),
+                        ),
+                )
+            installKoin(ProfileOutcome.Loaded(profile), chat = FakeChatFlow(), posts = posts)
             setContent { OtherProfile() }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Raka Pratama").fetchSemanticsNodes().isNotEmpty() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("THEIR_POST").fetchSemanticsNodes().isNotEmpty() }
             onAllNodesWithText("11111111", substring = true).assertCountEquals(0)
+            onAllNodesWithText("22222222", substring = true).assertCountEquals(0)
+            onAllNodesWithText("2026-02-14T", substring = true).assertCountEquals(0)
+            onNodeWithTag(PROFILE_JOINED_TAG).assertTextEquals("Gabung Feb 2026")
         }
 
     // profile-send-message — the other-user "Kirim pesan" action.
@@ -433,4 +533,352 @@ class ProfileScreenTest {
             shown = true
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("@newhandle").fetchSemanticsNodes().isNotEmpty() }
         }
+
+    // ---- profile-post-tabs ----
+
+    @Test
+    fun selfProfile_showsBothTabs_startsOnPostingan_andReadsOnlyTheUserPosts() =
+        runComposeUiTest {
+            installKoin(
+                selfLoaded(),
+                posts = FakeProfilePostsFlow(userPosts = page(fakeGlobalPost(id = "p1", content = "MY_POST", authorUserId = "self-1"))),
+            )
+            setContent { SelfProfile() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("MY_POST").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(PROFILE_TAB_POSTS_TAG).assertIsSelected()
+            onNodeWithTag(PROFILE_TAB_LIKED_TAG).assertIsNotSelected()
+            assertEquals(listOf<Pair<String, String?>>("self-1" to null), postsFake.userPostsCalls)
+            assertEquals(emptyList(), postsFake.likedPostsCalls)
+        }
+
+    @Test
+    fun selectingDisukai_readsTheLikedListOnce_andTabSwitchesRefetchNothing() =
+        runComposeUiTest {
+            installKoin(
+                selfLoaded(),
+                posts =
+                    FakeProfilePostsFlow(
+                        userPosts = page(fakeGlobalPost(id = "p1", content = "MY_POST", authorUserId = "self-1")),
+                        likedPosts = page(fakeGlobalPost(id = "l1", content = "LIKED_POST")),
+                    ),
+            )
+            setContent { SelfProfile() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("MY_POST").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(PROFILE_TAB_LIKED_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("LIKED_POST").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("MY_POST").assertDoesNotExist()
+            onNodeWithTag(PROFILE_TAB_POSTS_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("MY_POST").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(PROFILE_TAB_LIKED_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("LIKED_POST").fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(listOf<String?>(null), postsFake.likedPostsCalls, "Disukai is read exactly once")
+            assertEquals(1, postsFake.userPostsCalls.size, "Postingan is not re-read on a tab switch")
+        }
+
+    @Test
+    fun otherProfile_hasNoDisukaiTab_listsTheirPosts_andNeverReadsLikes() =
+        runComposeUiTest {
+            installKoin(
+                ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile("u1")),
+                posts = FakeProfilePostsFlow(userPosts = page(fakeGlobalPost(id = "p1", content = "THEIR_POST", authorUserId = "u1"))),
+            )
+            setContent { OtherProfile() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("THEIR_POST").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(PROFILE_TAB_LIKED_TAG).assertDoesNotExist()
+            onNodeWithText("Disukai").assertDoesNotExist()
+            assertEquals(listOf<Pair<String, String?>>("u1" to null), postsFake.userPostsCalls)
+            assertEquals(emptyList(), postsFake.likedPostsCalls)
+        }
+
+    @Test
+    fun emptySelfList_showsItsCopyUnderTheHeader() =
+        runComposeUiTest {
+            installKoin(selfLoaded())
+            setContent { SelfProfile() }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Kamu belum membuat postingan.").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Raka Pratama").assertExists()
+        }
+
+    @Test
+    fun privateOtherList_showsThePrivateState_withTheFollowControl_andNoCards() =
+        runComposeUiTest {
+            installKoin(
+                ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile("u1")),
+                posts = FakeProfilePostsFlow(userPosts = ProfilePostsOutcome.Private),
+            )
+            setContent { OtherProfile() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Profil ini privat").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Ikuti untuk melihat postingannya.").assertExists()
+            onNodeWithTag(PROFILE_FOLLOW_TOGGLE_TAG).assertExists()
+            onAllNodesWithTag(PROFILE_POST_CARD_TAG).assertCountEquals(0)
+        }
+
+    @Test
+    fun header_showsTheLocationJoinRow_andTheGroupedPostCount() =
+        runComposeUiTest {
+            val profile =
+                FakeProfileFlow.sampleProfile("u1").copy(
+                    postCount = 1204,
+                    joinedAt = "2026-02-14T03:00:00Z",
+                    locationCity = "Jakarta Selatan",
+                )
+            installKoin(ProfileOutcome.Loaded(profile))
+            setContent { OtherProfile() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Jakarta Selatan").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(PROFILE_LOCATION_ICON_TAG).assertExists()
+            onNodeWithTag(PROFILE_JOINED_TAG).assertTextEquals("Gabung Feb 2026")
+            onNode(hasText("1.204") and hasAnyAncestor(hasTestTag(PROFILE_STAT_POSTS_TAG))).assertExists()
+            onAllNodes(HEADER_SEPARATOR).assertCountEquals(1)
+        }
+
+    @Test
+    fun header_withNoLocation_hidesThePin_andKeepsTheJoinedPart() =
+        runComposeUiTest {
+            val profile = FakeProfileFlow.sampleProfile("u1").copy(joinedAt = "2026-02-14T03:00:00Z", locationCity = null)
+            installKoin(ProfileOutcome.Loaded(profile))
+            setContent { OtherProfile() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_JOINED_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(PROFILE_LOCATION_ICON_TAG).assertDoesNotExist()
+            onAllNodes(HEADER_SEPARATOR).assertCountEquals(0) // no dangling "·" before "Gabung"
+        }
+
+    // The Disukai half of the resume contract: ON_RESUME refreshes the SELECTED tab's list only.
+    @Test
+    fun resume_withDisukaiSelected_refreshesTheLikedList_andNotPostingan() {
+        installKoin(
+            selfLoaded(),
+            posts =
+                FakeProfilePostsFlow(
+                    userPosts = page(fakeGlobalPost(id = "p1", content = "MY_POST", authorUserId = "self-1")),
+                    likedPosts = page(fakeGlobalPost(id = "l1", content = "LIKED_POST")),
+                ),
+        )
+        val owner =
+            object : LifecycleOwner {
+                val registry = LifecycleRegistry.createUnsafe(this)
+
+                override val lifecycle: Lifecycle get() = registry
+            }
+        runComposeUiTest {
+            setContent { CompositionLocalProvider(LocalLifecycleOwner provides owner) { SelfProfile() } }
+            owner.registry.currentState = Lifecycle.State.RESUMED
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("MY_POST").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(PROFILE_TAB_LIKED_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("LIKED_POST").fetchSemanticsNodes().isNotEmpty() }
+            val userReads = postsFake.userPostsCalls.size
+            val likedReads = postsFake.likedPostsCalls.size
+            owner.registry.currentState = Lifecycle.State.CREATED
+            owner.registry.currentState = Lifecycle.State.RESUMED
+            waitUntil(timeoutMillis = 5_000) { postsFake.likedPostsCalls.size == likedReads + 1 }
+            waitForIdle()
+            assertEquals(userReads, postsFake.userPostsCalls.size, "the hidden Postingan tab is not re-read")
+            onNodeWithText("LIKED_POST").assertExists() // the list stays mounted through the silent refresh
+        }
+    }
+
+    // E2E finding: a bottom-nav round trip takes the Profil section out of composition, so its tab resets to
+    // Postingan while the retained Disukai VM keeps its list. The resume that brought the section back must
+    // still reach Disukai the next time it is shown (once), instead of leaving its stale cached list.
+    @Test
+    fun disukai_shownAfterTheSectionReEnters_refreshesOnce_andAPlainTabSwitchReadsNothing() =
+        runComposeUiTest {
+            installKoin(
+                selfLoaded(),
+                posts =
+                    FakeProfilePostsFlow(
+                        userPosts = page(fakeGlobalPost(id = "p1", content = "MY_POST", authorUserId = "self-1")),
+                        likedPosts = page(fakeGlobalPost(id = "l1", content = "LIKED_POST")),
+                    ),
+            )
+            var shown by mutableStateOf(true)
+            setContent { if (shown) SelfProfile() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("MY_POST").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(PROFILE_TAB_LIKED_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("LIKED_POST").fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(1, postsFake.likedPostsCalls.size)
+
+            // A post is liked elsewhere, then the user comes back to Profil.
+            postsFake.likedPosts = page(fakeGlobalPost(id = "l2", content = "NEW_LIKE"), fakeGlobalPost(id = "l1", content = "LIKED_POST"))
+            shown = false
+            waitForIdle()
+            shown = true
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("MY_POST").fetchSemanticsNodes().isNotEmpty() }
+            waitForIdle()
+            onNodeWithTag(PROFILE_TAB_POSTS_TAG).assertIsSelected() // the tab reset with the section
+            assertEquals(1, postsFake.likedPostsCalls.size, "the hidden Disukai list is not read on the resume")
+
+            onNodeWithTag(PROFILE_TAB_LIKED_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("NEW_LIKE").fetchSemanticsNodes().isNotEmpty() }
+            waitForIdle()
+            assertEquals(2, postsFake.likedPostsCalls.size, "shown after the resume: exactly one re-read")
+
+            onNodeWithTag(PROFILE_TAB_POSTS_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("MY_POST").fetchSemanticsNodes().isNotEmpty() }
+            val userReads = postsFake.userPostsCalls.size
+            onNodeWithTag(PROFILE_TAB_LIKED_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("NEW_LIKE").fetchSemanticsNodes().isNotEmpty() }
+            waitForIdle()
+            assertEquals(2, postsFake.likedPostsCalls.size, "a plain tab switch reads nothing")
+            assertEquals(userReads, postsFake.userPostsCalls.size)
+        }
+
+    @Test
+    fun cardTap_inDisukai_opensPostDetailWithTheCardFields_andNoDistance() =
+        runComposeUiTest {
+            installKoin(
+                selfLoaded(),
+                posts =
+                    FakeProfilePostsFlow(
+                        userPosts = page(),
+                        likedPosts = page(fakeGlobalPost(id = "l1", content = "LIKED_POST", cityName = "Medan")),
+                    ),
+            )
+            var opened: PostDetailTarget? = null
+            setContent { SelfProfile(onOpenPost = { opened = it }) }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_TAB_LIKED_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(PROFILE_TAB_LIKED_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("LIKED_POST").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(PROFILE_POST_CARD_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { opened != null }
+            assertEquals("l1", opened?.postId)
+            assertEquals("LIKED_POST", opened?.content)
+            assertEquals("Medan", opened?.cityName)
+            assertNull(opened?.distanceM)
+        }
+
+    @Test
+    fun ownPostKebab_deleteConfirmed_removesTheCard_withOneDelete_andReReadsTheHeaderOnce() =
+        runComposeUiTest {
+            val self = FakeProfileFlow.sampleProfile("self-1", isSelf = true).copy(postCount = 2)
+            val fake =
+                installKoin(
+                    selfLoaded(self),
+                    posts =
+                        FakeProfilePostsFlow(
+                            userPosts =
+                                page(
+                                    fakeGlobalPost(id = "mine", content = "MY_POST", authorUserId = "self-1"),
+                                    fakeGlobalPost(id = "mine2", content = "MY_OTHER_POST", authorUserId = "self-1"),
+                                ),
+                        ),
+                )
+            var shown by mutableStateOf(true)
+            setContent { KoinContext { NearYouTheme { if (shown) ProfileScreen(targetUserId = null, onBack = null) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CARD_KEBAB_TAG).fetchSemanticsNodes().size == 2 }
+            onNode(hasText("2") and hasAnyAncestor(hasTestTag(PROFILE_STAT_POSTS_TAG))).assertExists()
+            onAllNodesWithTag(POST_CARD_KEBAB_TAG)[0].performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CARD_DELETE_ITEM_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onAllNodesWithTag(POST_CARD_REPORT_ITEM_TAG).assertCountEquals(0) // self Postingan: delete only
+            onNodeWithTag(POST_CARD_DELETE_ITEM_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_POST_DELETE_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty() }
+            val profileReads = fake.loadCalls
+            fake.profileOutcome = ProfileOutcome.Loaded(self.copy(postCount = 1)) // the server's count after the delete
+            onNodeWithText("Hapus").performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("MY_POST").fetchSemanticsNodes().isEmpty() }
+            assertEquals(listOf("mine"), deleteBackend.requests, "exactly one DELETE for the own post")
+            onNodeWithText("MY_OTHER_POST").assertExists()
+            // The confirmed delete silently re-reads the header once; the count shown is the re-read's.
+            waitUntil(timeoutMillis = 5_000) { fake.loadCalls == profileReads + 1 }
+            waitForIdle()
+            assertEquals(profileReads + 1, fake.loadCalls, "exactly one header re-read")
+            onNode(hasText("1") and hasAnyAncestor(hasTestTag(PROFILE_STAT_POSTS_TAG))).assertExists()
+            onAllNodes(INDETERMINATE).assertCountEquals(0) // silent: no pull indicator, no Loading
+            // Re-entering composition (a return from post detail) reads once for the resume, not again for the delete.
+            shown = false
+            waitForIdle()
+            shown = true
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("MY_OTHER_POST").fetchSemanticsNodes().isNotEmpty() }
+            waitForIdle()
+            assertEquals(profileReads + 2, fake.loadCalls, "the resume re-read only; the handled delete does not re-fire")
+        }
+
+    @Test
+    fun ownPostDeleteBatal_issuesNoDelete_andKeepsTheCard() =
+        runComposeUiTest {
+            installKoin(
+                selfLoaded(),
+                posts = FakeProfilePostsFlow(userPosts = page(fakeGlobalPost(id = "mine", content = "MY_POST", authorUserId = "self-1"))),
+            )
+            setContent { SelfProfile() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CARD_KEBAB_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(POST_CARD_KEBAB_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CARD_DELETE_ITEM_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(POST_CARD_DELETE_ITEM_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_POST_DELETE_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Batal").performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_POST_DELETE_DIALOG_TAG).fetchSemanticsNodes().isEmpty() }
+            assertEquals(emptyList(), deleteBackend.requests, "Batal issues no DELETE")
+            onNodeWithText("MY_POST").assertExists()
+        }
+
+    @Test
+    fun listError_retryReRequestsTheFirstPage_andNotTheProfile() =
+        runComposeUiTest {
+            val fake = installKoin(selfLoaded(), posts = FakeProfilePostsFlow(userPosts = ProfilePostsOutcome.NetworkError))
+            setContent { SelfProfile() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Coba lagi").fetchSemanticsNodes().isNotEmpty() }
+            val profileReads = fake.loadCalls
+            postsFake.userPosts = page(fakeGlobalPost(id = "p1", content = "MY_POST", authorUserId = "self-1"))
+            onNodeWithText("Coba lagi").performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("MY_POST").fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(listOf<Pair<String, String?>>("self-1" to null, "self-1" to null), postsFake.userPostsCalls)
+            assertEquals(profileReads, fake.loadCalls, "the retry re-reads the list, not the profile header")
+        }
+
+    @Test
+    fun cardTap_inTheSelfSection_opensPostDetailWithNoDistance() =
+        runComposeUiTest {
+            installKoin(
+                selfLoaded(),
+                posts = FakeProfilePostsFlow(userPosts = page(fakeGlobalPost(id = "p1", content = "MY_POST", authorUserId = "self-1"))),
+            )
+            var opened: PostDetailTarget? = null
+            setContent { SelfProfile(onOpenPost = { opened = it }) }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_POST_CARD_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(PROFILE_POST_CARD_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { opened != null }
+            assertEquals("p1", opened?.postId)
+            assertNull(opened?.distanceM)
+        }
+
+    // Both hosts under the real appEntryProvider: the shell's Profil section and an other-user ProfileRoute push
+    // PostDetailRoute on a card tap.
+    @Test
+    fun cardTap_pushesPostDetailRoute_fromTheProfilSection() {
+        installKoin(
+            selfLoaded(),
+            posts = FakeProfilePostsFlow(userPosts = page(fakeGlobalPost(id = "p1", content = "MY_POST", authorUserId = "self-1"))),
+            hostGraph = true,
+        )
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(HomeRoute, onBackStack = { backStack = it }) } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Profil").fetchSemanticsNodes().isNotEmpty() }
+            onAllNodesWithText("Profil").onFirst().performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_POST_CARD_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(PROFILE_POST_CARD_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { backStack.last() is PostDetailRoute }
+            assertEquals("p1", (backStack.last() as PostDetailRoute).postId)
+        }
+    }
+
+    @Test
+    fun cardTap_pushesPostDetailRoute_fromAnOtherUserProfileRoute() {
+        installKoin(
+            ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile("u1")),
+            posts = FakeProfilePostsFlow(userPosts = page(fakeGlobalPost(id = "p9", content = "THEIR_POST", authorUserId = "u1"))),
+            hostGraph = true,
+        )
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(HomeRoute, ProfileRoute("u1"), onBackStack = { backStack = it }) } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_POST_CARD_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(PROFILE_POST_CARD_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { backStack.last() is PostDetailRoute }
+            assertEquals("p9", (backStack.last() as PostDetailRoute).postId)
+            assertEquals(ProfileRoute("u1"), backStack[backStack.size - 2])
+        }
+    }
 }

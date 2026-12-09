@@ -25,6 +25,8 @@ import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
 import id.nearyou.app.data.post.PostDeleteRepository
+import id.nearyou.app.data.profile.FakeProfilePostsFlow
+import id.nearyou.app.data.profile.ProfilePostsFlow
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.location.FakeLocationPermissionController
@@ -177,6 +179,8 @@ class AppShellScreenTest {
                         FakeProfileFlow(profileOutcome = ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile(isSelf = true)))
                     }
                     single<SelfUserIdProvider> { FakeSelfUserId() }
+                    // profile-post-tabs: the Profil section's Postingan list reads through this fake seam.
+                    single<ProfilePostsFlow> { FakeProfilePostsFlow() }
                     single { fakeFcmTokenRegistrar() }
                     single<LocationPermissionController> {
                         FakeLocationPermissionController(current = LocationPermissionStatus.GRANTED)
@@ -510,6 +514,8 @@ class AppShellScreenTest {
                         FakeProfileFlow(profileOutcome = ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile(isSelf = true)))
                     }
                     single<SelfUserIdProvider> { FakeSelfUserId() }
+                    // profile-post-tabs: the Profil section's Postingan list reads through this fake seam.
+                    single<ProfilePostsFlow> { FakeProfilePostsFlow() }
                     single { fakeFcmTokenRegistrar() }
                     single<LocationPermissionController> {
                         FakeLocationPermissionController(current = LocationPermissionStatus.GRANTED)

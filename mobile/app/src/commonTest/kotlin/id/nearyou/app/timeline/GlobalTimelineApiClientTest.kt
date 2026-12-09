@@ -127,6 +127,20 @@ class GlobalTimelineApiClientTest {
         }
 
     @Test
+    fun `a post without coordinates decodes with null coordinates`() =
+        runTest {
+            // The profile post lists (profile-post-lists) reuse GlobalPostDto and omit latitude / longitude.
+            val body =
+                """{"posts":[{"id":"p1","authorUserId":"a-1","authorUsername":"dewi.kuliner","authorDisplayName":"Dewi",""" +
+                    """"content":"halo","city_name":"","createdAt":"2026-05-31T10:00:00Z","liked_by_viewer":false,""" +
+                    """"reply_count":0}]}"""
+            val api = GlobalTimelineApiClient(client { respond(body, HttpStatusCode.OK, JSON_HEADERS) })
+            val post = assertIsSuccess(api.fetchGlobal(sessionId = "s")).posts.single()
+            assertNull(post.latitude)
+            assertNull(post.longitude)
+        }
+
+    @Test
     fun `full post shape parses against the shipped distance-less mixed-case wire`() =
         runTest {
             val api = GlobalTimelineApiClient(client { respond(MIXED_CASE_BODY, HttpStatusCode.OK, JSON_HEADERS) })

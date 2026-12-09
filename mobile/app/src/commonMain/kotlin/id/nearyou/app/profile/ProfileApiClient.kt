@@ -29,6 +29,10 @@ data class UserProfileResponse(
     val bio: String? = null,
     val followerCount: Int,
     val followingCount: Int,
+    // profile-post-tabs: defaulted so a backend that predates the header fields still decodes.
+    val postCount: Int = 0,
+    val joinedAt: String? = null,
+    val locationCity: String? = null,
     val isSelf: Boolean,
     val followedByViewer: Boolean,
     val isPremium: Boolean,

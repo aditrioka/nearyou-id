@@ -18,13 +18,22 @@ import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.data.block.BlockOutcome
+import id.nearyou.app.data.block.BlockSubmitter
+import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.post.PostDeleteRepository
+import id.nearyou.app.data.profile.ProfilePostsFlow
+import id.nearyou.app.data.profile.ProfilePostsOutcome
+import id.nearyou.app.data.report.ReportApiClient
 import id.nearyou.app.data.report.ReportOutcome
 import id.nearyou.app.data.report.ReportReasonCategory
+import id.nearyou.app.data.report.ReportSubmitter
+import id.nearyou.app.post.LikeOutcome
 import id.nearyou.app.profile.FollowToggleOutcome
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
 import id.nearyou.app.profile.UserProfile
 import id.nearyou.app.theme.NearYouTheme
+import io.ktor.client.HttpClient
 import org.junit.After
 import org.junit.Test
 import org.koin.core.context.startKoin
@@ -66,6 +75,23 @@ private object SelfProfileFlow : ProfileFlow {
     ): ReportOutcome = error("render-only smoke")
 }
 
+/** profile-post-tabs: the self Postingan list renders its empty state (the smoke issues no request). */
+private object EmptyProfilePosts : ProfilePostsFlow {
+    override suspend fun loadUserPosts(
+        userId: String,
+        cursor: String?,
+    ): ProfilePostsOutcome = ProfilePostsOutcome.Loaded(emptyList(), null)
+
+    override suspend fun loadLikedPosts(cursor: String?): ProfilePostsOutcome = ProfilePostsOutcome.Loaded(emptyList(), null)
+}
+
+private object NoLikes : LikeFlow {
+    override suspend fun toggleLike(
+        postId: String,
+        currentlyLiked: Boolean,
+    ): LikeOutcome = error("render-only smoke")
+}
+
 /**
  * On-device smoke for an authenticated screen (#275): the self Profil tab, which the Robo crawl in
  * device-run.yml never reaches because Google Sign-In's account picker belongs to Play Services, not
@@ -90,6 +116,15 @@ class ProfileScreenInstrumentedTest {
                 modules(
                     module {
                         single<ProfileFlow> { SelfProfileFlow }
+                        // profile-post-tabs: the list seams the loaded profile injects. Render-only, so the card
+                        // actions never fire: the real seams over an idle client stand in (commonTest fakes are
+                        // off the device APK).
+                        single<ProfilePostsFlow> { EmptyProfilePosts }
+                        single<LikeFlow> { NoLikes }
+                        single { HttpClient() }
+                        single { ReportSubmitter(ReportApiClient(get())) }
+                        single { BlockSubmitter(get()) }
+                        single { PostDeleteRepository(get<HttpClient>()) }
                         single<SelfUserIdProvider> {
                             object : SelfUserIdProvider {
                                 override suspend fun selfUserId(): String = SELF_ID
@@ -112,6 +147,9 @@ class ProfileScreenInstrumentedTest {
             onNodeWithText("@raka.jkt").assertExists()
             onNodeWithTag(PROFILE_FOLLOWERS_TAG).assertExists()
             onNodeWithTag(PROFILE_SETTINGS_TAG).assertExists()
+            waitUntil(timeoutMillis = 10_000) {
+                onAllNodesWithText("Kamu belum membuat postingan.").fetchSemanticsNodes().isNotEmpty()
+            }
 
             val dir = InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir("screenshots")
             File(dir, "profile-self.png").outputStream().use {

@@ -232,9 +232,9 @@ Toggle "Tampilkan preview pesan chat di notifikasi", default OFF; ON then body =
 
 ## Post Delete UX
 
-- Own post only (feed card in Nearby / Global, and post detail): the kebab carries "Hapus postingan" — and no "Laporkan" / "Blokir"
+- Own post only (feed card in Nearby / Global, the profile's Postingan and Disukai lists, and post detail): the kebab carries "Hapus postingan" — and no "Laporkan" / "Blokir"
 - Confirmation dialog: "Hapus postingan ini?" / "Postingan akan dihapus dan tidak bisa dikembalikan. Salinannya disimpan sementara untuk keperluan moderasi sesuai Kebijakan Privasi." Red "Hapus" button, secondary "Batal"
-- On confirm the post leaves every list on screen at once (feeds, search results) with no refetch; post detail pops back once the server confirms
+- On confirm the post leaves every list on screen at once (feeds, profile lists, search results) with no refetch; post detail pops back once the server confirms
 - Failure: the card comes back at its place + snackbar "Gagal menghapus postingan. Coba lagi."
 
 ---
@@ -242,6 +242,7 @@ Toggle "Tampilkan preview pesan chat di notifikasi", default OFF; ON then body =
 ## Block User UX
 
 - Kebab menu (post, reply, profile page): "Blokir @{username}"
+- Exception: another user's cards in their profile's Postingan list carry only "Laporkan" — blocking the profile owner stays on the profile header kebab. Cards in the own Disukai list carry "Laporkan" + "Blokir @{username}"
 - Confirmation modal: "Blokir @{username}? Kalian berdua tidak akan saling melihat post, profil, atau bisa memulai percakapan baru." Red "Blokir" button, secondary "Batal"
 - Post-block: toast "Pengguna telah diblokir"
 - Settings > Privasi > "Daftar Diblokir": list with unblock button
@@ -271,6 +272,14 @@ Toggle "Tampilkan preview pesan chat di notifikasi", default OFF; ON then body =
 ---
 
 ## Profile / Account UX
+
+### Profile Tabs
+
+- Header per mockup frame 3: avatar, name + Premium badge, handle, bio, then "{kota} · Gabung {Bln} {tahun}" (the location is hidden when unknown or gated), then the Postingan / Pengikut / Mengikuti counts (grouped "1.204"; Pengikut / Mengikuti open the follow lists)
+- Tabs "Postingan" and "Disukai" on the own profile; another user's profile shows only its Postingan list (no tab row)
+- Empty: "Kamu belum membuat postingan." (own Postingan), "Belum ada postingan." (another user's), "Postingan yang kamu sukai akan muncul di sini." (Disukai)
+- Private (another user's effectively-private profile, viewer not following): "Profil ini privat" / "Ikuti untuk melihat postingannya." under the header, with the follow button still available; following opens the list
+- Pull-to-refresh re-reads the header and the selected list; returning to the screen silently refreshes the selected list unless more pages were loaded
 
 ### Account Deletion
 

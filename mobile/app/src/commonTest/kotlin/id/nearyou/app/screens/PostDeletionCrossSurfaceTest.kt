@@ -3,12 +3,17 @@ package id.nearyou.app.screens
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.profile.FakeProfilePostsFlow
+import id.nearyou.app.data.profile.ProfilePostsOutcome
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.post.FakePostDetailFlow
 import id.nearyou.app.post.FakePostEditFlow
 import id.nearyou.app.post.PostRefreshOutcome
 import id.nearyou.app.profile.FakeProfileFlow
 import id.nearyou.app.screens.post.PostDetailViewModel
+import id.nearyou.app.screens.profile.ProfilePostsSource
+import id.nearyou.app.screens.profile.ProfilePostsUiState
+import id.nearyou.app.screens.profile.ProfilePostsViewModel
 import id.nearyou.app.screens.routing.PostDetailRoute
 import id.nearyou.app.screens.search.SearchUiState
 import id.nearyou.app.screens.search.SearchViewModel
@@ -26,6 +31,7 @@ import id.nearyou.app.timeline.fakeGlobalPost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -127,5 +133,51 @@ class PostDeletionCrossSurfaceTest {
             assertEquals(listOf("other"), (search.uiState.value.surface as SearchUiState.Results).hits.map { it.postId })
             assertEquals(timelineLoads, timeline.loadInvocationCount, "no timeline refetch")
             assertEquals(searchCalls, searchFlow.invocationCount, "no search re-query")
+        }
+
+    // profile-post-tabs: the profile Postingan and Disukai lists drop a post deleted elsewhere, with no refetch.
+    @Test
+    fun aDeleteElsewhere_dropsThePostFromBothProfileLists_withNoRefetch() =
+        runTest {
+            Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+            val backend = FakePostDeleteBackend()
+            val lists =
+                FakeProfilePostsFlow(
+                    userPosts =
+                        ProfilePostsOutcome.Loaded(
+                            listOf(fakeGlobalPost(id = "P", authorUserId = "self"), fakeGlobalPost(id = "A")),
+                            null,
+                        ),
+                    likedPosts =
+                        ProfilePostsOutcome.Loaded(
+                            listOf(fakeGlobalPost(id = "P", authorUserId = "self"), fakeGlobalPost(id = "B")),
+                            null,
+                        ),
+                )
+
+            fun listVm(source: ProfilePostsSource) =
+                ProfilePostsViewModel(
+                    source,
+                    lists,
+                    FakeLikeFlow(),
+                    FakeReportSubmitter(),
+                    FakeSelfUserId("self"),
+                    FakeBlockSubmitter(),
+                    backend.repository,
+                    viewerFollows = flowOf(null),
+                ).also { vm -> backgroundScope.launch { vm.uiState.collect {} } }
+            val postingan = listVm(ProfilePostsSource.Authored("self"))
+            val disukai = listVm(ProfilePostsSource.Liked)
+            advanceUntilIdle()
+            val userCalls = lists.userPostsCalls.size
+            val likedCalls = lists.likedPostsCalls.size
+
+            backend.repository.delete("P") // e.g. from post-detail or the Global feed
+            advanceUntilIdle()
+
+            assertEquals(listOf("A"), (postingan.uiState.value as ProfilePostsUiState.Content).posts.map { it.id })
+            assertEquals(listOf("B"), (disukai.uiState.value as ProfilePostsUiState.Content).posts.map { it.id })
+            assertEquals(userCalls, lists.userPostsCalls.size, "no Postingan refetch")
+            assertEquals(likedCalls, lists.likedPostsCalls.size, "no Disukai refetch")
         }
 }

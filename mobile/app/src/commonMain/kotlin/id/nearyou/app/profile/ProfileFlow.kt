@@ -25,6 +25,11 @@ data class UserProfile(
     val isPremium: Boolean,
     val isPrivate: Boolean?,
     val usernameLastChangedAt: Instant? = null,
+    // profile-post-tabs: the frame-3 header — the post count, the raw ISO join instant (formatted in the
+    // device zone at render) and the newest visible post's city (null when absent or private-gated).
+    val postCount: Int = 0,
+    val joinedAt: String? = null,
+    val locationCity: String? = null,
 )
 
 /**
