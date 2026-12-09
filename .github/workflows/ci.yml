@@ -133,7 +133,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - run: ./gradlew ktlintCheck detekt
       # Vendored static-asset integrity check — fail-fasts on file/hash drift
       # AND on inventory drift (catches NEW files added without an
@@ -209,7 +209,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       # Network-tagged tests (upstream JWKS flakes) still excluded. Database-tagged
       # tests NOW run against the service-container Postgres + Redis above.
       # Kotest 5.x tag expression grammar uses `&` (AND), `|` (OR), `!` (NOT) —
