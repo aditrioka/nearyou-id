@@ -22,5 +22,5 @@
 
 - [x] 4.1 Pre-push gate: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`
 - [x] 4.2 Local E2E against real Redis: rotated IPv6 addresses inside one /64 hit 429 on `/health/live` (before: never); a neighbouring /64 and IPv4 are admitted; one Redis key per /64
-- [ ] 4.3 Staging smoke after CI is green (IPv4 path and health unaffected)
+- [x] 4.3 Staging smoke after CI is green (IPv4 path and health unaffected)
 - [x] 4.4 Operator: confirm Cloudflare Pseudo IPv4 on the zone is Off or "Add header" (not "Overwrite headers"). Confirmed 2026-12-10 (read-only, dashboard → nearyou.id → Network): Pseudo IPv4 = Off; IPv6 Compatibility = on.
