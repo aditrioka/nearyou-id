@@ -3,11 +3,15 @@ package id.nearyou.app.push
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import id.nearyou.app.notifications.NotificationArrivalSignal
 import id.nearyou.app.screens.notifications.NotificationNavIntent
 import id.nearyou.app.screens.notifications.resolveNotificationNavIntent
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.runner.RunWith
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -27,7 +31,9 @@ import kotlin.test.assertTrue
  * render; blank-actor username-free degradation; malformed `body_data` never throwing; the
  * preview-ON projections; type-keyed post-interaction copy; the tap `PendingIntent` extras feeding
  * the SHARED resolver; and the per-conversation batching window (merge + only-alert-once within,
- * fresh outside, state surviving a handler cold start).
+ * fresh outside, state surviving a handler cold start). Plus the push-arrival record that drives the live
+ * unread badge (`mobile-notifications-live-unread-badge`): once per typed push, independent of display,
+ * never for a type-less push, never escaping the callback, a no-op without Koin.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -51,12 +57,28 @@ class IncomingPushHandlerTest {
     // Application, so each test uses its own conversation id to stay isolated.
     private val convId = "conv-" + System.nanoTime()
 
-    private fun handler(previewEnabled: Boolean = false): IncomingPushHandler =
+    private var arrivals = 0
+
+    private fun handler(
+        previewEnabled: Boolean = false,
+        onArrival: () -> Unit = { arrivals++ },
+    ): IncomingPushHandler =
         IncomingPushHandler(
             context = context,
             preference = FakePreference(previewEnabled),
             batchTracker = PushBatchTracker(context),
             now = { nowMs },
+            onArrival = onArrival,
+        )
+
+    private val postLiked =
+        mapOf(
+            "type" to "post_liked",
+            "actor_user_id" to "a",
+            "actor_username" to "bobby",
+            "target_type" to "post",
+            "target_id" to "p1",
+            "body_data" to "{}",
         )
 
     private fun chatData(
@@ -333,5 +355,63 @@ class IncomingPushHandlerTest {
 
         assertEquals(0, shadowOf(notificationManager).allNotifications.size)
         assertNull(postedNotification(":"))
+    }
+
+    // ---- push-arrival record (live unread badge) --------------------------
+
+    @Test
+    fun typedPush_recordsExactlyOneArrival() {
+        handler().handle(postLiked)
+
+        assertEquals(1, arrivals)
+        assertNotNull(postedNotification("post_liked:p1"))
+    }
+
+    @Test
+    fun notificationsDisabled_stillRecordsTheArrival() {
+        shadowOf(notificationManager).setNotificationsEnabled(false)
+
+        handler().handle(postLiked)
+
+        assertEquals(0, shadowOf(notificationManager).allNotifications.size, "nothing is displayed")
+        assertEquals(1, arrivals, "the server row exists, so the badge still re-reads")
+    }
+
+    @Test
+    fun malformedBodyData_stillRecordsTheArrival() {
+        handler().handle(chatData(bodyDataOverride = "not json {"))
+
+        assertEquals(1, arrivals)
+    }
+
+    @Test
+    fun blankOrMissingType_recordsNoArrival() {
+        handler().handle(mapOf("body_data" to "{}"))
+        handler().handle(postLiked + ("type" to " "))
+
+        assertEquals(0, arrivals)
+    }
+
+    @Test
+    fun throwingArrivalRecord_neverEscapes_andTheNotificationStillPosts() {
+        handler(onArrival = { error("signal broke") }).handle(postLiked)
+
+        assertNotNull(postedNotification("post_liked:p1"))
+    }
+
+    @Test
+    fun defaultArrivalRecord_isANoOpWithoutKoin_andIncrementsTheBoundSignal() {
+        val withDefault = { IncomingPushHandler(context, FakePreference(), PushBatchTracker(context), { nowMs }) }
+
+        withDefault().handle(postLiked) // no Koin started — must not throw
+
+        val signal = NotificationArrivalSignal()
+        startKoin { modules(module { single { signal } }) }
+        try {
+            withDefault().handle(postLiked)
+            assertEquals(1L, signal.arrivals.value)
+        } finally {
+            stopKoin()
+        }
     }
 }

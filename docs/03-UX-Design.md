@@ -163,7 +163,7 @@ Already documented above (banner on downgrade). No reversion.
 
 ### In-App Notification List
 
-Backed by the `notifications` table (`05-Implementation.md`). Pull-to-refresh + infinite scroll; unread badge count in the tab bar; tapping deep-links to the target post/reply/profile and flips `read_at`.
+Backed by the `notifications` table (`05-Implementation.md`). Pull-to-refresh + infinite scroll; unread badge count in the tab bar, re-read from the server when the app opens, on leaving Notifikasi, on each push arrival (Android; iOS once its push lane is live) and on returning to the app, never polled; tapping deep-links to the target post/reply/profile and flips `read_at`.
 
 **Notification type rendering**:
 - `post_liked`: "{name} menyukai postingan kamu"

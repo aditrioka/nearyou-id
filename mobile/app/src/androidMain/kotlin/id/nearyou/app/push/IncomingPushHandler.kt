@@ -8,10 +8,12 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import id.nearyou.app.MainActivity
 import id.nearyou.app.R
+import id.nearyou.app.notifications.NotificationArrivalSignal
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.koin.mp.KoinPlatformTools
 
 /**
  * Renders an incoming data-only FCM push as a local notification
@@ -25,6 +27,12 @@ import kotlinx.serialization.json.JsonPrimitive
  * `actor_username` degrades to the username-free copy (see [PushDisplayCopy]). Nothing here logs —
  * `actor_user_id` / `target_id` / `conversation_id` / the preview ride only as opaque
  * notification-tap extras (the no-PII-in-logs guard, `FcmPushSourceGuardTest`).
+ *
+ * Every typed push also records an arrival on the app-wide [NotificationArrivalSignal] so the shell's unread
+ * badge re-reads the count (`mobile-notifications-live-unread-badge`, #197) — after the render attempt and
+ * independent of it (notifications disabled, preview off, malformed `body_data`, a failed render): the server
+ * row exists either way. [onArrival] resolves the signal fail-safe: a push that cold-starts only the service
+ * (no Koin yet) has no shell VM to refresh, so the no-op is correct.
  */
 class IncomingPushHandler(
     private val context: Context,
@@ -32,6 +40,9 @@ class IncomingPushHandler(
         PersistedNotificationContentPreference(AndroidNotificationContentPreferenceStore(context)),
     private val batchTracker: PushBatchTracker = PushBatchTracker(context),
     private val now: () -> Long = { System.currentTimeMillis() },
+    private val onArrival: () -> Unit = {
+        KoinPlatformTools.defaultContext().getOrNull()?.getOrNull<NotificationArrivalSignal>()?.onPushReceived()
+    },
 ) {
     fun handle(data: Map<String, String>) {
         try {
@@ -39,6 +50,12 @@ class IncomingPushHandler(
         } catch (_: Throwable) {
             // Never throw out of the FCM callback — a failed render drops this push's display,
             // never the process (the in-app notifications list is the fallback surface).
+        }
+        if (data["type"].isNullOrBlank()) return
+        try {
+            onArrival()
+        } catch (_: Throwable) {
+            // Same never-throw contract: a broken signal costs only the live badge refresh.
         }
     }
 

@@ -6,31 +6,37 @@ import id.nearyou.app.notifications.NotificationsFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * The authenticated app shell's state holder (docs/11 §2.2), owning the Notifikasi unread-count **badge**
- * (design D6). Resolved via `viewModel { … }` inside [AppShellScreen] — which IS the `HomeRoute` `NavEntry`
- * — so the VM binds to that store and the count survives **configuration changes (rotation)** AND bottom-nav
- * **section switches**, mirroring the `HomeRoute`-scoped feed / notifications ViewModels.
+ * The authenticated app shell's state holder (docs/11 §2.2), owning the Notifikasi unread-count **badge**.
+ * Resolved via `viewModel { … }` inside [AppShellScreen] — which IS the `HomeRoute` `NavEntry` — so the VM
+ * binds to that store and the count survives **configuration changes (rotation)** AND bottom-nav **section
+ * switches**, mirroring the `HomeRoute`-scoped feed / notifications ViewModels (audit 05-#9 moved the fetch off
+ * the composable).
  *
- * This replaces the legacy `remember`-held count + in-composable `LaunchedEffect`/`DisposableEffect` fetch
- * (2026-06-10 audit, finding 05-#9): business/data work must not launch from a composable (docs/11 §2.2),
- * and the `remember`-held count silently **re-fetched on every rotation** (the `LaunchedEffect(Unit)` re-fired
- * against a freshly-reset holder). The fetch now lives in the retained VM, so it fires exactly once per
- * authenticated entry.
+ * The count is re-read from the server (never derived locally) at exactly these triggers
+ * (`mobile-home-tab-host`, `mobile-notifications-live-unread-badge`):
+ * - once in [init] (shell composition);
+ * - [refreshUnreadCount] when the user leaves the Notifikasi section;
+ * - each **push arrival** on [pushArrivals] after construction — the value current at construction is
+ *   dropped (the [init] read covers it), and the read runs inline in the collector so a burst during an
+ *   in-flight read conflates to one trailing read (the `StateFlow` keeps only the latest value);
+ * - each [onResumed] except the first (the silent `ON_RESUME` re-read, docs/11 §2.3).
  *
- * The count is fetched ONCE in [init] (the one-shot on shell composition) and re-fetched ONCE via
- * [refreshUnreadCount] when the user leaves the Notifikasi section (having likely read some). There is **no**
- * polling timer / repeating delay / push-driven live subscription — live updates are deferred (follow-up
- * issue #197, `mobile-notifications-live-unread-badge`). A failed/absent count → 0 (no badge).
+ * Never polled: no timer, loop or repeating delay. A failed/absent count → 0 (no badge).
  */
 class AppShellViewModel(
     private val flow: NotificationsFlow,
+    pushArrivals: StateFlow<Long> = MutableStateFlow(0L),
 ) : ViewModel() {
     private val unreadCount = MutableStateFlow(0L)
+
+    // The first ON_RESUME arrives with the shell's first composition, which the init read already covers.
+    private var resumedOnce = false
 
     /**
      * The single shell UI state (docs/11 §2.2): the unread count folded into [AppShellUiState] via [stateIn]
@@ -44,16 +50,23 @@ class AppShellViewModel(
 
     init {
         refreshUnreadCount()
+        viewModelScope.launch {
+            pushArrivals.drop(1).collect { readUnreadCount() }
+        }
     }
 
-    /**
-     * Re-fetches the unread count once (design D6 — one-shot, never a live/poll loop). Called in [init] on
-     * shell composition and again when the Notifikasi section is left. A failed/absent count resets it to 0.
-     */
+    /** Re-reads the unread count once (construction, leaving the Notifikasi section, a non-first resume). */
     fun refreshUnreadCount() {
-        viewModelScope.launch {
-            unreadCount.value = flow.unreadCount() ?: 0L
-        }
+        viewModelScope.launch { readUnreadCount() }
+    }
+
+    /** The shell forwards every `ON_RESUME`; the first one is skipped (see [resumedOnce]). */
+    fun onResumed() {
+        if (resumedOnce) refreshUnreadCount() else resumedOnce = true
+    }
+
+    private suspend fun readUnreadCount() {
+        unreadCount.value = flow.unreadCount() ?: 0L
     }
 }
 

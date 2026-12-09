@@ -26,6 +26,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -33,9 +34,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.followlist.FollowListTab
+import id.nearyou.app.notifications.NotificationArrivalSignal
 import id.nearyou.app.notifications.NotificationsFlow
 import id.nearyou.app.push.FcmTokenRegistrar
 import id.nearyou.app.screens.home.HomeScreen
@@ -64,11 +68,16 @@ import id.nearyou.resources.generated.resources.section_notifications
 import id.nearyou.resources.generated.resources.section_notifications_icon_description
 import id.nearyou.resources.generated.resources.section_profile
 import id.nearyou.resources.generated.resources.section_profile_icon_description
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.getKoin
 import org.koin.compose.koinInject
+
+private val noPushArrivals: StateFlow<Long> = MutableStateFlow(0L)
 
 /**
  * The authenticated app **section shell** (`mobile-home-tab-host` § "Bottom navigation is a top-level
@@ -106,13 +115,11 @@ import org.koin.compose.koinInject
  * (`mobile-inline-post-actions` — the call site pushes with `focusReplyComposer = true`) — the
  * Notifikasi / Profil sections wire neither card callback.
  *
- * The Notifikasi nav item carries an unread **badge** (design D6) sourced from
- * `GET /api/v1/notifications/unread-count`, owned by the shell-scoped [AppShellViewModel] (audit 05-#9 —
- * moved off this composable so the count survives rotation + section switches and no data work launches
- * from the composable, docs/11 §2.2): fetched **once** on shell composition (the VM's `init`) and refreshed
- * **once** when the user leaves the Notifikasi section (a `DisposableEffect` `onDispose` →
- * `refreshUnreadCount()`). It is shown only when `count > 0`. NO polling timer / push-driven live
- * subscription is wired (live updates deferred — follow-up issue #197, `mobile-notifications-live-unread-badge`).
+ * The Notifikasi nav item carries an unread **badge** sourced from `GET /api/v1/notifications/unread-count`,
+ * owned by the shell-scoped [AppShellViewModel] (audit 05-#9 — off this composable, docs/11 §2.2). The VM
+ * re-reads the count on construction, on each push arrival ([NotificationArrivalSignal], Android), on each
+ * non-first `ON_RESUME` (forwarded here), and when the user leaves the Notifikasi section (a `DisposableEffect`
+ * `onDispose`) — `mobile-notifications-live-unread-badge` (#197). Never polled. Shown only when `count > 0`.
  */
 @Composable
 fun AppShellScreen(
@@ -136,12 +143,18 @@ fun AppShellScreen(
     val flow = koinInject<NotificationsFlow>()
     var selectedSection by rememberSaveable { mutableStateOf(Section.Home) }
 
-    // The unread-count badge state lives in a shell-scoped ViewModel (audit 05-#9): it owns the one-shot
-    // unread-count fetch (design D6) so the count survives rotation + section switches with the HomeRoute
-    // store, and no business/data work launches from this composable (docs/11 §2.2). A failed/absent count
-    // → 0 (no badge). The shell IS the HomeRoute NavEntry, so this `viewModel { }` scopes to that store.
-    val shellViewModel = viewModel { AppShellViewModel(flow) }
+    // The unread-count badge state lives in a shell-scoped ViewModel (audit 05-#9) so the count survives
+    // rotation + section switches with the HomeRoute store, and no data work launches from this composable
+    // (docs/11 §2.2). The shell IS the HomeRoute NavEntry, so this `viewModel { }` scopes to that store. The
+    // push-arrival signal is resolved fail-safe (the rememberPremiumConfirmed idiom): a host without the
+    // binding (a screen test's own Koin module) gets a never-arriving flow.
+    val koin = getKoin()
+    val pushArrivals = remember(koin) { koin.getOrNull<NotificationArrivalSignal>()?.arrivals ?: noPushArrivals }
+    val shellViewModel = viewModel { AppShellViewModel(flow, pushArrivals) }
     val shellState by shellViewModel.uiState.collectAsStateWithLifecycle()
+    // The silent ON_RESUME re-read (docs/11 §2.3): a foreground return or an overlay pop refreshes the badge.
+    // The VM skips the first resume (its construction read covers the shell's first composition).
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { shellViewModel.onResumed() }
 
     // mobile-fcm-token-registration — the single session-active hook (design D4). The authenticated shell is
     // where every authenticated path converges (cold-start, sign-in, signup), so registering here fires once
@@ -227,9 +240,9 @@ fun AppShellScreen(
                         onOpenChatThread = onOpenChatThread,
                         onOpenAppeal = onOpenAppeal,
                     )
-                    // Refresh the badge once when leaving Notifikasi (the user likely read some). One-shot,
-                    // not a live subscription — onDispose fires when the section body leaves composition and
-                    // delegates the fetch to the VM (the data work runs in viewModelScope, not here — §2.2).
+                    // Refresh the badge once when leaving Notifikasi (the user likely read some): onDispose fires
+                    // when the section body leaves composition and delegates the read to the VM (the data work
+                    // runs in viewModelScope, not here — §2.2).
                     DisposableEffect(Unit) {
                         onDispose { shellViewModel.refreshUnreadCount() }
                     }

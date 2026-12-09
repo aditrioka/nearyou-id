@@ -1,0 +1,76 @@
+package id.nearyou.app.screens.shell
+
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** Strips block comments (incl. KDoc) then line comments, so the scanned files' own explanatory comments
+ *  (which name the absent constructs — "never polled", "no timer") do not trip the scan
+ *  (per `feedback_source_scan_guard_strip_comments`). */
+private fun String.stripComments(): String {
+    val noBlock = Regex("""/\*[\s\S]*?\*/""").replace(this, " ")
+    return noBlock.lineSequence().joinToString("\n") { it.substringBefore("//") }
+}
+
+/**
+ * Source-scan guards for the live Notifikasi unread badge (`mobile-notifications-live-unread-badge`, #197).
+ *
+ * 1. `mobile-home-tab-host` § "The badge is never polled": the badge is refreshed by push arrivals, resumes
+ *    and section leaves — never by a polling loop / repeating delay / timer, in the VM or the shell. (The old
+ *    one-shot guard's `.collect` needle is gone: the VM now legitimately collects the push-arrival signal.
+ *    Its re-read behaviour is pinned by `AppShellViewModelTest`, not here.)
+ * 2. `mobile-push-message-handling` § "iOS push-driven badge refresh is deferred to the apple-paid lane":
+ *    no `iosMain` source records arrivals until #258 wires the foreground-presentation hook — the change that
+ *    does SHALL MODIFY that requirement and remove this negative guard.
+ *
+ * Needles are assembled from fragments AND the scanned source is comment-stripped, so neither the scanned
+ * files' KDoc nor this guard's source trips it. Runs in every variant (NOT a Compose UI test).
+ */
+class AppShellBadgeNoPollScanTest {
+    // Assembled (not contiguous literals): a polling loop, a repeating delay, and a timer — none may back
+    // the unread badge.
+    private val whileLoopNeedle = "while" + " ("
+    private val delayNeedle = "delay" + "("
+    private val timerNeedle = "Timer"
+    private val arrivalSignalNeedle = "NotificationArrival" + "Signal"
+
+    @Test
+    fun appShellBadgeIsNeverPolled() {
+        listOf("AppShellViewModel.kt", "AppShellScreen.kt").forEach { name ->
+            val source =
+                File(findRepoRoot(), "mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/shell/$name")
+                    .readText()
+                    .stripComments()
+
+            assertFalse(source.contains(whileLoopNeedle), "$name must not poll the unread badge in a loop")
+            assertFalse(source.contains(delayNeedle), "$name must wire no repeating delay for the unread badge")
+            assertFalse(source.contains(timerNeedle), "$name must wire no polling timer for the unread badge")
+        }
+    }
+
+    @Test
+    fun iosRecordsNoPushArrivals_untilTheApplePaidLaneLands() {
+        val iosMain = File(findRepoRoot(), "mobile/app/src/iosMain")
+        val sources = iosMain.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+        assertTrue(sources.isNotEmpty(), "the iosMain source set must be found (else this guard is vacuous)")
+
+        val offenders = sources.filter { it.readText().stripComments().contains(arrivalSignalNeedle) }
+        assertTrue(
+            offenders.isEmpty(),
+            "iOS push-driven badge refresh is deferred to #258 — MODIFY the deferred requirement first: $offenders",
+        )
+    }
+
+    private companion object {
+        /** Walks up to the repo root (the dir holding settings.gradle.kts) so the scan resolves
+         *  whether `user.dir` is the module dir or the repo root. */
+        fun findRepoRoot(): File {
+            var dir: File? = File(System.getProperty("user.dir")).canonicalFile
+            while (dir != null && !File(dir, "settings.gradle.kts").exists()) {
+                dir = dir.parentFile
+            }
+            return dir ?: error("could not locate the repo root (settings.gradle.kts) from ${System.getProperty("user.dir")}")
+        }
+    }
+}
