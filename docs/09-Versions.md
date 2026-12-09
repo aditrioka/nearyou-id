@@ -7,13 +7,13 @@ Single source of truth for the *why* behind each library version pin in `gradle/
 - All third-party library and plugin versions are declared in `gradle/libs.versions.toml`; modules reference them via the typesafe `libs.*` accessor. Raw `group:artifact:version` strings are forbidden (CI lint will enforce when added).
 - **One documented exception:** the Eclipse Temurin base image is pinned as literal tags in the two `Dockerfile` `FROM` lines (builder `-jdk-noble` + runtime `-jre-noble`, moved together), not in `libs.versions.toml`, because Docker resolves it outside Gradle. Its rationale row is in the table below like any other pin.
 - Versions are **frozen** at Pre-Phase 1 baseline. Changes happen via deliberate bumps recorded in the table below — not via "latest stable" auto-resolution.
-- Patch bumps (X.Y.**Z**) arrive through Dependabot ([`.github/dependabot.yml`](../.github/dependabot.yml), #540). Its weekly `gradle` PR groups minor + patch and skips majors. A minor (X.**Y**) bump in that PR still needs a table row justifying it before merge (or is dropped from the PR). A major (**X**.Y) bump is its own change. The OTel SDK BOM is excluded from Dependabot: it moves by hand, in lockstep with the instrumentation BOM.
+- Patch bumps (X.Y.**Z**) arrive through Dependabot ([`.github/dependabot.yml`](../.github/dependabot.yml), #540). Each week Dependabot opens one `gradle-patch` PR and one `gradle-minor` PR, and skips majors. A minor (X.**Y**) bump needs a table row justifying it before merge. To hold a minor back, comment `@dependabot ignore <dependency> minor version` on the PR. A major (**X**.Y) bump is its own change. The OTel SDK BOM is excluded from Dependabot. When Dependabot bumps the instrumentation BOM, set `opentelemetry-bom` in the same PR to the version that instrumentation BOM requests.
 - Third-party GitHub Actions (anything outside `actions/*`) are pinned to a full commit SHA with a trailing `# vX.Y.Z` comment, never a floating tag. Dependabot's `github-actions` ecosystem bumps the SHA and the comment together. A new workflow step follows the same rule.
 
 ## Update Cadence
 
-- **Patch**: the weekly grouped Dependabot PR (`gradle`, `github-actions`, `docker`).
-- **Minor**: quarterly review; bump if a new minor unblocks a desired feature or fixes a CVE.
+- **Patch**: the weekly grouped Dependabot PRs (`gradle-patch`, `github-actions`, `docker`).
+- **Minor**: quarterly review of the open `gradle-minor` Dependabot PR; bump if a new minor unblocks a desired feature or fixes a CVE.
 - **Major**: case-by-case; treated as a real change (proposal + design + tasks).
 - **Security CVE**: immediate, out-of-band.
 

@@ -39,7 +39,7 @@ System architecture, tech stack, module structure, deployment strategy, observab
 | Text Moderation | Keyword blocklist + UU ITE categories + Google Perspective API (dev Phase 2 stopgap) |
 | Serialization | kotlinx.serialization |
 
-**Version pinning**: all patch-level versions frozen in Pre-Phase 1 in the *Version Pinning Decisions Log* ([`docs/09-Versions.md`](09-Versions.md)); Dependabot opens one grouped update PR per ecosystem weekly (`gradle` minor+patch, `github-actions`, `docker`; [`.github/dependabot.yml`](../.github/dependabot.yml), #540). Those PRs are proposals reviewed against docs/09, never auto-merged.
+**Version pinning**: all patch-level versions frozen in Pre-Phase 1 in the *Version Pinning Decisions Log* ([`docs/09-Versions.md`](09-Versions.md)); Dependabot opens one grouped update PR per ecosystem weekly (`gradle` patch and minor as separate groups, `github-actions`, `docker`; [`.github/dependabot.yml`](../.github/dependabot.yml), #540). Those PRs are proposals reviewed against docs/09, never auto-merged.
 
 ---
 

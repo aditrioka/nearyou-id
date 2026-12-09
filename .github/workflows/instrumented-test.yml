@@ -28,7 +28,9 @@ concurrency:
 
 jobs:
   instrumented-test:
-    if: ${{ !contains(github.event.pull_request.labels.*.name, 'skip-device-run') }}
+    # Dependabot-triggered runs get no Actions secrets (the GCP auth step would fail
+    # on an empty key); never add the Test Lab SA key as a Dependabot secret.
+    if: ${{ !contains(github.event.pull_request.labels.*.name, 'skip-device-run') && github.actor != 'dependabot[bot]' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
