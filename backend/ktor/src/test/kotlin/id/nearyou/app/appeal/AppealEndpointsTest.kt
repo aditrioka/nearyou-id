@@ -427,6 +427,24 @@ class AppealEndpointsTest : StringSpec({
         }
     }
 
+    "own-status: a pending appeal is returned even when the live action changed (the submit-vs-ban race)" {
+        val uid = seedUser(banned = true, suspendedUntil = Instant.now().plus(7, ChronoUnit.DAYS))
+        try {
+            withAppeals {
+                postAppeal(jwtIssuer.issueAppealToken(uid, 0), "suspension").status shouldBe HttpStatusCode.Created
+                // The escalation committed without seeing the appeal (no supersede ran), so the
+                // pending suspension appeal survives under a live permanent ban.
+                setBan(uid, banned = true, suspendedUntil = null)
+                val body = Json.parseToJsonElement(getAppeal(jwtIssuer.issueAppealToken(uid, 0)).bodyAsText()).jsonObject
+                body["has_appeal"]!!.jsonPrimitive.content shouldBe "true"
+                body["status"]!!.jsonPrimitive.content shouldBe "pending"
+                body["action_type"]!!.jsonPrimitive.content shouldBe "suspension"
+            }
+        } finally {
+            cleanup(uid)
+        }
+    }
+
     "own-status: a superseded appeal is never returned, banned or unbanned" {
         val uid = seedUser(banned = true, suspendedUntil = Instant.now().plus(7, ChronoUnit.DAYS))
         try {

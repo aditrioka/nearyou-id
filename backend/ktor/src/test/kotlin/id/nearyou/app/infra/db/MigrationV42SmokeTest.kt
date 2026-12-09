@@ -24,8 +24,8 @@ import java.util.UUID
  *     one CHECK on `appeals` references `status` (the swap replaced the V34 constraint).
  *   - Re-applying the whole V42 file is clean (staging branch deploys may re-run it) and its two
  *     backfills behave: a live CSAM-takedown ban gets `ban_origin = 'csam'` (an unbanned one does
- *     not), and a pending appeal whose action no longer matches the live action is superseded
- *     while a matching one stays pending.
+ *     not) and a still-suspended one is escalated to permanent, and a pending appeal whose action
+ *     no longer matches the live action is superseded while a matching one stays pending.
  *
  * Every write runs inside a rolled-back transaction on the shared test pool (`autoClose`).
  */
@@ -116,6 +116,18 @@ class MigrationV42SmokeTest : StringSpec({
             ps.executeQuery().use { rs ->
                 rs.next()
                 rs.getString(1)
+            }
+        }
+
+    fun suspendedUntilOf(
+        conn: Connection,
+        id: UUID,
+    ): Instant? =
+        conn.prepareStatement("SELECT suspended_until FROM users WHERE id = ?").use { ps ->
+            ps.setObject(1, id)
+            ps.executeQuery().use { rs ->
+                rs.next()
+                rs.getTimestamp("suspended_until")?.toInstant()
             }
         }
 
@@ -213,6 +225,11 @@ class MigrationV42SmokeTest : StringSpec({
             insertCsamTakedownAudit(conn, csamBanned)
             val csamLifted = seedUser(conn, banned = false)
             insertCsamTakedownAudit(conn, csamLifted)
+            // A pre-V42 takedown skipped an already-suspended uploader: the backfill escalates it to a
+            // permanent CSAM ban, and its pending suspension appeal is then superseded.
+            val csamSuspended = seedUser(conn, banned = true, suspendedUntil = Instant.now().plus(5, ChronoUnit.DAYS))
+            insertCsamTakedownAudit(conn, csamSuspended)
+            val csamSuspendedAppeal = insertAppeal(conn, csamSuspended, "suspension")
             // Stale-appeal supersede: a pending suspension appeal under a live permanent ban → superseded;
             // a pending suspension appeal under a live suspension → stays pending; an unbanned user's
             // pending appeal → stays pending.
@@ -227,6 +244,9 @@ class MigrationV42SmokeTest : StringSpec({
 
             banOrigin(conn, csamBanned) shouldBe "csam"
             banOrigin(conn, csamLifted) shouldBe null
+            banOrigin(conn, csamSuspended) shouldBe "csam"
+            suspendedUntilOf(conn, csamSuspended) shouldBe null
+            appealStatus(conn, csamSuspendedAppeal) shouldBe "superseded"
             appealStatus(conn, staleAppeal) shouldBe "superseded"
             appealStatus(conn, liveAppeal) shouldBe "pending"
             appealStatus(conn, unbannedAppeal) shouldBe "pending"

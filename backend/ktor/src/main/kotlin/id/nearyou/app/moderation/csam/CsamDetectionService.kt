@@ -1,6 +1,7 @@
 package id.nearyou.app.moderation.csam
 
 import id.nearyou.app.admin.auth.AdminAuditLogger
+import id.nearyou.app.admin.moderation.BanPrimitives
 import id.nearyou.app.common.AppJson
 import id.nearyou.data.repository.ModerationQueueRepository
 import id.nearyou.data.repository.ReportTargetType
@@ -130,10 +131,12 @@ class CsamDetectionService(
                 buildJsonObject {
                     put("is_banned", ban?.priorIsBanned == true)
                     put("suspended_until", ban?.priorSuspendedUntil?.toString())
+                    put("ban_origin", ban?.priorBanOrigin)
                 },
             afterState =
                 buildJsonObject {
                     put("is_banned", true)
+                    put("ban_origin", BanPrimitives.ORIGIN_CSAM)
                     put("token_version_bumped", newlyBanned)
                     put("affected_post_id", affectedPostId?.toString())
                     put("posts_cascade_tombstoned", cascadeCount)

@@ -41,9 +41,13 @@ ALTER TABLE appeals
 
 -- Backfill the origin of live CSAM bans from the csam_takedown audit trail (target_type
 -- 'user', target_id = the uploader). The safe direction: it can only make a lift
--- stricter (owner-only). banned_at is deliberately NOT backfilled (no reliable source).
+-- stricter (owner-only). It also clears suspended_until: before V42 the takedown skipped
+-- an already-suspended uploader, so their CSAM match left a 7-day suspension the unban
+-- worker would lift. This converges them on what the fixed takedown does (escalate to a
+-- permanent ban); the supersede below then closes their pending suspension appeal.
+-- banned_at is deliberately NOT backfilled (no reliable source).
 UPDATE users u
-   SET ban_origin = 'csam'
+   SET ban_origin = 'csam', suspended_until = NULL
  WHERE u.is_banned = TRUE
    AND EXISTS (
        SELECT 1

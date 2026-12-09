@@ -6,6 +6,7 @@ import id.nearyou.app.admin.auth.AdminCsrfGate
 import id.nearyou.app.admin.auth.AdminPrincipal
 import id.nearyou.app.admin.auth.AdminRoleGate
 import id.nearyou.app.admin.moderation.BanOutcome
+import id.nearyou.app.admin.moderation.BanPrimitives
 import id.nearyou.app.admin.moderation.ShadowBanOutcome
 import id.nearyou.app.admin.moderation.ShadowUnbanOutcome
 import id.nearyou.app.admin.moderation.SuspendOutcome
@@ -580,6 +581,7 @@ private fun UserModerationState.toViewMap(): Map<String, Any> {
         "suspendedUntil" to suspendedUntilDisplay,
         "statusLabel" to statusLabel,
         "deleted" to (deletedAt != null),
+        "csamOrigin" to (isBanned && banOrigin == BanPrimitives.ORIGIN_CSAM),
     )
 }
 
@@ -610,6 +612,7 @@ private fun UserProfile.toProfileViewMap(): Map<String, Any> {
         // suspension is still escalatable to permanent, so it does NOT set this).
         "isPermanentlyBanned" to (isBanned && suspendedUntil == null),
         "statusLabel" to statusLabel,
+        "csamOrigin" to (isBanned && banOrigin == BanPrimitives.ORIGIN_CSAM),
     )
 }
 

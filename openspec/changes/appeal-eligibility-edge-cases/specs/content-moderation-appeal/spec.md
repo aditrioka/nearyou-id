@@ -25,7 +25,7 @@ A write that starts no action SHALL leave both columns unchanged:
 
 Both columns are read only while `is_banned = TRUE`. A NULL `banned_at` means "start unknown" (a row banned before V42, or seeded directly), and readers SHALL treat it conservatively.
 
-The migration SHALL also set `ban_origin = 'csam'` on every `is_banned = TRUE` user that has a `csam_takedown` `admin_actions_log` row targeting them. It SHALL NOT backfill `banned_at`.
+The migration SHALL also set `ban_origin = 'csam'` and `suspended_until = NULL` on every `is_banned = TRUE` user that has a `csam_takedown` `admin_actions_log` row targeting them. Clearing `suspended_until` converges a user the pre-V42 takedown left suspended (it skipped an already-suspended uploader) on the permanent CSAM ban the fixed takedown applies, so the unban worker cannot lift it. It SHALL NOT backfill `banned_at`.
 
 #### Scenario: Suspension stamps the action start and admin origin
 - **GIVEN** user U is not banned
@@ -50,6 +50,11 @@ The migration SHALL also set `ban_origin = 'csam'` on every `is_banned = TRUE` u
 - **GIVEN** before V42, user U is `is_banned = TRUE` and has a `csam_takedown` audit row targeting U
 - **WHEN** V42 runs
 - **THEN** U has `ban_origin = 'csam'` and `banned_at IS NULL`
+
+#### Scenario: A legacy CSAM takedown left as a suspension is escalated
+- **GIVEN** before V42, user U is suspended (`suspended_until > NOW()`), has a `csam_takedown` audit row targeting U, and has a `pending` `suspension` appeal
+- **WHEN** V42 runs
+- **THEN** U has `ban_origin = 'csam'`, `suspended_until IS NULL`, and the appeal is `superseded`
 
 ### Requirement: A new moderation action supersedes the pending appeal
 
@@ -91,6 +96,30 @@ V42 SHALL supersede, once, every `pending` appeal whose `action_type` differs fr
 - **THEN** that appeal has `status = 'superseded'`
 
 ## MODIFIED Requirements
+
+### Requirement: One pending appeal per user
+
+The system SHALL permit at most one `pending` appeal per user. A submission while the user already has a `pending` appeal MUST return HTTP 409 `appeal_already_pending`. Once the pending appeal is decided (`approved` or `rejected`) or `superseded` by a new moderation action, a new submission is permitted.
+
+#### Scenario: Second concurrent submission rejected
+- **GIVEN** caller A already has a `pending` appeal
+- **WHEN** A `POST`s `/api/v1/appeals` again
+- **THEN** the response is HTTP 409 `appeal_already_pending` and no second row is created
+
+#### Scenario: New appeal allowed after a decision
+- **GIVEN** caller A's previous appeal has `status = 'rejected'` and A is still `is_banned = TRUE`
+- **WHEN** A `POST`s `/api/v1/appeals`
+- **THEN** the response is HTTP 201 and a new `pending` appeal row is created
+
+#### Scenario: Concurrent submissions race the one-pending guard
+- **GIVEN** caller A has no pending appeal and issues two submissions that race past the application-level pre-check
+- **WHEN** both reach the `appeals_one_pending_per_user` partial-unique index
+- **THEN** exactly one succeeds with HTTP 201 and the other is mapped to HTTP 409 `appeal_already_pending` (the unique-violation is caught and translated, never surfaced as a 5xx)
+
+#### Scenario: New appeal allowed after a supersede
+- **GIVEN** caller A's pending `suspension` appeal was `superseded` when A's suspension was escalated to a permanent ban
+- **WHEN** A `POST`s `/api/v1/appeals`
+- **THEN** the response is HTTP 201 and a new `pending` appeal row is created with `action_type = 'permanent_ban'`
 
 ### Requirement: Appeals ledger schema
 
@@ -139,7 +168,7 @@ The read MUST scope to the caller's CURRENT moderation action. While the caller 
 
 When `banned_at` is NULL (start unknown), only the first two rules apply. A `pending` appeal is always returned.
 
-A caller who is not banned always reads their most-recent non-superseded appeal, so an appellant whose ban an approval lifted still reads the `approved` decision with a normal access token.
+A caller who is not banned reads their most-recent appeal (the no-appeal result when it is `superseded`; the read never falls back to an older appeal), so an appellant whose ban an approval lifted still reads the `approved` decision with a normal access token.
 
 #### Scenario: Pending appeal status returned
 - **GIVEN** caller A has a `pending` appeal
@@ -167,6 +196,13 @@ A caller who is not banned always reads their most-recent non-superseded appeal,
 - **AND** G is now permanently banned (`is_banned = TRUE`, `suspended_until IS NULL`)
 - **WHEN** G reads their appeal status
 - **THEN** the response is the empty/no-appeal result
+
+#### Scenario: A pending appeal is returned even when the live action changed
+- **GIVEN** caller J has a `pending` appeal with `action_type = 'suspension'` that the escalation did not supersede (the submission committed concurrently with the ban, after the ban's supersede ran)
+- **AND** J is now permanently banned
+- **WHEN** J reads their appeal status
+- **THEN** the response reports `status = 'pending'` and `action_type = 'suspension'`
+- **AND** approving it supersedes it instead of lifting the permanent ban (see `admin-appeal-review`)
 
 #### Scenario: A superseded appeal is never returned
 - **GIVEN** caller J's latest appeal is `superseded` (J's suspension was escalated to a permanent ban while the appeal was pending)

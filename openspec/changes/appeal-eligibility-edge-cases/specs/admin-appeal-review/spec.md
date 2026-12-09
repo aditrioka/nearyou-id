@@ -90,3 +90,18 @@ The action MUST require a valid CSRF token and be idempotent (re-issuing on an a
 - **GIVEN** appellant D is suspended with `banned_at = T2`, and D has a `pending` `suspension` appeal with `created_at = T1 < T2`
 - **WHEN** an admin approves the appeal
 - **THEN** D stays suspended and the appeal has `status = 'superseded'`
+
+### Requirement: Reject appeal records the decision
+
+Rejecting an appeal SHALL transition it to `status = 'rejected'` (guarded `WHERE status = 'pending'`), set `reviewed_by`/`reviewed_at`, optionally persist a `decision_reason` (≤1000 chars), and MUST NOT alter the appellant's moderation state (the ban/suspension stands). The transaction SHALL lock the appellant's `users` row (`FOR UPDATE`) BEFORE locking the appeal row, the same `users` → `appeals` order approval and every ban path take: the decision notification's foreign-key check locks the `users` row, so locking the appeal first could deadlock against a concurrent ban. The action requires a valid CSRF token; it alters no user state and is therefore NOT counted by the `admin-destructive-action-rate-limit`.
+
+#### Scenario: Rejecting leaves the moderation action in place
+- **GIVEN** appellant A is suspended with a `pending` appeal
+- **WHEN** an admin rejects the appeal with an optional `decision_reason`
+- **THEN** the appeal is `rejected` with the reason stored, and A's `is_banned`/`suspended_until` are unchanged
+
+#### Scenario: Rejecting takes the users lock before the appeal lock
+- **GIVEN** another transaction holds appellant A's `users` row `FOR UPDATE` (a concurrent ban or approval)
+- **WHEN** an admin rejects A's pending appeal
+- **THEN** the reject waits on the `users` row without holding the appeal row, so the other transaction can still lock the appeal
+- **AND** once the other transaction ends, the reject completes

@@ -52,7 +52,7 @@ The issue also names "auto-moderation paths". None exist: auto-moderation only h
 - **Who writes them.** Every ban/suspend primitive sets both in its existing `UPDATE` (D3). An unban does not clear them: they are only read while `is_banned`, and the next action overwrites them.
 - **No coupling CHECK.** A rule like `NOT is_banned OR banned_at IS NOT NULL` is left out. It would break every test and smoke fixture that seeds `is_banned = TRUE` directly (17 backend test files), and pre-V42 banned rows have no reliable start time. A NULL `banned_at` therefore means "start unknown". Every reader treats NULL conservatively, that is, the way the code behaved before this change (D4, D7).
 - **No `banned_at` backfill.** The only source is `admin_actions_log`, and it is incomplete for this purpose: report-queue rows target the queue item, and CSAM re-triggers log again. An approximate start time is exactly the heuristic the operator ruled out.
-- **`ban_origin` backfill.** `'csam'` is stamped on banned users that have a `csam_takedown` audit row. That direction is the safe one, because it gates more strictly.
+- **`ban_origin` backfill.** `'csam'` is stamped on banned users that have a `csam_takedown` audit row. That direction is the safe one, because it gates more strictly. The same statement clears `suspended_until`: a pre-V42 takedown skipped an already-suspended uploader, so without this the unban worker would lift a CSAM match after 7 days, and an admin suspend or ban could re-stamp it `'admin'`. Ceiling: a user whose CSAM ban an owner lifted and who was later suspended for something else would be escalated too. Production is not live and staging data is synthetic, so no real account is affected.
 - **Not on `visible_users`.** The view is deliberately not recreated: moderation columns stay off the user-visibility view, and no reader needs them there.
 
 ### D2: A new `appeals.status = 'superseded'`, not `rejected`
@@ -166,6 +166,8 @@ The route still 303s back to the queue, where the appeal is gone.
 
 The check also fixes the non-banned soft-deleted case, which today gets a token pair that every authenticated route then 401s.
 
+Known ceiling: if a soft-deleted row ever kept its provider hash, the client would route the 404 to signup, and signup would answer 409 `user_exists` for the same hash: a loop. No writer produces that row today (`deleted_at` is set only by the tombstone, which nulls the hashes), so signup is left unchanged. A future writer that soft-deletes without nulling the hashes must also make signup treat the deleted row as absent.
+
 ## Standards conformance (docs/11)
 
 - **§3.1 Layering:** routes stay thin and map outcomes to HTTP. Rules live in `AppealService` and the admin repositories' transactions, and SQL lives in the repositories. No new route, service or repository.
@@ -200,7 +202,7 @@ No layer is deferred.
 
 1. Add both `users` columns.
 2. Swap `appeals_status_check` in place.
-3. Backfill `ban_origin = 'csam'`.
+3. Backfill `ban_origin = 'csam'` and escalate a still-suspended CSAM uploader to permanent.
 4. Supersede legacy pending appeals whose `action_type` mismatches the live action.
 
 Every statement is additive or a data fix. Rollback is a revert of the code; the columns are unused without it. The appeals CHECK must stay wide while any `superseded` rows exist.

@@ -1,5 +1,9 @@
 package id.nearyou.app.admin.appealreview
 
+import id.nearyou.app.account.awaitWaiterOn
+import id.nearyou.app.account.backendPid
+import id.nearyou.app.account.inBackground
+import id.nearyou.app.account.otherSession
 import id.nearyou.app.admin.actionslog.ActionLogCursor
 import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminAuthProvider
@@ -36,6 +40,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 /**
  * `admin-appeal-review` integration tests (Section 4). Repository-level decision
@@ -51,6 +56,11 @@ class AppealReviewTest : StringSpec({
 
     val dataSource = autoClose(AdminAuthTestSupport.hikari())
     val repo = AppealReviewRepository(dataSource, AdminAuditLogger(dataSource))
+
+    fun approveAsOwner(
+        appealId: UUID,
+        adminId: UUID,
+    ) = repo.approve(appealId, adminId, actingAdminRole = "owner", ip = "127.0.0.1", userAgent = "t")
 
     // Tests asserting a row lands on the FIRST 50-row page seed it this old, so leftover pending
     // appeals on a shared dev DB can't push it off page 1 (the queue is oldest-first). Kept apart
@@ -271,7 +281,7 @@ class AppealReviewTest : StringSpec({
         val uid = seedUser(banned = true, suspendedUntil = Instant.now().plus(7, ChronoUnit.DAYS))
         val appealId = seedAppeal(uid, "suspension")
         try {
-            val outcome = repo.approve(appealId, admin.id, actingAdminRole = "owner", ip = "127.0.0.1", userAgent = "t")
+            val outcome = approveAsOwner(appealId, admin.id)
             outcome shouldBe AppealDecisionOutcome.Applied
             val (banned, suspendedUntil) = loadUserBanned(uid)
             banned shouldBe false
@@ -292,7 +302,7 @@ class AppealReviewTest : StringSpec({
         val uid = seedUser(banned = true, suspendedUntil = null)
         val appealId = seedAppeal(uid, "permanent_ban")
         try {
-            repo.approve(appealId, admin.id, actingAdminRole = "owner", ip = "127.0.0.1", userAgent = "t") shouldBe AppealDecisionOutcome.Applied
+            approveAsOwner(appealId, admin.id) shouldBe AppealDecisionOutcome.Applied
             loadUserBanned(uid).first shouldBe false
         } finally {
             cleanupUser(uid)
@@ -306,7 +316,7 @@ class AppealReviewTest : StringSpec({
         val uid = seedUser(banned = false, suspendedUntil = null)
         val appealId = seedAppeal(uid, "suspension")
         try {
-            repo.approve(appealId, admin.id, actingAdminRole = "owner", ip = "127.0.0.1", userAgent = "t") shouldBe AppealDecisionOutcome.Applied
+            approveAsOwner(appealId, admin.id) shouldBe AppealDecisionOutcome.Applied
             loadAppeal(appealId).status shouldBe "approved"
             loadUserBanned(uid).first shouldBe false
         } finally {
@@ -320,8 +330,8 @@ class AppealReviewTest : StringSpec({
         val uid = seedUser(banned = true, suspendedUntil = Instant.now().plus(7, ChronoUnit.DAYS))
         val appealId = seedAppeal(uid, "suspension")
         try {
-            repo.approve(appealId, admin.id, actingAdminRole = "owner", ip = "127.0.0.1", userAgent = "t") shouldBe AppealDecisionOutcome.Applied
-            repo.approve(appealId, admin.id, actingAdminRole = "owner", ip = "127.0.0.1", userAgent = "t") shouldBe AppealDecisionOutcome.NoOpAlreadyResolved
+            approveAsOwner(appealId, admin.id) shouldBe AppealDecisionOutcome.Applied
+            approveAsOwner(appealId, admin.id) shouldBe AppealDecisionOutcome.NoOpAlreadyResolved
             countAudit(admin.id, "appeal_approved", appealId) shouldBe 1 // NOT 2
         } finally {
             cleanupUser(uid)
@@ -586,7 +596,7 @@ class AppealReviewTest : StringSpec({
         val uid = seedUser(banned = true, suspendedUntil = Instant.now().plus(7, ChronoUnit.DAYS))
         val appealId = seedAppeal(uid, "suspension")
         try {
-            repo.approve(appealId, admin.id, actingAdminRole = "owner", ip = "127.0.0.1", userAgent = "t") shouldBe AppealDecisionOutcome.Applied
+            approveAsOwner(appealId, admin.id) shouldBe AppealDecisionOutcome.Applied
             loadNotifications(uid) shouldBe
                 listOf(NotificationRow("appeal_decided", null, "appeal", appealId, decisionBody("approved")))
         } finally {
@@ -616,8 +626,8 @@ class AppealReviewTest : StringSpec({
         val uid = seedUser(banned = true, suspendedUntil = Instant.now().plus(7, ChronoUnit.DAYS))
         val appealId = seedAppeal(uid, "suspension")
         try {
-            repo.approve(appealId, admin.id, actingAdminRole = "owner", ip = "127.0.0.1", userAgent = "t") shouldBe AppealDecisionOutcome.Applied
-            repo.approve(appealId, admin.id, actingAdminRole = "owner", ip = "127.0.0.1", userAgent = "t") shouldBe AppealDecisionOutcome.NoOpAlreadyResolved
+            approveAsOwner(appealId, admin.id) shouldBe AppealDecisionOutcome.Applied
+            approveAsOwner(appealId, admin.id) shouldBe AppealDecisionOutcome.NoOpAlreadyResolved
             repo.reject(appealId, admin.id, decisionReason = null, ip = "127.0.0.1", userAgent = "t") shouldBe
                 AppealDecisionOutcome.NoOpAlreadyResolved
             loadNotifications(uid).size shouldBe 1 // NOT 2 or 3
@@ -636,7 +646,7 @@ class AppealReviewTest : StringSpec({
             // The notification insert runs AFTER the appeal UPDATE, the unban, and the audit row — failing it
             // proves all three roll back with it.
             withFailingConstraint(dataSource, "notifications", "zzz_fail_appeal_decided", "type <> 'appeal_decided'") {
-                val e = shouldThrow<PSQLException> { repo.approve(appealId, admin.id, actingAdminRole = "owner", ip = "127.0.0.1", userAgent = "t") }
+                val e = shouldThrow<PSQLException> { approveAsOwner(appealId, admin.id) }
                 e.sqlState shouldBe "23514" // the injected zzz_fail_appeal_decided CHECK, not an unrelated failure
                 e.message shouldContain "zzz_fail_appeal_decided"
             }
@@ -689,7 +699,7 @@ class AppealReviewTest : StringSpec({
         val uid = seedUser(banned = true, suspendedUntil = null)
         val appealId = seedAppeal(uid, "suspension", createdAt = firstPage)
         try {
-            repo.approve(appealId, admin.id, actingAdminRole = "owner", ip = "127.0.0.1", userAgent = "t") shouldBe
+            approveAsOwner(appealId, admin.id) shouldBe
                 AppealDecisionOutcome.Superseded
             loadAppeal(appealId).status shouldBe "superseded"
             loadUserBanned(uid) shouldBe (true to null) // the permanent ban stays
@@ -708,7 +718,7 @@ class AppealReviewTest : StringSpec({
         val appealId = seedAppeal(uid, "suspension", createdAt = Instant.now().minus(1, ChronoUnit.DAYS))
         stampAction(uid, Instant.now(), "admin")
         try {
-            repo.approve(appealId, admin.id, actingAdminRole = "owner", ip = "127.0.0.1", userAgent = "t") shouldBe
+            approveAsOwner(appealId, admin.id) shouldBe
                 AppealDecisionOutcome.Superseded
             loadAppeal(appealId).status shouldBe "superseded"
             loadUserBanned(uid).first shouldBe true
@@ -726,7 +736,7 @@ class AppealReviewTest : StringSpec({
         stampAction(uid, Instant.now().minus(1, ChronoUnit.DAYS), "admin")
         val appealId = seedAppeal(uid, "suspension")
         try {
-            repo.approve(appealId, admin.id, actingAdminRole = "owner", ip = "127.0.0.1", userAgent = "t") shouldBe
+            approveAsOwner(appealId, admin.id) shouldBe
                 AppealDecisionOutcome.Applied
             loadAppeal(appealId).status shouldBe "approved"
             loadUserBanned(uid).first shouldBe false
@@ -761,6 +771,35 @@ class AppealReviewTest : StringSpec({
             cleanupUser(uid)
             AdminAuthTestSupport.cleanupAdmin(dataSource, adminRole.id)
             AdminAuthTestSupport.cleanupAdmin(dataSource, owner.id)
+        }
+    }
+
+    "reject locks the users row before the appeal row, so it cannot deadlock against a concurrent ban" {
+        val admin = AdminAuthTestSupport.seedAdmin(dataSource)
+        val uid = seedUser(banned = true, suspendedUntil = null)
+        val appealId = seedAppeal(uid, "permanent_ban")
+        try {
+            dataSource.otherSession().use { ban ->
+                // A concurrent ban (or approve) holds the users row, as every ban path does before it writes appeals.
+                ban.prepareStatement("SELECT 1 FROM users WHERE id = ? FOR UPDATE").use { ps ->
+                    ps.setObject(1, uid)
+                    ps.executeQuery().close()
+                }
+                val rejecting =
+                    inBackground { repo.reject(appealId, admin.id, decisionReason = null, ip = "127.0.0.1", userAgent = "t") }
+                ban.awaitWaiterOn(ban.backendPid())
+                // The blocked reject holds no appeal lock, so the ban can still take it: no lock cycle.
+                ban.prepareStatement("SELECT 1 FROM appeals WHERE id = ? FOR UPDATE NOWAIT").use { ps ->
+                    ps.setObject(1, appealId)
+                    ps.executeQuery().close()
+                }
+                ban.rollback()
+                rejecting.get(10, TimeUnit.SECONDS) shouldBe AppealDecisionOutcome.Applied
+            }
+            loadAppeal(appealId).status shouldBe "rejected"
+        } finally {
+            cleanupUser(uid)
+            AdminAuthTestSupport.cleanupAdmin(dataSource, admin.id)
         }
     }
 

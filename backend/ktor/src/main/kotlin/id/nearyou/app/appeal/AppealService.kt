@@ -73,7 +73,9 @@ class AppealService(
         // ponytail: the insert is not serialized against a concurrent ban (no users-row lock here), so an
         // appeal committing just after a ban's supersede ran stays pending for the earlier action. Approve
         // catches the escalation case by action_type; a same-type re-suspension race can let it lift the new
-        // suspension (millisecond window). Upgrade: lock the users row inside the insert transaction.
+        // suspension. The window runs from the users read above through the rate-limit call to this insert.
+        // Upgrade: INSERT … SELECT FROM users WHERE id = ? AND banned_at IS NOT DISTINCT FROM <the value read>
+        // FOR KEY SHARE, so a newer action makes the insert write nothing (and re-derive on retry).
         return when (val result = appeals.insertPending(userId, actionTypeOf(user), appealText)) {
             is JdbcAppealRepository.InsertResult.Inserted -> SubmitOutcome.Created(result.id)
             // A concurrent submission won the partial-unique race backstop.

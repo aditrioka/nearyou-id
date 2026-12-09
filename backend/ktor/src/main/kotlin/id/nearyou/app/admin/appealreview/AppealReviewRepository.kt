@@ -65,8 +65,9 @@ sealed interface AppealDecisionOutcome {
  * neither is counted by `admin-destructive-action-rate-limit` (design D6).
  *
  * Idempotency + the two-admins race are serialized by the `SELECT … FOR UPDATE`
- * lock + the `WHERE status = 'pending'` precondition (the report-resolution
- * precedent): a re-decision of an already-decided appeal is a benign no-op with
+ * locks — `users` first, then `appeals`, the order every ban path takes too, so a
+ * decision racing a ban cannot deadlock — + the `WHERE status = 'pending'`
+ * precondition (the report-resolution precedent): a re-decision of an already-decided appeal is a benign no-op with
  * no `users` write, no second audit row, and no second notification.
  *
  * Each applied decision also writes one `appeal_decided` notification for the
@@ -191,7 +192,7 @@ class AppealReviewRepository(
                         conn.commit()
                         return AppealDecisionOutcome.Superseded
                     }
-                    if (live.banOrigin == ORIGIN_CSAM && actingAdminRole != OWNER_ROLE) {
+                    if (BanPrimitives.liftRequiresOwner(live.banOrigin, actingAdminRole)) {
                         conn.rollback()
                         return AppealDecisionOutcome.ForbiddenCsamOrigin
                     }
@@ -254,6 +255,15 @@ class AppealReviewRepository(
         dataSource.connection.use { conn ->
             conn.autoCommit = false
             try {
+                // Same lock order as approve and every ban path (users → appeals). The
+                // notification INSERT's FK check takes a KEY SHARE on the users row, so
+                // locking the appeal first could deadlock against a concurrent ban.
+                val userId =
+                    appealUserId(conn, appealId) ?: run {
+                        conn.rollback()
+                        return AppealDecisionOutcome.NotFound
+                    }
+                lockUser(conn, userId)
                 val locked =
                     lockAppeal(conn, appealId) ?: run {
                         conn.rollback()
@@ -324,7 +334,7 @@ class AppealReviewRepository(
         }
     }
 
-    /** Unlocked read of the appeal's owner — lets [approve] lock `users` before `appeals`. */
+    /** Unlocked read of the appeal's owner — lets [approve] / [reject] lock `users` before `appeals`. */
     private fun appealUserId(
         conn: Connection,
         appealId: UUID,
@@ -396,7 +406,5 @@ class AppealReviewRepository(
         const val STATUS_PENDING = "pending"
         const val ACTION_SUSPENSION = "suspension"
         const val ACTION_PERMANENT_BAN = "permanent_ban"
-        const val ORIGIN_CSAM = "csam"
-        const val OWNER_ROLE = "owner"
     }
 }

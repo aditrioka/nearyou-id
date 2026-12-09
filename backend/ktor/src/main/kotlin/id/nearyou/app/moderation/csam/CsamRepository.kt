@@ -108,7 +108,7 @@ class CsamRepository(
                 }
             }
         val alreadyCsamBanned =
-            prior.priorIsBanned && prior.priorSuspendedUntil == null && prior.priorBanOrigin == ORIGIN_CSAM
+            prior.priorIsBanned && prior.priorSuspendedUntil == null && prior.priorBanOrigin == BanPrimitives.ORIGIN_CSAM
         if (alreadyCsamBanned) return prior
 
         conn.prepareStatement(
@@ -119,7 +119,7 @@ class CsamRepository(
              WHERE id = ?
             """.trimIndent(),
         ).use { ps ->
-            ps.setString(1, ORIGIN_CSAM)
+            ps.setString(1, BanPrimitives.ORIGIN_CSAM)
             ps.setObject(2, uploaderId)
             ps.executeUpdate()
         }
@@ -371,9 +371,6 @@ class CsamRepository(
     companion object {
         /** Fixed page size for the detection-log viewer (implementation constant, not a client param). */
         const val PAGE_SIZE: Int = 50
-
-        /** `users.ban_origin` of a CSAM-takedown ban (V42); lifting it is owner-only. */
-        const val ORIGIN_CSAM = "csam"
     }
 }
 

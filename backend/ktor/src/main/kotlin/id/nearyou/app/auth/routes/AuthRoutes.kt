@@ -166,8 +166,9 @@ fun Application.authRoutes(
             // already nulls the provider hashes (→ no row → 404); this guards any writer that keeps them.
             if (user == null || user.deletedAt != null) {
                 // DEBUG diagnostic: correlate a no-account sign-in to the exact provider-id hash
-                // that matched no `users` row. The hash is a one-way SHA-256 of the provider `sub`
-                // (NOT PII / NOT the raw subject), so it is safe to log; it lets ops triage
+                // that matched no live `users` row (none at all, or a soft-deleted one). The hash is a
+                // one-way SHA-256 of the provider `sub` (NOT PII / NOT the raw subject), so it is safe
+                // to log; it lets ops triage
                 // "sign-in says not-registered" reports and seed staging test accounts.
                 log.debug("signin no-account: provider={} sub_hash={}", req.provider, subHash)
                 call.respond(

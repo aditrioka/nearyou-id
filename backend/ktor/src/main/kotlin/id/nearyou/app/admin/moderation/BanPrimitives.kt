@@ -41,6 +41,21 @@ internal object BanPrimitives {
     /** `users.ban_origin` written by every admin-initiated suspend / ban (V42). */
     const val ORIGIN_ADMIN = "admin"
 
+    /** `users.ban_origin` written by the CSAM takedown (V42). */
+    const val ORIGIN_CSAM = "csam"
+
+    /**
+     * True when [actingAdminRole] may NOT lift a live action of [banOrigin]: a CSAM-origin
+     * ban is owner-only to lift (#632). The ONE predicate behind both the appeal approve
+     * and the manual unban, so the two gates cannot drift apart.
+     */
+    fun liftRequiresOwner(
+        banOrigin: String?,
+        actingAdminRole: String,
+    ): Boolean = banOrigin == ORIGIN_CSAM && actingAdminRole != OWNER_ROLE
+
+    private const val OWNER_ROLE = "owner"
+
     /**
      * Permanent ban: `is_banned = TRUE`, `suspended_until = NULL` (the shape the
      * unban path lifts), stamped as a NEW admin-origin moderation action
@@ -78,7 +93,7 @@ internal object BanPrimitives {
      * `reviewed_by`, no audit row, no `appeal_decided` notification.
      *
      * Every caller has already locked/updated the `users` row, so all ban paths take
-     * the `users` → `appeals` lock order that appeal approval also takes (no
+     * the `users` → `appeals` lock order that appeal approve and reject also take (no
      * deadlock). Shared by the admin suspend / ban primitives and the CSAM takedown.
      */
     fun supersedePendingAppeals(

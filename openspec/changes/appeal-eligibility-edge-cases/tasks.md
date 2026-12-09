@@ -3,12 +3,12 @@
 - [x] 1.1 Re-verify V42 is the next free Flyway version against `origin/main` and every open PR, then add `backend/ktor/src/main/resources/db/migration/V42__moderation_action_start_and_appeal_supersede.sql`. It holds four statements:
   - `users.banned_at` + `users.ban_origin` (CHECK `'admin'`/`'csam'`);
   - the in-place `appeals_status_check` swap adding `'superseded'`;
-  - the CSAM `ban_origin` backfill from `csam_takedown` audit rows;
+  - the CSAM `ban_origin` backfill from `csam_takedown` audit rows (also escalating a still-suspended uploader to permanent);
   - the one-time supersede of legacy type-mismatched pending appeals.
 - [x] 1.2 Amend the canonical docs:
   - `docs/05-Implementation.md` § Users Schema: the two columns, plus a notes bullet on their write paths and their NULL semantics.
   - `docs/06-Security-Privacy.md` § Suspension vs Ban: the suspend and ban statements gain `banned_at`/`ban_origin`, plus one sentence on the appeal supersede and the CSAM owner-only lift.
-- [ ] 1.3 Migration test: the columns and CHECKs exist, `'superseded'` is accepted, an unknown status is rejected, the CSAM origin is backfilled, and legacy stale pending appeals are superseded.
+- [ ] 1.3 Migration test: the columns and CHECKs exist, `'superseded'` is accepted, an unknown status is rejected, the CSAM origin is backfilled (a still-suspended uploader escalated), and legacy stale pending appeals are superseded.
 
 ## 2. Ban paths stamp the action and supersede the pending appeal
 
@@ -84,4 +84,4 @@
 ## 8. Found-while
 
 - [x] 8.1 Tick `4.5 CI green including ios-test` in `openspec/changes/archive/2026-12-06-mobile-permanent-ban-appeal/tasks.md`, because CI went green on #630 before its squash-merge (9/9 checks, `ios-test` included).
-- [x] 8.2 `docs/02-Product.md` § Suspension vs Ban says a 7-day suspension "increments `token_version`". No suspend path does that: docs/06 and `applySuspendUserUpdate` both say only the CSAM handler bumps it. Drop the clause.
+- [x] 8.2 `docs/02-Product.md` § Suspension vs Ban says a 7-day suspension "increments `token_version`". No suspend path does that: docs/06 and `applySuspendUserUpdate` both say only the CSAM handler bumps it. Drop the clause. The same wrong claim sits in the `core/data` `UserProfileReader` KDoc (suspension "bumps `token_version`"); correct it there too.

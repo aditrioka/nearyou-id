@@ -59,7 +59,8 @@ class UserModerationRepository(
                 if (asUuid != null) {
                     "SELECT id, username, is_banned, suspended_until, is_shadow_banned, deleted_at, ban_origin FROM users WHERE id = ?"
                 } else {
-                    "SELECT id, username, is_banned, suspended_until, is_shadow_banned, deleted_at, ban_origin FROM users WHERE username = ?"
+                    "SELECT id, username, is_banned, suspended_until, is_shadow_banned, deleted_at, ban_origin " +
+                        "FROM users WHERE username = ?"
                 }
             conn.prepareStatement(sql).use { ps ->
                 if (asUuid != null) ps.setObject(1, asUuid) else ps.setString(1, q)
@@ -319,7 +320,7 @@ class UserModerationRepository(
                 }
                 // A CSAM-origin ban is owner-only to lift (#632) — the same rule the appeal
                 // approve enforces, so an admin cannot route around it via manual unban.
-                if (current.banOrigin == ORIGIN_CSAM && actingAdminRole != OWNER_ROLE) {
+                if (BanPrimitives.liftRequiresOwner(current.banOrigin, actingAdminRole)) {
                     conn.rollback()
                     return UnbanOutcome.ForbiddenCsamOrigin
                 }
@@ -653,9 +654,6 @@ class UserModerationRepository(
         /** The role disallowed from lifting a PERMANENT ban (design D3). */
         const val MODERATOR_ROLE = "moderator"
 
-        /** The only role that may lift a CSAM-origin ban (#632). */
-        const val OWNER_ROLE = "owner"
-
         /**
          * Sanitized, non-free-text code written to the user-facing notification's
          * `body_data.reason` (design D9). Deliberately NOT the admin's free-text
@@ -664,8 +662,6 @@ class UserModerationRepository(
          * offender. The free-text reason is recorded ONLY in `admin_actions_log`.
          */
         const val SANITIZED_REASON_CODE = "suspension"
-
-        private const val ORIGIN_CSAM = "csam"
 
         private val json = Json { encodeDefaults = false }
     }

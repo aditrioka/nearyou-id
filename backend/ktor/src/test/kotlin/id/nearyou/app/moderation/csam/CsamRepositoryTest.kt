@@ -453,7 +453,7 @@ class CsamRepositoryTest : StringSpec({
         UserModerationTestSupport.loadAction(dataSource, uploader) shouldBe stamp
     }
 
-    "#632 banUploaderPermanently escalates a suspended uploader: prior suspension returned, suspended_until cleared, pending appeal superseded" {
+    "#632 banUploaderPermanently escalates a suspended uploader: prior suspension returned, cleared, appeal superseded" {
         val uploader = seedUser()
         val until = Instant.now().plus(5, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
         setBan(uploader, suspendedUntil = until)

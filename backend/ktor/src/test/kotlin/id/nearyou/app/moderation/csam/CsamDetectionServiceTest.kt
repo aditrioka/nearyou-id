@@ -462,11 +462,13 @@ class CsamDetectionServiceTest : StringSpec({
         UserModerationTestSupport.loadAction(dataSource, uploader) shouldBe stampAfterFirst // banned_at unchanged
     }
 
-    "#632 a suspended uploader is escalated to a csam-origin permanent ban; before_state records the suspension; its pending appeal is superseded" {
+    "#632 a suspended uploader is escalated to a csam-origin ban; before_state keeps suspension + origin; appeal superseded" {
         val uploader = seedUser()
         val until = java.time.Instant.now().plus(5, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
         dataSource.connection.use { conn ->
-            conn.prepareStatement("UPDATE users SET is_banned = TRUE, suspended_until = ? WHERE id = ?").use { ps ->
+            conn.prepareStatement(
+                "UPDATE users SET is_banned = TRUE, suspended_until = ?, ban_origin = 'admin' WHERE id = ?",
+            ).use { ps ->
                 ps.setTimestamp(1, java.sql.Timestamp.from(until))
                 ps.setObject(2, uploader)
                 ps.executeUpdate()
@@ -493,6 +495,7 @@ class CsamDetectionServiceTest : StringSpec({
         val before = Json.parseToJsonElement(csamBeforeState(uploader).shouldNotBeNull()).jsonObject
         before["is_banned"]!!.jsonPrimitive.boolean shouldBe true
         java.time.Instant.parse(before["suspended_until"]!!.jsonPrimitive.content) shouldBe until
+        before["ban_origin"]!!.jsonPrimitive.content shouldBe "admin" // the origin change is auditable
     }
 
     "post-deletion — an image post the author already self-deleted still yields affectedPostId + a csam_detected row" {
