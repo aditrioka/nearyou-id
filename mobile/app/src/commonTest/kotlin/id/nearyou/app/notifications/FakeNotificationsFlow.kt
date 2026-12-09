@@ -1,6 +1,7 @@
 package id.nearyou.app.notifications
 
 import id.nearyou.app.post.PostTargetResolution
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
@@ -30,7 +31,7 @@ class FakeNotificationsFlow(
     private val suspendForever: Boolean = false,
     private val suspendFromCall: Int = Int.MAX_VALUE,
     private val failWith: Throwable? = null,
-    private val unreadCountValue: Long? = 0L,
+    var unreadCountValue: Long? = 0L,
     private val markReadResult: MarkReadResult = MarkReadResult.Acknowledged,
     private val markReadThrows: Throwable? = null,
     private val markAllReadResult: MarkAllReadResult = MarkAllReadResult.Success(0),
@@ -64,6 +65,9 @@ class FakeNotificationsFlow(
     var unreadCountInvocationCount: Int = 0
         private set
 
+    /** When set, [unreadCount] suspends on it after counting the call (an in-flight read a test controls). */
+    var unreadCountGate: CompletableDeferred<Unit>? = null
+
     val markReadIds: MutableList<String> = mutableListOf()
 
     var markAllReadInvocationCount: Int = 0
@@ -89,6 +93,7 @@ class FakeNotificationsFlow(
 
     override suspend fun unreadCount(): Long? {
         unreadCountInvocationCount++
+        unreadCountGate?.await()
         return unreadCountValue
     }
 

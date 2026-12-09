@@ -88,6 +88,7 @@ import id.nearyou.app.infra.supabaserealtime.SupabaseChatRealtimeSubscriber
 import id.nearyou.app.location.CachingLocationProvider
 import id.nearyou.app.location.LocationTuning
 import id.nearyou.app.network.HttpClientFactory
+import id.nearyou.app.notifications.NotificationArrivalSignal
 import id.nearyou.app.notifications.NotificationsApiClient
 import id.nearyou.app.notifications.NotificationsFlow
 import id.nearyou.app.notifications.NotificationsRepository
@@ -336,6 +337,10 @@ val mobileModule =
         // platform tap handlers (MainActivity intent extras / the iOS notification delegate) offer the
         // raw routing fields; PushTapNavigationEffect resolves + navigates + consumes at the app root.
         single { PushTapNavSignal() }
+
+        // mobile-notifications-live-unread-badge — the push-arrival counter (docs/11 §2.3 app-wide fact): the
+        // Android push handler records each typed push; the shell's AppShellViewModel re-reads the unread count.
+        single { NotificationArrivalSignal() }
 
         // mobile-post-creation-screen — the create-post graph. Reuses the shared HttpClient, the
         // unqualified LocationProvider (the CachingLocationProvider decorator above, shared with

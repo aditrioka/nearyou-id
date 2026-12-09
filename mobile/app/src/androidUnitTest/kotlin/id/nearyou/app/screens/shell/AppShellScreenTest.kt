@@ -4,6 +4,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -15,6 +16,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.auth.SessionInvalidator
@@ -337,6 +342,41 @@ class AppShellScreenTest {
                 onAllNodesWithContentDescription(BADGE_CD, useUnmergedTree = true).fetchSemanticsNodes().size,
                 "the unread badge is absent when count == 0",
             )
+        }
+    }
+
+    // mobile-notifications-live-unread-badge — the shell forwards ON_RESUME to the VM: the first resume (the
+    // shell's first composition) is covered by the construction read, a background → foreground return
+    // re-reads. Drives a real LifecycleRegistry (the ProfileScreenTest / NearbyLocationGateScreenTest idiom).
+    @Test
+    fun badge_reReadsOnLifecycleResume_skippingTheFirstResume() {
+        installKoin(unreadCount = 4)
+        val owner =
+            object : LifecycleOwner {
+                val registry = LifecycleRegistry.createUnsafe(this)
+
+                override val lifecycle: Lifecycle get() = registry
+            }
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                    KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } }
+                }
+            }
+            owner.registry.currentState = Lifecycle.State.RESUMED
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithContentDescription(BADGE_CD, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(1, notifFake.unreadCountInvocationCount, "the construction read only — the first resume is skipped")
+
+            // The user read everything elsewhere, backgrounded the app, and came back.
+            notifFake.unreadCountValue = 0
+            owner.registry.currentState = Lifecycle.State.STARTED
+            owner.registry.currentState = Lifecycle.State.RESUMED
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithContentDescription(BADGE_CD, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+            }
+            assertEquals(2, notifFake.unreadCountInvocationCount, "the foreground return re-read the count once")
         }
     }
 

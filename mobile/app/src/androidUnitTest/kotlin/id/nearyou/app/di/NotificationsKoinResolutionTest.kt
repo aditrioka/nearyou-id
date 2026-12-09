@@ -4,6 +4,7 @@ import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.TokenStore
 import id.nearyou.app.location.FakeLocationPermissionController
 import id.nearyou.app.location.LocationPermissionController
+import id.nearyou.app.notifications.NotificationArrivalSignal
 import id.nearyou.app.notifications.NotificationsFlow
 import id.nearyou.app.notifications.NotificationsRepository
 import id.nearyou.app.timeline.LocationProvider
@@ -56,5 +57,13 @@ class NotificationsKoinResolutionTest {
         assertTrue(flow is NotificationsRepository, "NotificationsFlow must bind to the concrete NotificationsRepository")
         // The flow seam and the concrete resolve to the SAME singleton (single<NotificationsFlow> { get<…>() }).
         assertSame(koin.get<NotificationsRepository>(), flow, "the seam returns the same NotificationsRepository single")
+    }
+
+    // mobile-notifications-live-unread-badge — the push handler and the shell VM must share ONE arrival counter.
+    @Test
+    fun mobileModule_bindsNotificationArrivalSignal_asASingle() {
+        val koin = startKoin { modules(mobileModule) }.koin
+
+        assertSame(koin.get<NotificationArrivalSignal>(), koin.get<NotificationArrivalSignal>(), "one process-wide signal")
     }
 }

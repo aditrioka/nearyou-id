@@ -1,9 +1,11 @@
 package id.nearyou.app.screens.shell
 
 import id.nearyou.app.notifications.FakeNotificationsFlow
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -18,8 +20,10 @@ import kotlin.test.assertTrue
 /**
  * Unit coverage of [AppShellViewModel] — the shell-`NavEntry`-scoped holder for the Notifikasi unread-count
  * badge (2026-06-10 audit, finding 05-#9: the fetch moved off the composable into a retained VM). Pins: the
- * count is fetched exactly once on construction (the one-shot, design D6), [AppShellViewModel.refreshUnreadCount]
- * re-fetches (the leaving-Notifikasi refresh), a positive count shows the badge while zero / absent hides it.
+ * count is fetched exactly once on construction, [AppShellViewModel.refreshUnreadCount] re-fetches (the
+ * leaving-Notifikasi refresh), a positive count shows the badge while zero / absent hides it; and the live
+ * triggers of `mobile-notifications-live-unread-badge` — a push arrival re-reads (never the value current at
+ * construction; a burst during an in-flight read conflates), `onResumed` skips its first call then re-reads.
  *
  * `viewModelScope` dispatches on `Dispatchers.Main`; an [UnconfinedTestDispatcher] is installed as Main so the
  * init/refresh coroutines run eagerly and synchronously against the (non-suspending) fake. [activateUiState]
@@ -39,12 +43,68 @@ class AppShellViewModelTest {
     }
 
     @Test
+    fun pushArrival_reReadsTheCount_andProjectsIt() {
+        val fake = FakeNotificationsFlow(unreadCountValue = 1)
+        val arrivals = MutableStateFlow(0L)
+        val viewModel = AppShellViewModel(fake, arrivals)
+        viewModel.activateUiState()
+
+        fake.unreadCountValue = 3
+        arrivals.value = 1
+
+        assertEquals(2, fake.unreadCountInvocationCount, "construction + the arrival")
+        assertEquals(3L, viewModel.uiState.value.unreadCount, "the re-read server count is projected (never count + 1)")
+        assertTrue(viewModel.uiState.value.showBadge)
+    }
+
+    @Test
+    fun arrivalValueCurrentAtConstruction_isNotReRead() {
+        val fake = FakeNotificationsFlow(unreadCountValue = 1)
+        AppShellViewModel(fake, MutableStateFlow(5L)).activateUiState()
+
+        assertEquals(1, fake.unreadCountInvocationCount, "only the construction read")
+    }
+
+    @Test
+    fun burstDuringAnInFlightRead_costsAtMostOneTrailingRead() {
+        val fake = FakeNotificationsFlow(unreadCountValue = 1)
+        val arrivals = MutableStateFlow(0L)
+        AppShellViewModel(fake, arrivals).activateUiState()
+        assertEquals(1, fake.unreadCountInvocationCount)
+
+        val gate = CompletableDeferred<Unit>()
+        fake.unreadCountGate = gate
+        arrivals.value = 1 // the arrival read starts and suspends in flight
+        assertEquals(2, fake.unreadCountInvocationCount)
+        repeat(10) { arrivals.value += 1 } // ten more while it is in flight
+        assertEquals(2, fake.unreadCountInvocationCount, "no read starts while one is in flight")
+
+        fake.unreadCountGate = null
+        gate.complete(Unit)
+
+        assertEquals(3, fake.unreadCountInvocationCount, "the burst conflates to exactly one trailing read")
+    }
+
+    @Test
+    fun onResumed_skipsTheFirstCall_thenReReads() {
+        val fake = FakeNotificationsFlow(unreadCountValue = 2)
+        val viewModel = AppShellViewModel(fake)
+        viewModel.activateUiState()
+
+        viewModel.onResumed()
+        assertEquals(1, fake.unreadCountInvocationCount, "the first resume is the shell's first composition — covered by init")
+
+        viewModel.onResumed()
+        assertEquals(2, fake.unreadCountInvocationCount, "a later resume (foreground return / overlay pop) re-reads")
+    }
+
+    @Test
     fun init_fetchesUnreadCountExactlyOnce_andProjectsTheCount() {
         val fake = FakeNotificationsFlow(unreadCountValue = 4)
         val viewModel = AppShellViewModel(fake)
         viewModel.activateUiState()
 
-        assertEquals(1, fake.unreadCountInvocationCount, "the unread count is fetched exactly once on construction (one-shot — D6)")
+        assertEquals(1, fake.unreadCountInvocationCount, "the unread count is fetched exactly once on construction")
         assertEquals(4L, viewModel.uiState.value.unreadCount, "the fetched count is projected into uiState")
         assertTrue(viewModel.uiState.value.showBadge, "a positive count shows the badge")
     }
@@ -72,14 +132,30 @@ class AppShellViewModelTest {
     }
 
     @Test
-    fun absentCount_resetsToZero_noBadge() {
-        // A failed/absent count (the fake returns null) maps to 0 — the badge simply shows nothing, never an error.
+    fun failedFirstRead_showsNoBadge() {
+        // A failed/absent first read (the fake returns null) leaves the initial 0 — no badge, never an error.
         val fake = FakeNotificationsFlow(unreadCountValue = null)
         val viewModel = AppShellViewModel(fake)
         viewModel.activateUiState()
 
-        assertEquals(0L, viewModel.uiState.value.unreadCount, "a null/absent count resets to 0")
-        assertFalse(viewModel.uiState.value.showBadge, "no badge for an absent count")
+        assertEquals(0L, viewModel.uiState.value.unreadCount, "a failed first read leaves the initial 0")
+        assertFalse(viewModel.uiState.value.showBadge, "no badge after a failed first read")
+    }
+
+    @Test
+    fun failedReRead_keepsTheCurrentCount() {
+        // A re-read that fails (flaky network on resume / a background push) must not clear a correct badge.
+        val fake = FakeNotificationsFlow(unreadCountValue = 2)
+        val viewModel = AppShellViewModel(fake)
+        viewModel.activateUiState()
+        assertEquals(2L, viewModel.uiState.value.unreadCount, "construction read projects 2")
+
+        fake.unreadCountValue = null
+        viewModel.refreshUnreadCount()
+
+        assertEquals(2, fake.unreadCountInvocationCount, "the failed re-read did happen")
+        assertEquals(2L, viewModel.uiState.value.unreadCount, "a failed re-read keeps the last count")
+        assertTrue(viewModel.uiState.value.showBadge, "the badge stays shown")
     }
 
     // Activates the WhileSubscribed(5000) uiState share (on the Unconfined Main) so uiState.value reflects the
