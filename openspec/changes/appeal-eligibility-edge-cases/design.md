@@ -120,7 +120,7 @@ The route still 303s back to the queue, where the appeal is gone.
 
 **Server-side enforcement.** The check runs inside the approve transaction against the locked user row (D4 step 6). It is the same in-transaction role check `unban` already does for `moderator` on permanent bans, so it is not a new pattern. The route maps `ForbiddenCsamOrigin` to 403. `reject` stays available to owner/admin: rejecting keeps the ban.
 
-**Manual unban.** `UserModerationRepository.unban` gets the same owner-only rule for `ban_origin = 'csam'`, returning a new `UnbanOutcome.ForbiddenCsamOrigin` (403 plus a message). Without it, an `admin` could not approve the CSAM appeal but could lift the same ban one click away on `/admin/users`, and the operator's owner-only rule would be cosmetic. This is the one place the change goes beyond the literal decision text. It narrows rather than widens access, and the PR body flags it for the operator.
+**Manual unban.** `UserModerationRepository.unban` gets the same owner-only rule for `ban_origin = 'csam'`, returning a new `UnbanOutcome.ForbiddenCsamOrigin` (403 plus a message). Without it, an `admin` could not approve the CSAM appeal but could lift the same ban one click away on `/admin/users`, and the operator's owner-only rule would be cosmetic. This is the one place the change goes beyond the literal decision text. It narrows rather than widens access; the operator approved it as a corollary of decision 2 on 2026-12-10.
 
 ### D6: The CSAM takedown escalates and stamps its origin
 
@@ -209,4 +209,4 @@ Every statement is additive or a data fix. Rollback is a revert of the code; the
 
 ## Open Questions
 
-None. Items 1 and 2 are decided on #632. D5's unban extension is the one judgment call, and it is surfaced in the PR.
+None. Items 1 and 2 are decided on #632. D5's unban extension was approved by the operator on 2026-12-10.
