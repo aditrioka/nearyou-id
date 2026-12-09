@@ -47,6 +47,15 @@ Literal detection SHALL use the project's single literal check (`InetSanitizer.i
 - **WHEN** `rateLimitIpHash` is computed for an IPv4, IPv6, IPv4-mapped or `"unknown"` input
 - **THEN** the result matches `^[0-9a-f]{16}$`
 
+#### Scenario: Signin buckets an IPv6 client by its /64 and still records the full address
+- **WHEN** with a signin cap of 1, signin requests arrive from `2001:db8:1:2::1`, then `2001:db8:1:2::2`, then `2001:db8:1:3::1`
+- **THEN** the responses are admitted, `429`, admitted
+- **AND** the `login_events` rows record `2001:db8:1:2::1` and `2001:db8:1:3::1` in full
+
+#### Scenario: No IP-axis call site bypasses the bucket subject
+- **WHEN** any Kotlin file under `backend/ktor/src/main` other than `common/RateLimitIp.kt` imports or names `id.nearyou.app.infra.otel.IpHasher`
+- **THEN** the source-scan guard in `RateLimitIpTest` fails, so a limiter key cannot hash the client IP without the /64 subject
+
 #### Scenario: The resolved client IP is not normalised
 - **WHEN** a request arrives with a trusted IPv6 `CF-Connecting-IP`
 - **THEN** `call.clientIp` is that IPv6 literal verbatim (the /64 normalisation happens only inside the limiter key)

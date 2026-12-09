@@ -70,13 +70,15 @@ class RateLimitIpTest : StringSpec({
         rateLimitIpSubject("2001:db8::1:2:3:4") shouldBe "2001:db8:0:0:0:0:0:0/64"
     }
 
-    "only RateLimitIp.kt hands a client IP to IpHasher, so no IP-axis call site can skip the /64 subject" {
+    "only RateLimitIp.kt uses IpHasher, so no IP-axis call site can skip the /64 subject" {
+        // Any use needs the import or the qualified name (no wildcard imports under ktlint).
+        // A future non-limiter use (e.g. a span attribute) needs an allowlist entry here.
         val main = File("src/main/kotlin")
         File(main, "id/nearyou/app/common/RateLimitIp.kt").exists() shouldBe true
         val offenders =
             main.walkTopDown()
                 .filter { it.isFile && it.extension == "kt" && it.name != "RateLimitIp.kt" }
-                .filter { "IpHasher" in withoutComments(it.readText()) }
+                .filter { "infra.otel.IpHasher" in it.readText() }
                 .map { it.path }
                 .toList()
         offenders shouldBe emptyList()
@@ -94,8 +96,3 @@ class RateLimitIpTest : StringSpec({
     }
 })
 
-/** Block + line comments stripped, so KDoc that names `IpHasher` is not flagged. */
-private fun withoutComments(source: String): String =
-    source.replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), "")
-        .lineSequence()
-        .joinToString("\n") { it.substringBefore("//") }

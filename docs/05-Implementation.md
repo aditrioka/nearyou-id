@@ -1407,7 +1407,7 @@ Hash tag `{scope:<value>}` ensures same-scope keys land on the same Redis slot (
 > | Per submitted email | `{scope:rate_admin_login}:{email:<sha256-base64url>}` | 5 | 15 min (sliding) |
 > | Sustained per-email lockout | `{scope:rate_admin_login_lockout}:{email:<sha256-base64url>}` | 20 | 24 h (rolling, not a `_day` quota) |
 >
-> **The IP tier is only as strong as the origin-secret check (#530).** `ClientIpExtractor` trusts `CF-Connecting-IP` only when our Cloudflare zone's `X-Origin-Verify` header matches the `cloudflare-origin-secret` slot (§ Client IP Extraction). While that slot is unset, a client that bypasses Cloudflare can still pick its own `CF-Connecting-IP`, and an attacker with many real addresses gets a bucket per address either way. This applies to every IP-axis row in this section. The email tiers and the gate are the bounds that always hold. Ops break-glass: `docs/07-Operations.md` § Security.
+> **The IP tier is only as strong as the origin-secret check (#530).** `ClientIpExtractor` trusts `CF-Connecting-IP` only when our Cloudflare zone's `X-Origin-Verify` header matches the `cloudflare-origin-secret` slot (§ Client IP Extraction). While that slot is unset, a client that bypasses Cloudflare can still pick its own `CF-Connecting-IP`, and an attacker with many real addresses gets a bucket per IPv4 address or IPv6 /64 either way. This applies to every IP-axis row in this section. The email tiers and the gate are the bounds that always hold. Ops break-glass: `docs/07-Operations.md` § Security.
 
 ### Layer 2: Per User (with WIB Stagger)
 
@@ -1548,7 +1548,7 @@ Literal checks use `InetSanitizer.isInetLiteral`, which does no DNS lookup. Valu
 - **Hygiene:** the header value and the secret never reach logs, spans or Sentry.
 - **Operator procedure:** `07-Operations.md` § Secret Management Runbook → Cloudflare origin secret.
 - **Our own Workers (future, e.g. the CSAM ingest Worker):** a Worker subrequest to the origin is trusted only if it carries the secret header. The change that ships such a Worker must verify that the Transform Rule reaches its subrequests, or have the Worker set the header itself. Otherwise its calls key on Cloudflare's shared Worker egress IP, and any Cloudflare account's Worker could exhaust that bucket (`CsamWebhookRoutes` rate-limits per IP before its HMAC check).
-- **IPv6 prefixes:** limiter keys bucket an IPv6 client by its /64 (`rateLimitIpHash`, #620), so rotating source addresses inside the prefix no longer buys fresh buckets. `clientIp` itself, and every stored `INET` column, keep the full address. IPv4-mapped forms share the plain IPv4 bucket.
+- **IPv6 prefixes:** limiter keys bucket an IPv6 client by its /64 (`rateLimitIpHash`, #620), so rotating source addresses inside the prefix no longer buys fresh buckets. `clientIp` itself, and every stored `INET` column, keep the full address. IPv4-mapped forms share the plain IPv4 bucket. Keep Cloudflare **Pseudo IPv4** Off or "Add header": "Overwrite headers" rewrites `CF-Connecting-IP` to a Class E IPv4 (240.0.0.0/4) for IPv6 clients and silently disables the /64 key.
 
 Stored under `ClientIpAttributeKey` (`AttributeKey<String>("ClientIp")`); consumers read via `call.clientIp`. Used by every rate-limit key, audit log entry, `admin_sessions.ip`, `admin_actions_log.ip`, `login_events.ip`. Direct reads of `X-Forwarded-For` / `CF-Connecting-IP` (and Ktor's forwarded-headers plugins) are forbidden by Detekt rule `RawXForwardedForRule`. Local dev falls through to `remoteAddress`.
 

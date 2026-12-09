@@ -29,7 +29,7 @@ _None._
 
 ## Impact
 
-- **Code:** one new file `common/RateLimitIp.kt`; six one-token call-site swaps, plus KDoc in `AuthRateLimiter`, `AdminLoginRoutes` and `HealthRoutes`.
-- **Tests:** `RateLimitIpTest` (unit: IPv4 unchanged, /64 collapse, distinct /64s, textual forms, IPv4-mapped, non-literals and `unknown`, blank guard, 16-hex shape). `HealthRoutesScenariosTest` adds a route-level rotation scenario: 60 admitted, the 61st 429, a neighbouring /64 admitted. Existing IPv4 key assertions keep passing unchanged.
+- **Code:** one new file `common/RateLimitIp.kt`; six one-token call-site swaps, plus KDoc in `AuthRateLimiter`, `AdminLoginRoutes`, `HealthRoutes` and `:infra:otel` `IpHasher` (comments only; the hasher is unchanged).
+- **Tests:** `RateLimitIpTest` (unit: IPv4 unchanged, /64 collapse, distinct /64s, textual forms, IPv4-mapped, non-literals and `unknown`, blank guard, 16-hex shape, the pinned `::1` / `::a.b.c.d` / NAT64 collapses, and a source-scan guard that only `RateLimitIp.kt` imports `IpHasher` in backend main). `AuthEndpointRateLimitTest` adds signin IPv6 /64 bucketing with `login_events` keeping the full address. `HealthRoutesScenariosTest` adds a route-level rotation scenario: 60 admitted, the 61st 429, a neighbouring /64 admitted. Existing IPv4 key assertions keep passing unchanged.
 - **Behaviour:** an IPv6 /64 shares one bucket at the existing caps. That is the same collateral an IPv4 household or NAT already has. Mobile carriers assign a /64 per device, so mobile users are unaffected.
 - **Rollout:** no migration, wire, mobile or admin UI change. The one operator step is a check, not a change: confirm that Cloudflare Pseudo IPv4 on the zone is Off or "Add header", not "Overwrite headers" (design Risks). IPv6 keys change at deploy, so live IPv6 buckets restart once: at most one window of extra headroom, then the cap holds.

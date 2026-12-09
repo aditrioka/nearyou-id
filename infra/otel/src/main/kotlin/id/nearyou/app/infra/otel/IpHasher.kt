@@ -18,7 +18,8 @@ import java.security.MessageDigest
  * `db.statement` attribute (Tempo) AND the `key=` field of structured logs
  * mandated by `rate-limit-infrastructure/spec.md`. Every IP-axis call site
  * MUST go through this helper, by way of backend `rateLimitIpHash`, which
- * buckets IPv6 by /64 first (#620). Never pass a client IP here directly.
+ * buckets IPv6 by /64 first (#620). An IP-axis limiter key never passes a
+ * client IP here directly.
  *
  * **Fail-fast on blank input.** A blank `ip` is a `ClientIpExtractor`
  * regression — silently hashing `""` would collapse disparate requests to
