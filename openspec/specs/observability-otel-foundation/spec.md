@@ -348,13 +348,13 @@ Manual span sites (Realtime publish, FCM dispatch, rate-limit Lua call, any futu
 
 ### Requirement: `IpHasher` SHALL anonymize client IP for span-attribute and rate-limit-key surfaces
 
-`:infra:otel` SHALL expose `IpHasher.hash(ip: String): String` that returns the first 16 hex characters of `SHA-256(ip.toByteArray(StandardCharsets.UTF_8))` (16 hex = 64-bit truncated digest). Every site that constructs an IP-axis Redis key for the `RateLimiter.tryAcquireByKey` overload SHALL go through this helper. Embedding the raw IPv4 dotted-quad or IPv6 colon-delimited literal in the Lua key (which surfaces in Tempo `db.statement` span attributes on the Lettuce `EVALSHA` span AND in the `key=` field of structured logs mandated by [`rate-limit-infrastructure/spec.md`](../rate-limit-infrastructure/spec.md)) is forbidden.
+`:infra:otel` SHALL expose `IpHasher.hash(ip: String): String` that returns the first 16 hex characters of `SHA-256(ip.toByteArray(StandardCharsets.UTF_8))` (16 hex = 64-bit truncated digest). Every site that constructs an IP-axis Redis key for the `RateLimiter.tryAcquireByKey` overload SHALL go through this helper, by way of the `rateLimitIpHash` wrapper defined in [`rate-limit-infrastructure/spec.md`](../rate-limit-infrastructure/spec.md) § "IP-axis rate-limit keys bucket IPv6 clients by their /64 prefix" (never by passing the client IP to it directly). Embedding the raw IPv4 dotted-quad or IPv6 colon-delimited literal in the Lua key (which surfaces in Tempo `db.statement` span attributes on the Lettuce `EVALSHA` span AND in the `key=` field of structured logs mandated by [`rate-limit-infrastructure/spec.md`](../rate-limit-infrastructure/spec.md)) is forbidden.
 
 The truncation length and digest function are fixed (changing them is an explicit follow-up change requiring a separate proposal). The shape mirrors `UserIdHasher` ("first 16 hex chars of `SHA-256(...)`"), keeping the operator mental model unified across user/IP/token correlation IDs.
 
 `IpHasher.hash` MUST `require(ip.isNotBlank())` defensively — blank input is a `clientIp` extraction regression and silently collapsing disparate requests to a single shared rate-limit bucket would invert the intent of the limiter. The fail-fast guard makes regressions in `ClientIpExtractor` immediately observable.
 
-`IpHasher` accepts whatever non-blank literal string the caller supplies (the `clientIp` request-context value from `ClientIpExtractor`). It does NOT normalize IPv6 forms (`::1` vs `0:0:0:0:0:0:0:1` vs `2001:DB8::1` vs `2001:db8::1` all hash differently) AND it does NOT trim whitespace (`"1.2.3.4 "` vs `"1.2.3.4"` hash differently — `ClientIpExtractor` is the canonical trim site). Cloudflare's emission shape is deterministic per request-edge, so two semantically-equivalent forms reaching the helper from the same client is not a real-world concern. If a future IPv6 audit shows form-drift causing rate-limit-bypass, normalization can be added without breaking the shape contract.
+`IpHasher` accepts whatever non-blank string the caller supplies (for rate-limit keys, `rateLimitIpSubject(clientIp)`, which is an IPv4 literal, a canonical IPv6 `/64` string, or a non-literal fallback passed through). It does NOT normalize IPv6 forms (`::1` vs `0:0:0:0:0:0:0:1` vs `2001:DB8::1` vs `2001:db8::1` all hash differently) AND it does NOT trim whitespace (`"1.2.3.4 "` vs `"1.2.3.4"` hash differently — `ClientIpExtractor` is the canonical trim site). Normalisation for rate-limit keys (IPv6 `/64` bucketing, canonical IPv6 text, IPv4-mapped to IPv4) lives in the `rateLimitIpSubject` wrapper, not in this helper, so the hasher stays byte-exact on its input.
 
 #### Scenario: Hash is deterministic
 - **GIVEN** an IP literal `I` (e.g., `"1.2.3.4"`)
@@ -394,7 +394,7 @@ The truncation length and digest function are fixed (changing them is an explici
 #### Scenario: IPv6 case sensitivity is preserved
 - **GIVEN** the IPv6 literal `"2001:DB8::1"` and its lowercase form `"2001:db8::1"`
 - **WHEN** `IpHasher.hash` is invoked on each
-- **THEN** the two return values differ (no IPv6 normalization — the design explicitly defers normalization to a future change if needed)
+- **THEN** the two return values differ (the hasher itself never normalizes; rate-limit IPv6 normalization happens before it, in `rateLimitIpSubject`)
 
 ### Requirement: `OtelForbiddenAttributeRule` fences forbidden span-attribute writes
 

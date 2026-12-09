@@ -103,7 +103,7 @@ HTTP status alignment: `200 OK` when `status == "ready"`, `503 Service Unavailab
 
 Both `/health/live` and `/health/ready` SHALL be rate-limited at 60 requests per minute per client IP via the `RateLimiter.tryAcquireByKey(key, capacity, ttl)` overload defined in the `rate-limit-infrastructure` capability. The limiter is keyed on the client IP read from the `clientIp` request-context value populated by the `client-ip-extraction` capability. Direct reads of `X-Forwarded-For` are forbidden per the project critical-invariant in [`CLAUDE.md`](CLAUDE.md) and enforced by the `RawXForwardedForRule` Detekt rule introduced in `client-ip-extraction`. The handler MUST NOT invoke the user-keyed `tryAcquire(userId, ...)` overload with a sentinel UUID — IP-axis call sites use `tryAcquireByKey` exclusively.
 
-The Redis key shape MUST follow the hash-tag standard: `{scope:health}:{ip:<hashed-ip>}` with a 60-second window. The `<hashed-ip>` segment MUST be the result of `IpHasher.hash(call.clientIp)` (16-hex truncated SHA-256, exported from `:infra:otel`) — raw IP literals embedded in the Lua key leak into Tempo span attributes via `db.statement` on the Lettuce `EVALSHA` span and into structured logs via the `key=` field, contradicting the project's `CF-Connecting-IP` privacy posture and exposing real customer IPs at production tag-deploy. The 60-request capacity applies to the union of `/health/live` and `/health/ready` requests from the same IP — both endpoints share the same bucket (the hash function is deterministic per IP, so same client always hashes to same key).
+The Redis key shape MUST follow the hash-tag standard: `{scope:health}:{ip:<hashed-ip>}` with a 60-second window. The `<hashed-ip>` segment MUST be the result of `rateLimitIpHash(call.clientIp)` (`IpHasher`'s 16-hex truncated SHA-256 from `:infra:otel`, over the client IP with an IPv6 address bucketed by its /64 per `rate-limit-infrastructure`) — raw IP literals embedded in the Lua key leak into Tempo span attributes via `db.statement` on the Lettuce `EVALSHA` span and into structured logs via the `key=` field, contradicting the project's `CF-Connecting-IP` privacy posture and exposing real customer IPs at production tag-deploy. The 60-request capacity applies to the union of `/health/live` and `/health/ready` requests from the same IP (for IPv6, the same /64) — both endpoints share the same bucket (the hash function is deterministic per bucket subject, so the same client always hashes to the same key).
 
 When the cap is exceeded, the response status MUST be `429 Too Many Requests` with a `Retry-After` header containing the seconds until the oldest counted request ages out (matching `Outcome.RateLimited.retryAfterSeconds` from `RateLimiter`).
 
@@ -148,6 +148,10 @@ When the cap is exceeded, the response status MUST be `429 Too Many Requests` wi
 #### Scenario: Forged User-Agent costs a scraper nothing it didn't already have
 - **WHEN** a scraper sets `User-Agent: GoogleHC/forged` and issues 1000 requests in a minute
 - **THEN** the requests succeed (the bypass is honored) — this is documented and accepted, since the equivalent outcome is achievable by IP rotation on an unauthenticated public endpoint anyway
+
+#### Scenario: IPv6 addresses rotated inside one /64 share the bucket
+- **WHEN** 61 requests to `/health/live` within a 60-second window each come from a different address inside `2001:db8:1:2::/64`
+- **THEN** the 61st returns `429 Too Many Requests` AND a request from `2001:db8:1:3::1` is still admitted
 
 ### Requirement: Health-check rate-limit during dependency outage
 
