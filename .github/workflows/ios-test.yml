@@ -1,0 +1,50 @@
+name: iOS test
+
+# Manual-only (STG-42, 2026-12-10). This job used to run on every mobile PR as a
+# `ci.yml` lane inside `merge-gate`. GitHub's macOS arm64 runners were too slow
+# and capacity-starved for a required PR check: PR #634's run sat 15 min without
+# a runner, was cancelled, and failed the gate. The PR-time iOS gate is now a local
+# run on a Mac before pushing a mobile diff (CLAUDE.md § Pre-push verification,
+# docs/13 § 4). Run this workflow (Actions → iOS test → Run workflow, pick the
+# branch) when no Mac is at hand, or as a check before an iOS release.
+on:
+  workflow_dispatch:
+
+jobs:
+  # iOS (Kotlin/Native) lane — `docs/08` § Pre-Launch #8. iOS was never CI-gated,
+  # so the simulator flow tests drifted red on `main` undetected (#348: 38/1234,
+  # mostly Koin DI drift that only surfaces when the K/N test binary RUNS — a
+  # compile-only step would miss it, and Linux can't run K/N at all). Runs the
+  # full `iosSimulatorArm64Test` (compile + link + execute) plus the app
+  # framework link (ObjC export — not covered by the test binary); CocoaPods +
+  # Xcode come with the runner image. Xcode is PINNED to 26.3 (the locally
+  # verified toolchain): the image default (16.4) cannot link the iOS-26 pod
+  # binaries (`ld: framework '_LocationEssentials' not found`).
+  ios-test:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      # Kotlin/Native toolchain + platform caches (~1 GB) — setup-gradle does not cover ~/.konan.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+      - run: ./gradlew :mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64
+      - name: Upload iOS test report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-ios-test-report
+          path: |
+            mobile/app/build/reports/tests/iosSimulatorArm64Test/**
+            mobile/app/build/test-results/iosSimulatorArm64Test/**
+          if-no-files-found: ignore
+          retention-days: 14
