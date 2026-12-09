@@ -45,9 +45,10 @@ updates:
         update-types: ["version-update:semver-minor"]
       - dependency-name: "org.jetbrains.kotlin.*"
         update-types: ["version-update:semver-minor"]
-      # Kotlin/Native can't use a klib built by a newer Kotlin than the project's,
-      # and only the iOS link catches it (not in PR CI since STG-42). Minors of these
-      # KMP libraries are built with the next Kotlin, so they move with the Kotlin bump.
+      # The Kotlin + Compose MP set (CMP, the JetBrains androidx ports, kotlinx)
+      # moves in lockstep with the Kotlin bump (docs/11 § 1: let CMP soak first).
+      # Kotlin/Native also can't use a klib built by a newer Kotlin than the
+      # project's, and only the iOS link catches that (not in PR CI since STG-42).
       - dependency-name: "org.jetbrains.compose*"
         update-types: ["version-update:semver-minor"]
       - dependency-name: "org.jetbrains.androidx.*"
@@ -74,9 +75,10 @@ updates:
       - dependency-name: "io.sentry:sentry-kotlin-multiplatform"
       - dependency-name: "com.revenuecat.purchases:purchases-kmp*"
 
-      # docs/11 § 1 "Planned upgrades (deliberate, NOT yet)": AGP 8.13 then 9,
-      # and DataStore 1.2+ (holds the encrypted token store). Majors (kotest 6,
-      # Flyway 13, HikariCP 7, Lettuce 7) are already covered by the rule above.
+      # docs/11 § 1 "Planned upgrades (deliberate, NOT yet)": AGP 8.13 then 9.
+      # DataStore 1.2+ is the KMP line, deferred in the docs/09 batch note; it
+      # backs SecureTokenStore. Majors (kotest 6, Flyway 13, HikariCP 7,
+      # Lettuce 7) are already covered by the rule above.
       - dependency-name: "com.android.tools.build:gradle"
         update-types: ["version-update:semver-minor"]
       - dependency-name: "com.android.application"
@@ -85,6 +87,11 @@ updates:
         update-types: ["version-update:semver-minor"]
       - dependency-name: "androidx.datastore:*"
         update-types: ["version-update:semver-minor"]
+      # Gradle 9.6 removed an internal API that AGP 8.x applies through
+      # (`agp_8x_incompatible`; #646 failed lint + test on 9.9.3). The wrapper
+      # moves past 9.5 only with the AGP 9 migration.
+      - dependency-name: "gradle-wrapper"
+        versions: [">= 9.6"]
 
   # Third-party actions are pinned to full commit SHAs with a `# vX.Y.Z`
   # comment; Dependabot bumps the SHA and the comment together.
@@ -99,8 +106,9 @@ updates:
         update-types: [minor, patch]
     ignore:
       # setup-gradle v6 bundles `gradle-actions-caching`, a proprietary component;
-      # upgrading accepts Gradle's Terms of Use (v6.0.0 release notes). Stay on
-      # v5 (MIT, node24) until the operator decides; delete this rule to accept.
+      # upgrading accepts Gradle's Terms of Use (v6.0.0 release notes). Stay
+      # below v6 (v5 is the last MIT line) until the operator decides; delete
+      # this rule to accept.
       - dependency-name: "gradle/actions/setup-gradle"
         versions: [">= 6"]
 
