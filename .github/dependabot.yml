@@ -4,6 +4,8 @@
 # before merge, and coupled pins (Kotlin + CMP set, Ktor + OTel instrumentation,
 # KMP klib + iOS pod pairs) are checked against the rationale comments in
 # gradle/libs.versions.toml. Majors are real changes (docs/09 § Update Cadence).
+# iOS is not in PR CI (STG-42): before merging a gradle PR that touches a KMP
+# library with an iOS target, run the iOS tests on its branch (docs/09).
 version: 2
 updates:
   - package-ecosystem: gradle
@@ -25,6 +27,60 @@ updates:
       # 2026-06-10). When Dependabot bumps the instrumentation BOM, set this one
       # by hand in the same PR to the version the new instrumentation BOM requests.
       - dependency-name: "io.opentelemetry:opentelemetry-bom"
+
+      # --- Deliberate holds (STG-43). Each moves only in a hand-made PR that
+      # --- also deletes or edits its rule here. Reasons live in
+      # --- gradle/libs.versions.toml and docs/11 § 1 "Planned upgrades".
+
+      # Ktor stays on 3.4.x: Ktor 3.5.0 (KTOR-9546) makes the OTel-instrumented
+      # client hang on every outbound call, which twice failed the staging startup
+      # probe (#220). Move to 3.5+ only together with an OTel instrumentation
+      # release that carries the fix (libs.versions.toml Ktor note).
+      - dependency-name: "io.ktor*"
+        versions: [">= 3.5.0"]
+
+      # Kotlin minors are a deliberate upgrade with their own migration pass
+      # (docs/11 § 1), never part of a grouped bump. Patches still flow.
+      - dependency-name: "org.jetbrains.kotlin:*"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "org.jetbrains.kotlin.*"
+        update-types: ["version-update:semver-minor"]
+      # Kotlin/Native can't use a klib built by a newer Kotlin than the project's,
+      # and only the iOS link catches it (not in PR CI since STG-42). Minors of these
+      # KMP libraries are built with the next Kotlin, so they move with the Kotlin bump.
+      - dependency-name: "org.jetbrains.compose*"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "org.jetbrains.androidx.*"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "org.jetbrains.kotlinx:*"
+        update-types: ["version-update:semver-minor"]
+      # Coil is held at 3.4.0, the last line whose iOS klib was built with Kotlin
+      # 2.3.x; 3.5.0 broke the iOS link (#354). Moves with the Kotlin bump.
+      - dependency-name: "io.coil-kt.coil3:*"
+      # material3 is on a deliberate alpha line aligned to Compose MP (the stable
+      # line strips the Expressive APIs); it moves by hand with Compose MP.
+      - dependency-name: "org.jetbrains.compose.material3:material3"
+      # Pinned to the androidx.compose.ui version Compose MP resolves, not to its
+      # own latest (libs.versions.toml note); moves with Compose MP.
+      - dependency-name: "androidx.compose.ui:ui-test-manifest"
+
+      # Each of these KMP SDKs links against a CocoaPod that Dependabot can't see
+      # (`sentryCocoaIos`, `revenuecat-ios` in libs.versions.toml). A mismatch
+      # breaks only the iOS link, so each bump is a hand-made PR with its pod.
+      - dependency-name: "io.sentry:sentry-kotlin-multiplatform"
+      - dependency-name: "com.revenuecat.purchases:purchases-kmp*"
+
+      # docs/11 § 1 "Planned upgrades (deliberate, NOT yet)": AGP 8.13 then 9,
+      # and DataStore 1.2+ (holds the encrypted token store). Majors (kotest 6,
+      # Flyway 13, HikariCP 7, Lettuce 7) are already covered by the rule above.
+      - dependency-name: "com.android.tools.build:gradle"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "com.android.application"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "com.android.library"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "androidx.datastore:*"
+        update-types: ["version-update:semver-minor"]
 
   # Third-party actions are pinned to full commit SHAs with a `# vX.Y.Z`
   # comment; Dependabot bumps the SHA and the comment together.
