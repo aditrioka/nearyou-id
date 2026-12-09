@@ -132,14 +132,30 @@ class AppShellViewModelTest {
     }
 
     @Test
-    fun absentCount_resetsToZero_noBadge() {
-        // A failed/absent count (the fake returns null) maps to 0 — the badge simply shows nothing, never an error.
+    fun failedFirstRead_showsNoBadge() {
+        // A failed/absent first read (the fake returns null) leaves the initial 0 — no badge, never an error.
         val fake = FakeNotificationsFlow(unreadCountValue = null)
         val viewModel = AppShellViewModel(fake)
         viewModel.activateUiState()
 
-        assertEquals(0L, viewModel.uiState.value.unreadCount, "a null/absent count resets to 0")
-        assertFalse(viewModel.uiState.value.showBadge, "no badge for an absent count")
+        assertEquals(0L, viewModel.uiState.value.unreadCount, "a failed first read leaves the initial 0")
+        assertFalse(viewModel.uiState.value.showBadge, "no badge after a failed first read")
+    }
+
+    @Test
+    fun failedReRead_keepsTheCurrentCount() {
+        // A re-read that fails (flaky network on resume / a background push) must not clear a correct badge.
+        val fake = FakeNotificationsFlow(unreadCountValue = 2)
+        val viewModel = AppShellViewModel(fake)
+        viewModel.activateUiState()
+        assertEquals(2L, viewModel.uiState.value.unreadCount, "construction read projects 2")
+
+        fake.unreadCountValue = null
+        viewModel.refreshUnreadCount()
+
+        assertEquals(2, fake.unreadCountInvocationCount, "the failed re-read did happen")
+        assertEquals(2L, viewModel.uiState.value.unreadCount, "a failed re-read keeps the last count")
+        assertTrue(viewModel.uiState.value.showBadge, "the badge stays shown")
     }
 
     // Activates the WhileSubscribed(5000) uiState share (on the Unconfined Main) so uiState.value reflects the

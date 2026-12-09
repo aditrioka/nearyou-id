@@ -27,7 +27,8 @@ import kotlinx.coroutines.launch
  *   in-flight read conflates to one trailing read (the `StateFlow` keeps only the latest value);
  * - each [onResumed] except the first (the silent `ON_RESUME` re-read, docs/11 §2.3).
  *
- * Never polled: no timer, loop or repeating delay. A failed/absent count → 0 (no badge).
+ * Never polled: no timer, loop or repeating delay. A failed/absent read changes nothing: the count keeps its
+ * last value (0 before the first successful read, so no badge and never an error).
  */
 class AppShellViewModel(
     private val flow: NotificationsFlow,
@@ -36,6 +37,9 @@ class AppShellViewModel(
     private val unreadCount = MutableStateFlow(0L)
 
     // The first ON_RESUME arrives with the shell's first composition, which the init read already covers.
+    // ponytail: keyed to the first resume, not to construction. If the entry leaves before ever reaching
+    // RESUMED (a cancelled predictive back over a restored stack), the next real resume is skipped; any later
+    // trigger corrects it.
     private var resumedOnce = false
 
     /**
@@ -66,7 +70,7 @@ class AppShellViewModel(
     }
 
     private suspend fun readUnreadCount() {
-        unreadCount.value = flow.unreadCount() ?: 0L
+        flow.unreadCount()?.let { unreadCount.value = it }
     }
 }
 

@@ -21,7 +21,8 @@ private fun String.stripComments(): String {
  *    one-shot guard's `.collect` needle is gone: the VM now legitimately collects the push-arrival signal.
  *    Its re-read behaviour is pinned by `AppShellViewModelTest`, not here.)
  * 2. `mobile-push-message-handling` § "iOS push-driven badge refresh is deferred to the apple-paid lane":
- *    no `iosMain` source records arrivals until #258 wires the foreground-presentation hook — the change that
+ *    no iOS source (`iosMain` Kotlin, or the `iosApp` Swift host outside `Pods/`) records arrivals until #258
+ *    wires the foreground-presentation hook — the change that
  *    does SHALL MODIFY that requirement and remove this negative guard.
  *
  * Needles are assembled from fragments AND the scanned source is comment-stripped, so neither the scanned
@@ -51,9 +52,17 @@ class AppShellBadgeNoPollScanTest {
 
     @Test
     fun iosRecordsNoPushArrivals_untilTheApplePaidLaneLands() {
-        val iosMain = File(findRepoRoot(), "mobile/app/src/iosMain")
-        val sources = iosMain.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
-        assertTrue(sources.isNotEmpty(), "the iosMain source set must be found (else this guard is vacuous)")
+        val root = findRepoRoot()
+        val kotlin = File(root, "mobile/app/src/iosMain").walkTopDown().filter { it.isFile && it.extension == "kt" }
+        // The Swift host could reach the exported signal through the framework; vendored Pods are not ours.
+        val swift =
+            File(root, "iosApp")
+                .walkTopDown()
+                .onEnter { it.name != "Pods" }
+                .filter { it.isFile && it.extension == "swift" }
+        val sources = (kotlin + swift).toList()
+        assertTrue(sources.any { it.extension == "kt" }, "the iosMain source set must be found (else vacuous)")
+        assertTrue(sources.any { it.name == "iOSApp.swift" }, "the iosApp Swift host must be found (else vacuous)")
 
         val offenders = sources.filter { it.readText().stripComments().contains(arrivalSignalNeedle) }
         assertTrue(

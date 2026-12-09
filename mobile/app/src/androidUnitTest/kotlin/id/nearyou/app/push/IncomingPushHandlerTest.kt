@@ -12,6 +12,7 @@ import org.junit.runner.RunWith
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
+import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -393,6 +394,24 @@ class IncomingPushHandlerTest {
     }
 
     @Test
+    fun renderThatThrows_stillRecordsTheArrival() {
+        // The chat render reads now() for its batching window; a throw there aborts the render mid-way.
+        val throwingRender =
+            IncomingPushHandler(
+                context = context,
+                preference = FakePreference(),
+                batchTracker = PushBatchTracker(context),
+                now = { error("clock broke") },
+                onArrival = { arrivals++ },
+            )
+
+        throwingRender.handle(chatData())
+
+        assertNull(postedNotification(convId), "the render aborted")
+        assertEquals(1, arrivals, "the arrival is recorded even when the render threw")
+    }
+
+    @Test
     fun throwingArrivalRecord_neverEscapes_andTheNotificationStillPosts() {
         handler(onArrival = { error("signal broke") }).handle(postLiked)
 
@@ -403,6 +422,8 @@ class IncomingPushHandlerTest {
     fun defaultArrivalRecord_isANoOpWithoutKoin_andIncrementsTheBoundSignal() {
         val withDefault = { IncomingPushHandler(context, FakePreference(), PushBatchTracker(context), { nowMs }) }
 
+        // A Koin leaked by an earlier test in this sandbox would make the "no Koin" leg vacuous.
+        if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
         withDefault().handle(postLiked) // no Koin started — must not throw
 
         val signal = NotificationArrivalSignal()
