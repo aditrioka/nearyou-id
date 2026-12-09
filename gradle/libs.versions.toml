@@ -1,39 +1,39 @@
 [versions]
-agp = "8.11.2"
-auth0-jwksRsa = "0.23.0"
-auth0-javaJwt = "4.5.0"
+agp = "8.13.2"
+auth0-jwksRsa = "0.24.2"
+auth0-javaJwt = "4.6.2"
 # account-data-export — AWS SDK for Kotlin S3 client, fenced in :infra:r2 for Cloudflare R2
 # (S3-compatible) object storage + presigned download URLs. First AWS SDK on the classpath.
 # Coroutine-native (fits the Ktor backend over the blocking Java SDK v2); Cloudflare officially
 # documents this path. Pinned after a dated propose-time + apply-phase re-check (2026-06-20:
 # latest stable on Maven Central is 1.6.92).
-aws-sdk-kotlin = "1.6.92"
+aws-sdk-kotlin = "1.9.53"
 android-compileSdk = "36"
 android-minSdk = "24"
 android-targetSdk = "36"
 androidx-activity = "1.13.0"
-androidx-appcompat = "1.7.1"
+androidx-appcompat = "1.8.0"
 androidx-core = "1.18.0"
 androidx-credentials = "1.5.0"
-androidx-datastore = "1.1.1"
+androidx-datastore = "1.3.0"
 androidx-espresso = "3.7.0"
-androidx-lifecycle = "2.10.0"
+androidx-lifecycle = "2.11.0"
 androidx-testExt = "1.3.0"
 androidx-testRunner = "1.7.0"
-googleid = "1.1.1"
+googleid = "1.2.1"
 googleSigninIos = "8.0.0"
 # mobile-fcm-token-registration — Firebase iOS SDK Messaging Pod version (consumed via the KMP cocoapods
 # plugin). Pinned at apply (2026-06-13); the dated pre-implementation re-check (tasks.md 1.1) confirms/bumps.
 firebaseMessagingIos = "11.6.0"
-googleTink = "1.16.0"
-playServicesLocation = "21.3.0"
+googleTink = "1.24.0"
+playServicesLocation = "21.4.0"
 # mobile-admob-ads-foundation — Google Mobile Ads (GMA) SDK + UMP consent SDK, Android side. The vendor
 # imports are fenced to :infra:admob (invariant #16). Pinned at apply after a dated library re-check
 # (2026-06-27, tasks.md 1.1): the STABLE GMA line (native-ads-mature) over the 2026 GMA Next-Gen SDK —
 # Next-Gen is logged as a docs/09 currency watch-item, not adopted blind (design Open Questions). Latest
 # stable on Google's Maven (verified via maven-metadata.xml 2026-06-27): play-services-ads 25.4.0,
 # user-messaging-platform 4.0.0.
-playServicesAdsAndroid = "25.4.0"
+playServicesAdsAndroid = "25.5.0"
 userMessagingPlatformAndroid = "4.0.0"
 # mobile-admob-ads-foundation — the iOS Ads + UMP Pods consumed via the KMP `native.cocoapods` plugin on
 # :infra:admob (Google publishes NO official KMP Ads SDK, so we own the cinterop binding by declaring the
@@ -46,12 +46,12 @@ userMessagingPlatformAndroid = "4.0.0"
 # GAD*/UMP* refs unresolved). Verified at the linkDebugFrameworkIosSimulatorArm64 gate 2026-06-27.
 googleMobileAdsIos = "12.12.0"
 googleUmpIos = "3.0.0"
-composeMultiplatform = "1.11.1"
+composeMultiplatform = "1.13.0"
 detekt = "1.23.8"
-firebase-admin = "9.8.0"
+firebase-admin = "9.12.0"
 # premium-image-upload-pipeline — Google Cloud Vision SDK (Safe Search upfront moderation),
 # fenced in :infra:cloud-vision. Pinned after a dated re-check 2026-06-16 (latest stable 3.x).
-google-cloud-vision = "3.89.0"
+google-cloud-vision = "3.102.0"
 # mobile-fcm-token-registration — Firebase Android BoM (co-versions firebase-messaging on the device).
 # Pinned at apply (2026-06-13); the dated pre-implementation library re-check (tasks.md 1.1) confirms /
 # bumps this. The BoM manages the firebase-messaging artifact version; no per-artifact pin.
@@ -59,8 +59,8 @@ firebase-bom = "33.7.0"
 # android-fcm-staging-config — the Google Services Gradle plugin, applied in :mobile:app with
 # missingGoogleServicesStrategy = WARN so flavors without a google-services.json still build.
 googleServices = "4.6.0"
-flyway = "11.10.5"
-h2database = "2.4.240"
+flyway = "11.20.3"
+h2database = "2.5.252"
 hikaricp = "6.3.3"
 junit = "4.13.2"
 # Koin bumped 4.1.0 → 4.2.1 by `mobile-nav-swap-to-navigation3`: the official
@@ -76,10 +76,10 @@ kotest = "5.9.1"
 # (patch), kotlinx trio bumped together (coroutines/serialization/datetime), ktor 3.4.1→3.5.0
 # (3.4.3 fixed the HttpRequestLifecycle × CallLogging.callIdMdc cascading-failure bug in our
 # exact plugin set; 3.5.0 is current stable, verified 2026-06-10).
-kotlin = "2.3.21"
+kotlin = "2.5.0"
 kotlinx-coroutines = "1.11.0"
 kotlinx-datetime = "0.8.0"
-kotlinx-serialization = "1.11.0"
+kotlinx-serialization = "1.13.0"
 ktlint-plugin = "12.1.2"
 # 3.4.3, NOT 3.5.x: Ktor 3.5.0's KTOR-9546 (responseJobHolder as a child of the call job)
 # makes the OTel-instrumented client (httpClientWithOtel -> opentelemetry-ktor) hang until
@@ -91,17 +91,17 @@ ktlint-plugin = "12.1.2"
 # D5-declared fallback ("fallback to 3.4.3 if red"). Re-attempt 3.5.x ONLY together with
 # an instrumentation pair release that contains the invokeOnCompletion fix.
 ktor = "3.4.3"
-robolectric = "4.14.1"
+robolectric = "4.18.1"
 # Lettuce: last 6.x line (7.x is a major — deferred, docs/11 §1). Hikari 6.3.3 = last 6.x patch.
-lettuce = "6.8.2.RELEASE"
-logback = "1.5.32"
+lettuce = "6.9.0.RELEASE"
+logback = "1.6.8"
 # OTel BOMs move in lockstep — and the SDK BOM must match what the instrumentation BOM
 # REQUESTS (2.28.1-alpha → opentelemetry-bom 1.62.0), never ahead of it: api-internal classes
 # churn between SDK minors (api 1.63 dropped io.opentelemetry.api.internal.InstrumentationUtil
 # that instrumentation 2.28.1's SpanSuppressors needs — caught by the test gate 2026-06-10).
 # Instrumentation 2.26.1+ fixes CVE-2026-33701.
 opentelemetry-bom = "1.62.0"
-opentelemetry-instrumentation-bom = "2.28.1-alpha"
+opentelemetry-instrumentation-bom = "2.34.0-alpha"
 password4j = "1.8.4"
 samstevens-totp = "1.7.1"
 slf4j = "2.0.16"
@@ -111,10 +111,10 @@ slf4j = "2.0.16"
 # dependency (Ktor-backed; NO cocoapod), so Android + iOS resolve via Gradle alone. Verified
 # 2026-06-13: realtime-kt 3.6.0 is current stable on Maven Central; the vendor import is fenced to
 # :infra:supabase-realtime (CLAUDE.md invariant — no vendor SDK import outside :infra:*).
-supabase = "3.6.0"
+supabase = "3.9.0"
                           # M3 alpha line is deliberate (stable strips Expressive APIs); 1.11.0-alpha07
                           # is the CMP-1.11.x-aligned artifact (verified 2026-06-10, docs/11 §1).
-material3 = "1.11.0-alpha07"
+material3 = "1.13.0"
 # pgjdbc 42.7.11 fixes CVE-2026-42198 (SCRAM PBKDF2 iteration DoS) — security, immediate.
 postgresql-jdbc = "42.7.11"
 # Navigation 3 — JetBrains Compose Multiplatform port of AndroidX Navigation 3
@@ -126,7 +126,7 @@ postgresql-jdbc = "42.7.11"
 # target set incl. iosArm64 + iosSimulatorArm64. Only `navigation3-ui` is published as a CMP
 # artifact (it brings `navigation3-runtime`/`-common` + `savedstate` transitively); there is no
 # separate `org.jetbrains.androidx.navigation3:navigation3-runtime` to declare.
-navigation3 = "1.1.1"
+navigation3 = "1.2.0"
 # mobile-sentry-crash-reporting — Sentry Kotlin Multiplatform SDK (crash + error reporting on
 # Android + iOS). Pre-1.0 but actively maintained. Apply-phase substrate re-check (2026-06-14)
 # confirms 0.26.0 as the current best option: the "not fully tested for CMP" caveat applies only
@@ -134,7 +134,7 @@ navigation3 = "1.1.1"
 # the basic crash/error capture this change scopes. Alternatives (CrashKiOS, moko-crash-reporting)
 # target Crashlytics/Bugsnag and would contradict the locked Sentry-provider decision (docs/04
 # unified dashboard + docs/08 Open Decision #17). Vendor import fenced to :infra:sentry (invariant #16).
-sentry-kmp = "0.26.0"
+sentry-kmp = "0.30.0"
 # mobile-sentry-crash-reporting — the sentry-cocoa Pod version REQUIRED by sentry-kotlin-multiplatform
 # 0.26.0 per the SDK's Cocoa SDK Version Compatibility table (verified 2026-06-14: 0.26.0 → 8.58.2).
 # Linked into the iOS ComposeApp framework via the :mobile:app cocoapods block (linkOnly=true — the KMP
@@ -146,11 +146,11 @@ sentryCocoaIos = "8.58.2"
 # hard-fails init on mixed module versions). Verified 2026-09-25: 8.58.0 is latest on Maven Central
 # (released 2026-09-23); sentry-logback depends only on io.sentry:sentry at the same version. Vendor
 # import fenced to :infra:sentry-jvm (invariant #16).
-sentry-java = "8.58.0"
+sentry-java = "8.67.0"
 # mobile-paywall-screen — RevenueCat purchases-kmp (in-app subscriptions) for the paywall. Stable v3
 # line, on Maven Central (verified 2026-06-16: 3.0.6 is latest). Vendor import fenced to
 # :infra:revenuecat (invariant #16); consumed there only, behind the vendor-free PurchaseController.
-purchases-kmp = "3.0.6"
+purchases-kmp = "3.16.1"
 # mobile-paywall-screen — the native RevenueCat iOS SDK (purchases-ios) the purchases-kmp 3.0.6 klib's
 # SPM cinterop links against (per the 3.0.6 release: upstream/purchases-ios v5.77.0). The final
 # ComposeApp framework must provide it (the :infra:revenuecat klib owns the bindings) — supplied via the
@@ -163,7 +163,7 @@ revenuecat-ios = "5.77.0"
 # on Maven Central (coil-compose + coil-network-ktor3 release in lockstep); full CMP target set incl. iOS.
 # Coil 3.x does NOT auto-register a network fetcher (unlike Coil 2) — KtorNetworkFetcherFactory is added
 # explicitly via SingletonImageLoader.setSafe at app init (App.kt). Image bytes are never logged (D6).
-coil = "3.4.0"
+coil = "3.6.3"
 
 [libraries]
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
@@ -320,7 +320,7 @@ opentelemetry-sdkExtensionAutoconfigure = { module = "io.opentelemetry:opentelem
 opentelemetry-exporterOtlp = { module = "io.opentelemetry:opentelemetry-exporter-otlp" }
 opentelemetry-exporterLogging = { module = "io.opentelemetry:opentelemetry-exporter-logging" }
 opentelemetry-extensionKotlin = { module = "io.opentelemetry:opentelemetry-extension-kotlin" }
-opentelemetry-semconv = { module = "io.opentelemetry.semconv:opentelemetry-semconv", version = "1.30.0-rc.1" }
+opentelemetry-semconv = { module = "io.opentelemetry.semconv:opentelemetry-semconv", version = "1.45.0" }
 opentelemetry-instrumentationKtor3 = { module = "io.opentelemetry.instrumentation:opentelemetry-ktor-3.0" }
 opentelemetry-instrumentationJdbc = { module = "io.opentelemetry.instrumentation:opentelemetry-jdbc" }
 opentelemetry-instrumentationLettuce = { module = "io.opentelemetry.instrumentation:opentelemetry-lettuce-5.1" }
