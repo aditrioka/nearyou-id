@@ -24,7 +24,7 @@ import java.time.Duration
  *
  * Keys conform to the two-segment hash-tag standard
  * `{scope:rate_auth_<endpoint>}:{ip:<hashed-ip>}` (`RedisHashTagRule`); the
- * `{ip:…}` value is the `IpHasher` 16-hex hash, never a raw IP
+ * `{ip:…}` value is the `rateLimitIpHash` 16-hex hash (IPv6 bucketed by /64), never a raw IP
  * (`OtelForbiddenAttributeRule`). The IP/axis-agnostic [RateLimiter.tryAcquireByKey]
  * is used (the user-axis `tryAcquire` would trip `IpAxisMustUseTryAcquireByKeyRule`).
  * Delegation shape mirrors [id.nearyou.app.post.PostRateLimiter]. The default

@@ -1,8 +1,8 @@
 package id.nearyou.app.admin.auth
 
 import id.nearyou.app.common.clientIp
+import id.nearyou.app.common.rateLimitIpHash
 import id.nearyou.app.core.domain.ratelimit.RateLimiter
-import id.nearyou.app.infra.otel.IpHasher
 import io.ktor.http.Cookie
 import io.ktor.http.CookieEncoding
 import io.ktor.http.HttpHeaders
@@ -320,14 +320,14 @@ class AdminLoginRoutes(
     /**
      * The three throttle tiers in evaluation order (IP → email burst → email lockout).
      * All keys are rolling windows (no `_day` scope), so no computeTTLToNextReset; the
-     * IP value is the [IpHasher] hash, the email value the same `email_hash` the D14
+     * IP value is the [rateLimitIpHash] hash (IPv6 by /64), the email value the same `email_hash` the D14
      * log line carries.
      */
     private fun throttleTiers(
         ip: String,
         email: String,
     ): List<Tier> {
-        val hashedIp = IpHasher.hash(ip)
+        val hashedIp = rateLimitIpHash(ip)
         val emailHash = AdminAuditLogger.sha256Base64Url(email)
         return listOf(
             Tier(AXIS_IP, "{scope:rate_admin_login}:{ip:$hashedIp}", IP_CAP, BURST_WINDOW),
