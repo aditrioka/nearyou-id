@@ -41,7 +41,7 @@ internal object BanPrimitives {
     /** `users.ban_origin` written by every admin-initiated suspend / ban (V42). */
     const val ORIGIN_ADMIN = "admin"
 
-    /** `users.ban_origin` written by the CSAM takedown (V42). */
+    /** `users.ban_origin` written by the CSAM takedown (V42); lifting such a ban is owner-only ([liftRequiresOwner]). */
     const val ORIGIN_CSAM = "csam"
 
     /**
