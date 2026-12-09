@@ -53,7 +53,7 @@ jobs:
     outputs:
       code: ${{ steps.filter.outputs.code }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: filter
@@ -98,7 +98,7 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check README modules block in sync
         run: |
           if ! ./dev/scripts/sync-readme.sh --check; then
@@ -114,7 +114,7 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # settings.gradle.kts ↔ Dockerfile drift guard. A non-mobile-gated
       # include(":...") in settings.gradle.kts whose module dir isn't COPY'd into
       # the Dockerfile builder breaks the backend image build (Gradle settings
@@ -204,7 +204,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -262,7 +262,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Apply Supabase-parity starting state
         run: |
           PGPASSWORD=postgres psql \

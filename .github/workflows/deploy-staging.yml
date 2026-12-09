@@ -23,7 +23,7 @@ jobs:
       contents: read
       id-token: write  # Reserved for future Workload Identity Federation migration.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Auth to GCP
         uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
