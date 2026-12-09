@@ -64,7 +64,7 @@ sealed interface AppealDecisionOutcome {
  * action rate limiter: approve is RESTORATIVE and reject alters no user state, so
  * neither is counted by `admin-destructive-action-rate-limit` (design D6).
  *
- * Idempotency + the two-admins race are serialized by the `SELECT … FOR UPDATE`
+ * Idempotency + the two-admins race are serialized by the row
  * locks — `users` first, then `appeals`, the order every ban path takes too, so a
  * decision racing a ban cannot deadlock — + the `WHERE status = 'pending'`
  * precondition (the report-resolution precedent): a re-decision of an already-decided appeal is a benign no-op with
@@ -344,13 +344,17 @@ class AppealReviewRepository(
             ps.executeQuery().use { rs -> if (rs.next()) rs.getObject("user_id", UUID::class.java) else null }
         }
 
-    /** `SELECT … FOR UPDATE` the appellant's live moderation state (admin module: raw `users` read sanctioned). */
+    /**
+     * `SELECT … FOR NO KEY UPDATE` the appellant's live moderation state (admin module: raw `users` read
+     * sanctioned). It serializes against every ban / unban write (they update or lock the same row) but,
+     * unlike `FOR UPDATE`, does not block the user's own foreign-key inserts (posts, notifications, …).
+     */
     private fun lockUser(
         conn: Connection,
         userId: UUID,
     ): LiveAction? =
         conn.prepareStatement(
-            "SELECT is_banned, suspended_until, banned_at, ban_origin FROM users WHERE id = ? FOR UPDATE",
+            "SELECT is_banned, suspended_until, banned_at, ban_origin FROM users WHERE id = ? FOR NO KEY UPDATE",
         ).use { ps ->
             ps.setObject(1, userId)
             ps.executeQuery().use { rs ->

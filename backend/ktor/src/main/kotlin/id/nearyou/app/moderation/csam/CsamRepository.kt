@@ -94,7 +94,7 @@ class CsamRepository(
     ): UploaderBan? {
         val prior =
             conn.prepareStatement(
-                "SELECT is_banned, suspended_until, ban_origin FROM users WHERE id = ? FOR UPDATE",
+                "SELECT is_banned, suspended_until, ban_origin FROM users WHERE id = ? FOR NO KEY UPDATE",
             ).use { ps ->
                 ps.setObject(1, uploaderId)
                 ps.executeQuery().use { rs ->

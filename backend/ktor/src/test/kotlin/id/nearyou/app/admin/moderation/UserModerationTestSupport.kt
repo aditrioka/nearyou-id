@@ -264,6 +264,21 @@ object UserModerationTestSupport {
             }
         }
 
+    /** `(reviewed_at, reviewed_by)` of an appeal — a supersede sets the time and leaves the reviewer NULL. */
+    fun appealReview(
+        dataSource: DataSource,
+        appealId: UUID,
+    ): Pair<Instant?, UUID?> =
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("SELECT reviewed_at, reviewed_by FROM appeals WHERE id = ?").use { ps ->
+                ps.setObject(1, appealId)
+                ps.executeQuery().use { rs ->
+                    rs.next()
+                    rs.getTimestamp("reviewed_at")?.toInstant() to rs.getObject("reviewed_by", UUID::class.java)
+                }
+            }
+        }
+
     /** Delete the target-scoped audit rows (no FK to `users`, so they do NOT
      *  cascade) then the users (notifications cascade via FK). */
     fun cleanupUser(

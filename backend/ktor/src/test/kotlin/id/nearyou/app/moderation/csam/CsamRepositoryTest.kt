@@ -446,11 +446,14 @@ class CsamRepositoryTest : StringSpec({
         stamp.banOrigin shouldBe "csam"
         stamp.stampedJustNow() shouldBe true
 
-        // Already a CSAM-origin permanent ban → nothing re-applied: no 2nd bump, banned_at unchanged.
+        // Already a CSAM-origin permanent ban → nothing re-applied: no 2nd bump, banned_at unchanged,
+        // and the appeal filed against this ban is not superseded.
+        val appeal = UserModerationTestSupport.seedAppeal(dataSource, uploader, "permanent_ban")
         val second = tx { conn -> repo.banUploaderPermanently(conn, uploader) }.shouldNotBeNull()
         second.newlyBanned shouldBe false
         userBanState(uploader).second shouldBe versionBefore + 1
         UserModerationTestSupport.loadAction(dataSource, uploader) shouldBe stamp
+        UserModerationTestSupport.appealStatus(dataSource, appeal) shouldBe "pending"
     }
 
     "#632 banUploaderPermanently escalates a suspended uploader: prior suspension returned, cleared, appeal superseded" {

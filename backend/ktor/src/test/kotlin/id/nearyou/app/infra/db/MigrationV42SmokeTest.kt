@@ -119,15 +119,16 @@ class MigrationV42SmokeTest : StringSpec({
             }
         }
 
-    fun suspendedUntilOf(
+    fun userTimestamp(
         conn: Connection,
         id: UUID,
+        column: String,
     ): Instant? =
-        conn.prepareStatement("SELECT suspended_until FROM users WHERE id = ?").use { ps ->
+        conn.prepareStatement("SELECT $column FROM users WHERE id = ?").use { ps ->
             ps.setObject(1, id)
             ps.executeQuery().use { rs ->
                 rs.next()
-                rs.getTimestamp("suspended_until")?.toInstant()
+                rs.getTimestamp(1)?.toInstant()
             }
         }
 
@@ -177,6 +178,7 @@ class MigrationV42SmokeTest : StringSpec({
     "ban_origin accepts 'admin' and 'csam' and rejects anything else (23514)" {
         inRolledBackTx { conn ->
             val u = seedUser(conn, banned = true)
+
             fun setOrigin(origin: String) =
                 conn.prepareStatement("UPDATE users SET ban_origin = ? WHERE id = ?").use { ps ->
                     ps.setString(1, origin)
@@ -245,7 +247,10 @@ class MigrationV42SmokeTest : StringSpec({
             banOrigin(conn, csamBanned) shouldBe "csam"
             banOrigin(conn, csamLifted) shouldBe null
             banOrigin(conn, csamSuspended) shouldBe "csam"
-            suspendedUntilOf(conn, csamSuspended) shouldBe null
+            userTimestamp(conn, csamSuspended, "suspended_until") shouldBe null
+            // banned_at is deliberately not backfilled (no reliable source).
+            userTimestamp(conn, csamBanned, "banned_at") shouldBe null
+            userTimestamp(conn, csamSuspended, "banned_at") shouldBe null
             appealStatus(conn, csamSuspendedAppeal) shouldBe "superseded"
             appealStatus(conn, staleAppeal) shouldBe "superseded"
             appealStatus(conn, liveAppeal) shouldBe "pending"

@@ -19,6 +19,7 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -743,7 +744,8 @@ class UserModerationRepositoryTest : StringSpec({
 
     "#632 suspend stamps banned_at + ban_origin='admin' and supersedes the user's pending appeal" {
         val admin = seedAdmin()
-        val uid = seedUser(isBanned = true, suspendedUntil = Instant.now().plus(2, ChronoUnit.DAYS))
+        // Not banned, with an appeal still pending (the worker lifted the earlier suspension).
+        val uid = seedUser(isBanned = false)
         val appeal = UserModerationTestSupport.seedAppeal(dataSource, uid, "suspension")
 
         repo.suspend(uid, admin, reason = null, ip = ip, userAgent = ua).shouldBeInstanceOf<SuspendOutcome.Applied>()
@@ -751,6 +753,10 @@ class UserModerationRepositoryTest : StringSpec({
         val stamp = UserModerationTestSupport.loadAction(dataSource, uid)
         stamp.banOrigin shouldBe "admin"
         stamp.stampedJustNow() shouldBe true
+        // banned_at and suspended_until come from the same statement's NOW(): exactly the 7-day window apart.
+        val start = stamp.bannedAt.shouldNotBeNull()
+        val until = UserModerationTestSupport.loadUser(dataSource, uid).suspendedUntil.shouldNotBeNull()
+        Duration.between(start, until) shouldBe Duration.ofDays(7)
         UserModerationTestSupport.appealStatus(dataSource, appeal) shouldBe "superseded"
     }
 
@@ -766,6 +772,11 @@ class UserModerationRepositoryTest : StringSpec({
         stamp.banOrigin shouldBe "admin"
         stamp.stampedJustNow() shouldBe true // re-stamped, not the day-old suspension start
         UserModerationTestSupport.appealStatus(dataSource, appeal) shouldBe "superseded"
+        // A supersede is not a reviewer decision: time set, no reviewer, no appeal_decided notification.
+        val (reviewedAt, reviewedBy) = UserModerationTestSupport.appealReview(dataSource, appeal)
+        reviewedAt.shouldNotBeNull()
+        reviewedBy.shouldBeNull()
+        UserModerationTestSupport.notificationsForUser(dataSource, uid).none { it.type == "appeal_decided" } shouldBe true
     }
 
     "#632 a no-op ban (already permanently banned) stamps nothing and supersedes nothing" {

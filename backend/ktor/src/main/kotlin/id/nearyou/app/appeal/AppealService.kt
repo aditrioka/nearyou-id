@@ -76,6 +76,8 @@ class AppealService(
         // suspension. The window runs from the users read above through the rate-limit call to this insert.
         // Upgrade: INSERT … SELECT FROM users WHERE id = ? AND banned_at IS NOT DISTINCT FROM <the value read>
         // FOR KEY SHARE, so a newer action makes the insert write nothing (and re-derive on retry).
+        // The same window exists when a CSAM takedown re-stamps an admin-origin permanent ban: an appeal
+        // committing after that supersede stays pending; the owner-only gate still guards its approval.
         return when (val result = appeals.insertPending(userId, actionTypeOf(user), appealText)) {
             is JdbcAppealRepository.InsertResult.Inserted -> SubmitOutcome.Created(result.id)
             // A concurrent submission won the partial-unique race backstop.

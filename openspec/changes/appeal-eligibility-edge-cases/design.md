@@ -93,7 +93,7 @@ The helper lives in `BanPrimitives` because it is part of "start a moderation ac
 The new sequence is:
 
 1. Read the appeal's `user_id`, without a lock.
-2. Lock the user: `SELECT is_banned, suspended_until, banned_at, ban_origin FROM users WHERE id = ? FOR UPDATE`.
+2. Lock the user: `SELECT is_banned, suspended_until, banned_at, ban_origin FROM users WHERE id = ? FOR NO KEY UPDATE` (serializes against ban/unban writes without blocking the user's own foreign-key inserts).
 3. Lock the appeal: `SELECT status, action_type, created_at FROM appeals WHERE id = ? FOR UPDATE`.
 4. If the appeal is not `pending`, return `NoOpAlreadyResolved`, as today.
 5. If the user is banned and the live action does not match the appeal, supersede the appeal (D3 helper) and return `Superseded`. No lift, no audit row, no notification. A mismatch means either:
@@ -125,7 +125,7 @@ The route still 303s back to the queue, where the appeal is gone.
 ### D6: The CSAM takedown escalates and stamps its origin
 
 `banUploaderPermanently` now:
-- reads the uploader's prior state under lock: `SELECT is_banned, suspended_until, ban_origin … FOR UPDATE`, annotated `@AllowMissingBlockJoin`, following the `ReferralGrantRepository` ban-status read precedent;
+- reads the uploader's prior state under lock: `SELECT is_banned, suspended_until, ban_origin … FOR NO KEY UPDATE`, annotated `@AllowMissingBlockJoin`, following the `ReferralGrantRepository` ban-status read precedent;
 - applies the ban unless the uploader is already a CSAM-origin permanent ban.
 
 | Prior state | Result |

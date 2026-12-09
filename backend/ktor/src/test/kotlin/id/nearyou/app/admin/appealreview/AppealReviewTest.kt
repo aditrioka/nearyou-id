@@ -803,6 +803,70 @@ class AppealReviewTest : StringSpec({
         }
     }
 
+    "approve locks the users row before the appeal row (the same order as reject and every ban path)" {
+        val admin = AdminAuthTestSupport.seedAdmin(dataSource)
+        val uid = seedUser(banned = true, suspendedUntil = null)
+        val appealId = seedAppeal(uid, "permanent_ban")
+        try {
+            dataSource.otherSession().use { ban ->
+                ban.prepareStatement("SELECT 1 FROM users WHERE id = ? FOR UPDATE").use { ps ->
+                    ps.setObject(1, uid)
+                    ps.executeQuery().close()
+                }
+                val approving = inBackground { approveAsOwner(appealId, admin.id) }
+                ban.awaitWaiterOn(ban.backendPid())
+                ban.prepareStatement("SELECT 1 FROM appeals WHERE id = ? FOR UPDATE NOWAIT").use { ps ->
+                    ps.setObject(1, appealId)
+                    ps.executeQuery().close()
+                }
+                ban.rollback()
+                approving.get(10, TimeUnit.SECONDS) shouldBe AppealDecisionOutcome.Applied
+            }
+            loadAppeal(appealId).status shouldBe "approved"
+        } finally {
+            cleanupUser(uid)
+            AdminAuthTestSupport.cleanupAdmin(dataSource, admin.id)
+        }
+    }
+
+    "an admin approving a stale CSAM-origin appeal supersedes it (the stale check runs before the owner gate; nothing is lifted)" {
+        val adminRole = AdminAuthTestSupport.seedAdmin(dataSource, role = "admin")
+        val uid = seedUser(banned = true, suspendedUntil = null)
+        stampAction(uid, Instant.now(), "csam")
+        val appealId = seedAppeal(uid, "permanent_ban", createdAt = Instant.now().minus(2, ChronoUnit.DAYS))
+        try {
+            repo.approve(appealId, adminRole.id, actingAdminRole = "admin", ip = "127.0.0.1", userAgent = "t") shouldBe
+                AppealDecisionOutcome.Superseded
+            loadAppeal(appealId).status shouldBe "superseded"
+            loadUserBanned(uid).first shouldBe true
+            countAudit(adminRole.id, "appeal_approved", appealId) shouldBe 0
+        } finally {
+            cleanupUser(uid)
+            AdminAuthTestSupport.cleanupAdmin(dataSource, adminRole.id)
+        }
+    }
+
+    "a legacy CSAM-origin ban (banned_at NULL, the V42 backfill shape) is still owner-only to approve" {
+        val adminRole = AdminAuthTestSupport.seedAdmin(dataSource, role = "admin")
+        val uid = seedUser(banned = true, suspendedUntil = null)
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("UPDATE users SET ban_origin = 'csam' WHERE id = ?").use { ps ->
+                ps.setObject(1, uid)
+                ps.executeUpdate()
+            }
+        }
+        val appealId = seedAppeal(uid, "permanent_ban")
+        try {
+            repo.approve(appealId, adminRole.id, actingAdminRole = "admin", ip = "127.0.0.1", userAgent = "t") shouldBe
+                AppealDecisionOutcome.ForbiddenCsamOrigin
+            loadAppeal(appealId).status shouldBe "pending"
+            loadUserBanned(uid).first shouldBe true
+        } finally {
+            cleanupUser(uid)
+            AdminAuthTestSupport.cleanupAdmin(dataSource, adminRole.id)
+        }
+    }
+
     "an admin may reject a CSAM-origin appeal (the owner gate covers approve only)" {
         val adminRole = AdminAuthTestSupport.seedAdmin(dataSource, role = "admin")
         val uid = seedUser(banned = true, suspendedUntil = null)
@@ -824,11 +888,13 @@ class AppealReviewTest : StringSpec({
         val adminToken = AdminAuthTestSupport.seedSession(dataSource, adminRole.id)
         val owner = AdminAuthTestSupport.seedAdmin(dataSource, role = "owner")
         val ownerToken = AdminAuthTestSupport.seedSession(dataSource, owner.id)
+        // The appeals sit on the first queue page (createdAt = firstPage), so each live ban must start
+        // before them; a later banned_at would (correctly) supersede the appeal instead.
         val csamUser = seedUser(banned = true, suspendedUntil = null)
-        stampAction(csamUser, Instant.now().minus(1, ChronoUnit.DAYS), "csam")
+        stampAction(csamUser, firstPage.minus(1, ChronoUnit.DAYS), "csam")
         val csamAppeal = seedAppeal(csamUser, "permanent_ban", text = "CsamNeedleFoxtrot", createdAt = firstPage)
         val plainUser = seedUser(banned = true, suspendedUntil = null)
-        stampAction(plainUser, Instant.now().minus(1, ChronoUnit.DAYS), "admin")
+        stampAction(plainUser, firstPage.minus(1, ChronoUnit.DAYS), "admin")
         val plainAppeal = seedAppeal(plainUser, "permanent_ban", text = "PlainNeedleGolf", createdAt = firstPage)
         try {
             val rows = repo.listPending(pageSize = 50, cursor = null).rows

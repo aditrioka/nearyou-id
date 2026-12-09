@@ -335,8 +335,8 @@ class AdminUserModerationRouteTest : StringSpec({
                     header(HttpHeaders.Cookie, cookie(token))
                     parameter("q", uid.toString())
                 }.bodyAsText()
-            suspend fun profile(uid: UUID) =
-                client.get("/admin/users/$uid") { header(HttpHeaders.Cookie, cookie(token)) }.bodyAsText()
+
+            suspend fun profile(uid: UUID) = client.get("/admin/users/$uid") { header(HttpHeaders.Cookie, cookie(token)) }.bodyAsText()
             lookup(csam) shouldContain "csam-origin"
             profile(csam) shouldContain "csam-origin"
             lookup(plain) shouldNotContain "csam-origin"

@@ -46,7 +46,7 @@ Rejecting a CSAM-origin appeal stays available to owner and admin, because rejec
 
 ### Requirement: Approve appeal reuses the unban path
 
-Approving an appeal SHALL run in a single transaction that locks the appellant's `users` row (`FOR UPDATE`) BEFORE locking the appeal row (`FOR UPDATE`). This is the same `users` → `appeals` order every ban path takes when it supersedes a pending appeal, so approval cannot deadlock against a concurrent ban. The appeal is guarded by `status = 'pending'`; a non-pending appeal is a no-op.
+Approving an appeal SHALL run in a single transaction that locks the appellant's `users` row (`FOR NO KEY UPDATE`, which conflicts with every ban and unban write but not with the user's own foreign-key inserts) BEFORE locking the appeal row (`FOR UPDATE`). This is the same `users` → `appeals` order every ban path takes when it supersedes a pending appeal, so approval cannot deadlock against a concurrent ban. The appeal is guarded by `status = 'pending'`; a non-pending appeal is a no-op.
 
 Approving SHALL NEVER lift a moderation action the appeal was not filed against. When the appellant is `is_banned = TRUE` and the live action does not match the appeal, the transaction SHALL instead transition the appeal to `status = 'superseded'` (`reviewed_at` set, `reviewed_by` NULL), lift nothing, write no audit row and no notification, and redirect back to the queue. The live action does not match when either holds:
 - the appeal's `action_type` differs from the live action's server-derived type (`suspended_until IS NULL → 'permanent_ban'`, otherwise `'suspension'`);
@@ -93,7 +93,7 @@ The action MUST require a valid CSRF token and be idempotent (re-issuing on an a
 
 ### Requirement: Reject appeal records the decision
 
-Rejecting an appeal SHALL transition it to `status = 'rejected'` (guarded `WHERE status = 'pending'`), set `reviewed_by`/`reviewed_at`, optionally persist a `decision_reason` (≤1000 chars), and MUST NOT alter the appellant's moderation state (the ban/suspension stands). The transaction SHALL lock the appellant's `users` row (`FOR UPDATE`) BEFORE locking the appeal row, the same `users` → `appeals` order approval and every ban path take: the decision notification's foreign-key check locks the `users` row, so locking the appeal first could deadlock against a concurrent ban. The action requires a valid CSRF token; it alters no user state and is therefore NOT counted by the `admin-destructive-action-rate-limit`.
+Rejecting an appeal SHALL transition it to `status = 'rejected'` (guarded `WHERE status = 'pending'`), set `reviewed_by`/`reviewed_at`, optionally persist a `decision_reason` (≤1000 chars), and MUST NOT alter the appellant's moderation state (the ban/suspension stands). The transaction SHALL lock the appellant's `users` row (`FOR NO KEY UPDATE`) BEFORE locking the appeal row, the same `users` → `appeals` order approval and every ban path take: the decision notification's foreign-key check locks the `users` row, so locking the appeal first could deadlock against a concurrent ban. The action requires a valid CSRF token; it alters no user state and is therefore NOT counted by the `admin-destructive-action-rate-limit`.
 
 #### Scenario: Rejecting leaves the moderation action in place
 - **GIVEN** appellant A is suspended with a `pending` appeal

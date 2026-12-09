@@ -473,6 +473,7 @@ class AppealEndpointsTest : StringSpec({
                 UserModerationTestSupport.stampAction(dataSource, uid, Instant.now(), "admin")
                 Json.parseToJsonElement(getAppeal(jwtIssuer.issueAppealToken(uid, 0)).bodyAsText())
                     .jsonObject["has_appeal"]!!.jsonPrimitive.content shouldBe "false"
+                postAppeal(jwtIssuer.issueAppealToken(uid, 0), "second suspension").status shouldBe HttpStatusCode.Created
             }
         } finally {
             cleanup(uid)
