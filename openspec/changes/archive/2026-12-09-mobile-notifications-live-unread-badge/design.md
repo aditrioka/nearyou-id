@@ -72,7 +72,7 @@ Every later resume re-reads the count:
 
 The iOS hook would be `userNotificationCenter(_:willPresent:withCompletionHandler:)` on the existing `PushNotificationTapDelegate`. That cannot be exercised without APNs (#258), and it would also change foreground presentation. It is deferred as an explicit requirement (docs/12 §3, blocker category apple-paid).
 
-A source scan asserts that no `iosMain` file references `NotificationArrivalSignal`. The #258 change MODIFIES that requirement when it wires the hook. A comment on #258 records the scope.
+A source scan asserts that no iOS source references `NotificationArrivalSignal`: the `iosMain` Kotlin, and the `iosApp` Swift host outside `Pods/` (Swift could reach the exported class through the framework). The #258 change MODIFIES that requirement when it wires the hook. A comment on #258 records the scope.
 
 ### D7 — The no-poll guard stays, renamed
 
@@ -82,6 +82,10 @@ A source scan asserts that no `iosMain` file references `NotificationArrivalSign
 - it gains the iOS negative guard from D6.
 
 The behaviour (push → re-read, burst conflation, resume skip-first) is pinned by `AppShellViewModelTest`, not by source scanning.
+
+### D8 — A failed read leaves the count unchanged
+
+Reads used to run only in the foreground, at construction and on a section leave. They now also run on every push (often in the background) and every resume, when the radio may still be waking. Mapping a failed read to 0 would clear a correct badge until the next trigger. So a failed or absent read changes nothing, the repo's silent re-read idiom (`ProfileViewModel`, `FollowListViewModel`). The count starts at 0, so a failed first read still shows no badge.
 
 ## Risks / Trade-offs
 

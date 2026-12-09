@@ -47,5 +47,5 @@ The change that makes iOS push live SHALL MODIFY this requirement to record an a
 
 #### Scenario: No iOS source records notification arrivals yet
 
-- **WHEN** scanning every Kotlin source under `mobile/app/src/iosMain` (comments stripped)
+- **WHEN** scanning every Kotlin source under `mobile/app/src/iosMain` and every Swift source under `iosApp` outside `Pods/` (comments stripped)
 - **THEN** none references `NotificationArrivalSignal` (the deferred iOS hook is not wired ahead of #258)

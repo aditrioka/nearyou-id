@@ -2,7 +2,7 @@
 
 ### Requirement: The Notifikasi section hosts the notifications surface with an unread badge on its nav item
 
-The Notifikasi bottom-nav item SHALL render an unread **badge** (Material 3 `Badge` on the `NavigationBarItem`) when the caller has unread notifications, sourced from `GET /api/v1/notifications/unread-count` (`{ count }`). The badge is shown only when `count > 0`, and a failed or absent count maps to 0 (no badge, never an error). Activating the Notifikasi section SHALL render the `NotificationsScreen` (owned by `mobile-notifications-list`) as the section body. The badge `contentDescription` SHALL be sourced via `stringResource`.
+The Notifikasi bottom-nav item SHALL render an unread **badge** (Material 3 `Badge` on the `NavigationBarItem`) when the caller has unread notifications, sourced from `GET /api/v1/notifications/unread-count` (`{ count }`). The badge is shown only when `count > 0`. A failed or absent read SHALL leave the current count unchanged (the count starts at 0, so a failed first read shows no badge, never an error). Activating the Notifikasi section SHALL render the `NotificationsScreen` (owned by `mobile-notifications-list`) as the section body. The badge `contentDescription` SHALL be sourced via `stringResource`.
 
 The count SHALL be owned by the HomeRoute-scoped `AppShellViewModel`, which SHALL read it at each of these triggers and no others:
 
@@ -17,6 +17,12 @@ Each trigger SHALL re-read the server count; the shell SHALL NOT derive the coun
 
 - **GIVEN** the unread-count source yields `count = 4`
 - **THEN** the Notifikasi nav item renders an unread badge; AND **WHEN** the source yields `count = 0` the badge is absent
+
+#### Scenario: A failed re-read keeps the current count
+
+- **GIVEN** an `AppShellViewModel` whose construction read yielded `count = 2`
+- **WHEN** the source then fails (no count) AND a re-read is triggered
+- **THEN** the count was read again AND `uiState.unreadCount == 2` AND the badge is still shown
 
 #### Scenario: Notifikasi section renders the notifications surface
 

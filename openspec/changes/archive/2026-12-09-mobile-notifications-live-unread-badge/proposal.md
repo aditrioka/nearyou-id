@@ -11,8 +11,9 @@ The Notifikasi unread badge is fetched once: when the shell is composed, and aga
   - A burst of pushes collapses to at most one read in flight plus one trailing read, because the `StateFlow` conflates.
   - The app re-reads the server count; it never increments a local count, so the server stays the source of truth.
 - **Resume re-read (both platforms).** The shell forwards `ON_RESUME` to the VM, the canonical docs/11 §2.3 "silent `ON_RESUME` re-read". The VM skips the first resume, because the construction fetch already covers it. Every later resume re-reads the count: a foreground return, the return from a root-stack overlay, a rotation.
+- **A failed re-read keeps the badge.** Reads now also run on background pushes and resumes, when the network may be waking. A failed or absent read leaves the current count unchanged instead of mapping it to 0, so a flaky read never clears a correct badge.
 - **Still no polling.** No timer, loop or repeating delay. The source-scan guard keeps asserting that, and drops only its "no `.collect`" needle, since the VM now legitimately collects the signal.
-- **iOS push-driven refresh deferred.** iOS push is not live (apple-paid lane, [#258](https://github.com/aditrioka/nearyou-id/issues/258)), so nothing on iOS records arrivals yet. iOS gets the resume re-read now. A negative guard keeps `iosMain` from recording arrivals until #258 wires a foreground-presentation hook.
+- **iOS push-driven refresh deferred.** iOS push is not live (apple-paid lane, [#258](https://github.com/aditrioka/nearyou-id/issues/258)), so nothing on iOS records arrivals yet. iOS gets the resume re-read now. A negative guard keeps iOS code (`iosMain` and the Swift host) from recording arrivals until #258 wires a foreground-presentation hook.
 
 ## Capabilities
 
