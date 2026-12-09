@@ -1,0 +1,52 @@
+# Dependabot version updates (#540, 2026-10-03 architecture review BARU-17).
+# Grouped weekly PRs per ecosystem. A Dependabot PR is a proposal, not an
+# auto-merge: a minor bump in it still needs its docs/09-Versions.md table row
+# before merge, and coupled pins (Kotlin + CMP set, Ktor + OTel instrumentation,
+# KMP klib + iOS pod pairs) are checked against the rationale comments in
+# gradle/libs.versions.toml. Majors are real changes (docs/09 § Update Cadence).
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    # Patch and minor in separate groups so a held-back minor (no docs/09 row yet)
+    # never blocks the week's patches.
+    groups:
+      gradle-patch:
+        update-types: [patch]
+      gradle-minor:
+        update-types: [minor]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # The OTel SDK BOM must never run ahead of the version the instrumentation
+      # BOM requests (gradle/libs.versions.toml OTel note; broke the test gate
+      # 2026-06-10). When Dependabot bumps the instrumentation BOM, set this one
+      # by hand in the same PR to the version the new instrumentation BOM requests.
+      - dependency-name: "io.opentelemetry:opentelemetry-bom"
+
+  # Third-party actions are pinned to full commit SHAs with a `# vX.Y.Z`
+  # comment; Dependabot bumps the SHA and the comment together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Majors stay ungrouped: one PR per action, since some (deploy-staging.yml)
+    # only run on main and can't be exercised by the PR.
+    groups:
+      github-actions:
+        update-types: [minor, patch]
+
+  # Temurin base image: the two literal `FROM` tags in /Dockerfile (builder
+  # -jdk-noble + runtime -jre-noble) move together (docs/09 Temurin row).
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      docker:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
