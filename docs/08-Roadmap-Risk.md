@@ -381,7 +381,7 @@ Go live on **Play Store** (Android-first, 2026-10-03); the App Store release fol
   - Detect INSERT into `admin_sessions` without populating `csrf_token_hash` (NOT NULL column; runtime violation caught at Flyway but lint catches earlier)
   - Detect admin-user FK definitions on operational tables missing `ON DELETE SET NULL` (prevents `FROM admin_users` joins that cascade user deletes; all FKs to `admin_users` on operational tables must be `ON DELETE SET NULL`)
 - API versioning: `/api/v1/...` from the start
-- Dependency update: Dependabot (planned — `.github/dependabot.yml` not yet added as of 2026-10-03; bumps are manual batches)
+- Dependency update: Dependabot (`.github/dependabot.yml`, #540): weekly grouped PRs for `gradle` (minor+patch), `github-actions` and `docker`; third-party actions SHA-pinned
 - AI coding assistant: Firebender, Augment Code, Claude Code
 
 ---
