@@ -8,7 +8,7 @@
 - [x] 1.2 Amend the canonical docs:
   - `docs/05-Implementation.md` § Users Schema: the two columns, plus a notes bullet on their write paths and their NULL semantics.
   - `docs/06-Security-Privacy.md` § Suspension vs Ban: the suspend and ban statements gain `banned_at`/`ban_origin`, plus one sentence on the appeal supersede and the CSAM owner-only lift.
-- [ ] 1.3 Migration test: the columns and CHECKs exist, `'superseded'` is accepted, an unknown status is rejected, the CSAM origin is backfilled (a still-suspended uploader escalated), and legacy stale pending appeals are superseded.
+- [x] 1.3 Migration test: the columns and CHECKs exist, `'superseded'` is accepted, an unknown status is rejected, the CSAM origin is backfilled (a still-suspended uploader escalated), and legacy stale pending appeals are superseded.
 
 ## 2. Ban paths stamp the action and supersede the pending appeal
 
@@ -25,7 +25,7 @@
   - return the prior state.
 
   `CsamDetectionService` writes the true prior `is_banned`/`suspended_until` into the `csam_takedown` `before_state`.
-- [ ] 2.4 Tests:
+- [x] 2.4 Tests:
   - admin suspend, admin ban, report-queue `suspend_author_7d` and `ban_author` each stamp both columns and supersede a pending appeal;
   - a no-op ban stamps nothing and supersedes nothing;
   - CSAM: the end-to-end takedown asserts `ban_origin = 'csam'` + a non-NULL `banned_at`; new ban, escalating a suspended uploader (+ before_state + supersede), re-stamping an admin-origin ban, and an idempotent re-trigger (unchanged `token_version`/`banned_at`).
@@ -39,7 +39,7 @@
   - otherwise the existing approve.
 - [x] 3.2 `listPending` projects `csamOrigin` (join `users`). `AdminAppealReviewRoute` passes the role to approve and maps `ForbiddenCsamOrigin` to 403. `appeals.peb` renders the CSAM chip and replaces the approve form with the owner-approval hint for non-owners.
 - [x] 3.3 Admin mockup frame 23 gains a CSAM-origin example card (chip + owner hint).
-- [ ] 3.4 Tests:
+- [x] 3.4 Tests:
   - a suspension appeal on a now permanently banned user → superseded, the ban stays, no audit row or notification;
   - an appeal filed before `banned_at` → superseded;
   - CSAM-origin approve: `admin` → 403 with nothing written; `owner` → approved;
@@ -50,7 +50,7 @@
 ## 4. Admin manual unban of CSAM-origin bans
 
 - [x] 4.1 `UserModerationRepository.unban` returns `ForbiddenCsamOrigin` for `ban_origin = 'csam'` when the role is not `owner`. The route maps it to 403 with a message. Both unban templates' hints name the owner rule.
-- [ ] 4.2 Tests: `admin` unbanning a CSAM-origin ban → 403, nothing written; `owner` → unbanned; `admin` unbanning an admin-origin permanent ban → still allowed.
+- [x] 4.2 Tests: `admin` unbanning a CSAM-origin ban → 403, nothing written; `owner` → unbanned; `admin` unbanning an admin-origin permanent ban → still allowed.
 
 ## 5. Own-status read
 
@@ -61,7 +61,7 @@
   - replace the D5 `ponytail:` comment.
 
   Add a `ponytail:` comment on `submit` for the submit-vs-ban race ceiling.
-- [ ] 5.3 Tests:
+- [x] 5.3 Tests:
   - a superseded appeal is never returned, banned or unbanned;
   - a same-type rejection before `banned_at` is hidden (re-suspension, and a permanent re-ban);
   - a same-type rejection after `banned_at` is returned;
@@ -71,15 +71,15 @@
 ## 6. Sign-in
 
 - [x] 6.1 `AuthRoutes` sign-in: a `deletedAt != null` check right after the lookup and before the ban branch → 404 `user_not_found`.
-- [ ] 6.2 Tests: a soft-deleted banned user → 404 with no `appeal_token` and no `refresh_tokens` row; a soft-deleted non-banned user → 404 with no token pair, no `refresh_tokens` row and no `login_events` row.
+- [x] 6.2 Tests: a soft-deleted banned user → 404 with no `appeal_token` and no `refresh_tokens` row; a soft-deleted non-banned user → 404 with no token pair, no `refresh_tokens` row and no `login_events` row.
 
 ## 7. Verify, review, ship
 
-- [ ] 7.1 Gate green: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`.
-- [ ] 7.2 Four-lens review (general / security-and-invariant / OpenSpec / test-coverage, at most 2 sub-agents in flight). Apply findings; record `Review findings applied` in the PR body.
-- [ ] 7.3 Local E2E with before/after evidence. Admin: the CSAM chip, an admin 403 / owner approve, an escalation superseding the queue row. App: a suspended user appeals, gets escalated, and sees the form again.
+- [x] 7.1 Gate green: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`.
+- [x] 7.2 Four-lens review (general / security-and-invariant / OpenSpec / test-coverage, at most 2 sub-agents in flight). Apply findings; record `Review findings applied` in the PR body.
+- [x] 7.3 Local E2E with before/after evidence. Admin: the CSAM chip, an admin 403 / owner approve, an escalation superseding the queue row. App: a suspended user appeals, gets escalated, and sees the form again.
 - [ ] 7.4 Staging branch deploy + smoke (operator go-ahead; restore `@smoketest_adi` after any ban test).
-- [ ] 7.5 CI green including `ios-test`; PR title and body current; archive.
+- [ ] 7.5 CI green (`ios-test` is a manual workflow since #638 and this change has no mobile diff); PR title and body current; archive.
 
 ## 8. Found-while
 
