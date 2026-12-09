@@ -33,6 +33,6 @@ internal fun rateLimitIpSubject(clientIp: String): String {
     // A validated literal: parsing it performs no DNS lookup.
     val address = InetAddress.getByName(clientIp)
     if (address is Inet4Address) return address.hostAddress
-    val prefix = address.address.copyOf().apply { fill(0, IPV6_PREFIX_BYTES, size) }
+    val prefix = address.address.apply { fill(0, IPV6_PREFIX_BYTES, size) } // getAddress() returns a copy
     return InetAddress.getByAddress(prefix).hostAddress + "/64"
 }

@@ -6,6 +6,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldMatch
+import java.io.File
 
 /**
  * `rate-limit-infrastructure` § "IP-axis rate-limit keys bucket IPv6 clients by their /64 prefix" (#620).
@@ -51,10 +52,34 @@ class RateLimitIpTest : StringSpec({
     }
 
     "the unknown fallback and other non-literals pass through unchanged" {
+        // The literal guard is also what keeps InetAddress off DNS: without it "localhost"
+        // would resolve to 127.0.0.1 and "unknown" would throw, failing this test.
         listOf(UNKNOWN_CLIENT_IP, "localhost", ":::", "12345::", "fe80::1%eth0", "1.2.3.4:443").forEach { value ->
             rateLimitIpSubject(value) shouldBe value
             rateLimitIpHash(value) shouldBe IpHasher.hash(value)
         }
+    }
+
+    "accepted collapses are pinned: loopback, IPv4-compatible and NAT64 fall into their /64 (design Risks)" {
+        rateLimitIpSubject("::1") shouldBe "0:0:0:0:0:0:0:0/64"
+        rateLimitIpSubject("::1.2.3.4") shouldBe "0:0:0:0:0:0:0:0/64"
+        rateLimitIpSubject("64:ff9b::1.2.3.4") shouldBe "64:ff9b:0:0:0:0:0:0/64"
+    }
+
+    "a zero group inside the prefix expands to 0 (the docs/07 break-glass example)" {
+        rateLimitIpSubject("2001:db8::1:2:3:4") shouldBe "2001:db8:0:0:0:0:0:0/64"
+    }
+
+    "only RateLimitIp.kt hands a client IP to IpHasher, so no IP-axis call site can skip the /64 subject" {
+        val main = File("src/main/kotlin")
+        File(main, "id/nearyou/app/common/RateLimitIp.kt").exists() shouldBe true
+        val offenders =
+            main.walkTopDown()
+                .filter { it.isFile && it.extension == "kt" && it.name != "RateLimitIp.kt" }
+                .filter { "IpHasher" in withoutComments(it.readText()) }
+                .map { it.path }
+                .toList()
+        offenders shouldBe emptyList()
     }
 
     "blank input still trips the IpHasher regression guard" {
@@ -68,3 +93,9 @@ class RateLimitIpTest : StringSpec({
         }
     }
 })
+
+/** Block + line comments stripped, so KDoc that names `IpHasher` is not flagged. */
+private fun withoutComments(source: String): String =
+    source.replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), "")
+        .lineSequence()
+        .joinToString("\n") { it.substringBefore("//") }

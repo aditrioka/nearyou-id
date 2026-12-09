@@ -18,8 +18,12 @@
 
 ## Risks / Trade-offs
 
-- **A client with a /48 or /56 can still rotate /64s.** A /64 is the smallest unit an ISP hands out, so bucketing wider would merge unrelated households. The per-email admin tiers and the admin concurrency gate (#532) are the bounds that don't depend on the IP.
+- **A client with a /48 or /56 can still rotate /64s.** A /48 is not just an ISP allocation: a free tunnel broker (e.g. Hurricane Electric) routes one to anyone, which is 65,536 /64 buckets. A /64 is the smallest unit an ISP hands out, so bucketing wider by default would merge unrelated households. Signin needs a valid Google id_token, so the practical exposure is `/health/*`, signup and refresh. The per-email admin tiers and the admin concurrency gate (#532) are the bounds that don't depend on the IP. Upgrade path, when telemetry shows /64 rotation: add a coarse secondary `/48` tier at N× the cap alongside the /64 key.
+- **Unset origin-secret mode widens a forged-header DoS.** While `cloudflare-origin-secret` is unset, `CF-Connecting-IP` is trusted as-is (fail-soft, #619), so a forger can now exhaust a victim's whole /64 rather than one guessed /128. The email tiers are already a stronger lockout vector, and staging has the gate set; production must have it set before launch (docs/07 runbook).
+- **Cloudflare Pseudo IPv4 set to "Overwrite headers"** would rewrite `CF-Connecting-IP` to a Class E IPv4 (240.0.0.0/4), so IPv6 clients would be keyed per pseudo-IPv4 and the /64 collapse would never run. The zone must keep Pseudo IPv4 Off (or "Add header"); flagged for the operator to confirm.
 - **Teredo (`2001::/32`) embeds the relay server in bits 32–63**, so all clients of one relay share a /64. Teredo is effectively retired; accepted.
+- **NAT64 `64:ff9b::a.b.c.d`** is not IPv4-mapped, so every embedded IPv4 shares `64:ff9b:0:0:0:0:0:0/64`. The server never sees it: NAT64 translates on the client side, and Cloudflare or Google's front end writes the address. Accepted, and pinned by a test.
 - **The deprecated IPv4-compatible form `::a.b.c.d`** is not IPv4-mapped, so it falls into `::/64` together with `::1`. No real client sends it; accepted.
 - **Cloudflare Worker subrequests** already arrive from one shared egress address. No change.
+- **Shared VPN/relay egress over IPv6** (e.g. Cloudflare WARP, common in Indonesia) puts its users in one /64 bucket, as their IPv4 egress already does. If refresh 429s cluster on such a prefix, that's the telemetry trigger to revisit caps.
 - **IPv6 buckets reset once at deploy** (the key changes). That's at most one window of extra headroom. Accepted.

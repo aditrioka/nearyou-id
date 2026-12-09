@@ -23,11 +23,13 @@ _None._
 
 - `rate-limit-infrastructure`: ADDED "IP-axis rate-limit keys bucket IPv6 clients by their /64 prefix" (the helper and its subject rules). The IP-keyed caller convention in "`RateLimiter` interface in `:core:domain`" and the auth-endpoint limiter requirement cite `rateLimitIpHash` instead of `IpHasher.hash(clientIp)`.
 - `health-check`: the `/health/*` key's `<hashed-ip>` is `rateLimitIpHash(call.clientIp)`, plus a scenario for IPv6 rotation inside one /64.
-- `admin-login`: the IP tier's `<hashed-ip>` is `rateLimitIpHash(call.clientIp)`.
+- `admin-login`: the IP tier's `<hashed-ip>` is `rateLimitIpHash(call.clientIp)`, and the concurrency-gate rationale says "a fresh bucket per /64".
+- `observability-otel-foundation`: the `IpHasher` requirement points IP-axis callers at the `rateLimitIpHash` wrapper and drops its "normalisation can be added later" deferral. The hasher itself stays byte-exact.
+- `internal-endpoint-auth` (no delta): the CSAM Worker path's "100 requests/hour per client IP" now means per /64 for IPv6, via the ADDED `rate-limit-infrastructure` requirement.
 
 ## Impact
 
 - **Code:** one new file `common/RateLimitIp.kt`; six one-token call-site swaps, plus KDoc in `AuthRateLimiter`, `AdminLoginRoutes` and `HealthRoutes`.
 - **Tests:** `RateLimitIpTest` (unit: IPv4 unchanged, /64 collapse, distinct /64s, textual forms, IPv4-mapped, non-literals and `unknown`, blank guard, 16-hex shape). `HealthRoutesScenariosTest` adds a route-level rotation scenario: 60 admitted, the 61st 429, a neighbouring /64 admitted. Existing IPv4 key assertions keep passing unchanged.
 - **Behaviour:** an IPv6 /64 shares one bucket at the existing caps. That is the same collateral an IPv4 household or NAT already has. Mobile carriers assign a /64 per device, so mobile users are unaffected.
-- **Rollout:** no migration, wire, mobile or admin UI change, and no operator step. IPv6 keys change at deploy, so live IPv6 buckets restart once: at most one window of extra headroom, then the cap holds.
+- **Rollout:** no migration, wire, mobile or admin UI change. The one operator step is a check, not a change: confirm that Cloudflare Pseudo IPv4 on the zone is Off or "Add header", not "Overwrite headers" (design Risks). IPv6 keys change at deploy, so live IPv6 buckets restart once: at most one window of extra headroom, then the cap holds.

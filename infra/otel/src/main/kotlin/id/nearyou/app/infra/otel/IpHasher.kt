@@ -17,7 +17,8 @@ import java.security.MessageDigest
  * attributes" — raw IP literals leak via the Lettuce `EVALSHA` span's
  * `db.statement` attribute (Tempo) AND the `key=` field of structured logs
  * mandated by `rate-limit-infrastructure/spec.md`. Every IP-axis call site
- * MUST go through this helper before constructing the key.
+ * MUST go through this helper, by way of backend `rateLimitIpHash`, which
+ * buckets IPv6 by /64 first (#620). Never pass a client IP here directly.
  *
  * **Fail-fast on blank input.** A blank `ip` is a `ClientIpExtractor`
  * regression — silently hashing `""` would collapse disparate requests to
@@ -27,11 +28,9 @@ import java.security.MessageDigest
  *
  * **No normalization.** This helper does NOT trim whitespace and does NOT
  * canonicalize IPv6 forms (`::1` vs `0:0:0:0:0:0:0:1` vs `2001:DB8::1`
- * vs `2001:db8::1` all hash differently). Cloudflare emits a deterministic
- * shape per request-edge; semantically-equivalent forms reaching this
- * helper from the same client is not a real-world concern. If a future
- * IPv6 audit shows form-drift causing rate-limit-bypass, normalization can
- * be added without breaking the existing IPv4 surface.
+ * vs `2001:db8::1` all hash differently). Rate-limit normalization (IPv6
+ * /64, canonical IPv6 text, IPv4-mapped to IPv4) happens before this, in
+ * backend `rateLimitIpSubject`; the hasher stays byte-exact on its input.
  *
  * Truncation length and digest function are FIXED — changing them is an
  * explicit follow-up change requiring a separate proposal.
