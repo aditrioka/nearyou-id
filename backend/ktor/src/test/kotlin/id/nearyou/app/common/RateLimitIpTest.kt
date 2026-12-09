@@ -95,4 +95,3 @@ class RateLimitIpTest : StringSpec({
         }
     }
 })
-
