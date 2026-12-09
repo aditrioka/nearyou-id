@@ -41,6 +41,13 @@ data class UserRow(
      * handler" invariant). Defaulted so existing UserRow construction sites are unaffected.
      */
     val hideDistanceOptIn: Boolean = false,
+    /**
+     * V42 schema: nullable TIMESTAMPTZ — when the live moderation action started (set by every
+     * suspend / ban path). Read only while [isBanned]; NULL = start unknown (banned before V42).
+     * The appeal own-status read uses it to scope a decided appeal to the live action (#632).
+     * Defaulted so existing UserRow construction sites are unaffected.
+     */
+    val bannedAt: Instant? = null,
 )
 
 /**

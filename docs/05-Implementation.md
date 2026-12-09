@@ -149,6 +149,8 @@ CREATE TABLE users (
     is_shadow_banned BOOLEAN NOT NULL DEFAULT FALSE,
     is_banned BOOLEAN NOT NULL DEFAULT FALSE,
     suspended_until TIMESTAMPTZ,
+    banned_at TIMESTAMPTZ,                                            -- V42
+    ban_origin TEXT CHECK (ban_origin IN ('admin', 'csam')),          -- V42
     device_fingerprint_hash TEXT,
     token_version INT NOT NULL DEFAULT 0,
     username_last_changed_at TIMESTAMPTZ,
@@ -172,6 +174,12 @@ CREATE INDEX users_privacy_flip_idx ON users(privacy_flip_scheduled_at) WHERE pr
 **Notes**:
 - 18+ registration only; `CHECK` backstops the application-layer age gate.
 - `suspended_until` set together with `is_banned = TRUE` for time-boxed suspension; daily `/internal/unban-worker` flips back.
+- `banned_at` / `ban_origin` (V42, #632) record the LIVE moderation action. Every write that starts one sets both in the same `UPDATE` as `is_banned = TRUE`, and in the same transaction closes the user's pending appeal as `superseded`. Those writes are:
+  - admin suspend, and the report-queue `suspend_author_7d` resolution (`ban_origin = 'admin'`);
+  - admin permanent ban, and the report-queue `ban_author` resolution (`'admin'`);
+  - the CSAM takedown (`'csam'`).
+
+  Both columns are read only while `is_banned`, so an unban leaves them as they are. A NULL `banned_at` means "start unknown" (a row banned before V42). The appeal flow uses them in three places: the own-status read scopes a decided appeal to the live action (`created_at` vs `banned_at`), approval refuses to lift an action the appeal was not filed against, and a CSAM-origin ban is owner-only to lift. Deliberately not on `visible_users`.
 - `subscription_status` CHECK enforces the 3-state machine (`01-Business.md`).
 - `inviter_reward_claimed_at` (DESIGN): lifetime sentinel for future referral system, set on 5th-referral milestone.
 - `username VARCHAR(60)`: ceiling sized for worst-case auto-generated `{adjective}_{noun}_{uuid8hex}`; Premium customization (DESIGN) tightens to a 30-char user-facing cap.

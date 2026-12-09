@@ -134,6 +134,50 @@ class SignInFlowTest : StringSpec({
         }
     }
 
+    // #632 auth-signin § "Soft-deleted account is treated as no account at sign-in": checked BEFORE the ban
+    // branch, so a soft-deleted banned account never receives a scope=appeal token.
+    "soft-deleted banned user → 404 user_not_found, NO appeal_token, NO refresh row, NO login event" {
+        val sub = "google-deleted-banned"
+        val user =
+            userRow(googleIdHash = sha256Hex(sub), isBanned = true, deletedAt = now.minusSeconds(24 * 3600))
+        val events = InMemoryLoginEvents()
+        setup(InMemoryUsers(listOf(user)), StaticVerifier(sub), events) { tokens ->
+            val client = createClient { install(ClientCN) { json() } }
+            val response =
+                client.post("/api/v1/auth/signin") {
+                    contentType(ContentType.Application.Json)
+                    setBody(SignInRequest(provider = "google", idToken = "ok"))
+                }
+            response.status shouldBe HttpStatusCode.NotFound
+            val body = response.bodyAsText()
+            body shouldContain "user_not_found"
+            (body.contains("appeal_token")) shouldBe false
+            tokens.rows.size shouldBe 0
+            events.recorded.shouldBeEmpty()
+        }
+    }
+
+    "soft-deleted non-banned user → 404 user_not_found, NO token pair, NO refresh row, NO login event" {
+        val sub = "google-deleted"
+        val user = userRow(googleIdHash = sha256Hex(sub), deletedAt = now.minusSeconds(24 * 3600))
+        val events = InMemoryLoginEvents()
+        setup(InMemoryUsers(listOf(user)), StaticVerifier(sub), events) { tokens ->
+            val client = createClient { install(ClientCN) { json() } }
+            val response =
+                client.post("/api/v1/auth/signin") {
+                    contentType(ContentType.Application.Json)
+                    setBody(SignInRequest(provider = "google", idToken = "ok"))
+                }
+            response.status shouldBe HttpStatusCode.NotFound
+            val body = response.bodyAsText()
+            body shouldContain "user_not_found"
+            (body.contains("access_token")) shouldBe false
+            (body.contains("refresh_token")) shouldBe false
+            tokens.rows.size shouldBe 0
+            events.recorded.shouldBeEmpty()
+        }
+    }
+
     "permanently-banned user → 403 account_banned, suspended_until null, limited appeal_token, NO refresh row" {
         val sub = "google-banned"
         // A non-default token_version (7) so the claim assertion proves the route copies the

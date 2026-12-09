@@ -265,6 +265,14 @@ fun Route.adminUserModeration(
                     message = MSG_UNBAN_FORBIDDEN_PERMANENT_BAN,
                     status = HttpStatusCode.Forbidden,
                 )
+            UnbanOutcome.ForbiddenCsamOrigin ->
+                call.respondModeration(
+                    layout,
+                    q = targetId.toString(),
+                    user = repo.lookup(targetId.toString()),
+                    message = MSG_UNBAN_FORBIDDEN_CSAM_ORIGIN,
+                    status = HttpStatusCode.Forbidden,
+                )
             UnbanOutcome.NotFound ->
                 call.respondModeration(
                     layout,
@@ -660,6 +668,8 @@ private const val MSG_SUSPEND_REJECTED_PERMANENT_BAN =
 private const val MSG_UNBAN_NOOP_NOT_BANNED = "User is not banned. No change made."
 private const val MSG_UNBAN_FORBIDDEN_PERMANENT_BAN =
     "Lifting a permanent ban requires owner or admin role."
+private const val MSG_UNBAN_FORBIDDEN_CSAM_ORIGIN =
+    "Lifting a CSAM-origin ban requires the owner role."
 private const val MSG_WARN_TARGET_DELETED = "Cannot warn a deleted account."
 private const val MSG_BAN_REJECTED_SOFT_DELETED = "Cannot ban a deleted account."
 private const val MSG_BAN_NOOP_ALREADY_BANNED = "User is already permanently banned. No change made."

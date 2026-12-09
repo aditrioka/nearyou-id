@@ -2,6 +2,8 @@ package id.nearyou.app.appeal
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.admin.moderation.BanPrimitives
+import id.nearyou.app.admin.moderation.UserModerationTestSupport
 import id.nearyou.app.auth.AUTH_PROVIDER_USER
 import id.nearyou.app.auth.UserPrincipal
 import id.nearyou.app.auth.configureAppealJwt
@@ -137,6 +139,16 @@ class AppealEndpointsTest : StringSpec({
                 ps.setString(1, status)
                 if (reason != null) ps.setString(2, reason) else ps.setNull(2, Types.VARCHAR)
                 ps.setObject(3, userId)
+                ps.executeUpdate()
+            }
+        }
+    }
+
+    /** Moves the user's appeals a day into the past, so a later `banned_at` is strictly newer. */
+    fun backdateAppeals(userId: UUID) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("UPDATE appeals SET created_at = created_at - INTERVAL '1 day' WHERE user_id = ?").use { ps ->
+                ps.setObject(1, userId)
                 ps.executeUpdate()
             }
         }
@@ -397,15 +409,99 @@ class AppealEndpointsTest : StringSpec({
         }
     }
 
-    "own-status: a pending appeal is returned even after an escalation (the form would only 409)" {
+    // #632 — content-moderation-appeal § "The user can appeal the live action after the supersede": the
+    // escalation goes through the real ban primitive, which supersedes the pending suspension appeal.
+    "escalation supersedes the pending suspension appeal: has_appeal=false, then the permanent ban is appealable (201)" {
         val uid = seedUser(banned = true, suspendedUntil = Instant.now().plus(7, ChronoUnit.DAYS))
         try {
             withAppeals {
                 postAppeal(jwtIssuer.issueAppealToken(uid, 0), "suspension").status shouldBe HttpStatusCode.Created
-                setBan(uid, banned = true, suspendedUntil = null)
+                dataSource.connection.use { conn -> BanPrimitives.applyPermanentBan(conn, uid) shouldBe true }
+                Json.parseToJsonElement(getAppeal(jwtIssuer.issueAppealToken(uid, 0)).bodyAsText())
+                    .jsonObject["has_appeal"]!!.jsonPrimitive.content shouldBe "false"
+                postAppeal(jwtIssuer.issueAppealToken(uid, 0), "permanent").status shouldBe HttpStatusCode.Created
+                actionTypeOf(uid) shouldBe "permanent_ban"
+            }
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "own-status: a superseded appeal is never returned, banned or unbanned" {
+        val uid = seedUser(banned = true, suspendedUntil = Instant.now().plus(7, ChronoUnit.DAYS))
+        try {
+            withAppeals {
+                postAppeal(jwtIssuer.issueAppealToken(uid, 0), "suspension").status shouldBe HttpStatusCode.Created
+                decideLatest(uid, "superseded")
+                Json.parseToJsonElement(getAppeal(jwtIssuer.issueAppealToken(uid, 0)).bodyAsText())
+                    .jsonObject["has_appeal"]!!.jsonPrimitive.content shouldBe "false"
+                setBan(uid, banned = false, suspendedUntil = null)
+                Json.parseToJsonElement(getAppeal(jwtIssuer.issueAccessToken(uid, 0)).bodyAsText())
+                    .jsonObject["has_appeal"]!!.jsonPrimitive.content shouldBe "false"
+            }
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "own-status: a same-type rejection from an earlier suspension is not returned after a re-suspension" {
+        val uid = seedUser(banned = true, suspendedUntil = Instant.now().plus(7, ChronoUnit.DAYS))
+        try {
+            withAppeals {
+                postAppeal(jwtIssuer.issueAppealToken(uid, 0), "first suspension").status shouldBe HttpStatusCode.Created
+                decideLatest(uid, "rejected", reason = "Upheld.")
+                backdateAppeals(uid)
+                // A new suspension starts now (same action type, newer banned_at).
+                UserModerationTestSupport.stampAction(dataSource, uid, Instant.now(), "admin")
+                Json.parseToJsonElement(getAppeal(jwtIssuer.issueAppealToken(uid, 0)).bodyAsText())
+                    .jsonObject["has_appeal"]!!.jsonPrimitive.content shouldBe "false"
+            }
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "own-status: a same-type rejection from an earlier permanent ban is not returned after a re-ban" {
+        val uid = seedUser(banned = true, suspendedUntil = null)
+        try {
+            withAppeals {
+                postAppeal(jwtIssuer.issueAppealToken(uid, 0), "first ban").status shouldBe HttpStatusCode.Created
+                decideLatest(uid, "rejected", reason = "Upheld.")
+                backdateAppeals(uid)
+                UserModerationTestSupport.stampAction(dataSource, uid, Instant.now(), "admin")
+                Json.parseToJsonElement(getAppeal(jwtIssuer.issueAppealToken(uid, 0)).bodyAsText())
+                    .jsonObject["has_appeal"]!!.jsonPrimitive.content shouldBe "false"
+            }
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "own-status: a same-type rejection filed after banned_at is returned" {
+        val uid = seedUser(banned = true, suspendedUntil = Instant.now().plus(7, ChronoUnit.DAYS))
+        UserModerationTestSupport.stampAction(dataSource, uid, Instant.now().minus(2, ChronoUnit.DAYS), "admin")
+        try {
+            withAppeals {
+                postAppeal(jwtIssuer.issueAppealToken(uid, 0), "live suspension").status shouldBe HttpStatusCode.Created
+                decideLatest(uid, "rejected", reason = "Upheld.")
                 val body = Json.parseToJsonElement(getAppeal(jwtIssuer.issueAppealToken(uid, 0)).bodyAsText()).jsonObject
-                body["status"]!!.jsonPrimitive.content shouldBe "pending"
+                body["status"]!!.jsonPrimitive.content shouldBe "rejected"
                 body["action_type"]!!.jsonPrimitive.content shouldBe "suspension"
+            }
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "own-status: a NULL banned_at keeps a same-type rejection (an unknown start is not provably newer)" {
+        val uid = seedUser(banned = true, suspendedUntil = Instant.now().plus(7, ChronoUnit.DAYS))
+        try {
+            withAppeals {
+                postAppeal(jwtIssuer.issueAppealToken(uid, 0), "suspension").status shouldBe HttpStatusCode.Created
+                decideLatest(uid, "rejected", reason = "Upheld.")
+                backdateAppeals(uid) // even an old appeal is kept when the live action's start is unknown
+                val body = Json.parseToJsonElement(getAppeal(jwtIssuer.issueAppealToken(uid, 0)).bodyAsText()).jsonObject
+                body["status"]!!.jsonPrimitive.content shouldBe "rejected"
             }
         } finally {
             cleanup(uid)

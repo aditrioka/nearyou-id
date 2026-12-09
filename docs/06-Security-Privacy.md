@@ -283,8 +283,10 @@ Early phase: manual review via Admin Panel; add AI moderation when Premium media
 
 Two distinct admin actions, same underlying columns:
 
-- **7-day suspension**: `UPDATE users SET is_banned = TRUE, suspended_until = NOW() + INTERVAL '7 days' WHERE id = :uid`. A daily worker (`/internal/unban-worker`) flips `is_banned = FALSE` and nulls `suspended_until` when the window elapses. See `05-Implementation.md`.
-- **Permanent ban**: `UPDATE users SET is_banned = TRUE, suspended_until = NULL WHERE id = :uid`. No automatic unban.
+- **7-day suspension**: `UPDATE users SET is_banned = TRUE, suspended_until = NOW() + INTERVAL '7 days', banned_at = NOW(), ban_origin = 'admin' WHERE id = :uid`. A daily worker (`/internal/unban-worker`) flips `is_banned = FALSE` and nulls `suspended_until` when the window elapses. See `05-Implementation.md`.
+- **Permanent ban**: `UPDATE users SET is_banned = TRUE, suspended_until = NULL, banned_at = NOW(), ban_origin = 'admin' WHERE id = :uid`, skipped when the user is already permanently banned. No automatic unban.
+
+Every action start stamps `banned_at` / `ban_origin` and supersedes the user's pending appeal (V42, #632). The CSAM handler is an action start too, stamping `ban_origin = 'csam'`. An appeal is therefore always judged against the action it was filed against: approval never lifts a newer or different action. A CSAM-origin ban stays appealable, because automated detection can misfire, but only the `owner` role may lift it, whether by approving the appeal or by manual unban.
 
 Neither path bumps `token_version` or deletes refresh tokens — the `token_version` bump is reserved for the CSAM handler's auto-action (see § Media Moderation above; `07-Operations.md` § CSAM Detection Log Viewer). Enforcement is the account-state gate pair instead: every authenticated request from a banned/suspended user is 403'd by the per-request `AuthPlugin` `is_banned` gate, and `POST /api/v1/auth/refresh` re-loads the owner's account state and refuses a banned or soft-deleted owner a new access token (`auth-session` § "Refresh denies a banned or soft-deleted account"). A ban or suspension therefore takes full effect within one ~15-minute access-token TTL, and new sign-ins are rejected at the auth boundary with 403 `account_banned` (`auth-signin`).
 

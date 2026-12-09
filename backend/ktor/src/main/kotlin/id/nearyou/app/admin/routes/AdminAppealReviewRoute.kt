@@ -2,6 +2,7 @@ package id.nearyou.app.admin.routes
 
 import id.nearyou.app.admin.ADMIN_TS_FORMAT
 import id.nearyou.app.admin.actionslog.ActionLogCursor
+import id.nearyou.app.admin.appealreview.AppealDecisionOutcome
 import id.nearyou.app.admin.appealreview.AppealQueueRow
 import id.nearyou.app.admin.appealreview.AppealReviewRepository
 import id.nearyou.app.admin.auth.AdminAuditLogger
@@ -46,6 +47,11 @@ import java.util.UUID
  * not-found simply shows the current pending set). The surface mirrors admin mockup
  * frame 23 (Appeal Review, `dev/mockups/nearyou-admin-mockup.html`, docs/11 §3.6) with
  * plain forms in the report-queue card idiom; HTMX follows the redirect identically.
+ *
+ * CSAM origin (#632): a row whose appellant's live ban is CSAM-origin carries a "CSAM"
+ * chip, and approving it is OWNER-only — enforced in the approve transaction
+ * ([AppealDecisionOutcome.ForbiddenCsamOrigin] → 403); the template only mirrors it by
+ * swapping the approve form for a hint for any non-owner. Reject stays owner/admin.
  */
 fun Route.adminAppealReview(
     repository: AppealReviewRepository,
@@ -81,12 +87,20 @@ fun Route.adminAppealReview(
                 call.respond(HttpStatusCode.Forbidden)
                 return@post
             }
-        repository.approve(
-            appealId = appealId,
-            actingAdminId = principal.adminId,
-            ip = call.clientIp,
-            userAgent = call.request.headers[HttpHeaders.UserAgent],
-        )
+        val outcome =
+            repository.approve(
+                appealId = appealId,
+                actingAdminId = principal.adminId,
+                actingAdminRole = principal.role,
+                ip = call.clientIp,
+                userAgent = call.request.headers[HttpHeaders.UserAgent],
+            )
+        // A CSAM-origin ban is owner-only to lift (#632): 403, nothing written. Every other
+        // outcome (applied, superseded, no-op, not-found) re-renders the queue (PRG).
+        if (outcome == AppealDecisionOutcome.ForbiddenCsamOrigin) {
+            call.respond(HttpStatusCode.Forbidden, MSG_CSAM_OWNER_ONLY)
+            return@post
+        }
         call.redirectToQueue()
     }
 
@@ -127,6 +141,7 @@ private fun AppealQueueRow.toViewMap(): Map<String, Any> =
         "actionType" to actionType,
         "appealText" to appealText,
         "createdAt" to ADMIN_TS_FORMAT.format(createdAt),
+        "csamOrigin" to csamOrigin,
     )
 
 /** Parse the `{id}` path segment as a UUID; null when malformed (→ 400, no write). */
@@ -143,3 +158,4 @@ private const val MAX_REASON = 1000
 
 private const val MSG_INVALID_ID = "Invalid id."
 private const val MSG_REASON_TOO_LONG = "Decision reason must be 1000 characters or fewer."
+private const val MSG_CSAM_OWNER_ONLY = "Approving an appeal against a CSAM-origin ban requires the owner role."

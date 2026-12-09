@@ -56,7 +56,7 @@
                     <input type="text" name="reason" placeholder="e.g. appeal accepted">
                 </label>
                 <button type="submit" class="btn outl sm">Unban</button>
-                <p class="hint">Lifting a permanent ban requires owner or admin role.</p>
+                <p class="hint">Lifting a permanent ban requires owner or admin role; a CSAM-origin ban requires owner.</p>
             </form>
         </div>
     </section>

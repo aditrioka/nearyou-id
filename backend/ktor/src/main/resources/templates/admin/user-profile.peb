@@ -89,7 +89,7 @@
                     <input type="text" name="reason" placeholder="e.g. appeal accepted">
                 </label>
                 <button type="submit" class="btn outl sm">{{ icon("lock_open") }}Unban</button>
-                <p class="hint">Lifting a permanent ban requires owner or admin role.</p>
+                <p class="hint">Lifting a permanent ban requires owner or admin role; a CSAM-origin ban requires owner.</p>
             </form>
 
             {# Permanent ban — owner/admin only (the higher-trust tier), and only

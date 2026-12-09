@@ -489,6 +489,49 @@ class ReportResolutionRepositoryTest : StringSpec({
         ReportResolutionTestSupport.loadUserModeration(dataSource, author).isBanned shouldBe true
         queueAudit(queue) shouldHaveSize 1
     }
+
+    // #632 — the report-queue suspend/ban resolutions are action starts too.
+    "#632 suspend_author_7d stamps banned_at + ban_origin='admin' and supersedes the author's pending appeal" {
+        val admin = seedAdmin()
+        val author = seedUser(isBanned = true, suspendedUntil = Instant.now().plus(2, ChronoUnit.DAYS))
+        val appeal = UserModerationTestSupport.seedAppeal(dataSource, author, "suspension")
+        val queue = seedQueue("post", seedPost(author))
+
+        resolveQueue(queue, QueueResolution.SUSPEND_AUTHOR_7D, admin) shouldBe QueueResolutionOutcome.Applied
+
+        val stamp = UserModerationTestSupport.loadAction(dataSource, author)
+        stamp.banOrigin shouldBe "admin"
+        stamp.stampedJustNow() shouldBe true
+        UserModerationTestSupport.appealStatus(dataSource, appeal) shouldBe "superseded"
+    }
+
+    "#632 ban_author stamps banned_at + ban_origin='admin' and supersedes the author's pending suspension appeal" {
+        val admin = seedAdmin(role = "admin")
+        val author = seedUser(isBanned = true, suspendedUntil = Instant.now().plus(2, ChronoUnit.DAYS))
+        val appeal = UserModerationTestSupport.seedAppeal(dataSource, author, "suspension")
+        val queue = seedQueue("post", seedPost(author))
+
+        resolveQueue(queue, QueueResolution.BAN_AUTHOR, admin, role = "admin") shouldBe QueueResolutionOutcome.Applied
+
+        val stamp = UserModerationTestSupport.loadAction(dataSource, author)
+        stamp.banOrigin shouldBe "admin"
+        stamp.stampedJustNow() shouldBe true
+        UserModerationTestSupport.appealStatus(dataSource, appeal) shouldBe "superseded"
+    }
+
+    "#632 ban_author on an already-permanently-banned CSAM-origin author keeps the csam stamp and the pending appeal" {
+        val admin = seedAdmin(role = "admin")
+        val author = seedUser(isBanned = true, suspendedUntil = null)
+        val start = Instant.now().minus(3, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
+        UserModerationTestSupport.stampAction(dataSource, author, start, "csam")
+        val appeal = UserModerationTestSupport.seedAppeal(dataSource, author, "permanent_ban")
+        val queue = seedQueue("post", seedPost(author))
+
+        resolveQueue(queue, QueueResolution.BAN_AUTHOR, admin, role = "admin") shouldBe QueueResolutionOutcome.Applied
+
+        UserModerationTestSupport.loadAction(dataSource, author) shouldBe UserModerationTestSupport.ActionStamp(start, "csam")
+        UserModerationTestSupport.appealStatus(dataSource, appeal) shouldBe "pending"
+    }
 })
 
 /** Seed [n] in-window destructive `user_warned` audit rows for [adminId]. */

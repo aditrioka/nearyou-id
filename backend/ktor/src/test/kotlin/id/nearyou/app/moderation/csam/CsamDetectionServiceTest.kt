@@ -4,6 +4,7 @@ import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import id.nearyou.app.admin.SuspensionUnbanWorker
 import id.nearyou.app.admin.auth.AdminAuditLogger
+import id.nearyou.app.admin.moderation.UserModerationTestSupport
 import id.nearyou.app.infra.repo.JdbcModerationQueueRepository
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
@@ -12,7 +13,12 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
@@ -268,6 +274,17 @@ class CsamDetectionServiceTest : StringSpec({
             }
         }
 
+    fun csamBeforeState(targetUserId: UUID): String? =
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(
+                "SELECT before_state::text FROM admin_actions_log " +
+                    "WHERE action_type = 'csam_takedown' AND target_id = ? ORDER BY created_at DESC LIMIT 1",
+            ).use { ps ->
+                ps.setString(1, targetUserId.toString())
+                ps.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+            }
+        }
+
     afterSpec {
         dataSource.connection.use { conn ->
             // Audit rows are keyed by target_id = the uploader's UUID string.
@@ -345,6 +362,10 @@ class CsamDetectionServiceTest : StringSpec({
         val (banned, versionAfter) = userBanState(uploader)
         banned shouldBe true
         versionAfter shouldBe versionBefore + 1
+        // #632: the live action records its start and its CSAM origin.
+        val stamp = UserModerationTestSupport.loadAction(dataSource, uploader)
+        stamp.banOrigin shouldBe "csam"
+        stamp.bannedAt.shouldNotBeNull()
 
         // Exactly ONE archive row, admin_manual, expires=created+90d, kominfo NULL.
         archiveCount(hash) shouldBe 1
@@ -412,6 +433,8 @@ class CsamDetectionServiceTest : StringSpec({
                 ),
             )
         first.newlyBanned shouldBe true
+        val (_, versionAfterFirst) = userBanState(uploader)
+        val stampAfterFirst = UserModerationTestSupport.loadAction(dataSource, uploader)
 
         val second =
             service.handleDetection(
@@ -433,8 +456,43 @@ class CsamDetectionServiceTest : StringSpec({
         archiveCount(hash) shouldBe 1 // ON CONFLICT enrich, still one row
         moderationQueueCount(affectedPost) shouldBe 1 // ON CONFLICT DO NOTHING, still one row
 
-        val (banned, _) = userBanState(uploader)
+        val (banned, versionFinal) = userBanState(uploader)
         banned shouldBe true
+        versionFinal shouldBe versionAfterFirst // no 2nd token_version bump
+        UserModerationTestSupport.loadAction(dataSource, uploader) shouldBe stampAfterFirst // banned_at unchanged
+    }
+
+    "#632 a suspended uploader is escalated to a csam-origin permanent ban; before_state records the suspension; its pending appeal is superseded" {
+        val uploader = seedUser()
+        val until = java.time.Instant.now().plus(5, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("UPDATE users SET is_banned = TRUE, suspended_until = ? WHERE id = ?").use { ps ->
+                ps.setTimestamp(1, java.sql.Timestamp.from(until))
+                ps.setObject(2, uploader)
+                ps.executeUpdate()
+            }
+        }
+        val appeal = UserModerationTestSupport.seedAppeal(dataSource, uploader, "suspension")
+        val cfImageId = "$runTag-img-632"
+        seedImageUpload(cfImageId, uploader)
+        seedPost(uploader, imageId = cfImageId)
+        val (_, versionBefore) = userBanState(uploader)
+
+        val result =
+            service.handleDetection(
+                input(cfImageId, "$runTag-hash-632", CsamDetectionService.Source.CF_WORKER, SuspensionUnbanWorker.SYSTEM_ACTOR_ID),
+            )
+
+        result.newlyBanned shouldBe true // the suspension is escalated, not skipped
+        val row = UserModerationTestSupport.loadUser(dataSource, uploader)
+        row.isBanned shouldBe true
+        row.suspendedUntil.shouldBeNull()
+        userBanState(uploader).second shouldBe versionBefore + 1
+        UserModerationTestSupport.loadAction(dataSource, uploader).banOrigin shouldBe "csam"
+        UserModerationTestSupport.appealStatus(dataSource, appeal) shouldBe "superseded"
+        val before = Json.parseToJsonElement(csamBeforeState(uploader).shouldNotBeNull()).jsonObject
+        before["is_banned"]!!.jsonPrimitive.boolean shouldBe true
+        java.time.Instant.parse(before["suspended_until"]!!.jsonPrimitive.content) shouldBe until
     }
 
     "post-deletion — an image post the author already self-deleted still yields affectedPostId + a csam_detected row" {

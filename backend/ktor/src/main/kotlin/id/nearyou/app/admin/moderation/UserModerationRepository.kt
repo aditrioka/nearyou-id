@@ -57,9 +57,9 @@ class UserModerationRepository(
         return dataSource.connection.use { conn ->
             val sql =
                 if (asUuid != null) {
-                    "SELECT id, username, is_banned, suspended_until, is_shadow_banned, deleted_at FROM users WHERE id = ?"
+                    "SELECT id, username, is_banned, suspended_until, is_shadow_banned, deleted_at, ban_origin FROM users WHERE id = ?"
                 } else {
-                    "SELECT id, username, is_banned, suspended_until, is_shadow_banned, deleted_at FROM users WHERE username = ?"
+                    "SELECT id, username, is_banned, suspended_until, is_shadow_banned, deleted_at, ban_origin FROM users WHERE username = ?"
                 }
             conn.prepareStatement(sql).use { ps ->
                 if (asUuid != null) ps.setObject(1, asUuid) else ps.setString(1, q)
@@ -251,17 +251,21 @@ class UserModerationRepository(
             conn.prepareStatement(
                 """
                 UPDATE users
-                   SET is_banned = TRUE, suspended_until = NOW() + INTERVAL '7 days'
+                   SET is_banned = TRUE, suspended_until = NOW() + INTERVAL '7 days',
+                       banned_at = NOW(), ban_origin = ?
                  WHERE id = ?
                 RETURNING suspended_until
                 """.trimIndent(),
             ).use { ps ->
-                ps.setObject(1, targetId)
+                ps.setString(1, BanPrimitives.ORIGIN_ADMIN)
+                ps.setObject(2, targetId)
                 ps.executeQuery().use { rs ->
                     check(rs.next()) { "suspend RETURNING yielded no row for target $targetId (impossible under FOR UPDATE)" }
                     rs.getTimestamp("suspended_until").toInstant()
                 }
             }
+        // A (re-)suspension is a new moderation action: close the appeal filed against the earlier one.
+        BanPrimitives.supersedePendingAppeals(conn, targetId)
         return SuspendEnforcement.Applied(
             beforeIsBanned = current.isBanned,
             beforeSuspendedUntil = current.suspendedUntil,
@@ -282,7 +286,9 @@ class UserModerationRepository(
      *  - permanently banned (`suspended_until IS NULL`) AND [actingAdminRole] is
      *    `moderator` → [UnbanOutcome.ForbiddenPermanentBan] with NO writes (the D3
      *    higher-trust tier; lifting a permanent ban is owner/admin only, checked
-     *    inside the tx so the rejection writes nothing).
+     *    inside the tx so the rejection writes nothing);
+     *  - CSAM-origin live ban (`ban_origin = 'csam'`) AND [actingAdminRole] is not
+     *    `owner` → [UnbanOutcome.ForbiddenCsamOrigin] with NO writes (#632).
      *
      * A soft-deleted-but-banned target MAY be unbanned (`deleted_at` unchanged).
      */
@@ -310,6 +316,12 @@ class UserModerationRepository(
                 if (isPermanentBan && actingAdminRole == MODERATOR_ROLE) {
                     conn.rollback()
                     return UnbanOutcome.ForbiddenPermanentBan
+                }
+                // A CSAM-origin ban is owner-only to lift (#632) — the same rule the appeal
+                // approve enforces, so an admin cannot route around it via manual unban.
+                if (current.banOrigin == ORIGIN_CSAM && actingAdminRole != OWNER_ROLE) {
+                    conn.rollback()
+                    return UnbanOutcome.ForbiddenCsamOrigin
                 }
 
                 conn.prepareStatement(
@@ -569,7 +581,7 @@ class UserModerationRepository(
         id: UUID,
     ): UserModerationState? =
         conn.prepareStatement(
-            "SELECT id, username, is_banned, suspended_until, is_shadow_banned, deleted_at FROM users WHERE id = ? FOR UPDATE",
+            "SELECT id, username, is_banned, suspended_until, is_shadow_banned, deleted_at, ban_origin FROM users WHERE id = ? FOR UPDATE",
         ).use { ps ->
             ps.setObject(1, id)
             ps.executeQuery().use { rs -> if (rs.next()) rs.toState() else null }
@@ -634,11 +646,15 @@ class UserModerationRepository(
             suspendedUntil = getTimestamp("suspended_until")?.toInstant(),
             isShadowBanned = getBoolean("is_shadow_banned"),
             deletedAt = getTimestamp("deleted_at")?.toInstant(),
+            banOrigin = getString("ban_origin"),
         )
 
     companion object {
         /** The role disallowed from lifting a PERMANENT ban (design D3). */
         const val MODERATOR_ROLE = "moderator"
+
+        /** The only role that may lift a CSAM-origin ban (#632). */
+        const val OWNER_ROLE = "owner"
 
         /**
          * Sanitized, non-free-text code written to the user-facing notification's
@@ -648,6 +664,8 @@ class UserModerationRepository(
          * offender. The free-text reason is recorded ONLY in `admin_actions_log`.
          */
         const val SANITIZED_REASON_CODE = "suspension"
+
+        private const val ORIGIN_CSAM = "csam"
 
         private val json = Json { encodeDefaults = false }
     }
@@ -661,6 +679,8 @@ data class UserModerationState(
     val suspendedUntil: Instant?,
     val isShadowBanned: Boolean,
     val deletedAt: Instant?,
+    /** `users.ban_origin` (V42): `'admin'` | `'csam'` | NULL. Read only while [isBanned]. */
+    val banOrigin: String? = null,
 )
 
 /** Typed result of [UserModerationRepository.suspend]. */
@@ -733,6 +753,9 @@ sealed interface UnbanOutcome {
 
     /** Target is permanently banned and the actor is a `moderator` (D3 tier). */
     data object ForbiddenPermanentBan : UnbanOutcome
+
+    /** Target's live ban is CSAM-origin and the actor is not `owner` (#632). */
+    data object ForbiddenCsamOrigin : UnbanOutcome
 
     /** No user resolves to the target id. */
     data object NotFound : UnbanOutcome

@@ -988,6 +988,24 @@ after:  { is_banned: true,
         </div>
       </div>
 
+      <div class="rcard">
+        <div class="rc-head">
+          <span class="st pend">PENDING</span>
+          <span class="st info">permanent_ban</span>
+          <span class="st err">CSAM</span>
+          <a class="code">0c5e8a27-93f1-4b6d-b2a0-7e4d1f6c8b39</a>
+          <span class="time">2026-10-05 11:20 UTC</span>
+        </div>
+        <p class="rc-note">“Akun saya diblokir permanen oleh deteksi otomatis. Saya yakin ini salah deteksi — mohon ditinjau ulang oleh tim.”</p>
+        <div class="rc-actions">
+          <p class="rc-note" style="margin:0;font-size:11px;">Owner approval required (CSAM-origin ban).</p>
+          <div class="vdiv"></div>
+          <div class="field"><label>Decision reason (optional)</label>
+            <div class="ctl" style="min-width:300px;height:30px;"><span class="ph">why the appeal is denied</span></div></div>
+          <div class="btn danger sm" style="height:30px;">Reject — keep the action</div>
+        </div>
+      </div>
+
       <div class="pager"><div class="btn text"><span class="ms">expand_more</span>Load newer</div></div>
     </div>
   </div>
@@ -1005,7 +1023,11 @@ after:  { is_banned: true,
     tidak dihitung rate limit aksi destruktif, dan dalam satu transaksi menulis satu baris
     <code>admin_actions_log</code> (<code>appeal_approved</code> / <code>appeal_rejected</code>) + satu notifikasi
     in-app <code>appeal_decided</code> untuk appellant (alasan tidak ikut terkirim, tanpa FCM). Kosong:
-    “No pending appeals.” Spec: <code>admin-appeal-review</code>; sisi pengguna:
+    “No pending appeals.” Ban asal CSAM (<code>users.ban_origin = 'csam'</code>, V42) diberi chip
+    <b>CSAM</b> dan hanya <code>owner</code> yang boleh Approve (kartu ketiga digambar dari sudut pandang
+    role <code>admin</code>: tombol Approve diganti hint; server menolak 403). Banding yang tindakannya
+    sudah naik (suspend → ban permanen) ditutup otomatis sebagai <code>superseded</code> dan tidak muncul
+    di antrean. Spec: <code>admin-appeal-review</code>; sisi pengguna:
     <code>content-moderation-appeal</code> + <code>mobile-appeal</code> (docs/08 § Open Decisions #2).</p>
     <span class="tag ada">Sudah ada</span>
   </div>

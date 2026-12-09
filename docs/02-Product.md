@@ -87,7 +87,7 @@ Premium users may replace the auto-generated username with a custom handle via S
 
 All admin actions:
 
-- **7-day suspension**: sets `users.is_banned = TRUE` + `users.suspended_until = NOW() + 7 days`, increments `token_version`; a daily worker flips `is_banned = FALSE` + nulls `suspended_until` once the window elapses.
+- **7-day suspension**: sets `users.is_banned = TRUE` + `users.suspended_until = NOW() + 7 days` (no `token_version` bump — only the CSAM handler bumps it; see `06-Security-Privacy.md` § Suspension vs Ban); a daily worker flips `is_banned = FALSE` + nulls `suspended_until` once the window elapses.
 - **Permanent ban**: `is_banned = TRUE`, `suspended_until = NULL`; no automatic unban.
 - **Shadow ban**: `is_shadow_banned = TRUE`; see `06-Security-Privacy.md`.
 

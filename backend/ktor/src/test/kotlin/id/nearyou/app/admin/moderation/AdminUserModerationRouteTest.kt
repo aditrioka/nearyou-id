@@ -303,6 +303,41 @@ class AdminUserModerationRouteTest : StringSpec({
         UserModerationTestSupport.auditRowsForTarget(dataSource, uid, "user_unbanned") shouldHaveSize 0
     }
 
+    // #632 admin-user-moderation § "Lifting a CSAM-origin ban by manual unban is restricted to the owner".
+    "#632 admin unban of a CSAM-origin ban → 403 naming the owner rule, still banned, no user_unbanned row" {
+        val admin = seedAdmin(role = "admin")
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val uid = seedUser(isBanned = true, suspendedUntil = null)
+        UserModerationTestSupport.stampAction(dataSource, uid, Instant.now().minus(1, ChronoUnit.DAYS), "csam")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val res =
+                client.post("/admin/users/$uid/unban") {
+                    header(HttpHeaders.Cookie, cookie(token))
+                    header(AdminCsrfGate.X_CSRF_TOKEN_HEADER, AdminAuthTestSupport.csrfFor(token))
+                }
+            res.status shouldBe HttpStatusCode.Forbidden
+            res.bodyAsText() shouldContain "CSAM-origin ban requires the owner role"
+        }
+        UserModerationTestSupport.loadUser(dataSource, uid).isBanned shouldBe true
+        UserModerationTestSupport.auditRowsForTarget(dataSource, uid, "user_unbanned") shouldHaveSize 0
+    }
+
+    "#632 owner unban of a CSAM-origin ban is authorized (cleared)" {
+        val admin = seedAdmin(role = "owner")
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val uid = seedUser(isBanned = true, suspendedUntil = null)
+        UserModerationTestSupport.stampAction(dataSource, uid, Instant.now().minus(1, ChronoUnit.DAYS), "csam")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val res =
+                client.post("/admin/users/$uid/unban") {
+                    header(HttpHeaders.Cookie, cookie(token))
+                    header(AdminCsrfGate.X_CSRF_TOKEN_HEADER, AdminAuthTestSupport.csrfFor(token))
+                }
+            res.status shouldBe HttpStatusCode.SeeOther
+        }
+        UserModerationTestSupport.loadUser(dataSource, uid).isBanned shouldBe false
+    }
+
     "8.11f admin unban of a permanent ban is authorized (cleared)" {
         val admin = seedAdmin(role = "admin")
         val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)

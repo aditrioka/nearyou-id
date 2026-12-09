@@ -738,6 +738,84 @@ class UserModerationRepositoryTest : StringSpec({
         // The restorative action wrote a user_shadow_unbanned row but it is NOT in the destructive set.
         DestructiveActionRateLimiter(dataSource).countInTrailingHour(admin) shouldBe 20
     }
+
+    // ===== #632: every action start stamps banned_at/ban_origin and supersedes the pending appeal =====
+
+    "#632 suspend stamps banned_at + ban_origin='admin' and supersedes the user's pending appeal" {
+        val admin = seedAdmin()
+        val uid = seedUser(isBanned = true, suspendedUntil = Instant.now().plus(2, ChronoUnit.DAYS))
+        val appeal = UserModerationTestSupport.seedAppeal(dataSource, uid, "suspension")
+
+        repo.suspend(uid, admin, reason = null, ip = ip, userAgent = ua).shouldBeInstanceOf<SuspendOutcome.Applied>()
+
+        val stamp = UserModerationTestSupport.loadAction(dataSource, uid)
+        stamp.banOrigin shouldBe "admin"
+        stamp.stampedJustNow() shouldBe true
+        UserModerationTestSupport.appealStatus(dataSource, appeal) shouldBe "superseded"
+    }
+
+    "#632 escalating a suspension to a permanent ban stamps both columns and supersedes the pending suspension appeal" {
+        val admin = seedAdmin()
+        val uid = seedUser(isBanned = true, suspendedUntil = Instant.now().plus(2, ChronoUnit.DAYS))
+        UserModerationTestSupport.stampAction(dataSource, uid, Instant.now().minus(1, ChronoUnit.DAYS), "admin")
+        val appeal = UserModerationTestSupport.seedAppeal(dataSource, uid, "suspension")
+
+        repo.permanentBan(uid, admin, reason = null, ip = ip, userAgent = ua) shouldBe BanOutcome.Applied
+
+        val stamp = UserModerationTestSupport.loadAction(dataSource, uid)
+        stamp.banOrigin shouldBe "admin"
+        stamp.stampedJustNow() shouldBe true // re-stamped, not the day-old suspension start
+        UserModerationTestSupport.appealStatus(dataSource, appeal) shouldBe "superseded"
+    }
+
+    "#632 a no-op ban (already permanently banned) stamps nothing and supersedes nothing" {
+        val admin = seedAdmin()
+        val uid = seedUser(isBanned = true, suspendedUntil = null)
+        val start = Instant.now().minus(3, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
+        UserModerationTestSupport.stampAction(dataSource, uid, start, "csam")
+        val appeal = UserModerationTestSupport.seedAppeal(dataSource, uid, "permanent_ban")
+
+        repo.permanentBan(uid, admin, reason = null, ip = ip, userAgent = ua) shouldBe BanOutcome.NoOpAlreadyBanned
+
+        UserModerationTestSupport.loadAction(dataSource, uid) shouldBe UserModerationTestSupport.ActionStamp(start, "csam")
+        UserModerationTestSupport.appealStatus(dataSource, appeal) shouldBe "pending"
+    }
+
+    // ===== #632: lifting a CSAM-origin ban by manual unban is owner-only =====
+
+    "#632 an admin unbanning a CSAM-origin ban → ForbiddenCsamOrigin, nothing written" {
+        val admin = seedAdmin(role = "admin")
+        val uid = seedUser(isBanned = true, suspendedUntil = null)
+        UserModerationTestSupport.stampAction(dataSource, uid, Instant.now().minus(1, ChronoUnit.DAYS), "csam")
+
+        unbanOutcome(uid, "admin", admin) shouldBe UnbanOutcome.ForbiddenCsamOrigin
+
+        val row = UserModerationTestSupport.loadUser(dataSource, uid)
+        row.isBanned shouldBe true
+        row.suspendedUntil.shouldBeNull()
+        UserModerationTestSupport.auditRowsForTarget(dataSource, uid, "user_unbanned") shouldHaveSize 0
+    }
+
+    "#632 the owner may unban a CSAM-origin ban" {
+        val admin = seedAdmin(role = "owner")
+        val uid = seedUser(isBanned = true, suspendedUntil = null)
+        UserModerationTestSupport.stampAction(dataSource, uid, Instant.now().minus(1, ChronoUnit.DAYS), "csam")
+
+        unbanOutcome(uid, "owner", admin) shouldBe UnbanOutcome.Applied
+
+        UserModerationTestSupport.loadUser(dataSource, uid).isBanned shouldBe false
+        UserModerationTestSupport.auditRowsForTarget(dataSource, uid, "user_unbanned") shouldHaveSize 1
+    }
+
+    "#632 an admin may still unban an admin-origin permanent ban" {
+        val admin = seedAdmin(role = "admin")
+        val uid = seedUser(isBanned = true, suspendedUntil = null)
+        UserModerationTestSupport.stampAction(dataSource, uid, Instant.now().minus(1, ChronoUnit.DAYS), "admin")
+
+        unbanOutcome(uid, "admin", admin) shouldBe UnbanOutcome.Applied
+
+        UserModerationTestSupport.loadUser(dataSource, uid).isBanned shouldBe false
+    }
 })
 
 private val parseJson = Json { ignoreUnknownKeys = true }

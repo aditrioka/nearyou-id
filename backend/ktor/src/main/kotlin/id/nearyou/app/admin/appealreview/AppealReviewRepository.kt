@@ -2,6 +2,7 @@ package id.nearyou.app.admin.appealreview
 
 import id.nearyou.app.admin.actionslog.ActionLogCursor
 import id.nearyou.app.admin.auth.AdminAuditLogger
+import id.nearyou.app.admin.moderation.BanPrimitives
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import java.sql.Connection
@@ -17,6 +18,8 @@ data class AppealQueueRow(
     val actionType: String,
     val appealText: String,
     val createdAt: Instant,
+    /** The appellant's LIVE ban is CSAM-origin (`is_banned AND ban_origin = 'csam'`): labelled, owner-only to approve. */
+    val csamOrigin: Boolean = false,
 )
 
 /** One page of the pending queue plus the cursor for the next-newer page (null = last page). */
@@ -38,6 +41,16 @@ sealed interface AppealDecisionOutcome {
 
     /** No appeal resolves to the id. */
     data object NotFound : AppealDecisionOutcome
+
+    /**
+     * Approve only: the appellant is banned under a DIFFERENT action than the one the
+     * appeal was filed against, so the appeal was closed as `superseded` and nothing
+     * was lifted (no audit row, no notification).
+     */
+    data object Superseded : AppealDecisionOutcome
+
+    /** Approve only: the live ban is CSAM-origin and the acting admin is not `owner` — nothing written. */
+    data object ForbiddenCsamOrigin : AppealDecisionOutcome
 }
 
 /**
@@ -81,10 +94,14 @@ class AppealReviewRepository(
         require(pageSize > 0) { "pageSize must be positive" }
         val sql =
             buildString {
-                append("SELECT id, user_id, action_type, appeal_text, created_at\n  FROM appeals\n WHERE status = 'pending'")
+                // The users join projects the live ban's origin for the CSAM label (V42). An
+                // inner join is safe: appeals.user_id is ON DELETE CASCADE, so every appeal has its user.
+                append("SELECT a.id, a.user_id, a.action_type, a.appeal_text, a.created_at,\n")
+                append("       (u.is_banned AND u.ban_origin IS NOT DISTINCT FROM 'csam') AS csam_origin\n")
+                append("  FROM appeals a\n  JOIN users u ON u.id = a.user_id\n WHERE a.status = 'pending'")
                 // Keyset "newer" predicate aligned with the ASC ordering; `id` breaks created_at ties.
-                if (cursor != null) append("\n   AND (created_at, id) > (?, ?)")
-                append("\n ORDER BY created_at ASC, id ASC\n LIMIT ?")
+                if (cursor != null) append("\n   AND (a.created_at, a.id) > (?, ?)")
+                append("\n ORDER BY a.created_at ASC, a.id ASC\n LIMIT ?")
             }
         val fetched =
             dataSource.connection.use { conn ->
@@ -105,6 +122,7 @@ class AppealReviewRepository(
                                         actionType = rs.getString("action_type"),
                                         appealText = rs.getString("appeal_text"),
                                         createdAt = rs.getTimestamp("created_at").toInstant(),
+                                        csamOrigin = rs.getBoolean("csam_origin"),
                                     ),
                                 )
                             }
@@ -124,20 +142,38 @@ class AppealReviewRepository(
      * applies), write one `appeal_approved` audit row, and insert one `appeal_decided`
      * notification for the appellant — all in ONE transaction.
      *
-     * The unban UPDATE is unconditional on the user, so an appeal approved AFTER
-     * the daily unban worker already cleared `is_banned` still transitions cleanly
-     * (the re-set to FALSE is a harmless no-op). `token_version` is never modified
-     * (mirrors the shipped suspend/unban).
+     * Locks the appellant's `users` row BEFORE the appeal row — the `users` →
+     * `appeals` order every ban path takes when it supersedes a pending appeal
+     * ([id.nearyou.app.admin.moderation.BanPrimitives.supersedePendingAppeals]), so an
+     * approve racing a ban cannot deadlock.
+     *
+     * Never lifts an action the appeal was not filed against (#632): when the appellant
+     * is banned and the live action does not match the appeal (`action_type` differs,
+     * or the action started after the appeal was filed — `banned_at > created_at`), the
+     * appeal is closed `superseded` instead ([AppealDecisionOutcome.Superseded]). A
+     * CSAM-origin live ban is owner-only to lift ([AppealDecisionOutcome.ForbiddenCsamOrigin],
+     * checked in-tx like `unban`'s moderator check).
+     *
+     * A NON-banned appellant (the daily unban worker or a manual unban already lifted
+     * the action) still transitions cleanly — the unban UPDATE is a harmless no-op.
+     * `token_version` is never modified (mirrors the shipped suspend/unban).
      */
     fun approve(
         appealId: UUID,
         actingAdminId: UUID,
+        actingAdminRole: String,
         ip: String,
         userAgent: String?,
     ): AppealDecisionOutcome =
         dataSource.connection.use { conn ->
             conn.autoCommit = false
             try {
+                val userId =
+                    appealUserId(conn, appealId) ?: run {
+                        conn.rollback()
+                        return AppealDecisionOutcome.NotFound
+                    }
+                val live = lockUser(conn, userId)
                 val locked =
                     lockAppeal(conn, appealId) ?: run {
                         conn.rollback()
@@ -146,6 +182,19 @@ class AppealReviewRepository(
                 if (locked.status != STATUS_PENDING) {
                     conn.rollback()
                     return AppealDecisionOutcome.NoOpAlreadyResolved
+                }
+                if (live != null && live.isBanned) {
+                    val liveType = if (live.suspendedUntil == null) ACTION_PERMANENT_BAN else ACTION_SUSPENSION
+                    val startedAfterAppeal = live.bannedAt != null && live.bannedAt.isAfter(locked.createdAt)
+                    if (locked.actionType != liveType || startedAfterAppeal) {
+                        BanPrimitives.supersedePendingAppeals(conn, userId)
+                        conn.commit()
+                        return AppealDecisionOutcome.Superseded
+                    }
+                    if (live.banOrigin == ORIGIN_CSAM && actingAdminRole != OWNER_ROLE) {
+                        conn.rollback()
+                        return AppealDecisionOutcome.ForbiddenCsamOrigin
+                    }
                 }
 
                 conn.prepareStatement(
@@ -157,7 +206,7 @@ class AppealReviewRepository(
                     ps.executeUpdate()
                 }
                 conn.prepareStatement("UPDATE users SET is_banned = FALSE, suspended_until = NULL WHERE id = ?").use { ps ->
-                    ps.setObject(1, locked.userId)
+                    ps.setObject(1, userId)
                     ps.executeUpdate()
                 }
                 auditLogger.logAppealApproved(
@@ -169,12 +218,12 @@ class AppealReviewRepository(
                         buildJsonObject {
                             put("status", JsonPrimitive("approved"))
                             put("lifted_ban", JsonPrimitive(true))
-                            put("user_id", JsonPrimitive(locked.userId.toString()))
+                            put("user_id", JsonPrimitive(userId.toString()))
                         },
                     ip = ip,
                     userAgent = userAgent,
                 )
-                insertDecisionNotification(conn, locked.userId, appealId, decision = "approved")
+                insertDecisionNotification(conn, userId, appealId, decision = "approved")
 
                 conn.commit()
                 AppealDecisionOutcome.Applied
@@ -275,18 +324,53 @@ class AppealReviewRepository(
         }
     }
 
-    /** `SELECT … FOR UPDATE` the appeal's user_id + status, locking the row for the tx. */
+    /** Unlocked read of the appeal's owner — lets [approve] lock `users` before `appeals`. */
+    private fun appealUserId(
+        conn: Connection,
+        appealId: UUID,
+    ): UUID? =
+        conn.prepareStatement("SELECT user_id FROM appeals WHERE id = ?").use { ps ->
+            ps.setObject(1, appealId)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.getObject("user_id", UUID::class.java) else null }
+        }
+
+    /** `SELECT … FOR UPDATE` the appellant's live moderation state (admin module: raw `users` read sanctioned). */
+    private fun lockUser(
+        conn: Connection,
+        userId: UUID,
+    ): LiveAction? =
+        conn.prepareStatement(
+            "SELECT is_banned, suspended_until, banned_at, ban_origin FROM users WHERE id = ? FOR UPDATE",
+        ).use { ps ->
+            ps.setObject(1, userId)
+            ps.executeQuery().use { rs ->
+                if (rs.next()) {
+                    LiveAction(
+                        isBanned = rs.getBoolean("is_banned"),
+                        suspendedUntil = rs.getTimestamp("suspended_until")?.toInstant(),
+                        bannedAt = rs.getTimestamp("banned_at")?.toInstant(),
+                        banOrigin = rs.getString("ban_origin"),
+                    )
+                } else {
+                    null
+                }
+            }
+        }
+
+    /** `SELECT … FOR UPDATE` the appeal's user_id + status + filing facts, locking the row for the tx. */
     private fun lockAppeal(
         conn: Connection,
         appealId: UUID,
     ): LockedAppeal? =
-        conn.prepareStatement("SELECT user_id, status FROM appeals WHERE id = ? FOR UPDATE").use { ps ->
+        conn.prepareStatement("SELECT user_id, status, action_type, created_at FROM appeals WHERE id = ? FOR UPDATE").use { ps ->
             ps.setObject(1, appealId)
             ps.executeQuery().use { rs ->
                 if (rs.next()) {
                     LockedAppeal(
                         userId = rs.getObject("user_id", UUID::class.java),
                         status = rs.getString("status"),
+                        actionType = rs.getString("action_type"),
+                        createdAt = rs.getTimestamp("created_at").toInstant(),
                     )
                 } else {
                     null
@@ -297,9 +381,22 @@ class AppealReviewRepository(
     private data class LockedAppeal(
         val userId: UUID,
         val status: String,
+        val actionType: String,
+        val createdAt: Instant,
+    )
+
+    private data class LiveAction(
+        val isBanned: Boolean,
+        val suspendedUntil: Instant?,
+        val bannedAt: Instant?,
+        val banOrigin: String?,
     )
 
     private companion object {
         const val STATUS_PENDING = "pending"
+        const val ACTION_SUSPENSION = "suspension"
+        const val ACTION_PERMANENT_BAN = "permanent_ban"
+        const val ORIGIN_CSAM = "csam"
+        const val OWNER_ROLE = "owner"
     }
 }
