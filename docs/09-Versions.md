@@ -10,9 +10,10 @@ Single source of truth for the *why* behind each library version pin in `gradle/
 - Patch bumps (X.Y.**Z**) arrive through Dependabot ([`.github/dependabot.yml`](../.github/dependabot.yml), #540). Each week Dependabot opens one `gradle-patch` PR and one `gradle-minor` PR, and skips majors. A minor (X.**Y**) bump needs a table row justifying it before merge. To hold a minor back, comment `@dependabot ignore <dependency> minor version` on the PR. A major (**X**.Y) bump is its own change. The OTel SDK BOM is excluded from Dependabot. When Dependabot bumps the instrumentation BOM, set `opentelemetry-bom` in the same PR to the version that instrumentation BOM requests.
 - **Held pins** are `ignore` rules in `.github/dependabot.yml`, each commented with its reason (STG-43). To lift a hold, delete its rule in the same PR as the bump.
   - Ktor stays below 3.5.
-  - Kotlin minors move only in a deliberate Kotlin upgrade. The KMP libraries built with Kotlin (Compose MP, the JetBrains `androidx` ports, `kotlinx`, Coil, material3, `ui-test-manifest`) move with it.
+  - Kotlin minors move only in a deliberate Kotlin upgrade. The KMP libraries built with Kotlin (Compose MP, the JetBrains `androidx` ports, `kotlinx`, supabase-kt, Coil, material3, `ui-test-manifest`) move with it.
   - `sentry-kmp` and `purchases-kmp` move by hand, together with their CocoaPod.
   - AGP and DataStore minors wait for their docs/11 § 1 migration.
+  - `gradle/actions/setup-gradle` stays below v6. v6 bundles a proprietary caching component, and upgrading accepts Gradle's Terms of Use. That is the operator's call.
 - **iOS check for Dependabot PRs.** iOS is not in PR CI (STG-42), and a KMP library built with a newer Kotlin breaks only the iOS link. Before merging a `gradle` Dependabot PR that touches a KMP library with an iOS target (for example Koin or supabase-kt), run the iOS tests on its branch, either on a Mac or with the manual `ios-test` workflow.
 - Third-party GitHub Actions (anything outside `actions/*`) are pinned to a full commit SHA with a trailing `# vX.Y.Z` comment, never a floating tag. Dependabot's `github-actions` ecosystem bumps the SHA and the comment together. A new workflow step follows the same rule.
 
