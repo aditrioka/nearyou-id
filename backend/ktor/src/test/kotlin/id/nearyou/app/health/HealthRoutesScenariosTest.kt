@@ -284,6 +284,31 @@ class HealthRoutesScenariosTest : StringSpec({
         }
     }
 
+    "Rate-limit: an IPv6 client rotating addresses inside its /64 still hits 429 on the 61st request" {
+        // rate-limit-infrastructure § "IP-axis rate-limit keys bucket IPv6 clients by their
+        // /64 prefix" (#620): before, each fresh /128 got a fresh bucket and never tripped.
+        val spy = SpyHealthRateLimiter(InMemoryRateLimiter())
+        testApplication {
+            installRoutes(rateLimiter = spy)
+            (1..60).forEach { n ->
+                client.get("/health/live") { header("CF-Connecting-IP", "2001:db8:1:2::${n.toString(16)}") }
+                    .status shouldBe HttpStatusCode.OK
+            }
+            val rejected = client.get("/health/live") { header("CF-Connecting-IP", "2001:db8:1:2:ffff::61") }
+            rejected.status shouldBe HttpStatusCode.TooManyRequests
+            // A neighbouring /64 is a different client: its own fresh bucket.
+            client.get("/health/live") { header("CF-Connecting-IP", "2001:db8:1:3::1") }
+                .status shouldBe HttpStatusCode.OK
+        }
+        val keys = spy.acquireByKeyCalls.map { it.key }
+        keys.toSet() shouldBe
+            setOf(
+                "{scope:health}:{ip:${IpHasher.hash("2001:db8:1:2:0:0:0:0/64")}}",
+                "{scope:health}:{ip:${IpHasher.hash("2001:db8:1:3:0:0:0:0/64")}}",
+            )
+        keys.forEach { it shouldNotContain "2001" }
+    }
+
     "Rate-limit shared across /live and /ready" {
         val limiter = InMemoryRateLimiter()
         testApplication {

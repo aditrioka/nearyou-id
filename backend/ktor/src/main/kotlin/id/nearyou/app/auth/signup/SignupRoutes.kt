@@ -4,7 +4,7 @@ import id.nearyou.app.auth.AuthRateLimiter
 import id.nearyou.app.auth.jwt.ACCESS_TOKEN_TTL_SECONDS
 import id.nearyou.app.auth.provider.InvalidIdTokenException
 import id.nearyou.app.common.clientIp
-import id.nearyou.app.infra.otel.IpHasher
+import id.nearyou.app.common.rateLimitIpHash
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -72,7 +72,7 @@ fun Application.signupRoutes(
         post("/api/v1/auth/signup") {
             // Defense-in-depth rate limit FIRST (before body parse / signup processing), keyed by
             // hashed client IP (audit #214). Additive to the (unbuilt) per-identifier signup limit.
-            val signupHashedIp = IpHasher.hash(call.clientIp)
+            val signupHashedIp = rateLimitIpHash(call.clientIp)
             val signupRate = authRateLimiter.trySignup(signupHashedIp)
             if (signupRate is AuthRateLimiter.Outcome.RateLimited) {
                 call.response.header(HttpHeaders.RetryAfter, signupRate.retryAfterSeconds.toString())

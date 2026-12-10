@@ -10,11 +10,11 @@ import id.nearyou.app.admin.auth.isActive
 import id.nearyou.app.auth.routes.ApiError
 import id.nearyou.app.common.AppJson
 import id.nearyou.app.common.clientIp
+import id.nearyou.app.common.rateLimitIpHash
 import id.nearyou.app.config.SecretResolver
 import id.nearyou.app.config.secretKey
 import id.nearyou.app.core.domain.oidc.OidcTokenVerifier
 import id.nearyou.app.core.domain.ratelimit.RateLimiter
-import id.nearyou.app.infra.otel.IpHasher
 import id.nearyou.app.internal.InternalEndpointAuth
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -237,7 +237,7 @@ private suspend fun io.ktor.server.routing.RoutingContext.authenticateCfWorker(
     secrets: SecretResolver,
     cfWorkerSlot: String,
 ): AuthOutcome {
-    val hashedIp = IpHasher.hash(call.clientIp)
+    val hashedIp = rateLimitIpHash(call.clientIp)
     val rl =
         rateLimiter.tryAcquireByKey(
             key = "{scope:$RATE_SCOPE}:{ip:$hashedIp}",

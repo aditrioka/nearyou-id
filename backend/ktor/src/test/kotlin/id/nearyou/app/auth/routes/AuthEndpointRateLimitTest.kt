@@ -20,6 +20,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.comparables.shouldBeGreaterThanOrEqualTo
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -68,6 +69,7 @@ class AuthEndpointRateLimitTest : StringSpec({
         users: InMemoryUsers,
         verifier: ProviderIdTokenVerifier,
         limiter: AuthRateLimiter,
+        events: InMemoryLoginEvents = InMemoryLoginEvents(),
         block: suspend ApplicationTestBuilder.() -> Unit,
     ) {
         val tokens = InMemoryRefreshTokens()
@@ -81,7 +83,7 @@ class AuthEndpointRateLimitTest : StringSpec({
                     users,
                     service,
                     jwtIssuer,
-                    LoginEventRecorder(InMemoryLoginEvents()),
+                    LoginEventRecorder(events),
                     limiter,
                     InMemoryLogoutService(service, tokens, users),
                 )
@@ -121,6 +123,29 @@ class AuthEndpointRateLimitTest : StringSpec({
                 }
             resp.status shouldBe HttpStatusCode.OK
         }
+    }
+
+    "signin buckets an IPv6 client by its /64 and still records the full address (#620)" {
+        val sub = "google-v6"
+        val users = InMemoryUsers(listOf(userRow(googleIdHash = sha256Hex(sub))))
+        val events = InMemoryLoginEvents()
+        appWith(users, CountingVerifier(sub), AuthRateLimiter(InMemoryRateLimiter(), signinCap = 1), events) {
+            val client = createClient { install(ClientCN) { json() } }
+
+            suspend fun signinFrom(ip: String): HttpStatusCode =
+                client.post("/api/v1/auth/signin") {
+                    header("CF-Connecting-IP", ip)
+                    contentType(ContentType.Application.Json)
+                    setBody(SignInRequest(provider = "google", idToken = "ok"))
+                }.status
+
+            signinFrom("2001:db8:1:2::1") shouldBe HttpStatusCode.OK
+            // Another address in the same /64 is the same client: its one slot is spent.
+            signinFrom("2001:db8:1:2::2") shouldBe HttpStatusCode.TooManyRequests
+            signinFrom("2001:db8:1:3::1") shouldBe HttpStatusCode.OK
+        }
+        // Only the limiter key is bucketed: login_events keeps the full address.
+        events.recorded.map { it.ip } shouldBe listOf("2001:db8:1:2::1", "2001:db8:1:3::1")
     }
 
     "refresh over the IP cap returns 429 + Retry-After before any rotation" {

@@ -1346,7 +1346,7 @@ remote_config:{flag:<flag_name>}
 geocode:{geocell:<lat2dp>_<lng2dp>}
 ```
 
-Hash tag `{scope:<value>}` ensures same-scope keys land on the same Redis slot (multi-key ops safe). `RedisHashTagRule` Detekt rule rejects keys without a hash tag. Global circuit breaker uses `{global:1}` as a singleton scope so the shared counter still has a stable slot. IP-axis keys use `<hashed-ip>` (= `IpHasher.hash(clientIp)` from `:infra:otel`, first 16 hex of `SHA-256(ip.toByteArray(UTF-8))`) per the convention shipped with the `rate-limit-ip-hashing` change — raw IP literals MUST NOT appear in any rate-limit Lua key (they leak into Tempo `db.statement` span attributes and the `key=` field of structured logs).
+Hash tag `{scope:<value>}` ensures same-scope keys land on the same Redis slot (multi-key ops safe). `RedisHashTagRule` Detekt rule rejects keys without a hash tag. Global circuit breaker uses `{global:1}` as a singleton scope so the shared counter still has a stable slot. IP-axis keys use `<hashed-ip>` (= `rateLimitIpHash(clientIp)`: `IpHasher.hash` from `:infra:otel`, first 16 hex of `SHA-256(subject.toByteArray(UTF-8))`, where the subject is the IPv4 address verbatim or the IPv6 address's /64 such as `2001:db8:1:2:0:0:0:0/64` — change `ipv6-prefix-rate-limit-key`, #620) per the convention shipped with the `rate-limit-ip-hashing` change — raw IP literals MUST NOT appear in any rate-limit Lua key (they leak into Tempo `db.statement` span attributes and the `key=` field of structured logs).
 
 ---
 
@@ -1384,7 +1384,7 @@ Hash tag `{scope:<value>}` ensures same-scope keys land on the same Redis slot (
 
 **Guest permissions**: read Global timeline (latest 10 posts) only — no write, no profile view. **Upgrade path**: on Google/Apple sign-in + attestation, the guest token is invalidated and replaced with an authenticated JWT.
 
-> **Auth-endpoint app-level limiter — SHIPPED** via change `auth-endpoint-rate-limits` (`rate-limit-infrastructure` capability; audit #214 / finding 01-#16). A light, always-present in-process limiter on the three unauthenticated auth-exchange endpoints, keyed by hashed client IP (`IpHasher.hash(call.clientIp)`), reusing the shipped `RateLimiter.tryAcquireByKey` + `429`/`Retry-After` substrate. NoOp fail-soft parity (auth never depends on Redis). This is defense-in-depth **additive to** — not a replacement for — the still-wanted pre-launch Cloudflare rate rules + Cloud Armor allow-only-CF ingress (docs/08 #39).
+> **Auth-endpoint app-level limiter — SHIPPED** via change `auth-endpoint-rate-limits` (`rate-limit-infrastructure` capability; audit #214 / finding 01-#16). A light, always-present in-process limiter on the three unauthenticated auth-exchange endpoints, keyed by hashed client IP (`rateLimitIpHash(call.clientIp)`, IPv6 bucketed by /64), reusing the shipped `RateLimiter.tryAcquireByKey` + `429`/`Retry-After` substrate. NoOp fail-soft parity (auth never depends on Redis). This is defense-in-depth **additive to** — not a replacement for — the still-wanted pre-launch Cloudflare rate rules + Cloud Armor allow-only-CF ingress (docs/08 #39).
 >
 > | Endpoint | Key | Limit | Window |
 > |----------|-----|-------|--------|
@@ -1407,7 +1407,7 @@ Hash tag `{scope:<value>}` ensures same-scope keys land on the same Redis slot (
 > | Per submitted email | `{scope:rate_admin_login}:{email:<sha256-base64url>}` | 5 | 15 min (sliding) |
 > | Sustained per-email lockout | `{scope:rate_admin_login_lockout}:{email:<sha256-base64url>}` | 20 | 24 h (rolling, not a `_day` quota) |
 >
-> **The IP tier is only as strong as the origin-secret check (#530).** `ClientIpExtractor` trusts `CF-Connecting-IP` only when our Cloudflare zone's `X-Origin-Verify` header matches the `cloudflare-origin-secret` slot (§ Client IP Extraction). While that slot is unset, a client that bypasses Cloudflare can still pick its own `CF-Connecting-IP`, and an attacker with many real addresses gets a bucket per address either way. This applies to every IP-axis row in this section. The email tiers and the gate are the bounds that always hold. Ops break-glass: `docs/07-Operations.md` § Security.
+> **The IP tier is only as strong as the origin-secret check (#530).** `ClientIpExtractor` trusts `CF-Connecting-IP` only when our Cloudflare zone's `X-Origin-Verify` header matches the `cloudflare-origin-secret` slot (§ Client IP Extraction). While that slot is unset, a client that bypasses Cloudflare can still pick its own `CF-Connecting-IP`, and an attacker with many real addresses gets a bucket per IPv4 address or IPv6 /64 either way. This applies to every IP-axis row in this section. The email tiers and the gate are the bounds that always hold. Ops break-glass: `docs/07-Operations.md` § Security.
 
 ### Layer 2: Per User (with WIB Stagger)
 
@@ -1548,7 +1548,7 @@ Literal checks use `InetSanitizer.isInetLiteral`, which does no DNS lookup. Valu
 - **Hygiene:** the header value and the secret never reach logs, spans or Sentry.
 - **Operator procedure:** `07-Operations.md` § Secret Management Runbook → Cloudflare origin secret.
 - **Our own Workers (future, e.g. the CSAM ingest Worker):** a Worker subrequest to the origin is trusted only if it carries the secret header. The change that ships such a Worker must verify that the Transform Rule reaches its subrequests, or have the Worker set the header itself. Otherwise its calls key on Cloudflare's shared Worker egress IP, and any Cloudflare account's Worker could exhaust that bucket (`CsamWebhookRoutes` rate-limits per IP before its HMAC check).
-- **IPv6 prefixes:** a client with an IPv6 /64 can still rotate source addresses per request; limiter keys hash the full address (#620).
+- **IPv6 prefixes:** limiter keys bucket an IPv6 client by its /64 (`rateLimitIpHash`, #620), so rotating source addresses inside the prefix no longer buys fresh buckets. `clientIp` itself, and every stored `INET` column, keep the full address. IPv4-mapped forms share the plain IPv4 bucket. Keep Cloudflare **Pseudo IPv4** Off or "Add header": "Overwrite headers" rewrites `CF-Connecting-IP` to a Class E IPv4 (240.0.0.0/4) for IPv6 clients and silently disables the /64 key.
 
 Stored under `ClientIpAttributeKey` (`AttributeKey<String>("ClientIp")`); consumers read via `call.clientIp`. Used by every rate-limit key, audit log entry, `admin_sessions.ip`, `admin_actions_log.ip`, `login_events.ip`. Direct reads of `X-Forwarded-For` / `CF-Connecting-IP` (and Ktor's forwarded-headers plugins) are forbidden by Detekt rule `RawXForwardedForRule`. Local dev falls through to `remoteAddress`.
 

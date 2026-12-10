@@ -14,7 +14,7 @@ import id.nearyou.app.auth.session.RefreshTokenInvalidException
 import id.nearyou.app.auth.session.RefreshTokenService
 import id.nearyou.app.auth.session.TokenReuseException
 import id.nearyou.app.common.clientIp
-import id.nearyou.app.infra.otel.IpHasher
+import id.nearyou.app.common.rateLimitIpHash
 import id.nearyou.app.infra.repo.UserRepository
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -120,7 +120,7 @@ fun Application.authRoutes(
             // per the RedisHashTagRule block-interpolation note; the raw IP never reaches the Lua
             // key (OtelForbiddenAttributeRule). A 429'd attempt records no login_events row — the
             // limiter itself is the abuse signal.
-            val signinHashedIp = IpHasher.hash(call.clientIp)
+            val signinHashedIp = rateLimitIpHash(call.clientIp)
             val signinRate = authRateLimiter.trySignin(signinHashedIp)
             if (signinRate is AuthRateLimiter.Outcome.RateLimited) {
                 call.response.header(HttpHeaders.RetryAfter, signinRate.retryAfterSeconds.toString())
@@ -209,7 +209,7 @@ fun Application.authRoutes(
         post("/api/v1/auth/refresh") {
             // Defense-in-depth rate limit FIRST (before body parse / token rotation), keyed by
             // hashed client IP (audit #214). Per-MINUTE cap (CGNAT-safe; see AuthRateLimiter KDoc).
-            val refreshHashedIp = IpHasher.hash(call.clientIp)
+            val refreshHashedIp = rateLimitIpHash(call.clientIp)
             val refreshRate = authRateLimiter.tryRefresh(refreshHashedIp)
             if (refreshRate is AuthRateLimiter.Outcome.RateLimited) {
                 call.response.header(HttpHeaders.RetryAfter, refreshRate.retryAfterSeconds.toString())
