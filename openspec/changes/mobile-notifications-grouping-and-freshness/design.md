@@ -93,7 +93,7 @@ The row's time line is `relativeDayTimeLabel(createdAt, clock.now())`, the conve
 
 `NotificationsScreen` and `NotificationsContent` take an injectable `clock: Clock = Clock.System`, so tests pin "Kemarin" deterministically.
 
-Frame 4 draws relative ages instead ("5 mnt", "1 j", "2 hr"). That format is not implemented anywhere in the app: post cards render a date where their frames show "5 mnt" too. A relative age also goes stale on screen unless a ticking clock recomposes the list. The frame's "Kemarin" rows match the helper exactly. Adopting relative ages app-wide (post cards, conversations, notifications) would be its own change with a shared helper and strings, not a third time-label idiom added here.
+Frame 4 draws relative ages instead ("5 mnt", "1 j", "2 hr"). That format is not implemented anywhere in the app: post cards render a date where their frames show "5 mnt" too. A relative age also goes stale on screen unless a ticking clock recomposes the list. The frame's "Kemarin" rows match the helper exactly. Adopting relative ages app-wide (post cards, conversations, notifications) would be its own change with a shared helper and strings, not a third time-label idiom added here. The operator accepted this deviation on 2026-12-11, verbatim "Pakai yang ada, STG baru (Recommended)". App-wide relative ages are tracked as STG-46, a separate change; this PR builds no relative-age helper.
 
 ### Standards conformance (docs/11)
 - **State holder (§2.2):** unchanged. The entry-scoped `NotificationsViewModel` still has its single `uiState` via `stateIn(WhileSubscribed(5_000))` over the pure `notificationsUiState` projection. Grouping is computed in the Compose-free UiState. `isRefreshing` and the footer and deep-link signals stay separate flows.
@@ -122,4 +122,6 @@ Client-only. It ships with the next app build. No flag, data migration or rollba
 
 ## Open Questions
 
-- None. The grouping shape was resolved as (A) frame-4 literal by the operator on 2026-12-11. The time-label deviation (D6) is flagged in the PR for operator sign-off.
+- None. The operator settled both on 2026-12-11:
+  - the grouping shape is (A), frame-4 literal (D1);
+  - the time label keeps `relativeDayTimeLabel`, with app-wide relative ages tracked as STG-46 (D6).
