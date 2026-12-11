@@ -29,7 +29,7 @@
 - [x] 5.3 iOS: `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64`
 - [x] 5.4 Local E2E (verify-loop, Android, slot B): suspended user → banned screen → open appeal → back → tap CTA. Before: nothing happens. After: re-check, then escalate → permanent copy, then unban → Home. SEBELUM/SESUDAH evidence kept out of the repo
 - [x] 5.6 `verify-loop` skill: record the local real-Google sign-in recipe and the account-picker masking
-- [ ] 5.5 Review per CLAUDE.md lens rules (auth path → four lenses, two waves of two)
+- [x] 5.5 Review per CLAUDE.md lens rules (auth path → four lenses, two waves of two)
 
 ## 6. Archive
 
