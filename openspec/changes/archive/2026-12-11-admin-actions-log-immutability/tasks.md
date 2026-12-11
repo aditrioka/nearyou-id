@@ -50,5 +50,5 @@
   - login + logout write `admin_login_success` + `admin_logout` over `admin_app` (the pool holds `admin_app` sessions);
   - UPDATE on the newest audit row rejected as `postgres` (P0001) and as `admin_app` (42501); the DELETE/TRUNCATE probes were declined at the MCP confirmation and not run (grants show `admin_app` has neither; `MigrationV43SmokeTest` covers the owner's DELETE/TRUNCATE → P0001);
   - `SET session_replication_role = replica` refused (42501) as `admin_app`. As `postgres` it is **allowed** (`supautils`), correcting the preflight's `set_config()` probe; recorded in design D2, the admin-schema delta, docs/07 and #657. The V43 header comment repeats the old claim and stays as applied (checksum-locked).
-- [ ] 6.4 Evidence (SEBELUM/SESUDAH) saved under the session notes folder and sent to the orchestrator.
-- [ ] 6.5 CI lanes `lint`, `test`, `migrate-supabase-parity`, `merge-gate` green on the head SHA; report "ready" to the orchestrator.
+- [x] 6.4 Evidence (SEBELUM/SESUDAH) saved under the session notes folder and sent to the orchestrator (`evidence/stg32-546-admin-audit-immutable/`: local trigger, local admin E2E, staging before/after + raw H1/H3/app-flow captures).
+- [x] 6.5 CI lanes `lint`, `test`, `migrate-supabase-parity`, `merge-gate` green on the head SHA (all ran on `56624848` and, after a close/reopen, on `4f7f618a`, run 48876410666); the archive head re-runs them before the "ready" report to the orchestrator.

@@ -8,7 +8,7 @@ See [`docs/05-Implementation.md` § Admin Users Schema (lines 636-703)](../../..
 ## Requirements
 ### Requirement: Migration `V16__admin_users.sql` creates the `admin_users` table
 
-The Flyway migration `V16__admin_users.sql` SHALL create the `admin_users` table with the following column shape, matching [`docs/05-Implementation.md:639-650`](../../../../../docs/05-Implementation.md) verbatim:
+The Flyway migration `V16__admin_users.sql` SHALL create the `admin_users` table with the following column shape, matching [`docs/05-Implementation.md:639-650`](../../../docs/05-Implementation.md) verbatim:
 
 ```sql
 CREATE TABLE admin_users (
@@ -64,7 +64,7 @@ The column comments documenting `Argon2id` (`password_hash`) and `AES-256, key i
 
 ### Requirement: Migration creates `admin_webauthn_credentials` with CASCADE on admin deletion
 
-The migration SHALL create the `admin_webauthn_credentials` table with the column shape matching [`docs/05-Implementation.md:652-661`](../../../../../docs/05-Implementation.md) verbatim:
+The migration SHALL create the `admin_webauthn_credentials` table with the column shape matching [`docs/05-Implementation.md:652-661`](../../../docs/05-Implementation.md) verbatim:
 
 ```sql
 CREATE TABLE admin_webauthn_credentials (
@@ -98,7 +98,7 @@ CREATE TABLE admin_webauthn_credentials (
 
 ### Requirement: Migration creates `admin_sessions` with mandatory `csrf_token_hash` and partial-active index
 
-The migration SHALL create the `admin_sessions` table with the column shape matching [`docs/05-Implementation.md:663-677`](../../../../../docs/05-Implementation.md) verbatim:
+The migration SHALL create the `admin_sessions` table with the column shape matching [`docs/05-Implementation.md:663-677`](../../../docs/05-Implementation.md) verbatim:
 
 ```sql
 CREATE TABLE admin_sessions (
@@ -118,9 +118,9 @@ CREATE INDEX admin_sessions_admin_idx  ON admin_sessions(admin_id, created_at DE
 CREATE INDEX admin_sessions_active_idx ON admin_sessions(expires_at) WHERE revoked_at IS NULL;
 ```
 
-The `csrf_token_hash TEXT NOT NULL` column is the schema-layer enforcement of the `csrf_token_hash` invariant documented at [`openspec/project.md`](../../../../../openspec/project.md) § Coding Conventions & CI Lint Rules ("Admin sessions: every `INSERT INTO admin_sessions` must populate `csrf_token_hash`"). No Detekt rule for this invariant ships today (verified by inspecting `lint/detekt-rules/src/main/kotlin/` 2026-05-17); the V16 `NOT NULL` constraint is the first concrete enforcement. A future Detekt rule layered on top would catch a NULL writer at compile time instead of at insert time.
+The `csrf_token_hash TEXT NOT NULL` column is the schema-layer enforcement of the `csrf_token_hash` invariant documented at [`openspec/project.md`](../../../openspec/project.md) § Coding Conventions & CI Lint Rules ("Admin sessions: every `INSERT INTO admin_sessions` must populate `csrf_token_hash`"). No Detekt rule for this invariant ships today (verified by inspecting `lint/detekt-rules/src/main/kotlin/` 2026-05-17); the V16 `NOT NULL` constraint is the first concrete enforcement. A future Detekt rule layered on top would catch a NULL writer at compile time instead of at insert time.
 
-The `admin_sessions_active_idx` partial index uses `WHERE revoked_at IS NULL` — an immutable predicate. It MUST NOT be rewritten with `NOW()` or any volatile function in the WHERE clause (per [`openspec/project.md`](../../../../../openspec/project.md) § Coding Conventions: "Partial indexes: no `NOW()` in `WHERE`").
+The `admin_sessions_active_idx` partial index uses `WHERE revoked_at IS NULL` — an immutable predicate. It MUST NOT be rewritten with `NOW()` or any volatile function in the WHERE clause (per [`openspec/project.md`](../../../openspec/project.md) § Coding Conventions: "Partial indexes: no `NOW()` in `WHERE`").
 
 #### Scenario: Post-migration column shape matches canonical
 
@@ -164,7 +164,7 @@ The `admin_sessions_active_idx` partial index uses `WHERE revoked_at IS NULL` �
 
 ### Requirement: Migration creates `admin_webauthn_challenges` with ceremony CHECK + consumed-guard partial index
 
-The migration SHALL create the `admin_webauthn_challenges` table with the column shape matching [`docs/05-Implementation.md:679-690`](../../../../../docs/05-Implementation.md) verbatim:
+The migration SHALL create the `admin_webauthn_challenges` table with the column shape matching [`docs/05-Implementation.md:679-690`](../../../docs/05-Implementation.md) verbatim:
 
 ```sql
 CREATE TABLE admin_webauthn_challenges (
@@ -217,7 +217,7 @@ The `admin_webauthn_challenges_cleanup_idx` partial index uses `WHERE consumed_a
 
 ### Requirement: Migration creates `admin_actions_log` as audit-trail-preserving by design
 
-The migration SHALL create the `admin_actions_log` table with the column shape matching [`docs/05-Implementation.md:1189-1205`](../../../../../docs/05-Implementation.md) verbatim:
+The migration SHALL create the `admin_actions_log` table with the column shape matching [`docs/05-Implementation.md:1189-1205`](../../../docs/05-Implementation.md) verbatim:
 
 ```sql
 CREATE TABLE admin_actions_log (
@@ -241,7 +241,7 @@ CREATE INDEX admin_actions_type_idx   ON admin_actions_log(action_type, created_
 
 The FK `admin_id UUID NOT NULL REFERENCES admin_users(id)` ships **without** an explicit `ON DELETE` clause. PostgreSQL's default is `NO ACTION`, which rejects an `admin_users` row delete that would orphan an audit row. This matches the docs (which omit the `ON DELETE` clause for this FK by design) and preserves audit-trail history at the schema layer. Application-layer code MUST treat admin-user deletion as a flag-flip on `is_active = FALSE` rather than a row DELETE so that historical audit rows remain referentially valid; the design decision is documented in `design.md` D3.
 
-Immutability of `admin_actions_log` is enforced **at the DB role level** (UPDATE and DELETE revoked from the `admin_app` role per [`docs/05-Implementation.md:1208`](../../../../../docs/05-Implementation.md) and [`docs/07-Operations.md`](../../../../../docs/07-Operations.md) § Data Access Pattern). The role-level REVOKE statements are **out of scope** for this migration — they are provisioned in Supabase Console per [`docs/08-Roadmap-Risk.md`](../../../../../docs/08-Roadmap-Risk.md) Pre-Phase 1 #28 and applied operationally, not through Flyway. See `design.md` D4 for the rationale.
+Immutability of `admin_actions_log` is enforced **in the database for every role** by the V43 triggers (requirement "`admin_actions_log` is append-only for every database role"), with a role-level layer underneath: `REVOKE UPDATE, DELETE, TRUNCATE ON admin_actions_log FROM admin_app`, provisioned from `dev/scripts/admin-app-grants.sql` per [`docs/07-Operations.md`](../../../docs/07-Operations.md) § Data Access Pattern. V16 itself carries no `GRANT`/`REVOKE`: role grants are applied operationally, not through Flyway (see D4 in the [admin-schema-bootstrap design](../../changes/archive/2026-05-17-admin-schema-bootstrap/design.md) for the rationale).
 
 #### Scenario: Post-migration column shape matches canonical
 
@@ -271,13 +271,13 @@ Immutability of `admin_actions_log` is enforced **at the DB role level** (UPDATE
 
 ### Requirement: `admin_app` role REVOKE / GRANT statements are explicitly out of scope
 
-The migration `V16__admin_users.sql` SHALL NOT include `GRANT` or `REVOKE` statements targeting the `admin_app` Postgres role. Role-level access control for the admin tables — including the `REVOKE UPDATE, DELETE ON admin_actions_log FROM admin_app` enforcement of audit-row immutability — is provisioned operationally in Supabase Console per [`docs/08-Roadmap-Risk.md`](../../../../../docs/08-Roadmap-Risk.md) Pre-Phase 1 #28 ("Scoped `admin_app` DB role created in Supabase ..."). The migration is environment-portable: it MUST apply cleanly against the integration-test Postgres (where `admin_app` does NOT exist) and against staging/production Supabase Postgres (where `admin_app` is pre-provisioned).
+The migration `V16__admin_users.sql` SHALL NOT include `GRANT` or `REVOKE` statements targeting the `admin_app` Postgres role. Role-level access control for the admin tables — including the `REVOKE UPDATE, DELETE, TRUNCATE ON admin_actions_log FROM admin_app` layer under the V43 trigger — is provisioned operationally, outside Flyway, from the single source `dev/scripts/admin-app-grants.sql`, applied to staging/production by `dev/scripts/provision-admin-app-staging.sh` per [`docs/08-Roadmap-Risk.md`](../../../docs/08-Roadmap-Risk.md) Pre-Phase 1 #28. The migration is environment-portable: it MUST apply cleanly whether or not `admin_app` exists when Flyway runs — on a fresh integration-test Postgres the role is absent during migration (the backend test harness creates it afterwards from the same grants file), and on staging/production Supabase Postgres it is pre-provisioned.
 
-Documentation of which `admin_app` REVOKE/GRANT statements are required lands in [`docs/07-Operations.md`](../../../../../docs/07-Operations.md) § Data Access Pattern (already present). A new operational runbook step in the Admin #2 (`admin-panel-ktor-htmx-bootstrap`) lifecycle will codify the Supabase Console / `gcloud` procedure for applying these REVOKEs idempotently against each environment.
+The required `admin_app` GRANT/REVOKE statements live in `dev/scripts/admin-app-grants.sql` (idempotent; re-run converges), referenced from [`docs/07-Operations.md`](../../../docs/07-Operations.md) § Data Access Pattern.
 
 #### Scenario: Migration applies cleanly without `admin_app` role
 
-- **WHEN** the integration-test Postgres (which does not provision `admin_app`) executes the V16 migration via Flyway
+- **WHEN** the integration-test Postgres (where `admin_app` does not exist when Flyway runs) executes the V16 migration via Flyway
 - **THEN** the migration completes successfully without error AND no `GRANT` or `REVOKE` statement appears in the migration file (verifiable via `grep -i 'grant\|revoke' V16__admin_users.sql` returning empty)
 
 ### Requirement: Sentinel `system` admin user seed is explicitly out of scope
@@ -291,7 +291,7 @@ The migration SHALL NOT INSERT any rows into `admin_users`. The sentinel `system
 
 ### Requirement: RLS policies on admin tables are explicitly out of scope
 
-The migration SHALL NOT `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` on any admin table. Row-level security for admin tables requires the admin-session identity claim to be readable from `request.jwt.claims` (or analogous Supabase-style session context), which does NOT exist until Admin #2 (`admin-panel-ktor-htmx-bootstrap`) wires session middleware. Enabling RLS now without a configured identity source would effectively deny-all admin-table access, blocking the Admin #2 implementation and any future Flyway-managed schema reads. The canonical defenses for the pre-Admin-#2 window are (a) the dedicated `admin_app` DB role with scoped GRANTs (out of scope per the prior requirement), and (b) network-layer IAP (per [`docs/07-Operations.md`](../../../../../docs/07-Operations.md) § Security Layer 1).
+The migration SHALL NOT `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` on any admin table. Row-level security for admin tables requires the admin-session identity claim to be readable from `request.jwt.claims` (or analogous Supabase-style session context), which does NOT exist until Admin #2 (`admin-panel-ktor-htmx-bootstrap`) wires session middleware. Enabling RLS now without a configured identity source would effectively deny-all admin-table access, blocking the Admin #2 implementation and any future Flyway-managed schema reads. The canonical defenses for the pre-Admin-#2 window are (a) the dedicated `admin_app` DB role with scoped GRANTs (out of scope per the prior requirement), and (b) network-layer IAP (per [`docs/07-Operations.md`](../../../docs/07-Operations.md) § Security Layer 1).
 
 A follow-up change accompanying or following Admin #2 / Admin #3 will land RLS policies on the admin tables once an identity source exists.
 
@@ -299,4 +299,56 @@ A follow-up change accompanying or following Admin #2 / Admin #3 will land RLS p
 
 - **WHEN** the integration-test Kotest spec queries `pg_class c JOIN pg_namespace n` for the five admin tables with `relrowsecurity` flag
 - **THEN** `relrowsecurity` is FALSE for `admin_users`, `admin_webauthn_credentials`, `admin_sessions`, `admin_webauthn_challenges`, AND `admin_actions_log`
+
+### Requirement: `admin_actions_log` is append-only for every database role
+
+Migration `V43__admin_actions_log_immutable.sql` SHALL install on `admin_actions_log`:
+
+- a `BEFORE UPDATE OR DELETE … FOR EACH ROW` trigger named `admin_actions_log_immutable`;
+- a `BEFORE TRUNCATE … FOR EACH STATEMENT` trigger named `admin_actions_log_no_truncate`.
+
+Both SHALL execute a function that raises an exception (SQLSTATE `P0001`) whose message contains `admin_actions_log is append-only`. The guard SHALL NOT depend on the connecting role: it binds the table owner (the main API role), `admin_app`, and any future role. INSERT SHALL remain unaffected.
+
+The migration SHALL contain no `GRANT` or `REVOKE` (role grants stay operational), and SHALL be idempotent (`CREATE OR REPLACE FUNCTION`, `DROP TRIGGER IF EXISTS` before each `CREATE TRIGGER`), so a staging branch deploy can re-apply it.
+
+The only sanctioned bypasses SHALL be:
+
+- the table owner's `ALTER TABLE admin_actions_log DISABLE TRIGGER …`, in a reviewed one-off (e.g. an approved retention purge), never from application code;
+- on the local/CI test database only, a superuser session's `SET session_replication_role = replica`, scoped to a test-cleanup block and restored before the connection is reused.
+
+`admin_app` SHALL NOT be able to use either bypass: it owns no table, is not a superuser, and is refused `SET session_replication_role` (SQLSTATE `42501`). The main API role, as table owner, keeps the `DISABLE TRIGGER` DDL capability, and on Supabase also `SET session_replication_role` (allowed to the privileged `postgres` role by `supautils`), until the planned role split (`main_app` / `flyway_migrator`, `openspec/project.md` § Coding Conventions, tracked in #657); application source SHALL NOT issue `DISABLE TRIGGER` or `session_replication_role`.
+
+#### Scenario: UPDATE of an audit row is rejected for the table owner
+- **GIVEN** an `admin_actions_log` row
+- **WHEN** the table-owner role (the main API role) runs `UPDATE admin_actions_log SET reason = … WHERE id = <row>`
+- **THEN** the statement SHALL fail with SQLSTATE `P0001` and a message containing `admin_actions_log is append-only`
+- **AND** the row SHALL be unchanged
+
+#### Scenario: DELETE of an audit row is rejected for the table owner
+- **GIVEN** an `admin_actions_log` row
+- **WHEN** the table-owner role runs `DELETE FROM admin_actions_log WHERE id = <row>`
+- **THEN** the statement SHALL fail with SQLSTATE `P0001` AND the row SHALL still exist
+
+#### Scenario: TRUNCATE is rejected
+- **WHEN** the table-owner role runs `TRUNCATE admin_actions_log`
+- **THEN** the statement SHALL fail with SQLSTATE `P0001`
+
+#### Scenario: INSERT still works
+- **WHEN** any role with INSERT privilege inserts a well-formed `admin_actions_log` row
+- **THEN** the insert SHALL succeed
+
+#### Scenario: Re-applying V43 is clean
+- **GIVEN** V43 already applied
+- **WHEN** the V43 file is executed again
+- **THEN** it SHALL complete without error AND exactly the two triggers SHALL exist on `admin_actions_log`, enabled, and still reject UPDATE/DELETE/TRUNCATE
+
+#### Scenario: The test-cleanup bypass is session-scoped
+- **GIVEN** a superuser connection on the test database
+- **WHEN** a DELETE on `admin_actions_log` runs inside the `session_replication_role = replica` cleanup block
+- **THEN** the DELETE SHALL succeed
+- **AND** after the block, a DELETE on the same connection SHALL again fail with SQLSTATE `P0001`
+
+#### Scenario: Application source never issues a bypass
+- **WHEN** the backend production sources (`backend/ktor/src/main/kotlin`) are scanned
+- **THEN** no file SHALL contain `DISABLE TRIGGER` or `session_replication_role`
 
