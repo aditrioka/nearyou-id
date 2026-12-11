@@ -300,6 +300,10 @@ fun main(args: Array<String>) {
 // ids, Cloud Run trace ids all fit); anything else is regenerated server-side.
 private val CALL_ID_PATTERN = Regex("^[A-Za-z0-9_.-]{1,128}$")
 
+// Admin pool (#546): a handful of operators, every route one short transaction. Counts
+// against the same Supabase connection budget as the main pool (docs/11 §3.2).
+private const val ADMIN_DB_POOL_SIZE = 3
+
 fun Application.module() {
     // OTel bootstrap MUST be the first call inside `Application.module()` so
     // every subsequent install + DI binding is auto-instrumented. The
@@ -1431,8 +1435,21 @@ fun Application.module() {
     // clear error but does NOT block app boot. Once provisioned, the
     // secret resolution is cached at the slot lookup level by
     // EnvVarSecretResolver behavior (env vars don't change at runtime).
+    //
+    // The admin module gets its OWN small pool connected as the scoped `admin_app`
+    // role (#546), so the role's grants — incl. REVOKE UPDATE, DELETE, TRUNCATE ON
+    // admin_actions_log — bind the running admin code (docs/07 § Data Access
+    // Pattern). Required outside local dev/test; dev/test fall back to the main pool.
+    // Shared collaborators passed below (CSAM service, export worker) keep the main
+    // pool, as before.
+    val adminDataSource: DataSource =
+        resolveAdminDataSource(ktorEnv, secrets.resolve("admin-app-db-connection-string"), dataSource) { uri ->
+            OtelInstrumentation.wrapDataSource(
+                DataSourceFactory.create(DbConfig.fromPostgresUri(uri, maxPoolSize = ADMIN_DB_POOL_SIZE)),
+            )
+        }
     admin(
-        dataSource = dataSource,
+        dataSource = adminDataSource,
         aesKeyProvider = {
             // secretKey() computes the env-namespaced SLOT name for
             // diagnostics; secrets.resolve() takes the UN-prefixed logical
@@ -1570,7 +1587,30 @@ internal fun resolveInternalOidcAllowedPrincipals(config: io.ktor.server.config.
     return principals
 }
 
-/** Environments allowed to boot without a caller allowlist (deny-all + WARN). */
+/**
+ * The admin module's pool (#546): built by [createPool] from the `admin_app` connection
+ * string when set. Unset fails boot in every environment except local dev/test (unset
+ * env = production, a typo fails too), which fall back to [mainDataSource] with a WARN.
+ */
+internal fun resolveAdminDataSource(
+    ktorEnv: String,
+    connectionString: String?,
+    mainDataSource: DataSource,
+    createPool: (String) -> DataSource,
+): DataSource {
+    if (!connectionString.isNullOrBlank()) return createPool(connectionString)
+    check(ktorEnv in LOCAL_KTOR_ENVIRONMENTS) {
+        "Missing required secret '${secretKey(ktorEnv, "admin-app-db-connection-string")}' " +
+            "(set ADMIN_APP_DB_CONNECTION_STRING) in $ktorEnv: the admin module must run as the admin_app role"
+    }
+    org.slf4j.LoggerFactory.getLogger("id.nearyou.app.Application").warn(
+        "event=admin_pool_fallback env={} reason=admin_app_connection_string_unset",
+        ktorEnv,
+    )
+    return mainDataSource
+}
+
+/** Local environments: may boot without the OIDC caller allowlist (deny-all + WARN) or the admin_app pool. */
 private val LOCAL_KTOR_ENVIRONMENTS = setOf("test", "dev", "development")
 
 private fun csvConfigSet(

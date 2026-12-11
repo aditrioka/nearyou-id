@@ -19,7 +19,7 @@ Read-only checks on staging (2026-12-11):
 ## Goals / Non-Goals
 
 **Goals**
-- The audit log cannot be updated, deleted or truncated by any application role, whatever code runs.
+- The audit log cannot be updated, deleted or truncated by any role through DML. The only escape left is the table owner's DDL (`DISABLE TRIGGER`), which application code never issues (source-scanned) and `admin_app` cannot run.
 - The admin module runs as `admin_app` in staging and production, so role grants bind it.
 - The grants the admin module needs are tested, not guessed.
 
@@ -39,20 +39,21 @@ Read-only checks on staging (2026-12-11):
 
 **D3 — The admin pool is required where it matters.** The pool is resolved through `SecretResolver.resolve("admin-app-db-connection-string")`, the secrets convention: the deploy binds the env var.
 
-- **Staging/production:** a missing value fails boot with `require`, the same shape as the `REDIS_URL` hard requirement. A silent fallback would quietly reopen the hole this change closes (unlike the fail-soft vendor slots, #356).
+- **Staging/production:** a missing value fails boot with `check` (outside the local `test`/`dev`/`development` envs, so an unset or mistyped env fails too), the same shape as `resolveInternalOidcAllowedPrincipals`. A silent fallback would quietly reopen the hole this change closes (unlike the fail-soft vendor slots, #356).
 - **dev/test:** fall back to the main pool with a WARN, so local runs and `KTOR_ENV=test` need no extra secret.
 - **Size 3:** a handful of operators, each route one short transaction. It adds to the main pool (10) against the Supabase connection budget (docs/11 §3.2), well inside the Free direct-connection limit.
 
 **D4 — Parse the libpq URI rather than add three slots.** The canonical slot name in docs/04/05/08/10 is the single `admin-app-db-connection-string`, and it already holds a libpq URI (psql-compatible, used by the provisioning script's verify step). `DbConfig.fromPostgresUri` maps it to a JDBC URL plus separate user and password using `java.net.URI`. Its error messages never echo the input, and `DbConfig.toString` no longer prints the password. *Alternative:* bind the three companion slots (`-db-url/-user/-password`) via `application.conf`. That doubles the production slot count for no gain. Rejected.
 
-**D5 — Shared collaborators stay on the main pool.** `admin(...)` receives instances built in `Application.module()`: the CSAM repository and takedown service, the data-export worker, and the RevenueCat granter. They keep their main-pool connections, exactly as the webhook and the workers use them. The admin pool covers what the admin module builds itself. The test harness mirrors this: it builds the CSAM collaborators on the superuser pool and mounts `admin(...)` on the `admin_app` pool.
+**D5 — Shared collaborators stay on the main pool.** `admin(...)` receives instances built in `Application.module()`: the CSAM repository and takedown service, and the data-export worker (it also receives the RevenueCat granter, which holds no data source). They keep their main-pool connections, exactly as the webhook and the workers use them. The admin pool covers what the admin module builds itself. The test harness mirrors this: it builds the CSAM collaborators on the superuser pool and mounts `admin(...)` on the `admin_app` pool.
 
 **D6 — One grants file, proven by the admin suite.** `dev/scripts/admin-app-grants.sql` is the single source. The provisioning script splices it into its Cloud Run Job SQL. The test harness (`AdminAppRole`) creates the role on the test database and applies the same file once per JVM. Because `withAdminApp` defaults to that pool, all ~60 admin route suites exercise the real grant set. A missing grant surfaces as a 500 or `42501` in CI, not on staging.
 
 The file adds grants for the 8 tables the admin module touches after V22. Grants follow the admin code's use:
 
 - **SELECT only:** `post_edits`, `subscription_events`, `granted_entitlements`.
-- **SELECT + UPDATE:** `appeals`, `csam_detection_archive`, `deletion_requests`, `data_export_requests`.
+- **SELECT + UPDATE:** `appeals`, `deletion_requests`, `data_export_requests`.
+- **Column-level only:** `csam_detection_archive`: SELECT (`id`, `kominfo_reported_at`) + UPDATE (`kominfo_report_id`, `kominfo_reported_at`), the Kominfo stamp. Every other CSAM read runs on the main-pool `CsamRepository` (D5), so `admin_app` cannot read or rewrite the hash or the encrypted metadata.
 - **SELECT + INSERT + UPDATE:** `username_flag_overrides`.
 
 It grants nothing on `deletion_log`, `image_uploads`, `login_events` or `referral_tickets`; the admin module does not touch them. The REVOKE gains `TRUNCATE` (belt-and-braces; no grant ever gave it).

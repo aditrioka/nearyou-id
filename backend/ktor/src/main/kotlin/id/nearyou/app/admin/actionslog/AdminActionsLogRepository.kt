@@ -26,9 +26,9 @@ import javax.sql.DataSource
  *  - The `admin_users` JOIN (not LEFT JOIN) is safe: `admin_actions_log
  *    .admin_id` is `NOT NULL` with an FK to `admin_users(id)`, so every
  *    audit row has a resolvable actor.
- *  - This repository exposes NO write path — `admin_actions_log` immutability
- *    is enforced at the `admin_app` DB-role level (`REVOKE UPDATE, DELETE`),
- *    provisioned operationally (out of scope here).
+ *  - This repository exposes NO write path — `admin_actions_log` is append-only
+ *    in the database: the V43 triggers reject UPDATE/DELETE/TRUNCATE for every
+ *    role, and `admin_app` holds only SELECT + INSERT (`dev/scripts/admin-app-grants.sql`).
  */
 class AdminActionsLogRepository(
     private val dataSource: DataSource,

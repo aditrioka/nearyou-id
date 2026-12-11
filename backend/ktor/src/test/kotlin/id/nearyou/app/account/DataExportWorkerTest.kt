@@ -5,6 +5,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import id.nearyou.app.infra.oidc.GoogleOidcTokenVerifier
 import id.nearyou.app.infra.r2.ObjectStore
 import id.nearyou.app.infra.r2.ObjectStoreUnconfiguredException
@@ -336,9 +337,11 @@ class DataExportWorkerTest : StringSpec({
                 }
             }
             seededAdmins.forEach { id ->
-                conn.prepareStatement("DELETE FROM admin_actions_log WHERE admin_id = ?").use {
-                    it.setObject(1, id)
-                    it.executeUpdate()
+                conn.withAuditLogImmutabilityBypassed {
+                    conn.prepareStatement("DELETE FROM admin_actions_log WHERE admin_id = ?").use {
+                        it.setObject(1, id)
+                        it.executeUpdate()
+                    }
                 }
             }
             seededUsers.forEach { id ->

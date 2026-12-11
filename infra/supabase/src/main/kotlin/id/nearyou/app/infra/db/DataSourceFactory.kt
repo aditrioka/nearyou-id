@@ -2,6 +2,7 @@ package id.nearyou.app.infra.db
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import java.net.URI
 import javax.sql.DataSource
 
 data class DbConfig(
@@ -11,7 +12,40 @@ data class DbConfig(
     // docs/11 §3.2: small per-instance pools (2-10); maxInstances × poolSize must
     // fit the Supavisor budget. Env-tunable via DB_MAX_POOL_SIZE (application.conf).
     val maxPoolSize: Int = 10,
-)
+) {
+    // Never print a DbConfig: the generated toString would include the password.
+    override fun toString(): String = "DbConfig(url=$url, user=$user, maxPoolSize=$maxPoolSize)"
+
+    companion object {
+        /**
+         * Parse a libpq connection URI (`postgresql://user:password@host:port/db?params`), the shape
+         * of the `admin-app-db-connection-string` secret slot, into a JDBC [DbConfig]. Error
+         * messages never echo the input, which carries the password.
+         */
+        fun fromPostgresUri(
+            uri: String,
+            maxPoolSize: Int,
+        ): DbConfig {
+            val parsed = runCatching { URI(uri.trim()) }.getOrNull()
+            require(parsed != null && parsed.scheme in setOf("postgresql", "postgres")) {
+                "DB connection string is not a postgresql:// URI"
+            }
+            val userInfo = parsed.userInfo
+            require(!userInfo.isNullOrEmpty() && ':' in userInfo && !parsed.host.isNullOrEmpty()) {
+                "DB connection string must carry user:password@host"
+            }
+            val port = if (parsed.port == -1) "" else ":${parsed.port}"
+            val query = parsed.rawQuery?.let { "?$it" }.orEmpty()
+            return DbConfig(
+                // No database path: pgjdbc needs the "/", and the server then defaults the db to the user (as libpq does).
+                url = "jdbc:postgresql://${parsed.host}$port${parsed.rawPath.ifEmpty { "/" }}$query",
+                user = userInfo.substringBefore(':'),
+                password = userInfo.substringAfter(':'),
+                maxPoolSize = maxPoolSize,
+            )
+        }
+    }
+}
 
 object DataSourceFactory {
     fun create(config: DbConfig): DataSource {

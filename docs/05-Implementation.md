@@ -1484,7 +1484,7 @@ CREATE INDEX admin_actions_after_user_idx ON admin_actions_log((after_state ->> 
     WHERE (after_state ->> 'user_id') IS NOT NULL;
 ```
 
-Immutable: UPDATE/DELETE revoked at the role level for `admin_app`. Retention 1 year minimum.
+Immutable: V43 (`V43__admin_actions_log_immutable.sql`) rejects UPDATE, DELETE and TRUNCATE for every role via the `admin_actions_log_immutable` (row) + `admin_actions_log_no_truncate` (statement) triggers (`P0001`, "admin_actions_log is append-only"); the `admin_app` role additionally lacks the privileges (`REVOKE UPDATE, DELETE, TRUNCATE`, `dev/scripts/admin-app-grants.sql`). Break-glass is the table owner's `ALTER TABLE … DISABLE TRIGGER` in a reviewed one-off (`07-Operations.md` § Data Access Pattern). Retention 1 year minimum.
 
 **`after_state.user_id` convention.** A row keyed to an object other than the user names the account it affected in `after_state.user_id` (a lowercase UUID string). Today's writers are:
 - the report-queue author resolutions (`moderation_queue_resolved` with `suspend_author_7d` / `ban_author` / `shadow_ban_author`; content `keep` / `hide` name no user);

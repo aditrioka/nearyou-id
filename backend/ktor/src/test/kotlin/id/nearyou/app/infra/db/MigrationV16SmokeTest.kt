@@ -1,5 +1,6 @@
 package id.nearyou.app.infra.db
 
+import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldContainAll
@@ -682,9 +683,11 @@ class MigrationV16SmokeTest : StringSpec({
             } catch (e: PSQLException) {
                 e.sqlState shouldBe "23503"
             } finally {
-                conn.prepareStatement("DELETE FROM admin_actions_log WHERE admin_id = ?").use { ps ->
-                    ps.setObject(1, admin)
-                    ps.executeUpdate()
+                conn.withAuditLogImmutabilityBypassed {
+                    conn.prepareStatement("DELETE FROM admin_actions_log WHERE admin_id = ?").use { ps ->
+                        ps.setObject(1, admin)
+                        ps.executeUpdate()
+                    }
                 }
                 cleanupAdmins(conn, admin)
             }

@@ -3,6 +3,7 @@ package id.nearyou.app.admin.routes
 import com.zaxxer.hikari.HikariDataSource
 import id.nearyou.app.admin.auth.AdminAuthProvider
 import id.nearyou.app.admin.auth.AdminAuthTestSupport
+import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import id.nearyou.app.admin.moderation.UserModerationTestSupport
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
@@ -243,7 +244,7 @@ private fun cleanStatTables(dataSource: DataSource) {
         conn.createStatement().use { st ->
             st.executeUpdate("DELETE FROM reports")
             st.executeUpdate("DELETE FROM rejected_identifiers")
-            st.executeUpdate("DELETE FROM admin_actions_log")
+            conn.withAuditLogImmutabilityBypassed { st.executeUpdate("DELETE FROM admin_actions_log") }
         }
     }
 }

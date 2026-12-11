@@ -304,8 +304,9 @@ ktor {
 Code path:
 ```kotlin
 val env = environment.config.property("ktor.environment").getString()
-val secretPrefix = if (env == "staging") "staging-" else ""
-val connectionString = secretManager.access("${secretPrefix}admin-app-db-connection-string")
+// The deploy binds the env-namespaced slot (staging-admin-app-db-connection-string /
+// admin-app-db-connection-string) to ADMIN_APP_DB_CONNECTION_STRING; code resolves the bare name.
+val connectionString = secrets.resolve("admin-app-db-connection-string") // libpq URI → admin_app pool
 ```
 
 **CI/CD flow**:

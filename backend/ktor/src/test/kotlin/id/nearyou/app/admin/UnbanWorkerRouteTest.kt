@@ -10,6 +10,7 @@ import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import id.nearyou.app.auth.configureUserJwt
 import id.nearyou.app.auth.jwt.JwtIssuer
 import id.nearyou.app.auth.jwt.RsaKeyLoader
@@ -131,9 +132,11 @@ class UnbanWorkerRouteTest : StringSpec({
     // writes this action_type, so the filter is exact + safe.
     afterSpec {
         dataSource.connection.use { conn ->
-            conn.prepareStatement(
-                "DELETE FROM admin_actions_log WHERE action_type = 'system_unban_applied'",
-            ).use { ps -> ps.executeUpdate() }
+            conn.withAuditLogImmutabilityBypassed {
+                conn.prepareStatement(
+                    "DELETE FROM admin_actions_log WHERE action_type = 'system_unban_applied'",
+                ).use { ps -> ps.executeUpdate() }
+            }
         }
     }
 

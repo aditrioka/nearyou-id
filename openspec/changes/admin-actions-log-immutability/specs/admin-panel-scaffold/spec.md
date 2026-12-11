@@ -6,22 +6,22 @@
 
 When the secret is unresolved:
 
-- in `staging` and `production`, startup SHALL fail with an error naming the missing slot;
-- in any other environment, `admin(...)` SHALL fall back to the main pool and log `event=admin_pool_fallback` at WARN.
+- in the local environments (`test`, `dev`, `development`), `admin(...)` SHALL fall back to the main pool and log `event=admin_pool_fallback` at WARN;
+- in every other environment (`staging`, `production`, an unset `ktor.environment`, which defaults to `production`, or a typo), startup SHALL fail with an error naming the missing slot and the `ADMIN_APP_DB_CONNECTION_STRING` env var.
 
-Collaborators that `Application.module()` builds and passes into `admin(...)` SHALL keep the main pool: the CSAM repository and takedown service, the data-export worker, and the RevenueCat granter.
+Collaborators that `Application.module()` builds and passes into `admin(...)` SHALL keep the main pool: the CSAM repository and takedown service, and the data-export worker. (The RevenueCat granter it also passes holds no data source.)
 
 The `admin_app` privileges SHALL be single-sourced in `dev/scripts/admin-app-grants.sql`. The staging/production provisioning script SHALL apply that file. The file SHALL grant only `SELECT` and `INSERT` on `admin_actions_log` and SHALL `REVOKE UPDATE, DELETE, TRUNCATE ON admin_actions_log FROM admin_app`.
 
 The backend test harness SHALL create an `admin_app` role on the test database from the same file. The shared admin route test harness (`withAdminApp`) SHALL mount `admin(...)` on that role's pool by default, so every admin route suite fails when the admin module touches a table the file does not grant.
 
 #### Scenario: Staging refuses to boot without the admin connection string
-- **GIVEN** `KTOR_ENV=staging` (or `production`) AND `ADMIN_APP_DB_CONNECTION_STRING` unset
+- **GIVEN** `KTOR_ENV=staging` (or `production`, or an environment name outside `test`/`dev`/`development`) AND `ADMIN_APP_DB_CONNECTION_STRING` unset
 - **WHEN** the application starts
-- **THEN** startup SHALL fail with an error naming the `admin-app-db-connection-string` slot
+- **THEN** startup SHALL fail with an error naming the `admin-app-db-connection-string` slot and `ADMIN_APP_DB_CONNECTION_STRING`
 
 #### Scenario: Local and test runs fall back to the main pool
-- **GIVEN** `KTOR_ENV=test` (or `dev`) AND `ADMIN_APP_DB_CONNECTION_STRING` unset
+- **GIVEN** `KTOR_ENV=test` (or `dev`, `development`) AND `ADMIN_APP_DB_CONNECTION_STRING` unset or blank
 - **WHEN** the application starts
 - **THEN** the admin module SHALL mount on the main pool AND a WARN log `event=admin_pool_fallback` SHALL be emitted
 
@@ -33,8 +33,9 @@ The backend test harness SHALL create an `admin_app` role on the test database f
 
 #### Scenario: Admin actions write audit rows through the admin_app role
 - **GIVEN** the admin module mounted on the `admin_app` pool
-- **WHEN** an admin logs in and performs a state-changing action
+- **WHEN** an admin logs in and performs a state-changing action whose audit row the admin module writes itself (e.g. suspending a user)
 - **THEN** the corresponding `admin_actions_log` rows SHALL be inserted over the `admin_app` connection
+- **AND** audit rows written by a collaborator that keeps the main pool (the CSAM takedown service) are out of this scenario
 
 #### Scenario: The admin_app role cannot rewrite or erase audit rows
 - **GIVEN** a connection as `admin_app`

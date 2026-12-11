@@ -4,6 +4,7 @@ import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import id.nearyou.app.admin.SuspensionUnbanWorker
 import id.nearyou.app.admin.auth.AdminAuditLogger
+import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import id.nearyou.app.admin.moderation.UserModerationTestSupport
 import id.nearyou.app.infra.repo.JdbcModerationQueueRepository
 import io.kotest.core.annotation.Tags
@@ -289,11 +290,13 @@ class CsamDetectionServiceTest : StringSpec({
         dataSource.connection.use { conn ->
             // Audit rows are keyed by target_id = the uploader's UUID string.
             if (seededUserIds.isNotEmpty()) {
-                conn.prepareStatement(
-                    "DELETE FROM admin_actions_log WHERE action_type = 'csam_takedown' AND target_id = ANY(?)",
-                ).use { ps ->
-                    ps.setArray(1, conn.createArrayOf("text", seededUserIds.map { it.toString() }.toTypedArray()))
-                    ps.executeUpdate()
+                conn.withAuditLogImmutabilityBypassed {
+                    conn.prepareStatement(
+                        "DELETE FROM admin_actions_log WHERE action_type = 'csam_takedown' AND target_id = ANY(?)",
+                    ).use { ps ->
+                        ps.setArray(1, conn.createArrayOf("text", seededUserIds.map { it.toString() }.toTypedArray()))
+                        ps.executeUpdate()
+                    }
                 }
                 conn.prepareStatement(
                     "DELETE FROM moderation_queue WHERE target_id IN (SELECT id FROM posts WHERE author_id = ANY(?))",
