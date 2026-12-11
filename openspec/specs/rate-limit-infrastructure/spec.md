@@ -693,6 +693,11 @@ The binding SHALL fail soft: when the rate limiter is the NoOp / unconfigured-Re
 - **THEN** the request proceeds normally and the `403` response carries the limited-scope `appeal_token` (content-moderation-appeal)
 - **AND** the limiter does not exempt the banned user (their identity is unknown before id-token verification), but the signin cap (10/min) leaves ample headroom to obtain the appeal token, and the ban-exempt appeal realm itself is not gated by this change
 
+#### Scenario: A banned user's repeated sign-ins are capped like any caller
+- **WHEN** a banned/suspended user calls `POST /api/v1/auth/signin` more times than the signin cap within the window from the same hashed IP (e.g. repeated re-check taps on the mobile banned sign-in screen, per `mobile-auth-signin`)
+- **THEN** each call within the cap receives the `403` with an `appeal_token`, and every over-cap call receives `429 Too Many Requests` with a `Retry-After` header
+- **AND** no id-token verification is performed and no `appeal_token` is minted for an over-cap call
+
 #### Scenario: A rate-limited refresh does not invalidate the session (leader and followers)
 - **WHEN** the mobile `TokenRefresher` receives `429` from `POST /api/v1/auth/refresh`
 - **THEN** the persisted token pair is kept (the user is not logged out) and `SessionInvalidator.invalidate()` is not called

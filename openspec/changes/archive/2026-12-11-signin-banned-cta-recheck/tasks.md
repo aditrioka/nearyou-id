@@ -33,4 +33,4 @@
 
 ## 6. Archive
 
-- [ ] 6.1 `/opsx:archive`; grep `openspec/specs` for "TBD - created by archiving"
+- [x] 6.1 `/opsx:archive`; grep `openspec/specs` for "TBD - created by archiving"
