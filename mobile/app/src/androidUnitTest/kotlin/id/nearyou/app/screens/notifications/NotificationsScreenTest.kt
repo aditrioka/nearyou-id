@@ -40,6 +40,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
@@ -619,12 +620,12 @@ class NotificationsScreenTest {
                         id = "r1",
                         createdAt = "2026-05-31T11:00:00Z",
                         readAt = "2026-05-31T11:05:00Z",
-                        bodyData = buildJsonObject { put("post_excerpt", "READ_ROW") },
+                        bodyData = buildJsonObject { put("post_excerpt", "ROW_READ") },
                     ),
                     fakeNotification(
                         id = "u1",
                         createdAt = "2026-05-25T08:00:00Z",
-                        bodyData = buildJsonObject { put("post_excerpt", "UNREAD_ROW") },
+                        bodyData = buildJsonObject { put("post_excerpt", "ROW_UNREAD") },
                     ),
                 ),
                 null,
@@ -634,9 +635,9 @@ class NotificationsScreenTest {
             setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(GROUP_EARLIER).fetchSemanticsNodes().isNotEmpty() }
             val y = { text: String -> onNodeWithText(text, substring = true).fetchSemanticsNode().positionInRoot.y }
-            assertTrue(y(GROUP_NEW) < y("UNREAD_ROW"), "Baru heads the unread row")
-            assertTrue(y("UNREAD_ROW") < y(GROUP_EARLIER), "the unread group comes first, though the read row is newer")
-            assertTrue(y(GROUP_EARLIER) < y("READ_ROW"), "Sebelumnya heads the read row")
+            assertTrue(y(GROUP_NEW) < y("ROW_UNREAD"), "Baru heads the unread row")
+            assertTrue(y("ROW_UNREAD") < y(GROUP_EARLIER), "the unread group comes first, though the read row is newer")
+            assertTrue(y(GROUP_EARLIER) < y("ROW_READ"), "Sebelumnya heads the read row")
         }
     }
 
@@ -717,26 +718,34 @@ class NotificationsScreenTest {
 
     // ---- STG-45 (found in the STG-7 staging smoke, 2026-12-11) ----
 
-    // (a) mobile-design-system § "A list stays pinned to the top when items are prepended": a viewer
-    // at the top pulls to refresh and a newer notification arrives. LazyColumn would keep the old first item's
-    // key in view and leave the new row just above the viewport. Asserted on UNCLIPPED positions (boundsInRoot
-    // clamps an off-screen node to the root edge and assertIsDisplayed passes on a sliver).
+    // (a) mobile-design-system § "A list stays pinned to the top when items are prepended": a viewer at the top
+    // pulls to refresh and the reload brings a newer notification. LazyColumn keeps the old first item's key
+    // ("group:EARLIER") in view, so without the pin the new row and its "Baru" header land just above the
+    // viewport. The inbox must overflow the viewport: on a short list the measure pass scrolls back to fill
+    // the space and hides the bug (a one-row version of this test passed with the pin removed). Asserted on
+    // UNCLIPPED positions (boundsInRoot clamps an off-screen node to the root edge).
     @Test
     fun pullToRefresh_aPrependedRow_landsInTheViewportForAViewerAtTheTop() {
         val now = Clock.System.now()
-        val old =
-            fakeNotification(
-                id = "old",
-                readAt = (now - 1.days).toString(),
-                createdAt = (now - 1.days).toString(),
-                bodyData = buildJsonObject { put("post_excerpt", "OLD_EXCERPT") },
-            )
-        installKoin(NotificationsOutcome.Loaded(listOf(old), null))
+        val older =
+            (1..20).map { i ->
+                fakeNotification(
+                    id = "old$i",
+                    readAt = (now - 1.days).toString(),
+                    createdAt = (now - 1.days - i.minutes).toString(),
+                    bodyData = buildJsonObject { put("post_excerpt", "OLD_EXCERPT_$i") },
+                )
+            }
+        installKoin(NotificationsOutcome.Loaded(older, null))
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("OLD_EXCERPT").fetchSemanticsNodes().isNotEmpty() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("OLD_EXCERPT_1").fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(
+                onAllNodesWithText("OLD_EXCERPT_20").fetchSemanticsNodes().isEmpty(),
+                "precondition: the inbox overflows the viewport",
+            )
             val listTop = onNodeWithTag(NOTIFICATIONS_LIST_TAG).fetchSemanticsNode().positionInRoot.y
-            val oldYBefore = onNodeWithText("OLD_EXCERPT").fetchSemanticsNode().positionInRoot.y
+            val oldYBefore = onNodeWithText("OLD_EXCERPT_1").fetchSemanticsNode().positionInRoot.y
 
             val fresh =
                 fakeNotification(
@@ -744,7 +753,7 @@ class NotificationsScreenTest {
                     createdAt = now.toString(),
                     bodyData = buildJsonObject { put("post_excerpt", "FRESH_EXCERPT") },
                 )
-            fake.outcome = NotificationsOutcome.Loaded(listOf(fresh, old), null)
+            fake.outcome = NotificationsOutcome.Loaded(listOf(fresh) + older, null)
             onNodeWithTag(NOTIFICATIONS_LIST_TAG).performTouchInput { swipeDown() }
             waitUntil(timeoutMillis = 5_000) { fake.loadInvocationCount == 2 }
             waitForIdle()
@@ -756,7 +765,7 @@ class NotificationsScreenTest {
                 "the prepended row sits inside the list viewport, not above it",
             )
             assertTrue(
-                onNodeWithText("OLD_EXCERPT").fetchSemanticsNode().positionInRoot.y > oldYBefore,
+                onNodeWithText("OLD_EXCERPT_1").fetchSemanticsNode().positionInRoot.y > oldYBefore,
                 "the older row moved down to make room (the list did not re-anchor on it)",
             )
         }

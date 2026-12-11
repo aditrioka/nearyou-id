@@ -76,7 +76,7 @@
   - an unchanged count on re-entry does not re-fetch.
 - [x] 6.5 `AppShellScreenTest`: a badge lit while away reloads the Notifikasi list on entry, so the row shows, the empty copy is absent, and there are 2 loads.
 - [x] 6.6 `PinToTopOnPrependSourceGuardTest`: `PostFeedList` and `NotificationsScreen` both call the helper, and neither calls `requestScrollToItem` directly.
-- [ ] 6.7 Mutation check: drop the `PinToTopOnPrepend` call from `NotificationList`, confirm the STG-45a screen test fails, then restore it.
+- [x] 6.7 Mutation check: drop the `PinToTopOnPrepend` call from `NotificationList`, confirm the STG-45a screen test fails, then restore it. The first version seeded one row and passed without the pin: a list shorter than the viewport scrolls back to fill the space, which hides the anchoring. The test now seeds 20 rows and asserts they overflow; it fails without the pin.
 
 ## 7. Docs
 
