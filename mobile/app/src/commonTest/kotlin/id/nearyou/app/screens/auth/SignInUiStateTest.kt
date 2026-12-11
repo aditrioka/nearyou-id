@@ -50,22 +50,31 @@ class SignInUiStateTest {
     }
 
     @Test
-    fun `permanent Banned shows the banned banner AND disables the CTA`() {
+    fun `permanent Banned shows the banned banner AND keeps the CTA enabled for a re-check`() {
         // appeal-sign-in-ban-distinction: a null suspended_until ⇒ permanent ban → BANNED banner.
+        // signin-banned-cta-recheck (#648): the CTA stays enabled — a tap re-checks the account.
         val state = signInUiState(SignInOutcome.Banned(suspendedUntil = null), inFlight = false)
         assertEquals(SignInCtaLabel.GOOGLE, state.ctaLabel)
-        assertEquals(false, state.ctaEnabled, "banned CTA must be disabled (tap-rejected)")
+        assertEquals(true, state.ctaEnabled, "a banned CTA re-checks the account")
         assertEquals(SignInErrorBanner.BANNED, state.errorBanner)
     }
 
     @Test
-    fun `suspension Banned shows the suspended banner AND disables the CTA`() {
+    fun `suspension Banned shows the suspended banner AND keeps the CTA enabled for a re-check`() {
         // appeal-sign-in-ban-distinction: a non-null suspended_until ⇒ suspension → SUSPENDED banner
-        // (which pairs with the appeal entry); the CTA is still disabled (tap-rejected).
+        // (which pairs with the appeal entry); the CTA stays enabled (#648).
         val state = signInUiState(SignInOutcome.Banned(Instant.parse("2026-07-03T00:00:00Z")), inFlight = false)
         assertEquals(SignInCtaLabel.GOOGLE, state.ctaLabel)
-        assertEquals(false, state.ctaEnabled, "suspended CTA must be disabled (tap-rejected)")
+        assertEquals(true, state.ctaEnabled, "a suspended CTA re-checks the account")
         assertEquals(SignInErrorBanner.SUSPENDED, state.errorBanner)
+    }
+
+    @Test
+    fun `a re-check in flight from the banned state shows the loading label disabled and no banner`() {
+        val state = signInUiState(SignInOutcome.Banned(suspendedUntil = null), inFlight = true)
+        assertEquals(SignInCtaLabel.LOADING, state.ctaLabel)
+        assertEquals(false, state.ctaEnabled)
+        assertNull(state.errorBanner)
     }
 
     @Test

@@ -14,13 +14,14 @@ import kotlinx.datetime.LocalDate
  * Pass [gate] to make `signInWithGoogle`/`signUpWithGoogle` SUSPEND until it completes — so a
  * ViewModel's single-in-flight guard can be exercised deterministically (a second tap while one is
  * pending at the gate must NOT increment the invocation count). Defaulted `null` = no suspension, so
- * existing call sites are unaffected.
+ * existing call sites are unaffected. [outcome] and [gate] are settable between taps, so a test can
+ * model the account changing server-side before a re-check (#648).
  */
 class FakeAuthFlow(
-    private val outcome: SignInOutcome = SignInOutcome.Success,
+    var outcome: SignInOutcome = SignInOutcome.Success,
     private val signUpOutcome: SignUpOutcome = SignUpOutcome.Success,
     private val authenticated: Boolean = false,
-    private val gate: CompletableDeferred<Unit>? = null,
+    var gate: CompletableDeferred<Unit>? = null,
 ) : AuthFlow {
     var signInInvocationCount: Int = 0
         private set

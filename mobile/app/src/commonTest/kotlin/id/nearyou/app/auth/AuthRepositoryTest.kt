@@ -206,6 +206,30 @@ class AuthRepositoryTest {
             assertEquals("appeal-tok-1", session.peek(), "the limited appeal token is stashed for the appeal screen")
         }
 
+    // signin-banned-cta-recheck (#648): a re-check from the banned screen is a second sign-in on the same
+    // repository. An escalated ban's fresh 403 replaces the held appeal token and re-derives the sub-state.
+    @Test
+    fun `a re-check 403 replaces the held appeal token and re-derives the banned sub-state`() =
+        runTest {
+            val session = AppealSession()
+            val bodies =
+                ArrayDeque(
+                    listOf(
+                        """{"error":{"code":"account_banned"},"appeal_token":"appeal-tok-1","suspended_until":"2026-07-03T00:00:00Z"}""",
+                        """{"error":{"code":"account_banned"},"appeal_token":"appeal-tok-2"}""",
+                    ),
+                )
+            val repo =
+                repository(
+                    FakeGoogleSignInGateway(GoogleSignInResult.Success("g-id", null, null)),
+                    appealSession = session,
+                ) { respond(bodies.removeFirst(), HttpStatusCode.Forbidden, JSON_HEADERS) }
+            assertEquals(SignInOutcome.Banned(Instant.parse("2026-07-03T00:00:00Z")), repo.signInWithGoogle())
+            assertEquals("appeal-tok-1", session.peek())
+            assertEquals(SignInOutcome.Banned(suspendedUntil = null), repo.signInWithGoogle(), "escalated to permanent")
+            assertEquals("appeal-tok-2", session.peek(), "the re-check's fresh appeal token replaces the old one")
+        }
+
     // appeal-decision-notification (#390): a held appeal token means "on the banned sign-in path", so a
     // successful sign-in drops a stale one — otherwise the signed-in appeal-screen read (opened from an
     // appeal_decided notification) would go through the old token instead of the live session.
