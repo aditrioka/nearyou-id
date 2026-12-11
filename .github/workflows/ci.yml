@@ -34,9 +34,10 @@ jobs:
   # gate on this output so docs-tick pushes mid-PR (e.g. `tasks.md` checkbox
   # ticks during /opsx:apply) skip the ~7 min test lane.
   #
-  # Falls back to the cumulative PR diff when `before` is the zero-SHA
-  # (first push to a freshly-opened PR) — the heavy lane runs at least once
-  # for any code-touching PR.
+  # Falls back to the cumulative PR diff when `before` is empty or the
+  # zero-SHA (opened / reopened PR) or no longer in the clone (force-push or
+  # rebase, incl. Dependabot's) — the heavy lane runs at least once for any
+  # code-touching PR. If `git diff` itself fails, the heavy jobs run.
   #
   # NOTE: this is a hand-rolled `git diff + grep` filter with one axis: `code`
   # (per-push docs-only skip). Its second axis, `ios`, went away with the
@@ -65,9 +66,17 @@ jobs:
           if [ -z "$BEFORE" ] || [ "$BEFORE" = "$ZERO_SHA" ]; then
             BEFORE='${{ github.event.pull_request.base.sha }}'
             echo "First push or zero-sha BEFORE → falling back to PR base $BEFORE"
+          elif ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            # A force-push (rebase, incl. Dependabot's) orphans the previous head,
+            # so it isn't in this clone. Diff against the PR base instead, which
+            # keeps a rebased docs-only PR skipping and a code PR running (the
+            # skip was first seen on #224, again on #643).
+            BEFORE='${{ github.event.pull_request.base.sha }}'
+            echo "BEFORE not reachable (force-push) → falling back to PR base $BEFORE"
           fi
           echo "Diff range: $BEFORE..$AFTER"
-          CHANGED=$(git diff --name-only "$BEFORE" "$AFTER" || true)
+          # Fail closed: if the diff itself fails, run the heavy jobs.
+          CHANGED=$(git diff --name-only "$BEFORE" "$AFTER") || CHANGED="(git diff failed)"
           echo "Changed files:"
           echo "$CHANGED"
           # Code = anything NOT in the docs-only allowlist below. This list is
