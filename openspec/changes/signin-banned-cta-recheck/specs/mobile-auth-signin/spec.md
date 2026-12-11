@@ -12,7 +12,7 @@ The `AuthRepository` SHALL map each result from the sign-in flow to a specific U
 
   This resolves issue #187 (`mobile-auth-signin-suspended-user-copy-split`) and the appeal-routing half of #391. The backend differentiation is the `suspended_until` field on the existing `account_banned` 403 — NOT a separate `account_suspended` code (an earlier revision of this requirement hinted at `account_suspended`; that mechanism is superseded — see this change's `design.md` for the rationale). The mobile copy split is keyed on that field; the appeal entry is shown for BOTH sub-states (the permanent-ban support-only routing was retired by `mobile-permanent-ban-appeal`, issue #503). The previous "uniform permanent-ban copy for suspended users" Mobile #3 behavior is removed.
 - **HTTP 401 with `error = "invalid_id_token"`**: emit an error state whose user-facing copy is `stringResource(Res.string.signin_error_token_invalid)` ("Sesi Google bermasalah. Coba lagi."); automatically re-invoke `GoogleSignInClient.signIn()` ONCE; if the re-invocation also produces a 401, remain on the error state and require a manual retry tap. The retry counter SHALL be **screen-state-local** (held in the `SignInScreen`'s composition state) — re-entering `SignInScreen` (e.g., after a process death + relaunch) SHALL reset the counter to zero.
-- **HTTP 5xx, a `403` whose `error` is NOT `"account_banned"` (an edge/WAF block in front of the origin), OR network/IO failure**: emit an error state whose user-facing copy is `stringResource(Res.string.signin_error_network)` ("Tidak bisa terhubung. Periksa koneksi internet kamu."); CTA changes label to "Coba lagi" and re-invokes the full flow on tap.
+- **HTTP 5xx, a `403` whose `error` is NOT `"account_banned"` or a `404` whose `error` is NOT `"user_not_found"` (an edge/WAF response in front of the origin), OR network/IO failure**: emit an error state whose user-facing copy is `stringResource(Res.string.signin_error_network)` ("Tidak bisa terhubung. Periksa koneksi internet kamu."); CTA changes label to "Coba lagi" and re-invokes the full flow on tap.
 - **`GoogleSignInResult.UserCancelled`**: emit no error state (cancellation is not a failure); `SignInScreen` returns to the initial CTA-visible state, or, for a re-check started from a banned sub-state, to that banned sub-state (see the 403 bullet).
 - **`GoogleSignInResult.Failed(message)`**: emit the same `NetworkError` UI state as the HTTP 5xx / network-IO path (user-facing copy `signin_error_network`); the Google ceremony failing pre-backend is operationally indistinguishable from a network failure from the user's perspective; the `message` payload SHOULD be emitted to Sentry / OTel logs (NOT to the user-facing UI) for diagnosis.
 
@@ -62,7 +62,7 @@ There SHALL NOT be a generic "Sign-in failed" fallthrough — every observed res
 
 #### Scenario: User cancellation produces no error state
 
-- **GIVEN** `GoogleSignInClient.signIn()` returns `GoogleSignInResult.UserCancelled`
+- **GIVEN** the screen is in its initial state (no banned sub-state held) AND `GoogleSignInClient.signIn()` returns `GoogleSignInResult.UserCancelled`
 - **WHEN** the `AuthRepository.signInWithGoogle(...)` flow processes the cancellation
 - **THEN** no error message is emitted; the UI state remains in the initial CTA-visible state (no banner, no disabled CTA, no navigation)
 
@@ -88,7 +88,7 @@ There SHALL NOT be a generic "Sign-in failed" fallthrough — every observed res
 
 - **GIVEN** UI state is in a banned sign-in sub-state (suspension OR permanent) with `ctaEnabled = true`, the banned banner and the "Ajukan banding" entry shown
 - **WHEN** the user taps the "Masuk dengan Google" CTA, including after a plain back from the appeal screen while the appeal token is still held
-- **THEN** `AuthRepository.signInWithGoogle()` is entered again (a fresh Google ceremony and `POST /api/v1/auth/signin`) AND while it is in flight the CTA shows the `signin_loading` label disabled AND neither the banned banner nor the "Ajukan banding" entry is shown
+- **THEN** `AuthRepository.signInWithGoogle()` is entered again (a fresh Google ceremony and `POST /api/v1/auth/signin`) AND while it is in flight the CTA shows the `signin_loading` label disabled AND neither the banned banner nor the "Ajukan banding" entry is shown AND an appeal-entry click that still lands (same frame, accessibility) does not open the appeal
 
 #### Scenario: A re-check while still banned refreshes the banned copy
 
@@ -125,6 +125,12 @@ There SHALL NOT be a generic "Sign-in failed" fallthrough — every observed res
 - **GIVEN** a `403` from in front of the origin whose body carries no `error.code = "account_banned"` (for example an HTML edge-block page) for a `GoogleSignInResult.Success`
 - **WHEN** the `AuthRepository.signInWithGoogle(...)` flow processes the response
 - **THEN** the outcome is `NetworkError` (copy `signin_error_network`), NOT a banned sub-state, AND no appeal token is stashed
+
+#### Scenario: A 404 without user_not_found is the network state, not a signup
+
+- **GIVEN** a `404` from in front of the origin whose body carries no `error.code = "user_not_found"` for a `GoogleSignInResult.Success`, while an appeal token is held
+- **WHEN** the `AuthRepository.signInWithGoogle(...)` flow processes the response
+- **THEN** the outcome is `NetworkError` (copy `signin_error_network`), NOT `NoAccount`, AND no navigation to `AgeGateRoute` is emitted AND the held appeal token is kept
 
 #### Scenario: No error-state UI renders Google email or displayName
 

@@ -163,7 +163,7 @@ class SignInViewModelTest {
     }
 
     private fun SignInViewModel.assertUsableCleanSignIn() {
-        assertTrue(uiState.value.ctaEnabled, "the returned-to CTA is usable")
+        assertTrue(uiState.value.ctaEnabled, "the initial-state CTA is enabled")
         assertFalse(uiState.value.showAppealEntry, "no stale appeal entry")
         assertNull(uiState.value.errorBanner, "no stale banned banner")
         assertNull(uiState.value.navigation)
@@ -221,6 +221,9 @@ class SignInViewModelTest {
             advanceUntilIdle()
             val gate = CompletableDeferred<Unit>()
             fake.gate = gate
+            // A Cancelled result keeps the banned state only if the in-flight appeal click below left the
+            // banned outcome alone, so this discriminates a guard that runs after clearBannedOutcome().
+            fake.outcome = SignInOutcome.Cancelled
             viewModel.onSignInClick()
             advanceUntilIdle()
             assertEquals(SignInCtaLabel.LOADING, viewModel.uiState.value.ctaLabel)
@@ -302,6 +305,16 @@ class SignInViewModelTest {
             assertFalse(viewModel.uiState.value.showAppealEntry)
             assertEquals(SignInCtaLabel.GOOGLE, viewModel.uiState.value.ctaLabel)
             assertTrue(viewModel.uiState.value.ctaEnabled)
+            assertNull(viewModel.uiState.value.navigation)
+        }
+
+    @Test
+    fun aCancelledReCheck_keepsThePermanentBannedState() =
+        runTest(dispatcher) {
+            val viewModel = bannedThenReChecked(SignInOutcome.Cancelled, suspendedUntil = null)
+            assertEquals(SignInErrorBanner.BANNED, viewModel.uiState.value.errorBanner)
+            assertTrue(viewModel.uiState.value.showAppealEntry)
+            assertNull(viewModel.uiState.value.navigation)
         }
 
     @Test

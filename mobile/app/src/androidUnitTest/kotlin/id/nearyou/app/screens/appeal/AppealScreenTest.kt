@@ -376,7 +376,7 @@ class AppealScreenTest {
         onNodeWithTag(SIGNIN_APPEAL_TAG).assertDoesNotExist()
         onNodeWithText(CTA_GOOGLE).assertIsEnabled().performClick()
         waitForIdle()
-        assertEquals(2, authFlow.signInInvocationCount, "the re-route lands on a sign-in the user can actually use")
+        assertEquals(2, authFlow.signInInvocationCount, "the fresh sign-in's CTA still runs the sign-in flow")
     }
 
     @Test

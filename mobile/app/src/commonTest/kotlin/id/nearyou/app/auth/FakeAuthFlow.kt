@@ -5,8 +5,8 @@ import kotlinx.datetime.LocalDate
 
 /**
  * Test-only [AuthFlow] for screen + ViewModel tests. Returns a pre-programmed [SignInOutcome] /
- * [SignUpOutcome] and tracks invocation counts so tests can assert (non-)entry: the
- * Banned-CTA-tap-rejection scenario asserts the sign-in ceremony is NOT entered, and the Mobile #4
+ * [SignUpOutcome] and tracks invocation counts so tests can assert (non-)entry: the banned-CTA
+ * re-check scenarios assert the sign-in ceremony IS re-entered (#648), and the Mobile #4
  * age-gate tests assert `signUpWithGoogle` is NOT auto-fired on screen entry (spec § "Entering
  * AgeGateScreen does not re-invoke the Google ceremony"). `isAuthenticated()` returns a fixed
  * value for `RootRouterScreen` routing tests.

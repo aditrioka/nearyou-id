@@ -227,7 +227,9 @@ class AuthRepository(
                     // the age-gate/signup flow (Mobile #4 MODIFIED routing). The screen navigates
                     // to AgeGateScreen; no on-SignInScreen banner. A re-check from the banned screen
                     // (#648) can land here (account deleted meanwhile): drop the stale appeal token.
-                    api.status == 404 -> {
+                    // Only the backend's `user_not_found` 404 is this signal; any other 404 (an edge
+                    // misroute) falls through to the connectivity state below.
+                    api.status == 404 && api.code == "user_not_found" -> {
                         appealSession.clear()
                         SignInOutcome.NoAccount(idToken)
                     }

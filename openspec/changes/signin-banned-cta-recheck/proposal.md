@@ -18,8 +18,9 @@ The operator decided on 2026-12-11 to enable the CTA so a tap re-checks the acco
   - A cancelled re-check (the account picker dismissed) keeps the banned state, because nothing was re-checked.
   - While a re-check is in flight, the CTA shows `signin_loading` disabled and the banner and the appeal entry are hidden.
 - **Unchanged**: a plain back from the appeal still returns to the banned state (#587). The appeal's re-sign-in exits still consume the banned outcome when they drop the appeal token, so no stale ban shows after an approved decision.
-- **Sign-in `403`/`404` mapping (found in review)**: only a `403` with `error = "account_banned"` maps to a banned sub-state, as the spec already says; any other `403` (an edge/WAF block in front of the origin) is now the network state instead of ban copy. A `404` re-check drops the held appeal token.
-- **Backend**: no code change. A new route test pins that a banned caller's repeated `/signin` calls are capped like any caller (`403` with a fresh appeal token within the cap, `429` past it, no token minted).
+- **Sign-in `403`/`404` mapping (found in review)**: only a `403` with `error = "account_banned"` maps to a banned sub-state, and only a `404` with `error = "user_not_found"` routes to the age gate, as the spec already says. Any other `403`/`404` (an edge/WAF response in front of the origin) is now the network state instead of ban copy or a signup. A `user_not_found` re-check drops the held appeal token.
+- **Appeal entry in flight**: `onAppealOpened()` refuses while a re-check is in flight, so a same-frame or accessibility click cannot open the appeal underneath a re-check that may navigate Home.
+- **Backend**: no code change. A new route test pins that a banned caller's repeated `/signin` calls are capped like any caller (`403` with an appeal token within the cap, `429` past it, no token minted).
 - **Docs**: `docs/03-UX-Design.md` § Suspension UX describes the enabled re-check CTA.
 
 ## Capabilities
@@ -36,11 +37,13 @@ None.
 
 ## Impact
 
-- **Code**: `mobile/app/.../screens/auth/SignInUiState.kt` (the banned mapping), `SignInViewModel.kt` (appeal entry hidden in flight; a cancelled re-check keeps the banned outcome), `SignInScreen.kt` (comments only), `auth/AuthRepository.kt` (the `account_banned` code check and the `404` token clear).
+- **Code**: `mobile/app/.../screens/auth/SignInUiState.kt` (the banned mapping), `SignInViewModel.kt` (appeal entry hidden in flight; a cancelled re-check keeps the banned outcome), `SignInScreen.kt` (opens the appeal only when the VM allows it), `auth/AuthRepository.kt` (the `account_banned` / `user_not_found` code checks and the `404` token clear), `appeal/AppealSession.kt` (KDoc).
 - **Tests**:
   - `SignInUiStateTest`, `SignInViewModelTest`, `SignInScreenTest`: banned CTA assertions flip to enabled, and the re-check scenarios are added.
   - `FakeAuthFlow`: its outcome becomes settable between taps.
-  - `AuthRepositoryTest`: a re-check `403` replaces the held token; a re-check `404` drops it; a non-ban `403` maps to `NetworkError`.
+  - `AuthRepositoryTest`: a re-check `403` replaces the held token (suspension → permanent → new suspension); a re-check `404` drops it; a non-ban `403` and a non-`user_not_found` `404` map to `NetworkError`.
+  - `AppealScreenTest`: the real-NavHost back-from-appeal case re-checks instead of asserting a disabled CTA.
+- **Tooling**: `.claude/skills/verify-loop/SKILL.md` records the local real-Google sign-in recipe and the account-picker masking used for this change's evidence.
   - `AuthEndpointRateLimitTest`: a new banned-over-cap case.
 - **APIs / schema / dependencies / strings**: none. No migration, no new route, no new string, no new library.
 - **Admin**: none.

@@ -197,7 +197,7 @@ class AuthRepositoryTest {
                     appealSession = session,
                 ) {
                     respond(
-                        """{"error":{"code":"account_banned"},"appeal_token":"appeal-tok-1"}""",
+                        """{"error":{"code":"account_banned","message":"Account is banned."},"appeal_token":"appeal-tok-1"}""",
                         HttpStatusCode.Forbidden,
                         JSON_HEADERS,
                     )
@@ -217,6 +217,7 @@ class AuthRepositoryTest {
                     listOf(
                         """{"error":{"code":"account_banned"},"appeal_token":"appeal-tok-1","suspended_until":"2026-07-03T00:00:00Z"}""",
                         """{"error":{"code":"account_banned"},"appeal_token":"appeal-tok-2"}""",
+                        """{"error":{"code":"account_banned"},"appeal_token":"appeal-tok-3","suspended_until":"2026-08-01T00:00:00Z"}""",
                     ),
                 )
             val repo =
@@ -228,6 +229,8 @@ class AuthRepositoryTest {
             assertEquals("appeal-tok-1", session.peek())
             assertEquals(SignInOutcome.Banned(suspendedUntil = null), repo.signInWithGoogle(), "escalated to permanent")
             assertEquals("appeal-tok-2", session.peek(), "the re-check's fresh appeal token replaces the old one")
+            assertEquals(SignInOutcome.Banned(Instant.parse("2026-08-01T00:00:00Z")), repo.signInWithGoogle(), "a new suspension")
+            assertEquals("appeal-tok-3", session.peek())
         }
 
     // signin-banned-cta-recheck (#648): a re-check that finds no account (deleted meanwhile) drops the
@@ -248,16 +251,39 @@ class AuthRepositoryTest {
     // Only the backend's account_banned 403 is a ban: an edge/WAF 403 (no account_banned code) is the
     // connectivity state, never ban copy, and stashes no appeal token.
     @Test
-    fun `a 403 without the account_banned code maps to NetworkError, not Banned`() =
+    fun `a 403 without the account_banned code maps to NetworkError not Banned`() =
         runTest {
             val session = AppealSession()
+            val htmlPageNext = ArrayDeque(listOf(true, false))
             val repo =
                 repository(
                     FakeGoogleSignInGateway(GoogleSignInResult.Success("g-id", null, null)),
                     appealSession = session,
-                ) { respond("<html>Forbidden</html>", HttpStatusCode.Forbidden) }
+                ) {
+                    if (htmlPageNext.removeFirst()) {
+                        respond("<html>Forbidden</html>", HttpStatusCode.Forbidden)
+                    } else {
+                        respond("""{"error":{"code":"forbidden"},"appeal_token":"x"}""", HttpStatusCode.Forbidden, JSON_HEADERS)
+                    }
+                }
+            assertEquals(SignInOutcome.NetworkError, repo.signInWithGoogle(), "an HTML edge-block page")
+            assertEquals(SignInOutcome.NetworkError, repo.signInWithGoogle(), "a JSON 403 that is not account_banned")
+            assertNull(session.peek(), "no appeal token from a non-ban 403, even one carrying the field")
+        }
+
+    // Only the backend's user_not_found 404 routes to signup: an edge 404 is the connectivity state and
+    // keeps a held appeal token.
+    @Test
+    fun `a 404 without the user_not_found code maps to NetworkError not NoAccount`() =
+        runTest {
+            val session = AppealSession().apply { set("appeal-tok-1") }
+            val repo =
+                repository(
+                    FakeGoogleSignInGateway(GoogleSignInResult.Success("g-id", null, null)),
+                    appealSession = session,
+                ) { respond("<html>Not Found</html>", HttpStatusCode.NotFound) }
             assertEquals(SignInOutcome.NetworkError, repo.signInWithGoogle())
-            assertNull(session.peek(), "no appeal token from a non-ban 403")
+            assertEquals("appeal-tok-1", session.peek(), "an edge 404 is not a re-check result: the token stays")
         }
 
     // appeal-decision-notification (#390): a held appeal token means "on the banned sign-in path", so a

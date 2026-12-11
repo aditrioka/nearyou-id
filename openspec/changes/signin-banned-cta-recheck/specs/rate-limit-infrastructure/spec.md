@@ -61,7 +61,7 @@ The binding SHALL fail soft: when the rate limiter is the NoOp / unconfigured-Re
 
 #### Scenario: A banned user's repeated sign-ins are capped like any caller
 - **WHEN** a banned/suspended user calls `POST /api/v1/auth/signin` more times than the signin cap within the window from the same hashed IP (e.g. repeated re-check taps on the mobile banned sign-in screen, per `mobile-auth-signin`)
-- **THEN** each call within the cap receives the `403` with a newly issued `appeal_token`, and every over-cap call receives `429 Too Many Requests` with a `Retry-After` header
+- **THEN** each call within the cap receives the `403` with an `appeal_token`, and every over-cap call receives `429 Too Many Requests` with a `Retry-After` header
 - **AND** no id-token verification is performed and no `appeal_token` is minted for an over-cap call
 
 #### Scenario: A rate-limited refresh does not invalidate the session (leader and followers)
