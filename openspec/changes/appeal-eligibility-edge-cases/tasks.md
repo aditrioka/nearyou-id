@@ -78,7 +78,7 @@
 - [x] 7.1 Gate green: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`.
 - [x] 7.2 Four-lens review (general / security-and-invariant / OpenSpec / test-coverage, at most 2 sub-agents in flight). Apply findings; record `Review findings applied` in the PR body.
 - [x] 7.3 Local E2E with before/after evidence. Admin: the CSAM chip, an admin 403 / owner approve, an escalation superseding the queue row. App: a suspended user appeals, gets escalated, and sees the form again.
-- [ ] 7.4 Staging branch deploy + smoke (operator go-ahead; restore `@smoketest_adi` after any ban test).
+- [x] 7.4 Staging branch deploy + smoke (operator go-ahead; restore `@smoketest_adi` after any ban test).
 - [ ] 7.5 CI green (`ios-test` is a manual workflow since #638 and this change has no mobile diff); PR title and body current; archive.
 
 ## 8. Found-while
