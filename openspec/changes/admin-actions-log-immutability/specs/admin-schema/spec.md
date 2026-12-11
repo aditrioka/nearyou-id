@@ -16,7 +16,7 @@ The only sanctioned bypasses SHALL be:
 - the table owner's `ALTER TABLE admin_actions_log DISABLE TRIGGER …`, in a reviewed one-off (e.g. an approved retention purge), never from application code;
 - on the local/CI test database only, a superuser session's `SET session_replication_role = replica`, scoped to a test-cleanup block and restored before the connection is reused.
 
-`admin_app` SHALL NOT be able to use either bypass: it owns no table, is not a superuser, and is refused `SET session_replication_role` (SQLSTATE `42501`). The main API role, as table owner, keeps the `DISABLE TRIGGER` DDL capability until the planned role split (`main_app` / `flyway_migrator`, `openspec/project.md` § Coding Conventions, tracked in #657); application source SHALL NOT issue `DISABLE TRIGGER` or `session_replication_role`.
+`admin_app` SHALL NOT be able to use either bypass: it owns no table, is not a superuser, and is refused `SET session_replication_role` (SQLSTATE `42501`). The main API role, as table owner, keeps the `DISABLE TRIGGER` DDL capability, and on Supabase also `SET session_replication_role` (allowed to the privileged `postgres` role by `supautils`), until the planned role split (`main_app` / `flyway_migrator`, `openspec/project.md` § Coding Conventions, tracked in #657); application source SHALL NOT issue `DISABLE TRIGGER` or `session_replication_role`.
 
 #### Scenario: UPDATE of an audit row is rejected for the table owner
 - **GIVEN** an `admin_actions_log` row

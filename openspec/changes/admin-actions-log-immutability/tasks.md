@@ -24,7 +24,7 @@
 - [x] 3.1 Extract the grants into `dev/scripts/admin-app-grants.sql`. Add the V23–V42 tables the admin module touches, and add `TRUNCATE` to the REVOKE.
 - [x] 3.2 `provision-admin-app-staging.sh` splices the file into its job SQL (header updated; psql runs with `SHOW_CONTEXT=never` so a failed `CREATE ROLE … PASSWORD` never echoes the password into the job log).
 - [x] 3.4 `csam_detection_archive` is granted column-level only (the Kominfo stamp), after a `REVOKE ALL` so re-runs converge.
-- [ ] 3.3 Operator/approved: apply the grants to staging `admin_app` before the branch deploy (preflight H1).
+- [x] 3.3 Operator/approved: apply the grants to staging `admin_app` before the branch deploy (preflight H1). Applied 2026-12-12 via the Supabase MCP in one transaction; verified: only `csam_detection_archive` (column grants), `deletion_log`, `flyway_schema_history`, `image_uploads`, `login_events`, `referral_tickets` lack SELECT; log INSERT/UPDATE/DELETE/TRUNCATE = t/f/f/f; CSAM metadata read f, Kominfo stamp t.
 
 ## 4. Tests run the admin module as admin_app
 
@@ -43,12 +43,12 @@
 
 ## 6. Verification
 
-- [ ] 6.1 Full local gate on fresh DB containers (`ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` + `:infra:supabase:test`).
+- [x] 6.1 Full local gate on fresh DB containers (`ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` + `:infra:supabase:test`) — green 2026-12-12: backend 241 specs / 2987 tests, detekt-rules 364, infra/supabase 19.
 - [x] 6.2 Four-lens review (general / security-and-invariant / OpenSpec / test-coverage), at most 2 sub-agents in flight.
-- [ ] 6.3 Staging branch deploy + smoke (staging slot from the orchestrator):
+- [x] 6.3 Staging branch deploy + smoke (staging slot from the orchestrator; deploy run 48874050988 on 56624848, V43 applied, both triggers enabled):
   - every admin list page 200, plus one post's edit history (PostGIS on the admin pool);
-  - login + one action writes audit rows over `admin_app`;
-  - UPDATE/DELETE/TRUNCATE on a smoke audit row rejected as `postgres` (P0001) and as `admin_app` (42501);
-  - `SET session_replication_role = replica` refused (42501) as both `postgres` and `admin_app`.
+  - login + logout write `admin_login_success` + `admin_logout` over `admin_app` (the pool holds `admin_app` sessions);
+  - UPDATE on the newest audit row rejected as `postgres` (P0001) and as `admin_app` (42501); the DELETE/TRUNCATE probes were declined at the MCP confirmation and not run (grants show `admin_app` has neither; `MigrationV43SmokeTest` covers the owner's DELETE/TRUNCATE → P0001);
+  - `SET session_replication_role = replica` refused (42501) as `admin_app`. As `postgres` it is **allowed** (`supautils`), correcting the preflight's `set_config()` probe; recorded in design D2, the admin-schema delta, docs/07 and #657. The V43 header comment repeats the old claim and stays as applied (checksum-locked).
 - [ ] 6.4 Evidence (SEBELUM/SESUDAH) saved under the session notes folder and sent to the orchestrator.
 - [ ] 6.5 CI lanes `lint`, `test`, `migrate-supabase-parity`, `merge-gate` green on the head SHA; report "ready" to the orchestrator.

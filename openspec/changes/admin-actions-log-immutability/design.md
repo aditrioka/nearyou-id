@@ -13,7 +13,7 @@ Read-only checks on staging (2026-12-11):
 - The role exists and the REVOKE holds.
 - The role has **no privileges** on 13 tables added after its 2026-05-17 provisioning, 8 of which the admin module uses.
 - RLS is off on every public table.
-- `postgres` cannot `SET session_replication_role` (42501).
+- `postgres` is refused `set_config('session_replication_role', …)` (42501). The staging smoke later showed the plain `SET session_replication_role` statement *is* allowed: Supabase's `supautils` lists it in the privileged role's allowed configs (see D2).
 - The slot holds `postgresql://admin_app:***@db.<ref>.supabase.co:5432/postgres?sslmode=require`, the same direct host as the main `DB_URL`.
 
 ## Goals / Non-Goals
@@ -35,7 +35,7 @@ Read-only checks on staging (2026-12-11):
 
 *Alternative considered:* a statement-level trigger for UPDATE/DELETE. It would reject even zero-row statements, which buys nothing and breaks idempotent cleanup predicates. Rejected.
 
-**D2 — Break-glass is the owner's `DISABLE TRIGGER`.** A future approved purge (retention is "1 year minimum") runs `ALTER TABLE admin_actions_log DISABLE TRIGGER admin_actions_log_immutable` as the table owner in a reviewed one-off. That is DDL `admin_app` cannot run. No GUC-based bypass is offered: any role can set a custom GUC, which would hand `admin_app` the key. Test cleanup uses `session_replication_role = replica`. That is superuser-only and session-scoped, so parallel specs never see the trigger off. The helper restores `DEFAULT` in `finally` so a pooled connection never leaks the bypass.
+**D2 — Break-glass is the owner's `DISABLE TRIGGER`.** A future approved purge (retention is "1 year minimum") runs `ALTER TABLE admin_actions_log DISABLE TRIGGER admin_actions_log_immutable` as the table owner in a reviewed one-off. That is DDL `admin_app` cannot run. No GUC-based bypass is offered: any role can set a custom GUC, which would hand `admin_app` the key. Test cleanup uses `session_replication_role = replica`. That is superuser-only on plain Postgres and session-scoped, so parallel specs never see the trigger off. On Supabase, `supautils` also lets the privileged `postgres` role `SET` it, so there the table owner holds two bypasses (this and the DDL), both closed by moving the runtime off `postgres` (#657); `admin_app` holds neither. The helper restores `DEFAULT` in `finally` so a pooled connection never leaks the bypass.
 
 **D3 — The admin pool is required where it matters.** The pool is resolved through `SecretResolver.resolve("admin-app-db-connection-string")`, the secrets convention: the deploy binds the env var.
 

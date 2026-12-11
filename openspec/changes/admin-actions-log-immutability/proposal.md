@@ -47,6 +47,6 @@ None.
 - **Operator steps:**
   - Staging grants must be applied before the branch deploy, by re-running the provisioning script or applying the same GRANTs via the Supabase MCP with approval.
   - A production `admin_app` role and `admin-app-db-connection-string` slot must exist before the first production deploy (Bucket 2).
-- **Staging behaviour change:** once V43 is applied, no session can `DELETE FROM admin_actions_log` on staging. Supabase's `postgres` cannot set `session_replication_role`, so the only break-glass is the owner's `ALTER TABLE … DISABLE TRIGGER`. Smoke teardowns leave audit rows and deactivate temp admins instead.
+- **Staging behaviour change:** once V43 is applied, no session can `DELETE FROM admin_actions_log` on staging. The sanctioned break-glass is the owner's `ALTER TABLE … DISABLE TRIGGER` in a reviewed one-off. (Supabase's `supautils` also lets `postgres` run `SET session_replication_role`, an owner-level bypass application code never issues; #657 removes both from the runtime role.) Smoke teardowns leave audit rows and deactivate temp admins instead.
 
 Closes #546.
