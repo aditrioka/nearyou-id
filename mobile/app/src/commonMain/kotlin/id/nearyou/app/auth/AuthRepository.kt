@@ -225,9 +225,16 @@ class AuthRepository(
                 when {
                     // 404 user_not_found is NOT an error — carry the verified Google id_token into
                     // the age-gate/signup flow (Mobile #4 MODIFIED routing). The screen navigates
-                    // to AgeGateScreen; no on-SignInScreen banner.
-                    api.status == 404 -> SignInOutcome.NoAccount(idToken)
-                    api.status == 403 -> {
+                    // to AgeGateScreen; no on-SignInScreen banner. A re-check from the banned screen
+                    // (#648) can land here (account deleted meanwhile): drop the stale appeal token.
+                    api.status == 404 -> {
+                        appealSession.clear()
+                        SignInOutcome.NoAccount(idToken)
+                    }
+                    // Only the backend's `account_banned` 403 is a ban; any other 403 (an edge/WAF
+                    // block in front of the origin) falls through to the connectivity state below
+                    // instead of showing ban copy to a user who isn't banned.
+                    api.status == 403 && api.code == "account_banned" -> {
                         // Stash the limited appeal token (when present) so the appeal screen can submit.
                         // Capture is sub-state-independent — done BEFORE the suspension/permanent branch.
                         api.appealToken?.let { appealSession.set(it) }

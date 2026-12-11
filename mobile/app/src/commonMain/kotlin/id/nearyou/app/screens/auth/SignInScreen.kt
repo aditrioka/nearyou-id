@@ -166,10 +166,7 @@ fun SignInScreen(
         // stashed from the 403 body).
         if (uiState.showAppealEntry) {
             TextButton(
-                onClick = {
-                    viewModel.onAppealOpened()
-                    onOpenAppeal()
-                },
+                onClick = { if (viewModel.onAppealOpened()) onOpenAppeal() },
                 modifier = Modifier.padding(top = 8.dp).testTag(SIGNIN_APPEAL_TAG),
             ) {
                 Text(text = stringResource(Res.string.appeal_title))

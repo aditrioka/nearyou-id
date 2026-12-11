@@ -190,6 +190,16 @@ Many commands here mutate local/shared state — touch only what you own:
 - **A branch's NEW `V<N>` Flyway-applies to the SHARED dev DB at boot/test — clean it up:** the dev `nearyouid-dev-postgres` is shared across worktrees; leaving your branch-only `V<N>` in `flyway_schema_history` fails another branch's `flyway validate` ("applied migration `<N>` not resolved locally"). After a migration verify (or any Flyway-booting test run), restore: delete seed rows, `DROP TABLE <newtable> CASCADE`, `DELETE FROM flyway_schema_history WHERE version='<N>'`.
 - **`adb pull` right after `installDevDebug` can race the install and fetch the PRE-install APK** — the stale-tree dex grep then screams "stale" against a genuinely fresh build. The install path hash (`pm path`) changes per install; re-resolve `pm path` + re-pull before concluding stale. Also: CMP resource strings live in `composeResources/` blobs, NOT dex — stale-check on a CLASS symbol (`grep -ac <NewViewModel> classes*.dex`), never on UI copy.
 - **R2-backed ready/download legs can't happy-path locally:** no local R2 creds → `NoOpObjectStore` → presign fail-softs → the wire returns the ready state WITHOUT the signed URL (data-export `GET` → `status=ready`, no `downloadUrl`) → the client renders its defensive/Unavailable path, not the download affordance. That IS a legitimate live test of the defensive path; the happy-path render is owed to Robolectric (fake flow) or staging.
+- **Real Google sign-in against a LOCAL backend (ban/suspension/re-check flows, no staging slot):**
+  - The `dev` flavor's OAuth client has no real accounts on the AVD, so use `stagingDebug` from a scratch worktree, never committed. Point the staging `API_BASE_URL` at `http://10.0.2.2:<port>`, copy `src/dev/res/xml/network_security_config.xml` into `src/stagingDebug/res/xml/`, and add `android:networkSecurityConfig` to the stagingDebug manifest.
+  - Boot the Ktor dist with `GOOGLE_CLIENT_IDS=<the staging server client id>` so the real ID token verifies.
+  - A first sign-in 404s. Raise the `AuthRoutes` logger to DEBUG (a `-Dlogback.configurationFile` override) to get its `signin no-account … sub_hash=` line. Seed `users.google_id_hash` with that hash, then flip `is_banned`/`suspended_until` by SQL between taps.
+  - In zsh, wrap `docker exec … psql` in a function: `PG="docker exec …"; $PG "…"` doesn't word-split and silently fails with "command not found".
+- **Recordings of a real Google sign-in show the account email in the picker, so mask it before sharing:**
+  - Find the picker windows from the grey scrim, e.g. ffmpeg `fps=10` frames plus a Pillow pixel-brightness check at a corner.
+  - Overlay an opaque Pillow PNG over the sheet with `overlay=…:enable='between(t,a,b)+…'`, padding each window by 0.3 s.
+  - Re-scan every output frame for scrim-without-mask. Other dialogs (e.g. location) also raise a scrim, so eyeball those hits.
+  - `uiautomator` exposes Compose `Text` nodes by `text=`, so tap by bounds-center. Its `enabled=` reflects the text node, not the button.
 
 ---
 

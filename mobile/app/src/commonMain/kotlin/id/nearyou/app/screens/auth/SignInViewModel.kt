@@ -53,7 +53,7 @@ data class SignInScreenUiState(
  * one-shot, and clears the consumed outcome so a system-back to a retained `SignInRoute` lands on a clean
  * initial screen (the `SignInScreen.kt` `outcome = null` precedent).
  *
- * The banned outcome lasts while its [AppealSession] token is held (#581): a back from the appeal keeps the
+ * The banned outcome lasts until its [AppealSession] token drops or a re-check replaces it (#581, #648): a back from the appeal keeps the
  * banned banner + appeal entry, while the appeal's re-sign-in exits (a rejected token, an approved decision)
  * drop the token and so consume the outcome — this entry survives the appeal's `replaceAll(SignInRoute)`
  * (same content key), and must then not show the stale ban. The banned CTA stays enabled (#648): a tap
@@ -139,10 +139,14 @@ class SignInViewModel(
         }
     }
 
-    /** "Ajukan banding" tapped. With no token held (a 403 without one) the appeal can only re-route to
-     *  re-sign-in, and no drop will come, so the banned outcome is consumed now. */
-    fun onAppealOpened() {
+    /** "Ajukan banding" tapped; returns whether the screen may open the appeal. Refused while a re-check is
+     *  in flight (#648): the entry is hidden then, but a same-frame or accessibility click could still land,
+     *  and a `200` would navigate Home underneath the appeal. With no token held (a 403 without one) the
+     *  appeal can only re-route to re-sign-in, and no drop will come, so the banned outcome is consumed now. */
+    fun onAppealOpened(): Boolean {
+        if (state.value.inFlight) return false
         if (appealSession.peek() == null) clearBannedOutcome()
+        return true
     }
 
     /** One-shot consumer (docs/11 §2.2): the screen calls this after invoking the matching nav callback. */

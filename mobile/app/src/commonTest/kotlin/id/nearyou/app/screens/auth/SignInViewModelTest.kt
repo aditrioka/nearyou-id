@@ -227,6 +227,7 @@ class SignInViewModelTest {
             assertFalse(viewModel.uiState.value.ctaEnabled, "in flight: the CTA is disabled")
             assertNull(viewModel.uiState.value.errorBanner, "in flight: no banner")
             assertFalse(viewModel.uiState.value.showAppealEntry, "in flight: the appeal cannot be opened")
+            assertFalse(viewModel.onAppealOpened(), "in flight: a same-frame or a11y appeal click is refused")
             gate.complete(Unit)
             advanceUntilIdle()
             assertEquals(SignInErrorBanner.SUSPENDED, viewModel.uiState.value.errorBanner)
@@ -249,6 +250,33 @@ class SignInViewModelTest {
             val viewModel = bannedThenReChecked(SignInOutcome.Success, suspendedUntil = null)
             assertEquals(SignInNavTarget.Home, viewModel.uiState.value.navigation)
             assertFalse(viewModel.uiState.value.showAppealEntry)
+        }
+
+    @Test
+    fun aReCheckSuccess_dropsTheHeldTokenMidFlight_andGoesHome() =
+        runTest(dispatcher) {
+            // The real order (#648): the repository clears the held appeal token BEFORE it returns Success,
+            // so the token drop (which consumes the banned outcome) lands while the re-check is in flight.
+            val session = AppealSession()
+            val fake = FakeAuthFlow(outcome = SignInOutcome.Banned(SUSPENDED_UNTIL))
+            val viewModel = vm(authFlow = fake, appealSession = session)
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            session.set("appeal-tok-1")
+            viewModel.onSignInClick()
+            advanceUntilIdle()
+            val gate = CompletableDeferred<Unit>()
+            fake.gate = gate
+            fake.outcome = SignInOutcome.Success
+            viewModel.onSignInClick()
+            advanceUntilIdle()
+            session.clear()
+            advanceUntilIdle()
+            assertEquals(SignInCtaLabel.LOADING, viewModel.uiState.value.ctaLabel, "the drop does not end the re-check")
+            assertNull(viewModel.uiState.value.errorBanner)
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(SignInNavTarget.Home, viewModel.uiState.value.navigation)
+            assertNull(viewModel.uiState.value.errorBanner, "no stale ban on the way Home")
         }
 
     @Test

@@ -230,6 +230,36 @@ class AuthRepositoryTest {
             assertEquals("appeal-tok-2", session.peek(), "the re-check's fresh appeal token replaces the old one")
         }
 
+    // signin-banned-cta-recheck (#648): a re-check that finds no account (deleted meanwhile) drops the
+    // appeal token held from the earlier banned attempt.
+    @Test
+    fun `a re-check 404 drops the held appeal token`() =
+        runTest {
+            val session = AppealSession().apply { set("appeal-tok-stale") }
+            val repo =
+                repository(
+                    FakeGoogleSignInGateway(GoogleSignInResult.Success("g-id", null, null)),
+                    appealSession = session,
+                ) { respond("""{"error":{"code":"user_not_found"}}""", HttpStatusCode.NotFound, JSON_HEADERS) }
+            assertEquals(SignInOutcome.NoAccount("g-id"), repo.signInWithGoogle())
+            assertNull(session.peek(), "a 404 re-check clears the stale appeal token")
+        }
+
+    // Only the backend's account_banned 403 is a ban: an edge/WAF 403 (no account_banned code) is the
+    // connectivity state, never ban copy, and stashes no appeal token.
+    @Test
+    fun `a 403 without the account_banned code maps to NetworkError, not Banned`() =
+        runTest {
+            val session = AppealSession()
+            val repo =
+                repository(
+                    FakeGoogleSignInGateway(GoogleSignInResult.Success("g-id", null, null)),
+                    appealSession = session,
+                ) { respond("<html>Forbidden</html>", HttpStatusCode.Forbidden) }
+            assertEquals(SignInOutcome.NetworkError, repo.signInWithGoogle())
+            assertNull(session.peek(), "no appeal token from a non-ban 403")
+        }
+
     // appeal-decision-notification (#390): a held appeal token means "on the banned sign-in path", so a
     // successful sign-in drops a stale one — otherwise the signed-in appeal-screen read (opened from an
     // appeal_decided notification) would go through the old token instead of the live session.
