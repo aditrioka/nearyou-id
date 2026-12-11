@@ -50,6 +50,7 @@
 - [x] 6.1 `FakeNotificationsFlow`: a public mutable `outcome` plus a `loadGate: CompletableDeferred<Unit>?` that holds `loadFirstPage` open.
 - [x] 6.2 `NotificationsUiStateTest` (commonTest):
   - group order and server order;
+  - an old unread row sits above newer read rows;
   - an empty group has no header;
   - a row marked read moves to Sebelumnya;
   - `createdAt` is carried;
@@ -65,6 +66,7 @@
 - [x] 6.4 `NotificationsScreenTest` (Robolectric):
   - Baru/Sebelumnya headers;
   - an all-read inbox shows only Sebelumnya;
+  - mark-all-read empties Baru into Sebelumnya;
   - type icon containers;
   - the "Kemarin" label;
   - the STG-45a prepend lands in the viewport (unclipped `positionInRoot` at or below the list top);

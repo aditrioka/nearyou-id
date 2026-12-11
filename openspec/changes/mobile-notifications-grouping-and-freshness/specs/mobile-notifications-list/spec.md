@@ -10,6 +10,10 @@ Each group SHALL keep the server's newest-first order. A group with no rows SHAL
 
 The grouping SHALL be computed in the Compose-free projection: `NotificationsUiState.Content.groups`, derived from `rows` by a pure `groupNotificationRows(rows)`. That keeps it deterministic and unit-testable in commonTest.
 
+The canonical source for this grouping is mockup frame 4. `docs/02`, `docs/03` and the shipped specs carry no grouping rule, and the operator chose the frame-4 layout literally on 2026-12-11. Two consequences of grouping by read state are deliberate:
+- an old unread row sits above newer read rows;
+- a row moves to "Sebelumnya" once it is marked read.
+
 A row whose read state flips (tap-to-read, mark-all-read) SHALL move to the "Sebelumnya" group on the next projection. Rows and headers animate the move with `Modifier.animateItem()`.
 
 #### Scenario: Unread rows sit under Baru, read rows under Sebelumnya, each in server order
@@ -17,6 +21,12 @@ A row whose read state flips (tap-to-read, mark-all-read) SHALL move to the "Seb
 - **GIVEN** a `Loaded` outcome whose items are, in server order, unread `a`, read `b`, unread `c`, read `d`
 - **WHEN** `notificationsUiState` projects it
 - **THEN** `Content.groups` is `[NEW: a, c]` then `[EARLIER: b, d]`
+
+#### Scenario: An old unread row sits above newer read rows
+
+- **GIVEN** a `Loaded` outcome in server order: read `r-new` (newest), read `r-mid`, unread `u-old` (oldest)
+- **WHEN** `notificationsUiState` projects it
+- **THEN** the rows display in the order `u-old`, `r-new`, `r-mid` AND the first group is `NEW`
 
 #### Scenario: An empty group renders no header
 
@@ -32,9 +42,15 @@ A row whose read state flips (tap-to-read, mark-all-read) SHALL move to the "Seb
 
 #### Scenario: A row marked read moves to Sebelumnya
 
-- **GIVEN** a projected `Content` whose only row is unread
-- **WHEN** the row's `read_at` is set and the outcome is projected again
-- **THEN** `Content.groups` is a single `EARLIER` group holding that row
+- **GIVEN** a projected `Content` holding two unread rows `n1` and `n2`
+- **WHEN** `n1`'s `read_at` is set and the outcome is projected again
+- **THEN** `Content.groups` is `[NEW: n2]` then `[EARLIER: n1]`
+
+#### Scenario: Mark-all-read empties Baru into Sebelumnya
+
+- **GIVEN** the screen showing two unread rows under "Baru" and no "Sebelumnya" header
+- **WHEN** the mark-all-read action is activated
+- **THEN** the "Baru" header is gone AND a "Sebelumnya" header renders above every row
 
 ### Requirement: A notification row renders a per-type icon container, an unread tint and dot, and a day/time label
 

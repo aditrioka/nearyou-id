@@ -35,17 +35,18 @@ Constraints:
 - Rendering quote marks around excerpts. The frame shows them, but they are decorative and out of scope.
 - Rendering a premium-tier notification type. No such type is emitted today. `subscription_*` rows use the premium family.
 - Polling. The list follows the badge's own triggers (re-read on resume, on leaving Notifikasi and on push arrival); nothing is polled.
-- Day-bucket headers ("Hari ini" / "Kemarin"). See Open Questions.
+- Day-bucket headers ("Hari ini" / "Kemarin"). The operator chose the frame-4 read-state groups (D1).
 
 ## Decisions
 
-### D1 — Group by read state, frame-4 literal (provisional)
+### D1 — Group by read state, frame-4 literal (operator decision, 2026-12-11)
 Rows are partitioned into **Baru** (unread, `read_at == null`) and **Sebelumnya** (read). Each group keeps the server's newest-first order. An empty group renders no header, and one inset divider separates two non-empty groups.
 - **Why:** this is exactly what frame 4 draws, and it answers the user's real question ("what haven't I seen?").
 - **Alternatives considered:**
   - (B) day headers ("Hari ini" / "Kemarin" / date). These would need a clock in the projection and would show the read state twice.
   - (C) a hybrid: read-state groups with day sub-headers. This adds density the frame does not show.
-- The operator choice is pending (Open Questions). Switching options means changing `groupNotificationRows` plus the two header strings.
+- **Decision:** no doc or spec defines a grouping, so frame 4 is canonical. The operator chose (A) on 2026-12-11, verbatim "A · Persis frame 4 (Recommended)".
+- **Deliberate side effects:** an old unread row sits above newer read rows, and a marked-read row moves to Sebelumnya. Both are spec scenarios, so a later reader does not "fix" them as bugs.
 
 ### D2 — Grouping and icon kind live in the pure projection
 `NotificationsUiState.Content` keeps `rows` and derives `groups = groupNotificationRows(rows)`. `NotificationRow` gains:
@@ -110,7 +111,6 @@ So no layer is deferred and no docs/12 §3 requirement is needed.
 
 ## Risks / Trade-offs
 
-- **[Risk] The operator picks option B or C after implementation.** → Grouping is one pure function plus two strings, so the rework is about an hour. Until the answer lands, the PR stays in proposal review.
 - **[Risk] Rows jumping between groups on mark-read could disorient.** → `animateItem()` on the rows and headers. Tapping a row deep-links away, so the move mostly happens off-screen.
 - **[Risk] The badge count is a server count while the list holds only page 1.** With many unread rows, the count can exceed the loaded unread rows forever. → The "changed" gate stops repeat fetches: an unchanged count never reloads.
 - **[Trade-off] A push while the section is open reloads page 1.** The shell re-reads the count on push arrival (Android), and the bridge forwards it. The reload resets paging exactly like a pull-to-refresh. A viewer at the top sees the new row pinned (D4). A viewer scrolled past page 1 loses the appended pages, and the list re-anchors at their index. This is accepted: it is the pull-to-refresh behaviour, and the reload when the count rises is the STG-45b ask.
@@ -122,9 +122,4 @@ Client-only. It ships with the next app build. No flag, data migration or rollba
 
 ## Open Questions
 
-- **Grouping shape (operator).**
-  - (A) frame-4 literal: Baru/Sebelumnya by read state. This is implemented and recommended.
-  - (B) day headers.
-  - (C) a hybrid.
-
-  The question has been routed to the operator through the orchestrator. D1 is provisional until answered.
+- None. The grouping shape was resolved as (A) frame-4 literal by the operator on 2026-12-11. The time-label deviation (D6) is flagged in the PR for operator sign-off.

@@ -8,7 +8,9 @@ Both live on the same screen, so they ship as one change.
 
 ## What Changes
 
-- **Frame-4 groups.** The list renders its rows under group headers: **"Baru"** over the unread rows, then **"Sebelumnya"** over the read rows, each keeping the server's newest-first order. An empty group gets no header, and there is one inset divider between the groups and none between rows. (The grouping choice is pending operator confirmation; see design § Open Questions.)
+- **Frame-4 groups.** The list renders its rows under group headers: **"Baru"** over the unread rows, then **"Sebelumnya"** over the read rows, each keeping the server's newest-first order. An empty group gets no header, and there is one inset divider between the groups and none between rows.
+  - `docs/02`, `docs/03` and the shipped specs carry no grouping rule, so mockup frame 4 is the canonical source. The operator chose it literally on 2026-12-11 ("A · Persis frame 4").
+  - Two side effects are deliberate and spec'd: an old unread row sits above newer read rows, and a row moves to "Sebelumnya" once it is marked read.
 - **Per-type icon containers.** Each row leads with a 40dp circle holding a filled 20dp Material glyph, coloured by type family per frame 4:
   - like: coral;
   - reply: primary;
