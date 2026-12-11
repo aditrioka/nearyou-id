@@ -129,7 +129,7 @@ jobs:
       # Pure bash, no JDK.
       - name: Verify /opsx:* commands delegate to their skills
         run: ./dev/scripts/check-opsx-wrappers.sh
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
@@ -205,7 +205,7 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
