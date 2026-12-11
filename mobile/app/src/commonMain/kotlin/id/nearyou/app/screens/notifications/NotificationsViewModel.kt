@@ -175,8 +175,7 @@ class NotificationsViewModel(
         if (initialLoad.value || _isRefreshing.value) reloadQueued = true else reload()
     }
 
-    private fun loadedUnreadRows(): Int =
-        (_outcome.value as? NotificationsOutcome.Loaded)?.items?.count { it.readAt == null } ?: 0
+    private fun loadedUnreadRows(): Int = (_outcome.value as? NotificationsOutcome.Loaded)?.items?.count { it.readAt == null } ?: 0
 
     private fun load(initial: Boolean) {
         viewModelScope.launch {

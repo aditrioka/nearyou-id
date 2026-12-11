@@ -708,7 +708,10 @@ class NotificationsScreenTest {
     fun aRow_showsItsDayTimeLabel() {
         // A fixed clock (the screen's injectable one), so the day bucket never depends on the host's date.
         val now = Instant.parse("2026-06-10T12:00:00Z")
-        val fixedClock = object : Clock { override fun now(): Instant = now }
+        val fixedClock =
+            object : Clock {
+                override fun now(): Instant = now
+            }
         installKoin(NotificationsOutcome.Loaded(listOf(fakeNotification(createdAt = (now - 1.days).toString())), null))
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { NotificationsScreen(clock = fixedClock) } } }
