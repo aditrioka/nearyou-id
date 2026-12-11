@@ -66,7 +66,7 @@ The icon is chosen by a pure `notificationIconKind(type)` carried on the project
 |---|---|---|---|
 | `LIKE` | `post_liked` | `ic_post_like_filled` | `locationPinContainer` / `locationPin` |
 | `REPLY` | `post_replied` | `ic_mode_comment` | `primaryContainer` / `onPrimaryContainer` |
-| `FOLLOW` | `followed` | `ic_person_add` | `secondaryContainer` / `onSecondaryContainer` |
+| `FOLLOW` | `followed` | `ic_person_add_filled` | `secondaryContainer` / `onSecondaryContainer` |
 | `CHAT` | `chat_message`, `chat_message_redacted` | `ic_chat_bubble` | `tertiaryContainer` / `onTertiaryContainer` |
 | `HIDDEN` | `post_auto_hidden` | `ic_visibility_off` | `warningContainer` / `onWarningContainer` |
 | `MODERATION` | `account_action_applied` | `ic_block` | `warningContainer` / `onWarningContainer` |
@@ -107,9 +107,13 @@ The icon is chosen by a pure `notificationIconKind(type)` carried on the project
   - (b) the count exceeds the number of unread rows in the loaded outcome.
 - **An unchanged count SHALL NOT re-fetch.** A plain section switch therefore costs no request.
 - **A count the loaded unread rows already cover SHALL NOT re-fetch.**
-- **A qualifying report that arrives while a load or refresh is in flight SHALL queue exactly one trailing reload,** run when that load settles. It SHALL NOT start a concurrent fetch.
+- **A qualifying report that arrives while a load or refresh is in flight SHALL queue exactly one trailing reload.** It SHALL NOT start a concurrent fetch. The trailing reload runs when that load settles, and only if the last reported count still exceeds the settled load's unread rows.
 
 The baseline is the loaded unread rows, not the previous count. The shell count is re-read only on leaving Notifikasi, on resume and on push arrival, so it stays stale-high while rows are read in the section. A push after reading everything here can report a count lower than the last one and still name rows the list lacks.
+
+Two limits are accepted:
+- **A net-zero change between reports does not reload.** For example, one row is read on another device while one new notification arrives.
+- **A reload can return a row as unread while its mark-read PATCH is still in flight.** A pull-to-refresh can already do this, and the next reload corrects it.
 
 #### Scenario: A lit badge over a stale empty list reloads it on entry
 
@@ -146,6 +150,12 @@ The baseline is the loaded unread rows, not the previous count. The shell count 
 - **GIVEN** a pull-to-refresh whose fetch is still in flight
 - **WHEN** `onUnreadCount(1)` and then `onUnreadCount(2)` are reported, and then the in-flight fetch completes
 - **THEN** no fetch starts while the refresh is in flight AND exactly one trailing `loadFirstPage()` runs after it completes AND its result is shown
+
+#### Scenario: A queued reload is skipped when the settled load already holds the rows
+
+- **GIVEN** a ViewModel whose construction load is still in flight, whose first report (0) was recorded, and whose next report (1) was queued
+- **WHEN** the construction load settles holding 1 unread row
+- **THEN** no trailing `loadFirstPage()` runs (one invocation in total)
 
 #### Scenario: A rise during the initial load queues a trailing reload
 

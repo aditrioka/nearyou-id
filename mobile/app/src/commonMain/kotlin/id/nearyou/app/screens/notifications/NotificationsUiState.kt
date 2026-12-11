@@ -20,16 +20,42 @@ import kotlinx.serialization.json.JsonPrimitive
  * row copy; null when absent or non-string (→ the neutral appeal copy). [actorName] is the actor's
  * display string (notification-actor-identity): the display name, else the username, else null (system row
  * or an actor the backend masked) → the generic "Seseorang …" copy. A display string, never the UUID.
+ * [createdAt] is the raw ISO instant, rendered as the row's day/time label; [iconKind] keys the row's type icon
+ * container (mockup frame 4).
  */
 data class NotificationRow(
     val id: String,
     val type: String,
     val read: Boolean,
+    val createdAt: String,
     val excerpt: String?,
     val flipDeadlineDate: String? = null,
     val appealDecision: String? = null,
     val actorName: String? = null,
+    val iconKind: NotificationIconKind = NotificationIconKind.GENERIC,
 )
+
+/**
+ * The type icon family of a notification row (mockup frame 4 `.nicon`): the glyph + container colour the row
+ * renders. Frame 4 fixes the five social / moderation families (like → coral, reply → primary, follow →
+ * secondary, chat → tertiary, auto-hide → warning) plus the amber premium one; the remaining emitted system
+ * types join the nearest family, and anything else (incl. unknown future types) is [GENERIC].
+ */
+enum class NotificationIconKind { LIKE, REPLY, FOLLOW, CHAT, HIDDEN, MODERATION, PRIVACY, PREMIUM, GENERIC }
+
+/** Maps a `type` wire string to its [NotificationIconKind]; never throws (unknown → [NotificationIconKind.GENERIC]). */
+fun notificationIconKind(type: String): NotificationIconKind =
+    when (type) {
+        "post_liked" -> NotificationIconKind.LIKE
+        "post_replied" -> NotificationIconKind.REPLY
+        "followed" -> NotificationIconKind.FOLLOW
+        "chat_message", "chat_message_redacted" -> NotificationIconKind.CHAT
+        "post_auto_hidden" -> NotificationIconKind.HIDDEN
+        "account_action_applied" -> NotificationIconKind.MODERATION
+        "privacy_flip_warning" -> NotificationIconKind.PRIVACY
+        "subscription_billing_issue", "subscription_expired" -> NotificationIconKind.PREMIUM
+        else -> NotificationIconKind.GENERIC
+    }
 
 /** The `body_data` keys that carry a human-readable excerpt (content, never PII). The first present
  *  string value is shown under the type copy; an absent/empty key yields no excerpt (base copy only). */
@@ -74,12 +100,37 @@ private fun NotificationDto.toRow(): NotificationRow =
         id = id,
         type = type,
         read = readAt != null,
+        createdAt = createdAt,
         // body_data excerpt only (post/reply text or chat preview) — NEVER actor_user_id / target_id.
         excerpt = extractExcerpt(bodyData),
         flipDeadlineDate = extractFlipDeadlineDate(type, bodyData),
         appealDecision = extractAppealDecision(type, bodyData),
         actorName = actorDisplayName?.takeIf { it.isNotBlank() } ?: actorUsername?.takeIf { it.isNotBlank() },
+        iconKind = notificationIconKind(type),
     )
+
+/** The list's group headers (mockup frame 4 `.subhead`): [NEW] "Baru" = the unread rows, [EARLIER] "Sebelumnya" = read. */
+enum class NotificationGroupKind { NEW, EARLIER }
+
+/** One headed group of rows, in the server's newest-first order. */
+data class NotificationGroup(
+    val kind: NotificationGroupKind,
+    val rows: List<NotificationRow>,
+)
+
+/**
+ * Splits [rows] into the frame-4 groups: the unread rows under [NotificationGroupKind.NEW], then the read rows under
+ * [NotificationGroupKind.EARLIER], each keeping the server's newest-first order. An empty group is omitted (no
+ * header without rows), so an all-read inbox shows only "Sebelumnya" and an all-unread one only "Baru". A row
+ * marked read moves to "Sebelumnya" on the next projection.
+ */
+fun groupNotificationRows(rows: List<NotificationRow>): List<NotificationGroup> {
+    val (unread, read) = rows.partition { !it.read }
+    return listOfNotNull(
+        unread.takeIf { it.isNotEmpty() }?.let { NotificationGroup(NotificationGroupKind.NEW, it) },
+        read.takeIf { it.isNotEmpty() }?.let { NotificationGroup(NotificationGroupKind.EARLIER, it) },
+    )
+}
 
 /**
  * Pure, Compose-free projection of the notifications screen UI state, mirroring `globalTimelineUiState`.
@@ -92,8 +143,11 @@ sealed interface NotificationsUiState {
     /** Fetch in-flight (incl. the pre-first-load window) → skeleton + loading copy. */
     data object Loading : NotificationsUiState
 
-    /** `Loaded`, non-empty items → the notification-row list. */
-    data class Content(val rows: List<NotificationRow>) : NotificationsUiState
+    /** `Loaded`, non-empty items → the notification-row list, rendered as [groups] (built once, here in the
+     *  projection, never re-derived in the composable). */
+    data class Content(val rows: List<NotificationRow>) : NotificationsUiState {
+        val groups: List<NotificationGroup> = groupNotificationRows(rows)
+    }
 
     /** `Loaded`, empty items → the "Belum ada notifikasi" empty copy. */
     data object Empty : NotificationsUiState

@@ -102,8 +102,10 @@ private val noPushArrivals: StateFlow<Long> = MutableStateFlow(0L)
  * its body composes **directly** under the `HomeRoute` `NavEntry` (no intermediate `NavDisplay`), so every
  * `viewModel { }` inside — this shell's own [AppShellViewModel], the Home feeds' VMs, AND the notifications
  * VM — resolves to the `HomeRoute` store and survives **section switches** (and configuration changes)
- * without re-fetch (design D3/D7), exactly as the feed tabs survive tab switches — except the self profile,
- * whose VM survives but does one silent re-read on each resume, so a returning Profil section is fresh (#498).
+ * without re-fetch (design D3/D7), exactly as the feed tabs survive tab switches. Two exceptions: the self
+ * profile's VM does one silent re-read on each resume, so a returning Profil section is fresh (#498); and the
+ * notifications VM reloads page 1 when the forwarded unread count changed and exceeds its loaded unread rows
+ * (STG-45, `mobile-notifications-list`).
  * `selectedSection` is a `@Serializable` [Section] in `rememberSaveable` (iOS-safe; default [Section.Home]).
  * There is **no** per-section `NavDisplay` and **no** section-root `NavKey`.
  *
@@ -239,6 +241,8 @@ fun AppShellScreen(
                         onOpenProfile = onOpenProfile,
                         onOpenChatThread = onOpenChatThread,
                         onOpenAppeal = onOpenAppeal,
+                        // STG-45: a changed badge count that names unread rows the list lacks reloads it.
+                        unreadCount = shellState.unreadCount,
                     )
                     // Refresh the badge once when leaving Notifikasi (the user likely read some): onDispose fires
                     // when the section body leaves composition and delegates the read to the VM (the data work

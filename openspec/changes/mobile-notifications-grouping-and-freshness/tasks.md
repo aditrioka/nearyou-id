@@ -9,10 +9,11 @@
 ## 2. Resources (`:shared:resources`)
 
 - [x] 2.1 `strings.xml`: add `notifications_group_new` ("Baru") and `notifications_group_earlier` ("Sebelumnya").
-- [x] 2.2 Add the three filled Material glyphs to `drawable/`, with path data byte-copied from google/material-design-icons:
+- [x] 2.2 Add the four filled Material glyphs to `drawable/`, with path data byte-copied from google/material-design-icons:
   - `ic_visibility_off.xml`
   - `ic_mode_comment.xml`
   - `ic_chat_bubble.xml`
+  - `ic_person_add_filled.xml` (the existing `ic_person_add` is the outlined glyph; frame 4 uses the filled one)
 
 ## 3. Mobile: grouping + row anatomy (`mobile-notifications-list`, design D1–D3, D6)
 
@@ -25,7 +26,7 @@
   - group header items (`"group:<kind>"` keys, `animateItem`) with one inset divider between groups;
   - no per-row dividers;
   - rows keyed by id with `animateItem`.
-- [x] 3.3 `NotificationsScreen.kt`, `NotificationRowItem`:
+- [x] 3.3 `NotificationListItems.kt` (split out of `NotificationsScreen.kt` to stay under the docs/11 §4 ~400-LOC UI cap), `NotificationRowItem` + `NotificationGroupHeader`:
   - `NotificationTypeIcon` (40dp circle, 20dp glyph, token colours per the spec table);
   - `surfaceContainerLow` unread tint;
   - trailing primary dot;
@@ -41,7 +42,7 @@
 - [x] 5.1 `NotificationsViewModel.onUnreadCount(count)`:
   - record the first report;
   - reload when the count changed AND exceeds the loaded unread rows;
-  - while a load is in flight, set `reloadQueued`, and run one trailing reload from `load()`'s `finally`.
+  - while a load is in flight, set `reloadQueued`; `load()`'s `finally` then runs one trailing reload if the count still exceeds the settled rows.
 - [x] 5.2 `NotificationsScreen(unreadCount = …)` plus `LaunchedEffect(viewModel, unreadCount) { viewModel.onUnreadCount(unreadCount) }`.
 - [x] 5.3 `AppShellScreen` passes `shellState.unreadCount` to `NotificationsScreen`.
 
@@ -62,7 +63,8 @@
   - a covered count does not reload;
   - a push after mark-all-read reloads;
   - a rise during a refresh queues one trailing reload;
-  - a rise during the initial load queues one trailing reload.
+  - a rise during the initial load queues one trailing reload;
+  - a queued reload is skipped when the settled load already holds the rows.
 - [x] 6.4 `NotificationsScreenTest` (Robolectric):
   - Baru/Sebelumnya headers;
   - an all-read inbox shows only Sebelumnya;

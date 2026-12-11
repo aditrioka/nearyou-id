@@ -42,7 +42,7 @@ private fun cardModel(item: Item) =
     )
 
 /**
- * mobile-design-system § "A feed list stays pinned to the top when posts are prepended" (#173): the shared
+ * mobile-design-system § "A list stays pinned to the top when items are prepended" (#173): the shared
  * [PostFeedList] keeps a viewer AT the top pinned to the top when a refresh prepends posts (so their own new
  * post is visible on return), while a scrolled-down viewer keeps their position. Robolectric; in the
  * Release-variant `*Test` exclude block (the `ui-test-manifest` host activity is debug-only).

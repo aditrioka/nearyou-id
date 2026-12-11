@@ -76,7 +76,7 @@ The #559 logic (remember the first key; in a `SideEffect`, if it changed and the
 - **Reload only when the count changed since the last report AND exceeds the unread rows already loaded.**
   - "Changed" keeps a plain section switch free of fetches. The badge is re-read on leave, so an unchanged count means nothing new.
   - "Exceeds loaded unread rows" is the baseline rather than "rose since last time", because the shell count goes stale-high while the section is open: reading rows here does not lower it until the leave re-read. Example: 3 unread → mark all read here → a push → the re-read says 1. "Rose" would miss this; "1 > 0 loaded unread" catches it.
-- **A qualifying report during an in-flight load sets `reloadQueued`.** The load's `finally` then runs one trailing reload. The in-flight fetch may predate the push, and stacking a concurrent fetch would race the cursor.
+- **A qualifying report during an in-flight load sets `reloadQueued`.** When the load settles, its `finally` runs one trailing reload, but only if the count still exceeds the settled rows. The in-flight fetch may predate the push, and stacking a concurrent fetch would race the cursor.
 
 Alternatives considered:
 - *Reload on every entry.* Simple, but it contradicts the "no re-fetch on section switch" contract and costs a fetch per tab tap.
@@ -114,6 +114,8 @@ So no layer is deferred and no docs/12 §3 requirement is needed.
 - **[Risk] Rows jumping between groups on mark-read could disorient.** → `animateItem()` on the rows and headers. Tapping a row deep-links away, so the move mostly happens off-screen.
 - **[Risk] The badge count is a server count while the list holds only page 1.** With many unread rows, the count can exceed the loaded unread rows forever. → The "changed" gate stops repeat fetches: an unchanged count never reloads.
 - **[Trade-off] A push while the section is open reloads page 1.** The shell re-reads the count on push arrival (Android), and the bridge forwards it. The reload resets paging exactly like a pull-to-refresh. A viewer at the top sees the new row pinned (D4). A viewer scrolled past page 1 loses the appended pages, and the list re-anchors at their index. This is accepted: it is the pull-to-refresh behaviour, and the reload when the count rises is the STG-45b ask.
+- **[Trade-off] A net-zero count change does not reload.** Example: one row read on another device while one new notification lands. The count is unchanged, so the "changed" gate keeps the list. Accepted: the next push, resume or pull-to-refresh corrects it, and the alternative is a fetch on every section switch.
+- **[Risk] A count-driven reload can overtake an in-flight mark-read PATCH,** so the row comes back unread. Pull-to-refresh already had this race; a push now triggers it automatically. Accepted: the PATCH still lands server-side, and the next reload shows the row read.
 - **[Risk] Robolectric cannot prove scroll pinning visually.** → The STG-45a test asserts the prepended row's unclipped `positionInRoot` is inside the list bounds. A mutation check (drop the helper call → test fails) is a task. Device E2E covers the real gesture.
 
 ## Migration Plan

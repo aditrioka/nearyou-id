@@ -1,5 +1,6 @@
 package id.nearyou.app.screens.notifications
 
+import id.nearyou.app.notifications.NotificationDto
 import id.nearyou.app.notifications.NotificationsOutcome
 import id.nearyou.app.notifications.fakeNotification
 import kotlinx.serialization.json.buildJsonObject
@@ -172,5 +173,84 @@ class NotificationsUiStateTest {
         assertFalse(rendered.contains("ACTOR-SENTINEL"), "actor id must not reach the UI state: $rendered")
         assertFalse(rendered.contains("TARGET-SENTINEL"), "target id must not reach the UI state: $rendered")
         assertTrue(rendered.contains("halo dunia"), "the non-PII body_data excerpt is retained: $rendered")
+    }
+
+    // ---- mobile-notifications-grouping-and-freshness: frame-4 groups + type icon families ----
+
+    private fun contentOf(vararg items: NotificationDto): NotificationsUiState.Content =
+        assertIs(notificationsUiState(NotificationsOutcome.Loaded(items.toList(), null), isInitialLoad = false))
+
+    @Test
+    fun `groups put unread rows under Baru then read rows under Sebelumnya keeping server order`() {
+        val content =
+            contentOf(
+                fakeNotification(id = "u1"),
+                fakeNotification(id = "r1", readAt = "2026-05-31T09:00:00Z"),
+                fakeNotification(id = "u2"),
+                fakeNotification(id = "r2", readAt = "2026-05-30T09:00:00Z"),
+            )
+        assertEquals(listOf(NotificationGroupKind.NEW, NotificationGroupKind.EARLIER), content.groups.map { it.kind })
+        assertEquals(listOf("u1", "u2"), content.groups[0].rows.map { it.id })
+        assertEquals(listOf("r1", "r2"), content.groups[1].rows.map { it.id })
+    }
+
+    @Test
+    fun `an old unread row sits above newer read rows`() {
+        // Server order is newest-first; the unread row is the oldest, yet Baru (read state) comes first.
+        val content =
+            contentOf(
+                fakeNotification(id = "r-new", createdAt = "2026-05-31T10:00:00Z", readAt = "2026-05-31T10:05:00Z"),
+                fakeNotification(id = "r-mid", createdAt = "2026-05-30T10:00:00Z", readAt = "2026-05-30T10:05:00Z"),
+                fakeNotification(id = "u-old", createdAt = "2026-05-25T10:00:00Z"),
+            )
+        assertEquals(listOf("u-old", "r-new", "r-mid"), content.groups.flatMap { group -> group.rows.map { it.id } })
+        assertEquals(NotificationGroupKind.NEW, content.groups.first().kind)
+    }
+
+    @Test
+    fun `an empty group gets no header`() {
+        assertEquals(listOf(NotificationGroupKind.NEW), contentOf(fakeNotification(id = "u1")).groups.map { it.kind })
+        assertEquals(
+            listOf(NotificationGroupKind.EARLIER),
+            contentOf(fakeNotification(id = "r1", readAt = "2026-05-31T09:00:00Z")).groups.map { it.kind },
+        )
+    }
+
+    @Test
+    fun `a row marked read moves from Baru to Sebelumnya on the next projection`() {
+        val before = contentOf(fakeNotification(id = "n1"), fakeNotification(id = "n2"))
+        val after = contentOf(fakeNotification(id = "n1", readAt = "optimistic"), fakeNotification(id = "n2"))
+        assertEquals(listOf("n1", "n2"), before.groups.single().rows.map { it.id })
+        assertEquals(listOf("n2"), after.groups[0].rows.map { it.id })
+        assertEquals(listOf("n1"), after.groups[1].rows.map { it.id })
+    }
+
+    @Test
+    fun `the row carries the created_at instant for its time label`() {
+        val row = contentOf(fakeNotification(createdAt = "2026-05-31T10:00:00Z")).rows.single()
+        assertEquals("2026-05-31T10:00:00Z", row.createdAt)
+    }
+
+    @Test
+    fun `every frame 4 type maps to its icon family and unknown types to the generic one`() {
+        val expected =
+            mapOf(
+                "post_liked" to NotificationIconKind.LIKE,
+                "post_replied" to NotificationIconKind.REPLY,
+                "followed" to NotificationIconKind.FOLLOW,
+                "chat_message" to NotificationIconKind.CHAT,
+                "chat_message_redacted" to NotificationIconKind.CHAT,
+                "post_auto_hidden" to NotificationIconKind.HIDDEN,
+                "account_action_applied" to NotificationIconKind.MODERATION,
+                "privacy_flip_warning" to NotificationIconKind.PRIVACY,
+                "subscription_billing_issue" to NotificationIconKind.PREMIUM,
+                "subscription_expired" to NotificationIconKind.PREMIUM,
+                "appeal_decided" to NotificationIconKind.GENERIC,
+                "data_export_ready" to NotificationIconKind.GENERIC,
+                "some_future_type" to NotificationIconKind.GENERIC,
+                "" to NotificationIconKind.GENERIC,
+            )
+        expected.forEach { (type, kind) -> assertEquals(kind, notificationIconKind(type), "type '$type'") }
+        assertEquals(NotificationIconKind.REPLY, contentOf(fakeNotification(type = "post_replied")).rows.single().iconKind)
     }
 }

@@ -1,5 +1,8 @@
 package id.nearyou.app.screens.notifications
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -34,6 +37,10 @@ import org.robolectric.annotation.Config
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Instant
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
 private const val TITLE = "Notifikasi" // notifications_title
@@ -45,6 +52,9 @@ private const val RETRY = "Coba lagi" // cta_retry
 private const val COPY_POST_LIKED = "Seseorang menyukai postingan kamu" // notif_post_liked
 private const val COPY_GENERIC = "Notifikasi baru" // notif_generic
 private const val COPY_POST_REPLIED = "Seseorang membalas postingan kamu" // notif_post_replied
+private const val GROUP_NEW = "Baru" // notifications_group_new
+private const val GROUP_EARLIER = "Sebelumnya" // notifications_group_earlier
+private const val YESTERDAY = "Kemarin" // date_yesterday — the row's relative day/time label
 
 // notification-actor-identity (#194): the *_actor strings with %1$s substituted; the name sits inside
 // invisible Unicode isolates (FSI … PDI) so a right-to-left name cannot flip the line.
@@ -594,6 +604,198 @@ class NotificationsScreenTest {
             onNodeWithTag(LOAD_MORE_RETRY_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("PAGE2_EXCERPT", substring = true).fetchSemanticsNodes().isNotEmpty() }
             onAllNodesWithTag(LOAD_MORE_RETRY_TAG).assertCountEquals(0) // footer clears on success
+        }
+    }
+
+    // ---- STG-4: mockup frame 4 groups + per-type icon containers ----
+
+    @Test
+    fun groups_renderBaruOverTheUnreadRows_thenSebelumnyaOverTheReadRows() {
+        installKoin(
+            NotificationsOutcome.Loaded(
+                listOf(
+                    // Server order is newest-first: the read row is newer than the old unread one, yet Baru leads.
+                    fakeNotification(
+                        id = "r1",
+                        createdAt = "2026-05-31T11:00:00Z",
+                        readAt = "2026-05-31T11:05:00Z",
+                        bodyData = buildJsonObject { put("post_excerpt", "READ_ROW") },
+                    ),
+                    fakeNotification(
+                        id = "u1",
+                        createdAt = "2026-05-25T08:00:00Z",
+                        bodyData = buildJsonObject { put("post_excerpt", "UNREAD_ROW") },
+                    ),
+                ),
+                null,
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(GROUP_EARLIER).fetchSemanticsNodes().isNotEmpty() }
+            val y = { text: String -> onNodeWithText(text, substring = true).fetchSemanticsNode().positionInRoot.y }
+            assertTrue(y(GROUP_NEW) < y("UNREAD_ROW"), "Baru heads the unread row")
+            assertTrue(y("UNREAD_ROW") < y(GROUP_EARLIER), "the unread group comes first, though the read row is newer")
+            assertTrue(y(GROUP_EARLIER) < y("READ_ROW"), "Sebelumnya heads the read row")
+        }
+    }
+
+    // Frame-4 side effect (deliberate): marking rows read moves them into Sebelumnya, emptying Baru.
+    @Test
+    fun markAllRead_movesEveryRowUnderSebelumnya_andDropsTheBaruHeader() {
+        installKoin(
+            NotificationsOutcome.Loaded(
+                listOf(fakeNotification(id = "n1", readAt = null), fakeNotification(id = "n2", readAt = null)),
+                null,
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(GROUP_NEW).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(GROUP_EARLIER).assertDoesNotExist()
+
+            onNodeWithText(MARK_ALL).performClick()
+
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(GROUP_EARLIER).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(GROUP_NEW).assertDoesNotExist()
+            val earlierTop = onNodeWithText(GROUP_EARLIER).fetchSemanticsNode().positionInRoot.y
+            onAllNodesWithText(COPY_POST_LIKED, substring = true).fetchSemanticsNodes().forEach {
+                assertTrue(it.positionInRoot.y > earlierTop, "every read row sits under Sebelumnya")
+            }
+        }
+    }
+
+    @Test
+    fun anAllReadInbox_showsOnlyTheSebelumnyaHeader() {
+        installKoin(NotificationsOutcome.Loaded(listOf(fakeNotification(readAt = "2026-05-31T11:00:00Z")), null))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(GROUP_EARLIER).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(GROUP_NEW).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun eachRow_rendersItsTypeIconContainer() {
+        installKoin(
+            NotificationsOutcome.Loaded(
+                listOf(
+                    fakeNotification(id = "a", type = "post_liked"),
+                    fakeNotification(id = "b", type = "post_replied"),
+                    fakeNotification(id = "c", type = "followed"),
+                    fakeNotification(id = "d", type = "chat_message"),
+                    fakeNotification(id = "e", type = "post_auto_hidden"),
+                    fakeNotification(id = "f", type = "some_future_type"),
+                ),
+                null,
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(GROUP_NEW).fetchSemanticsNodes().isNotEmpty() }
+            for (kind in listOf("LIKE", "REPLY", "FOLLOW", "CHAT", "HIDDEN", "GENERIC")) {
+                assertEquals(
+                    1,
+                    onAllNodesWithTag("$NOTIFICATION_TYPE_ICON_TAG:$kind", useUnmergedTree = true).fetchSemanticsNodes().size,
+                    "one $kind icon container",
+                )
+            }
+        }
+    }
+
+    @Test
+    fun aRow_showsItsDayTimeLabel() {
+        // A fixed clock (the screen's injectable one), so the day bucket never depends on the host's date.
+        val now = Instant.parse("2026-06-10T12:00:00Z")
+        val fixedClock = object : Clock { override fun now(): Instant = now }
+        installKoin(NotificationsOutcome.Loaded(listOf(fakeNotification(createdAt = (now - 1.days).toString())), null))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NotificationsScreen(clock = fixedClock) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(YESTERDAY, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        }
+    }
+
+    // ---- STG-45 (found in the STG-7 staging smoke, 2026-12-11) ----
+
+    // (a) mobile-design-system § "A list stays pinned to the top when items are prepended": a viewer
+    // at the top pulls to refresh and a newer notification arrives. LazyColumn would keep the old first item's
+    // key in view and leave the new row just above the viewport. Asserted on UNCLIPPED positions (boundsInRoot
+    // clamps an off-screen node to the root edge and assertIsDisplayed passes on a sliver).
+    @Test
+    fun pullToRefresh_aPrependedRow_landsInTheViewportForAViewerAtTheTop() {
+        val now = Clock.System.now()
+        val old =
+            fakeNotification(
+                id = "old",
+                readAt = (now - 1.days).toString(),
+                createdAt = (now - 1.days).toString(),
+                bodyData = buildJsonObject { put("post_excerpt", "OLD_EXCERPT") },
+            )
+        installKoin(NotificationsOutcome.Loaded(listOf(old), null))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("OLD_EXCERPT").fetchSemanticsNodes().isNotEmpty() }
+            val listTop = onNodeWithTag(NOTIFICATIONS_LIST_TAG).fetchSemanticsNode().positionInRoot.y
+            val oldYBefore = onNodeWithText("OLD_EXCERPT").fetchSemanticsNode().positionInRoot.y
+
+            val fresh =
+                fakeNotification(
+                    id = "fresh",
+                    createdAt = now.toString(),
+                    bodyData = buildJsonObject { put("post_excerpt", "FRESH_EXCERPT") },
+                )
+            fake.outcome = NotificationsOutcome.Loaded(listOf(fresh, old), null)
+            onNodeWithTag(NOTIFICATIONS_LIST_TAG).performTouchInput { swipeDown() }
+            waitUntil(timeoutMillis = 5_000) { fake.loadInvocationCount == 2 }
+            waitForIdle()
+
+            val freshNodes = onAllNodesWithText("FRESH_EXCERPT").fetchSemanticsNodes()
+            assertTrue(freshNodes.isNotEmpty(), "the prepended row is composed (not scrolled off above the viewport)")
+            assertTrue(
+                freshNodes.single().positionInRoot.y >= listTop,
+                "the prepended row sits inside the list viewport, not above it",
+            )
+            assertTrue(
+                onNodeWithText("OLD_EXCERPT").fetchSemanticsNode().positionInRoot.y > oldYBefore,
+                "the older row moved down to make room (the list did not re-anchor on it)",
+            )
+        }
+    }
+
+    // (b) the badge was lit but the entry-scoped list still showed the stale "Belum ada notifikasi" until a manual
+    // pull-to-refresh: a rising unread count (forwarded by the shell) reloads page 1.
+    @Test
+    fun aRisingUnreadCount_reloadsAStaleEmptyList() {
+        installKoin(NotificationsOutcome.Loaded(emptyList(), null))
+        runComposeUiTest {
+            var unread by mutableStateOf(0L)
+            setContent { KoinContext { NearYouTheme { NotificationsScreen(unreadCount = unread) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(EMPTY).fetchSemanticsNodes().isNotEmpty() }
+
+            fake.outcome = NotificationsOutcome.Loaded(listOf(fakeNotification(id = "pushed")), null)
+            runOnIdle { unread = 1L }
+            waitForIdle()
+
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(COPY_POST_LIKED).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(EMPTY).assertDoesNotExist()
+            assertEquals(2, fake.loadInvocationCount, "the rise re-fetched page 1 once, with no pull-to-refresh")
+        }
+    }
+
+    @Test
+    fun anUnchangedUnreadCount_onReEntry_doesNotRefetch() {
+        installKoin(NotificationsOutcome.Loaded(listOf(fakeNotification(id = "n1")), null))
+        runComposeUiTest {
+            var shown by mutableStateOf(true)
+            // 3 unread on the server over 1 loaded: only the "changed" gate keeps an unchanged count from re-fetching.
+            setContent { KoinContext { NearYouTheme { if (shown) NotificationsScreen(unreadCount = 3L) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(COPY_POST_LIKED).fetchSemanticsNodes().isNotEmpty() }
+            runOnIdle { shown = false }
+            waitForIdle()
+            runOnIdle { shown = true }
+            waitForIdle()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(COPY_POST_LIKED).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(1, fake.loadInvocationCount, "the same badge count on re-entry keeps the loaded list")
         }
     }
 

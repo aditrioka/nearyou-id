@@ -18,7 +18,7 @@ Both live on the same screen, so they ship as one change.
   - chat: tertiary;
   - auto-hide: warning;
   - premium: amber.
-  The remaining system types join the nearest family, and unknown types get a neutral bell. Three new bundled glyphs: `visibility_off`, `mode_comment`, `chat_bubble`.
+  The remaining system types join the nearest family, and unknown types get a neutral bell. Four new bundled filled glyphs: `visibility_off`, `mode_comment`, `chat_bubble`, `person_add`.
 - **Row restyle (frame 4).**
   - An unread row gets a `surfaceContainerLow` tint plus a trailing **primary** dot (previously a leading coral dot).
   - The copy uses `bodyMedium`, in `onSurface` for read rows too.
@@ -38,11 +38,11 @@ _None._
 - `mobile-notifications-list`:
   - ADDED: frame-4 grouping, the row's icon container, tint and time label, and the unread-count reload.
   - MODIFIED: the VM-wiring requirement, whose "no re-fetch on section switch" wording now carves out the unread-count reload.
-- `mobile-design-system`: MODIFIED "A feed list stays pinned to the top when posts are prepended" so the rule covers the notifications list too, through one shared helper.
+- `mobile-design-system`: RENAMED + MODIFIED "A feed list stays pinned to the top when posts are prepended" → "A list stays pinned to the top when items are prepended", so the rule covers the notifications list too, through one shared helper.
 
 ## Impact
 
-- **Mobile only** (`:mobile:app` commonMain + tests; `:shared:resources` strings + 3 vector drawables). No backend, admin, wire, migration or new dependency.
+- **Mobile only** (`:mobile:app` commonMain + tests; `:shared:resources` strings + 4 vector drawables). No backend, admin, wire, migration or new dependency.
 - Files:
   - `screens/notifications/{NotificationsScreen,NotificationsUiState,NotificationsViewModel}.kt`;
   - `screens/shell/AppShellScreen.kt`;
