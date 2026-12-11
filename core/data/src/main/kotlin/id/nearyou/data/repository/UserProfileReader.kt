@@ -13,8 +13,8 @@ import java.util.UUID
  * [followedByViewer] is always `false` on the self read (you do not follow yourself; design D6).
  *
  * NOTE: there is deliberately NO `suspendedUntil` here. Suspension is a session-terminating state
- * (`docs/02-Product.md` § Suspension sets `is_banned = TRUE` + bumps `token_version`), so a
- * suspended user is rejected at the auth boundary and can never reach this read — the suspension
+ * (`docs/02-Product.md` § Suspension sets `is_banned = TRUE`, which the auth plugin checks on every
+ * authenticated request), so a suspended user is rejected at the auth boundary and can never reach this read — the suspension
  * countdown belongs on the auth-rejection response, not on a protected resource (design D2).
  *
  * [followerCount] / [followingCount] are RAW totals from `follows`, deliberately NOT

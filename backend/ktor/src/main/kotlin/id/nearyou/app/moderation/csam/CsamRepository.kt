@@ -1,5 +1,7 @@
 package id.nearyou.app.moderation.csam
 
+import id.nearyou.app.admin.moderation.BanPrimitives
+import id.nearyou.app.core.domain.lint.AllowMissingBlockJoin
 import java.sql.Connection
 import java.time.Instant
 import java.util.Base64
@@ -12,11 +14,11 @@ import javax.sql.DataSource
  * retention purge.
  *
  * Every takedown method takes the caller's [Connection] so it enlists in the single
- * service-level transaction (docs/11 §3.2). The takedown is implemented entirely as
- * `UPDATE … RETURNING` writes plus one `FROM image_uploads` read: there is NO
- * `FROM posts`/`FROM users` read, so neither `RawFromPostsRule` (matches `FROM posts`
- * reads) nor `BlockExclusionJoinRule` (protects `FROM`/`JOIN` on posts/users) is
- * triggered — no lint allowlist annotation is required. (`image_uploads` is not a
+ * service-level transaction (docs/11 §3.2). The takedown is implemented as
+ * `UPDATE … RETURNING` writes plus one `FROM image_uploads` read and one locked
+ * `FROM users` read of the uploader's own row by id ([banUploaderPermanently], annotated
+ * `@AllowMissingBlockJoin` — a self-keyed moderation lock, not a feed read). There is NO
+ * `FROM posts` read, so `RawFromPostsRule` is not triggered. (`image_uploads` is not a
  * block-protected table.)
  *
  * The `admin-csam-detection-log` viewer/Kominfo/decrypt surface extends this repository
@@ -69,26 +71,69 @@ class CsamRepository(
         }
 
     /**
-     * Permanently ban the uploader and bump `token_version` (kick live sessions). The
-     * `AND is_banned = FALSE` guard makes a re-trigger idempotent — an already-banned
-     * uploader yields no row and no second `token_version` bump. Returns `true` iff
-     * this call newly banned the user.
+     * Permanently ban the uploader as a CSAM-origin moderation action and bump
+     * `token_version` (kick live sessions). Reads the uploader's prior state under a row
+     * lock, then applies UNLESS the uploader is already a CSAM-origin permanent ban (the
+     * idempotent re-trigger: no second `token_version` bump, no new `banned_at`).
+     *
+     * Applies to a non-banned uploader, a SUSPENDED uploader (escalated to permanent —
+     * the old `AND is_banned = FALSE` guard left a suspended uploader suspended, so the
+     * 7-day unban worker lifted a CSAM ban, #632), and an admin-origin permanent ban
+     * (re-stamped `ban_origin = 'csam'`: lifting it is now owner-only, so it is a new
+     * action). An applied ban stamps `banned_at = NOW()` and supersedes the uploader's
+     * pending appeal ([BanPrimitives.supersedePendingAppeals]) after the `users` lock,
+     * the `users` → `appeals` order every ban path shares.
+     *
+     * Returns the prior state for the audit `before_state`, or `null` when no `users`
+     * row resolves (nothing to ban).
      */
+    @AllowMissingBlockJoin("CSAM takedown locks the uploader's own row by id — not a content/feed read")
     fun banUploaderPermanently(
         conn: Connection,
         uploaderId: UUID,
-    ): Boolean =
+    ): UploaderBan? {
+        val prior =
+            conn.prepareStatement(
+                "SELECT is_banned, suspended_until, ban_origin FROM users WHERE id = ? FOR NO KEY UPDATE",
+            ).use { ps ->
+                ps.setObject(1, uploaderId)
+                ps.executeQuery().use { rs ->
+                    if (!rs.next()) return null
+                    UploaderBan(
+                        newlyBanned = false,
+                        priorIsBanned = rs.getBoolean("is_banned"),
+                        priorSuspendedUntil = rs.getTimestamp("suspended_until")?.toInstant(),
+                        priorBanOrigin = rs.getString("ban_origin"),
+                    )
+                }
+            }
+        val alreadyCsamBanned =
+            prior.priorIsBanned && prior.priorSuspendedUntil == null && prior.priorBanOrigin == BanPrimitives.ORIGIN_CSAM
+        if (alreadyCsamBanned) return prior
+
         conn.prepareStatement(
             """
             UPDATE users
-               SET is_banned = TRUE, suspended_until = NULL, token_version = token_version + 1
-             WHERE id = ? AND is_banned = FALSE
-            RETURNING id
+               SET is_banned = TRUE, suspended_until = NULL, banned_at = NOW(), ban_origin = ?,
+                   token_version = token_version + 1
+             WHERE id = ?
             """.trimIndent(),
         ).use { ps ->
-            ps.setObject(1, uploaderId)
-            ps.executeQuery().use { rs -> rs.next() }
+            ps.setString(1, BanPrimitives.ORIGIN_CSAM)
+            ps.setObject(2, uploaderId)
+            ps.executeUpdate()
         }
+        BanPrimitives.supersedePendingAppeals(conn, uploaderId)
+        return prior.copy(newlyBanned = true)
+    }
+
+    /** The uploader's state before [banUploaderPermanently], and whether this call applied the CSAM ban. */
+    data class UploaderBan(
+        val newlyBanned: Boolean,
+        val priorIsBanned: Boolean,
+        val priorSuspendedUntil: Instant?,
+        val priorBanOrigin: String?,
+    )
 
     /**
      * Cascade-tombstone every still-visible post by the uploader (abundance of caution

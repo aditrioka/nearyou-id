@@ -23,16 +23,23 @@
         <div class="rc-head">
             <span class="st pend">pending</span>
             <span class="st info">{{ row.actionType }}</span>
+            {% if row.csamOrigin %}<span class="st err csam-origin">CSAM</span>{% endif %}
             <a class="code" href="/admin/users?q={{ row.userId }}">{{ row.userId }}</a>
             <span class="time">{{ row.createdAt }}</span>
         </div>
         <p class="rc-note">{{ row.appealText }}</p>
         <div class="rc-actions">
-            {# Approve — lifts the moderation action (is_banned = FALSE, suspended_until = NULL). #}
+            {# Approve — lifts the moderation action (is_banned = FALSE, suspended_until = NULL).
+               A CSAM-origin ban is owner-only to lift: the server 403s anyone else, so a
+               non-owner sees a hint instead of the control (reject stays available). #}
+            {% if row.csamOrigin and adminRole != "owner" %}
+            <p class="hint owner-only-approve">Owner approval required (CSAM-origin ban).</p>
+            {% else %}
             <form class="approve-appeal" action="/admin/appeals/{{ row.id }}/approve" method="POST">
                 <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
                 <button type="submit" class="btn tonal sm">{{ icon("lock_open") }}Approve — lift the ban</button>
             </form>
+            {% endif %}
             <div class="vdiv"></div>
             {# Reject — keeps the moderation action intact; optional decision reason. #}
             <form class="reject-appeal" action="/admin/appeals/{{ row.id }}/reject" method="POST">

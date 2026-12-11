@@ -108,7 +108,7 @@ class UserProfileHistoryTest : StringSpec({
     "an appeal approval (the unban) appears in the appellant's history" {
         val admin = seedAdmin()
         val appellant = seedUser(isBanned = true)
-        appealRepo.approve(seedAppeal(dataSource, appellant), admin, IP, UA) shouldBe AppealDecisionOutcome.Applied
+        appealRepo.approve(seedAppeal(dataSource, appellant), admin, "owner", IP, UA) shouldBe AppealDecisionOutcome.Applied
 
         profileBody(admin, appellant) shouldContain "appeal_approved"
     }
@@ -151,7 +151,7 @@ class UserProfileHistoryTest : StringSpec({
         val a = seedUser()
         val b = seedUser(isBanned = true)
         resolveOnPostOf(b, QueueResolution.BAN_AUTHOR, admin)
-        appealRepo.approve(seedAppeal(dataSource, b), admin, IP, UA) shouldBe AppealDecisionOutcome.Applied
+        appealRepo.approve(seedAppeal(dataSource, b), admin, "owner", IP, UA) shouldBe AppealDecisionOutcome.Applied
 
         val body = profileBody(admin, a)
         body shouldNotContain "moderation_queue_resolved"

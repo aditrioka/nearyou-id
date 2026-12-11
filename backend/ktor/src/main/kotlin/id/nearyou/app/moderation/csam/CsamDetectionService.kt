@@ -1,6 +1,7 @@
 package id.nearyou.app.moderation.csam
 
 import id.nearyou.app.admin.auth.AdminAuditLogger
+import id.nearyou.app.admin.moderation.BanPrimitives
 import id.nearyou.app.common.AppJson
 import id.nearyou.data.repository.ModerationQueueRepository
 import id.nearyou.data.repository.ReportTargetType
@@ -19,7 +20,8 @@ import javax.sql.DataSource
  *
  * Sequence (docs/02 § Image Upload Flow + docs/06 § Media Moderation, identical):
  * resolve the uploader from the matched image via the `image_uploads` ledger →
- * tombstone the affected post → permanent-ban the uploader + bump `token_version` →
+ * tombstone the affected post → permanent-ban the uploader (CSAM origin; escalates a
+ * suspension) + bump `token_version` + supersede their pending appeal →
  * cascade-tombstone the uploader's other posts → AES-256-GCM-archive the metadata →
  * enqueue a `moderation_queue` `csam_detected` row → audit. Idempotent (re-trigger is
  * a no-op convergence) and ledger-miss-resilient (archive-only when the image has no
@@ -100,7 +102,8 @@ class CsamDetectionService(
         }
 
         val affectedPostId = csamRepository.tombstoneAffectedPost(conn, input.cfImageId)
-        val newlyBanned = csamRepository.banUploaderPermanently(conn, uploaderId)
+        val ban = csamRepository.banUploaderPermanently(conn, uploaderId)
+        val newlyBanned = ban?.newlyBanned == true
         val cascadeCount = csamRepository.cascadeTombstoneUploaderPosts(conn, uploaderId)
 
         csamRepository.archive(
@@ -122,10 +125,18 @@ class CsamDetectionService(
             conn = conn,
             adminId = input.actorAdminId,
             uploaderId = uploaderId,
-            beforeState = buildJsonObject { put("is_banned", !newlyBanned) },
+            // The TRUE prior state: a suspended uploader is is_banned before the escalation, so
+            // "!newlyBanned" (the pre-#632 inference) would mis-record it.
+            beforeState =
+                buildJsonObject {
+                    put("is_banned", ban?.priorIsBanned == true)
+                    put("suspended_until", ban?.priorSuspendedUntil?.toString())
+                    put("ban_origin", ban?.priorBanOrigin)
+                },
             afterState =
                 buildJsonObject {
                     put("is_banned", true)
+                    put("ban_origin", BanPrimitives.ORIGIN_CSAM)
                     put("token_version_bumped", newlyBanned)
                     put("affected_post_id", affectedPostId?.toString())
                     put("posts_cascade_tombstoned", cascadeCount)

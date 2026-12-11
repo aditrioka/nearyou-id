@@ -21,7 +21,7 @@ class JdbcUserRepository(
                google_id_hash, apple_id_hash, apple_relay_email,
                is_shadow_banned, is_banned, suspended_until,
                token_version, deleted_at, subscription_status,
-               username_last_changed_at, hide_distance_opt_in
+               username_last_changed_at, hide_distance_opt_in, banned_at
           FROM users
         """.trimIndent()
 
@@ -215,5 +215,6 @@ class JdbcUserRepository(
             subscriptionStatus = getString("subscription_status") ?: "free",
             usernameLastChangedAt = getTimestamp("username_last_changed_at")?.toInstant(),
             hideDistanceOptIn = getBoolean("hide_distance_opt_in"),
+            bannedAt = getTimestamp("banned_at")?.toInstant(),
         )
 }

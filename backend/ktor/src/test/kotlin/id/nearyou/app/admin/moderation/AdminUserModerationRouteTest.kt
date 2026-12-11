@@ -303,6 +303,63 @@ class AdminUserModerationRouteTest : StringSpec({
         UserModerationTestSupport.auditRowsForTarget(dataSource, uid, "user_unbanned") shouldHaveSize 0
     }
 
+    // #632 admin-user-moderation § "Lifting a CSAM-origin ban by manual unban is restricted to the owner".
+    "#632 admin unban of a CSAM-origin ban → 403 naming the owner rule, still banned, no user_unbanned row" {
+        val admin = seedAdmin(role = "admin")
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val uid = seedUser(isBanned = true, suspendedUntil = null)
+        UserModerationTestSupport.stampAction(dataSource, uid, Instant.now().minus(1, ChronoUnit.DAYS), "csam")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val res =
+                client.post("/admin/users/$uid/unban") {
+                    header(HttpHeaders.Cookie, cookie(token))
+                    header(AdminCsrfGate.X_CSRF_TOKEN_HEADER, AdminAuthTestSupport.csrfFor(token))
+                }
+            res.status shouldBe HttpStatusCode.Forbidden
+            res.bodyAsText() shouldContain "CSAM-origin ban requires the owner role"
+        }
+        UserModerationTestSupport.loadUser(dataSource, uid).isBanned shouldBe true
+        UserModerationTestSupport.auditRowsForTarget(dataSource, uid, "user_unbanned") shouldHaveSize 0
+    }
+
+    "#632 the lookup and profile views label a CSAM-origin ban; an admin-origin ban carries no label" {
+        val admin = seedAdmin(role = "admin")
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val csam = seedUser(isBanned = true, suspendedUntil = null)
+        UserModerationTestSupport.stampAction(dataSource, csam, Instant.now().minus(1, ChronoUnit.DAYS), "csam")
+        val plain = seedUser(isBanned = true, suspendedUntil = null)
+        UserModerationTestSupport.stampAction(dataSource, plain, Instant.now().minus(1, ChronoUnit.DAYS), "admin")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            suspend fun lookup(uid: UUID) =
+                client.get("/admin/users") {
+                    header(HttpHeaders.Cookie, cookie(token))
+                    parameter("q", uid.toString())
+                }.bodyAsText()
+
+            suspend fun profile(uid: UUID) = client.get("/admin/users/$uid") { header(HttpHeaders.Cookie, cookie(token)) }.bodyAsText()
+            lookup(csam) shouldContain "csam-origin"
+            profile(csam) shouldContain "csam-origin"
+            lookup(plain) shouldNotContain "csam-origin"
+            profile(plain) shouldNotContain "csam-origin"
+        }
+    }
+
+    "#632 owner unban of a CSAM-origin ban is authorized (cleared)" {
+        val admin = seedAdmin(role = "owner")
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val uid = seedUser(isBanned = true, suspendedUntil = null)
+        UserModerationTestSupport.stampAction(dataSource, uid, Instant.now().minus(1, ChronoUnit.DAYS), "csam")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val res =
+                client.post("/admin/users/$uid/unban") {
+                    header(HttpHeaders.Cookie, cookie(token))
+                    header(AdminCsrfGate.X_CSRF_TOKEN_HEADER, AdminAuthTestSupport.csrfFor(token))
+                }
+            res.status shouldBe HttpStatusCode.SeeOther
+        }
+        UserModerationTestSupport.loadUser(dataSource, uid).isBanned shouldBe false
+    }
+
     "8.11f admin unban of a permanent ban is authorized (cleared)" {
         val admin = seedAdmin(role = "admin")
         val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)

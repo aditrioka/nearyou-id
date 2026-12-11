@@ -70,6 +70,14 @@ class AppealService(
         }
 
         // Server-derived action_type: timed suspension vs permanent ban.
+        // ponytail: the insert is not serialized against a concurrent ban (no users-row lock here), so an
+        // appeal committing just after a ban's supersede ran stays pending for the earlier action. Approve
+        // catches the escalation case by action_type; a same-type re-suspension race can let it lift the new
+        // suspension. The window runs from the users read above through the rate-limit call to this insert.
+        // Upgrade: INSERT … SELECT FROM users WHERE id = ? AND banned_at IS NOT DISTINCT FROM <the value read>
+        // FOR KEY SHARE, so a newer action makes the insert write nothing (and re-derive on retry).
+        // The same window exists when a CSAM takedown re-stamps an admin-origin permanent ban: an appeal
+        // committing after that supersede stays pending; the owner-only gate still guards its approval.
         return when (val result = appeals.insertPending(userId, actionTypeOf(user), appealText)) {
             is JdbcAppealRepository.InsertResult.Inserted -> SubmitOutcome.Created(result.id)
             // A concurrent submission won the partial-unique race backstop.
@@ -79,21 +87,23 @@ class AppealService(
 
     /**
      * The caller's appeal for their CURRENT moderation action (the pull-only decision-outcome surface), or
-     * null. While the caller is banned, a decided appeal that provably belongs to an EARLIER action is skipped,
-     * so a re-banned user gets the form instead of a stale read-only decision (#503): an `approved` one (an
-     * approval lifts the ban, so a live ban is a newer action) or a `rejected` one whose `action_type` differs
-     * from the live one (an escalation). A non-banned caller still reads its decision (the post-unban
-     * `appeal_decided` notification path).
+     * null. A `superseded` appeal (closed because a newer action started, #632) is never returned — it was
+     * never decided, and the user may appeal the live action. While the caller is banned, a decided appeal
+     * that belongs to an EARLIER action is skipped too, so a re-banned user gets the form instead of a stale
+     * read-only decision (#503, #632): an `approved` one (an approval lifts the ban, so a live ban is a newer
+     * action), a `rejected` one whose `action_type` differs from the live one (an escalation), or one filed
+     * before the live action started (`banned_at` after `created_at` — a same-type re-ban). A NULL
+     * `banned_at` (banned before V42) only drops that last rule. A non-banned caller still reads its
+     * decision (the post-unban `appeal_decided` notification path).
      */
     suspend fun latestStatus(userId: UUID): AppealRow? {
         val latest = appeals.findLatest(userId) ?: return null
+        if (latest.status == STATUS_SUPERSEDED) return null
         if (latest.status == STATUS_PENDING) return latest
         val user = withContext(dbDispatcher) { users.findById(userId) } ?: return latest
         if (!user.isBanned) return latest
-        // ponytail: a same-type rejection (a rejected suspension that lapsed before a new suspension, or a
-        // rejected permanent ban later lifted and re-imposed) stays ambiguous without a ban-start timestamp, so
-        // it is still returned; exact scoping needs that column (a migration, #632).
-        val stale = latest.status == STATUS_APPROVED || latest.actionType != actionTypeOf(user)
+        val filedBeforeLiveAction = user.bannedAt?.isAfter(latest.createdAt) == true
+        val stale = latest.status == STATUS_APPROVED || latest.actionType != actionTypeOf(user) || filedBeforeLiveAction
         return if (stale) null else latest
     }
 
@@ -102,6 +112,7 @@ class AppealService(
     private companion object {
         const val STATUS_PENDING = "pending"
         const val STATUS_APPROVED = "approved"
+        const val STATUS_SUPERSEDED = "superseded"
         const val ACTION_SUSPENSION = "suspension"
         const val ACTION_PERMANENT_BAN = "permanent_ban"
     }

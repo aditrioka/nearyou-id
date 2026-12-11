@@ -2,6 +2,7 @@ package id.nearyou.app.moderation.csam
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.admin.moderation.UserModerationTestSupport
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.nulls.shouldBeNull
@@ -9,7 +10,10 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import org.postgresql.util.PSQLException
 import java.sql.Connection
+import java.sql.Timestamp
+import java.time.Instant
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /**
@@ -27,7 +31,8 @@ import java.util.UUID
  *  - 7.11 purge — expired+reported purged; expired+unreported preserved;
  *         within-window preserved.
  *  - write methods — tombstoneAffectedPost (returns id + deleted_at set),
- *         banUploaderPermanently (true→false idempotent, token_version bumped once),
+ *         banUploaderPermanently (newlyBanned true→false idempotent, token_version bumped once,
+ *         csam stamp; #632 escalation of a suspension + admin-origin re-stamp + appeal supersede),
  *         cascadeTombstoneUploaderPosts (count).
  */
 @Tags("database")
@@ -196,6 +201,20 @@ class CsamRepositoryTest : StringSpec({
                 }
             }
         }
+
+    /** Puts a seeded user under a live ban: [suspendedUntil] null = permanent. */
+    fun setBan(
+        userId: UUID,
+        suspendedUntil: Instant?,
+    ) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("UPDATE users SET is_banned = TRUE, suspended_until = ? WHERE id = ?").use { ps ->
+                ps.setTimestamp(1, suspendedUntil?.let { Timestamp.from(it) })
+                ps.setObject(2, userId)
+                ps.executeUpdate()
+            }
+        }
+    }
 
     fun userBanState(userId: UUID): Pair<Boolean, Int> =
         dataSource.connection.use { conn ->
@@ -412,22 +431,75 @@ class CsamRepositoryTest : StringSpec({
         result.shouldBeNull()
     }
 
-    "banUploaderPermanently bans + bumps token_version once; a second call is a no-op (idempotent)" {
+    "banUploaderPermanently bans a clean uploader (csam stamp, token_version +1 once); a second call is a no-op (idempotent)" {
         val uploader = seedUser()
         val (bannedBefore, versionBefore) = userBanState(uploader)
         bannedBefore shouldBe false
 
-        val first = tx { conn -> repo.banUploaderPermanently(conn, uploader) }
-        first shouldBe true
+        val first = tx { conn -> repo.banUploaderPermanently(conn, uploader) }.shouldNotBeNull()
+        first.newlyBanned shouldBe true
+        first.priorIsBanned shouldBe false
         val (bannedAfter, versionAfter) = userBanState(uploader)
         bannedAfter shouldBe true
         versionAfter shouldBe versionBefore + 1 // exactly one bump
+        val stamp = UserModerationTestSupport.loadAction(dataSource, uploader)
+        stamp.banOrigin shouldBe "csam"
+        stamp.stampedJustNow() shouldBe true
 
-        // Already banned → the `AND is_banned = FALSE` guard yields no row, no 2nd bump.
-        val second = tx { conn -> repo.banUploaderPermanently(conn, uploader) }
-        second shouldBe false
-        val (_, versionFinal) = userBanState(uploader)
-        versionFinal shouldBe versionBefore + 1
+        // Already a CSAM-origin permanent ban → nothing re-applied: no 2nd bump, banned_at unchanged,
+        // and the appeal filed against this ban is not superseded.
+        val appeal = UserModerationTestSupport.seedAppeal(dataSource, uploader, "permanent_ban")
+        val second = tx { conn -> repo.banUploaderPermanently(conn, uploader) }.shouldNotBeNull()
+        second.newlyBanned shouldBe false
+        userBanState(uploader).second shouldBe versionBefore + 1
+        UserModerationTestSupport.loadAction(dataSource, uploader) shouldBe stamp
+        UserModerationTestSupport.appealStatus(dataSource, appeal) shouldBe "pending"
+    }
+
+    "#632 banUploaderPermanently escalates a suspended uploader: prior suspension returned, cleared, appeal superseded" {
+        val uploader = seedUser()
+        val until = Instant.now().plus(5, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
+        setBan(uploader, suspendedUntil = until)
+        UserModerationTestSupport.stampAction(dataSource, uploader, Instant.now().minus(2, ChronoUnit.DAYS), "admin")
+        val appeal = UserModerationTestSupport.seedAppeal(dataSource, uploader, "suspension")
+        val versionBefore = userBanState(uploader).second
+
+        val ban = tx { conn -> repo.banUploaderPermanently(conn, uploader) }.shouldNotBeNull()
+
+        ban.newlyBanned shouldBe true
+        ban.priorIsBanned shouldBe true
+        ban.priorSuspendedUntil shouldBe until
+        ban.priorBanOrigin shouldBe "admin"
+        val row = UserModerationTestSupport.loadUser(dataSource, uploader)
+        row.isBanned shouldBe true
+        row.suspendedUntil.shouldBeNull()
+        userBanState(uploader).second shouldBe versionBefore + 1
+        val stamp = UserModerationTestSupport.loadAction(dataSource, uploader)
+        stamp.banOrigin shouldBe "csam"
+        stamp.stampedJustNow() shouldBe true
+        UserModerationTestSupport.appealStatus(dataSource, appeal) shouldBe "superseded"
+    }
+
+    "#632 banUploaderPermanently re-stamps an admin-origin permanent ban as csam and supersedes its pending appeal" {
+        val uploader = seedUser()
+        setBan(uploader, suspendedUntil = null)
+        UserModerationTestSupport.stampAction(dataSource, uploader, Instant.now().minus(2, ChronoUnit.DAYS), "admin")
+        val appeal = UserModerationTestSupport.seedAppeal(dataSource, uploader, "permanent_ban")
+        val versionBefore = userBanState(uploader).second
+
+        val ban = tx { conn -> repo.banUploaderPermanently(conn, uploader) }.shouldNotBeNull()
+
+        ban.newlyBanned shouldBe true
+        ban.priorBanOrigin shouldBe "admin"
+        userBanState(uploader).second shouldBe versionBefore + 1
+        val stamp = UserModerationTestSupport.loadAction(dataSource, uploader)
+        stamp.banOrigin shouldBe "csam"
+        stamp.stampedJustNow() shouldBe true
+        UserModerationTestSupport.appealStatus(dataSource, appeal) shouldBe "superseded"
+    }
+
+    "banUploaderPermanently returns null for an unknown uploader" {
+        tx { conn -> repo.banUploaderPermanently(conn, UUID.randomUUID()) }.shouldBeNull()
     }
 
     "cascadeTombstoneUploaderPosts tombstones all still-visible posts and returns the count" {

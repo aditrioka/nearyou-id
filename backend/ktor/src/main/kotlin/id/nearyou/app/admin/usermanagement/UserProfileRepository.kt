@@ -30,7 +30,7 @@ class UserProfileRepository(
             conn.prepareStatement(
                 """
                 SELECT id, username, display_name, bio, subscription_status, created_at,
-                       private_profile_opt_in, is_banned, suspended_until, is_shadow_banned
+                       private_profile_opt_in, is_banned, suspended_until, is_shadow_banned, ban_origin
                   FROM users
                  WHERE id = ?
                 """.trimIndent(),
@@ -51,6 +51,7 @@ class UserProfileRepository(
                         isBanned = rs.getBoolean("is_banned"),
                         suspendedUntil = rs.getTimestamp("suspended_until")?.toInstant(),
                         isShadowBanned = rs.getBoolean("is_shadow_banned"),
+                        banOrigin = rs.getString("ban_origin"),
                     )
                 }
             }
@@ -150,6 +151,8 @@ data class UserProfile(
     val isBanned: Boolean,
     val suspendedUntil: Instant?,
     val isShadowBanned: Boolean,
+    /** `users.ban_origin` (V42): `'csam'` marks an owner-only-to-lift ban. */
+    val banOrigin: String? = null,
 ) {
     /** Premium = any non-`free` subscription tier. */
     val isPremium: Boolean get() = subscriptionStatus != "free"

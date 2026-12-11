@@ -6,6 +6,7 @@ import id.nearyou.app.admin.auth.AdminCsrfGate
 import id.nearyou.app.admin.auth.AdminPrincipal
 import id.nearyou.app.admin.auth.AdminRoleGate
 import id.nearyou.app.admin.moderation.BanOutcome
+import id.nearyou.app.admin.moderation.BanPrimitives
 import id.nearyou.app.admin.moderation.ShadowBanOutcome
 import id.nearyou.app.admin.moderation.ShadowUnbanOutcome
 import id.nearyou.app.admin.moderation.SuspendOutcome
@@ -263,6 +264,14 @@ fun Route.adminUserModeration(
                     q = targetId.toString(),
                     user = repo.lookup(targetId.toString()),
                     message = MSG_UNBAN_FORBIDDEN_PERMANENT_BAN,
+                    status = HttpStatusCode.Forbidden,
+                )
+            UnbanOutcome.ForbiddenCsamOrigin ->
+                call.respondModeration(
+                    layout,
+                    q = targetId.toString(),
+                    user = repo.lookup(targetId.toString()),
+                    message = MSG_UNBAN_FORBIDDEN_CSAM_ORIGIN,
                     status = HttpStatusCode.Forbidden,
                 )
             UnbanOutcome.NotFound ->
@@ -572,6 +581,7 @@ private fun UserModerationState.toViewMap(): Map<String, Any> {
         "suspendedUntil" to suspendedUntilDisplay,
         "statusLabel" to statusLabel,
         "deleted" to (deletedAt != null),
+        "csamOrigin" to (isBanned && banOrigin == BanPrimitives.ORIGIN_CSAM),
     )
 }
 
@@ -602,6 +612,7 @@ private fun UserProfile.toProfileViewMap(): Map<String, Any> {
         // suspension is still escalatable to permanent, so it does NOT set this).
         "isPermanentlyBanned" to (isBanned && suspendedUntil == null),
         "statusLabel" to statusLabel,
+        "csamOrigin" to (isBanned && banOrigin == BanPrimitives.ORIGIN_CSAM),
     )
 }
 
@@ -660,6 +671,8 @@ private const val MSG_SUSPEND_REJECTED_PERMANENT_BAN =
 private const val MSG_UNBAN_NOOP_NOT_BANNED = "User is not banned. No change made."
 private const val MSG_UNBAN_FORBIDDEN_PERMANENT_BAN =
     "Lifting a permanent ban requires owner or admin role."
+private const val MSG_UNBAN_FORBIDDEN_CSAM_ORIGIN =
+    "Lifting a CSAM-origin ban requires the owner role."
 private const val MSG_WARN_TARGET_DELETED = "Cannot warn a deleted account."
 private const val MSG_BAN_REJECTED_SOFT_DELETED = "Cannot ban a deleted account."
 private const val MSG_BAN_NOOP_ALREADY_BANNED = "User is already permanently banned. No change made."

@@ -37,7 +37,7 @@
         <dl class="kv">
             <dt>User ID</dt><dd class="user-id"><code class="code">{{ profile.id }}</code></dd>
             <dt>Bio</dt><dd class="user-bio">{{ profile.bio }}</dd>
-            <dt>Status</dt><dd class="user-status"><span class="st {% if profile.isBanned %}err{% else %}ok{% endif %}">{{ profile.statusLabel }}</span></dd>
+            <dt>Status</dt><dd class="user-status"><span class="st {% if profile.isBanned %}err{% else %}ok{% endif %}">{{ profile.statusLabel }}</span>{% if profile.csamOrigin %} <span class="st err csam-origin">CSAM</span>{% endif %}</dd>
             <dt>Premium</dt><dd class="user-premium">{{ profile.isPremium }} <span class="note">({{ profile.subscriptionStatus }})</span></dd>
             <dt>Account created</dt><dd class="user-created">{{ profile.createdAt }}</dd>
             <dt>Private profile</dt><dd class="user-private">{{ profile.privateProfileOptIn }}</dd>
@@ -89,7 +89,7 @@
                     <input type="text" name="reason" placeholder="e.g. appeal accepted">
                 </label>
                 <button type="submit" class="btn outl sm">{{ icon("lock_open") }}Unban</button>
-                <p class="hint">Lifting a permanent ban requires owner or admin role.</p>
+                <p class="hint">Lifting a permanent ban requires owner or admin role; a CSAM-origin ban requires owner.</p>
             </form>
 
             {# Permanent ban — owner/admin only (the higher-trust tier), and only

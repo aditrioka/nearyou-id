@@ -3,6 +3,7 @@ package id.nearyou.app.admin.moderation
 import java.sql.Date
 import java.sql.Timestamp
 import java.sql.Types
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -184,6 +185,96 @@ object UserModerationTestSupport {
                             )
                         }
                     }
+                }
+            }
+        }
+
+    /** Sets the V42 live-action columns a ban path stamps (seeded users leave them NULL, like a pre-V42 ban). */
+    fun stampAction(
+        dataSource: DataSource,
+        id: UUID,
+        bannedAt: Instant,
+        origin: String,
+    ) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("UPDATE users SET banned_at = ?, ban_origin = ? WHERE id = ?").use { ps ->
+                ps.setTimestamp(1, Timestamp.from(bannedAt))
+                ps.setString(2, origin)
+                ps.setObject(3, id)
+                ps.executeUpdate()
+            }
+        }
+    }
+
+    data class ActionStamp(val bannedAt: Instant?, val banOrigin: String?) {
+        /** `banned_at` was stamped by the write under test (DB `NOW()` vs the JVM clock, same host). */
+        fun stampedJustNow(): Boolean = bannedAt != null && Duration.between(bannedAt, Instant.now()).abs() < Duration.ofMinutes(2)
+    }
+
+    fun loadAction(
+        dataSource: DataSource,
+        id: UUID,
+    ): ActionStamp =
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("SELECT banned_at, ban_origin FROM users WHERE id = ?").use { ps ->
+                ps.setObject(1, id)
+                ps.executeQuery().use { rs ->
+                    rs.next()
+                    ActionStamp(rs.getTimestamp("banned_at")?.toInstant(), rs.getString("ban_origin"))
+                }
+            }
+        }
+
+    /** Seeds an appeal row (appeals cascade with the user, so [cleanupUser] removes it). */
+    fun seedAppeal(
+        dataSource: DataSource,
+        userId: UUID,
+        actionType: String,
+        status: String = "pending",
+        createdAt: Instant = Instant.now(),
+    ): UUID {
+        val id = UUID.randomUUID()
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(
+                "INSERT INTO appeals (id, user_id, action_type, appeal_text, status, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            ).use { ps ->
+                ps.setObject(1, id)
+                ps.setObject(2, userId)
+                ps.setString(3, actionType)
+                ps.setString(4, "Mohon ditinjau kembali.")
+                ps.setString(5, status)
+                ps.setTimestamp(6, Timestamp.from(createdAt))
+                ps.executeUpdate()
+            }
+        }
+        return id
+    }
+
+    fun appealStatus(
+        dataSource: DataSource,
+        appealId: UUID,
+    ): String =
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("SELECT status FROM appeals WHERE id = ?").use { ps ->
+                ps.setObject(1, appealId)
+                ps.executeQuery().use { rs ->
+                    rs.next()
+                    rs.getString(1)
+                }
+            }
+        }
+
+    /** `(reviewed_at, reviewed_by)` of an appeal — a supersede sets the time and leaves the reviewer NULL. */
+    fun appealReview(
+        dataSource: DataSource,
+        appealId: UUID,
+    ): Pair<Instant?, UUID?> =
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("SELECT reviewed_at, reviewed_by FROM appeals WHERE id = ?").use { ps ->
+                ps.setObject(1, appealId)
+                ps.executeQuery().use { rs ->
+                    rs.next()
+                    rs.getTimestamp("reviewed_at")?.toInstant() to rs.getObject("reviewed_by", UUID::class.java)
                 }
             }
         }

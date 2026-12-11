@@ -38,13 +38,71 @@ internal object BanPrimitives {
 
     private val json = Json { encodeDefaults = false }
 
-    /** Permanent ban: `is_banned = TRUE`, `suspended_until = NULL` (the shape
-     *  the unban path lifts). `token_version` is never modified. */
+    /** `users.ban_origin` written by every admin-initiated suspend / ban (V42). */
+    const val ORIGIN_ADMIN = "admin"
+
+    /** `users.ban_origin` written by the CSAM takedown (V42); lifting such a ban is owner-only ([liftRequiresOwner]). */
+    const val ORIGIN_CSAM = "csam"
+
+    /**
+     * True when [actingAdminRole] may NOT lift a live action of [banOrigin]: a CSAM-origin
+     * ban is owner-only to lift (#632). The ONE predicate behind both the appeal approve
+     * and the manual unban, so the two gates cannot drift apart.
+     */
+    fun liftRequiresOwner(
+        banOrigin: String?,
+        actingAdminRole: String,
+    ): Boolean = banOrigin == ORIGIN_CSAM && actingAdminRole != OWNER_ROLE
+
+    private const val OWNER_ROLE = "owner"
+
+    /**
+     * Permanent ban: `is_banned = TRUE`, `suspended_until = NULL` (the shape the
+     * unban path lifts), stamped as a NEW admin-origin moderation action
+     * (`banned_at = NOW()`, `ban_origin = 'admin'`), then the user's pending appeal
+     * is superseded ([supersedePendingAppeals]). `token_version` is never modified.
+     *
+     * An already-permanent ban is left untouched (returns false): re-stamping it would
+     * reset `banned_at` and could overwrite a `'csam'` origin with `'admin'`, which would
+     * lift the owner-only gate on that ban. The report-queue `ban_author` resolution has
+     * no already-banned pre-check of its own, so this guard is what keeps it safe.
+     */
     fun applyPermanentBan(
         conn: Connection,
         userId: UUID,
+    ): Boolean {
+        val applied =
+            conn.prepareStatement(
+                "UPDATE users SET is_banned = TRUE, suspended_until = NULL, banned_at = NOW(), ban_origin = ? " +
+                    "WHERE id = ? AND NOT (is_banned AND suspended_until IS NULL)",
+            ).use { ps ->
+                ps.setString(1, ORIGIN_ADMIN)
+                ps.setObject(2, userId)
+                ps.executeUpdate() == 1
+            }
+        if (applied) supersedePendingAppeals(conn, userId)
+        return applied
+    }
+
+    /**
+     * Close [userId]'s `pending` appeal as `superseded` because a NEW moderation
+     * action just started on [conn]'s transaction (`content-moderation-appeal` § "A
+     * new moderation action supersedes the pending appeal"): the appeal was filed
+     * against the earlier action, so approving it must never lift the new one, and
+     * the user may now appeal the live action. Not a reviewer decision: no
+     * `reviewed_by`, no audit row, no `appeal_decided` notification.
+     *
+     * Every caller has already locked/updated the `users` row, so all ban paths take
+     * the `users` → `appeals` lock order that appeal approve and reject also take (no
+     * deadlock). Shared by the admin suspend / ban primitives and the CSAM takedown.
+     */
+    fun supersedePendingAppeals(
+        conn: Connection,
+        userId: UUID,
     ) {
-        conn.prepareStatement("UPDATE users SET is_banned = TRUE, suspended_until = NULL WHERE id = ?").use { ps ->
+        conn.prepareStatement(
+            "UPDATE appeals SET status = 'superseded', reviewed_at = NOW() WHERE user_id = ? AND status = 'pending'",
+        ).use { ps ->
             ps.setObject(1, userId)
             ps.executeUpdate()
         }

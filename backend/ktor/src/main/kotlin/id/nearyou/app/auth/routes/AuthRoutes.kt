@@ -159,10 +159,16 @@ fun Application.authRoutes(
                     "google" -> users.findByGoogleIdHash(subHash)
                     else -> users.findByAppleIdHash(subHash)
                 }
-            if (user == null) {
+            // A soft-deleted account is answered exactly like an unknown identity (auth-signin § "Soft-deleted
+            // account is treated as no account at sign-in", #632), BEFORE the ban branch: the appeal realm
+            // refuses a soft-deleted principal, so a banned one must never be minted an appeal token it cannot
+            // use, and a non-banned one gets no token pair every route would 401. The hard-delete tombstone
+            // already nulls the provider hashes (→ no row → 404); this guards any writer that keeps them.
+            if (user == null || user.deletedAt != null) {
                 // DEBUG diagnostic: correlate a no-account sign-in to the exact provider-id hash
-                // that matched no `users` row. The hash is a one-way SHA-256 of the provider `sub`
-                // (NOT PII / NOT the raw subject), so it is safe to log; it lets ops triage
+                // that matched no live `users` row (none at all, or a soft-deleted one). The hash is a
+                // one-way SHA-256 of the provider `sub` (NOT PII / NOT the raw subject), so it is safe
+                // to log; it lets ops triage
                 // "sign-in says not-registered" reports and seed staging test accounts.
                 log.debug("signin no-account: provider={} sub_hash={}", req.provider, subHash)
                 call.respond(
