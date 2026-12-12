@@ -80,7 +80,7 @@
 
   Run under Gradle turns from the orchestrator, with `--no-daemon`.
 - [x] 7.2 Review: one general lens (no migration, no security-invariant path). Apply the findings and record `Review findings applied: …` in the PR body.
-- [ ] 7.3 Local Android E2E against the slot-A local backend. Capture SEBELUM (main APK) and SESUDAH (branch APK) evidence with Indonesian bullets:
+- [x] 7.3 Local Android E2E against the slot-A local backend. Capture SEBELUM (main APK) and SESUDAH (branch APK) evidence with Indonesian bullets:
   - feed cards;
   - post-detail ("Diposting dari …" + reply rows);
   - the Notifikasi list.
