@@ -286,9 +286,11 @@ object AdminAuthTestSupport {
                 ps.setObject(1, adminId)
                 ps.executeUpdate()
             }
-            conn.prepareStatement("DELETE FROM admin_actions_log WHERE admin_id = ?").use { ps ->
-                ps.setObject(1, adminId)
-                ps.executeUpdate()
+            conn.withAuditLogImmutabilityBypassed {
+                conn.prepareStatement("DELETE FROM admin_actions_log WHERE admin_id = ?").use { ps ->
+                    ps.setObject(1, adminId)
+                    ps.executeUpdate()
+                }
             }
             conn.prepareStatement("DELETE FROM admin_users WHERE id = ?").use { ps ->
                 ps.setObject(1, adminId)
@@ -301,9 +303,15 @@ object AdminAuthTestSupport {
 
     /**
      * Boot a testApplication with the admin module wired against
-     * [dataSource] + [FIXED_AES_KEY], and a non-redirect-following client so
+     * [adminDataSource] + [FIXED_AES_KEY], and a non-redirect-following client so
      * 302s are observable. [aesKeyOverride] lets a test inject a different
      * key (e.g., to exercise wrong-key decryption).
+     *
+     * [adminDataSource] defaults to the scoped `admin_app` role ([AdminAppRole]),
+     * mirroring production (#546): every admin route suite then proves
+     * dev/scripts/admin-app-grants.sql covers what the admin module touches.
+     * [dataSource] (the superuser test pool) backs the shared collaborators that run
+     * on the main pool in production — the in-process CSAM takedown service.
      *
      * [csamMetadataEncryptor] lets the `admin-csam-detection-log` tests inject a
      * provisioned (or deliberately unprovisioned) `csam_detection_archive` decrypt key;
@@ -314,6 +322,7 @@ object AdminAuthTestSupport {
      */
     suspend fun withAdminApp(
         dataSource: DataSource,
+        adminDataSource: DataSource = AdminAppRole.dataSource,
         aesKeyOverride: (() -> ByteArray)? = null,
         clock: () -> Instant = Instant::now,
         remoteConfigPublisher: RemoteConfigPublisher = NoOpRemoteConfigPublisher,
@@ -346,57 +355,41 @@ object AdminAuthTestSupport {
                     installAppStatusPages()
                     installRequestBodyLimit()
                 }
-                val csamArgs =
-                    csamMetadataEncryptor?.let { enc ->
-                        val repo = id.nearyou.app.moderation.csam.CsamRepository(dataSource)
-                        Triple(
-                            repo,
-                            enc,
-                            id.nearyou.app.moderation.csam.CsamDetectionService(
-                                dataSource = dataSource,
-                                dbDispatcher = kotlinx.coroutines.Dispatchers.IO,
-                                csamRepository = repo,
-                                moderationQueueRepository = id.nearyou.app.infra.repo.JdbcModerationQueueRepository(),
-                                encryptor = enc,
-                                auditLogger = id.nearyou.app.admin.auth.AdminAuditLogger(dataSource),
-                            ),
-                        )
-                    }
+                // The CSAM repo + takedown service run on the MAIN pool in production
+                // (Application.kt passes the shared instances), so build them on [dataSource],
+                // never on the admin_app pool. Default encryptor = the fail-soft null key.
+                val csamEncryptor =
+                    csamMetadataEncryptor ?: id.nearyou.app.moderation.csam.CsamMetadataEncryptor { null }
+                val csamRepo = id.nearyou.app.moderation.csam.CsamRepository(dataSource)
+                val csamService =
+                    id.nearyou.app.moderation.csam.CsamDetectionService(
+                        dataSource = dataSource,
+                        dbDispatcher = kotlinx.coroutines.Dispatchers.IO,
+                        csamRepository = csamRepo,
+                        moderationQueueRepository = id.nearyou.app.infra.repo.JdbcModerationQueueRepository(),
+                        encryptor = csamEncryptor,
+                        auditLogger = id.nearyou.app.admin.auth.AdminAuditLogger(dataSource),
+                    )
                 val exportProcessor =
                     dataExportProcessor
                         ?: id.nearyou.app.account.DataExportSingleProcessor {
                             id.nearyou.app.account.DataExportProcessOutcome.SKIPPED
                         }
-                if (csamArgs == null) {
-                    admin(
-                        dataSource = dataSource,
-                        aesKeyProvider = aesKeyOverride ?: { FIXED_AES_KEY },
-                        csrfHmacKeyProvider = { FIXED_CSRF_HMAC_KEY },
-                        environmentName = TEST_ENVIRONMENT_NAME,
-                        loginRateLimiter = loginRateLimiter,
-                        loginCredentialGate = loginCredentialGate ?: Semaphore(AdminLoginRoutes.CREDENTIAL_CHECK_PERMITS),
-                        remoteConfigPublisher = remoteConfigPublisher,
-                        privacyFlipsClock = clock,
-                        referralEntitlementGranter = referralEntitlementGranter,
-                        dataExportProcessor = exportProcessor,
-                    )
-                } else {
-                    admin(
-                        dataSource = dataSource,
-                        aesKeyProvider = aesKeyOverride ?: { FIXED_AES_KEY },
-                        csrfHmacKeyProvider = { FIXED_CSRF_HMAC_KEY },
-                        environmentName = TEST_ENVIRONMENT_NAME,
-                        loginRateLimiter = loginRateLimiter,
-                        loginCredentialGate = loginCredentialGate ?: Semaphore(AdminLoginRoutes.CREDENTIAL_CHECK_PERMITS),
-                        remoteConfigPublisher = remoteConfigPublisher,
-                        privacyFlipsClock = clock,
-                        referralEntitlementGranter = referralEntitlementGranter,
-                        csamRepository = csamArgs.first,
-                        csamMetadataEncryptor = csamArgs.second,
-                        csamDetectionService = csamArgs.third,
-                        dataExportProcessor = exportProcessor,
-                    )
-                }
+                admin(
+                    dataSource = adminDataSource,
+                    aesKeyProvider = aesKeyOverride ?: { FIXED_AES_KEY },
+                    csrfHmacKeyProvider = { FIXED_CSRF_HMAC_KEY },
+                    environmentName = TEST_ENVIRONMENT_NAME,
+                    loginRateLimiter = loginRateLimiter,
+                    loginCredentialGate = loginCredentialGate ?: Semaphore(AdminLoginRoutes.CREDENTIAL_CHECK_PERMITS),
+                    remoteConfigPublisher = remoteConfigPublisher,
+                    privacyFlipsClock = clock,
+                    referralEntitlementGranter = referralEntitlementGranter,
+                    csamRepository = csamRepo,
+                    csamMetadataEncryptor = csamEncryptor,
+                    csamDetectionService = csamService,
+                    dataExportProcessor = exportProcessor,
+                )
             }
             val client = createClient { followRedirects = false }
             block(client)

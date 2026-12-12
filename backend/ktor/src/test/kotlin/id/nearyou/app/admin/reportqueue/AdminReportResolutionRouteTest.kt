@@ -62,6 +62,11 @@ class AdminReportResolutionRouteTest : StringSpec({
 
     fun seedPost(authorId: UUID): UUID = ReportQueueTestSupport.seedPost(dataSource, authorId).also { seededIds += it }
 
+    fun seedReply(
+        postId: UUID,
+        authorId: UUID,
+    ): UUID = ReportQueueTestSupport.seedReply(dataSource, postId, authorId).also { seededIds += it }
+
     fun seedQueue(
         targetType: String,
         targetId: UUID,
@@ -98,6 +103,45 @@ class AdminReportResolutionRouteTest : StringSpec({
         val state = ReportResolutionTestSupport.loadReport(dataSource, report)
         state.status shouldBe "actioned"
         state.reviewedBy shouldBe admin.id
+    }
+
+    // The success path writes posts / post_replies (is_auto_hidden) on the admin_app pool, so
+    // these pin the UPDATE grants dev/scripts/admin-app-grants.sql gives those tables (#546).
+    "4.1-route hide on a post queue row hides the post over the admin_app pool" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val post = seedPost(seedUser())
+        val queue = seedQueue("post", post)
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val res =
+                client.post("/admin/moderation-queue/$queue/resolve") {
+                    header(HttpHeaders.Cookie, cookie(token))
+                    contentType(ContentType.Application.FormUrlEncoded)
+                    setBody(formBody("_csrf" to AdminAuthTestSupport.csrfFor(token), "resolution" to "hide"))
+                }
+            res.status shouldBe HttpStatusCode.SeeOther
+        }
+        queueStatus(queue) shouldBe "resolved"
+        ReportResolutionTestSupport.loadAutoHidden(dataSource, "post", post) shouldBe true
+    }
+
+    "4.1-route hide on a reply queue row hides the reply over the admin_app pool" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val author = seedUser()
+        val reply = seedReply(seedPost(author), author)
+        val queue = seedQueue("reply", reply)
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val res =
+                client.post("/admin/moderation-queue/$queue/resolve") {
+                    header(HttpHeaders.Cookie, cookie(token))
+                    contentType(ContentType.Application.FormUrlEncoded)
+                    setBody(formBody("_csrf" to AdminAuthTestSupport.csrfFor(token), "resolution" to "hide"))
+                }
+            res.status shouldBe HttpStatusCode.SeeOther
+        }
+        queueStatus(queue) shouldBe "resolved"
+        ReportResolutionTestSupport.loadAutoHidden(dataSource, "reply", reply) shouldBe true
     }
 
     // ============================ 4.7 gating ===================================

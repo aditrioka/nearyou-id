@@ -1,11 +1,13 @@
 package id.nearyou.app.admin.actionslog
 
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.admin.auth.AdminAppRole
 import id.nearyou.app.admin.auth.AdminAuthProvider
 import id.nearyou.app.admin.auth.AdminAuthTestSupport
 import id.nearyou.app.admin.auth.AdminCsrfGate
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.longs.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -222,12 +224,18 @@ class AdminActionsLogRouteTest : StringSpec({
         val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
         ActionsLogTestSupport.seedActionLog(dataSource, admin.id, "admin_login_success", base)
         val before = AdminAuthTestSupport.countAuditRows(dataSource, admin.id)
+        val adminAppConnectionsBefore = AdminAppRole.connectionsServed.get()
 
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
-            client.get("/admin/actions-log") { header(HttpHeaders.Cookie, cookie(token)) }
-            client.get("/admin/actions-log") { header(HttpHeaders.Cookie, cookie(token)) }
+            repeat(2) {
+                client.get("/admin/actions-log") { header(HttpHeaders.Cookie, cookie(token)) }
+                    .status shouldBe HttpStatusCode.OK
+            }
         }
         AdminAuthTestSupport.countAuditRows(dataSource, admin.id) shouldBe before
+        // admin-panel-scaffold § "Admin route suites run under the scoped grants": withAdminApp's
+        // default mounts the admin module on the admin_app pool, so it drew connections from it.
+        AdminAppRole.connectionsServed.get() shouldBeGreaterThan adminAppConnectionsBefore
     }
 
     "7.10 — read_only admin can view the audit log" {

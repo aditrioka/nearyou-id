@@ -12,6 +12,7 @@ import id.nearyou.app.admin.auth.AdminAuthProvider
 import id.nearyou.app.admin.auth.AdminAuthTestSupport
 import id.nearyou.app.admin.auth.AdminUserRepository
 import id.nearyou.app.admin.auth.SessionRepository
+import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import id.nearyou.app.config.SecretResolver
 import id.nearyou.app.core.domain.oidc.OidcTokenVerifier
 import id.nearyou.app.core.domain.ratelimit.RateLimiter
@@ -283,11 +284,13 @@ class CsamWebhookRoutesTest : StringSpec({
     afterSpec {
         dataSource.connection.use { conn ->
             if (seededUserIds.isNotEmpty()) {
-                conn.prepareStatement(
-                    "DELETE FROM admin_actions_log WHERE action_type = 'csam_takedown' AND target_id = ANY(?)",
-                ).use { ps ->
-                    ps.setArray(1, conn.createArrayOf("text", seededUserIds.map { it.toString() }.toTypedArray()))
-                    ps.executeUpdate()
+                conn.withAuditLogImmutabilityBypassed {
+                    conn.prepareStatement(
+                        "DELETE FROM admin_actions_log WHERE action_type = 'csam_takedown' AND target_id = ANY(?)",
+                    ).use { ps ->
+                        ps.setArray(1, conn.createArrayOf("text", seededUserIds.map { it.toString() }.toTypedArray()))
+                        ps.executeUpdate()
+                    }
                 }
                 conn.prepareStatement(
                     "DELETE FROM moderation_queue WHERE target_id IN (SELECT id FROM posts WHERE author_id = ANY(?))",

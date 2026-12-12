@@ -1,5 +1,6 @@
 package id.nearyou.app.admin.csam
 
+import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import id.nearyou.app.moderation.csam.CsamMetadataEncryptor
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -299,12 +300,14 @@ object CsamLogTestSupport {
             // uploader id (takedown). Delete both keyings.
             val auditTargets = (archiveIds.map { it.toString() } + userIds.map { it.toString() }).toTypedArray()
             if (auditTargets.isNotEmpty()) {
-                conn.prepareStatement(
-                    "DELETE FROM admin_actions_log WHERE action_type IN " +
-                        "('csam_takedown','csam_kominfo_reported','csam_metadata_decrypted') AND target_id = ANY(?)",
-                ).use { ps ->
-                    ps.setArray(1, conn.createArrayOf("text", auditTargets))
-                    ps.executeUpdate()
+                conn.withAuditLogImmutabilityBypassed {
+                    conn.prepareStatement(
+                        "DELETE FROM admin_actions_log WHERE action_type IN " +
+                            "('csam_takedown','csam_kominfo_reported','csam_metadata_decrypted') AND target_id = ANY(?)",
+                    ).use { ps ->
+                        ps.setArray(1, conn.createArrayOf("text", auditTargets))
+                        ps.executeUpdate()
+                    }
                 }
             }
             if (userIds.isNotEmpty()) {

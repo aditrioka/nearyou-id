@@ -139,7 +139,7 @@ This is the shape the code actually has (2026-10-03 audit § 1: 60 of the files 
 
 - Every JDBC call runs on a **bounded dispatcher sized to the Hikari pool**: `Dispatchers.IO.limitedParallelism(maxPoolSize)` exposed via DI (single shared instance) — never raw `Dispatchers.IO` (its 64-thread default lets request floods queue on the pool and starve unrelated IO), never the Netty event loop. [verified kt.academy dispatcher-for-backend; ktor.io 2026-06]
 - One transaction per service-level operation; open/commit/rollback in a helper, not scattered `connection.use {}` with implicit autocommit where multi-statement consistency matters.
-- Hikari pools stay SMALL per Cloud Run instance (2–10); `maxInstances × poolSize` must fit the Supavisor budget; `maxLifetime` below the pooler idle timeout. Supabase transaction-mode pooling (:6543) requires `prepareThreshold=0` (server-side prepared statements off). [verified supabase.com docs 2026-06]
+- Hikari pools stay SMALL per Cloud Run instance (2–10); `maxInstances × poolSize` must fit the Supavisor budget (with the one sanctioned second pool, the admin module's 3-connection `admin_app` pool from #546, that is `maxInstances × (poolSize + 3)`); `maxLifetime` below the pooler idle timeout. Supabase transaction-mode pooling (:6543) requires `prepareThreshold=0` (server-side prepared statements off). [verified supabase.com docs 2026-06]
 - Test pools: `autoClose(hikari())` + size 2 (CI `max_connections` budget precedent, PR #157).
 
 ### 3.3 HTTP, serialization, plugins

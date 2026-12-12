@@ -182,7 +182,7 @@ class AdminSessionMiddlewareTest : StringSpec({
         logger.level = Level.WARN
         try {
             val throwingDs = ThrowingDataSource()
-            AdminAuthTestSupport.withAdminApp(throwingDs) { client ->
+            AdminAuthTestSupport.withAdminApp(throwingDs, adminDataSource = throwingDs) { client ->
                 val res =
                     client.get("/admin/") {
                         // Any non-blank cookie so the null-check passes and the

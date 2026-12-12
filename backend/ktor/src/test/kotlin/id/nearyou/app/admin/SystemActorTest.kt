@@ -4,6 +4,7 @@ import id.nearyou.app.admin.actionslog.ActionsLogTestSupport
 import id.nearyou.app.admin.auth.AdminAuthTestSupport
 import id.nearyou.app.admin.auth.AdminLoginRoutes
 import id.nearyou.app.admin.auth.PasswordHasher
+import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
@@ -65,11 +66,13 @@ class SystemActorTest : StringSpec({
             // Clean only the login-failure rows this test created (NOT the worker's
             // system_unban_applied rows, which use the same admin_id).
             dataSource.connection.use { conn ->
-                conn.prepareStatement(
-                    "DELETE FROM admin_actions_log WHERE admin_id = ? AND action_type = 'admin_login_failure'",
-                ).use { ps ->
-                    ps.setObject(1, sentinelId)
-                    ps.executeUpdate()
+                conn.withAuditLogImmutabilityBypassed {
+                    conn.prepareStatement(
+                        "DELETE FROM admin_actions_log WHERE admin_id = ? AND action_type = 'admin_login_failure'",
+                    ).use { ps ->
+                        ps.setObject(1, sentinelId)
+                        ps.executeUpdate()
+                    }
                 }
             }
         }
@@ -127,9 +130,11 @@ class SystemActorTest : StringSpec({
             stillExists shouldBe 1
         } finally {
             dataSource.connection.use { conn ->
-                conn.prepareStatement("DELETE FROM admin_actions_log WHERE id = ?").use { ps ->
-                    ps.setObject(1, auditId)
-                    ps.executeUpdate()
+                conn.withAuditLogImmutabilityBypassed {
+                    conn.prepareStatement("DELETE FROM admin_actions_log WHERE id = ?").use { ps ->
+                        ps.setObject(1, auditId)
+                        ps.executeUpdate()
+                    }
                 }
             }
         }

@@ -23,18 +23,13 @@
 #      `staging-admin-app-db-password` Secret Manager slot (or ALTER
 #      ROLE with same password if the role already exists — keeps the
 #      secret + role in sync on re-runs).
-#   2. GRANT USAGE ON SCHEMA public TO admin_app.
-#   3. GRANT scoped per-table privileges on the operational tables
-#      (V1-V23) — enumerated explicitly, NOT `ON ALL TABLES`. New
-#      tables shipped in future migrations require an explicit grant
-#      added here (the per-migration cost is the price of least-
-#      privilege auditability). V23 added username_flag_overrides
-#      (admin-premium-username-oversight; SELECT/INSERT/UPDATE).
-#   4. GRANT SELECT on the two views (visible_posts, visible_users)
-#      so admin code can use shadow-ban-aware reads.
-#   5. REVOKE UPDATE, DELETE ON admin_actions_log FROM admin_app —
-#      audit-log immutability invariant per
-#      docs/05-Implementation.md:1208.
+#   2-5. Applies dev/scripts/admin-app-grants.sql: schema USAGE, enumerated
+#      per-table grants (NOT `ON ALL TABLES`), SELECT on the two views, and
+#      REVOKE UPDATE, DELETE, TRUNCATE ON admin_actions_log. The backend test
+#      harness applies the same file and runs every admin route suite as
+#      admin_app, so a table the admin module touches without a grant fails
+#      CI. A new table needs its line in that file. (V43 also blocks
+#      UPDATE/DELETE/TRUNCATE on the log for every role via a trigger, #546.)
 #   6. NO `ALTER DEFAULT PRIVILEGES` — future tables require explicit
 #      decision (anti-pattern: auto-granting on schema-future-additions).
 #   7. NO `BYPASSRLS` — admin_app is subject to RLS like every other
@@ -47,10 +42,9 @@
 #     `storage`, `extensions`) — admin only needs `public`.
 #   - Doesn't add `LOGIN` to existing admin_users data rows — those
 #     are application records, not Postgres roles.
-#   - Doesn't wire admin_app into the deploy-staging.yml workflow —
-#     that wiring happens when Admin #2 (`admin-panel-ktor-htmx-
-#     bootstrap`) ships the admin Ktor module that consumes the
-#     connection string.
+#   - Doesn't touch deploy-staging.yml: the deploy binds
+#     ADMIN_APP_DB_CONNECTION_STRING from the connection-string slot and the
+#     backend runs admin() on its own admin_app pool (#546).
 #
 # WHO can run this:
 #   - Caller needs: secretAccessor on `staging-db-{url,user,password}`
@@ -58,7 +52,8 @@
 #     on nearyou-staging (jobs.create / jobs.run / jobs.delete).
 #   - Re-running is safe (idempotent CREATE/ALTER + REVOKE).
 #
-# Precedence: ran 2026-05-17 via this script for staging Supabase.
+# Precedence: ran 2026-05-17 via this script for staging Supabase; re-run
+# for #546 to add the V23-V42 table grants the admin module needs.
 # Production: re-run this script against production with PROJECT=
 # `nearyou-production` after the production Supabase project is
 # bootstrapped (env-var override below).
@@ -120,11 +115,9 @@ HOST_PORT_DB="$(echo "$DB_URL" | sed -E 's|jdbc:postgresql://([^?]+).*|\1|')"
 FLYWAY_DSN="postgresql://${DB_USER}@${HOST_PORT_DB}?sslmode=require"
 
 # The full provisioning SQL. Enumerated grants per operational table.
-# IMPORTANT: gcloud `--args` comma-splits CSV values, so each statement here
-# MUST be free of commas inside the value. The DO $$ block + per-statement
-# GRANTs are deliberately split this way; semicolons are the statement
-# delimiter inside the single --args value, which is fine because psql -c
-# processes the whole string as one SQL script.
+# It reaches the job as the SQL env var through `--set-env-vars` with `~` as the
+# delimiter (commas are fine; a tilde is not, hence the guard below), and psql -c
+# runs the whole string as one script.
 SQL=$(cat <<'PROVISION_SQL'
 -- 1. CREATE or ALTER admin_app with the password from Secret Manager
 --    (injected into the job process as $ADMIN_APP_PW env var; the DO $$
@@ -141,138 +134,19 @@ BEGIN
 END
 $do$;
 
--- 2. Schema usage.
-GRANT USAGE ON SCHEMA public TO admin_app;
+PROVISION_SQL
+)
 
--- 3. Enumerated per-table grants. NEW TABLES require an explicit line here.
---    Naming convention: full CRUD unless commented otherwise.
-
--- 3a. Identity + auth.
-GRANT SELECT ON users TO admin_app;
-GRANT INSERT ON users TO admin_app;
-GRANT UPDATE ON users TO admin_app;
-GRANT DELETE ON users TO admin_app;
-GRANT SELECT ON refresh_tokens TO admin_app;
-GRANT INSERT ON refresh_tokens TO admin_app;
-GRANT UPDATE ON refresh_tokens TO admin_app;
-GRANT DELETE ON refresh_tokens TO admin_app;
-GRANT SELECT ON reserved_usernames TO admin_app;
-GRANT INSERT ON reserved_usernames TO admin_app;
-GRANT UPDATE ON reserved_usernames TO admin_app;
-GRANT DELETE ON reserved_usernames TO admin_app;
-GRANT SELECT ON rejected_identifiers TO admin_app;
-GRANT INSERT ON rejected_identifiers TO admin_app;
-GRANT UPDATE ON rejected_identifiers TO admin_app;
-GRANT DELETE ON rejected_identifiers TO admin_app;
-GRANT SELECT ON username_history TO admin_app;
-GRANT INSERT ON username_history TO admin_app;
-GRANT UPDATE ON username_history TO admin_app;
-GRANT DELETE ON username_history TO admin_app;
-
--- 3b. Social graph + posts.
-GRANT SELECT ON posts TO admin_app;
-GRANT INSERT ON posts TO admin_app;
-GRANT UPDATE ON posts TO admin_app;
-GRANT DELETE ON posts TO admin_app;
-GRANT SELECT ON post_likes TO admin_app;
-GRANT INSERT ON post_likes TO admin_app;
-GRANT UPDATE ON post_likes TO admin_app;
-GRANT DELETE ON post_likes TO admin_app;
-GRANT SELECT ON post_replies TO admin_app;
-GRANT INSERT ON post_replies TO admin_app;
-GRANT UPDATE ON post_replies TO admin_app;
-GRANT DELETE ON post_replies TO admin_app;
-GRANT SELECT ON follows TO admin_app;
-GRANT INSERT ON follows TO admin_app;
-GRANT UPDATE ON follows TO admin_app;
-GRANT DELETE ON follows TO admin_app;
-GRANT SELECT ON user_blocks TO admin_app;
-GRANT INSERT ON user_blocks TO admin_app;
-GRANT UPDATE ON user_blocks TO admin_app;
-GRANT DELETE ON user_blocks TO admin_app;
-
--- 3c. Chat.
-GRANT SELECT ON conversations TO admin_app;
-GRANT INSERT ON conversations TO admin_app;
-GRANT UPDATE ON conversations TO admin_app;
-GRANT DELETE ON conversations TO admin_app;
-GRANT SELECT ON conversation_participants TO admin_app;
-GRANT INSERT ON conversation_participants TO admin_app;
-GRANT UPDATE ON conversation_participants TO admin_app;
-GRANT DELETE ON conversation_participants TO admin_app;
-GRANT SELECT ON chat_messages TO admin_app;
-GRANT INSERT ON chat_messages TO admin_app;
-GRANT UPDATE ON chat_messages TO admin_app;
-GRANT DELETE ON chat_messages TO admin_app;
-
--- 3d. Moderation queue + reports.
-GRANT SELECT ON reports TO admin_app;
-GRANT INSERT ON reports TO admin_app;
-GRANT UPDATE ON reports TO admin_app;
-GRANT DELETE ON reports TO admin_app;
-GRANT SELECT ON moderation_queue TO admin_app;
-GRANT INSERT ON moderation_queue TO admin_app;
-GRANT UPDATE ON moderation_queue TO admin_app;
-GRANT DELETE ON moderation_queue TO admin_app;
--- username_flag_overrides (V23, admin-premium-username-oversight): the admin
--- "accept" side INSERTs/UPDATEs a one-shot per-candidate approval (upsertApproval);
--- SELECT backs no admin read today but is granted for parity/diagnostics. No DELETE
--- (the admin never deletes an override; the live PATCH gate CONSUMES it via UPDATE,
--- and that runs under the main API role, not admin_app).
-GRANT SELECT ON username_flag_overrides TO admin_app;
-GRANT INSERT ON username_flag_overrides TO admin_app;
-GRANT UPDATE ON username_flag_overrides TO admin_app;
-
--- 3e. Notifications + push.
-GRANT SELECT ON notifications TO admin_app;
-GRANT INSERT ON notifications TO admin_app;
-GRANT UPDATE ON notifications TO admin_app;
-GRANT DELETE ON notifications TO admin_app;
-GRANT SELECT ON user_fcm_tokens TO admin_app;
-GRANT INSERT ON user_fcm_tokens TO admin_app;
-GRANT UPDATE ON user_fcm_tokens TO admin_app;
-GRANT DELETE ON user_fcm_tokens TO admin_app;
-
--- 3f. Admin self-management (the V16 admin schema).
-GRANT SELECT ON admin_users TO admin_app;
-GRANT INSERT ON admin_users TO admin_app;
-GRANT UPDATE ON admin_users TO admin_app;
-GRANT DELETE ON admin_users TO admin_app;
-GRANT SELECT ON admin_webauthn_credentials TO admin_app;
-GRANT INSERT ON admin_webauthn_credentials TO admin_app;
-GRANT UPDATE ON admin_webauthn_credentials TO admin_app;
-GRANT DELETE ON admin_webauthn_credentials TO admin_app;
-GRANT SELECT ON admin_sessions TO admin_app;
-GRANT INSERT ON admin_sessions TO admin_app;
-GRANT UPDATE ON admin_sessions TO admin_app;
-GRANT DELETE ON admin_sessions TO admin_app;
-GRANT SELECT ON admin_webauthn_challenges TO admin_app;
-GRANT INSERT ON admin_webauthn_challenges TO admin_app;
-GRANT UPDATE ON admin_webauthn_challenges TO admin_app;
-GRANT DELETE ON admin_webauthn_challenges TO admin_app;
-
--- 3g. admin_actions_log: SELECT + INSERT only (append-only).
-GRANT SELECT ON admin_actions_log TO admin_app;
-GRANT INSERT ON admin_actions_log TO admin_app;
-
--- 3h. Reference data: SELECT only (admin_regions is DDL-managed via V11/V12).
-GRANT SELECT ON admin_regions TO admin_app;
-
--- 4. Views: SELECT only (shadow-ban-aware reads).
-GRANT SELECT ON visible_posts TO admin_app;
-GRANT SELECT ON visible_users TO admin_app;
-
--- 5. Immutability invariant: REVOKE UPDATE + DELETE on admin_actions_log.
---    Belt-and-suspenders — 3g grants only SELECT + INSERT above; this
---    line is the named-invariant enforcement that catches drift if a
---    later 3g edit accidentally adds UPDATE/DELETE.
-REVOKE UPDATE ON admin_actions_log FROM admin_app;
-REVOKE DELETE ON admin_actions_log FROM admin_app;
-
+# 2-5. Schema usage, enumerated per-table grants, view grants and the
+# admin_actions_log REVOKE, single-sourced in admin-app-grants.sql (the backend
+# test harness applies the same file, so the admin route suites prove it covers
+# every table the admin module touches).
+SQL+=$'\n'"$(cat "$(dirname "$0")/admin-app-grants.sql")"
+SQL+=$'\n'"$(cat <<'PROVISION_SQL'
 -- 6. Echo for the job logs (psql prints this on stdout).
 SELECT 'admin_app provisioned + grants applied + immutability REVOKE in place' AS status;
 PROVISION_SQL
-)
+)"
 
 # The SQL is passed via --set-env-vars (NOT --args), so gcloud's comma-split
 # rule for --args doesn't apply here. Commas in SQL (e.g., `REVOKE UPDATE,
@@ -294,7 +168,7 @@ gcloud run jobs create "$JOB_NAME" \
     --project="$PROJECT" \
     --command=sh \
     --args="-c" \
-    --args="PGOPTIONS=\"-c admin_app.password=\$ADMIN_APP_PW\" psql \"\$DSN\" -v ON_ERROR_STOP=1 -c \"\$SQL\"" \
+    --args="PGOPTIONS=\"-c admin_app.password=\$ADMIN_APP_PW\" psql \"\$DSN\" -v ON_ERROR_STOP=1 -v SHOW_CONTEXT=never -v VERBOSITY=terse -c \"\$SQL\"" \
     --set-secrets="ADMIN_APP_PW=$PASSWORD_SLOT:latest,PGPASSWORD=$FLYWAY_PASSWORD_SLOT:latest" \
     --set-env-vars="^~^DSN=$FLYWAY_DSN~SQL=$SQL" \
     --max-retries=0 \

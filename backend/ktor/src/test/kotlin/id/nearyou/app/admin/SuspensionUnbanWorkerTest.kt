@@ -2,6 +2,7 @@ package id.nearyou.app.admin
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import id.nearyou.app.admin.auth.withFailingConstraint
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.annotation.Tags
@@ -149,12 +150,14 @@ class SuspensionUnbanWorkerTest : StringSpec({
     fun cleanupAudit(vararg userIds: UUID) {
         if (userIds.isEmpty()) return
         dataSource.connection.use { conn ->
-            conn.prepareStatement(
-                "DELETE FROM admin_actions_log WHERE action_type = 'system_unban_applied' AND target_id = ANY(?)",
-            ).use { ps ->
-                val arr = conn.createArrayOf("text", userIds.map { it.toString() }.toTypedArray())
-                ps.setArray(1, arr)
-                ps.executeUpdate()
+            conn.withAuditLogImmutabilityBypassed {
+                conn.prepareStatement(
+                    "DELETE FROM admin_actions_log WHERE action_type = 'system_unban_applied' AND target_id = ANY(?)",
+                ).use { ps ->
+                    val arr = conn.createArrayOf("text", userIds.map { it.toString() }.toTypedArray())
+                    ps.setArray(1, arr)
+                    ps.executeUpdate()
+                }
             }
         }
     }

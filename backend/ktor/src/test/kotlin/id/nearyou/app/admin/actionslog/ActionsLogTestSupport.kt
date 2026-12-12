@@ -1,5 +1,6 @@
 package id.nearyou.app.admin.actionslog
 
+import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import java.sql.Timestamp
 import java.time.Instant
 import java.util.UUID
@@ -68,9 +69,11 @@ object ActionsLogTestSupport {
         adminId: UUID,
     ) {
         dataSource.connection.use { conn ->
-            conn.prepareStatement("DELETE FROM admin_actions_log WHERE admin_id = ?").use { ps ->
-                ps.setObject(1, adminId)
-                ps.executeUpdate()
+            conn.withAuditLogImmutabilityBypassed {
+                conn.prepareStatement("DELETE FROM admin_actions_log WHERE admin_id = ?").use { ps ->
+                    ps.setObject(1, adminId)
+                    ps.executeUpdate()
+                }
             }
         }
     }

@@ -1,5 +1,6 @@
 package id.nearyou.app.admin.moderation
 
+import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import java.sql.Date
 import java.sql.Timestamp
 import java.sql.Types
@@ -287,9 +288,11 @@ object UserModerationTestSupport {
     ) {
         if (userIds.isEmpty()) return
         dataSource.connection.use { conn ->
-            conn.prepareStatement("DELETE FROM admin_actions_log WHERE target_id = ANY(?)").use { ps ->
-                ps.setArray(1, conn.createArrayOf("text", userIds.map { it.toString() }.toTypedArray()))
-                ps.executeUpdate()
+            conn.withAuditLogImmutabilityBypassed {
+                conn.prepareStatement("DELETE FROM admin_actions_log WHERE target_id = ANY(?)").use { ps ->
+                    ps.setArray(1, conn.createArrayOf("text", userIds.map { it.toString() }.toTypedArray()))
+                    ps.executeUpdate()
+                }
             }
             conn.prepareStatement("DELETE FROM users WHERE id = ANY(?)").use { ps ->
                 ps.setArray(1, conn.createArrayOf("uuid", userIds.toList().toTypedArray()))

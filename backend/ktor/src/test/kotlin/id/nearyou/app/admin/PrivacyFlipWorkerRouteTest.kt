@@ -10,6 +10,7 @@ import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import id.nearyou.app.core.domain.oidc.OidcTokenVerifier
 import id.nearyou.app.infra.oidc.GoogleOidcTokenVerifier
 import id.nearyou.app.internal.TEST_OIDC_PRINCIPAL
@@ -140,9 +141,11 @@ class PrivacyFlipWorkerRouteTest : StringSpec({
     fun cleanup(vararg ids: UUID) {
         if (ids.isEmpty()) return
         dataSource.connection.use { conn ->
-            conn.prepareStatement("DELETE FROM admin_actions_log WHERE target_id = ANY(?)").use { ps ->
-                ps.setArray(1, conn.createArrayOf("text", ids.map { it.toString() }.toTypedArray()))
-                ps.executeUpdate()
+            conn.withAuditLogImmutabilityBypassed {
+                conn.prepareStatement("DELETE FROM admin_actions_log WHERE target_id = ANY(?)").use { ps ->
+                    ps.setArray(1, conn.createArrayOf("text", ids.map { it.toString() }.toTypedArray()))
+                    ps.executeUpdate()
+                }
             }
             conn.prepareStatement("DELETE FROM users WHERE id = ANY(?)").use { ps ->
                 ps.setArray(1, conn.createArrayOf("uuid", ids.toList().toTypedArray()))

@@ -221,7 +221,7 @@ KMP code is ~70% shared; iOS incremental ~1.3-1.5x.
     - Slack webhook for failures
 14. **Flyway migration Cloud Run Job** `nearyou-migrate` runnable pre-deploy
 15. Data export endpoint + async job (scope matrix implementation) + Resend email delivery
-16. Audit log infrastructure (`admin_actions_log` immutable; UPDATE/DELETE revoked at `admin_app` role level)
+16. Audit log infrastructure (`admin_actions_log` append-only: V43 triggers reject UPDATE/DELETE/TRUNCATE for every role; `admin_app` also holds only SELECT + INSERT per `dev/scripts/admin-app-grants.sql`)
 17. Post edit history UI (user-facing "Riwayat edit" modal with `ROW_NUMBER` version display, admin panel filter)
 18. Shadow ban enforcement verification via views + CI lint rule passes
 19. Anomaly detection dashboards (Sentry widget + Amplitude funnel embed + Slack webhook): JWT verify fail, refresh reuse, subscribe rate per sub, attestation failure rate, age gate rejection rate, webhook signature fail, email delivery rate, `rejected_identifiers` insert rate
@@ -313,7 +313,7 @@ KMP code is ~70% shared; iOS incremental ~1.3-1.5x.
    - **Content length guard tested** (501-char post rejected, 2001-char chat rejected)
    - **Search authorization tested** (Free tier rejects, Premium allows, rate limit)
    - **Notifications API tested** (unread count accurate, mark-read persists, pagination, 90-day purge)
-   - **Admin panel role scope test**: `admin_app` role cannot run DDL, cannot UPDATE/DELETE `admin_actions_log`, can read `csam_detection_archive.encrypted_metadata` only via the admin decrypt helper. **Gate: production `admin_app` role provisioned + `REVOKE UPDATE, DELETE ON admin_actions_log` applied** via [`dev/scripts/provision-admin-app-staging.sh`](../dev/scripts/provision-admin-app-staging.sh) with `PROJECT_OVERRIDE=nearyou-production` (staging done 2026-05-17; procedure in [`docs/07-Operations.md`](07-Operations.md) § Data Access Pattern)
+   - **Admin panel role scope test**: `admin_app` role cannot run DDL, cannot UPDATE/DELETE/TRUNCATE `admin_actions_log` (42501, and the V43 trigger rejects it for every role), and cannot read `csam_detection_archive.encrypted_metadata` at all (column grants cover only the Kominfo stamp; the audited decrypt runs on the main pool). **Gate: production `admin_app` role provisioned from `dev/scripts/admin-app-grants.sql` + V43 applied + the `admin-app-db-connection-string` slot bound (the admin module refuses to boot without it)** via [`dev/scripts/provision-admin-app-staging.sh`](../dev/scripts/provision-admin-app-staging.sh) with `PROJECT_OVERRIDE=nearyou-production` (staging done 2026-05-17; procedure in [`docs/07-Operations.md`](07-Operations.md) § Data Access Pattern)
    - **iOS PrivacyInfo.xcprivacy validator** (Apple-provided tool)
    - **Premium username customization tests**: Free user gets paywall, Premium user succeeds within cooldown rules, 30-day cooldown enforced (second attempt within window → 429), reserved candidate → rejected, on-release-hold candidate → rejected, profanity/UU ITE candidate → `username_flagged` queue entry + rejection, feature flag OFF → 503, Downgrade-to-Free keeps custom username (no revert) but blocks further changes
    - **Username history release hold test**: Alice changes `oldname` → `newname`; Bob's attempt to claim `oldname` during the 30-day window is rejected; after 30 days elapses, `oldname` becomes claimable
@@ -427,7 +427,7 @@ Go live on **Play Store** (Android-first, 2026-10-03); the App Store release fol
 | Feature flag misflip at runtime | Production regression | Admin rate limit 5/hour + audit log + dogfood rehearsal for Month 6 |
 | Block feature leak via direct query | Harassment persists | CI lint rule + repository layer enforcement + symmetric test (includes `post_replies`) |
 | Auto-hide reporter sybil attack | Legitimate content hidden by 3 sock accounts | Account-age filter (>7 days) + unique reporter per target + admin review gate before ban |
-| Admin credentials shared with main API | Blast-radius multiplication on leak | Scoped `admin_app` role + separate connection string in GCP Secret Manager — role provisioned on staging, **not yet used at runtime** (admin runs on the API pool; see `docs/07` § Data Access Pattern status note) |
+| Admin credentials shared with main API | Blast-radius multiplication on leak | Scoped `admin_app` role + separate connection string in GCP Secret Manager — role provisioned on staging; since #546 the admin module runs on its own `admin_app` pool, and staging/production refuse to boot without the slot (`docs/07` § Data Access Pattern) |
 
 ### Medium Priority
 

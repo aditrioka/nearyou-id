@@ -5,9 +5,7 @@
 The `admin-actions-log-viewer` capability owns the read-only, in-app surface for the `admin_actions_log` audit trail — the `GET /admin/actions-log` route, wired inside the `admin-login` session + CSRF gate. It renders a newest-first (`created_at DESC, id DESC`) paginated table via a keyset cursor over `(created_at, id)` (no SQL `OFFSET`), with composable, index-aligned filters (`action_type` / `admin_id` / `target_type`+`target_id` / `from`–`to` date range), an `admin_users` join for human-readable actor display, HTML-escaped rendering of every row value (including the client-controlled `user_agent` and the `before_state` / `after_state` JSONB shown in a per-row detail region), and an HTMX partial-swap with a plain-`GET` progressive-enhancement fallback. It is strictly read-only — it adds no mutation route and writes no audit row on read — and ships a single performance-only Flyway migration (`V17`) creating the `(created_at DESC, id DESC)` keyset index. DB-level immutability of the log remains the operational `REVOKE UPDATE, DELETE … FROM admin_app` enforcement (out of scope here).
 
 See [`docs/07-Operations.md` § Core Features + § Admin Actions Log (Reference)](../../../docs/07-Operations.md) for the canonical "Moderation Actions Log" contract, [`docs/05-Implementation.md` § Admin Actions Log Schema](../../../docs/05-Implementation.md) for the table shape, and the `admin-schema` / `admin-login` / `admin-panel-scaffold` capabilities for the schema, auth gate, and route subtree this builds on.
-
 ## Requirements
-
 ### Requirement: Authenticated GET /admin/actions-log renders the audit-log table
 
 The system SHALL serve `GET /admin/actions-log` as an authenticated route, wired INSIDE the `authenticate(ADMIN_AUTH_NAME)` block established by the `admin-login` capability so the session middleware gates it. On a valid session it SHALL return HTTP 200 with an HTML page that extends the shared admin base layout (per `admin-panel-scaffold`) and renders a table of `admin_actions_log` rows ordered newest-first (`created_at DESC, id DESC`). Each rendered row SHALL display: `created_at`, the acting admin resolved to a human-readable identity (`admin_users.display_name` and `email`, joined on `admin_id`), `action_type`, `target_type` and `target_id`, `reason`, `ip`, and `user_agent`. The route SHALL be read-only — it SHALL NOT write any `admin_actions_log` row, and it SHALL NOT mutate any table.
@@ -170,7 +168,7 @@ The system SHALL render every audit-row value HTML-escaped in the admin's browse
 
 ### Requirement: The capability adds only read routes; mutation methods are unmapped
 
-The system SHALL expose only `GET` under the `/admin/actions-log` path. It SHALL NOT wire any `POST`, `PUT`, `PATCH`, or `DELETE` handler on that path. DB-level immutability of `admin_actions_log` (the `REVOKE UPDATE, DELETE … FROM admin_app` enforcement) is provisioned operationally per `docs/07-Operations.md` § Data Access Pattern and is OUT OF SCOPE for this capability — this requirement asserts only that the viewer introduces no mutation surface.
+The system SHALL expose only `GET` under the `/admin/actions-log` path. It SHALL NOT wire any `POST`, `PUT`, `PATCH`, or `DELETE` handler on that path. DB-level immutability of `admin_actions_log` (the V43 triggers that reject UPDATE, DELETE and TRUNCATE for every role, plus the `REVOKE UPDATE, DELETE, TRUNCATE … FROM admin_app` grants layer per `docs/07-Operations.md` § Data Access Pattern) is owned by the `admin-schema` capability and is OUT OF SCOPE for this capability — this requirement asserts only that the viewer introduces no mutation surface.
 
 #### Scenario: POST on the actions-log path is not wired
 
@@ -220,3 +218,4 @@ The change SHALL ship a Flyway migration (`V17`) creating a composite index `adm
 
 - **WHEN** the integration-test spec reads the `indexdef` for `admin_actions_created_idx`
 - **THEN** the definition SHALL NOT contain a `WHERE` clause (the index covers the whole table; no volatile/`NOW()` predicate is present)
+
