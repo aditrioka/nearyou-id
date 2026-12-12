@@ -20,7 +20,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * row copy; null when absent or non-string (→ the neutral appeal copy). [actorName] is the actor's
  * display string (notification-actor-identity): the display name, else the username, else null (system row
  * or an actor the backend masked) → the generic "Seseorang …" copy. A display string, never the UUID.
- * [createdAt] is the raw ISO instant, rendered as the row's day/time label; [iconKind] keys the row's type icon
+ * [createdAt] is the raw ISO instant, rendered as the row's relative-age time label; [iconKind] keys the row's type icon
  * container (mockup frame 4).
  */
 data class NotificationRow(

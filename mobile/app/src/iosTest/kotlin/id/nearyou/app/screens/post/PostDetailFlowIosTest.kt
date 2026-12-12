@@ -23,10 +23,14 @@ import org.koin.dsl.module
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
 private const val CONTENT = "halo"
-private const val POSTED_FROM = "Diposting dari Jakarta Selatan, 2026-06-06"
+// The route post is 2 h 30 s old (mid-minute), so the sentence-form age reads "2 jam lalu" for the whole test.
+private const val POSTED_FROM = "Diposting dari Jakarta Selatan, 2 jam lalu"
 private const val REPLIES_EMPTY = "Belum ada balasan. Jadilah yang pertama."
 
 // post-detail-vm-reply-delete-restyle (frame 7): the send action + the back arrow are icons, so these are
@@ -63,7 +67,7 @@ class PostDetailFlowIosTest {
             content = CONTENT,
             cityName = cityName,
             distanceM = 1234.5,
-            createdAtIso = "2026-06-06T10:00:00Z",
+            createdAtIso = (Clock.System.now() - 2.hours - 30.seconds).toString(),
             likedByViewer = likedByViewer,
             replyCount = replyCount,
         )

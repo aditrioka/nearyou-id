@@ -65,8 +65,8 @@ private const val TARGET_UNAVAILABLE_DURATION_MS: Long = 3000L
  * entry (design D7), the `viewModel { }` resolves to that store and the loaded inbox survives section
  * switches with no re-fetch — unless [unreadCount] (the shell's badge count, forwarded on every entry and change)
  * shows unread notifications the loaded list does not hold, which reloads page 1 (STG-45). Rows render in the
- * frame-4 groups ("Baru" unread / "Sebelumnya" read) with a per-type icon container and a day/time label read
- * against [clock].
+ * frame-4 groups ("Baru" unread / "Sebelumnya" read) with a per-type icon container and a relative-age time label
+ * read against [clock].
  *
  * The four states (loading / content / empty / error) follow the screen-state-mapping spec, all copy via
  * `stringResource` (zero literals), under `NearYouTheme`. Rows render type-keyed copy naming the actor

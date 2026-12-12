@@ -36,11 +36,11 @@ import id.nearyou.resources.generated.resources.weekday_short_sun
 import id.nearyou.resources.generated.resources.weekday_short_thu
 import id.nearyou.resources.generated.resources.weekday_short_tue
 import id.nearyou.resources.generated.resources.weekday_short_wed
+import kotlinx.coroutines.delay
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.Month
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.daysUntil
-import kotlinx.coroutines.delay
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -229,8 +229,8 @@ fun relativeAgeLabel(
 ): String {
     val now by produceState(clock.now(), clock) {
         while (true) {
+            value = clock.now() // read first: a new clock (the key) is current at once, not up to 60 s later
             delay(60_000)
-            value = clock.now()
         }
     }
     val sentence = form == RelativeAgeForm.SENTENCE

@@ -480,7 +480,7 @@ class PostDetailScreenTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(cityName = ""), onBack = {}) } } }
             onNodeWithText(CONTENT).assertExists()
-            onNodeWithText(POSTED_FROM_NO_CITY).assertExists() // date only, no dangling "dari ,"
+            onNodeWithText(POSTED_FROM_NO_CITY).assertExists() // age only, no dangling "dari ,"
             onNodeWithText("\"\"").assertDoesNotExist() // no literal empty-quotes leaked
         }
     }

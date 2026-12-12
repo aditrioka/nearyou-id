@@ -26,6 +26,9 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
+/** The compact relative age of the default [PostCardTest] post (18 min 30 s old). */
+private const val AGE = "18 mnt"
+
 /**
  * Render coverage of the shared `ui/components` post card (`mobile-post-card` capability) — the
  * ONE card implementation Nearby + Global consume (audit 05-#11 post-card half). Covers: the
@@ -41,9 +44,6 @@ import kotlin.time.Duration.Companion.seconds
  * `@Suppress("DEPRECATION")`: the suite keeps the v1 `runComposeUiTest` API the sibling screen
  * tests use — migrating to v2 is the tracked follow-up per docs/11 § 2.7, not drive-by churn.
  */
-/** The compact relative age of the default [PostCardTest] post (18 min 30 s old). */
-private const val AGE = "18 mnt"
-
 @Suppress("DEPRECATION")
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
