@@ -21,7 +21,7 @@
 - [x] 2.6 Moderator, restricted row on the older-cursor page (followed with `HX-Request: true`): no `<T>`, placeholder.
 - [x] 2.7 Moderator, restricted row with NULL state: the placeholder, not the em-dash (8.6).
 - [x] 2.8 `ChatRedactionRepositoryTest`: an applied redaction never appears in either participant's admin profile history.
-- [ ] 2.9 Mutation check: with the mask disabled, every masking test (8.1, 8.2, 8.5, 8.6) fails, so the tests are not vacuous. (First run, before 8.6 existed: 8.1, 8.2, 8.5 failed, 3/21.)
+- [x] 2.9 Mutation check: with the mask disabled, every masking test (8.1, 8.2, 8.5, 8.6) fails (4/22), so the tests are not vacuous. (First run, before 8.6 existed: 8.1, 8.2, 8.5 failed, 3/21.)
 
 ## 3. Docs
 
@@ -33,7 +33,7 @@
 
 ## 4. Verification
 
-- [ ] 4.1 Local gate: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` (Gradle turn from the orchestrator).
+- [x] 4.1 Local gate: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` (Gradle turn from the orchestrator).
 - [x] 4.2 Local admin E2E: an owner redacts a synthetic chat message, then the audit log is compared as moderator vs owner on main (SEBELUM) and on the branch (SESUDAH). Annotated evidence goes in the shared notes folder and is never committed.
 - [ ] 4.3 Staging branch deploy (orchestrator staging slot) + smoke: unauthenticated `GET /admin/actions-log` returns 302; the smoke owner's `GET` returns 200.
 - [ ] 4.4 Staging role smoke (operator approved on 2026-12-12 via the orchestrator; runs only while holding the staging slot): a temp moderator plus one synthetic redaction through the app flow. The moderator view shows the placeholder and the owner view shows the text. Afterwards the temp moderator is deactivated (never deleted), and no `admin_actions_log` row is touched.
