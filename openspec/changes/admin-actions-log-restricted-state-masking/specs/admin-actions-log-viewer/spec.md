@@ -17,7 +17,7 @@ The system SHALL grant read access to `GET /admin/actions-log` to any admin with
 
 The system SHALL treat an `admin_actions_log` row as **owner/admin-restricted** when its `action_type` is in the restricted set. The restricted set is exactly `admin_chat_redaction`, whose `before_state.content` is the private 1:1 chat text that `admin-chat-message-redaction` discloses only to `owner`/`admin`.
 
-For a restricted row served to a session whose `AdminPrincipal.role` is not `owner` or `admin`, the system SHALL NOT include the stored `before_state` or `after_state`, or any part of them, anywhere in the response body: no cell, attribute, hidden element or comment. It SHALL instead render the fixed placeholder `hidden (owner/admin only)` in place of each of the two state values, whether or not the stored value is NULL. A missing principal SHALL be treated as not owner/admin.
+For a restricted row served to a session whose `AdminPrincipal.role` is not `owner` or `admin`, the system SHALL NOT include the stored `before_state` or `after_state`, or any part of them, anywhere in the response body: no cell, attribute, hidden element or comment. It SHALL instead render the fixed placeholder `hidden (owner/admin only)` in place of each of the two state values, whether or not the stored value is NULL. For these rows the placeholder takes precedence over the em-dash that a NULL state otherwise renders. A missing principal SHALL be treated as not owner/admin.
 
 The rest of a restricted row SHALL still render for every role: time, admin, action, target, reason, IP and user agent.
 
@@ -45,6 +45,13 @@ This SHALL hold for the full-page response, for the `HX-Request` fragment respon
 - **WHEN** the client sends `GET /admin/actions-log` without and with `HX-Request: true`
 - **THEN** neither body SHALL contain `<T>`
 - **AND** both SHALL render `hidden (owner/admin only)` for the row's state
+
+#### Scenario: A NULL state on a restricted row still renders the placeholder
+
+- **GIVEN** an `admin_chat_redaction` row whose `before_state` is NULL AND an authenticated session with role `moderator`
+- **WHEN** the client sends `GET /admin/actions-log`
+- **THEN** the row's before state cell SHALL render `hidden (owner/admin only)`
+- **AND** SHALL NOT render the em-dash placeholder
 
 #### Scenario: Owner and admin see the stored state
 

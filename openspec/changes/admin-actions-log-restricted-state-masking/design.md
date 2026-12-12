@@ -11,6 +11,14 @@ The owner/admin read gate exists on two admin surfaces, and only one of them put
 
 Every other owner/admin gate guards a write, not a read, so its audit rows carry nothing a moderator may not already see on an all-roles page.
 
+Every admin-role read path for `admin_actions_log` state or chat text was checked:
+- The viewer's per-row detail disclosure, the HTMX fragment and the older-cursor pages all come from the one `GET /admin/actions-log` handler, so they are all masked.
+- The viewer has no export, and no filter or search on state.
+- The profile history (`UserProfileRepository`) never selects redaction rows. Its predicate needs `target_type = 'user'` or `after_state.user_id`; the test in `ChatRedactionRepositoryTest` pins this.
+- The user data export's audit section selects only `action_type` and `created_at`. Its chat section is a separate, user-facing gap: it exports redacted message text to the participants. That is out of scope here and filed as #659, because it needs a product decision.
+- The dashboard reads a count and the last action type.
+- The report queue joins `chat_messages` for `sender_id` only.
+
 ## Goals / Non-Goals
 
 **Goals:**

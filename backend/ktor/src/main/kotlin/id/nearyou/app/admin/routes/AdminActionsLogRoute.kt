@@ -5,6 +5,7 @@ import id.nearyou.app.admin.actionslog.ActionLogCursor
 import id.nearyou.app.admin.actionslog.ActionLogQuery
 import id.nearyou.app.admin.actionslog.ActionLogRow
 import id.nearyou.app.admin.actionslog.AdminActionsLogRepository
+import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminPrincipal
 import id.nearyou.app.admin.auth.AdminRoleGate
 import io.ktor.server.application.call
@@ -131,7 +132,7 @@ private const val EM_DASH = "—"
  * only). A new writer whose state carries role-restricted content adds its
  * action type here (`docs/05` § `after_state.user_id` convention).
  */
-internal val OWNER_ADMIN_STATE_ACTION_TYPES: Set<String> = setOf("admin_chat_redaction")
+internal val OWNER_ADMIN_STATE_ACTION_TYPES: Set<String> = setOf(AdminAuditLogger.ACTION_CHAT_REDACTION)
 
 internal const val RESTRICTED_STATE_PLACEHOLDER = "hidden (owner/admin only)"
 

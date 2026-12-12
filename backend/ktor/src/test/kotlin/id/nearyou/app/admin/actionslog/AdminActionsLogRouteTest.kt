@@ -440,6 +440,29 @@ class AdminActionsLogRouteTest : StringSpec({
         }
     }
 
+    "8.6 — moderator: a restricted row with NULL state shows the placeholder, not the em-dash" {
+        val admin = seedAdmin(role = "moderator")
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        ActionsLogTestSupport.seedActionLog(
+            dataSource,
+            admin.id,
+            "admin_chat_redaction",
+            base,
+            targetType = "chat_message",
+            targetId = UUID.randomUUID().toString(),
+            beforeStateJson = null,
+            afterStateJson = null,
+        )
+
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            bodies(client, token, admin.id).forEach { body ->
+                body shouldContain placeholderBefore
+                body shouldContain placeholderAfter
+                body shouldNotContain "before:</strong> —"
+            }
+        }
+    }
+
     "8.5 — moderator: a redaction row on the older-cursor page is masked there too" {
         val admin = seedAdmin(role = "moderator")
         val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
