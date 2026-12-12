@@ -96,5 +96,5 @@
   - a lit badge opening onto a fresh list.
 
   Evidence goes in the session notes folder and is never committed.
-- [ ] 8.4 Staging-pointed `stagingDebug` check of the grouping visuals against `api-staging` (staging slot or phone per orchestrator).
-- [ ] 8.5 At archive: update the Purpose line of `openspec/specs/mobile-notifications-list/spec.md` to mention the grouped frame-4 list and the unread-count reload.
+- [x] 8.4 Staging-pointed `stagingDebug` check of the grouping visuals against `api-staging` (staging slot or phone per orchestrator). Done on the phone: the branch build shows Baru (unread) above Sebelumnya (read) on real staging data, and main showed the stale lit-badge list.
+- [x] 8.5 At archive: update the Purpose line of `openspec/specs/mobile-notifications-list/spec.md` to mention the grouped frame-4 list and the unread-count reload.
