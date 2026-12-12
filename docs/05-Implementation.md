@@ -1495,7 +1495,7 @@ The admin per-user profile history reads rows with `(target_type = 'user' AND ta
 
 A **user-facing** consumer of this arm (e.g. the data export) MUST exclude `after_state ->> 'resolution' = 'shadow_ban_author'`, because a shadow ban is invisible to the affected user. The admin profile is operator-only and shows shadow-ban state anyway.
 
-A writer whose state carries role-restricted content MUST NOT adopt the key without a role review, because the profile history renders `before_state` / `after_state` to every admin role. Example: `admin_chat_redaction`, whose `before_state.content` is private chat text.
+A writer whose state carries role-restricted content MUST add its `action_type` to `OWNER_ADMIN_STATE_ACTION_TYPES` (`AdminActionsLogRoute.kt`). The audit-log viewer then shows that row's `before_state` / `after_state` to owner/admin only. It MUST also not adopt the key without a role review, because the profile history does not mask: it renders `before_state` / `after_state` to every admin role. Example: `admin_chat_redaction`, whose `before_state.content` is private chat text.
 
 ---
 

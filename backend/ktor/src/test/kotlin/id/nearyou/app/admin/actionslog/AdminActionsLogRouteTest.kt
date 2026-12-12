@@ -330,4 +330,144 @@ class AdminActionsLogRouteTest : StringSpec({
             page2 shouldNotContain "evt-10"
         }
     }
+
+    // --- admin-actions-log-restricted-state-masking (#610) ---------------------------------
+    // An admin_chat_redaction row stores the redacted private chat text in before_state.
+    // Only owner/admin may read it; moderator/read_only get the placeholder on the page,
+    // the HTMX fragment and older pages. Synthetic text only.
+    val chatText = "SINTETIS-chat-610-rahasia"
+    val placeholderBefore = "before:</strong> hidden (owner/admin only)"
+    val placeholderAfter = "after:</strong> hidden (owner/admin only)"
+
+    fun seedRedaction(
+        adminId: UUID,
+        at: Instant = base,
+    ) = ActionsLogTestSupport.seedActionLog(
+        dataSource,
+        adminId,
+        "admin_chat_redaction",
+        at,
+        targetType = "chat_message",
+        targetId = UUID.randomUUID().toString(),
+        reason = "doxxing synthetic-reason-610",
+        beforeStateJson = "{\"content\": \"$chatText\", \"had_embed\": false}",
+        afterStateJson = "{\"redacted\": true}",
+    )
+
+    suspend fun bodies(
+        client: io.ktor.client.HttpClient,
+        token: String,
+        adminId: UUID,
+    ): List<String> =
+        listOf(false, true).map { htmx ->
+            client.get("/admin/actions-log?admin_id=$adminId") {
+                header(HttpHeaders.Cookie, cookie(token))
+                if (htmx) header("HX-Request", "true")
+            }.also { it.status shouldBe HttpStatusCode.OK }.bodyAsText()
+        }
+
+    "8.1 — moderator: page + HTMX fragment withhold the redacted chat text; the rest of the row renders" {
+        val admin = seedAdmin(role = "moderator")
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        seedRedaction(admin.id)
+
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val (page, fragment) = bodies(client, token, admin.id)
+            page shouldContain "<header>"
+            fragment shouldNotContain "<header>"
+            listOf(page, fragment).forEach { body ->
+                body shouldNotContain chatText
+                body shouldContain placeholderBefore
+                body shouldContain placeholderAfter
+                body shouldNotContain "redacted&quot;: true"
+                body shouldContain "admin_chat_redaction"
+                body shouldContain "doxxing synthetic-reason-610"
+            }
+        }
+    }
+
+    "8.2 — read_only: page + HTMX fragment withhold the redacted chat text" {
+        val admin = seedAdmin(role = "read_only")
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        seedRedaction(admin.id)
+
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            bodies(client, token, admin.id).forEach { body ->
+                body shouldNotContain chatText
+                body shouldContain placeholderBefore
+                body shouldContain placeholderAfter
+                body shouldContain "admin_chat_redaction"
+            }
+        }
+    }
+
+    "8.3 — owner and admin: page + HTMX fragment show the stored state, no placeholder" {
+        listOf("owner", "admin").forEach { role ->
+            val admin = seedAdmin(role = role)
+            val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+            seedRedaction(admin.id)
+
+            AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+                bodies(client, token, admin.id).forEach { body ->
+                    body shouldContain chatText
+                    body shouldContain "redacted&quot;: true"
+                    body shouldNotContain "hidden (owner/admin only)"
+                }
+            }
+        }
+    }
+
+    "8.4 — moderator: a non-restricted row keeps its state (no over-masking)" {
+        val admin = seedAdmin(role = "moderator")
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        ActionsLogTestSupport.seedActionLog(
+            dataSource,
+            admin.id,
+            "user_suspended",
+            base,
+            targetType = "user",
+            targetId = UUID.randomUUID().toString(),
+            beforeStateJson = "{\"is_banned\": false}",
+            afterStateJson = "{\"is_banned\": true}",
+        )
+
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            bodies(client, token, admin.id).forEach { body ->
+                body shouldContain "before:</strong> {&quot;is_banned&quot;: false}"
+                body shouldContain "after:</strong> {&quot;is_banned&quot;: true}"
+                body shouldNotContain "hidden (owner/admin only)"
+            }
+        }
+    }
+
+    "8.5 — moderator: a redaction row on the older-cursor page is masked there too" {
+        val admin = seedAdmin(role = "moderator")
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        // Oldest row is the redaction; 50 newer rows fill page 1 (page size 50).
+        seedRedaction(admin.id, at = base)
+        repeat(50) { i ->
+            ActionsLogTestSupport.seedActionLog(dataSource, admin.id, "admin_login_success", base.plusSeconds(i + 1L))
+        }
+
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val page1 =
+                client.get("/admin/actions-log?admin_id=${admin.id}") { header(HttpHeaders.Cookie, cookie(token)) }
+                    .bodyAsText()
+            page1 shouldNotContain "admin_chat_redaction"
+
+            val olderUrl =
+                Regex("class=\"pagination-older\"\\s+href=\"([^\"]+)\"")
+                    .find(page1)!!
+                    .groupValues[1]
+                    .replace("&amp;", "&")
+            val page2 =
+                client.get(olderUrl) {
+                    header(HttpHeaders.Cookie, cookie(token))
+                    header("HX-Request", "true")
+                }.bodyAsText()
+            page2 shouldContain "admin_chat_redaction"
+            page2 shouldNotContain chatText
+            page2 shouldContain placeholderBefore
+        }
+    }
 })
