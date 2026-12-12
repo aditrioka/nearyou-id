@@ -22,6 +22,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+/** The compact relative age of the default [PostCardTest] post (18 min 30 s old). */
+private const val AGE = "18 mnt"
 
 /**
  * Render coverage of the shared `ui/components` post card (`mobile-post-card` capability) — the
@@ -49,7 +55,8 @@ class PostCardTest {
         content: String = "Ada yang tau kenapa Jalan Senopati ditutup?",
         cityName: String = "Jakarta Selatan",
         distanceM: Double? = 5400.0,
-        createdAt: String = "2026-05-31T10:00:00Z",
+        // 18 min 30 s old: mid-minute, so the label reads "18 mnt" for the whole test (design Risks).
+        createdAt: String = (Clock.System.now() - 18.minutes - 30.seconds).toString(),
         likedByViewer: Boolean = false,
         replyCount: Int = 4,
         imageUrl: String? = null,
@@ -100,9 +107,18 @@ class PostCardTest {
             onNodeWithText("Raka Pratama").assertIsDisplayed()
             onNodeWithText("@raka.jkt").assertIsDisplayed()
             // The time label is plain text in the header (the clock glyph is gone — the
-            // mobile-design-system delta); relative formatting stays deferred, so the value is
-            // the ISO date portion.
-            onNodeWithText("2026-05-31").assertIsDisplayed()
+            // mobile-design-system delta).
+            onNodeWithText(AGE).assertIsDisplayed()
+        }
+
+    // mobile-post-card § "The time label is the compact relative age" (frame 1's "@raka.jkt · 5 mnt").
+    @Test
+    fun timeLabelIsTheCompactRelativeAgeNotTheIsoDate() =
+        runComposeUiTest {
+            val createdAt = (Clock.System.now() - 18.minutes - 30.seconds).toString()
+            setContent { Card(model = model(createdAt = createdAt)) }
+            onNodeWithText(AGE).assertIsDisplayed()
+            onAllNodesWithText(createdAt.substringBefore('T'), substring = true).assertCountEquals(0)
         }
 
     @Test
@@ -362,7 +378,7 @@ class PostCardTest {
             setContent { Card(model = model(authorDisplayName = longName, authorUsername = longHandle)) }
             onNodeWithText(longName).assertIsDisplayed()
             // The handle ellipsizes (weight(fill = false)) instead of pushing the time label out.
-            onNodeWithText("2026-05-31").assertIsDisplayed()
+            onNodeWithText(AGE).assertIsDisplayed()
         }
 
     @Test

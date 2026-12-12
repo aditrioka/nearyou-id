@@ -16,7 +16,7 @@ The post and reply delete confirmations render from `PostDetailScreen.kt` throug
 The screen SHALL render, per mockup frame 7 · "Detail postingan + balasan":
 
 - **(0) A top app bar.** An M3 `TopAppBar` whose navigation icon is a back-arrow `IconButton` (`Res.drawable.ic_arrow_back`, `contentDescription = stringResource(Res.string.cta_back)`), whose title is `stringResource(Res.string.post_detail_title)` ("Postingan"), and whose actions are the Edit affordance (when eligible) and the post overflow kebab.
-- **(a) The post header.** The post `content` plus a "Diposting dari {city_name}, {relative_time}" line via `stringResource(Res.string.post_detail_posted_from)`. The line is formatted with `cityName` + the same `created_at` treatment the feed cards use: the shared `localDateLabel` helper, i.e. the `createdAt` instant's calendar date in the device time zone, not its UTC date. True relative formatting stays deferred to the `mobile-timeline-relative-timestamp` follow-up. This follows `docs/03-UX-Design.md:14` / `docs/02-Product.md:129`, reusing the existing feed-card visual where practical. The line is led by a `locationPin`-tinted pin icon (frame 7's coral meta-line treatment).
+- **(a) The post header.** The post `content` plus a "Diposting dari {city_name}, {relative_time}" line via `stringResource(Res.string.post_detail_posted_from)`. The line is formatted with `cityName` + the **sentence-form** relative age of `createdAt` per `mobile-design-system` § "Post and notification times render as relative ages" ("Diposting dari Jakarta Selatan, 2 jam lalu"; an empty `cityName` renders `post_detail_posted_from_no_city`, "Diposting 2 jam lalu"). Frame 7 draws an absolute "09.36 · 11 Jun 2026" here; docs/03 fixes `{relative_time}`, and docs win on behavior. This follows `docs/03-UX-Design.md:14` / `docs/02-Product.md:129`, reusing the existing feed-card visual where practical. The line is led by a `locationPin`-tinted pin icon (frame 7's coral meta-line treatment).
 - **(b) The attached image** below the content when the route payload carries a non-null `imageUrl`. It is rendered via the async image loader (Coil 3) with an aspect-ratio placeholder and graceful failure (no error chrome), per the docs/02 § 6 delivery rules. It carries a meaningful `contentDescription` via `stringResource` (accessibility alt text, not a literal). When `imageUrl` is null no image element is rendered.
 - **(c) A like control** in the post's action row (per the § "Like toggle is optimistic and status-driven" requirement).
 - **(d) A replies list** (per the § "Replies list mirrors the shipped snake_case wire" requirement).
@@ -49,6 +49,12 @@ No hardcoded UI string literals SHALL appear in any of the four post-detail UI s
 
 - **WHEN** inspecting `PostDetailScreen.kt`, `PostDetailHeader.kt`, `PostDetailReplies.kt` and `PostDetailComposer.kt` under `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/post/`
 - **THEN** every `Text(...)` / placeholder / `contentDescription = ...` call site sources its text via `stringResource(Res.string.<name>)`; zero literal string arguments appear in such call sites
+
+#### Scenario: The posted-from line renders the sentence-form relative age
+
+- **GIVEN** a route whose `createdAtIso` is 2 hours and 30 seconds before the device clock's now AND `cityName = "Jakarta Selatan"`
+- **WHEN** the detail surface renders
+- **THEN** it shows "Diposting dari Jakarta Selatan, 2 jam lalu" AND, for the same route with `cityName = ""`, "Diposting 2 jam lalu"
 
 ### Requirement: PostDetailRoute is a payload-carrying, serializable, polymorphic-registered route that excludes PII
 
