@@ -33,7 +33,7 @@ The recurring failure this file prevents: an agent runs *a* gate, it greens, and
 | **Dockerfile ↔ settings module-copy guard** | infra/build | `./dev/scripts/check-dockerfile-module-copies.sh` | pre-merge (lint lane) | ❌ | **yes** |
 | **admin static-asset integrity** | admin static | `sha256sum -c htmx.min.js.SHA256SUMS` + inventory diff (in `backend/ktor/.../admin/static/`) | pre-merge (lint lane) | ❌ | **yes** |
 | **`/opsx:*` thin-wrapper guard** | tooling/static | `./dev/scripts/check-opsx-wrappers.sh` | pre-merge (lint lane) | ❌ | **yes** |
-| **supabase-parity Flyway migrate** | migration | `flyway/flyway:10 migrate` on a parity-init DB | pre-merge | ❌ (Docker) | **yes** |
+| **supabase-parity Flyway migrate** | migration | `flyway/flyway:10 migrate` on a parity-init DB (`postgis/postgis:17-3.5`, Supabase's major version); `dev/scripts/supabase-api-roles-check.sql` must report `ok = f` with real grants at V43 and `ok = t` after V44 (#547) | pre-merge | ❌ (Docker) | **yes** |
 | README module sync | docs/static | `dev/scripts/sync-readme.sh --check` (warn-only) | pre-merge | ➖ manual | no |
 | `verifyBusinessModulesNoOtel` | infra/static | runs via `./gradlew check`/`test` | pre-merge | ✅ (via `check`) | no |
 | mobile JVM/Robolectric unit | mobile unit | `:mobile:app:testDevDebugUnitTest` + `:mobile:app:testDevReleaseUnitTest` + `:mobile:app:testStagingDebugUnitTest` (flavor-qualified; only `staging` ships a Firebase config, so `FirebaseClientConfigTest` branches on the flavor) | pre-merge (in full `./gradlew test`) | ⚠️ add for mobile diffs | no |
@@ -76,7 +76,7 @@ CI runs **more** than this. The gate does **not** cover (each has bitten `main` 
 
 1. **Dockerfile ↔ `settings.gradle.kts` module-copy guard** — a new non-mobile-gated `include(":infra:X")` without a matching Dockerfile `COPY` passes the gate + test lane but **breaks every staging/prod deploy** ([#313](https://github.com/aditrioka/nearyou-id/pull/313); memory `reference_backend_docker_copy_list_vs_settings`). Run `./dev/scripts/check-dockerfile-module-copies.sh` when you touch `settings.gradle.kts` or `infra/`.
 2. **admin static-asset SHA256SUMS + inventory** — editing `backend/ktor/.../admin/static/*` without re-pinning the manifest fails CI's lint lane only ([#290](https://github.com/aditrioka/nearyou-id/pull/290); memory `reference_admin_static_asset_sha256_ci_check`). `shasum -a 256 -c htmx.min.js.SHA256SUMS` + refresh `admin.css` on every CSS edit.
-3. **supabase-parity Flyway migrate** — Docker-based; catches migrations relying on un-established Supabase state.
+3. **supabase-parity Flyway migrate** — Docker-based, on PG 17 like Supabase; catches migrations relying on un-established Supabase state, and checks that `anon` / `authenticated` hold privileges before V44 and none after it (`dev/scripts/supabase-api-roles-check.sql`).
 4. **full `./gradlew test`** runs every `infra:*` + mobile JVM suite; the gate names only `:backend:ktor:test` + `:lint:detekt-rules:test`.
    4b. **`/opsx:*` thin-wrapper guard** — `.claude/commands/opsx/*.md` must delegate to their `openspec-*` skill and stay ≤12 body lines (`dev/scripts/check-opsx-wrappers.sh`, lint lane only; #539).
 5. **iOS** is not in PR CI. Its `ios-test` lane ran on every mobile PR inside `merge-gate` from 2026-10-04 until 2026-12-10, when it moved to the manual `ios-test.yml` (STG-42) because GitHub's macOS arm64 runners were too slow and capacity-starved for a required check.
