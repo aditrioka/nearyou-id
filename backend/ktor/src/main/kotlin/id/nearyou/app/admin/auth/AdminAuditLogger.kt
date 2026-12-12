@@ -1222,7 +1222,7 @@ class AdminAuditLogger(
 
     companion object {
         /** `admin_chat_redaction` — also keys the audit-log viewer's owner/admin-only
-         *  state mask (`AdminActionsLogRoute.OWNER_ADMIN_STATE_ACTION_TYPES`), so the
+         *  state mask (`OWNER_ADMIN_STATE_ACTION_TYPES` in `AdminActionsLogRoute.kt`), so the
          *  writer and the mask cannot drift apart on a rename. */
         const val ACTION_CHAT_REDACTION = "admin_chat_redaction"
 

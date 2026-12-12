@@ -11,13 +11,35 @@ The system SHALL grant read access to `GET /admin/actions-log` to any admin with
 - **THEN** the response status SHALL be 200
 - **AND** the audit-log table SHALL be rendered (no role-based rejection)
 
+### Requirement: All audit-row values render HTML-escaped, never raw
+
+The system SHALL render every audit-row value HTML-escaped in the admin's browser — this includes the free-text `reason`, the client-controlled `user_agent` (which is fully attacker-influenced at write time), the `ip`, and the `before_state` / `after_state` JSONB (the latter two in a per-row on-demand detail region, not inline in the summary row). No audit-row value SHALL be emitted through any template mechanism that bypasses HTML escaping (e.g., a Pebble `raw` filter); the templates rely on Pebble's default-on autoescaping. A `NULL` `before_state` / `after_state` JSONB column SHALL render as a placeholder (em-dash), not the literal text produced by an unguarded null, except on an owner/admin-restricted row served to a `moderator` or `read_only` session, where Requirement "State of owner/admin-restricted rows is withheld from moderator and read_only" renders its own placeholder instead.
+
+#### Scenario: HTML-bearing state payload is escaped, not executed
+
+- **GIVEN** an authenticated session AND an `admin_actions_log` row whose `after_state` JSONB contains the substring `<script>alert(1)</script>`
+- **WHEN** `GET /admin/actions-log` is served and the row's detail region is rendered
+- **THEN** the response body SHALL contain the escaped form (e.g., `&lt;script&gt;`) and SHALL NOT contain a live, unescaped `<script>alert(1)</script>` tag
+
+#### Scenario: Client-controlled user_agent with markup is escaped
+
+- **GIVEN** an authenticated session AND an `admin_actions_log` row whose `user_agent` contains the substring `<img src=x onerror=alert(1)>`
+- **WHEN** `GET /admin/actions-log` is served and the row is rendered in the summary table
+- **THEN** the response body SHALL contain the escaped form (e.g., `&lt;img `) and SHALL NOT contain a live, unescaped `<img src=x onerror=alert(1)>` tag
+
+#### Scenario: NULL state columns render as a placeholder
+
+- **GIVEN** an authenticated session AND a row with `before_state IS NULL` whose `action_type` is not owner/admin-restricted
+- **WHEN** the row's detail region is rendered
+- **THEN** the rendered output for `before_state` SHALL be a placeholder (em-dash), not the literal string `null`
+
 ## ADDED Requirements
 
 ### Requirement: State of owner/admin-restricted rows is withheld from moderator and read_only
 
 The system SHALL treat an `admin_actions_log` row as **owner/admin-restricted** when its `action_type` is in the restricted set. The restricted set is exactly `admin_chat_redaction`, whose `before_state.content` is the private 1:1 chat text that `admin-chat-message-redaction` discloses only to `owner`/`admin`.
 
-For a restricted row served to a session whose `AdminPrincipal.role` is not `owner` or `admin`, the system SHALL NOT include the stored `before_state` or `after_state`, or any part of them, anywhere in the response body: no cell, attribute, hidden element or comment. It SHALL instead render the fixed placeholder `hidden (owner/admin only)` in place of each of the two state values, whether or not the stored value is NULL. For these rows the placeholder takes precedence over the em-dash that a NULL state otherwise renders. A missing principal SHALL be treated as not owner/admin.
+For a restricted row served to a session whose `AdminPrincipal.role` is not `owner` or `admin`, the system SHALL NOT include the stored `before_state` or `after_state`, or an excerpt of either, anywhere in the response body: no cell, attribute, hidden element or comment. It SHALL instead render the fixed placeholder `hidden (owner/admin only)` in place of each of the two state values, whether or not the stored value is NULL. For these rows the placeholder takes precedence over the em-dash that a NULL state otherwise renders. A missing principal SHALL be treated as not owner/admin.
 
 The rest of a restricted row SHALL still render for every role: time, admin, action, target, reason, IP and user agent.
 

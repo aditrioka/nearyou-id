@@ -245,6 +245,7 @@ class AdminActionsLogRouteTest : StringSpec({
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
             val res = client.get("/admin/actions-log") { header(HttpHeaders.Cookie, cookie(token)) }
             res.status shouldBe HttpStatusCode.OK
+            res.bodyAsText() shouldContain "admin_login_success"
         }
     }
 
@@ -352,6 +353,8 @@ class AdminActionsLogRouteTest : StringSpec({
         reason = "doxxing synthetic-reason-610",
         beforeStateJson = "{\"content\": \"$chatText\", \"had_embed\": false}",
         afterStateJson = "{\"redacted\": true}",
+        ip = "203.0.113.61",
+        userAgent = "SyntheticAgent/610",
     )
 
     suspend fun bodies(
@@ -382,6 +385,8 @@ class AdminActionsLogRouteTest : StringSpec({
                 body shouldNotContain "redacted&quot;: true"
                 body shouldContain "admin_chat_redaction"
                 body shouldContain "doxxing synthetic-reason-610"
+                body shouldContain "203.0.113.61"
+                body shouldContain "SyntheticAgent/610"
             }
         }
     }
@@ -490,7 +495,9 @@ class AdminActionsLogRouteTest : StringSpec({
                 }.bodyAsText()
             page2 shouldContain "admin_chat_redaction"
             page2 shouldNotContain chatText
+            page2 shouldNotContain "redacted&quot;: true"
             page2 shouldContain placeholderBefore
+            page2 shouldContain placeholderAfter
         }
     }
 })

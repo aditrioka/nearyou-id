@@ -10,10 +10,10 @@ import id.nearyou.app.admin.usermanagement.UserProfileRepository
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
-import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import kotlinx.serialization.json.Json
@@ -222,13 +222,14 @@ class ChatRedactionRepositoryTest : StringSpec({
         val (msg, _, a, b) = seedConvWithMessage()
 
         repo.redact(msg, admin, "doxxing reason", ip, ua) shouldBe RedactionOutcome.Applied
+        // Positive control: the audit row exists, so its absence below is the predicate's doing.
+        chatRedactionAudit(msg) shouldHaveSize 1
 
         val profiles = UserProfileRepository(dataSource)
         listOf(a, b).forEach { user ->
-            profiles.loadAdminActionHistory(user).forEach { row ->
-                row.actionType shouldNotBe "admin_chat_redaction"
-                (row.beforeState ?: "") shouldNotContain "alamat rumah"
-            }
+            val history = profiles.loadAdminActionHistory(user)
+            history.map { it.actionType } shouldNotContain "admin_chat_redaction"
+            history.mapNotNull { it.beforeState }.forEach { it shouldNotContain "alamat rumah" }
         }
     }
 

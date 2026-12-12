@@ -49,7 +49,7 @@ Every admin-role read path for `admin_actions_log` state or chat text was checke
 - The principal's role is loaded from `admin_users` on each request (`AdminAuthPlugin`), so a demoted admin is masked from their next request on.
 - The mask runs in the route's existing `toViewMap` (view shaping). Neither the repository nor the SQL changes, so the rendered HTML is the only place the decision has to hold. The tests assert on that HTML.
 
-**D4. The restricted set is one constant: `OWNER_ADMIN_STATE_ACTION_TYPES = setOf("admin_chat_redaction")`.** It sits beside the route, where the `docs/05` guard points. A future writer that stores role-restricted state adds its `action_type` there.
+**D4. The restricted set is one constant: `OWNER_ADMIN_STATE_ACTION_TYPES = setOf(AdminAuditLogger.ACTION_CHAT_REDACTION)` (= `admin_chat_redaction`).** The writer and the mask share `ACTION_CHAT_REDACTION`, so a rename cannot split them. It sits beside the route, where the `docs/05` guard points. A future writer that stores role-restricted state adds its `action_type` there.
 
 **D5. The `reason` column stays visible to every role.**
 - It is the acting owner/admin's own justification, written for the audit trail. The redaction form asks for a reason, not a quote.
