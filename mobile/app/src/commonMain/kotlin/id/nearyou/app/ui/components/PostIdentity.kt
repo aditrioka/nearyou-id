@@ -27,8 +27,8 @@ import org.jetbrains.compose.resources.stringResource
 /**
  * The post author's identity text, shared by every post card (docs/11 § 4 rule of three: [PostCard], the chat
  * shared-post card and the search result card): the bold display name (titleSmall, mockup frames 1/19) over the
- * `@handle · <post date>` meta line. A long handle ellipsizes instead of pushing the date out (`fill = false`).
- * The date is [localDateLabel]; the relative "5 mnt" form is the app-wide "Relative timestamps" item (docs/08 § Phase 3).
+ * `@handle · <post age>` meta line. A long handle ellipsizes instead of pushing the age out (`fill = false`).
+ * The age is the compact [relativeAgeLabel] ("@raka.jkt · 5 mnt", mockup frame 1), ticking once a minute.
  */
 @Composable
 internal fun PostIdentityText(
@@ -61,7 +61,7 @@ internal fun PostIdentityText(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text = localDateLabel(createdAtIso),
+                text = relativeAgeLabel(createdAtIso),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

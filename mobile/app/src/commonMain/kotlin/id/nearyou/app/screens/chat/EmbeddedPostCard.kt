@@ -42,7 +42,7 @@ const val EMBEDDED_POST_EDITED_BANNER_TAG: String = "embeddedPostEditedBanner"
  * carries none; the spatial-fuzzing invariant holds by construction).
  *
  * Frame 5 draws it as the compact read-only post card ("reuse kartu post timeline"): the author [LetterAvatar] +
- * the shared [PostIdentityText] (bold name over `@handle · <post date>`), the content clamped to two lines, then the
+ * the shared [PostIdentityText] (bold name over `@handle · <post age>`, frame 5's "· 18 mnt"), the content clamped to two lines, then the
  * shared [PostLocationMeta] pin + city (a tap opens the full post).
  *
  * Two non-default states:

@@ -17,14 +17,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import id.nearyou.app.ui.components.LetterAvatar
 import id.nearyou.app.ui.components.PostIdentityText
-import id.nearyou.app.ui.components.localDateLabel
 
 /**
  * One search result card. The shipped search wire carries NO city, distance, or like/reply engagement
  * state, so this is a LIGHTER card than the shared timeline `PostCard`: the author display identity
  * (the SAME [LetterAvatar] + [PostIdentityText] the feed card renders, so they cannot drift), the post
- * `content`, and the `created_at` date treatment (the shared [localDateLabel] date
- * helper — true relative formatting stays deferred to `mobile-timeline-relative-timestamp`). NO action
+ * `content`, and the `created_at` time label (the compact relative age the shared [PostIdentityText]
+ * renders, "5 mnt"). NO action
  * row, NO city/distance. PII discipline: the `author_id` UUID and the `rank` score are absent from
  * [SearchHit] (the projection dropped them) so they structurally cannot be rendered. The whole card is
  * the single tap target → [onOpen]; built from `NearYouTheme` tokens only. While the tap's by-id read is

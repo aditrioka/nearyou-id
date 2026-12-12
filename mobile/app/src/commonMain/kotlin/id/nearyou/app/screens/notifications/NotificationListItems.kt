@@ -23,7 +23,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import id.nearyou.app.ui.components.relativeDayTimeLabel
+import id.nearyou.app.ui.components.relativeAgeLabel
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.ic_block
 import id.nearyou.resources.generated.resources.ic_chat_bubble
@@ -85,7 +85,7 @@ internal fun NotificationGroupHeader(kind: NotificationGroupKind) {
 /**
  * One notification row (mockup frame 4 `.nitem`): the type icon in its 40dp tinted circle ([NotificationTypeIcon]),
  * the type-keyed copy (actor-named when [NotificationRow.actorName] is set, else generic-actor), the optional
- * `body_data` excerpt, and the row's day/time label ([relativeDayTimeLabel], the conversation-row idiom). An
+ * `body_data` excerpt, and the row's time label (the compact [relativeAgeLabel], frame 4's "5 mnt"). An
  * unread row carries the read/unread distinction twice: a `surfaceContainerLow` tint and a trailing primary dot,
  * both gone once read. Tapping the row invokes [onTap] (mark-read + deep-link). Renders NO
  * `actor_user_id`/`target_id` UUID (they are not on [NotificationRow]). Tolerates any `type` (unknown → generic
@@ -126,7 +126,7 @@ internal fun NotificationRowItem(
                 )
             }
             Text(
-                text = relativeDayTimeLabel(row.createdAt, clock.now()),
+                text = relativeAgeLabel(row.createdAt, clock),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),

@@ -31,7 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.nearyou.app.ui.components.LetterAvatar
-import id.nearyou.app.ui.components.localDateLabel
+import id.nearyou.app.ui.components.relativeAgeLabel
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_retry
 import id.nearyou.resources.generated.resources.ic_more_vert
@@ -131,7 +131,7 @@ internal fun ReplyRow(
                     )
                 }
                 Text(
-                    text = localDateLabel(reply.createdAt),
+                    text = relativeAgeLabel(reply.createdAt),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
