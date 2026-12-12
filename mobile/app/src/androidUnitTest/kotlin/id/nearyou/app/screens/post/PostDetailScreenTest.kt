@@ -118,6 +118,7 @@ private const val CITY = "Jakarta Selatan"
 
 /** The session user for the reply self-block gate — matches NO fixture reply author by default. */
 private const val SELF_USER_ID = "99999999-9999-9999-9999-999999999999"
+
 /** The route's post time: 2 h 30 s old, so outside the 30-min edit window and mid-minute ("2 jam lalu" all test). */
 private val CREATED_AT: String get() = (Clock.System.now() - 2.hours - 30.seconds).toString()
 private const val POSTED_FROM = "Diposting dari Jakarta Selatan, 2 jam lalu" // post_detail_posted_from + sentence age

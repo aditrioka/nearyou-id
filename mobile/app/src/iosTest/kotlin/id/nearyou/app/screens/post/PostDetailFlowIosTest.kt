@@ -29,6 +29,7 @@ import kotlin.time.Duration.Companion.seconds
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
 private const val CONTENT = "halo"
+
 // The route post is 2 h 30 s old (mid-minute), so the sentence-form age reads "2 jam lalu" for the whole test.
 private const val POSTED_FROM = "Diposting dari Jakarta Selatan, 2 jam lalu"
 private const val REPLIES_EMPTY = "Belum ada balasan. Jadilah yang pertama."

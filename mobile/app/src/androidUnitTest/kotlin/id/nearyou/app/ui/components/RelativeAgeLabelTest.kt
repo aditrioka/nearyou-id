@@ -41,9 +41,11 @@ class RelativeAgeLabelTest {
             now - 30.seconds,
             now - 5.minutes,
             now - 2.hours,
-            now - 1.days, // 12.00 WIB yesterday
+            // 12.00 WIB yesterday.
+            now - 1.days,
             now - 3.days,
-            now - 10.days, // 2 Dec, this year
+            // 2 Dec, this year.
+            now - 10.days,
             Instant.parse("2025-06-11T05:00:00Z"),
         )
     private lateinit var hostZone: TimeZone

@@ -68,7 +68,8 @@ class EmbeddedPostCardTest {
             authorDisplayName = "Raka Pratama",
             content = "halo dunia ini postingan",
             cityName = "Jakarta",
-            createdAt = (Clock.System.now() - 18.minutes - 30.seconds).toString(), // mid-minute: "18 mnt" all test
+            // Mid-minute, so the age reads "18 mnt" for the whole test.
+            createdAt = (Clock.System.now() - 18.minutes - 30.seconds).toString(),
             editedAt = null,
         )
 
