@@ -56,6 +56,7 @@
                 <span>Redaction reason (required)</span>
                 <input type="text" name="reason" required maxlength="500"
                        placeholder="doxxing — home address shared without consent">
+                <span class="hint">Name the violation; never quote the message. Every admin role can read the reason in the audit log.</span>
             </label>
             <button type="submit" class="btn danger sm">{{ icon("block") }}Redact message</button>
         </form>

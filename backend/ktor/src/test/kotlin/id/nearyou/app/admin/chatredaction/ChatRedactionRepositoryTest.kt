@@ -6,9 +6,11 @@ import id.nearyou.app.admin.auth.AdminAuthTestSupport
 import id.nearyou.app.admin.moderation.UserModerationTestSupport
 import id.nearyou.app.admin.ratelimit.DestructiveActionRateLimiter
 import id.nearyou.app.admin.reportqueue.ReportQueueTestSupport
+import id.nearyou.app.admin.usermanagement.UserProfileRepository
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -210,6 +212,25 @@ class ChatRedactionRepositoryTest : StringSpec({
         rows[0].targetId shouldBe msg.toString()
         rows[0].reason shouldBe "doxxing reason"
         rows[0].ip shouldBe ip
+    }
+
+    "applied redaction never surfaces in either participant's admin profile history (all-roles surface, #610)" {
+        // The profile history renders before_state/after_state to every admin role and
+        // does not mask (docs/05 guard), so the redaction row must stay out of its
+        // predicate: target_type = 'chat_message' and no after_state.user_id.
+        val admin = seedAdmin()
+        val (msg, _, a, b) = seedConvWithMessage()
+
+        repo.redact(msg, admin, "doxxing reason", ip, ua) shouldBe RedactionOutcome.Applied
+        // Positive control: the audit row exists, so its absence below is the predicate's doing.
+        chatRedactionAudit(msg) shouldHaveSize 1
+
+        val profiles = UserProfileRepository(dataSource)
+        listOf(a, b).forEach { user ->
+            val history = profiles.loadAdminActionHistory(user)
+            history.map { it.actionType } shouldNotContain "admin_chat_redaction"
+            history.mapNotNull { it.beforeState }.forEach { it shouldNotContain "alamat rumah" }
+        }
     }
 
     // ===================== 5.6 destructive cap =================================

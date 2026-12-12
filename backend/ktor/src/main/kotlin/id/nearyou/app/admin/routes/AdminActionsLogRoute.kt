@@ -5,7 +5,11 @@ import id.nearyou.app.admin.actionslog.ActionLogCursor
 import id.nearyou.app.admin.actionslog.ActionLogQuery
 import id.nearyou.app.admin.actionslog.ActionLogRow
 import id.nearyou.app.admin.actionslog.AdminActionsLogRepository
+import id.nearyou.app.admin.auth.AdminAuditLogger
+import id.nearyou.app.admin.auth.AdminPrincipal
+import id.nearyou.app.admin.auth.AdminRoleGate
 import io.ktor.server.application.call
+import io.ktor.server.auth.principal
 import io.ktor.server.pebble.PebbleContent
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -33,6 +37,13 @@ import java.util.UUID
  * htmx hook + logout-form token render (design.md D3 — the full page extends
  * the authenticated layout). The fragment response omits it (renders no
  * layout). Reads are not auditable, so the handler writes NO audit row.
+ *
+ * Role masking (`admin-actions-log-restricted-state-masking`): a row whose
+ * `action_type` is in [OWNER_ADMIN_STATE_ACTION_TYPES] carries content only
+ * owner/admin may read (the redacted chat text), so its state values are
+ * replaced with [RESTRICTED_STATE_PLACEHOLDER] for every other role. The
+ * decision is made here, before the template, so the stored state never
+ * reaches a moderator/read_only response (page, fragment or older page).
  */
 fun Route.adminActionsLog(
     repo: AdminActionsLogRepository,
@@ -66,6 +77,8 @@ fun Route.adminActionsLog(
                 cursor = cursor,
             )
         val page = repo.query(query)
+        // Missing principal counts as not owner/admin, so the mask fails closed.
+        val canSeeRestrictedState = call.principal<AdminPrincipal>()?.role in AdminRoleGate.OWNER_ADMIN_ROLES
 
         // Echo the active filters back (canonical, post-parse) so the form
         // repopulates + the "older" link preserves them.
@@ -91,7 +104,7 @@ fun Route.adminActionsLog(
 
         val model =
             buildMap<String, Any> {
-                put("rows", page.rows.map { it.toViewMap() })
+                put("rows", page.rows.map { it.toViewMap(canSeeRestrictedState) })
                 put("hasRows", page.rows.isNotEmpty())
                 put("filters", filters)
                 olderUrl?.let { put("olderUrl", it) }
@@ -113,13 +126,26 @@ private const val TARGET_ID_MAX = 256 // TEXT column — clamp an unbounded quer
 private const val EM_DASH = "—"
 
 /**
+ * Action types whose `before_state` / `after_state` hold content that only
+ * owner/admin may read. `admin_chat_redaction` stores the redacted message's
+ * original text (`admin-chat-message-redaction` discloses it to owner/admin
+ * only). A new writer whose state carries role-restricted content adds its
+ * action type here (`docs/05` § `after_state.user_id` convention).
+ */
+internal val OWNER_ADMIN_STATE_ACTION_TYPES: Set<String> = setOf(AdminAuditLogger.ACTION_CHAT_REDACTION)
+
+internal const val RESTRICTED_STATE_PLACEHOLDER = "hidden (owner/admin only)"
+
+/**
  * Pre-format a row into display strings for the template. NULL columns
- * become an em-dash placeholder (design.md D8). Pebble autoescaping escapes
+ * become an em-dash placeholder (design.md D8); a restricted row's state is
+ * masked unless [canSeeRestrictedState]. Pebble autoescaping escapes
  * every value on output — including the client-controlled `user_agent` and
  * free-text `reason` — so no value needs manual escaping here.
  */
-private fun ActionLogRow.toViewMap(): Map<String, String> =
-    mapOf(
+private fun ActionLogRow.toViewMap(canSeeRestrictedState: Boolean): Map<String, String> {
+    val masked = !canSeeRestrictedState && actionType in OWNER_ADMIN_STATE_ACTION_TYPES
+    return mapOf(
         "createdAt" to ADMIN_TS_FORMAT.format(createdAt),
         "adminDisplay" to "$adminDisplayName <$adminEmail>",
         "actionType" to actionType,
@@ -132,6 +158,7 @@ private fun ActionLogRow.toViewMap(): Map<String, String> =
         "reason" to (reason ?: EM_DASH),
         "ip" to (ip ?: EM_DASH),
         "userAgent" to (userAgent ?: EM_DASH),
-        "beforeState" to (beforeState ?: EM_DASH),
-        "afterState" to (afterState ?: EM_DASH),
+        "beforeState" to if (masked) RESTRICTED_STATE_PLACEHOLDER else (beforeState ?: EM_DASH),
+        "afterState" to if (masked) RESTRICTED_STATE_PLACEHOLDER else (afterState ?: EM_DASH),
     )
+}
