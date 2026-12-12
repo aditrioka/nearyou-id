@@ -1,21 +1,14 @@
 package id.nearyou.app.screens.notifications
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +31,7 @@ import id.nearyou.app.ui.components.ListErrorState
 import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.LoadMoreFooter
 import id.nearyou.app.ui.components.LoadMoreOnScrollEnd
+import id.nearyou.app.ui.components.PinToTopOnPrepend
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.notifications_conversation_unavailable
 import id.nearyou.resources.generated.resources.notifications_empty
@@ -46,24 +40,17 @@ import id.nearyou.resources.generated.resources.notifications_mark_all_read
 import id.nearyou.resources.generated.resources.notifications_post_unavailable
 import id.nearyou.resources.generated.resources.notifications_title
 import id.nearyou.resources.generated.resources.timeline_session_redirect
-import id.nearyou.resources.theme.locationPin
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
+import kotlin.time.Clock
 
 /** Test tag on the scrollable notification list — lets the screen test target a pull-to-refresh swipe. */
 const val NOTIFICATIONS_LIST_TAG: String = "notificationsList"
 
-/** Test tag on a row's unread indicator dot — present on unread rows, absent on read rows (the
- *  read/unread visual-distinction signal the screen test asserts). */
-const val NOTIFICATION_UNREAD_DOT_TAG: String = "notificationUnreadDot"
-
 /** Test tag on the transient "tidak tersedia" affordance shown when a tapped row's by-id deep-link read no
  *  longer resolves (a post / reply target, or the actor-less redacted chat's conversation). */
 const val NOTIFICATION_TARGET_UNAVAILABLE_TAG: String = "notificationTargetUnavailable"
-
-/** Test tag on a row's per-tap resolving spinner (shown while its deep-link by-id fetch is in flight). */
-const val NOTIFICATION_RESOLVING_TAG: String = "notificationResolving"
 
 /** How long the transient "tidak tersedia" affordance stays before it auto-dismisses. */
 private const val TARGET_UNAVAILABLE_DURATION_MS: Long = 3000L
@@ -76,7 +63,10 @@ private const val TARGET_UNAVAILABLE_DURATION_MS: Long = 3000L
  * the [id.nearyou.app.notifications.NotificationsOutcome] + in-flight flag and (re)loads page 1
  * (pull-to-refresh + error-retry both re-fetch). Because the screen composes under the shell's `HomeRoute`
  * entry (design D7), the `viewModel { }` resolves to that store and the loaded inbox survives section
- * switches with no re-fetch.
+ * switches with no re-fetch — unless [unreadCount] (the shell's badge count, forwarded on every entry and change)
+ * shows unread notifications the loaded list does not hold, which reloads page 1 (STG-45). Rows render in the
+ * frame-4 groups ("Baru" unread / "Sebelumnya" read) with a per-type icon container and a day/time label read
+ * against [clock].
  *
  * The four states (loading / content / empty / error) follow the screen-state-mapping spec, all copy via
  * `stringResource` (zero literals), under `NearYouTheme`. Rows render type-keyed copy naming the actor
@@ -99,9 +89,14 @@ fun NotificationsScreen(
     onOpenChatThread: (conversationId: String, partnerUsername: String, partnerDisplayName: String, partnerIsPremium: Boolean) -> Unit =
         { _, _, _, _ -> },
     onOpenAppeal: () -> Unit = {},
+    unreadCount: Long = 0L,
+    clock: Clock = Clock.System,
 ) {
     val flow = koinInject<NotificationsFlow>()
     val viewModel = viewModel { NotificationsViewModel(flow) }
+    // STG-45: the shell's badge count, forwarded on every entry and every change. The VM reloads page 1 when it
+    // changed and exceeds the loaded unread rows, so a lit badge never opens onto a stale / empty list.
+    LaunchedEffect(viewModel, unreadCount) { viewModel.onUnreadCount(unreadCount) }
     // The single screen state — the notificationsUiState projection now lives in the VM (docs/11 §2.2),
     // collected here instead of re-derived in the composable.
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -157,6 +152,7 @@ fun NotificationsScreen(
         onMarkAllRead = viewModel::markAllRead,
         resolvingRowId = resolvingRowId,
         targetUnavailable = targetUnavailable,
+        clock = clock,
     )
 }
 
@@ -190,6 +186,7 @@ private fun NotificationsContent(
     onMarkAllRead: () -> Unit,
     resolvingRowId: String? = null,
     targetUnavailable: UnavailableTarget? = null,
+    clock: Clock = Clock.System,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -254,7 +251,8 @@ private fun NotificationsContent(
                     )
                 is NotificationsUiState.Content ->
                     NotificationList(
-                        rows = uiState.rows,
+                        groups = uiState.groups,
+                        clock = clock,
                         isLoadingMore = isLoadingMore,
                         loadMoreError = loadMoreError,
                         onLoadMore = onLoadMore,
@@ -269,28 +267,41 @@ private fun NotificationsContent(
 
 @Composable
 private fun NotificationList(
-    rows: List<NotificationRow>,
+    groups: List<NotificationGroup>,
     isLoadingMore: Boolean,
     loadMoreError: Boolean,
     onLoadMore: () -> Unit,
     onRetryLoadMore: () -> Unit,
     onRowTap: (String) -> Unit,
     resolvingRowId: String?,
+    clock: Clock,
 ) {
     val listState = rememberLazyListState()
     LoadMoreOnScrollEnd(listState = listState, onLoadMore = onLoadMore)
+    // STG-45: a viewer at the top who pulls to refresh (or is reloaded by a risen badge) sees the newest row.
+    PinToTopOnPrepend(listState = listState, firstKey = groups.firstOrNull()?.rows?.firstOrNull()?.id)
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().testTag(NOTIFICATIONS_LIST_TAG),
-        contentPadding = PaddingValues(vertical = 8.dp),
+        contentPadding = PaddingValues(bottom = 8.dp),
     ) {
-        items(items = rows, key = { it.id }, contentType = { "notification" }) { row ->
-            NotificationRowItem(
-                row = row,
-                isResolving = row.id == resolvingRowId,
-                onTap = { onRowTap(row.id) },
-            )
-            HorizontalDivider()
+        groups.forEachIndexed { index, group ->
+            // Frame 4: one inset divider between the groups, none between rows (the unread tint separates them).
+            item(key = "group:${group.kind}", contentType = "groupHeader") {
+                Column(modifier = Modifier.animateItem()) {
+                    if (index > 0) HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    NotificationGroupHeader(group.kind)
+                }
+            }
+            items(items = group.rows, key = { it.id }, contentType = { "notification" }) { row ->
+                NotificationRowItem(
+                    row = row,
+                    isResolving = row.id == resolvingRowId,
+                    clock = clock,
+                    onTap = { onRowTap(row.id) },
+                    modifier = Modifier.animateItem(),
+                )
+            }
         }
         // Load-more footer: spinner while a page loads, non-destructive retry on error, nothing at end
         // (mobile-design-system § "Canonical list load-more pattern"). The scroll-end detector above
@@ -300,67 +311,6 @@ private fun NotificationList(
                 isLoadingMore = isLoadingMore,
                 loadMoreError = loadMoreError,
                 onRetry = onRetryLoadMore,
-            )
-        }
-    }
-}
-
-/**
- * One notification row: an unread dot (present only when unread — the read/unread visual distinction),
- * the type-keyed copy (actor-named when [NotificationRow.actorName] is set, else generic-actor), and the
- * optional `body_data` excerpt. Tapping the row invokes
- * [onTap] (mark-read). Renders NO `actor_user_id`/`target_id` UUID (they are not on [NotificationRow]).
- * Tolerates any `type` (unknown → generic fallback) and a missing excerpt (base copy only) without crash.
- */
-@Composable
-private fun NotificationRowItem(
-    row: NotificationRow,
-    isResolving: Boolean,
-    onTap: () -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onTap)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        // Unread indicator: a brand-coral dot present only on unread rows (absent once read). Decorative
-        // (the read/unread state is conveyed by the dot's presence) → no contentDescription literal.
-        if (!row.read) {
-            Box(
-                modifier =
-                    Modifier
-                        .size(8.dp)
-                        .testTag(NOTIFICATION_UNREAD_DOT_TAG)
-                        .background(MaterialTheme.colorScheme.locationPin, CircleShape),
-            )
-        } else {
-            // Keep the copy left-aligned with unread rows by reserving the dot's width.
-            Box(modifier = Modifier.size(8.dp))
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = notificationCopy(row),
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (row.read) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-            )
-            if (row.excerpt != null) {
-                Text(
-                    text = row.excerpt,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-        }
-        // Per-tap resolving spinner: shown on the tapped row while its deep-link by-id fetch is in flight.
-        if (isResolving) {
-            CircularProgressIndicator(
-                strokeWidth = 2.dp,
-                modifier = Modifier.size(16.dp).testTag(NOTIFICATION_RESOLVING_TAG),
             )
         }
     }

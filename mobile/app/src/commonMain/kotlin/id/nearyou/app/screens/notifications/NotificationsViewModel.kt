@@ -25,7 +25,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * (the `HomeRoute` `NavEntry`), so the VM binds to that store and **survives bottom-nav section switches**
  * without re-fetch (design D7), mirroring the `HomeRoute`-scoped feed ViewModels. Constructed on the first
  * composition of the Notifikasi section; the first page loads once in [init]; [reload] re-fetches
- * (pull-to-refresh + error retry).
+ * (pull-to-refresh + error retry); [onUnreadCount] re-fetches when the shell's badge count shows unread
+ * notifications the loaded list does not hold (STG-45), so a section switch alone still never re-fetches.
  *
  * Mark-read / mark-all-read are **optimistic** local mutations of the `Loaded` items: the row(s) flip to
  * read immediately, then `204`/`404` keeps the flip while any other transport failure reverts it — no full
@@ -147,6 +148,35 @@ class NotificationsViewModel(
         load(initial = false)
     }
 
+    // The shell's unread count as last reported by [onUnreadCount]; null until the first report, which is only
+    // recorded (the init load is already current) — the onFeedReloadKey idiom of the feed ViewModels.
+    private var seenUnreadCount: Long? = null
+
+    // A qualifying report that landed while a load was in flight: that load may predate the new notification,
+    // so one trailing reload runs when it settles — if the loaded rows still fall short of the count.
+    private var reloadQueued = false
+
+    /**
+     * The screen forwards the shell's unread-badge count on every Notifikasi entry and on every change while
+     * the section is open (STG-45: the badge was lit but the list still showed the stale / empty inbox until a
+     * manual pull-to-refresh). The list reloads page 1 when the count CHANGED since the last report AND exceeds
+     * the unread rows already loaded — i.e. the server holds unread notifications this list has not fetched (a
+     * push or the resume re-read, while away or while open). The loaded rows, not the last count, are the
+     * baseline because the shell count goes stale-high while rows are read here (it re-reads only on leave,
+     * resume and push arrival), so a "rose since last time" test would miss a push that lands after the user
+     * read rows here. An unchanged
+     * count, or one the loaded rows already cover (the user read some), keeps the list: a plain section switch
+     * still does not re-fetch, nor does a backlog of unread rows beyond page 1.
+     */
+    fun onUnreadCount(count: Long) {
+        val previous = seenUnreadCount
+        seenUnreadCount = count
+        if (previous == null || previous == count || count <= loadedUnreadRows()) return
+        if (initialLoad.value || _isRefreshing.value) reloadQueued = true else reload()
+    }
+
+    private fun loadedUnreadRows(): Int = (_outcome.value as? NotificationsOutcome.Loaded)?.items?.count { it.readAt == null } ?: 0
+
     private fun load(initial: Boolean) {
         viewModelScope.launch {
             if (!initial) _isRefreshing.value = true
@@ -161,6 +191,11 @@ class NotificationsViewModel(
             } finally {
                 initialLoad.value = false
                 _isRefreshing.value = false
+                if (reloadQueued) {
+                    reloadQueued = false
+                    // The settled load may already hold the rows the queued count named (it ran after the push).
+                    if ((seenUnreadCount ?: 0L) > loadedUnreadRows()) reload()
+                }
             }
         }
     }

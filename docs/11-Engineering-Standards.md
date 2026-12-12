@@ -79,10 +79,11 @@ This is the shape the code actually has (2026-10-03 audit § 1: 60 of the files 
 - Predictive back: use `NavigationEventHandler`; `PredictiveBackHandler` is deprecated since CMP 1.10. iOS start-edge swipe-back comes via navigationevent — do not hand-roll gesture handling.
 - Deep links: manual URI→NavKey mapping at app entry for now; migrate to `UriDeepLinkMatcher`/`DeepLinkUri` when the JetBrains 1.2 port ships (androidx 1.2.0-alpha03 added first-class deep links).
 - Tabs/sections inside the Home shell are pager/Tab state, NOT NavKeys (per `mobile-design-system`); the back stack holds screen-level destinations only.
-- **Refreshing a screen after an overlay returns** — pick by what changed, never a `Channel`/`SharedFlow` bus or a Nav3 result (registered by `feed-refresh-on-post-and-radius-backstop`):
+- **Refreshing a screen when something outside it changed** (an overlay returned, an app-wide fact moved, a shell-owned count changed) — pick by what changed, never a `Channel`/`SharedFlow` bus or a Nav3 result (registered by `feed-refresh-on-post-and-radius-backstop`):
   - **Data the overlay itself edited that this screen shows.** A silent `ON_RESUME` re-read in the screen's VM, e.g. post detail after an edit, the self profile.
   - **An app-wide fact.** A Koin-single `StateFlow` the VM observes, e.g. `PremiumEntitlementSession.purchaseConfirmed`.
   - **A per-navigation outcome that must refresh specific HomeRoute feeds** (a successful post). The host (`appEntryProvider`) raises a one-shot flag; the HomeRoute entry consumes it into a `rememberSaveable` key passed down to the feed VMs (`onFeedReloadKey`). The key is saveable so it survives rotation together with the VMs.
+  - **A shell-owned signal that the server holds newer data for a section** (the Notifikasi unread-badge count, registered by `mobile-notifications-grouping-and-freshness`). The shell passes the value down as a plain parameter. The section bridges it with `LaunchedEffect(viewModel, value) { viewModel.onXxx(value) }`, the `onFeedReloadKey` mechanics, and the VM decides whether to reload. Its first report is only recorded; it reloads only when the value changed and still names data the loaded state lacks; a report during an in-flight load queues one trailing reload, which runs only if the settled data still falls short. It is not a sibling-`StateFlow` constructor input (§ 2.2), because collecting in `viewModelScope` would re-fetch while the section is off-screen.
 
 ### 2.4 Compose performance
 

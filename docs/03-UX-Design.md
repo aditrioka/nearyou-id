@@ -183,6 +183,17 @@ Backed by the `notifications` table (`05-Implementation.md`). Pull-to-refresh + 
 
 `{name}` is the actor's display name, else their username, rendered bold (mockup frame 4). The push copy above deliberately keeps the username: it is resolved once at emit time for a lock-screen surface, while the list re-resolves the name on every read. The list API resolves it at read time (`actor_display_name` / `actor_username`, `notification-actor-identity`). It is omitted for a system row or a masked actor (deleted, shadow-banned, or blocked in either direction). The row then shows the generic copy: "Seseorang menyukai postingan kamu" / "Seseorang membalas postingan kamu" / "Seseorang mulai mengikuti kamu" / "Pesan baru".
 
+**List layout (mockup frame 4)**: unread rows sit under a "Baru" header and read rows under "Sebelumnya". Each group keeps newest-first order, and an empty group has no header. Each row leads with a 40dp circular icon tinted by type family:
+- like: coral;
+- reply: primary;
+- follow: secondary;
+- chat: tertiary;
+- auto-hide, moderation and privacy-flip: warning;
+- billing: amber;
+- other types: neutral bell.
+
+An unread row gets a light tint and a trailing dot. A day/time label sits under the copy, in the conversation list's format: the clock time today, "Kemarin", a short weekday within the week, else the date. A pull-to-refresh keeps a viewer at the top pinned to the newest row. Opening the list reloads it when the badge count shows unread notifications the loaded list does not have; an unchanged count never re-fetches.
+
 ### User Toggle in Settings
 
 Toggle "Tampilkan preview pesan chat di notifikasi", default OFF; ON then body = full content truncated to 100 characters.

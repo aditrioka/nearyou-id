@@ -202,6 +202,9 @@
     <string name="notifications_empty">Belum ada notifikasi</string>
     <string name="notifications_mark_all_read">Tandai semua dibaca</string>
     <string name="notifications_badge">Notifikasi belum dibaca</string>
+    <!-- mobile-notifications-grouping-and-freshness: the list group headers (mockup frame 4 .subhead). -->
+    <string name="notifications_group_new">Baru</string>
+    <string name="notifications_group_earlier">Sebelumnya</string>
     <string name="notif_post_liked">Seseorang menyukai postingan kamu</string>
     <string name="notif_post_replied">Seseorang membalas postingan kamu</string>
     <string name="notif_followed">Seseorang mulai mengikuti kamu</string>

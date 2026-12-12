@@ -5,6 +5,7 @@ import id.nearyou.app.notifications.MarkAllReadResult
 import id.nearyou.app.notifications.MarkReadResult
 import id.nearyou.app.notifications.NotificationsOutcome
 import id.nearyou.app.notifications.fakeNotification
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -343,6 +344,119 @@ class NotificationsViewModelTest {
         viewModel.onLoadMore()
 
         assertTrue(fake.loadMoreCalls.isEmpty(), "load-more is suppressed while a refresh is in flight (canLoadMore gate)")
+    }
+
+    // STG-45 (b): the shell's unread count reloads a stale list. Baseline = the loaded unread rows, gated on a
+    // changed count, so a plain section switch never re-fetches.
+
+    @Test
+    fun onUnreadCount_aRiseAboveTheLoadedUnreadRows_reloadsPageOne() {
+        val fake = FakeNotificationsFlow(NotificationsOutcome.Loaded(emptyList(), null))
+        val viewModel = NotificationsViewModel(fake).apply { onUnreadCount(0) }
+        fake.outcome = NotificationsOutcome.Loaded(listOf(fakeNotification(id = "new")), null)
+
+        viewModel.onUnreadCount(1)
+
+        assertEquals(2, fake.loadInvocationCount, "a lit badge over an empty list re-fetches page 1")
+        assertEquals("new", (viewModel.outcome.value as NotificationsOutcome.Loaded).items.single().id)
+    }
+
+    @Test
+    fun onUnreadCount_theFirstReport_isOnlyRecorded_theInitLoadCoversIt() {
+        val fake = FakeNotificationsFlow(NotificationsOutcome.Loaded(emptyList(), null))
+        val viewModel = NotificationsViewModel(fake)
+
+        viewModel.onUnreadCount(2) // a lit badge on the very first entry: the init load already fetched it
+
+        assertEquals(1, fake.loadInvocationCount, "the first report is only recorded (the onFeedReloadKey idiom)")
+    }
+
+    @Test
+    fun onUnreadCount_unchanged_doesNotRefetch_onASectionSwitch() {
+        // 3 unread on the server but page 1 holds 1: the count exceeds the loaded rows, yet it has not changed.
+        val fake = FakeNotificationsFlow(NotificationsOutcome.Loaded(listOf(fakeNotification(id = "n1")), "c1"))
+        val viewModel = NotificationsViewModel(fake).apply { onUnreadCount(3) }
+
+        viewModel.onUnreadCount(3)
+        viewModel.onUnreadCount(3)
+
+        assertEquals(1, fake.loadInvocationCount, "an unchanged count keeps the loaded list (no re-fetch per entry)")
+    }
+
+    @Test
+    fun onUnreadCount_aCountTheLoadedRowsCover_doesNotRefetch() {
+        val fake =
+            FakeNotificationsFlow(
+                NotificationsOutcome.Loaded(listOf(fakeNotification(id = "n1"), fakeNotification(id = "n2")), null),
+            )
+        val viewModel = NotificationsViewModel(fake).apply { onUnreadCount(3) }
+
+        viewModel.onUnreadCount(2) // the user read one elsewhere: changed, but the 2 loaded unread rows cover it
+        viewModel.onUnreadCount(0) // the leave re-read after reading everything
+
+        assertEquals(1, fake.loadInvocationCount, "a count the loaded unread rows already cover never re-fetches")
+    }
+
+    @Test
+    fun onUnreadCount_aPushAfterReadingEverythingHere_reloads_evenThoughTheCountDropped() {
+        // The shell count goes stale-high while the section is open (it re-reads only on leave): 3 → mark all
+        // read here (shell still says 3) → a push → the re-read says 1. "Rose since last time" would miss it.
+        val unread = (1..3).map { fakeNotification(id = "n$it") }
+        val fake = FakeNotificationsFlow(NotificationsOutcome.Loaded(unread, null))
+        val viewModel = NotificationsViewModel(fake).apply { onUnreadCount(3) }
+        viewModel.markAllRead()
+
+        viewModel.onUnreadCount(1)
+
+        assertEquals(2, fake.loadInvocationCount, "1 unread on the server, 0 loaded: the push reloads page 1")
+    }
+
+    @Test
+    fun onUnreadCount_aRiseDuringAnInFlightRefresh_queuesOneTrailingReload() {
+        val fake = FakeNotificationsFlow(NotificationsOutcome.Loaded(emptyList(), null))
+        val viewModel = NotificationsViewModel(fake).apply { onUnreadCount(0) }
+        val gate = CompletableDeferred<Unit>()
+        fake.loadGate = gate
+        viewModel.reload()
+        assertTrue(viewModel.isRefreshing.value, "the pull-to-refresh is in flight")
+
+        viewModel.onUnreadCount(1)
+        viewModel.onUnreadCount(2)
+        assertEquals(2, fake.loadInvocationCount, "a rise during an in-flight load does not stack a concurrent fetch")
+
+        fake.outcome = NotificationsOutcome.Loaded(listOf(fakeNotification(id = "late")), null)
+        gate.complete(Unit)
+
+        assertEquals(3, fake.loadInvocationCount, "the queued rises run ONE trailing reload once the load settles")
+        assertEquals("late", (viewModel.outcome.value as NotificationsOutcome.Loaded).items.single().id)
+        assertFalse(viewModel.isRefreshing.value)
+    }
+
+    @Test
+    fun onUnreadCount_aRiseDuringTheInitialLoad_queuesATrailingReload() {
+        val gate = CompletableDeferred<Unit>()
+        val fake = FakeNotificationsFlow(NotificationsOutcome.Loaded(emptyList(), null)).apply { loadGate = gate }
+        val viewModel = NotificationsViewModel(fake)
+        viewModel.onUnreadCount(0) // the first entry's report, recorded while the first page is still loading
+
+        viewModel.onUnreadCount(1) // a push lands while the first page is still loading
+        gate.complete(Unit)
+
+        assertEquals(2, fake.loadInvocationCount, "the init load may predate the push, so one trailing reload runs")
+    }
+
+    @Test
+    fun onUnreadCount_aQueuedReload_isSkipped_whenTheSettledLoadAlreadyHoldsTheRows() {
+        val gate = CompletableDeferred<Unit>()
+        val fake = FakeNotificationsFlow(NotificationsOutcome.Loaded(emptyList(), null)).apply { loadGate = gate }
+        val viewModel = NotificationsViewModel(fake)
+        viewModel.onUnreadCount(0)
+        viewModel.onUnreadCount(1) // queued: the init load is still in flight
+
+        fake.outcome = NotificationsOutcome.Loaded(listOf(fakeNotification(id = "pushed")), null) // ran after the push
+        gate.complete(Unit)
+
+        assertEquals(1, fake.loadInvocationCount, "the settled load already holds the 1 unread row: no trailing fetch")
     }
 
     // Activates the WhileSubscribed(5000) uiState share (on the Unconfined Main) so uiState.value reflects

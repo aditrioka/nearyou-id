@@ -102,6 +102,7 @@ private class FakeSelfUserId(private val id: String? = "self-1") : SelfUserIdPro
 private const val FAB_POST = "Posting" // cta_post — the Home-section icon-only composer FAB contentDescription
 private const val NOTIF_COPY = "Seseorang menyukai postingan kamu" // notif_post_liked — proves the screen rendered
 private const val BADGE_CD = "Notifikasi belum dibaca" // notifications_badge contentDescription
+private const val NOTIF_EMPTY = "Belum ada notifikasi" // notifications_empty — the stale inbox STG-45 reloads
 private const val APP_NAME = "NearYouID" // app_name — the shell app-bar logo contentDescription
 private const val TAB_SEKITAR = "Sekitar" // tab_nearby — the Home section's default feed tab label
 
@@ -494,6 +495,47 @@ class AppShellScreenTest {
             onNodeWithText(SECTION_NOTIFICATIONS).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(NOTIF_COPY, substring = true).fetchSemanticsNodes().isNotEmpty() }
             assertEquals(1, notifFake.loadInvocationCount, "returning to Notifikasi must not re-fetch (the shell-scoped VM is retained)")
+        }
+    }
+
+    // STG-45 (b), the STG-7 staging-smoke reproduction: the inbox was visited while empty, a notification
+    // arrived while the user was on Home (the resume re-read lit the badge), and opening Notifikasi still showed
+    // "Belum ada notifikasi" until a manual pull-to-refresh. The shell forwards its count, so the rise reloads.
+    @Test
+    fun aBadgeLitWhileAway_reloadsTheNotifikasiListOnEntry() {
+        installKoin(notifOutcome = NotificationsOutcome.Loaded(emptyList(), null), unreadCount = 0)
+        val owner =
+            object : LifecycleOwner {
+                val registry = LifecycleRegistry.createUnsafe(this)
+
+                override val lifecycle: Lifecycle get() = registry
+            }
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                    KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } }
+                }
+            }
+            owner.registry.currentState = Lifecycle.State.RESUMED
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(SECTION_NOTIFICATIONS).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(NOTIF_EMPTY).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(SECTION_HOME).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+
+            // A notification lands server-side; the app returns to the foreground and the re-read lights the badge.
+            notifFake.outcome = NotificationsOutcome.Loaded(listOf(fakeNotification(type = "post_liked")), null)
+            notifFake.unreadCountValue = 1
+            owner.registry.currentState = Lifecycle.State.STARTED
+            owner.registry.currentState = Lifecycle.State.RESUMED
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithContentDescription(BADGE_CD, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+
+            onNodeWithText(SECTION_NOTIFICATIONS).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(NOTIF_COPY, substring = true).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(NOTIF_EMPTY).assertDoesNotExist()
+            assertEquals(2, notifFake.loadInvocationCount, "entering with a risen badge re-fetched once, no pull-to-refresh")
         }
     }
 

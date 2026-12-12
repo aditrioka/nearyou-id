@@ -27,7 +27,8 @@ import kotlinx.serialization.json.put
  * revert).
  */
 class FakeNotificationsFlow(
-    private val outcome: NotificationsOutcome = NotificationsOutcome.Loaded(emptyList(), null),
+    /** What `loadFirstPage` returns; a `var` so a test can change the server's answer between loads (STG-45). */
+    var outcome: NotificationsOutcome = NotificationsOutcome.Loaded(emptyList(), null),
     private val suspendForever: Boolean = false,
     private val suspendFromCall: Int = Int.MAX_VALUE,
     private val failWith: Throwable? = null,
@@ -68,6 +69,9 @@ class FakeNotificationsFlow(
     /** When set, [unreadCount] suspends on it after counting the call (an in-flight read a test controls). */
     var unreadCountGate: CompletableDeferred<Unit>? = null
 
+    /** When set, [loadFirstPage] suspends on it after counting the call (an in-flight load a test releases). */
+    var loadGate: CompletableDeferred<Unit>? = null
+
     val markReadIds: MutableList<String> = mutableListOf()
 
     var markAllReadInvocationCount: Int = 0
@@ -81,6 +85,7 @@ class FakeNotificationsFlow(
     override suspend fun loadFirstPage(): NotificationsOutcome {
         loadInvocationCount++
         if (suspendForever || loadInvocationCount >= suspendFromCall) awaitCancellation()
+        loadGate?.await()
         failWith?.let { throw it }
         return outcome
     }
