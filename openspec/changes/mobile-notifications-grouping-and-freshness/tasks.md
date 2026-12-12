@@ -85,12 +85,12 @@
 
 ## 8. Verification (pre-archive gates)
 
-- [ ] 8.1 Gate (docs/13 §5):
+- [x] 8.1 Gate (docs/13 §5):
   - `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`;
   - `:mobile:app:testStagingDebugUnitTest :mobile:app:testDevReleaseUnitTest`;
   - `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on this Mac.
-- [ ] 8.2 Review: one general lens (no migration, no security-invariant path). Apply the findings and record `Review findings applied: …` in the PR body.
-- [ ] 8.3 Local Android E2E on emulator slot A against a local backend. Capture SEBELUM (main APK) and SESUDAH (branch APK) evidence of:
+- [x] 8.2 Review: one general lens (no migration, no security-invariant path). Apply the findings and record `Review findings applied: …` in the PR body.
+- [x] 8.3 Local Android E2E against the slot-A local backend. It ran on the physical phone through `adb reverse`, because the slot-A emulator thrashed under host load. Capture SEBELUM (main APK) and SESUDAH (branch APK) evidence of:
   - the grouped list with icon containers;
   - a pull-to-refresh whose new row lands in view;
   - a lit badge opening onto a fresh list.
