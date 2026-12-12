@@ -50,8 +50,8 @@ data class SignInUiState(
  *
  * - in-flight ⇒ LOADING label, disabled, no banner.
  * - [SignInOutcome.NetworkError] ⇒ RETRY label, enabled, NETWORK banner.
- * - [SignInOutcome.Banned] ⇒ GOOGLE label, **disabled** (tap-rejected); SUSPENDED banner when
- *   `suspendedUntil` is non-null (a suspension), else BANNED banner (a permanent ban).
+ * - [SignInOutcome.Banned] ⇒ GOOGLE label, **enabled** (a tap re-checks the account — #648); SUSPENDED
+ *   banner when `suspendedUntil` is non-null (a suspension), else BANNED banner (a permanent ban).
  * - [SignInOutcome.InvalidIdToken] ⇒ GOOGLE label, enabled, TOKEN_INVALID banner.
  * - [SignInOutcome.NoAccount] (Mobile #4: navigates to `AgeGateScreen`) / [SignInOutcome.Success] /
  *   [SignInOutcome.Cancelled] / null ⇒ GOOGLE label, enabled, no banner.
@@ -66,11 +66,12 @@ fun signInUiState(
     return when (outcome) {
         is SignInOutcome.Banned ->
             // appeal-sign-in-ban-distinction: a non-null suspended_until ⇒ suspension (SUSPENDED copy);
-            // null ⇒ permanent ban (BANNED copy). Both pair with the appeal entry and both disable the CTA
-            // (tap-rejected) to prevent a retry.
+            // null ⇒ permanent ban (BANNED copy). Both pair with the appeal entry. The CTA stays enabled
+            // (signin-banned-cta-recheck, #648): a tap re-runs sign-in, so a lifted ban goes Home and an
+            // escalated one refreshes this copy; the /signin per-IP limiter bounds repeated taps.
             SignInUiState(
                 SignInCtaLabel.GOOGLE,
-                ctaEnabled = false,
+                ctaEnabled = true,
                 errorBanner = if (outcome.suspendedUntil != null) SignInErrorBanner.SUSPENDED else SignInErrorBanner.BANNED,
             )
         SignInOutcome.InvalidIdToken ->

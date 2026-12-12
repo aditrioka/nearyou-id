@@ -18,7 +18,8 @@ import kotlinx.coroutines.flow.map
  *
  * [peek] is a non-clearing read so an in-screen retryable error can resubmit with the same token. [clear]
  * drops it on a terminal exit (e.g. an approved appeal → re-sign-in, or a rejected token). [isHeld] exposes
- * only the token's presence (never its value): the sign-in screen's banned state lasts while it is held.
+ * only the token's presence (never its value): the sign-in screen's banned state lasts until it drops
+ * or a sign-in re-check replaces that state (#648).
  */
 class AppealSession {
     private val appealToken = MutableStateFlow<String?>(null)

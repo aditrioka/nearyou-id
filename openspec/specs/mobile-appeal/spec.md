@@ -141,5 +141,5 @@ This change adds no endpoint, no new realm carve-out and no new client-supplied 
 #### Scenario: Permanent-ban entry with no appeal token routes to re-sign-in
 - **GIVEN** a permanent-ban sign-in 403 that carried no `appeal_token` (so `AppealSession` holds none) and the token store holds no session
 - **WHEN** the user taps "Ajukan banding"
-- **THEN** the appeal screen resolves to the session-redirect (re-sign-in) state without issuing a network request, and the sign-in screen's banned outcome is consumed so the CTA is usable again
+- **THEN** the appeal screen resolves to the session-redirect (re-sign-in) state without issuing a network request, and the sign-in screen's banned outcome is consumed so the screen is back at its initial state (no stale ban copy; the CTA is enabled in the banned state too, per `mobile-auth-signin`)
 

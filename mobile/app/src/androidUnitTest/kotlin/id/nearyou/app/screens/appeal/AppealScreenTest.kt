@@ -376,7 +376,7 @@ class AppealScreenTest {
         onNodeWithTag(SIGNIN_APPEAL_TAG).assertDoesNotExist()
         onNodeWithText(CTA_GOOGLE).assertIsEnabled().performClick()
         waitForIdle()
-        assertEquals(2, authFlow.signInInvocationCount, "the re-route lands on a sign-in the user can actually use")
+        assertEquals(2, authFlow.signInInvocationCount, "the fresh sign-in's CTA still runs the sign-in flow")
     }
 
     @Test
@@ -410,9 +410,10 @@ class AppealScreenTest {
     }
 
     @Test
-    fun bannedPath_backFromTheAppeal_keepsTheSuspensionAndTheDisabledCta() {
-        // mobile-auth-signin: both banned sub-states remain on SignInScreen with the CTA disabled. A plain back
-        // still holds the appeal token, so the kept SignInRoute shows the suspension state, not a fresh sign-in.
+    fun bannedPath_backFromTheAppeal_keepsTheSuspension_andTheCtaReChecksTheAccount() {
+        // #648 through the real TestNavHost: a plain back still holds the appeal token, so the kept SignInRoute
+        // shows the suspension state, not a fresh sign-in — and its CTA is enabled. The ban was escalated
+        // meanwhile, so the re-check shows the permanent-ban copy.
         installKoin(status = AppealStatusOutcome.None, token = "tok-1")
         runComposeUiTest {
             setContent { KoinContext { TestNavHost(SignInRoute) } }
@@ -425,8 +426,15 @@ class AppealScreenTest {
             waitForIdle()
             onNodeWithText(ERR_SUSPENDED).assertExists()
             onNodeWithTag(SIGNIN_APPEAL_TAG).assertExists()
-            onNodeWithText(CTA_GOOGLE).assertIsNotEnabled()
             assertEquals("tok-1", appealSession.peek(), "a back keeps the still-valid token for a re-open")
+
+            authFlow.outcome = PERMANENT_BAN
+            onNodeWithText(CTA_GOOGLE).assertIsEnabled().performClick()
+            waitForIdle()
+            assertEquals(2, authFlow.signInInvocationCount, "the tap re-ran sign-in")
+            onNodeWithText(ERR_BANNED).assertExists()
+            onNodeWithText(ERR_SUSPENDED).assertDoesNotExist()
+            onNodeWithTag(SIGNIN_APPEAL_TAG).assertExists()
         }
     }
 

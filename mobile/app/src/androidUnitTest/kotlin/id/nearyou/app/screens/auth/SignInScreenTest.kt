@@ -1,11 +1,9 @@
 package id.nearyou.app.screens.auth
 
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.click
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import id.nearyou.app.appeal.AppealSession
 import id.nearyou.app.auth.AuthFlow
@@ -136,10 +134,10 @@ class SignInScreenTest {
         }
     }
 
-    // 6.7d — a permanent Banned renders the banned banner, disables the CTA, AND a second (raw-pointer)
-    // tap on the disabled CTA does NOT re-invoke signInWithGoogle (visual-AND-tap-handler disable).
+    // signin-banned-cta-recheck (#648, replaces 6.7d's tap-rejection) — a permanent Banned renders the banned
+    // banner with the CTA ENABLED, and a second tap re-enters signInWithGoogle (a re-check of the account).
     @Test
-    fun bannedOutcome_disablesCtaAndRejectsSecondTap() {
+    fun bannedOutcome_keepsCtaEnabled_andASecondTapReChecks() {
         installKoin(SignInOutcome.Banned(suspendedUntil = null))
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { SignInScreen(onSignedIn = {}, onNoAccount = {}) } } }
@@ -147,13 +145,30 @@ class SignInScreenTest {
             waitForIdle()
 
             onNodeWithText(ERR_BANNED).assertExists()
-            onNodeWithText(CTA_GOOGLE).assertIsNotEnabled()
+            onNodeWithText(CTA_GOOGLE).assertIsEnabled()
 
-            // Raw pointer tap on the now-disabled CTA (bypasses the absent OnClick semantics
-            // action that performClick would require) must NOT re-enter the flow.
-            onNodeWithText(CTA_GOOGLE).performTouchInput { click() }
+            onNodeWithText(CTA_GOOGLE).performClick()
             waitForIdle()
-            assertEquals(1, fake.signInInvocationCount, "disabled CTA tap must be rejected")
+            assertEquals(2, fake.signInInvocationCount, "the banned CTA re-runs sign-in")
+            onNodeWithText(ERR_BANNED).assertExists()
+        }
+    }
+
+    // #648 — the account was unbanned while the banned screen stayed open: the re-check signs the user in.
+    @Test
+    fun bannedOutcome_reCheckAfterUnban_invokesOnSignedIn() {
+        installKoin(SignInOutcome.Banned(Instant.parse("2026-07-03T00:00:00Z")))
+        var signedIn = 0
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { SignInScreen(onSignedIn = { signedIn++ }, onNoAccount = {}) } } }
+            onNodeWithText(CTA_GOOGLE).performClick()
+            waitForIdle()
+            onNodeWithText(ERR_SUSPENDED).assertExists()
+
+            fake.outcome = SignInOutcome.Success
+            onNodeWithText(CTA_GOOGLE).performClick()
+            waitForIdle()
+            assertEquals(1, signedIn, "a lifted ban routes Home via onSignedIn")
         }
     }
 

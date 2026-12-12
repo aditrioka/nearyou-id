@@ -166,10 +166,7 @@ fun SignInScreen(
         // stashed from the 403 body).
         if (uiState.showAppealEntry) {
             TextButton(
-                onClick = {
-                    viewModel.onAppealOpened()
-                    onOpenAppeal()
-                },
+                onClick = { if (viewModel.onAppealOpened()) onOpenAppeal() },
                 modifier = Modifier.padding(top = 8.dp).testTag(SIGNIN_APPEAL_TAG),
             ) {
                 Text(text = stringResource(Res.string.appeal_title))
@@ -177,8 +174,9 @@ fun SignInScreen(
         }
         Button(
             onClick = {
-                // Defense-in-depth: reject taps when the CTA is logically disabled
-                // (Banned / in-flight), even if a synthetic click slips past `enabled`.
+                // Defense-in-depth: reject taps when the CTA is logically disabled (in flight),
+                // even if a synthetic click slips past `enabled`. A banned state keeps it enabled:
+                // the tap re-checks the account (#648).
                 if (!uiState.ctaEnabled) return@Button
                 viewModel.onSignInClick()
             },

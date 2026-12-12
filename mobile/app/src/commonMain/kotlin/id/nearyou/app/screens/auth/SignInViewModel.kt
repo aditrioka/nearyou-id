@@ -53,10 +53,11 @@ data class SignInScreenUiState(
  * one-shot, and clears the consumed outcome so a system-back to a retained `SignInRoute` lands on a clean
  * initial screen (the `SignInScreen.kt` `outcome = null` precedent).
  *
- * The banned outcome lasts while its [AppealSession] token is held (#581): a back from the appeal keeps the
- * spec'd disabled banned state, while the appeal's re-sign-in exits (a rejected token, an approved decision)
+ * The banned outcome lasts until its [AppealSession] token drops or a re-check replaces it (#581, #648): a back from the appeal keeps the
+ * banned banner + appeal entry, while the appeal's re-sign-in exits (a rejected token, an approved decision)
  * drop the token and so consume the outcome — this entry survives the appeal's `replaceAll(SignInRoute)`
- * (same content key), and must then show a usable CTA, not the stale ban.
+ * (same content key), and must then not show the stale ban. The banned CTA stays enabled (#648): a tap
+ * re-checks the account, and a fresh `403` re-sets the token (no drop, so the new outcome is kept).
  */
 class SignInViewModel(
     private val authFlow: AuthFlow,
@@ -95,7 +96,9 @@ class SignInViewModel(
             sessionExpired = sessionExpired,
             // mobile-permanent-ban-appeal (#503): the "Ajukan banding" entry shows for EVERY banned sub-state —
             // suspension and permanent ban alike. The sub-state only picks the banner copy (signInUiState).
-            showAppealEntry = outcome is SignInOutcome.Banned,
+            // Hidden while a re-check is in flight (#648), like the banner, so the appeal cannot be opened
+            // under a sign-in that may navigate Home.
+            showAppealEntry = outcome is SignInOutcome.Banned && !inFlight,
             navigation = navigation,
         )
     }
@@ -125,17 +128,25 @@ class SignInViewModel(
             }
             SignInOutcome.Success ->
                 state.update { it.copy(inFlight = false, outcome = SignInOutcome.Success, navigation = SignInNavTarget.Home) }
+            // A dismissed account picker re-checked nothing: a re-check started from the banned state keeps it
+            // (and its appeal entry) rather than falling back to the plain initial screen (#648).
+            SignInOutcome.Cancelled ->
+                state.update { it.copy(inFlight = false, outcome = it.outcome as? SignInOutcome.Banned ?: SignInOutcome.Cancelled) }
             else ->
-                // Banned / InvalidIdToken / NetworkError / RateLimited / Cancelled — stay on the screen; the
+                // Banned / InvalidIdToken / NetworkError / RateLimited — stay on the screen; the
                 // outcome drives the CTA label / banner / appeal entry. No navigation.
                 state.update { it.copy(inFlight = false, outcome = result) }
         }
     }
 
-    /** "Ajukan banding" tapped. With no token held (a 403 without one) the appeal can only re-route to
-     *  re-sign-in, and no drop will come, so the banned outcome is consumed now. */
-    fun onAppealOpened() {
+    /** "Ajukan banding" tapped; returns whether the screen may open the appeal. Refused while a re-check is
+     *  in flight (#648): the entry is hidden then, but a same-frame or accessibility click could still land,
+     *  and a `200` would navigate Home underneath the appeal. With no token held (a 403 without one) the
+     *  appeal can only re-route to re-sign-in, and no drop will come, so the banned outcome is consumed now. */
+    fun onAppealOpened(): Boolean {
+        if (state.value.inFlight) return false
         if (appealSession.peek() == null) clearBannedOutcome()
+        return true
     }
 
     /** One-shot consumer (docs/11 §2.2): the screen calls this after invoking the matching nav callback. */

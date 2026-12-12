@@ -20,6 +20,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.comparables.shouldBeGreaterThanOrEqualTo
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -57,7 +58,7 @@ private class CountingVerifier(private val sub: String) : ProviderIdTokenVerifie
  * Route-level coverage for the audit-#214 auth-endpoint limiter on `/signin` + `/refresh`:
  * a rate-limited outcome returns 429 + `Retry-After` and performs none of the endpoint's work
  * (the guard precedes `call.receive`, proven by a malformed body still yielding 429 not 400),
- * NoOp fails soft, and a banned user is still served the appeal token within the cap. The signup
+ * NoOp fails soft, and a banned user is still served the appeal token within the cap but capped past it. The signup
  * endpoint's 429 lives in the DB-tagged `SignupFlowTest` (its `SignupService` needs a DataSource).
  */
 class AuthEndpointRateLimitTest : StringSpec({
@@ -192,6 +193,34 @@ class AuthEndpointRateLimitTest : StringSpec({
             val body = resp.bodyAsText()
             body shouldContain "account_banned"
             body shouldContain "appeal_token"
+        }
+    }
+
+    // signin-banned-cta-recheck (#648): the mobile banned screen's CTA now re-checks the account, so a banned
+    // caller can repeat /signin. The limiter does not exempt them: past the cap → 429, no verification, no
+    // appeal token minted.
+    "a banned user's repeated signins are capped like any caller" {
+        val sub = "google-banned-recheck"
+        val users = InMemoryUsers(listOf(userRow(googleIdHash = sha256Hex(sub), isBanned = true)))
+        val verifier = CountingVerifier(sub)
+        appWith(users, verifier, AuthRateLimiter(InMemoryRateLimiter(), signinCap = 3)) {
+            val client = createClient { install(ClientCN) { json() } }
+
+            suspend fun signin() =
+                client.post("/api/v1/auth/signin") {
+                    contentType(ContentType.Application.Json)
+                    setBody(SignInRequest(provider = "google", idToken = "ok"))
+                }
+            repeat(3) {
+                val resp = signin()
+                resp.status shouldBe HttpStatusCode.Forbidden
+                resp.bodyAsText() shouldContain "appeal_token"
+            }
+            val over = signin()
+            over.status shouldBe HttpStatusCode.TooManyRequests
+            over.headers[HttpHeaders.RetryAfter]!!.toLong() shouldBeGreaterThanOrEqualTo 1L
+            over.bodyAsText() shouldNotContain "appeal_token"
+            verifier.count shouldBe 3
         }
     }
 })

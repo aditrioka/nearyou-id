@@ -304,6 +304,8 @@ When `users.is_banned = TRUE` AND `users.suspended_until` is non-null (7-day sus
 
 When `users.is_banned = TRUE` AND `users.suspended_until IS NULL` (permanent): same sign-in 403 `account_banned`, but with no `suspended_until` value in the body (presence-vs-absence is the client's suspension-vs-permanent discriminator). The sign-in screen shows "Akun kamu telah dinonaktifkan secara permanen. Kamu bisa mengajukan banding jika menurutmu ini keliru." (`signin_error_banned`) with the same "Ajukan banding" in-app appeal entry as a suspension (`mobile-appeal`, #503). The appeal lands in the owner/admin-only `/admin/appeals` queue with `action_type = 'permanent_ban'`; approving it lifts the ban.
 
+In both banned states the "Masuk dengan Google" button stays enabled as an in-app re-check (#648). A tap re-runs sign-in: a ban still in force refreshes the copy (an escalated suspension shows the permanent-ban text), and a lifted ban (admin unban, approved appeal, or the suspension-expiry worker) signs the user in. Repeated taps are bounded by the `/signin` per-IP limiter (10/min), whose `429` shows the "try again shortly" state.
+
 ---
 
 ## iOS Privacy Manifest (UX Implication)
