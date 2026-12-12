@@ -56,6 +56,7 @@ Constraints:
    - 7 or more → `Date(day, month, year)`, where `year` is null when the instant falls in `now`'s local year. It renders as "11 Jun" or "11 Jun 2025".
 
 Why each rung:
+- **"Baru saja" under a minute.** The mockups draw no sub-minute age; their smallest is "2 mnt". The `docs/08` item names a `_just_now` unit, and "0 mnt" would read as a glitch, so the rung uses the common Indonesian "Baru saja".
 - **Elapsed before calendar.** A post from 23.50 yesterday, seen at 08.00, reads "8 j", not "Kemarin". That is what "N j" means, and it matches frame 4, where "3 j" sits above "Kemarin".
 - **Calendar after 24 h.** "Kemarin" means yesterday's date, not 24 to 48 hours ago. A 30-hour-old post from yesterday morning is "Kemarin", while a 40-hour-old post from two days ago is "2 hr".
 - **A date from a week on.** "5 mg" or "3 bln" would add two more unit strings the mockups never show. Past a week, a date is the more useful answer, and it reuses the existing Indonesian `month_short_*` strings, the same set as "Gabung Feb 2026".

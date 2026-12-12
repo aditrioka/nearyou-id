@@ -55,8 +55,8 @@ Copy and formatting rules:
 #### Scenario: Past 24 hours the local calendar day decides
 
 - **GIVEN** `now = 2026-12-12T05:00:00Z` (12.00 WIB) and zone `Asia/Jakarta`
-- **WHEN** `relativeAge` is evaluated for `2026-12-11T00:00:00Z` (07.00 WIB yesterday, 29 h ago), `2026-12-10T05:00:00Z` (2 days ago), and `2026-12-06T05:00:00Z` (6 days ago)
-- **THEN** it returns yesterday, days 2, and days 6 respectively
+- **WHEN** `relativeAge` is evaluated for `now - 24 h` (12.00 WIB yesterday), `2026-12-11T00:00:00Z` (07.00 WIB yesterday, 29 h ago), `2026-12-10T05:00:00Z` (2 days ago), and `2026-12-06T05:00:00Z` (6 days ago)
+- **THEN** it returns yesterday, yesterday, days 2, and days 6 respectively
 
 #### Scenario: Seven days and older read as a date
 

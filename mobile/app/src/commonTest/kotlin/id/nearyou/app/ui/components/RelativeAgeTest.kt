@@ -50,6 +50,7 @@ class RelativeAgeTest {
 
     @Test
     fun past24Hours_theLocalCalendarDayDecides() {
+        assertEquals(RelativeAge.Yesterday, age(now - 24.hours)) // "23 j" ends here: exactly 24 h → yesterday
         assertEquals(RelativeAge.Yesterday, relativeAge("2026-12-11T00:00:00Z", now, wib)) // 07.00 WIB yesterday, 29 h
         assertEquals(RelativeAge.Days(2), relativeAge("2026-12-10T05:00:00Z", now, wib))
         assertEquals(RelativeAge.Days(6), relativeAge("2026-12-06T05:00:00Z", now, wib))
