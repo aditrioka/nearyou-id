@@ -87,4 +87,4 @@
 
   Evidence goes in the session notes folder and is never committed.
 - [x] 7.4 A `stagingDebug` check of the cards and Notifikasi against `api-staging` on the phone (staging slot via the orchestrator).
-- [ ] 7.5 At archive: update the Purpose lines of `openspec/specs/mobile-notifications-list/spec.md` (the row label is now a relative age) and of `openspec/specs/mobile-design-system/spec.md` (relative-age labels).
+- [x] 7.5 At archive: update the Purpose lines of `openspec/specs/mobile-notifications-list/spec.md` (the row label is now a relative age) and of `openspec/specs/mobile-design-system/spec.md` (relative-age labels).
