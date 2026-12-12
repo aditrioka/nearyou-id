@@ -33,7 +33,7 @@ cd "$REPO_ROOT" || exit 1
 
 LOG_DIR="${NEARYOU_SETUP_LOG_DIR:-/var/tmp/nearyou-setup}"
 WARM_TIMEOUT="${WARM_TIMEOUT:-210}"
-DOCKER_IMAGES=(postgis/postgis:16-3.4 redis:7-alpine flyway/flyway:10)
+DOCKER_IMAGES=(postgis/postgis:16-3.4 postgis/postgis:17-3.5 redis:7-alpine flyway/flyway:10)
 mkdir -p "$LOG_DIR"
 
 log() { printf '\033[1;35m[cloud-env]\033[0m %s\n' "$*"; }

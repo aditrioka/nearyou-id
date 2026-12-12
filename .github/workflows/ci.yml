@@ -258,7 +258,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgis/postgis:16-3.4
+        # Supabase's major version (staging: PG 17), so PG17-only privileges such as MAINTAIN are covered.
+        image: postgis/postgis:17-3.5
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -278,6 +279,28 @@ jobs:
             -h localhost -p 5434 -U postgres -d parity \
             -v ON_ERROR_STOP=1 \
             -f dev/supabase-parity-init.sql
+      - name: Run Flyway migrate up to V43
+        run: |
+          docker run --rm --network=host \
+            -v "$PWD/backend/ktor/src/main/resources/db/migration:/flyway/sql:ro" \
+            flyway/flyway:10 \
+            -url=jdbc:postgresql://localhost:5434/parity \
+            -user=postgres -password=postgres \
+            -locations=filesystem:/flyway/sql \
+            migrate -target=43
+      # The parity init grants anon/authenticated everything by default. Before V44 the check must
+      # fail on real grants, or the check after V44 would pass without exercising it (#547).
+      - name: Check Supabase API roles hold privileges before V44
+        run: |
+          out="$(PGPASSWORD=postgres psql \
+            -h localhost -p 5434 -U postgres -d parity \
+            -v ON_ERROR_STOP=1 -X -q -x \
+            -f dev/scripts/supabase-api-roles-check.sql)"
+          echo "$out"
+          for row in relation_grants routine_grants default_acl_grants; do
+            echo "$out" | grep -Eq "^$row +\| [1-9]"
+          done
+          echo "$out" | grep -Eq '^ok +\| f$'
       - name: Run Flyway migrate
         run: |
           docker run --rm --network=host \
@@ -287,6 +310,14 @@ jobs:
             -user=postgres -password=postgres \
             -locations=filesystem:/flyway/sql \
             migrate
+      - name: Check Supabase API roles hold no privileges
+        run: |
+          out="$(PGPASSWORD=postgres psql \
+            -h localhost -p 5434 -U postgres -d parity \
+            -v ON_ERROR_STOP=1 -X -q -x \
+            -f dev/scripts/supabase-api-roles-check.sql)"
+          echo "$out"
+          echo "$out" | grep -Eq '^ok +\| t$'
 
   # Single required-status-check that the `main-protection` ruleset blocks on.
   # Always runs (`if: always()`) so docs-only PRs — where `lint`/`test`/
