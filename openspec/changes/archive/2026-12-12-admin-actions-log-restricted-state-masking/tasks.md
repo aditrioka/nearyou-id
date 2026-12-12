@@ -35,9 +35,9 @@
 
 - [x] 4.1 Local gate: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` (Gradle turn from the orchestrator).
 - [x] 4.2 Local admin E2E: an owner redacts a synthetic chat message, then the audit log is compared as moderator vs owner on main (SEBELUM) and on the branch (SESUDAH). Annotated evidence goes in the shared notes folder and is never committed.
-- [ ] 4.3 Staging branch deploy (orchestrator staging slot) + smoke: unauthenticated `GET /admin/actions-log` returns 302; the smoke owner's `GET` returns 200.
-- [ ] 4.4 Staging role smoke (operator approved on 2026-12-12 via the orchestrator; runs only while holding the staging slot): a temp moderator plus one synthetic redaction through the app flow. The moderator view shows the placeholder and the owner view shows the text. Afterwards the temp moderator is deactivated (never deleted), and no `admin_actions_log` row is touched.
+- [x] 4.3 Staging branch deploy (orchestrator staging slot) + smoke: unauthenticated `GET /admin/actions-log` returns 302; the smoke owner's `GET` returns 200.
+- [x] 4.4 Staging role smoke (operator approved on 2026-12-12 via the orchestrator; runs only while holding the staging slot): a temp moderator plus one synthetic redaction through the app flow. The moderator view shows the placeholder and the owner view shows the text. Afterwards the temp moderator is deactivated (never deleted), and no `admin_actions_log` row is touched.
 
 ## 5. Archive
 
-- [ ] 5.1 `openspec archive admin-actions-log-restricted-state-masking`, then `openspec validate --specs admin-actions-log-viewer --strict`.
+- [x] 5.1 `openspec archive admin-actions-log-restricted-state-masking`, then `openspec validate --specs admin-actions-log-viewer --strict`.
