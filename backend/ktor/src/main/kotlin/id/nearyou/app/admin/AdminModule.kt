@@ -34,6 +34,7 @@ import id.nearyou.app.admin.ratelimit.ReservedUsernameActionRateLimiter
 import id.nearyou.app.admin.ratelimit.UsernameOversightActionRateLimiter
 import id.nearyou.app.admin.referralgrants.AdminReferralGrantRepository
 import id.nearyou.app.admin.rejectedidentifiers.AdminRejectedIdentifiersRepository
+import id.nearyou.app.admin.moderationqueue.ModerationQueueListRepository
 import id.nearyou.app.admin.reportqueue.ReportQueueRepository
 import id.nearyou.app.admin.reportqueue.ReportResolutionRepository
 import id.nearyou.app.admin.reservedusernames.ReservedUsernamesRepository
@@ -52,6 +53,7 @@ import id.nearyou.app.admin.routes.adminPostEdits
 import id.nearyou.app.admin.routes.adminPrivacyFlips
 import id.nearyou.app.admin.routes.adminReferralGrants
 import id.nearyou.app.admin.routes.adminRejectedIdentifiers
+import id.nearyou.app.admin.routes.adminModerationQueue
 import id.nearyou.app.admin.routes.adminReportQueue
 import id.nearyou.app.admin.routes.adminReportResolution
 import id.nearyou.app.admin.routes.adminReservedUsernames
@@ -202,6 +204,7 @@ fun Application.admin(
     val privacyFlipsRepository =
         AdminPrivacyFlipsRepository(dataSource, auditLogger, privacyFlipResolveRateLimiter)
     val reportQueueRepository = ReportQueueRepository(dataSource)
+    val moderationQueueListRepository = ModerationQueueListRepository(dataSource)
     val destructiveActionRateLimiter = DestructiveActionRateLimiter(dataSource)
     val reservedUsernameActionRateLimiter = ReservedUsernameActionRateLimiter(dataSource)
     val reservedUsernamesRepository =
@@ -355,9 +358,11 @@ fun Application.admin(
                     privacyFlipsClock,
                 )
                 adminReportQueue(reportQueueRepository, layout)
+                adminModerationQueue(moderationQueueListRepository, layout)
                 adminReportResolution(
                     reportResolutionRepository,
                     reportQueueRepository,
+                    moderationQueueListRepository,
                     auditLogger,
                     layout,
                 )

@@ -68,7 +68,7 @@ The listing SHALL accept the optional filters `status`, `trigger`, and `target_t
 Each card SHALL render, from one query (no per-row lookups):
 - the queue row's `trigger`, `priority`, `status`, `created_at` (UTC), and, when resolved, its `resolution`;
 - the target type and id, with the offending user resolved per `target_type` (`post` → author, `reply` → author, `user` → itself, `chat_message` → sender, by `LEFT JOIN`) as a deep-link to `/admin/users?q=<user_id>`, or the bare target id when the target row no longer exists;
-- the target's state: `deleted` when its `deleted_at` is set, otherwise `auto-hidden` when a post/reply has `is_auto_hidden = TRUE`, otherwise `visible`; and `gone` when the target row no longer exists;
+- the target's state: `gone` when the target row no longer exists; otherwise `deleted` when a user/post/reply has `deleted_at` set; otherwise `redacted` when a chat message has `redacted_at` set; otherwise `auto-hidden` when a post/reply has `is_auto_hidden = TRUE`; otherwise `visible`;
 - the `notes` text when present;
 - the number of `reports` rows for the same `(target_type, target_id)`;
 - for a `post` target, a link to `/admin/posts/<target_id>/edits`; for a `chat_message` target, a link to `/admin/chat-messages/<target_id>`.
@@ -124,7 +124,7 @@ A request carrying `HX-Request: true` SHALL receive only the swappable `#moderat
 
 ### Requirement: In-row resolution controls reuse the queue resolution endpoint and return to this surface
 
-Each card SHALL render a resolution form posting to `POST /admin/moderation-queue/{id}/resolve` (the `admin-report-queue` endpoint, unchanged in its session → CSRF → write-role gate order, resolution allowlist, enforcement, `ban_author` owner/admin tier, destructive-action cap, atomicity, idempotency, and `moderation_queue_resolved` audit row). The form SHALL carry the session CSRF token (as a hidden `_csrf` field on the full-page render), the active filters as hidden inputs, and a hidden `surface=moderation-queue` field, and SHALL make the immediate, destructive nature of the author resolutions clear (explicit labels and an `hx-confirm` step). When the endpoint receives `surface=moderation-queue`, every outcome SHALL return to this surface: a successful resolution SHALL re-render the re-queried `#moderation-queue-table` fragment for an HTMX request, or 303-redirect to `/admin/moderation-queue` with the submitted filters preserved for the no-JS path; a no-op or in-band rejection SHALL re-render the fragment (HTMX) or the full page (no-JS) with its outcome message. Without that field the endpoint SHALL keep returning to `/admin/reports` as before. The `surface` field SHALL select the response view only; it SHALL NOT change authorization or enforcement.
+Each card of a `pending` row SHALL render a resolution form posting to `POST /admin/moderation-queue/{id}/resolve` (the `admin-report-queue` endpoint, unchanged in its session → CSRF → write-role gate order, resolution allowlist, enforcement, `ban_author` owner/admin tier, destructive-action cap, atomicity, idempotency, and `moderation_queue_resolved` audit row). The form SHALL carry the session CSRF token (as a hidden `_csrf` field on the full-page render), the active filters as hidden inputs, and a hidden `surface=moderation-queue` field, and SHALL make the immediate, destructive nature of the author resolutions clear (explicit labels and an `hx-confirm` step). The form SHALL offer `hide` only for `post` / `reply` targets, and SHALL label `keep` as "dismiss, no action" on `user` / `chat_message` targets. A resolved row SHALL show its `resolution` and no form. When the endpoint receives `surface=moderation-queue`, every outcome SHALL return to this surface: a successful resolution SHALL re-render the re-queried `#moderation-queue-table` fragment for an HTMX request, or 303-redirect to `/admin/moderation-queue` with the submitted filters preserved for the no-JS path; a no-op or in-band rejection SHALL re-render the fragment (HTMX) or the full page (no-JS) with its outcome message. Without that field the endpoint SHALL keep returning to `/admin/reports` as before. The `surface` field SHALL select the response view only; it SHALL NOT change authorization or enforcement.
 
 #### Scenario: Keep restores an auto-hidden post from this surface
 - **GIVEN** an authenticated `moderator` with a valid CSRF token AND a `pending` `perspective_api_high_score` row for a post with `is_auto_hidden = TRUE` and no reports
@@ -150,6 +150,11 @@ Each card SHALL render a resolution form posting to `POST /admin/moderation-queu
 - **GIVEN** an authenticated `read_only` admin with a valid CSRF token AND a `pending` in-scope row
 - **WHEN** the client posts `resolution=keep` and `surface=moderation-queue`
 - **THEN** the request SHALL be rejected by the write-role gate AND the row SHALL stay `pending` AND no audit row SHALL be written
+
+#### Scenario: Only pending rows carry a form, and hide only on content targets
+- **GIVEN** an authenticated admin session AND a `pending` `anomaly_detection` user row, a `pending` `area_spam` post row, and a `resolved` row
+- **WHEN** `GET /admin/moderation-queue` is served
+- **THEN** the post row's form SHALL offer `hide` AND the user row's form SHALL NOT offer `hide` AND SHALL label `keep` as a dismissal AND the resolved row SHALL render its resolution and no resolution form
 
 #### Scenario: Without the surface field the report-queue behaviour is unchanged
 - **GIVEN** an authenticated write-role admin with a valid CSRF token AND a `pending` row

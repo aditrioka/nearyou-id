@@ -118,7 +118,7 @@
                 <label class="field">
                     <span>Queue enforcement (immediate, destructive)</span>
                     <select name="resolution">
-                        <option value="keep">keep — restore (un-hide) content [post/reply]</option>
+                        <option value="keep">keep — un-hide content [post/reply] · dismiss, no action [user/chat]</option>
                         <option value="hide">hide content [post/reply]</option>
                         <option value="suspend_author_7d">suspend author 7 days</option>
                         <option value="ban_author">permanently ban author</option>

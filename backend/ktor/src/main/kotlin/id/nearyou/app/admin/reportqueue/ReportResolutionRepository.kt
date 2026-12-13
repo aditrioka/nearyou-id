@@ -125,8 +125,11 @@ class ReportResolutionRepository(
      * everything: no enforcement without its audit row, no queue marked
      * `resolved` without the enforcement.
      *
+     * `keep` on a `user` / `chat_message` target dismisses: the queue row
+     * resolves with no enforcement and an `after_state` of just the resolution.
+     *
      * Guard / rejection outcomes write NOTHING (the queue stays `pending`):
-     *  - content `keep`/`hide` on a non-`{post,reply}` target →
+     *  - `hide` on a non-`{post,reply}` target →
      *    [QueueResolutionOutcome.RejectedContentNotApplicable];
      *  - an author action whose author can't be resolved (hard-deleted target) →
      *    [QueueResolutionOutcome.RejectedAuthorUnresolvable];
@@ -176,12 +179,20 @@ class ReportResolutionRepository(
                     when (resolution) {
                         QueueResolution.KEEP, QueueResolution.HIDE -> {
                             if (queue.targetType !in CONTENT_TARGET_TYPES) {
-                                conn.rollback()
-                                return QueueResolutionOutcome.RejectedContentNotApplicable
+                                // `keep` on a user / chat_message target is the non-
+                                // punitive dismissal (admin-moderation-queue design
+                                // D4): resolve, enforce nothing, name no user.
+                                // `hide` has no visibility flag to set there.
+                                if (resolution == QueueResolution.HIDE) {
+                                    conn.rollback()
+                                    return QueueResolutionOutcome.RejectedContentNotApplicable
+                                }
+                                JsonObject(emptyMap())
+                            } else {
+                                val hidden = resolution == QueueResolution.HIDE
+                                applyContentVisibility(conn, queue.targetType, queue.targetId, hidden)
+                                buildJsonObject { put("is_auto_hidden", JsonPrimitive(hidden)) }
                             }
-                            val hidden = resolution == QueueResolution.HIDE
-                            applyContentVisibility(conn, queue.targetType, queue.targetId, hidden)
-                            buildJsonObject { put("is_auto_hidden", JsonPrimitive(hidden)) }
                         }
 
                         QueueResolution.SUSPEND_AUTHOR_7D,
@@ -388,8 +399,8 @@ class ReportResolutionRepository(
         private const val TARGET_USER = "user"
         private const val TARGET_CHAT_MESSAGE = "chat_message"
 
-        /** Target types that carry an `is_auto_hidden` column (content actions
-         *  apply only to these — `user`/`chat_message` are not applicable). */
+        /** Target types that carry an `is_auto_hidden` column (`hide` applies only
+         *  to these; `keep` on `user`/`chat_message` is a no-enforcement dismiss). */
         private val CONTENT_TARGET_TYPES = setOf(TARGET_POST, TARGET_REPLY)
 
         /** The punitive author resolutions gated by the destructive-action cap
@@ -467,8 +478,8 @@ sealed interface QueueResolutionOutcome {
     /** No queue row resolves to the id. */
     data object NotFound : QueueResolutionOutcome
 
-    /** A content action (`keep`/`hide`) on a `user`/`chat_message` target (no
-     *  `is_auto_hidden` column) — not applicable; no write. */
+    /** `hide` on a `user`/`chat_message` target (no `is_auto_hidden` column) —
+     *  not applicable; no write. (`keep` there dismisses instead.) */
     data object RejectedContentNotApplicable : QueueResolutionOutcome
 
     /** An author action whose author can't be resolved (hard-deleted target);

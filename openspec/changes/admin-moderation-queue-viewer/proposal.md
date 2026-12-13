@@ -35,6 +35,7 @@ Closes #624 (all report-less rows) and #438 (the anomaly-review surface). The op
 - `auth-login-anomaly-detection`: "The admin anomaly-review surface is explicitly deferred" is RENAMED and MODIFIED: anomaly rows are reviewed in `admin-moderation-queue`.
 - `moderation-queue`: "moderation_queue is read only by authenticated admin-panel surfaces" names the new reader.
 - `admin-operational-dashboard`: ADDED "Moderation-queue quick-link card".
+- `admin-panel-scaffold`: "Shared base layout template exists and is extended by admin pages" — the sidebar gains the Moderation queue item (sixteen → seventeen nav items).
 
 ## Impact
 

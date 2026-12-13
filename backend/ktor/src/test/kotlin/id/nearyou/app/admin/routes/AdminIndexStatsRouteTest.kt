@@ -164,6 +164,41 @@ class AdminIndexStatsRouteTest : StringSpec({
         }
     }
 
+    // admin-operational-dashboard Req "Moderation-queue quick-link card".
+    "moderation-queue card counts pending in-scope rows only and links to the pending listing" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val now = Instant.now()
+        seedQueue(dataSource, "area_spam", "pending", now.minusSeconds(3 * 3600))
+        seedQueue(dataSource, "area_spam", "pending", now.minusSeconds(600))
+        seedQueue(dataSource, "area_spam", "resolved", now.minusSeconds(9 * 3600))
+        seedQueue(dataSource, "username_flagged", "pending", now.minusSeconds(20 * 3600))
+        seedQueue(dataSource, "csam_detected", "pending", now.minusSeconds(20 * 3600))
+
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body =
+                client.get("/admin/") {
+                    header(HttpHeaders.Cookie, "${AdminAuthProvider.COOKIE_NAME}=$token")
+                }.bodyAsText()
+            body shouldContain "href=\"/admin/moderation-queue?status=pending\""
+            queueCard(body) shouldBe ("2" to "3 h ago")
+        }
+    }
+
+    "moderation-queue card zero-state shows 0 and the placeholder" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        seedQueue(dataSource, "username_flagged", "pending", Instant.now())
+
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body =
+                client.get("/admin/") {
+                    header(HttpHeaders.Cookie, "${AdminAuthProvider.COOKIE_NAME}=$token")
+                }.bodyAsText()
+            queueCard(body) shouldBe ("0" to "—")
+        }
+    }
+
     "operational dashboard renders the new widget sections" {
         val admin = seedAdmin()
         val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
@@ -239,10 +274,38 @@ private fun auditRowCount(dataSource: DataSource): Long =
         }
     }
 
+/** (pending count, oldest age) rendered in the Moderation queue card. */
+private fun queueCard(body: String): Pair<String, String> {
+    val m =
+        Regex("Moderation queue</h4>\\s*<dl class=\"kv\"><dt>Pending</dt><dd>([^<]*)</dd><dt>Oldest</dt><dd>([^<]*)</dd>")
+            .find(body) ?: error("Moderation queue card not rendered")
+    return m.groupValues[1] to m.groupValues[2]
+}
+
+private fun seedQueue(
+    dataSource: DataSource,
+    trigger: String,
+    status: String,
+    createdAt: Instant,
+) {
+    dataSource.connection.use { conn ->
+        conn.prepareStatement(
+            "INSERT INTO moderation_queue (target_type, target_id, trigger, status, created_at) VALUES ('post', ?, ?, ?, ?)",
+        ).use { ps ->
+            ps.setObject(1, UUID.randomUUID())
+            ps.setString(2, trigger)
+            ps.setString(3, status)
+            ps.setTimestamp(4, java.sql.Timestamp.from(createdAt))
+            ps.executeUpdate()
+        }
+    }
+}
+
 private fun cleanStatTables(dataSource: DataSource) {
     dataSource.connection.use { conn ->
         conn.createStatement().use { st ->
             st.executeUpdate("DELETE FROM reports")
+            st.executeUpdate("DELETE FROM moderation_queue")
             st.executeUpdate("DELETE FROM rejected_identifiers")
             conn.withAuditLogImmutabilityBypassed { st.executeUpdate("DELETE FROM admin_actions_log") }
         }

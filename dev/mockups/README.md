@@ -10,15 +10,16 @@ building.
 
 ## Files
 
-- **`nearyou-admin-mockup.html`** — the 24-frame **admin panel** board (desktop frames, light-only),
+- **`nearyou-admin-mockup.html`** — the 25-frame **admin panel** board (desktop frames, light-only),
   the canonical UI/UX reference for ALL admin features — shipped and planned, no known gap (the
   appeal-review workflow, docs/08 § Open Decisions #2, is frame 23). Five sections:
   - *A · Shell, akses & dasbor* (1–3): login (Argon2id + TOTP), app shell + sidebar nav + session
     card + logout, Operational Dashboard.
   - *B · Moderasi inti* (4–9, 23): Report Queue card-based triage + in-row resolution, **4b** narrow-width
-    snapshot (the responsive contract), User Moderation lookup + suspend/unban, full User
-    Management, Audit Log, Post Edit History, Chat Redaction, Appeal Review (approve = unban /
-    reject keeps the action).
+    snapshot (the responsive contract), **4c** Moderation Queue (every report-less
+    `moderation_queue` row), User Moderation lookup + suspend/unban, full User Management,
+    Audit Log, Post Edit History, Chat Redaction, Appeal Review (approve = unban / reject keeps
+    the action).
   - *C · Anti-abuse & keamanan* (10–14): Rejected Identifiers (+ clear action #190), Attestation
     Review, Block Registry, CSAM Log + handler + Kominfo workflow, Account Security (WebAuthn + sessions).
   - *D · Lifecycle & UU PDP* (15–17): Hard Delete Queue, Data Export Queue, Privacy Flip Monitor.

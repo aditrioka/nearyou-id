@@ -57,6 +57,7 @@ class AdminPanelScaffoldAuthTest : StringSpec({
             body shouldContain "<nav>"
             body shouldContain "data-icon=\"dashboard\""
             body shouldContain "data-icon=\"flag\""
+            body shouldContain "data-icon=\"gavel\""
             body shouldContain "data-icon=\"group\""
             body shouldContain "data-icon=\"block\""
             body shouldContain "data-icon=\"timer\""
@@ -70,11 +71,11 @@ class AdminPanelScaffoldAuthTest : StringSpec({
             body shouldContain "data-icon=\"article\""
             body shouldContain "data-icon=\"download\""
             body shouldContain "data-icon=\"redeem\""
-            // EXACTLY sixteen nav items, under their six group headings (each
+            // EXACTLY seventeen nav items, under their six group headings (each
             // item's owning capability in parentheses):
             // - Moderasi: Dashboard (admin-operational-dashboard), Reports
-            //   (admin-report-queue), Appeals (admin-appeal-review), Users
-            //   (admin-user-moderation).
+            //   (admin-report-queue), Moderation queue (admin-moderation-queue),
+            //   Appeals (admin-appeal-review), Users (admin-user-moderation).
             // - Anti-abuse: Rejected identifiers (admin-rejected-identifiers-
             //   viewer), Block registry (admin-block-registry), CSAM detection
             //   log (admin-csam-detection-log).
@@ -87,7 +88,7 @@ class AdminPanelScaffoldAuthTest : StringSpec({
             //   usernames (admin-reserved-usernames-editor), Username oversight
             //   (admin-premium-username-oversight).
             // - Sistem: Audit log (admin-actions-log-viewer).
-            Regex("class=\"nitem").findAll(body).count() shouldBe 16
+            Regex("class=\"nitem").findAll(body).count() shouldBe 17
             body shouldContain "Moderasi"
             body shouldContain "Anti-abuse &amp; keamanan"
             body shouldContain "Lifecycle"

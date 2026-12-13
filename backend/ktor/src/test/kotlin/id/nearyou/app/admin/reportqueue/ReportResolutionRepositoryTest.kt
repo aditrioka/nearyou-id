@@ -182,15 +182,50 @@ class ReportResolutionRepositoryTest : StringSpec({
         ReportResolutionTestSupport.loadAutoHidden(dataSource, "reply", reply) shouldBe true
     }
 
-    "4.3c keep/hide on a user target → RejectedContentNotApplicable, queue stays pending, no audit" {
+    "4.3c hide on a user target → RejectedContentNotApplicable, queue stays pending, no audit" {
         val admin = seedAdmin()
         val user = seedUser()
         val queue = seedQueue("user", user)
 
-        resolveQueue(queue, QueueResolution.KEEP, admin) shouldBe QueueResolutionOutcome.RejectedContentNotApplicable
+        resolveQueue(queue, QueueResolution.HIDE, admin) shouldBe QueueResolutionOutcome.RejectedContentNotApplicable
 
         ReportResolutionTestSupport.loadQueue(dataSource, queue).status shouldBe "pending"
         queueAudit(queue) shouldHaveSize 0
+    }
+
+    "4.3d keep on a user (anomaly) target dismisses: resolved, user untouched, no notification, after_state = resolution only" {
+        val admin = seedAdmin()
+        val user = seedUser()
+        val queue = seedQueue("user", user, trigger = "anomaly_detection")
+        val notificationsBefore = UserModerationTestSupport.notificationsForUser(dataSource, user).size
+
+        resolveQueue(queue, QueueResolution.KEEP, admin, role = "moderator") shouldBe QueueResolutionOutcome.Applied
+
+        val state = ReportResolutionTestSupport.loadQueue(dataSource, queue)
+        state.status shouldBe "resolved"
+        state.resolution shouldBe "keep"
+        state.resolvedBy shouldBe admin
+        ReportResolutionTestSupport.loadUserModeration(dataSource, user) shouldBe
+            ReportResolutionTestSupport.UserModState(isBanned = false, suspendedUntil = null, isShadowBanned = false)
+        UserModerationTestSupport.notificationsForUser(dataSource, user) shouldHaveSize notificationsBefore
+        val audit = queueAudit(queue).single()
+        audit.adminId shouldBe admin
+        parseJson.parseToJsonElement(audit.afterStateJson!!).jsonObject.keys shouldBe setOf("resolution")
+        afterStateField(audit.afterStateJson, "resolution") shouldBe "keep"
+    }
+
+    "4.3e keep on a chat_message (uu_ite) target dismisses with the message untouched" {
+        val admin = seedAdmin()
+        val sender = seedUser()
+        val message = seedChatMessage(sender)
+        val queue = seedQueue("chat_message", message, trigger = "uu_ite_keyword_match")
+        val contentBefore = ReportQueueTestSupport.chatMessageContent(dataSource, message)
+
+        resolveQueue(queue, QueueResolution.KEEP, admin) shouldBe QueueResolutionOutcome.Applied
+
+        ReportResolutionTestSupport.loadQueue(dataSource, queue).resolution shouldBe "keep"
+        ReportQueueTestSupport.chatMessageContent(dataSource, message) shouldBe contentBefore
+        queueAudit(queue) shouldHaveSize 1
     }
 
     // ===================== 4.4 author enforcement ==============================

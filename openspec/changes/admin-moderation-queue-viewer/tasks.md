@@ -2,41 +2,41 @@
 
 - [x] 0.1 Re-validate #624 and #438 against `origin/main` 67dbd25e: the report queue still starts `FROM reports r` (`ReportQueueRepository.kt`), the dashboard counts `reports` only, and no open PR or sibling worktree touches the admin queue surfaces.
 - [x] 0.2 Confirm no migration and no grant: `admin_app` already has SELECT/UPDATE on `moderation_queue`, `reports`, `users`, `posts`, `post_replies`, `chat_messages` (`dev/scripts/admin-app-grants.sql`); the `keep` resolution value and the `anomaly_detection` / `area_spam` triggers already pass the V9 / V36 CHECKs.
-- [x] 0.3 Mockup: the board has no frame for this surface; build from frame 4 (Report Queue card pattern) and frame 3 (dashboard quick links), and add frame 4c in this PR.
+- [x] 0.3 Mockup: the board has no frame for this surface; build from frame 4 (Report Queue card pattern) and frame 2 (dashboard quick links), and add frame 4c in this PR.
 - [x] 0.4 Human-required tasks: none before apply. Staging smoke runs in the orchestrator's staging slot; any staging write beyond viewing (seeding a queue row, resolving one) needs operator approval via the orchestrator first.
 
 ## 1. Listing
 
-- [ ] 1.1 `admin/moderationqueue/ModerationQueueListRepository.kt`: one parameterized query over `moderation_queue` with the fixed `trigger NOT IN ('username_flagged', 'csam_detected')`, the optional `status` / `trigger` / `target_type` filters, the `(created_at, id)` keyset, `LEFT JOIN`s to the four target tables (offending user + target state), and a `reports` count subquery; `pageSize + 1` fetch.
-- [ ] 1.2 `ModerationQueueFilters` + `parseModerationQueueFilters` (trim, blank-drop, width cap, echo list) and the row → view-map shaping.
-- [ ] 1.3 `routes/AdminModerationQueueRoute.kt`: `GET /admin/moderation-queue`, HTMX fragment vs full page, "Load older" URL with filters.
-- [ ] 1.4 Templates `moderation-queue.peb` + `moderation-queue-table.peb` (frame-4 `rcard` markup, filter bar with selects, in-row resolve form with `_csrf`, filters, `surface=moderation-queue`, `hx-confirm`); sidebar item in `layout.peb`.
-- [ ] 1.5 Wire repository + route in `AdminModule.kt`.
+- [x] 1.1 `admin/moderationqueue/ModerationQueueListRepository.kt`: one parameterized query over `moderation_queue` with the fixed `trigger NOT IN ('username_flagged', 'csam_detected')`, the optional `status` / `trigger` / `target_type` filters, the `(created_at, id)` keyset, `LEFT JOIN`s to the four target tables (offending user + target state), and a `reports` count subquery; `pageSize + 1` fetch.
+- [x] 1.2 `ModerationQueueFilters` + `parseModerationQueueFilters` (trim, blank-drop, width cap, echo list) and the row → view-map shaping.
+- [x] 1.3 `routes/AdminModerationQueueRoute.kt`: `GET /admin/moderation-queue`, HTMX fragment vs full page, "Load older" URL with filters.
+- [x] 1.4 Templates `moderation-queue.peb` + `moderation-queue-table.peb` (frame-4 `rcard` markup, filter bar with selects, in-row resolve form with `_csrf`, filters, `surface=moderation-queue`, `hx-confirm`); sidebar item in `layout.peb`.
+- [x] 1.5 Wire repository + route in `AdminModule.kt`.
 
 ## 2. Resolution
 
-- [ ] 2.1 `AdminReportResolutionRoute.kt`: when the body carries `surface=moderation-queue`, every outcome re-renders `moderation-queue-table.peb` (HTMX) / 303-redirects to `/admin/moderation-queue?<filters>` on success / re-renders the full page with the message (no-JS); otherwise unchanged.
-- [ ] 2.2 `ReportResolutionRepository.kt`: `keep` on `user` / `chat_message` resolves with no enforcement and `after_state = {"resolution":"keep"}`; `hide` there stays `RejectedContentNotApplicable` (message updated to name `hide`).
-- [ ] 2.3 `reports-table.peb`: `keep` option label covers both meanings.
+- [x] 2.1 `AdminReportResolutionRoute.kt`: when the body carries `surface=moderation-queue`, every outcome re-renders `moderation-queue-table.peb` (HTMX) / 303-redirects to `/admin/moderation-queue?<filters>` on success / re-renders the full page with the message (no-JS); otherwise unchanged.
+- [x] 2.2 `ReportResolutionRepository.kt`: `keep` on `user` / `chat_message` resolves with no enforcement and `after_state = {"resolution":"keep"}`; `hide` there stays `RejectedContentNotApplicable` (message updated to name `hide`).
+- [x] 2.3 `reports-table.peb`: `keep` option label covers both meanings.
 
 ## 3. Dashboard
 
-- [ ] 3.1 `AdminIndexStatsRepository`: pending in-scope queue count + oldest `created_at` (same trigger exclusion as 1.1).
-- [ ] 3.2 `AdminIndexRoute` + `index.peb`: fourth quick-link card linking to `/admin/moderation-queue?status=pending`.
+- [x] 3.1 `AdminIndexStatsRepository`: pending in-scope queue count + oldest `created_at` (same trigger exclusion as 1.1).
+- [x] 3.2 `AdminIndexRoute` + `index.peb`: fourth quick-link card linking to `/admin/moderation-queue?status=pending`.
 
 ## 4. Tests
 
-- [ ] 4.1 Repository: excluded triggers never listed (also under `trigger=username_flagged`); all six other triggers listed; report-less row listed; filters compose; injection-shaped value inert; keyset 51 rows → 50 + 1 with no overlap; target state `auto-hidden` / `visible` / `deleted` / `gone`; report count; offending-user resolution per target type.
-- [ ] 4.2 Route GET: 200 for owner / admin / moderator / read_only; unauthenticated 302; HTMX fragment has no layout shell; full page has the CSRF hidden field; malformed cursor → first page; `notes` script escaped; filter echo; listing writes no audit row and mutates nothing; bare `POST /admin/moderation-queue` → 404/405.
-- [ ] 4.3 Route resolve from this surface: `keep` on an AutoHide post (no-JS 303 to `/admin/moderation-queue`, filters preserved, post visible, one audit row by the acting admin); `hide` on an `area_spam` post (HTMX → this fragment); `keep` on an `anomaly_detection` user (resolved, user unchanged, no notification, audit `after_state` = `{"resolution":"keep"}`); `keep` on a `uu_ite_keyword_match` chat message; `suspend_author_7d` and `shadow_ban_author` from this surface; moderator `ban_author` → in-band tier message on this fragment, row pending, no audit; owner `ban_author` applies; read_only → write-role 403, no write; missing CSRF → 403 + `admin_csrf_violation`; no `surface` field → 303 to `/admin/reports` (unchanged).
-- [ ] 4.4 Repository: `keep` on user / chat_message dismiss; `hide` on user still rejected with no write (replaces the old "content resolution on a user target is rejected" test).
-- [ ] 4.5 Dashboard: the card counts pending in-scope rows only (excludes resolved, `username_flagged`, `csam_detected`) and links to `?status=pending`; zero-state.
+- [x] 4.1 Repository: excluded triggers never listed (also under `trigger=username_flagged`); all six other triggers listed; report-less row listed; filters compose; injection-shaped value inert; keyset 51 rows → 50 + 1 with no overlap; target state `auto-hidden` / `visible` / `deleted` / `gone`; report count; offending-user resolution per target type.
+- [x] 4.2 Route GET: 200 for owner / admin / moderator / read_only; unauthenticated 302; HTMX fragment has no layout shell; full page has the CSRF hidden field; malformed cursor → first page; `notes` script escaped; filter echo; listing writes no audit row and mutates nothing; bare `POST /admin/moderation-queue` → 404/405.
+- [x] 4.3 Route resolve from this surface: `keep` on an AutoHide post (no-JS 303 to `/admin/moderation-queue`, filters preserved, post visible, one audit row by the acting admin); `hide` on an `area_spam` post (HTMX → this fragment); `keep` on an `anomaly_detection` user (resolved, user unchanged, no notification, audit `after_state` = `{"resolution":"keep"}`); `keep` on a `uu_ite_keyword_match` chat message; `suspend_author_7d` and `shadow_ban_author` from this surface; moderator `ban_author` → in-band tier message on this fragment, row pending, no audit; owner `ban_author` applies; read_only → write-role 403, no write; missing CSRF → 403 + `admin_csrf_violation`; no `surface` field → 303 to `/admin/reports` (unchanged).
+- [x] 4.4 Repository: `keep` on user / chat_message dismiss; `hide` on user still rejected with no write (replaces the old "content resolution on a user target is rejected" test).
+- [x] 4.5 Dashboard: the card counts pending in-scope rows only (excludes resolved, `username_flagged`, `csam_detected`) and links to `?status=pending`; zero-state.
 
 ## 5. Docs + board
 
-- [ ] 5.1 `docs/07-Operations.md` § Core Features: Moderation Queue entry; Report Queue entry notes `keep` = dismiss on user/chat.
-- [ ] 5.2 `dev/mockups/nearyou-admin-mockup.html`: new frame 4c (Moderation Queue, "Sudah ada"), frame 3 fourth quick-link card, sidebar item on the frames that draw the nav; `dev/mockups/README.md` inventory.
-- [ ] 5.3 Frame-count references 24 → 25 (`docs/11` § 3.6, `CLAUDE.md`, `openspec/project.md`, README).
+- [x] 5.1 `docs/07-Operations.md` § Core Features: Moderation Queue entry; Report Queue entry notes `keep` = dismiss on user/chat.
+- [x] 5.2 `dev/mockups/nearyou-admin-mockup.html`: new frame 4c (Moderation Queue, "Sudah ada"), fourth quick-link card + sidebar item on frame 2 (the frame that draws the nav and the quick links; frame 3 caption count updated); `dev/mockups/README.md` inventory.
+- [x] 5.3 Frame-count references 24 → 25 (`docs/11` § 3.6, `CLAUDE.md`, `openspec/project.md`, README).
 
 ## 6. Verification
 

@@ -1,0 +1,95 @@
+{# Swappable moderation-queue fragment (admin-moderation-queue). Rendered
+   standalone for HTMX requests and {% include %}d by moderation-queue.peb.
+   Card-per-row markup from board frame 4 (Report Queue), drawn as frame 4c.
+
+   Each card: status / target type / target id / trigger / target-state chips,
+   the queue notes, meta (priority, report count, resolution), then for a
+   pending row the resolution form. The form posts to the shared
+   POST /admin/moderation-queue/{id}/resolve with surface=moderation-queue, so
+   the outcome renders back here (design D5). Author actions are immediate and
+   destructive: explicit labels + hx-confirm. `hide` is offered only for
+   post/reply targets; on user/chat targets `keep` is the no-action dismiss.
+
+   Every value is Pebble-autoescaped (no `raw` filter anywhere), including the
+   writer-supplied notes. CSRF: the full-page render carries csrfToken for the
+   no-JS `_csrf` field; the HTMX render omits it and the layout's
+   htmx:configRequest hook sends X-CSRF-Token instead (as reports-table.peb). #}
+<div id="moderation-queue-table">
+{% if message is not null %}
+    <p class="outcome-message">{{ message }}</p>
+{% endif %}
+{% if hasRows %}
+    {% for row in rows %}
+    <article class="rcard{% if row.status != 'pending' %} muted{% endif %}" id="mq-{{ row.id }}">
+        <div class="rc-head">
+            <span class="st {% if row.status == 'pending' %}pend{% else %}ok{% endif %}">{{ row.status }}</span>
+            <span class="st info">{{ row.targetType }}</span>
+            {% if row.actionUserId is not null %}
+            <a class="code" href="/admin/users?q={{ row.actionUserId }}">{{ row.targetId }}</a>
+            {% else %}
+            <span class="code">{{ row.targetId }}</span>
+            {% endif %}
+            <span class="st reason">{{ row.trigger }}</span>
+            <span class="st {% if row.targetState == 'auto-hidden' %}err{% elseif row.targetState == 'visible' %}ok{% else %}neut{% endif %}">{{ row.targetState }}</span>
+            {% if row.resolution is not null %}<span class="st neut">resolved · {{ row.resolution }}</span>{% endif %}
+            <span class="time">{{ row.createdAt }}</span>
+        </div>
+        {% if row.notes is not empty %}
+        <p class="rc-note">{{ row.notes }}</p>
+        {% endif %}
+        <div class="rc-meta">
+            <span>Priority <b>{{ row.priority }}</b></span>
+            <span>Reports <b>{{ row.reportCount }}</b>{% if row.reportCount == 0 %} · <i>no user report</i>{% endif %}</span>
+        </div>
+        <div class="rc-actions">
+            {% if row.targetType == 'post' %}
+            <a class="btn outl sm" href="/admin/posts/{{ row.targetId }}/edits">Lihat riwayat edit</a>
+            {% endif %}
+            {% if row.targetType == 'chat_message' %}
+            <a class="btn outl sm" href="/admin/chat-messages/{{ row.targetId }}">Redact message</a>
+            {% endif %}
+            {% if row.status == 'pending' %}
+            <form class="resolve-queue"
+                  action="/admin/moderation-queue/{{ row.id }}/resolve"
+                  method="POST"
+                  hx-post="/admin/moderation-queue/{{ row.id }}/resolve"
+                  hx-target="#moderation-queue-table"
+                  hx-swap="outerHTML"
+                  hx-confirm="This resolution takes effect immediately. Suspend / Ban / Shadow-ban act on the author now. Continue?">
+                <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
+                <input type="hidden" name="surface" value="moderation-queue">
+                {% for f in filters %}<input type="hidden" name="{{ f.key }}" value="{{ f.value }}">{% endfor %}
+                <label class="field">
+                    <span>Queue enforcement (immediate, destructive)</span>
+                    <select name="resolution">
+                        {% if row.targetType == 'post' or row.targetType == 'reply' %}
+                        <option value="keep">keep — content stays visible (un-hides it)</option>
+                        <option value="hide">hide content</option>
+                        {% else %}
+                        <option value="keep">keep — dismiss, no action</option>
+                        {% endif %}
+                        <option value="suspend_author_7d">suspend author 7 days</option>
+                        <option value="ban_author">permanently ban author</option>
+                        <option value="shadow_ban_author">shadow-ban author (silent)</option>
+                    </select>
+                </label>
+                <button type="submit" class="btn danger sm">Apply &amp; resolve</button>
+            </form>
+            {% endif %}
+        </div>
+    </article>
+    {% endfor %}
+    {% if olderUrl is not null %}
+    <div class="pager">
+        <a class="pagination-older"
+           href="{{ olderUrl }}"
+           hx-get="{{ olderUrl }}"
+           hx-target="#moderation-queue-table"
+           hx-swap="outerHTML"
+           hx-push-url="true">Load older</a>
+    </div>
+    {% endif %}
+{% else %}
+    <p class="empty-state">No queue items match the current filters.</p>
+{% endif %}
+</div>
