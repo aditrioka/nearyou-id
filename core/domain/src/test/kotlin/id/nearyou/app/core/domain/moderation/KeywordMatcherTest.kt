@@ -147,8 +147,9 @@ class KeywordMatcherTest : StringSpec({
         result shouldBe MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
     }
 
-    "A keyword made only of invisible characters is skipped, not a match-everything pattern" {
-        KeywordMatcher.match("hello\u200B world", listOf("\u200B", "\u200D\uFEFF", "world")) shouldBe
+    "A keyword with no visible character is skipped, not a match-everything pattern" {
+        // U+2800 and a plain space normalize to a space, which would otherwise match the gap in "! (".
+        KeywordMatcher.match("hello\u200B world ! (", listOf("\u200B", "\u200D\uFEFF", "\u2800", " ", "world")) shouldBe
             MatchResult(matchedKeywords = listOf("world"), matchCount = 1)
         KeywordMatcher.match("a\u200Bb", listOf("\u200B")) shouldBe MatchResult(matchedKeywords = emptyList(), matchCount = 0)
     }

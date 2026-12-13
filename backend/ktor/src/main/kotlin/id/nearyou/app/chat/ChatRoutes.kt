@@ -249,8 +249,8 @@ fun Application.chatRoutes(
                 // Content is OPTIONAL when an embed is present (at-least-one-of guard). NFKC-
                 // normalize + length-check when content is supplied; absent content and content
                 // with no visible character (whitespace-only or invisible-only, per the guard)
-                // become `null` (embed-only). Over-length content is rejected (400) even
-                // alongside a valid embed (the 2000-char guard still applies).
+                // become `null` (embed-only), whatever their length. Over-length content with a
+                // visible character is rejected (400) even alongside a valid embed.
                 val content: String? =
                     if (body.content.isNullOrBlank()) {
                         null

@@ -994,7 +994,7 @@ class ChatMessageNotificationTest : StringSpec({
         }
     }
 
-    "4.16b — whitespace-only content rejected before emit" {
+    "4.16b — whitespace-only and invisible-only content rejected before emit" {
         val (sender, tok) = seedUser()
         val (recipient, _) = seedUser()
         val conv = createConv(sender, recipient)
@@ -1003,6 +1003,7 @@ class ChatMessageNotificationTest : StringSpec({
             val fakeRt = FakeChatRealtimeClientNotif()
             withChat(emitter = recorder, realtime = fakeRt) { _, _ ->
                 postSend(tok, conv, content = "   ").status shouldBe HttpStatusCode.BadRequest
+                postSend(tok, conv, content = "\u200B\u2060 \u3164\u200D").status shouldBe HttpStatusCode.BadRequest
             }
             recorder.invocations.size shouldBe 0
             fakeRt.invocations.size shouldBe 0

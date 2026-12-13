@@ -67,7 +67,7 @@ The route SHALL parse `{post_id}` via `UUID.fromString(...)`. If the value is no
 The request body SHALL be JSON of shape `{ "content": string }`. The `content` field MUST be non-null, MUST have at least one visible character after the trim (whitespace-only and invisible-only content count as empty, per the `ContentLengthGuard` rule in `backend-bootstrap`), and MUST be ≤ 280 characters. Violations MUST yield HTTP 400 with error code `invalid_request`. The 280-character cap MUST match the `post_replies.content VARCHAR(280)` column length (defense-in-depth with the content-length middleware in Phase 1 item 20).
 
 #### Scenario: Empty content rejected
-- **WHEN** the body is `{ "content": "" }`, `{ "content": "   " }` or `{ "content": `"\u200B\u2060 \u3164\u200D"` }` (no visible character)
+- **WHEN** the body is `{ "content": "" }`, `{ "content": "   " }` or `{ "content": "\u200B\u2060 \u3164\u200D" }` (no visible character)
 - **THEN** the response is HTTP 400 with `error.code = "invalid_request"`
 
 #### Scenario: 281-character content rejected
@@ -344,7 +344,7 @@ The endpoint MUST NOT perform a preliminary visibility resolution on the parent 
 `ReplyServiceTest` (tagged `database`) SHALL cover, at minimum, these scenarios end-to-end against a Postgres test DB:
 1. POST happy path: visible post, 280-char content, HTTP 201 with full reply JSON, row exists with `is_auto_hidden = FALSE, deleted_at = NULL`.
 2. POST `invalid_uuid` on non-UUID path.
-3. POST `invalid_request` on empty / whitespace-only / 281-char / missing / null `content`.
+3. POST `invalid_request` on empty / whitespace-only / invisible-only / 281-char / missing / null `content`.
 4. POST `post_not_found` on missing / soft-deleted / auto-hidden / caller-blocked-author / author-blocked-caller parent (five sub-cases, all returning the same opaque error envelope).
 5. POST `author_id` derived from JWT, not body.
 6. GET happy path: parent post exists, three replies visible, ordered `created_at DESC, id DESC`.

@@ -51,6 +51,10 @@ class ContentLengthGuardTest : StringSpec({
         guard.enforce("post.content", "halo\u2800") shouldBe "halo\u2800"
     }
 
+    "content with no visible character is empty whatever its length (empty check runs first)" {
+        shouldThrow<ContentEmptyException> { guard.enforce("post.content", "\u3164".repeat(281)) }
+    }
+
     "keeps invisible characters next to visible text (the ZWJ of an emoji sequence survives)" {
         guard.enforce("post.content", "\uD83D\uDC69\u200D\uD83D\uDCBB") shouldBe "\uD83D\uDC69\u200D\uD83D\uDCBB"
         guard.enforce("post.content", "\u200Bhalo") shouldBe "\u200Bhalo"
@@ -59,6 +63,8 @@ class ContentLengthGuardTest : StringSpec({
     "U+0000 is dropped from the stored string; NUL-only content is empty" {
         guard.enforce("post.content", "a\u0000b") shouldBe "ab"
         guard.enforce("post.content", "\u0000 halo \u0000") shouldBe "halo"
+        // Removed before NFKC, so a NUL cannot block composition: e + NUL + combining acute is stored as é.
+        guard.enforce("post.content", "e\u0000\u0301") shouldBe "\u00E9"
         shouldThrow<ContentEmptyException> { guard.enforce("post.content", "\u0000\u0000") }
     }
 

@@ -495,10 +495,12 @@ class ReportEndpointsTest : StringSpec({
         val (author, _) = seedUser()
         val p = seedPost(author)
         val p2 = seedPost(author)
+        val p3 = seedPost(author)
         try {
             withReports {
-                // Whitespace-only; then ZWSP, word joiner, space, Hangul filler, ZWJ (JSON escapes).
-                for ((post, note) in listOf(p to "   ", p2 to "\\u200B\\u2060 \\u3164\\u200D")) {
+                // Whitespace-only; ZWSP, word joiner, space, Hangul filler, ZWJ (JSON escapes);
+                // 201 Hangul fillers (over the 200 limit, still no note).
+                for ((post, note) in listOf(p to "   ", p2 to "\\u200B\\u2060 \\u3164\\u200D", p3 to "\\u3164".repeat(201))) {
                     postReport(
                         tok,
                         """{"target_type":"post","target_id":"$post","reason_category":"spam","reason_note":"$note"}""",
@@ -506,12 +508,13 @@ class ReportEndpointsTest : StringSpec({
                 }
             }
             dataSource.connection.use { conn ->
-                conn.prepareStatement("SELECT COUNT(*) FROM reports WHERE target_id IN (?, ?) AND reason_note IS NULL").use { ps ->
+                conn.prepareStatement("SELECT COUNT(*) FROM reports WHERE target_id IN (?, ?, ?) AND reason_note IS NULL").use { ps ->
                     ps.setObject(1, p)
                     ps.setObject(2, p2)
+                    ps.setObject(3, p3)
                     ps.executeQuery().use { rs ->
                         rs.next()
-                        rs.getInt(1) shouldBe 2
+                        rs.getInt(1) shouldBe 3
                     }
                 }
             }

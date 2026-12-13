@@ -20,11 +20,11 @@ import kotlin.coroutines.cancellation.CancellationException
  * - Sanitizing is server-authoritative ([sanitizeDisplayName] / [sanitizeBio]); the client only
  *   mirrors the count for its counter.
  * - Length goes through the shared [ContentLengthGuard] (`user.display_name` = 50,
- *   `user.bio` = 160): NFKC + trim + code points, `content_empty` / `content_too_long` envelopes.
- *   A bio that is blank after normalizing is stored as `NULL`, never rejected.
- * - Visibility: the guard treats a field with no visible character (only default-ignorable code points such
- *   as ZWJ, variation selectors or Hangul fillers) as empty, so such a display name is `content_empty` and
- *   such a bio is stored as `NULL`.
+ *   `user.bio` = 160): NUL removal + NFKC + trim + visibility + code points, `content_empty` /
+ *   `content_too_long` envelopes.
+ * - Visibility: the guard treats a field with no visible character (only whitespace, U+2800 or
+ *   default-ignorable code points such as ZWJ, variation selectors or Hangul fillers) as empty whatever
+ *   its length, so such a display name is `content_empty` and such a bio is stored as `NULL`, never rejected.
  * - Moderation runs once over both fields, BEFORE any connection is opened (docs/11 §3.2). ZWJ is kept
  *   in the stored text for emoji sequences; the matcher sees through it and every other invisible
  *   character (`KeywordMatcher` matches in `normalizeForMatch` form, so "ka\u200Dsar" is checked as "kasar"). A

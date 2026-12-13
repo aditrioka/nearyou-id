@@ -363,7 +363,7 @@ This marker is documentation-only (not a Detekt-enforced rule in this change) â€
 - **THEN** the response is `400 Bad Request`, no row is inserted, AND `ChatRealtimeClient.publish` is NOT invoked, AND `NotificationEmitter.emit` is NOT invoked
 
 #### Scenario: Whitespace-only content rejected before emit
-- **WHEN** A calls `POST /api/v1/chat/X/messages { content: "   " }` or `{ content: `"\u200B\u2060 \u3164\u200D"` }` (no visible character)
+- **WHEN** A calls `POST /api/v1/chat/X/messages { content: "   " }` or `{ content: "\u200B\u2060 \u3164\u200D" }` (no visible character)
 - **THEN** the response is `400 Bad Request`, no row is inserted, AND `ChatRealtimeClient.publish` is NOT invoked, AND `NotificationEmitter.emit` is NOT invoked
 
 #### Scenario: Send updates last_message_at atomically with notification emit

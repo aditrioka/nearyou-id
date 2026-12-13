@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The post-creation capability defines `POST /api/v1/posts`, the single endpoint that creates a text post with location. Inside one DB transaction it validates content length (1..280 chars after NFKC-normalize + trim), checks that the coordinate falls inside the Indonesia + 12-mile maritime envelope, generates a UUIDv7 post id, derives `display_location` via the coordinate-jitter HMAC, and INSERTs both `actual_location` and `display_location` in one statement. The dual-column geo contract is load-bearing: every non-admin read path consumes `display_location` while admin tooling and the `posts_set_city_tg` reverse-geocode trigger are the only sanctioned readers of `actual_location`.
+The post-creation capability defines `POST /api/v1/posts`, the single endpoint that creates a text post with location. Inside one DB transaction it validates content (at least one visible character and at most 280 code points, per the `ContentLengthGuard` rule in `backend-bootstrap`), checks that the coordinate falls inside the Indonesia + 12-mile maritime envelope, generates a UUIDv7 post id, derives `display_location` via the coordinate-jitter HMAC, and INSERTs both `actual_location` and `display_location` in one statement. The dual-column geo contract is load-bearing: every non-admin read path consumes `display_location` while admin tooling and the `posts_set_city_tg` reverse-geocode trigger are the only sanctioned readers of `actual_location`.
 ## Requirements
 ### Requirement: POST /api/v1/posts endpoint
 
@@ -22,7 +22,7 @@ The post-creation capability defines `POST /api/v1/posts`, the single endpoint t
 
 ### Requirement: Content length guard — 1 to 280 Unicode code points
 
-The endpoint SHALL reject `content` that has no visible character after NFKC-normalization and trim (empty, whitespace-only, or only invisible characters per the `ContentLengthGuard` rule in `backend-bootstrap`) with HTTP 400 code `content_empty`. It SHALL reject `content` whose NFKC-normalized code-point length exceeds 280 with HTTP 400 code `content_too_long`. The check MUST be on Unicode code points, not bytes, and MUST happen before the DB INSERT.
+The endpoint SHALL reject `content` that has no visible character after NFKC-normalization and trim (empty, whitespace-only, or only invisible characters per the `ContentLengthGuard` rule in `backend-bootstrap`) with HTTP 400 code `content_empty`, whatever its length. It SHALL reject `content` with a visible character whose normalized code-point length exceeds 280 with HTTP 400 code `content_too_long`. The check MUST be on Unicode code points, not bytes, and MUST happen before the DB INSERT.
 
 #### Scenario: Empty content
 - **WHEN** `content` is `""`, only whitespace, or only invisible characters such as `"\u200B\u2060 \u3164\u200D"`

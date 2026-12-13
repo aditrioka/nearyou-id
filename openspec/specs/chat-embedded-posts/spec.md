@@ -5,7 +5,7 @@ The backend send-path for sharing a post into a 1:1 DM, plus the list-read proje
 ## Requirements
 ### Requirement: A chat message MAY embed a post the sender can see
 
-The chat send endpoint `POST /api/v1/chat/{conversation_id}/messages` SHALL accept an optional `embedded_post_id` (a post UUID) in addition to the existing `content`. When `embedded_post_id` is present the server SHALL build and persist an embedded-post snapshot (per the snapshot requirement below) and SHALL set the inserted row's `embedded_post_id` and `embedded_post_snapshot` (and `embedded_post_edit_id` per the version-anchor requirement). `content` SHALL be optional when `embedded_post_id` is present (the empty-message CHECK already accepts a snapshot-only row); `content` with no visible character (empty, whitespace-only, or only invisible characters per the `ContentLengthGuard` rule in `backend-bootstrap`) counts as absent: alongside an `embedded_post_id` the row is stored embed-only (`content = NULL`), and a request carrying neither such `content` nor an `embedded_post_id` SHALL be rejected with `400`. The 2000-character content guard SHALL still apply when `content` is present. The send SHALL reuse the existing chat send transaction (INSERT `chat_messages` + UPDATE `conversations.last_message_at`) and the existing AFTER-commit `ChatRealtimeClient.publish(...)`.
+The chat send endpoint `POST /api/v1/chat/{conversation_id}/messages` SHALL accept an optional `embedded_post_id` (a post UUID) in addition to the existing `content`. When `embedded_post_id` is present the server SHALL build and persist an embedded-post snapshot (per the snapshot requirement below) and SHALL set the inserted row's `embedded_post_id` and `embedded_post_snapshot` (and `embedded_post_edit_id` per the version-anchor requirement). `content` SHALL be optional when `embedded_post_id` is present (the empty-message CHECK already accepts a snapshot-only row); `content` with no visible character (empty, whitespace-only, or only invisible characters per the `ContentLengthGuard` rule in `backend-bootstrap`) counts as absent whatever its length: alongside an `embedded_post_id` the row is stored embed-only (`content = NULL`), and a request carrying neither such `content` nor an `embedded_post_id` SHALL be rejected with `400`. The 2000-character content guard SHALL still apply when `content` is present. The send SHALL reuse the existing chat send transaction (INSERT `chat_messages` + UPDATE `conversations.last_message_at`) and the existing AFTER-commit `ChatRealtimeClient.publish(...)`.
 
 #### Scenario: Embed-only message (no content) is accepted
 - **GIVEN** an authenticated sender S in a conversation C who can see post P
@@ -17,7 +17,7 @@ The chat send endpoint `POST /api/v1/chat/{conversation_id}/messages` SHALL acce
 - **THEN** the response is `201` and the row carries both the `content` and the embed fields
 
 #### Scenario: Invisible-only content with an embed is stored embed-only
-- **WHEN** S sends `{ "content": `"\u200B\u2060 \u3164\u200D"`, "embedded_post_id": "<P>" }`
+- **WHEN** S sends `{ "content": "\u200B\u2060 \u3164\u200D", "embedded_post_id": "<P>" }`, or 2001 Hangul fillers (U+3164, over the 2000 limit) as `content` with the same embed
 - **THEN** the response is `201` and the row has `content = NULL` with the embed fields populated
 
 #### Scenario: Neither content nor embed is rejected
@@ -25,7 +25,7 @@ The chat send endpoint `POST /api/v1/chat/{conversation_id}/messages` SHALL acce
 - **THEN** the response is `400` and no row is persisted
 
 #### Scenario: Over-length content with an embed is still rejected
-- **WHEN** S sends `content` of 2001 characters together with a valid `embedded_post_id`
+- **WHEN** S sends `content` of 2001 visible characters together with a valid `embedded_post_id`
 - **THEN** the response is `400` (content guard) and no row is persisted
 
 ### Requirement: The embedded post is resolved through the sender's visibility view

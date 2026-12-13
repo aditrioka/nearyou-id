@@ -460,9 +460,17 @@ class UserProfileUpdateRoutesTest : StringSpec({
                     resp.status shouldBe HttpStatusCode.BadRequest
                     obj(resp.bodyAsText()).errorCode() shouldBe "content_empty"
                 }
+                // No visible character is empty whatever the length: 51 fillers are content_empty, not too long.
+                val fillers51 = "\\u3164".repeat(51)
+                obj(patchProfile(jwt, """{"displayName":"$fillers51"}""").bodyAsText()).errorCode() shouldBe "content_empty"
                 row(uid) shouldBe Row("Raka", "lama")
                 // An invisible-only bio clears it, like a blank one.
                 patchProfile(jwt, """{"displayName":"Raka","bio":"\u200D\u3164"}""").status shouldBe HttpStatusCode.OK
+                row(uid) shouldBe Row("Raka", null)
+                // Over the 160 limit but invisible: still no bio, not content_too_long.
+                patchProfile(jwt, """{"displayName":"Raka","bio":"lama"}""").status shouldBe HttpStatusCode.OK
+                val fillers161 = "\\u3164".repeat(161)
+                patchProfile(jwt, """{"displayName":"Raka","bio":"$fillers161"}""").status shouldBe HttpStatusCode.OK
             }
             row(uid) shouldBe Row("Raka", null)
         } finally {

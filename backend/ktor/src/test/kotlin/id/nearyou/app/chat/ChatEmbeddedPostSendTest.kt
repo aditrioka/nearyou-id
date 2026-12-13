@@ -503,11 +503,14 @@ class ChatEmbeddedPostSendTest : StringSpec({
             val conv = createConv(sender, recipient)
             val post = seedPost(author, content = "shared text")
             withChat {
-                val resp = send(tok, conv, """{"content":"\u200B\u2060 \u3164\u200D","embedded_post_id":"$post"}""")
-                resp.status shouldBe HttpStatusCode.Created
-                val mid = resp.messageId()
-                contentOf(mid) shouldBe null
-                embedColumns(mid).first shouldBe post.toString()
+                // ZWSP, word joiner, space, Hangul filler, ZWJ; then 2001 fillers (over the limit, still absent).
+                for (content in listOf("""\u200B\u2060 \u3164\u200D""", "\\u3164".repeat(2001))) {
+                    val resp = send(tok, conv, """{"content":"$content","embedded_post_id":"$post"}""")
+                    resp.status shouldBe HttpStatusCode.Created
+                    val mid = resp.messageId()
+                    contentOf(mid) shouldBe null
+                    embedColumns(mid).first shouldBe post.toString()
+                }
             }
         } finally {
             cleanup(sender, recipient, author)

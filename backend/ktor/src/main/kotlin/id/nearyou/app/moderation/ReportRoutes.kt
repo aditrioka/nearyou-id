@@ -142,14 +142,13 @@ private fun errorEnvelope(
 ): Map<String, Any> = mapOf("error" to mapOf("code" to code, "message" to message))
 
 /**
- * NFKC, minus U+0000 (Postgres `text` cannot store it); a note with no visible character
- * (blank or only [visibleText]-removed characters) is no note.
+ * U+0000 removed (Postgres `text` cannot store it), then NFKC; a note that is blank after
+ * [visibleText] is no note, whatever its length.
  */
 private fun normalizeReasonNote(raw: String?): String? {
     if (raw == null) return null
     return Normalizer
-        .normalize(raw, Normalizer.Form.NFKC)
-        .replace("\u0000", "")
+        .normalize(raw.replace("\u0000", ""), Normalizer.Form.NFKC)
         .takeUnless { visibleText(it).isBlank() }
 }
 
