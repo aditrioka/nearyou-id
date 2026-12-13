@@ -209,6 +209,7 @@ private suspend fun ApplicationCall.respondResolutionSuccess(
                     put("rows", page.rows.map { it.toViewMap() })
                     put("hasRows", page.rows.isNotEmpty())
                     put("filters", filters.echoMap)
+                    filters.olderUrl(page.nextCursor)?.let { put("olderUrl", it) }
                 },
             ),
         )
@@ -241,6 +242,7 @@ private suspend fun ApplicationCall.respondReportsView(
             put("rows", page.rows.map { it.toViewMap() })
             put("hasRows", page.rows.isNotEmpty())
             put("filters", filters.echoMap)
+            filters.olderUrl(page.nextCursor)?.let { put("olderUrl", it) }
             put("message", message)
             if (!isHtmx) {
                 layout.putShellModel(

@@ -67,6 +67,7 @@ class ReportQueueRepository(
                 "WHERE mqf.target_type = r.target_type AND mqf.target_id = r.target_id AND mqf.trigger = ?)"
             params += it
         }
+        if (q.hasEditHistory) conditions += EDIT_HISTORY_PREDICATE
         q.fromInclusive?.let {
             conditions += "r.created_at >= ?"
             params += java.sql.Timestamp.from(it)
@@ -171,6 +172,16 @@ class ReportQueueRepository(
          * `admin-actions-log-viewer` value for cross-page consistency).
          */
         const val PAGE_SIZE: Int = 50
+
+        /**
+         * The "post has edit history" filter (`has_edit_history=true`): a post
+         * target with at least one `post_edits` row. An `EXISTS`, not a join,
+         * so a report never repeats once per edit; non-post targets never match.
+         * Served by the `post_id`-leading `post_edits` indexes (V22), pinned by
+         * `ReportQueueEditHistoryIndexTest`, which plans this exact text.
+         */
+        internal const val EDIT_HISTORY_PREDICATE =
+            "(r.target_type = 'post' AND EXISTS (SELECT 1 FROM post_edits pe WHERE pe.post_id = r.target_id))"
     }
 }
 
@@ -202,6 +213,7 @@ data class ReportQueueQuery(
     val targetType: String? = null,
     val reasonCategory: String? = null,
     val trigger: String? = null,
+    val hasEditHistory: Boolean = false,
     val fromInclusive: Instant? = null,
     val toExclusive: Instant? = null,
     val cursor: ActionLogCursor? = null,

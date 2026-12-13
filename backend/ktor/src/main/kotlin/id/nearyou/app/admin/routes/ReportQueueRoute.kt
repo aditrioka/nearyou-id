@@ -47,14 +47,7 @@ fun Route.adminReportQueue(
 
         val page = repo.query(filters.toQuery(cursor))
 
-        val olderUrl =
-            page.nextCursor?.let { next ->
-                val pairs = filters.echo + ("cursor" to next.encode())
-                "/admin/reports?" +
-                    pairs.joinToString("&") { (k, v) ->
-                        "$k=${URLEncoder.encode(v, Charsets.UTF_8)}"
-                    }
-            }
+        val olderUrl = filters.olderUrl(page.nextCursor)
 
         val isHtmx = call.request.headers["HX-Request"] == "true"
         val model =
@@ -98,6 +91,7 @@ internal data class ReportFilters(
     val targetType: String?,
     val reasonCategory: String?,
     val trigger: String?,
+    val hasEditHistory: Boolean,
     val fromInclusive: java.time.Instant?,
     val toExclusive: java.time.Instant?,
     val echo: List<Pair<String, String>>,
@@ -108,12 +102,22 @@ internal data class ReportFilters(
             targetType = targetType,
             reasonCategory = reasonCategory,
             trigger = trigger,
+            hasEditHistory = hasEditHistory,
             fromInclusive = fromInclusive,
             toExclusive = toExclusive,
             cursor = cursor,
         )
 
     val echoMap: Map<String, String> get() = echo.toMap()
+
+    /** The "Load older" URL for [next], carrying every active filter; null on the last page. */
+    fun olderUrl(next: ActionLogCursor?): String? =
+        next?.let { cursor ->
+            "/admin/reports?" +
+                (echo + ("cursor" to cursor.encode())).joinToString("&") { (k, v) ->
+                    "$k=${URLEncoder.encode(v, Charsets.UTF_8)}"
+                }
+        }
 }
 
 /**
@@ -121,13 +125,17 @@ internal data class ReportFilters(
  * (query params for the GET listing; the consumed form body for the resolution
  * re-render). Lenient (design.md — never 4xx): each text filter is trimmed,
  * blank-dropped, and width-capped; an unparseable date is ignored; out-of-enum
- * values pass through to bind as zero-match literals downstream.
+ * values pass through to bind as zero-match literals downstream;
+ * `has_edit_history` is on only for `true` (any other value is off).
  */
 internal fun parseReportFilters(get: (String) -> String?): ReportFilters {
     val status = get("status")?.trim()?.takeIf { it.isNotEmpty() }?.take(STATUS_MAX)
     val targetType = get("target_type")?.trim()?.takeIf { it.isNotEmpty() }?.take(TARGET_TYPE_MAX)
     val reasonCategory = get("reason_category")?.trim()?.takeIf { it.isNotEmpty() }?.take(REASON_CATEGORY_MAX)
     val trigger = get("trigger")?.trim()?.takeIf { it.isNotEmpty() }?.take(TRIGGER_MAX)
+    // Only an explicit `true` turns the edit-history filter on (the checkbox's value);
+    // any other value is "off", so an odd value never silently narrows the queue.
+    val hasEditHistory = get("has_edit_history")?.trim().equals("true", ignoreCase = true)
     val from = get("from")?.trim()?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
     val to = get("to")?.trim()?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
 
@@ -137,6 +145,7 @@ internal fun parseReportFilters(get: (String) -> String?): ReportFilters {
             targetType?.let { add("target_type" to it) }
             reasonCategory?.let { add("reason_category" to it) }
             trigger?.let { add("trigger" to it) }
+            if (hasEditHistory) add("has_edit_history" to "true")
             from?.let { add("from" to it.toString()) }
             to?.let { add("to" to it.toString()) }
         }
@@ -145,6 +154,7 @@ internal fun parseReportFilters(get: (String) -> String?): ReportFilters {
         targetType = targetType,
         reasonCategory = reasonCategory,
         trigger = trigger,
+        hasEditHistory = hasEditHistory,
         fromInclusive = from?.atStartOfDay(ZoneOffset.UTC)?.toInstant(),
         toExclusive = to?.plusDays(1)?.atStartOfDay(ZoneOffset.UTC)?.toInstant(),
         echo = echo,

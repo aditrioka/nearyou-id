@@ -7,21 +7,23 @@
 
 ## 1. Filter
 
-- [ ] 1.1 `ReportQueueRepository`: `ReportQueueQuery.hasEditHistory` + `EDIT_HISTORY_PREDICATE` companion constant, appended to the AND-ed conditions when set.
-- [ ] 1.2 `ReportQueueRoute.kt`: `ReportFilters.hasEditHistory`, parsed as `true` only for a trimmed, case-insensitive `true`, and echoed as `has_edit_history=true`.
-- [ ] 1.3 `reports.peb`: "Has edit history" checkbox field after "To"; `admin.css` `.ctl.check` box + narrow-viewport checkbox exclusion.
+- [x] 1.1 `ReportQueueRepository`: `ReportQueueQuery.hasEditHistory` + `EDIT_HISTORY_PREDICATE` companion constant, appended to the AND-ed conditions when set.
+- [x] 1.2 `ReportQueueRoute.kt`: `ReportFilters.hasEditHistory`, parsed as `true` only for a trimmed, case-insensitive `true`, and echoed as `has_edit_history=true`.
+- [x] 1.3 `reports.peb`: "Has edit history" checkbox field after "To"; `admin.css` `.ctl.check` box + narrow-viewport checkbox exclusion.
+
+- [x] 1.4 Found while applying: the resolution route's re-render (HTMX success and in-band outcome) dropped the "Load older" control. `ReportFilters.olderUrl` now builds that URL for the listing and both resolution re-renders.
 
 ## 2. Tests
 
-- [ ] 2.1 `ReportQueueTestSupport.seedPostEdit`.
-- [ ] 2.2 `ReportQueueRouteTest` (replacing 5.14, "parameter ignored"): filter on keeps only edited posts; non-post targets excluded; absent / `false` / garbage leaves the list unfiltered; AND with `status`; the "older" link carries the filter and page 2 stays filtered with no overlap; the checkbox is checked only while the filter is on.
-- [ ] 2.3 `AdminReportResolutionRouteTest` (replacing 4.13, "parameter ignored"): the no-JS resolve 303 carries `has_edit_history=true`, and an HTMX resolve re-renders only edited-post reports.
-- [ ] 2.4 EXPLAIN spec: `EDIT_HISTORY_PREDICATE` planned alone uses a `post_id`-leading `post_edits` index, with no seq scan.
+- [x] 2.1 `ReportQueueTestSupport.seedPostEdit`.
+- [x] 2.2 `ReportQueueRouteTest` (replacing 5.14, "parameter ignored"): filter on keeps only edited posts; non-post targets excluded; absent / `false` / garbage leaves the list unfiltered; AND with `status`; the "older" link carries the filter and page 2 stays filtered with no overlap; the checkbox is checked only while the filter is on.
+- [x] 2.3 `AdminReportResolutionRouteTest` (replacing 4.13, "parameter ignored"): the no-JS resolve 303 carries `has_edit_history=true`; an HTMX resolve re-renders only edited-post reports; the HTMX re-render keeps "Load older" with the active filters (1.4).
+- [x] 2.4 EXPLAIN spec: `EDIT_HISTORY_PREDICATE` planned alone uses a `post_id`-leading `post_edits` index, with no seq scan.
 
 ## 3. Docs + board
 
-- [ ] 3.1 `docs/07-Operations.md` § Report Queue → SHIPPED, filter listed.
-- [ ] 3.2 Board frame 4: the control is shipped (no Usulan tag); frame 4 and frame 8 captions updated.
+- [x] 3.1 `docs/07-Operations.md` § Report Queue → SHIPPED, filter listed.
+- [x] 3.2 Board frame 4: the control is shipped (no Usulan tag); frame 4 and frame 8 captions updated.
 
 ## 4. Verification
 

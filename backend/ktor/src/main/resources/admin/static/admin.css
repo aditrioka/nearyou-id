@@ -225,6 +225,21 @@ form.filters {
 :where(body.shell > main) :where(textarea) { height: auto; padding: 8px 12px; line-height: 1.5; }
 :where(body.shell > main) ::placeholder { color: var(--outline); }
 .field-wide input { min-width: 340px; }
+/* checkbox filter drawn as the board's `.ctl` box (frame 4 "Has edit history") */
+.field .ctl.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  background: var(--sc-lowest);
+  border: 1px solid var(--outline-variant);
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--on-surface);
+  cursor: pointer;
+}
+.field .ctl.check input { margin: 0; accent-color: var(--primary); }
 
 /* ---- buttons ------------------------------------------------------------ */
 .btn {
@@ -819,7 +834,7 @@ body.bare > main {
     align-items: stretch;
     margin-top: 10px;
   }
-  .filterbar .filters-toggle:checked ~ form.filters input,
+  .filterbar .filters-toggle:checked ~ form.filters input:not([type='checkbox']),
   .filterbar .filters-toggle:checked ~ form.filters select { width: 100%; min-width: 0; }
   .field-wide input { min-width: 0; width: 100%; }
 
