@@ -62,8 +62,8 @@ tasks.register("verifyBusinessModulesNoOtel") {
     }
 }
 
-// Wire the root `check` lifecycle to depend on the verification so the
-// existing `./gradlew check` flow that CI runs picks it up. (Avoids
+// Wire the root `check` lifecycle to depend on the verification. CI runs no
+// `check`, so ci.yml's lint job names this task directly. (Avoids
 // `allprojects { afterEvaluate { ... } }` cross-project task lookup which
 // breaks Gradle's configuration cache.)
 tasks.matching { it.name == "check" }.configureEach {

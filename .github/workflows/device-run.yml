@@ -9,9 +9,10 @@ name: Device run
 # the `device-run` label, and manual dispatch. Pushes to an open PR don't re-run it:
 # Firebase Test Lab's free tier is ~5 physical-device runs/day.
 #
-# Our sessions keep PRs as draft until merge, so for them the `device-run` label
-# is the normal way to get device evidence: add it once the PR's head is final.
-# To run again on a newer head, remove the label and add it again.
+# A PR that stays draft gets a run only from the `device-run` label: add it once
+# the head is final, and remove and re-add it to run again. Marking a PR ready
+# (`/opsx:apply` runs `gh pr ready` at the end of implementation) runs it by itself,
+# so don't also add the label then: that spends the quota twice.
 #
 # Superseded runs are cancelled, and it fires only when the PR touches
 # mobile/shared code. Opt a PR out of the automatic run with `skip-device-run`.
@@ -76,6 +77,11 @@ jobs:
           java-version: 21
 
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          # Restore gradle-cache.yml's entry, never write one: a dispatch on `main`
+          # would save an entry under this job id, which later PR runs would prefer
+          # over gradle-cache.yml's newer one.
+          cache-read-only: true
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4

@@ -8,9 +8,9 @@ name: Instrumented test
 #
 # Informational, like device-run: merge-gate is the only required check. Same
 # triggers as device-run.yml: once per PR, the `device-run` label, dispatch; opt a
-# PR out of the automatic run with `skip-device-run`. A draft PR (our sessions keep
-# theirs draft until merge) gets a run only from the `device-run` label: add it on
-# the final head, and remove and re-add it to run again.
+# PR out of the automatic run with `skip-device-run`. A PR that stays draft gets a
+# run only from the `device-run` label: add it on the final head, and remove and
+# re-add it to run again.
 on:
   pull_request:
     branches: [main]
@@ -68,6 +68,11 @@ jobs:
           java-version: 21
 
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          # Restore gradle-cache.yml's entry, never write one: a dispatch on `main`
+          # would save an entry under this job id, which later PR runs would prefer
+          # over gradle-cache.yml's newer one.
+          cache-read-only: true
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4

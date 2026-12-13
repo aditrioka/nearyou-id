@@ -33,6 +33,9 @@ concurrency:
   group: gradle-cache-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   # Same job id as ci.yml's `test`, the critical-path job, so its restore matches
   # this entry by job id first.
@@ -46,8 +49,9 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
-          # Writes on `main` by default; also write on the self-test PR run.
-          cache-read-only: false
+          # Write on `main` and on the self-test PR run. A dispatch on another branch
+          # would write a branch-scoped entry nothing else reads, so it only reads.
+          cache-read-only: ${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' }}
       # The task list mirrors ci.yml's `lint` and `test` runs. A disabled task still
       # runs its dependencies, so every main and test source set compiles.
       - name: Compile and lint, run no tests
@@ -60,4 +64,5 @@ jobs:
           ./gradlew --init-script "$RUNNER_TEMP/no-tests.init.gradle.kts" \
             ktlintCheck detekt \
             test :mobile:app:testStagingDebugUnitTest :mobile:app:testDevReleaseUnitTest \
+            :mobile:app:compileProductionReleaseKotlinAndroid \
             -x :mobile:app:test

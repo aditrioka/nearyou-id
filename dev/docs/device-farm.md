@@ -82,9 +82,11 @@ run on a real device for every PR that touches `mobile/**` / `shared/**`, then
 posts a comment with the result, screenshot count, a link to the live Firebase
 console results (screenshots + video), and uploads the captured artifacts to the
 workflow run. It runs once per PR: when the PR opens (or reopens) as non-draft,
-or leaves draft. Later pushes don't re-run it. Sessions keep PRs as draft until
-merge, so for them the `device-run` label is the normal trigger: add it on the
-final head, and remove and re-add it to run again. Manual runs via
+or leaves draft. Later pushes don't re-run it. A PR that stays draft gets a run
+only from the `device-run` label: add it on the final head, and remove and re-add
+it to run again. Marking a PR ready (`/opsx:apply` runs `gh pr ready` at the end of
+implementation) runs it by itself, so don't also add the label then: that spends
+the quota twice. Manual runs via
 **workflow_dispatch** (pick device + flavor); opt a PR out with the
 `skip-device-run` label.
 
