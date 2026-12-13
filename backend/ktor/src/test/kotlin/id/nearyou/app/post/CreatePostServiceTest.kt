@@ -296,21 +296,23 @@ class CreatePostServiceTest : StringSpec({
         }
     }
 
-    "content with no visible character is rejected content_empty, no row inserted (#686)" {
+    "content with no visible character is rejected content_empty, no row inserted (#686, #691)" {
         val (userId, token) = seedUserAndIssue()
         try {
             withPosts {
                 val client = createClient { install(ClientCN) { json() } }
-                val resp =
-                    client.post("/api/v1/posts") {
-                        header(HttpHeaders.Authorization, "Bearer $token")
-                        contentType(ContentType.Application.Json)
-                        // JSON escapes: ZWSP, word joiner, space, Hangul filler, ZWJ.
-                        setBody("""{"content":"\u200B\u2060 \u3164\u200D","latitude":-6.2,"longitude":106.8}""")
-                    }
-                resp.status shouldBe HttpStatusCode.BadRequest
-                Json.parseToJsonElement(resp.bodyAsText())
-                    .jsonObject["error"]!!.jsonObject["code"]!!.jsonPrimitive.content shouldBe "content_empty"
+                // JSON escapes: ZWSP, word joiner, space, Hangul filler, ZWJ; then braille pattern blanks.
+                for (content in listOf("""\u200B\u2060 \u3164\u200D""", """\u2800 \u2800""")) {
+                    val resp =
+                        client.post("/api/v1/posts") {
+                            header(HttpHeaders.Authorization, "Bearer $token")
+                            contentType(ContentType.Application.Json)
+                            setBody("""{"content":"$content","latitude":-6.2,"longitude":106.8}""")
+                        }
+                    resp.status shouldBe HttpStatusCode.BadRequest
+                    Json.parseToJsonElement(resp.bodyAsText())
+                        .jsonObject["error"]!!.jsonObject["code"]!!.jsonPrimitive.content shouldBe "content_empty"
+                }
             }
             dataSource.connection.use { conn ->
                 conn.prepareStatement("SELECT COUNT(*) FROM posts WHERE author_id = ?").use { ps ->

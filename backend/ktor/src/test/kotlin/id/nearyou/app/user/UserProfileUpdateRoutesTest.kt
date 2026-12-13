@@ -454,8 +454,8 @@ class UserProfileUpdateRoutesTest : StringSpec({
                     resp.status shouldBe HttpStatusCode.BadRequest
                     obj(resp.bodyAsText()).errorCode() shouldBe "content_moderated_profanity"
                 }
-                // Names made only of ZWJ / variation selectors / Hangul fillers are blank.
-                listOf("\u200D\u200D", "\uFE0F", "\u3164\uFFA0", "\u200D \u200D").forEach { invisible ->
+                // Names made only of ZWJ / variation selectors / Hangul fillers / braille pattern blanks (#691) are blank.
+                listOf("\u200D\u200D", "\uFE0F", "\u3164\uFFA0", "\u200D \u200D", "\u2800\u2800", "\u2800 \u2800").forEach { invisible ->
                     val resp = patchProfile(jwt, """{"displayName":"$invisible"}""")
                     resp.status shouldBe HttpStatusCode.BadRequest
                     obj(resp.bodyAsText()).errorCode() shouldBe "content_empty"

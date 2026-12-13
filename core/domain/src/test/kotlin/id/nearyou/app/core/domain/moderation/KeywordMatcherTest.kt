@@ -211,6 +211,14 @@ class KeywordMatcherTest : StringSpec({
         }
     }
 
+    "A braille pattern blank separates words like a space (#691)" {
+        // U+2800 is drawn as an empty cell: "kasar\u2800jelek" reads as two words, "ka\u2800sar" as "ka sar".
+        KeywordMatcher.match("kasar\u2800jelek", listOf("kasar")) shouldBe
+            MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+        KeywordMatcher.match("ka\u2800sar", listOf("kasar")) shouldBe
+            MatchResult(matchedKeywords = emptyList(), matchCount = 0)
+    }
+
     "Brackets and parentheses are recognized as word boundaries" {
         val result = KeywordMatcher.match("text(foo)more[bar]end{baz}", listOf("foo", "bar", "baz"))
         result.matchedKeywords shouldBe listOf("foo", "bar", "baz")

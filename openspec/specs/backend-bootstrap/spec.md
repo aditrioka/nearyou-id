@@ -93,7 +93,7 @@ A Koin module SHALL be installed at startup. Subsequent feature changes register
 The guard MUST:
 1. NFKC-normalize the incoming string.
 2. Trim leading/trailing whitespace.
-3. Reject with HTTP 400 code `content_empty` a string that has no visible character after the trim: empty, whitespace-only, or made only of the characters `visibleText` (`:core:domain`, `VisibleText.kt`) removes (every Unicode format character `\p{Cf}`, every other `Default_Ignorable_Code_Point` and every non-whitespace control character). `visibleText` is the one definition of "invisible", shared with `KeywordMatcher`; the guard SHALL NOT define its own. The rule holds for every registered key.
+3. Reject with HTTP 400 code `content_empty` a string that has no visible character after the trim: empty, whitespace-only, or made only of the characters `visibleText` (`:core:domain`, `VisibleText.kt`) removes (every Unicode format character `\p{Cf}`, every other `Default_Ignorable_Code_Point` and every non-whitespace control character). U+2800 BRAILLE PATTERN BLANK counts as whitespace: it is drawn as an empty cell, and `visibleText` turns it into a space. Every other braille pattern (U+2801–U+28FF) is visible text. `visibleText` is the one definition of "invisible", shared with `KeywordMatcher`; the guard SHALL NOT define its own. The rule holds for every registered key.
 4. Reject code-point length > the registered limit with HTTP 400 code `content_too_long`.
 
 The returned (stored) string is the NFKC-normalized, trimmed input. It keeps any invisible characters next to visible text, so the zero-width joiner of an emoji sequence survives.
@@ -109,6 +109,12 @@ The returned (stored) string is the NFKC-normalized, trimmed input. It keeps any
 #### Scenario: Content with no visible character is empty
 - **WHEN** the guard receives a string made only of whitespace and invisible characters, for example `"\u200B\u2060 \u3164\u200D"` (zero-width space, word joiner, space, Hangul filler, zero-width joiner)
 - **THEN** it rejects with `content_empty`, whatever the registered key
+
+#### Scenario: Braille pattern blank alone is empty, other braille patterns are visible
+- **WHEN** the guard receives `"\u2800 \u2800"` (braille pattern blanks and a space)
+- **THEN** it rejects with `content_empty`
+- **AND WHEN** it receives `"\u2813\u280A"` (braille letters)
+- **THEN** it accepts the string unchanged
 
 #### Scenario: Invisible characters next to visible text are kept
 - **WHEN** the guard receives `"👩\u200D💻"` (an emoji ZWJ sequence)

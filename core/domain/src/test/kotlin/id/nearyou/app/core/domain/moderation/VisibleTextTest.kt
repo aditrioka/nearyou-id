@@ -26,6 +26,12 @@ class VisibleTextTest : StringSpec({
         }
     }
 
+    "the braille pattern blank U+2800 reads as a space; every other braille pattern stays (#691)" {
+        visibleText("\u2800") shouldBe " "
+        visibleText("ka\u2800sar") shouldBe "ka sar"
+        visibleText("\u2801\u2813\u28FF") shouldBe "\u2801\u2813\u28FF"
+    }
+
     "keeps visible text, whitespace and the emoji a ZWJ joins" {
         visibleText("\uD83D\uDC69\u200D\uD83D\uDCBB Raka") shouldBe "\uD83D\uDC69\uD83D\uDCBB Raka"
         visibleText("halo D\u00FCnia, apa kabar?\n") shouldBe "halo D\u00FCnia, apa kabar?\n"
