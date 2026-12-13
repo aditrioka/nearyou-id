@@ -75,6 +75,8 @@ data class CreateConversationResponse(
 data class ConversationListItemDto(
     val conversation: ConversationDto,
     val partner: PartnerProfileDto,
+    /** The caller's unread count (chat-unread-badge), capped at [UNREAD_COUNT_CAP]. */
+    @SerialName("unread_count") val unreadCount: Int,
 )
 
 @Serializable

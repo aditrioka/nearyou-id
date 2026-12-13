@@ -13,6 +13,7 @@ import id.nearyou.app.infra.supabaserealtime.ChatMessageInbound
 import id.nearyou.app.infra.supabaserealtime.ChatRealtimeSubscriber
 import id.nearyou.app.post.PostEditFlow
 import id.nearyou.app.post.PostRefreshOutcome
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.uuid.ExperimentalUuidApi
@@ -80,6 +82,11 @@ class ChatThreadViewModel(
     private var olderCursor: String? = null
     private var olderCursorSet: Boolean = false
     private var tempCounter: Int = 0
+
+    // chat-unread-badge (design D3): one mark-read in flight; triggers during it collapse into one trailing call.
+    // All touched on viewModelScope's main dispatcher, so plain vars suffice.
+    private var markReadInFlight = false
+    private var markReadPending = false
 
     // The merged, day-marked rows ([markDayStarts]: the first loaded row's day chip waits until no older page remains).
     private val _rows = MutableStateFlow<List<ChatMessageRow>>(emptyList())
@@ -293,6 +300,8 @@ class ChatThreadViewModel(
                     if (!olderCursorSet) setOlderCursor(outcome.nextCursor)
                     _historyOutcome.value = outcome
                     recompute()
+                    // The user now sees this page (initial load, resubscribe resync, pull-to-refresh) → read.
+                    markRead()
                 }
                 else -> _historyOutcome.value = outcome
             }
@@ -322,6 +331,34 @@ class ChatThreadViewModel(
                 embeddedPostSnapshot = inbound.embeddedPostSnapshot,
             )
         recompute()
+        // A partner message landing on the open thread is read on arrival (never left unread); the viewer's own
+        // echo is not a trigger. Before the viewer id resolves ("") every inbound counts as the partner's: a spare
+        // idempotent PATCH, never a missed one.
+        if (inbound.senderId.toString() != viewerId) markRead()
+    }
+
+    /**
+     * `PATCH …/read` for this conversation (design D3), conflated: while one is in flight, further triggers set
+     * [markReadPending] and the loop issues exactly one trailing call. The network leg is a must-complete write
+     * (docs/11 §2.2), so leaving the thread right after the load still lands it. A failure is silent (the repository
+     * logs the status); the next load or partner message retries.
+     */
+    private fun markRead() {
+        if (markReadInFlight) {
+            markReadPending = true
+            return
+        }
+        markReadInFlight = true
+        viewModelScope.launch {
+            try {
+                do {
+                    markReadPending = false
+                    withContext(NonCancellable) { flow.markRead(conversationId) }
+                } while (markReadPending)
+            } finally {
+                markReadInFlight = false
+            }
+        }
     }
 
     private fun recompute() {

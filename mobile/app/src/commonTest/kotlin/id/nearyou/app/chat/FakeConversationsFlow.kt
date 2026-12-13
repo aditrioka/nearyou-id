@@ -5,12 +5,14 @@ import kotlinx.coroutines.CompletableDeferred
 /**
  * A [ConversationsFlow] test double mirroring `FakeGlobalTimelineFlow`: returns a configurable
  * [ConversationListOutcome], counts invocations, and (optionally) suspends from a given call so the
- * screen test can observe the initial-load skeleton / refresh.
+ * screen test can observe the initial-load skeleton / refresh. [loadGate], when set, holds each call until
+ * completed (the in-flight window of a read whose result lands later).
  */
 class FakeConversationsFlow(
     var outcome: ConversationListOutcome = ConversationListOutcome.Loaded(emptyList(), null),
     private val suspendForever: Boolean = false,
     private val suspendFromCall: Int = Int.MAX_VALUE,
+    var loadGate: CompletableDeferred<Unit>? = null,
 ) : ConversationsFlow {
     var loadInvocationCount: Int = 0
         private set
@@ -18,6 +20,9 @@ class FakeConversationsFlow(
     override suspend fun loadFirstPage(): ConversationListOutcome {
         loadInvocationCount++
         if (suspendForever || loadInvocationCount >= suspendFromCall) CompletableDeferred<Unit>().await()
-        return outcome
+        // Snapshot before the gate: the server answered with the state at request time.
+        val answer = outcome
+        loadGate?.await()
+        return answer
     }
 }

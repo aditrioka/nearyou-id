@@ -509,6 +509,11 @@
     <string name="chat_send_blocked">Tidak dapat mengirim pesan ke user ini</string>
     <string name="chat_open_action">Pesan</string>
     <string name="chat_account_deleted">Akun Dihapus</string>
+    <!-- chat-unread-badge (mockup frame 2 "badge jumlah belum dibaca"): the row badge caps its label at 99+ and is
+         announced with the count, or as "more than 99" at the cap so speech matches the badge. -->
+    <string name="chat_unread_overflow">99+</string>
+    <string name="chat_unread_count_a11y">%1$d pesan belum dibaca</string>
+    <string name="chat_unread_count_overflow_a11y">Lebih dari 99 pesan belum dibaca</string>
     <!-- Relative day labels (ui/components/LocalDateLabel.kt; #286, mockup frames 2 + 5): the chat thread's day
          chip ("Hari ini" / "Kemarin" / the date) and the conversation row's last-message time (today = the clock
          time, then "Kemarin", then the short weekday for the rest of the week, then the date). -->

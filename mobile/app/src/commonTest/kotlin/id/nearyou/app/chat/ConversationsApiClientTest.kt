@@ -107,6 +107,20 @@ class ConversationsApiClientTest {
         }
 
     @Test
+    fun `unread_count parses per item and defaults to zero when absent`() =
+        runTest {
+            val body =
+                """{"conversations":[{"conversation":{"id":"c1","created_at":"t","last_message_at":"t"},""" +
+                    """"partner":{"id":"u2","username":"u","display_name":"D","is_premium":false},"unread_count":4},""" +
+                    """{"conversation":{"id":"c2","created_at":"t","last_message_at":"t"},""" +
+                    """"partner":{"id":"u3","username":"v","display_name":"E","is_premium":false}}]}"""
+            val api = ConversationsApiClient(client { respond(body, HttpStatusCode.OK, JSON_HEADERS) })
+            val result = api.getConversations()
+            assertTrue(result is ConversationsApiResult.Success)
+            assertEquals(listOf(4, 0), result.body.conversations.map { it.unreadCount })
+        }
+
+    @Test
     fun `a camelCase body does NOT populate the snake_case partner fields`() {
         val json =
             Json {

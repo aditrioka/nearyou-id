@@ -9,7 +9,8 @@ import id.nearyou.app.chat.ConversationListOutcome
  * identifier, NOT user PII — design D3). There is deliberately NO `partner.id` (the partner's user
  * UUID): the rendered state STRUCTURALLY cannot leak it. [partnerDisplayName] is the COALESCE-masked
  * value when the partner is shadow-banned/deleted (`"Akun Dihapus"`). [lastMessageAtIso] is null for a
- * brand-new conversation with no messages.
+ * brand-new conversation with no messages. [unreadCount] is the caller's server-capped unread count
+ * (`chat-unread-badge`; 0 = read, no badge).
  */
 data class ConversationRow(
     val conversationId: String,
@@ -17,6 +18,7 @@ data class ConversationRow(
     val partnerDisplayName: String,
     val partnerIsPremium: Boolean,
     val lastMessageAtIso: String?,
+    val unreadCount: Int,
 )
 
 /** The handle of the backend's COALESCE mask for a shadow-banned / deleted partner (`chat-conversations`). It
@@ -41,6 +43,7 @@ private fun ConversationListItemDto.toRow(): ConversationRow =
         partnerDisplayName = partner.displayName,
         partnerIsPremium = partner.isPremium,
         lastMessageAtIso = conversation.lastMessageAt,
+        unreadCount = unreadCount,
     )
 
 /**

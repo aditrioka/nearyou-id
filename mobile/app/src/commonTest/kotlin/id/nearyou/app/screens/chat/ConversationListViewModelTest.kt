@@ -6,6 +6,7 @@ import id.nearyou.app.chat.ConversationListOutcome
 import id.nearyou.app.chat.ConversationsFlow
 import id.nearyou.app.chat.FakeConversationsFlow
 import id.nearyou.app.chat.PartnerProfileDto
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -43,11 +44,14 @@ class ConversationListViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun item(id: String) =
-        ConversationListItemDto(
-            conversation = ConversationDto(id = id, createdAt = "2026-06-01T10:00:00Z", lastMessageAt = "2026-06-02T11:00:00Z"),
-            partner = PartnerProfileDto(id = "partner-uuid-$id", username = "u$id", displayName = "D$id", isPremium = false),
-        )
+    private fun item(
+        id: String,
+        unread: Int = 0,
+    ) = ConversationListItemDto(
+        conversation = ConversationDto(id = id, createdAt = "2026-06-01T10:00:00Z", lastMessageAt = "2026-06-02T11:00:00Z"),
+        partner = PartnerProfileDto(id = "partner-uuid-$id", username = "u$id", displayName = "D$id", isPremium = false),
+        unreadCount = unread,
+    )
 
     private fun loadedFlow(vararg ids: String) =
         FakeConversationsFlow(outcome = ConversationListOutcome.Loaded(ids.map { item(it) }, nextCursor = null))
@@ -109,6 +113,109 @@ class ConversationListViewModelTest {
             vm.uiState.value is ConversationListUiState.Content,
             "a fresh collector still sees the retained Content (not reset to Loading)",
         )
+    }
+
+    // chat-unread-badge (design D4)
+
+    private fun ConversationListViewModel.unreadById(): Map<String, Int> =
+        (uiState.value as ConversationListUiState.Content).rows.associate { it.conversationId to it.unreadCount }
+
+    @Test
+    fun `tapping a row zeroes its unread count and leaves the other rows alone`() {
+        val flow = FakeConversationsFlow(outcome = ConversationListOutcome.Loaded(listOf(item("c1", 2), item("c2", 5)), null))
+        val vm = ConversationListViewModel(flow)
+        vm.activateUiState()
+        assertEquals(mapOf("c1" to 2, "c2" to 5), vm.unreadById())
+        vm.onThreadOpened("c1")
+        assertEquals(mapOf("c1" to 0, "c2" to 5), vm.unreadById(), "only the opened row clears")
+        assertEquals(1, flow.loadInvocationCount, "the local clear issues no request")
+    }
+
+    @Test
+    fun `the first resume does not double-fetch`() {
+        val flow = loadedFlow("c1")
+        val vm = ConversationListViewModel(flow)
+        vm.onResumed()
+        assertEquals(1, flow.loadInvocationCount, "the construction load covers the first ON_RESUME")
+    }
+
+    @Test
+    fun `a later resume re-reads silently and the server counts replace the local clear`() {
+        val flow = FakeConversationsFlow(outcome = ConversationListOutcome.Loaded(listOf(item("c1", 2), item("c2", 5)), null))
+        val vm = ConversationListViewModel(flow)
+        val refreshing = mutableListOf<Boolean>()
+        val states = mutableListOf<ConversationListUiState>()
+        CoroutineScope(Dispatchers.Main).launch { vm.isRefreshing.collect { refreshing.add(it) } }
+        CoroutineScope(Dispatchers.Main).launch { vm.uiState.collect { states.add(it) } }
+        vm.onResumed()
+        vm.onThreadOpened("c1")
+        flow.outcome = ConversationListOutcome.Loaded(listOf(item("c1", 0), item("c2", 6)), null)
+        vm.onResumed()
+        assertEquals(2, flow.loadInvocationCount, "the second resume re-reads page 1")
+        assertEquals(mapOf("c1" to 0, "c2" to 6), vm.unreadById(), "the server's counts replace the retained list")
+        assertTrue(refreshing.none { it }, "the silent re-read never shows the pull indicator")
+        val firstContent = states.indexOfFirst { it is ConversationListUiState.Content }
+        assertTrue(
+            states.drop(firstContent).all { it is ConversationListUiState.Content },
+            "the list stays mounted: no return to Loading",
+        )
+    }
+
+    @Test
+    fun `a failed silent re-read keeps the retained list`() {
+        // Both failure outcomes the spec names: a transport failure and a retryable server error.
+        for (failure in listOf(ConversationListOutcome.NetworkError, ConversationListOutcome.Error)) {
+            val flow = FakeConversationsFlow(outcome = ConversationListOutcome.Loaded(listOf(item("c1", 2)), null))
+            val vm = ConversationListViewModel(flow)
+            vm.activateUiState()
+            vm.onResumed()
+            flow.outcome = failure
+            vm.onResumed()
+            assertEquals(2, flow.loadInvocationCount)
+            assertEquals(mapOf("c1" to 2), vm.unreadById(), "a background $failure never swaps content for the error state")
+        }
+    }
+
+    @Test
+    fun `a resume during an in-flight silent re-read is absorbed`() {
+        // The second load (the first silent re-read) suspends, so the third resume lands while it is in flight.
+        val flow = FakeConversationsFlow(outcome = ConversationListOutcome.Loaded(listOf(item("c1", 1)), null), suspendFromCall = 2)
+        val vm = ConversationListViewModel(flow)
+        vm.onResumed()
+        vm.onResumed()
+        vm.onResumed()
+        assertEquals(2, flow.loadInvocationCount, "the in-flight re-read absorbs the extra resume")
+    }
+
+    @Test
+    fun `a read in flight at the tap does not restore the cleared badge`() {
+        val flow = FakeConversationsFlow(outcome = ConversationListOutcome.Loaded(listOf(item("c1", 2), item("c2", 5)), null))
+        val vm = ConversationListViewModel(flow)
+        vm.activateUiState()
+        vm.onResumed()
+        val gate = CompletableDeferred<Unit>()
+        flow.loadGate = gate
+        vm.onResumed() // a silent re-read is in flight, answered with the pre-tap counts
+        vm.onThreadOpened("c1")
+        gate.complete(Unit)
+        assertEquals(mapOf("c1" to 0, "c2" to 5), vm.unreadById(), "the pre-tap snapshot keeps the tapped row cleared")
+
+        flow.loadGate = null
+        flow.outcome = ConversationListOutcome.Loaded(listOf(item("c1", 1), item("c2", 5)), null)
+        vm.onResumed()
+        assertEquals(mapOf("c1" to 1, "c2" to 5), vm.unreadById(), "a read issued after the tap is trusted")
+    }
+
+    @Test
+    fun `a pull during a silent re-read is absorbed`() {
+        val flow = FakeConversationsFlow(outcome = ConversationListOutcome.Loaded(listOf(item("c1", 1)), null))
+        val vm = ConversationListViewModel(flow)
+        vm.onResumed()
+        flow.loadGate = CompletableDeferred()
+        vm.onResumed()
+        vm.reload()
+        assertEquals(2, flow.loadInvocationCount, "one page-1 read at a time")
+        assertEquals(false, vm.isRefreshing.value, "the absorbed pull shows no indicator")
     }
 
     // Activates the WhileSubscribed(5000) uiState share (on the Unconfined Main) so uiState.value reflects

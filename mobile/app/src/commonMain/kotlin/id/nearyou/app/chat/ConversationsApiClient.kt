@@ -45,13 +45,15 @@ data class PartnerProfileDto(
 
 /**
  * One conversation-list item, mirroring the shipped `ConversationListItemDto` — a **NESTED** shape
- * (`{ "conversation": {…}, "partner": {…} }`), NOT a flattened row. A test asserts the nesting parses
- * field-by-field (the Nearby D10 casing trap).
+ * (`{ "conversation": {…}, "partner": {…}, "unread_count": n }`), NOT a flattened row. A test asserts the nesting
+ * parses field-by-field (the Nearby D10 casing trap). [unreadCount] is the caller's item-level unread count
+ * (`chat-unread-badge`; capped at 100 server-side), 0 when absent.
  */
 @Serializable
 data class ConversationListItemDto(
     val conversation: ConversationDto,
     val partner: PartnerProfileDto,
+    @SerialName("unread_count") val unreadCount: Int = 0,
 )
 
 /**

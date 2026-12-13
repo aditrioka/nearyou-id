@@ -1,9 +1,17 @@
 package id.nearyou.app.screens.chat
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -12,6 +20,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.chat.ChatFlow
@@ -54,6 +69,7 @@ import org.robolectric.annotation.Config
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
@@ -76,10 +92,14 @@ private fun item(
     lastMessageAt: String? = "2026-06-02T11:00:00Z",
     username: String = "dewi.kuliner",
     isPremium: Boolean = false,
+    unread: Int = 0,
 ) = ConversationListItemDto(
     conversation = ConversationDto(id = id, createdAt = "2026-06-01T10:00:00Z", lastMessageAt = lastMessageAt),
     partner = PartnerProfileDto(id = PARTNER_UUID, username = username, displayName = displayName, isPremium = isPremium),
+    unreadCount = unread,
 )
+
+private fun unreadDescription(count: Int) = "$count pesan belum dibaca"
 
 /**
  * Render coverage of `ConversationListScreen` via the Robolectric CMP runner (task 12.4). The
@@ -312,6 +332,130 @@ class ConversationListScreenTest {
         }
     }
 
+    // --- chat-unread-badge (mockup frame 2 "badge jumlah belum dibaca") ---
+
+    @Test
+    fun unreadRow_showsTheCountBadge_withItsDescription_andAPrimaryBoldTime() {
+        installKoin(ConversationListOutcome.Loaded(listOf(item("c1", unread = 3)), null))
+        var primary = Color.Unspecified
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        primary = MaterialTheme.colorScheme.primary
+                        ConversationListScreen(onBack = {}, onOpenThread = {})
+                    }
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true).assertContentDescriptionEquals(unreadDescription(3))
+            onNode(hasText("3") and hasAnyAncestor(hasTestTag(CONVERSATION_ROW_UNREAD_TAG)), useUnmergedTree = true).assertExists()
+            val time = onNodeWithTag(CONVERSATION_ROW_TIME_TAG, useUnmergedTree = true).textStyle()
+            assertEquals(primary, time.color, "the unread time is primary")
+            assertEquals(FontWeight.Bold, time.fontWeight, "the unread time is bold")
+        }
+    }
+
+    @Test
+    fun readRow_showsNoBadge_andAMutedTime() {
+        installKoin(ConversationListOutcome.Loaded(listOf(item("c1", unread = 0)), null))
+        var muted = Color.Unspecified
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        muted = MaterialTheme.colorScheme.onSurfaceVariant
+                        ConversationListScreen(onBack = {}, onOpenThread = {})
+                    }
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true).assertDoesNotExist()
+            val time = onNodeWithTag(CONVERSATION_ROW_TIME_TAG, useUnmergedTree = true).textStyle()
+            assertEquals(muted, time.color, "a read row keeps the shipped onSurfaceVariant time")
+            assertNotEquals(FontWeight.Bold, time.fontWeight, "a read row's time is not bold")
+        }
+    }
+
+    @Test
+    fun countOver99_rendersTheOverflowLabel() {
+        installKoin(ConversationListOutcome.Loaded(listOf(item("c1", unread = 100)), null))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNode(hasText("99+") and hasAnyAncestor(hasTestTag(CONVERSATION_ROW_UNREAD_TAG)), useUnmergedTree = true).assertExists()
+            onNodeWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true)
+                .assertContentDescriptionEquals("Lebih dari 99 pesan belum dibaca")
+        }
+    }
+
+    @Test
+    fun countOf99_stillRendersTheExactCount() {
+        installKoin(ConversationListOutcome.Loaded(listOf(item("c1", unread = 99)), null))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNode(hasText("99") and hasAnyAncestor(hasTestTag(CONVERSATION_ROW_UNREAD_TAG)), useUnmergedTree = true).assertExists()
+            onNodeWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true).assertContentDescriptionEquals(unreadDescription(99))
+        }
+    }
+
+    @Test
+    fun rowTap_clearsThatRowsBadge_andOpensTheThread() {
+        installKoin(
+            ConversationListOutcome.Loaded(
+                listOf(item("c1", unread = 2), item("c2", displayName = "Raka Pratama", username = "raka.jkt", unread = 5)),
+                null,
+            ),
+        )
+        var tapped: ConversationRow? = null
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = { tapped = it }) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().size == 2 }
+            onAllNodesWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true).assertCountEquals(2)
+            onNodeWithText("Dewi Lestari").performClick()
+            waitForIdle()
+            assertEquals("c1", tapped?.conversationId)
+            onAllNodesWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true).assertCountEquals(1)
+            onNodeWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true).assertContentDescriptionEquals(unreadDescription(5))
+            assertEquals(1, fake.loadInvocationCount, "the clear is local: no request")
+        }
+    }
+
+    // The list forwards ON_RESUME to the VM: the first resume is the construction load, a return re-reads (the
+    // AppShellScreenTest LifecycleRegistry idiom).
+    @Test
+    fun list_reReadsOnLifecycleResume_skippingTheFirstResume() {
+        installKoin(ConversationListOutcome.Loaded(listOf(item("c1", unread = 2)), null))
+        val owner =
+            object : LifecycleOwner {
+                val registry = LifecycleRegistry.createUnsafe(this)
+
+                override val lifecycle: Lifecycle get() = registry
+            }
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                    KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } }
+                }
+            }
+            owner.registry.currentState = Lifecycle.State.RESUMED
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(1, fake.loadInvocationCount, "the construction load only: the first resume is skipped")
+
+            // The partner's messages were read on another device; the user comes back to the list.
+            fake.outcome = ConversationListOutcome.Loaded(listOf(item("c1", unread = 0)), null)
+            owner.registry.currentState = Lifecycle.State.STARTED
+            owner.registry.currentState = Lifecycle.State.RESUMED
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+            }
+            assertEquals(2, fake.loadInvocationCount, "the return re-read page 1 once")
+        }
+    }
+
     @Test
     fun initialLoad_showsExactlyOneLoadingIndicator() {
         installKoin(suspendForever = true)
@@ -322,4 +466,11 @@ class ConversationListScreenTest {
             assertEquals(1, onAllNodesWithTag(CONVERSATION_LIST_TAG).fetchSemanticsNodes().size)
         }
     }
+}
+
+// The style a Text node resolved to: M3 Text merges its color/fontWeight arguments into the laid-out style.
+private fun SemanticsNodeInteraction.textStyle(): TextStyle {
+    val results = mutableListOf<TextLayoutResult>()
+    fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+    return results.first().layoutInput.style
 }

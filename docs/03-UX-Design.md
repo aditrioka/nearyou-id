@@ -232,6 +232,12 @@ Toggle "Tampilkan preview pesan chat di notifikasi", default OFF; ON then body =
 
 ---
 
+## Chat List Unread Badge
+
+Each Pesan row with unread messages shows an unread count badge under its time label (mockup frame 2), and that time label turns primary and bold. The badge is the M3 `Badge` in `primary`, and a count over 99 reads "99+" (a screen reader hears "Lebih dari 99 pesan belum dibaca"). Unread means the partner's messages since you last had the thread open. A moderator-removed message, a partner you blocked or who blocked you, and a shadow-banned partner never add to it. Opening a thread marks it read, and so does a message that arrives while it is open. The badge is gone when you return to the list, and the list re-reads on every return. There are no read receipts: the partner never learns when you read (`chat-unread-badge`).
+
+---
+
 ## Chat Context Card UX
 
 **Edit history navigation**:
