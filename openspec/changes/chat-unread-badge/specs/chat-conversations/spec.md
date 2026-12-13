@@ -7,7 +7,7 @@ Every conversation row that `GET /api/v1/conversations` and `GET /api/v1/convers
 - `redacted_at IS NULL` (a moderator-redacted message never counts);
 - `created_at > ` the caller's `conversation_participants.last_read_at`, or any `created_at` while that value is NULL (never marked read).
 
-The bound SHALL be written `created_at > COALESCE(last_read_at, '-infinity')` so the `(…, created_at)` index serves it as a range; an `IS NULL OR` form would scan the whole history of a caught-up conversation.
+The bound SHALL be written `created_at > COALESCE(last_read_at, '-infinity')` so `chat_messages_conv_idx (conversation_id, created_at DESC)` serves it as a range; an `IS NULL OR` form would scan the whole history of a caught-up conversation. The partner SHALL be matched as `sender_id <> caller` (one other sender in a 1:1 conversation), so the plan never uses `chat_messages_sender_idx` and the walk never spans the partner's messages in other conversations.
 
 `unread_count` SHALL be `0` when either of these holds:
 - A `user_blocks` row exists in EITHER direction between the caller and the partner. The query SHALL use the canonical bidirectional pair (`blocker_id = caller AND blocked_id = partner` OR `blocker_id = partner AND blocked_id = caller`). The conversation row itself still surfaces, per § "List-conversations endpoint".
@@ -72,7 +72,7 @@ The count SHALL be capped at 100: a value of 100 means "100 or more". The partne
 #### Scenario: The unread bound is served by the index
 
 - **WHEN** the list SELECT is planned (EXPLAIN, sequential scans disabled)
-- **THEN** the unread subquery's `created_at > COALESCE(last_read_at, '-infinity')` bound appears in an index condition AND no filter references `last_read_at`
+- **THEN** the unread subquery's `created_at > COALESCE(last_read_at, '-infinity')` bound appears in an index condition on `chat_messages_conv_idx` AND no filter references `last_read_at` AND `chat_messages_sender_idx` is not used
 
 ### Requirement: Mark-conversation-read endpoint
 
@@ -129,7 +129,7 @@ The endpoint SHALL NOT check `user_blocks`: marking one's own history read is pe
 
 ### Requirement: PATCH /api/v1/chat/{conversation_id}/read is NOT rate-limited at the per-endpoint layer
 
-The mark-conversation-read endpoint MUST NOT call `RateLimiter.tryAcquire`. It is an idempotent UPDATE of the caller's own participant row with no fan-out (no notification, no broadcast, no other user's row), like the chat GET endpoints that are also not rate-limited.
+The mark-conversation-read endpoint MUST NOT call `RateLimiter.tryAcquire`. It is an UPDATE of the caller's own participant row, idempotent in effect, with no fan-out (no notification, no broadcast, no other user's row), like `PATCH /api/v1/notifications/{id}/read`. Each call writes that one row (a primary-key update), even when nothing is unread; the blast radius stays the caller's own row.
 
 #### Scenario: Mark-read unaffected by the daily chat send cap
 

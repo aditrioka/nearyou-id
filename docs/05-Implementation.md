@@ -1230,7 +1230,7 @@ First CHECK prevents fully empty messages (snapshot term keeps historical rows v
 
 `conversation_participants.last_read_at` (V15) is the caller's read cursor. The V15 column comment's "future chat-read-receipts change" is this one; there are no read receipts, so a partner's `last_read_at` is never serialized.
 
-**Mark read**: `PATCH /api/v1/chat/:conversation_id/read` returns `204`. An unknown conversation and a non-active participant both get the same bodiless `404`. The route is not rate-limited and runs no block check.
+**Mark read**: `PATCH /api/v1/chat/:conversation_id/read` returns `204`. An unknown conversation and a non-active participant both get the same bodiless `404`. The route is not rate-limited and runs no block check. Each call writes the caller's own participant row (a primary-key update, no fan-out), even when nothing is unread.
 
 ```sql
 UPDATE conversation_participants
@@ -1250,7 +1250,7 @@ CASE
   ELSE (SELECT COUNT(*) FROM (
           SELECT 1 FROM chat_messages cm
            WHERE cm.conversation_id = c.id
-             AND cm.sender_id = other.user_id
+             AND cm.sender_id <> me.user_id      -- the partner (1:1); keeps sender_idx out of the plan
              AND cm.redacted_at IS NULL
              AND cm.created_at > COALESCE(me.last_read_at, '-infinity'::timestamptz)
            LIMIT 100) unread)
@@ -1264,7 +1264,7 @@ What counts:
 - A shadow-banned partner counts 0, the same raw-`users` predicate the message list uses to hide that sender.
 - The count caps at 100, and the client shows "99+".
 
-`chat_messages_conv_idx (conversation_id, created_at DESC)` (or `chat_messages_sender_idx (sender_id, created_at DESC)`) serves the range scan: the `COALESCE(..., '-infinity')` bound keeps `created_at` in the index condition, where an `IS NULL OR` form would demote it to a per-row filter over the whole history. `created_at` is `NOT NULL`, so the two forms count the same rows. The mobile thread calls mark-read after each successful history load and after each partner realtime message.
+`chat_messages_conv_idx (conversation_id, created_at DESC)` serves the range scan. The partner is matched as `sender_id <> me.user_id` (a 1:1 conversation has one other sender), which keeps `chat_messages_sender_idx` out of the plan, so the walk never spans the partner's sends in other conversations. The `COALESCE(..., '-infinity')` bound keeps `created_at` in the index condition, where an `IS NULL OR` form would demote it to a per-row filter over the whole history. `created_at` is `NOT NULL`, so the two forms count the same rows. The mobile thread calls mark-read after each successful history load and after each partner realtime message.
 
 ### Block Enforcement in Chat
 

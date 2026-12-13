@@ -497,6 +497,9 @@ class ChatUnreadRouteTest : StringSpec({
                 val lines = plan.lines()
                 withClue(plan.toString()) {
                     lines.any { it.contains("Index Cond") && it.contains("created_at >") } shouldBe true
+                    // The partner match (sender_id <> me) keeps the sender index out: the walk stays in this conversation.
+                    lines.any { it.contains("chat_messages_conv_idx") } shouldBe true
+                    lines.none { it.contains("chat_messages_sender_idx") } shouldBe true
                     lines.none { it.contains("Filter") && it.contains("last_read_at") } shouldBe true
                 }
             } finally {

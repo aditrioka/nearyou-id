@@ -47,19 +47,19 @@ CASE
   ELSE (SELECT COUNT(*) FROM (
           SELECT 1 FROM chat_messages cm
            WHERE cm.conversation_id = c.id
-             AND cm.sender_id = other.user_id
+             AND cm.sender_id <> me.user_id
              AND cm.redacted_at IS NULL
              AND cm.created_at > COALESCE(me.last_read_at, '-infinity'::timestamptz)
            LIMIT 100) unread)
 END AS unread_count
 ```
 
-- **Partner-only:** `sender_id = other.user_id`. Own messages never count.
+- **Partner-only:** `sender_id <> me.user_id`, which in a 1:1 conversation is the partner. Own messages never count. The inequality is deliberate: no index serves it, so the planner cannot pick `chat_messages_sender_idx` and walk the partner's sends in every other conversation (an abusive partner could otherwise slow the caller's list).
 - **Redacted messages don't count.** A moderator-removed message has no content to read; a badge for a placeholder misleads.
 - **Block → 0**, in either direction, with the canonical bidirectional `user_blocks` pair. The list still surfaces the conversation (history-readable contract unchanged). After a block nobody can send, so the badge would only nudge the user toward someone they blocked. It also shows no message the viewer can't already see. Zeroing on a block where the partner blocked the viewer reveals nothing new: the viewer's send already returns 403.
 - **Shadow-banned partner → 0.** Same raw-`users` predicate `listMessages` uses (`is_shadow_banned = TRUE`), so the count can never exceed what the thread shows. A non-zero count for a hidden sender would be a shadow-ban oracle. A deleted (non-shadow-banned) partner's messages still count, as the thread still shows them.
 - **Capped at 100** (`LIMIT 100` inside the count). The per-row cost stays bounded at 50 rows × ≤100 index entries. The client renders `>99` as "99+".
-- **Index:** `chat_messages_conv_idx (conversation_id, created_at DESC)` (or the sender twin) gives a range scan on `created_at > COALESCE(last_read_at, '-infinity')`. The bound must stay sargable: an `IS NULL OR created_at > …` form puts `created_at` in a per-row filter and walks the whole history of a caught-up conversation. A DB test pins the index condition. No migration, and no V46 claim.
+- **Index:** `chat_messages_conv_idx (conversation_id, created_at DESC)` gives a range scan on `created_at > COALESCE(last_read_at, '-infinity')`. The bound must stay sargable: an `IS NULL OR created_at > …` form puts `created_at` in a per-row filter and walks the whole history of a caught-up conversation. A DB test pins the index condition. No migration, and no V46 claim.
 - **Alternatives:**
   - `LEFT JOIN LATERAL` with an aggregate is equivalent but harder to read.
   - A separate `GET /chat/unread-counts` endpoint costs the client a second request and a merge.

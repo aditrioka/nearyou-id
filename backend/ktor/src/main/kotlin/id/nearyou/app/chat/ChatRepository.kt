@@ -28,7 +28,14 @@ const val UNREAD_COUNT_CAP: Int = 100
  * `unread_count` (chat-unread-badge, design D1): the partner's unredacted messages after the caller's
  * `last_read_at` (all of them while it is NULL), capped at 100. A block in either direction, or a shadow-banned
  * partner (the same raw-`users` predicate [ChatRepository.listMessages] uses to hide that sender), counts 0, so the
- * badge never exceeds what the thread shows. Served by `chat_messages_conv_idx (conversation_id, created_at DESC)`.
+ * badge never exceeds what the thread shows. Served by `chat_messages_conv_idx (conversation_id, created_at DESC)`:
+ * the partner is matched as `sender_id <> me` (a 1:1 conversation has one other sender), which no index can serve, so
+ * the planner cannot pick `chat_messages_sender_idx` and walk the partner's sends in every other conversation. The
+ * walk is then bounded by this conversation's messages since `last_read_at`.
+ *
+ * Lint note: the unread CASE reads `users` and `chat_messages`, and the query passes `BlockExclusionJoinRule` only
+ * because that CASE carries the bidirectional `user_blocks` pair. Any further protected-table read added here (a
+ * last-message preview, say) needs its own block AND shadow-ban predicate: the rule will not flag its absence.
  */
 // internal: ChatUnreadRouteTest plans it to pin the unread subquery's index condition.
 internal val CONVERSATION_LIST_SELECT: String =
@@ -51,7 +58,7 @@ internal val CONVERSATION_LIST_SELECT: String =
              ELSE (SELECT COUNT(*) FROM (
                      SELECT 1 FROM chat_messages cm
                       WHERE cm.conversation_id = c.id
-                        AND cm.sender_id = other.user_id
+                        AND cm.sender_id <> me.user_id
                         AND cm.redacted_at IS NULL
                         AND cm.created_at > COALESCE(me.last_read_at, '-infinity'::timestamptz)
                       LIMIT $UNREAD_COUNT_CAP) unread)
@@ -333,6 +340,10 @@ open class ChatRepository(
      * ponytail: server clock, not a client-supplied bound. A send whose transaction started before this `NOW()` but
      * commits after it lands at or below `last_read_at` (a milliseconds window; the open thread still shows it via
      * realtime). Upgrade path: take the newest rendered message id and bound by its `created_at`.
+     *
+     * ponytail: every call writes a new row version, even when nothing is unread (not rate-limited, by spec). The
+     * blast radius is the caller's own row: a primary-key HOT update (`last_read_at` is unindexed), no fan-out. If a
+     * client ever loops it, skip the write when no partner message is newer than `last_read_at`.
      */
     fun markRead(
         conversationId: UUID,
