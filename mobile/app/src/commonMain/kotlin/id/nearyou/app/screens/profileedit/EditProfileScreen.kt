@@ -19,7 +19,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -38,12 +37,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.data.profile.ProfileEditFlow
 import id.nearyou.app.profile.ProfileFlow
+import id.nearyou.app.ui.components.CloseNavigationIcon
 import id.nearyou.app.ui.components.LetterAvatar
 import id.nearyou.app.ui.components.ListErrorState
 import id.nearyou.resources.generated.resources.Res
-import id.nearyou.resources.generated.resources.cta_close
 import id.nearyou.resources.generated.resources.cta_save_edit
-import id.nearyou.resources.generated.resources.ic_action_clear
 import id.nearyou.resources.generated.resources.ic_privacy_shield
 import id.nearyou.resources.generated.resources.profile_edit_bio_counter
 import id.nearyou.resources.generated.resources.profile_edit_bio_label
@@ -101,12 +99,7 @@ fun EditProfileScreen(
             TopAppBar(
                 title = { Text(text = stringResource(Res.string.profile_edit_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.testTag(EDIT_PROFILE_CLOSE_TAG)) {
-                        Icon(
-                            painter = painterResource(Res.drawable.ic_action_clear),
-                            contentDescription = stringResource(Res.string.cta_close),
-                        )
-                    }
+                    CloseNavigationIcon(onClick = onBack, modifier = Modifier.testTag(EDIT_PROFILE_CLOSE_TAG))
                 },
                 actions = {
                     if (uiState.phase == EditProfilePhase.Editing) {

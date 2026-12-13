@@ -18,6 +18,7 @@ import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
 import id.nearyou.app.data.post.PostDeleteRepository
+import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.image.FakeImagePicker
@@ -101,6 +102,7 @@ class HomeScreenFabTest {
                     single<ImageUploader> { FakeImageUploadRepository() }
                     single<ProfileFlow> { FakeProfileFlow() }
                     single<SelfUserIdProvider> { FakeSelfUserIdProvider("self-id") }
+                    single { SelfProfileCache() }
                     // HomeRoute now maps to the AppShellScreen section shell, whose unread badge injects a
                     // NotificationsFlow (empty/0 fake — these tests exercise the Home section, not the badge).
                     single<NotificationsFlow> { FakeNotificationsFlow() }

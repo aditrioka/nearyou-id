@@ -128,8 +128,12 @@ class PostCreationSourceGuardTest {
         assertTrue(provider.contains("rememberSaveable { mutableIntStateOf(0) }"), "the HomeRoute entry holds a saveable key")
         assertTrue(provider.contains("feedReloadKey = feedReloadKey"), "the key is passed down to the shell")
         assertTrue(
-            Regex("""postCreated\.value = true\s+backStack\.removeLastOrNull\(\)""").containsMatchIn(provider),
+            Regex("""postCreated\.value = true\s+pop\(\)""").containsMatchIn(provider),
             "onPostCreated raises the signal, then pops the composer",
+        )
+        assertTrue(
+            provider.contains("if (backStack.lastOrNull() == PostCreationRoute) backStack.removeLastOrNull()"),
+            "the composer pops only while it is on top, so a submit landing after ✕ cannot pop HomeRoute",
         )
         val feedViewModels =
             listOf("Nearby", "Global").map {

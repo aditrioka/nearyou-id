@@ -19,12 +19,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -41,10 +42,10 @@ import id.nearyou.app.billing.PremiumEntitlementSession
 import id.nearyou.app.infra.revenuecat.PaywallPeriod
 import id.nearyou.app.infra.revenuecat.PurchaseController
 import id.nearyou.app.screens.routing.PaywallEntry
+import id.nearyou.app.ui.components.CloseNavigationIcon
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_activate_premium
 import id.nearyou.resources.generated.resources.cta_close
-import id.nearyou.resources.generated.resources.ic_action_clear
 import id.nearyou.resources.generated.resources.ic_premium_star
 import id.nearyou.resources.generated.resources.ic_workspace_premium
 import id.nearyou.resources.generated.resources.paywall_benefit_hide_distance
@@ -141,12 +142,9 @@ fun PaywallScreen(
 @Composable
 private fun PaywallTopBar(onClose: () -> Unit) {
     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-        IconButton(onClick = onClose, modifier = Modifier.testTag(PAYWALL_CLOSE_TAG)) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_action_clear),
-                contentDescription = stringResource(Res.string.cta_close),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        // The frame-17 ✕ keeps its onSurfaceVariant tint: the shared icon takes the ambient content color.
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
+            CloseNavigationIcon(onClick = onClose, modifier = Modifier.testTag(PAYWALL_CLOSE_TAG))
         }
     }
 }

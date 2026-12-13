@@ -52,7 +52,8 @@ import org.koin.compose.koinInject
  *    identity → `replaceAll(SignInRoute)`.
  *  - [ConsentRoute] → [ConsentScreen] — done (Success or post-failure skip) → `replaceAll(HomeRoute)`.
  *  - [PostCreationRoute] → [PostCreationScreen] — success → raise `postCreated` + `removeLastOrNull()`; the
- *    [HomeRoute] entry consumes the flag into its feed reload key, so Nearby + Global re-fetch page 1 (#173).
+ *    [HomeRoute] entry consumes the flag into its feed reload key, so Nearby + Global re-fetch page 1 (#173);
+ *    the app bar ✕ → `removeLastOrNull()` only (no reload signal).
  *  - [PostDetailRoute] → [PostDetailScreen] — back → `removeLastOrNull()` (pop off the root stack).
  *
  * Adding a new screen requires only declaring its `NavKey` (NavKeys.kt) + one `entry<…>` mapping
@@ -180,15 +181,18 @@ fun appEntryProvider(
             ConsentScreen(onDone = { backStack.replaceAll(HomeRoute) })
         }
         entry<PostCreationRoute> {
-            // `removeLastOrNull()` is size-safe by construction: PostCreationRoute is only ever appended
-            // ATOP HomeRoute (the home-surface FAB), so popping it leaves HomeRoute — never an empty stack
-            // (which NavDisplay would reject). No defensive size guard is added, so a future misuse that
-            // makes PostCreationRoute the sole entry fails loudly rather than silently no-op'ing.
+            // PostCreationRoute is only ever appended ATOP HomeRoute (the home-surface FAB), so popping it
+            // leaves HomeRoute. Both pops are guarded on this entry still being on top: a submit landing after
+            // the app bar ✕ (the VM outlives the pop during the exit transition) must not pop HomeRoute and
+            // leave NavDisplay an empty stack — the same guard as the EditPostRoute entry below.
+            val pop = { if (backStack.lastOrNull() == PostCreationRoute) backStack.removeLastOrNull() }
             PostCreationScreen(
+                // The app bar ✕ (#574) leaves without a post: a plain pop, no feed-reload signal.
+                onClose = { pop() },
                 // Raise the post-created signal BEFORE popping, so the HomeRoute entry sees it as it re-enters.
                 onPostCreated = {
                     postCreated.value = true
-                    backStack.removeLastOrNull()
+                    pop()
                 },
                 // The composer's two gates name their entry: IMAGE_ATTACH (a Free viewer tapping attach,
                 // image-attached-posts) and POST_CAP (the 10/day cap dialog, cap-upsell-parity). The
