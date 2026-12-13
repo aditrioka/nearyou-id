@@ -384,7 +384,7 @@ Endpoint `/account/export` returns JSON + CSV ZIP:
 | Replies given | Yes | CSV | content + parent_post_id + timestamp |
 | Follow list | Yes | CSV | user_id hash + timestamp |
 | Block list | Yes | CSV | blocked_id hash + timestamp |
-| Chat messages (sent + received) | Yes | CSV | conversation_id + content + timestamp + peer_id_hash + `redacted`. A message an admin redacted (§ chat tombstone rationale) is exported with empty content and `redacted = true` for **both** participants, matching the chat data plane; the redacted text never leaves the database (operator decision 2026-12-13, #659) |
+| Chat messages (sent + received) | Yes | CSV | conversation_id + content + timestamp + peer_id_hash + `redacted`. A message an admin redacted (§ chat tombstone rationale) is exported with empty content and `redacted = true` for **both** participants, matching the chat data plane; the redacted text never leaves the database (operator decision 2026-12-13, #659). A message from a currently shadow-banned sender is exported only to that sender, the chat data plane's visibility rule, so the recipient's archive can't reveal the peer's shadow ban |
 | Reports submitted by the user | Yes | CSV | target_id_hash + reason + timestamp |
 | Notifications received | Yes | CSV | type + target + timestamp + read state |
 | Reports received about the user | No | - | Out of scope (affects third parties) |

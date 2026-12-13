@@ -79,7 +79,16 @@ Rejected options:
 - (b) The sender keeps their own redacted text. It is arguably their personal data, but redaction exists for third-party PII and doxxing, and the sender re-obtaining it defeats the takedown.
 - (c) Document the leak.
 
+### D8 — Chat export applies the data plane's shadow-ban visibility rule (found while reviewing)
+
+`ChatRepository.listMessages` filters `cm.sender_id = :viewer OR NOT EXISTS (users u WHERE u.id = cm.sender_id AND u.is_shadow_banned)`. A recipient never sees a shadow-banned sender's messages, and the sender always sees their own. The export read had no such filter. A recipient's `chat_messages.csv` therefore held "received" rows the app never showed, which is an exact oracle for that peer's shadow ban (docs/06 § Shadow Ban: invisible to others).
+
+`SQL_CHAT` now carries the same predicate, bound to the requester. It is current state, like the data plane, so a lifted shadow ban releases the messages in both places at once. It reads raw `users`, not `visible_users`, because `visible_users` would also drop a tombstoned sender's messages, which stay visible in-app ("Akun Dihapus").
+
+It is the same query this change already edits, in the same file, with no migration, so it is fixed in this PR under "Also fixed".
+
 ## Risks / Trade-offs
 
 - **Pre-V41 queue rows are invisible.** Accepted: the data is pre-launch synthetic and the log is immutable.
 - **An appeal decision older than the notification retention window drops out of `notifications.csv`.** Accepted. The matrix never listed appeal decisions as a category, and the export reflects what the user's notification feed holds.
+- **A weaker shadow-ban hint remains in `follows.csv`.** The in-app follow lists filter through `visible_users`, but the export lists every follow edge (hashed ids and timestamps). A count or timestamp mismatch hints that some follower is shadow-banned, though not who. This is pre-existing, outside the chat and moderation reads this change edits, and needs a product call on whether own-relationship categories mirror in-app visibility. It is filed as a follow-up.

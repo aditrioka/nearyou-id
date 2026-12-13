@@ -13,6 +13,8 @@
   - `chat_messages.csv` gets a trailing `redacted` column;
   - the README explains it.
 
+- [x] 2.2 (found while reviewing, design D8) `SQL_CHAT`: apply the data plane's shadow-ban visibility rule, `WHERE cm.sender_id = ? OR NOT EXISTS (… u.is_shadow_banned = TRUE)`, as a third bind. README: the moderation line lists the four labels and points to `notifications.csv` for appeal outcomes.
+
 ## 3. Docs
 
 - [x] 3.1 `docs/06-Security-Privacy.md` § Data Export Scope Matrix: the "Moderation actions applied to the user" row names the queue enforcement, the label mapping and the exclusions (shadow-ban incl. its lift, appeal decisions, deletion expedites). The "Chat messages" row names the redaction handling. The chat tombstone rationale notes that the export masks redactions too.
@@ -36,6 +38,7 @@
   - the other two messages are intact with `redacted = false`;
   - the redacted text appears in no archive file;
   - the `chat_messages.csv` header is exact and the redacted row's content field is empty.
+- [x] 4.4 Shadow-banned sender (same spec): the recipient's export holds only their own message, and the hidden text appears in no file of their archive. The shadow-banned sender's export holds both messages. `DataExportWorkerTest` 8.8 seeds the real queue shape (`moderation_queue_resolved` / `moderation_queue` / `after_state {resolution: shadow_ban_author, user_id}`) in place of the fictional `resolve_report` row.
 
 ## 5. Verification
 

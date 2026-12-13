@@ -22,6 +22,7 @@ A third defect turned up while reading the moderation-actions query. The stealth
   - any audit type added later, which becomes opt-in.
 - **Moderation actions: shadow-unban leak (found while reading).** The allowlist makes `user_shadow_unbanned` unreachable. The trailing guard also widens to `action_type NOT ILIKE '%shadow%'` as belt-and-suspenders, and a regression test asserts the lift is absent.
 - **Redacted chat (#659, operator decision 2026-12-13: option (a)).** The chat read masks a redacted message in SQL (`CASE WHEN cm.redacted_at IS NULL THEN cm.content END`) and adds `cm.redacted_at IS NOT NULL AS redacted`. Both participants' archives carry empty content and `redacted = true` for it, matching the chat data plane, and the redacted text never leaves the database on the export path. `chat_messages.csv` gains a trailing `redacted` column (`true`/`false`, like `notifications.csv`'s `read`), and the README explains it. The operator rejected the alternatives: (b) keeping the sender's own text, and (c) documenting the leak.
+- **Chat: a shadow-banned peer's messages (found by the security-lens review).** The chat data plane (`ChatRepository.listMessages`) shows a shadow-banned sender's messages only to that sender. The export read had no such rule, so the recipient's archive contained messages that never appeared in their app, revealing that this peer is shadow-banned. `SQL_CHAT` now applies the same rule: `cm.sender_id = {id} OR NOT EXISTS (shadow-banned sender)`. It uses current state, like the data plane, and reads raw `users` so a tombstoned sender's messages stay.
 - **Docs.** `docs/06-Security-Privacy.md` § Data Export Scope Matrix: the "Moderation actions applied to the user" row names the queue enforcement, the label mapping and the exclusions. The "Chat messages" row names the redaction handling.
 
 ## Capabilities
@@ -33,7 +34,7 @@ _None._
 ### Modified Capabilities
 
 - `account-data-export`, MODIFIED: the scope-matrix requirement now names the chat `redacted` marker, the moderation allowlist, and the shadow-ban lift.
-- `account-data-export`, ADDED: "Moderation actions are an enforcement allowlist that includes report-queue enforcement" (index-served, relabelled, stealth on every path) and "Redacted chat messages are exported masked with a redaction marker".
+- `account-data-export`, ADDED: "Moderation actions are an enforcement allowlist that includes report-queue enforcement" (index-served, relabelled, stealth on every path) and "Chat export applies the chat data plane redaction and shadow-ban rules" (redaction mask + a shadow-banned peer's messages withheld from the recipient).
 
 ## Impact
 

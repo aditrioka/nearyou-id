@@ -4,7 +4,7 @@
 
 The export archive — a ZIP of **JSON + CSV** files per the canonical Format column — SHALL include exactly the categories marked **Included** in `docs/06-Security-Privacy.md` § Data Export Scope Matrix (the canonical authority for this contract) and SHALL exclude those marked out of scope.
 
-**Included** (the requester's own data): user profile (name/bio/username, current state — JSON); username change history (own — CSV: old + new + changed_at); date of birth (JSON); hashed Google/Apple ID (JSON, self-reference); analytics-consent history (JSON); posts active (CSV — incl. the user's own `actual_location`, `city_name`, timestamp); posts soft-deleted in grace (CSV, marked `deleted_at`); post edit history (own — CSV, all versions); likes given (CSV); replies given (CSV); follow list (CSV, peer id hashed); block list (CSV, blocked id hashed); chat messages **sent and received** (CSV: conversation_id + content + timestamp + **peer_id hashed** + `redacted` marker — an admin-redacted message is masked, see "Redacted chat messages are exported masked with a redaction marker"); reports submitted by the user (CSV: target hashed + reason + timestamp); notifications received (CSV: type + target + timestamp + read state); moderation actions applied to the user (CSV: action_type + timestamp, admin_id omitted — an allowlist of enforcement actions incl. report-queue enforcement, see "Moderation actions are an enforcement allowlist that includes report-queue enforcement"); session history (CSV: fingerprint, IP — 90-day window only); premium subscription history (CSV: tier + start/end + source paid|referral).
+**Included** (the requester's own data): user profile (name/bio/username, current state — JSON); username change history (own — CSV: old + new + changed_at); date of birth (JSON); hashed Google/Apple ID (JSON, self-reference); analytics-consent history (JSON); posts active (CSV — incl. the user's own `actual_location`, `city_name`, timestamp); posts soft-deleted in grace (CSV, marked `deleted_at`); post edit history (own — CSV, all versions); likes given (CSV); replies given (CSV); follow list (CSV, peer id hashed); block list (CSV, blocked id hashed); chat messages **sent and received** (CSV: conversation_id + content + timestamp + **peer_id hashed** + `redacted` marker — an admin-redacted message is masked and a shadow-banned peer's messages are withheld, see "Chat export applies the chat data plane redaction and shadow-ban rules"); reports submitted by the user (CSV: target hashed + reason + timestamp); notifications received (CSV: type + target + timestamp + read state); moderation actions applied to the user (CSV: action_type + timestamp, admin_id omitted — an allowlist of enforcement actions incl. report-queue enforcement, see "Moderation actions are an enforcement allowlist that includes report-queue enforcement"); session history (CSV: fingerprint, IP — 90-day window only); premium subscription history (CSV: tier + start/end + source paid|referral).
 
 **Excluded** (MUST NOT appear): reports received about the user (affects third parties), attestation verdicts, admin audit log about the user, CSAM detection archive, `rejected_identifiers` hash, the `users.is_shadow_banned` column itself, and — overriding the "moderation actions applied" inclusion — any **shadow-ban** status or shadow-ban moderation entry, including the lift of a shadow ban (the shadow-ban stealth invariant wins: the export MUST NOT reveal that the user is or was shadow-banned).
 
@@ -112,9 +112,11 @@ The read SHALL be index-served: the direct arm by `admin_actions_target_idx` and
 - **WHEN** the production predicate is planned against `admin_actions_log` with sequential and plain index scans disabled
 - **THEN** the plan is a `BitmapOr` over `admin_actions_target_idx` and `admin_actions_after_user_idx`, with no `Seq Scan on admin_actions_log`
 
-### Requirement: Redacted chat messages are exported masked with a redaction marker
+### Requirement: Chat export applies the chat data plane redaction and shadow-ban rules
 
 A chat message an admin redacted (`chat_messages.redacted_at IS NOT NULL`) SHALL be exported with `content` empty (NULL in the gathered row) and a `redacted` marker set to `true`, in the archive of **both** participants: the sender and the recipient (operator decision 2026-12-13, matching the chat data plane, which returns `content = null` for a redacted message). The mask SHALL be applied in the gather query, so the redacted text never leaves the database on the export path. The redaction reason MUST NOT be exported. A message that is not redacted SHALL be exported with its content intact and `redacted = false`.
+
+The chat category SHALL also apply the chat data plane's shadow-ban visibility rule: a message whose sender is currently shadow-banned is exported only to that sender (`cm.sender_id = {id} OR NOT EXISTS (shadow-banned sender)`), so a recipient's archive cannot reveal a peer's shadow ban. The rule reads raw `users`, not `visible_users`, so a tombstoned sender's messages stay exported, as they stay visible in-app.
 
 `chat_messages.csv` SHALL have exactly the columns `conversation_id,peer_id_hash,direction,content,created_at,redacted`, where `redacted` is `true` or `false`. The archive README SHALL explain that a message removed by a moderator has empty content and `redacted = true`.
 
@@ -122,6 +124,11 @@ A chat message an admin redacted (`chat_messages.redacted_at IS NOT NULL`) SHALL
 - **GIVEN** a conversation between `S` and `R` with three messages, the second of which (sent by `S`) an admin redacted
 - **WHEN** `S`'s and `R`'s exports are each gathered and serialized
 - **THEN** in each, the chat rows' contents are the first message, NULL, the third message, AND their `redacted` values are `false`, `true`, `false`, AND the redacted text appears in no file of either archive
+
+#### Scenario: A shadow-banned sender's messages reach only the sender's own export
+- **GIVEN** a conversation between a shadow-banned user `S` and user `R`, with one message from each
+- **WHEN** `R`'s and `S`'s exports are gathered
+- **THEN** `R`'s chat rows contain only `R`'s own message (and `S`'s text appears in no file of `R`'s archive) AND `S`'s chat rows contain both messages
 
 #### Scenario: The chat file carries the redaction marker column
 - **WHEN** the archive of a participant in a conversation with one redacted message is inspected

@@ -363,9 +363,11 @@ class DataExportGatherRepository(
     ): List<ChatMessageExportRow> =
         conn.prepareStatement(SQL_CHAT).use { ps ->
             // 1 = conversation membership (the INNER JOIN scopes to the user's conversations);
-            // 2 = peer resolution (the OTHER participant). Direction is derived from sender_id.
+            // 2 = peer resolution (the OTHER participant); 3 = the shadow-ban visibility rule's
+            // "own message" arm. Direction is derived from sender_id.
             ps.setObject(1, userId)
             ps.setObject(2, userId)
+            ps.setObject(3, userId)
             ps.executeQuery().use { rs ->
                 buildList {
                     while (rs.next()) {
@@ -584,7 +586,11 @@ class DataExportGatherRepository(
         // (the INNER JOIN on the requester's membership is the scope). peer_id = the
         // OTHER participant (slot-agnostic); direction is derived from sender_id.
         // A redacted message is NULL-masked here for both participants (#659; the chat data
-        // plane's render rule), so the redacted text never reaches the archive.
+        // plane's render rule), so the redacted text never reaches the archive. A shadow-banned
+        // sender's messages are visible only to that sender — the data plane's listMessages rule
+        // (ChatRepository) — so a recipient's archive can't reveal a peer's shadow ban. Current
+        // state, like the data plane; raw `users` (not visible_users) so a tombstoned sender's
+        // messages stay, as they do in-app.
         const val SQL_CHAT =
             """
             SELECT cm.conversation_id,
@@ -600,6 +606,12 @@ class DataExportGatherRepository(
                 ON peer.conversation_id = cm.conversation_id
                AND peer.user_id <> ?
                AND peer.left_at IS NULL
+             WHERE cm.sender_id = ?
+                OR NOT EXISTS (
+                       SELECT 1 FROM users u
+                        WHERE u.id = cm.sender_id
+                          AND u.is_shadow_banned = TRUE
+                   )
              ORDER BY cm.created_at ASC
             """
 

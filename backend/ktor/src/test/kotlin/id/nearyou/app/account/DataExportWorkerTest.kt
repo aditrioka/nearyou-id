@@ -730,13 +730,16 @@ class DataExportWorkerTest : StringSpec({
         val email = RecordingEmailSender()
         val admin = seedAdmin()
         val uid = seedUser(shadowBanned = true)
-        // A shadow-ban moderation entry that MUST be filtered out of moderation_actions.
+        // A shadow-ban moderation entry that MUST be filtered out of moderation_actions — the
+        // real report-queue shape (keyed to the queue row, the author in after_state.user_id).
         exec(
             """
             INSERT INTO admin_actions_log (admin_id, action_type, target_type, target_id, after_state)
-            VALUES (?, 'resolve_report', 'user', ?, '{"resolution":"shadow_ban_author"}'::jsonb)
+            VALUES (?, 'moderation_queue_resolved', 'moderation_queue', ?,
+                    jsonb_build_object('resolution', 'shadow_ban_author', 'is_shadow_banned', TRUE, 'user_id', ?::text))
             """.trimIndent(),
             admin,
+            UUID.randomUUID().toString(),
             uid.toString(),
         )
         // A benign moderation entry that SHOULD appear.

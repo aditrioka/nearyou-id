@@ -37,6 +37,8 @@ import java.util.zip.ZipInputStream
  *    index-served plan and the CSV shape.
  *  - #659: a chat message an admin redacted (REAL `ChatRedactionRepository`) is exported with
  *    empty content + `redacted = true` in BOTH participants' archives; other messages stay intact.
+ *  - Found while reviewing: a shadow-banned sender's messages reach only that sender's archive
+ *    (the chat data plane's visibility rule), so a recipient's export can't reveal the shadow ban.
  *
  * DB-backed; tagged `database`. Cleanup per test on a pool closed LAST in `afterSpec`.
  */
@@ -65,7 +67,8 @@ class DataExportModerationFidelityTest : StringSpec({
 
     fun seedAdmin(): UUID = AdminAuthTestSupport.seedAdmin(dataSource, role = "owner").id.also { seededAdmins += it }
 
-    fun seedUser(): UUID = ReportResolutionTestSupport.seedUser(dataSource).also { seededIds += it }
+    fun seedUser(isShadowBanned: Boolean = false): UUID =
+        ReportResolutionTestSupport.seedUser(dataSource, isShadowBanned = isShadowBanned).also { seededIds += it }
 
     /** Seed a post by [author] + a pending queue row for it, then resolve it through the real writer. */
     fun resolveOnPostOf(
@@ -271,6 +274,22 @@ class DataExportModerationFidelityTest : StringSpec({
                 lines[3].endsWith(",false") shouldBe true
             }
         }
+    }
+
+    "a shadow-banned sender's messages are in their own export but not the recipient's" {
+        val shadowBanned = seedUser(isShadowBanned = true)
+        val recipient = seedUser()
+        val conv = seedConversation(shadowBanned, recipient)
+        val hidden = "from-shadow-${UUID.randomUUID()}"
+        seedMessage(conv, shadowBanned, hidden)
+        seedMessage(conv, recipient, "pesan dari penerima")
+
+        // Recipient: only their own message — the in-app view never showed the other one.
+        gatherRepo.gather(recipient).chatMessages.map { it.content } shouldContainExactly listOf("pesan dari penerima")
+        archiveFiles(recipient).values.none { it.contains(hidden) } shouldBe true
+        // The shadow-banned sender still gets their own message AND the reply they can see.
+        gatherRepo.gather(shadowBanned).chatMessages.map { it.content } shouldContainExactly
+            listOf(hidden, "pesan dari penerima")
     }
 
     "moderation_actions.csv keeps its two-column shape and carries the enforcement label" {
