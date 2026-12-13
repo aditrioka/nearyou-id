@@ -559,7 +559,7 @@ The reply service SHALL run, in this exact order, on every `POST /api/v1/posts/{
 1. Auth (existing `auth-jwt` plugin).
 2. Path UUID validation (existing — 400 `invalid_uuid` on malformed path).
 3. **Daily rate limiter** (`{scope:rate_reply_day}:{user:<uuid>}`) — Free only; Premium skips. On `RateLimited`: 429 + `Retry-After` + STOP.
-4. JSON body parsing + V8 content-length guard (existing — 400 `invalid_request` on empty / whitespace-only / >280 / missing / null `content`).
+4. JSON body parsing + V8 content-length guard (existing — 400 `invalid_request` on empty / whitespace-only / invisible-only / >280 / missing / null `content`).
 5. V8 visibility resolution: `visible_posts` SELECT with bidirectional `user_blocks` exclusion (existing — 404 `post_not_found` on miss). 404 path does NOT release the limiter slot.
 6. V8 `INSERT INTO post_replies (post_id, author_id, content)` and V10 notification emit in the same DB transaction.
 7. Return HTTP 201 with the V8 response shape.

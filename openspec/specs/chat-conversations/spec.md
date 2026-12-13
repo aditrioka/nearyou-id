@@ -645,7 +645,7 @@ The chat send service SHALL run, in this exact order, on every `POST /api/v1/cha
 3. **Daily rate limiter** (`{scope:rate_chat_send_day}:{user:<uuid>}`) — Free only; Premium skips. On `RateLimited`: 429 + `Retry-After` + STOP.
 4. Conversation existence + active-participant check (existing chat-foundation — 404 `conversation_not_found` on missing row in `conversations`; 403 `not_a_participant` on non-participant or `left_at != NULL`).
 5. Bidirectional block check (existing chat-foundation — 403 `blocked` with `"Tidak dapat mengirim pesan ke user ini"` on `user_blocks` row in either direction).
-6. JSON body parsing + chat-foundation 2000-char content-length guard + empty-content guard (existing — 400 `invalid_request` on empty / whitespace-only / >2000 / missing / null `content`).
+6. JSON body parsing + chat-foundation 2000-char content-length guard + empty-content guard (existing — 400 `invalid_request` on empty / whitespace-only / invisible-only / >2000 / missing / null `content`).
 7. Chat-foundation `INSERT INTO chat_messages` and `UPDATE conversations SET last_message_at = NOW()` in the same DB transaction.
 8. Return HTTP 201 with the chat-foundation response shape.
 

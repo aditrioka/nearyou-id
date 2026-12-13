@@ -490,6 +490,36 @@ class ReportEndpointsTest : StringSpec({
         }
     }
 
+    "6.2c reason_note with no visible character is stored as NULL (#686)" {
+        val (reporter, tok) = seedAgedUser()
+        val (author, _) = seedUser()
+        val p = seedPost(author)
+        val p2 = seedPost(author)
+        try {
+            withReports {
+                // Whitespace-only; then ZWSP, word joiner, space, Hangul filler, ZWJ (JSON escapes).
+                for ((post, note) in listOf(p to "   ", p2 to "\\u200B\\u2060 \\u3164\\u200D")) {
+                    postReport(
+                        tok,
+                        """{"target_type":"post","target_id":"$post","reason_category":"spam","reason_note":"$note"}""",
+                    ).status shouldBe HttpStatusCode.NoContent
+                }
+            }
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("SELECT COUNT(*) FROM reports WHERE target_id IN (?, ?) AND reason_note IS NULL").use { ps ->
+                    ps.setObject(1, p)
+                    ps.setObject(2, p2)
+                    ps.executeQuery().use { rs ->
+                        rs.next()
+                        rs.getInt(1) shouldBe 2
+                    }
+                }
+            }
+        } finally {
+            cleanup(reporter, author)
+        }
+    }
+
     // --- 6.3 Self-report rejection --------------------------------------------------------
 
     "6.3 self-report — user target rejected, post target not self-rejected" {

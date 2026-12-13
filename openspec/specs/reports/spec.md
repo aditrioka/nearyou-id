@@ -89,7 +89,7 @@ The request body SHALL be JSON of shape `{ "target_type": string, "target_id": s
 - `target_type` is one of `"post"`, `"reply"`, `"user"`, `"chat_message"`.
 - `target_id` is a valid UUID string.
 - `reason_category` is one of `"spam"`, `"hate_speech_sara"`, `"harassment"`, `"adult_content"`, `"misinformation"`, `"self_harm"`, `"csam_suspected"`, `"other"`.
-- `reason_note` is either absent, null, or a string of ≤ 200 Unicode code points after NFKC normalization.
+- `reason_note` is either absent, null, or a string of ≤ 200 Unicode code points after NFKC normalization. A note with no visible character (empty, whitespace-only, or only the invisible characters `visibleText` in `:core:domain` removes) SHALL be stored as `NULL`.
 
 Validation failures MUST yield HTTP 400 with error code `invalid_request`. All validation MUST run before any DB work.
 
@@ -116,6 +116,10 @@ Validation failures MUST yield HTTP 400 with error code `invalid_request`. All v
 #### Scenario: 200-character reason_note accepted
 - **WHEN** the body has a `reason_note` of exactly 200 code points AND all other fields valid
 - **THEN** the response is HTTP 204 (after target resolution + INSERT)
+
+#### Scenario: reason_note with no visible character is stored as NULL
+- **WHEN** the body has `reason_note` `"   "` or `"\u200B\u2060 \u3164\u200D"` AND all other fields valid
+- **THEN** the response is HTTP 204 AND the inserted row has `reason_note IS NULL`
 
 ### Requirement: Self-report rejected
 
