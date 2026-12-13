@@ -43,7 +43,7 @@
 
 - [x] 6.1 `./gradlew ktlintCheck :mobile:app:ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest` green (orchestrator Gradle turn, `--no-daemon`)
 - [x] 6.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` green locally
-- [ ] 6.3 Local E2E (slot A: Ktor 8181 / PG 54331 / Redis 63791): a second user sends messages via the API, the badge shows the count, opening the thread clears it and the list re-reads on back from the thread (the Nav3 back path has no unit test; this E2E is its check); the unread time reads primary + bold and a read row's time stays onSurfaceVariant (light + dark); SEBELUM/SESUDAH evidence, never committed
+- [x] 6.3 Local E2E (slot A: Ktor 8181 / PG 54331 / Redis 63791): a second user sends messages via the API, the badge shows the count, opening the thread clears it and the list re-reads on back from the thread (the Nav3 back path has no unit test; this E2E is its check); the unread time reads primary + bold and a read row's time stays onSurfaceVariant (light + dark); SEBELUM/SESUDAH evidence, never committed
 - [ ] 6.4 Staging check (branch deploy, operator's signed-in account): same flow; staging writes only with operator approval via the orchestrator
 - [x] 6.5 Review: four lenses (general / security-and-invariant / OpenSpec / test-coverage), one sub-agent at a time (account-wide cap shared by parallel sessions); findings tallied in the PR body
 - [ ] 6.6 Archive: sync the deltas; refresh the `mobile-chat` Purpose line (drop "with no backend change"; name the list badge and the thread's mark-read) and the `chat-conversations` Purpose line (add the unread count and mark-read)
