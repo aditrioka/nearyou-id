@@ -225,6 +225,8 @@ class ChatRealtimeRlsTest : StringSpec({
             val fn = "'private.caller_is_active_participant(uuid)'::regprocedure"
             conn.bool("SELECT prosecdef FROM pg_proc WHERE oid = $fn") shouldBe true
             conn.text("SELECT array_to_string(proconfig, ',') FROM pg_proc WHERE oid = $fn") shouldBe "search_path=\"\""
+            // pg_temp is searched for types even under an empty search_path, so the body's cast stays schema-qualified.
+            conn.bool("SELECT prosrc LIKE '%::pg_catalog.uuid%' FROM pg_proc WHERE oid = $fn") shouldBe true
             conn.bool(
                 "SELECT proowner = (SELECT relowner FROM pg_class WHERE oid = 'public.flyway_schema_history'::regclass) " +
                     "FROM pg_proc WHERE oid = $fn",

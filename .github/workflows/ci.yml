@@ -301,6 +301,31 @@ jobs:
             echo "$out" | grep -Eq "^$row +\| [1-9]"
           done
           echo "$out" | grep -Eq '^ok +\| f$'
+      - name: Run Flyway migrate up to V44
+        run: |
+          docker run --rm --network=host \
+            -v "$PWD/backend/ktor/src/main/resources/db/migration:/flyway/sql:ro" \
+            flyway/flyway:10 \
+            -url=jdbc:postgresql://localhost:5434/parity \
+            -user=postgres -password=postgres \
+            -locations=filesystem:/flyway/sql \
+            migrate -target=44
+      # Before V45 the join policy reads conversation_participants, which `authenticated` cannot SELECT, so
+      # every join fails (#661). The probe must hit that error here, or its pass after V45 proves nothing.
+      - name: Check the realtime join probe fails before V45
+        run: |
+          if out="$(PGPASSWORD=postgres psql \
+            -h localhost -p 5434 -U postgres -d parity \
+            -v ON_ERROR_STOP=1 -X -q -x \
+            -v sub=00000000-0000-0000-0000-000000000000 \
+            -v conversation=00000000-0000-0000-0000-000000000000 \
+            -f dev/scripts/realtime-policy-probe.sql 2>&1)"; then
+            echo "$out"
+            echo "::error::the realtime join probe passed before V45"
+            exit 1
+          fi
+          echo "$out"
+          echo "$out" | grep -q 'permission denied for table conversation_participants'
       - name: Run Flyway migrate
         run: |
           docker run --rm --network=host \
@@ -319,16 +344,26 @@ jobs:
           echo "$out"
           echo "$out" | grep -Eq '^ok +\| t$'
       # Realtime evaluates participants_can_subscribe as `authenticated` for every private-channel join.
-      # The probe fails with 42501 if the policy reads a table that role cannot SELECT (#661), and an
-      # unknown user must be denied.
+      # The probe fails with 42501 if the policy reads a table that role cannot SELECT (#661). A seeded
+      # participant must be allowed and an unknown user on the same conversation denied.
       - name: Check the realtime join policy evaluates as authenticated
         run: |
-          out="$(PGPASSWORD=postgres psql \
-            -h localhost -p 5434 -U postgres -d parity \
-            -v ON_ERROR_STOP=1 -X -q -x \
-            -v sub=00000000-0000-0000-0000-000000000000 \
-            -v conversation=00000000-0000-0000-0000-000000000000 \
-            -f dev/scripts/realtime-policy-probe.sql)"
+          export PGPASSWORD=postgres
+          member=11111111-1111-1111-1111-111111111111
+          conv=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa
+          psql -h localhost -p 5434 -U postgres -d parity -v ON_ERROR_STOP=1 -X -q -c "
+            INSERT INTO users (id, username, display_name, date_of_birth, invite_code_prefix)
+              VALUES ('$member', 'parity_member', 'Parity', '1995-03-14', 'parity01');
+            INSERT INTO conversations (id, created_by) VALUES ('$conv', '$member');
+            INSERT INTO conversation_participants (conversation_id, user_id, slot) VALUES ('$conv', '$member', 1);"
+          probe() {
+            psql -h localhost -p 5434 -U postgres -d parity -v ON_ERROR_STOP=1 -X -q -x \
+              -v sub="$1" -v conversation="$conv" -f dev/scripts/realtime-policy-probe.sql
+          }
+          out="$(probe "$member")"
+          echo "$out"
+          echo "$out" | grep -Eq '^allowed +\| t$'
+          out="$(probe 00000000-0000-0000-0000-000000000000)"
           echo "$out"
           echo "$out" | grep -Eq '^allowed +\| f$'
 

@@ -78,7 +78,7 @@ Regex-first gate: the regex is the cheaper conjunct, so it is evaluated before t
 
 **Mandatory test cases** (`ChatRealtimeRlsTest`, run as `authenticated` with exactly Supabase's privileges, no table grants): non-participant deny; `left_at` set deny; JWT `sub` not in `public.users` deny (defense); token without `sub`, or with role `anon`, deny (no error: the policy is `TO authenticated`); malformed topic (no delimiter, no UUID) deny via regex; invalid / uppercase UUID deny via regex; SQL-injection attempt deny via regex; empty/null topic deny via regex; active participant allow; shadow-banned active participant allow; active participant in a blocked pair allow.
 
-**Checking a live database.** `dev/scripts/realtime-policy-probe.sql` (read-only, rolled back) runs a join's evaluation as `authenticated` for a given `sub` and conversation: `allowed = t` only for an active participant, and a policy that reads a table `authenticated` cannot SELECT fails it with `42501`. The CI `migrate-supabase-parity` lane runs it after Flyway.
+**Checking a live database.** `dev/scripts/realtime-policy-probe.sql` (read-only, rolled back) runs a join's evaluation as `authenticated` for a given `sub` and conversation: `allowed = t` only for an active participant, and a policy that reads a table `authenticated` cannot SELECT fails it with `42501`. The CI `migrate-supabase-parity` lane runs it at V44, where it must fail with `42501`, and after V45 for a seeded participant (allowed) and an unknown user (denied).
 
 ### Supabase API Roles (`anon` / `authenticated`): No Grants
 
