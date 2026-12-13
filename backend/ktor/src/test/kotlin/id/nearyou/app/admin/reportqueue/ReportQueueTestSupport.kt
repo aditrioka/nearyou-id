@@ -195,6 +195,32 @@ object ReportQueueTestSupport {
         return id
     }
 
+    /** Read a chat message's `content` (dismissal leaves it untouched). */
+    fun chatMessageContent(
+        dataSource: DataSource,
+        id: UUID,
+    ): String? =
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("SELECT content FROM chat_messages WHERE id = ?").use { ps ->
+                ps.setObject(1, id)
+                ps.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+            }
+        }
+
+    /** Run one parameterized UPDATE/DELETE (fixture state tweaks: notes, deleted_at, …). */
+    fun exec(
+        dataSource: DataSource,
+        sql: String,
+        vararg args: Any,
+    ) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(sql).use { ps ->
+                args.forEachIndexed { i, a -> ps.setObject(i + 1, a) }
+                ps.executeUpdate()
+            }
+        }
+    }
+
     /** Hard-delete a `users` row (simulates a hard-deleted target). Reports/queue
      *  rows referencing it by `target_id` carry no FK, so they survive. */
     fun hardDeleteUser(

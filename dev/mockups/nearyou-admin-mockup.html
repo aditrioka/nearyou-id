@@ -352,6 +352,7 @@
         <div class="ngroup">Moderasi</div>
         <a class="nitem active"><span class="ms">dashboard</span>Dashboard<span class="dot ada"></span></a>
         <a class="nitem"><span class="ms">flag</span>Reports<span class="dot ada"></span></a>
+        <a class="nitem"><span class="ms">gavel</span>Moderation queue<span class="dot ada"></span></a>
         <a class="nitem"><span class="ms">article</span>Appeals<span class="dot ada"></span></a>
         <a class="nitem"><span class="ms">group</span>Users<span class="dot ada"></span></a>
         <a class="nitem"><span class="ms">history</span>Post edit history<span class="dot ada"></span></a>
@@ -389,9 +390,11 @@
         <div class="main">
           <div class="pg">Welcome back, oka</div>
           <p class="pg-sub">Operational dashboard — read-only platform overview.</p>
-          <div class="three-col" style="margin-top:16px;">
+          <div class="three-col" style="margin-top:16px;grid-template-columns:repeat(4,1fr);">
             <div class="cardlet" style="margin-top:0;"><h4><span class="ms">flag</span>Report queue</h4>
               <div class="kv"><dt>Pending</dt><dd>4</dd><dt>Oldest</dt><dd>2 h ago</dd></div></div>
+            <div class="cardlet" style="margin-top:0;"><h4><span class="ms">gavel</span>Moderation queue</h4>
+              <div class="kv"><dt>Pending</dt><dd>7</dd><dt>Oldest</dt><dd>5 h ago</dd></div></div>
             <div class="cardlet" style="margin-top:0;"><h4><span class="ms">block</span>Rejected identifiers</h4>
               <div class="kv"><dt>Last 24 h</dt><dd>12</dd><dt>Top reason</dt><dd>age_under_18</dd></div></div>
             <div class="cardlet" style="margin-top:0;"><h4><span class="ms">receipt_long</span>Audit log</h4>
@@ -472,7 +475,7 @@
   <div class="cap">
     <h3>3 · Operational Dashboard <span class="path">— GET /admin/</span></h3>
     <p>Target lengkap = semua metrik docs/07 § Core Features · Operational Dashboard. <b>Shipped</b>
-    (<code>index.peb</code>, spec <code>admin-operational-dashboard</code>, #296): sapaan + 3 kartu
+    (<code>index.peb</code>, spec <code>admin-operational-dashboard</code>, #296): sapaan + 4 kartu
     quick-link frame 2, volume posts/signups/reports 24 jam + sparkline per jam, jumlah tolak gerbang
     usia, top kota 7 hari (tabel), ukuran DB. <b>Masih usulan</b> (sumber datanya belum ada, sengaja
     tidak dirender): DAU/MAU, error rate Sentry, banner anomaly spike, KPI CSAM / attestation /
@@ -664,6 +667,131 @@
     (#226): drawer <code>.nav-toggle</code> di bawah 1024px, disclosure <code>.filters-toggle</code> +
     chip filter aktif (<code>.filters-chips</code>) di bawah 900px — label shipped “Filters” tanpa
     hitungan (n) — dan <code>.tbl-wrap</code> overflow-x.</p>
+    <span class="tag ada">Sudah ada</span>
+  </div>
+</div>
+
+<!-- ============================================================ 4c · MODERATION QUEUE (REPORT-LESS ROWS) -->
+<div>
+  <div class="frame" id="f04c">
+    <div class="browser"><div class="dots"><i></i><i></i><i></i></div>
+      <div class="url"><span class="ms">lock</span><span><b>admin.nearyou.id</b>/admin/moderation-queue?status=pending</span></div></div>
+    <div class="topbar"><svg class="logo" viewBox="31 31 46 46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M43.8,50.2 L54,56.1 L64.2,50.2 L64.2,38.5 L54,32.6 L43.8,38.5 L43.8,45.5"/><path d="M54,56.1 L43.8,50.2 L33.7,56.1 L33.7,67.9 L43.8,73.7 L46.3,73.7"/><path d="M64.2,73.7 L74.3,67.9 L74.3,56.1 L68.3,52.6"/><path d="M64.2,73.7 L56.7,73.7"/><circle cx="51.5" cy="73.7" r="2" fill="currentColor" stroke="none"/></svg>
+      <div class="crumb"><span class="ms">chevron_right</span>Moderasi<span class="ms">chevron_right</span><b>Moderation Queue</b></div>
+      <div class="spacer"></div><span class="envchip">STAGING</span>
+      <div class="admchip"><span class="av">O</span>oka<span class="rolechip owner">OWNER</span></div></div>
+    <div class="main">
+      <div class="pg-row"><div class="grow"><div class="pg">Moderation Queue</div>
+        <p class="pg-sub">moderation_queue rows, report or no report (Layer 2–4 flags, login anomaly) · keyset newest-first · username_flagged and csam_detected live on their own pages</p></div></div>
+      <div class="filters">
+        <div class="field"><label>Status</label><div class="ctl sel">pending</div></div>
+        <div class="field"><label>Trigger</label><div class="ctl sel"><span class="ph">any</span></div></div>
+        <div class="field"><label>Target type</label><div class="ctl sel"><span class="ph">any</span></div></div>
+        <div class="btn filled"><span class="ms">filter_alt</span>Filter</div>
+      </div>
+
+      <div class="rcard">
+        <div class="rc-head">
+          <span class="st pend">pending</span>
+          <span class="st info">post</span>
+          <a class="code">4be2…0d</a>
+          <span class="st" style="background:var(--pin-container);color:var(--on-pin-container);">perspective_api_high_score</span>
+          <span class="st err">auto-hidden</span>
+          <span class="time">2026-12-13 07:12 UTC</span>
+        </div>
+        <div class="rc-meta">
+          <span>Priority <b>3</b></span>
+          <span>Reports <b>0</b> · <i>no user report</i></span>
+        </div>
+        <div class="rc-actions">
+          <div class="btn outl sm" style="height:30px;">Lihat riwayat edit</div>
+          <div class="vdiv"></div>
+          <div class="field"><label>Queue enforcement (immediate, destructive)</label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <div class="ctl sel" style="min-width:250px;height:30px;">keep — content stays visible (un-hides it)</div>
+              <div class="btn danger sm" style="height:30px;"><span class="ms">bolt</span>Apply &amp; resolve</div></div></div>
+        </div>
+      </div>
+
+      <div class="rcard">
+        <div class="rc-head">
+          <span class="st pend">pending</span>
+          <span class="st info">user</span>
+          <a class="code">d0c7…5e</a>
+          <span class="st" style="background:var(--pin-container);color:var(--on-pin-container);">anomaly_detection</span>
+          <span class="st ok">visible</span>
+          <span class="time">2026-12-13 05:00 UTC</span>
+        </div>
+        <p class="rc-note">login-source-spread: 6 distinct /24 subnets within 60m window</p>
+        <div class="rc-meta">
+          <span>Priority <b>5</b></span>
+          <span>Reports <b>0</b> · <i>no user report</i></span>
+        </div>
+        <div class="rc-actions">
+          <div class="field"><label>Queue enforcement (immediate, destructive)</label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <div class="ctl sel" style="min-width:210px;height:30px;">keep — dismiss, no action</div>
+              <div class="btn danger sm" style="height:30px;"><span class="ms">bolt</span>Apply &amp; resolve</div></div></div>
+        </div>
+      </div>
+
+      <div class="rcard">
+        <div class="rc-head">
+          <span class="st pend">pending</span>
+          <span class="st info">chat_message</span>
+          <a class="code">91fa…c3</a>
+          <span class="st" style="background:var(--pin-container);color:var(--on-pin-container);">uu_ite_keyword_match</span>
+          <span class="st ok">visible</span>
+          <span class="time">2026-12-13 02:41 UTC</span>
+        </div>
+        <div class="rc-meta">
+          <span>Priority <b>3</b></span>
+          <span>Reports <b>0</b> · <i>no user report</i></span>
+        </div>
+        <div class="rc-actions">
+          <div class="btn outl sm" style="height:30px;">Redact message</div>
+          <div class="vdiv"></div>
+          <div class="field"><label>Queue enforcement (immediate, destructive)</label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <div class="ctl sel" style="min-width:210px;height:30px;">suspend author 7 days</div>
+              <div class="btn danger sm" style="height:30px;"><span class="ms">bolt</span>Apply &amp; resolve</div></div></div>
+        </div>
+      </div>
+
+      <div class="rcard muted">
+        <div class="rc-head">
+          <span class="st ok">resolved</span>
+          <span class="st info">post</span>
+          <a class="code">a71e…2b</a>
+          <span class="st" style="background:var(--pin-container);color:var(--on-pin-container);">area_spam</span>
+          <span class="st neut">deleted</span>
+          <span class="st neut">resolved · hide</span>
+          <span class="time">2026-12-12 21:30 UTC</span>
+        </div>
+        <div class="rc-meta">
+          <span>Priority <b>4</b></span>
+          <span>Reports <b>0</b> · <i>no user report</i></span>
+        </div>
+      </div>
+
+      <div class="pager"><div class="btn text"><span class="ms">expand_more</span>Load older</div></div>
+    </div>
+  </div>
+  <div class="cap">
+    <h3>4c · Moderation Queue <span class="path">— GET /admin/moderation-queue · POST /admin/moderation-queue/{id}/resolve</span></h3>
+    <p>Satu kartu per baris <code>moderation_queue</code> — termasuk baris <b>tanpa laporan user</b> yang tidak
+    pernah muncul di Report Queue (frame 4 berangkat dari <code>reports</code>): Layer-3 OpenAI moderation (<code>perspective_api_high_score</code>), Layer-2
+    UU ITE, <code>area_spam</code>, <code>anomaly_detection</code> (login-source-spread), <code>admin_flag</code>.
+    <code>username_flagged</code> (frame 22) dan <code>csam_detected</code> (frame 13) dikecualikan.
+    Chip: status → target type → target id (deep-link <code>/admin/users?q=…</code> ke user yang
+    ditindak) → trigger → state target (visible / auto-hidden / deleted / redacted / gone), lalu
+    <code>notes</code> dari writer, priority, jumlah laporan. Filter status / trigger / target type
+    via hx-get swap fragment (no-JS GET), keyset “Load older”. Form resolusi hanya di baris pending,
+    memakai endpoint yang sama dengan frame 4 (<code>surface=moderation-queue</code> → hasil dirender
+    kembali di sini): <code>hide</code> hanya untuk post/reply; di user/chat <code>keep</code> = dismiss
+    tanpa tindakan. CSRF, gate role, cap aksi destruktif, tier ban owner/admin dan satu baris
+    <code>admin_actions_log</code> sama persis dengan frame 4. Spec: <code>admin-moderation-queue</code>
+    (#624, #438).</p>
     <span class="tag ada">Sudah ada</span>
   </div>
 </div>

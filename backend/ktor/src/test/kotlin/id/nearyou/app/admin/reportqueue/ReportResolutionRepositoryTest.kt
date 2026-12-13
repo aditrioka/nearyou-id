@@ -100,6 +100,14 @@ class ReportResolutionRepositoryTest : StringSpec({
 
     fun queueAudit(queueId: UUID) = UserModerationTestSupport.auditRowsForTarget(dataSource, queueId, "moderation_queue_resolved")
 
+    fun chatRedactedAt(messageId: UUID): java.sql.Timestamp? =
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("SELECT redacted_at FROM chat_messages WHERE id = ?").use { ps ->
+                ps.setObject(1, messageId)
+                ps.executeQuery().use { rs -> if (rs.next()) rs.getTimestamp(1) else error("no chat message $messageId") }
+            }
+        }
+
     fun reportAudit(reportId: UUID) = UserModerationTestSupport.auditRowsForTarget(dataSource, reportId, "report_resolved")
 
     // ===================== 4.1 report status (repo) ============================
@@ -182,14 +190,96 @@ class ReportResolutionRepositoryTest : StringSpec({
         ReportResolutionTestSupport.loadAutoHidden(dataSource, "reply", reply) shouldBe true
     }
 
-    "4.3c keep/hide on a user target → RejectedContentNotApplicable, queue stays pending, no audit" {
+    "4.3c hide on a user target → RejectedContentNotApplicable, queue stays pending, no audit" {
         val admin = seedAdmin()
         val user = seedUser()
         val queue = seedQueue("user", user)
 
-        resolveQueue(queue, QueueResolution.KEEP, admin) shouldBe QueueResolutionOutcome.RejectedContentNotApplicable
+        resolveQueue(queue, QueueResolution.HIDE, admin) shouldBe QueueResolutionOutcome.RejectedContentNotApplicable
 
         ReportResolutionTestSupport.loadQueue(dataSource, queue).status shouldBe "pending"
+        queueAudit(queue) shouldHaveSize 0
+    }
+
+    "4.3d keep on a user (anomaly) target dismisses: resolved, user untouched, no notification, after_state = resolution only" {
+        val admin = seedAdmin()
+        val user = seedUser()
+        val queue = seedQueue("user", user, trigger = "anomaly_detection")
+        val notificationsBefore = UserModerationTestSupport.notificationsForUser(dataSource, user).size
+
+        resolveQueue(queue, QueueResolution.KEEP, admin, role = "moderator") shouldBe QueueResolutionOutcome.Applied
+
+        val state = ReportResolutionTestSupport.loadQueue(dataSource, queue)
+        state.status shouldBe "resolved"
+        state.resolution shouldBe "keep"
+        state.resolvedBy shouldBe admin
+        ReportResolutionTestSupport.loadUserModeration(dataSource, user) shouldBe
+            ReportResolutionTestSupport.UserModState(isBanned = false, suspendedUntil = null, isShadowBanned = false)
+        UserModerationTestSupport.notificationsForUser(dataSource, user) shouldHaveSize notificationsBefore
+        val audit = queueAudit(queue).single()
+        audit.adminId shouldBe admin
+        parseJson.parseToJsonElement(audit.afterStateJson!!).jsonObject.keys shouldBe setOf("resolution")
+        afterStateField(audit.afterStateJson, "resolution") shouldBe "keep"
+    }
+
+    "4.3e keep on a chat_message (uu_ite) target dismisses: message and sender untouched, after_state = resolution only" {
+        val admin = seedAdmin()
+        val sender = seedUser()
+        val message = seedChatMessage(sender)
+        val queue = seedQueue("chat_message", message, trigger = "uu_ite_keyword_match")
+        val contentBefore = ReportQueueTestSupport.chatMessageContent(dataSource, message)
+
+        resolveQueue(queue, QueueResolution.KEEP, admin) shouldBe QueueResolutionOutcome.Applied
+
+        val state = ReportResolutionTestSupport.loadQueue(dataSource, queue)
+        state.status shouldBe "resolved"
+        state.resolution shouldBe "keep"
+        ReportQueueTestSupport.chatMessageContent(dataSource, message) shouldBe contentBefore
+        chatRedactedAt(message) shouldBe null
+        ReportResolutionTestSupport.loadUserModeration(dataSource, sender) shouldBe
+            ReportResolutionTestSupport.UserModState(isBanned = false, suspendedUntil = null, isShadowBanned = false)
+        val audit = queueAudit(queue).single()
+        audit.adminId shouldBe admin
+        parseJson.parseToJsonElement(audit.afterStateJson!!).jsonObject.keys shouldBe setOf("resolution")
+    }
+
+    "4.3h hide on a chat_message target → RejectedContentNotApplicable, message untouched, no audit" {
+        val admin = seedAdmin()
+        val sender = seedUser()
+        val message = seedChatMessage(sender)
+        val queue = seedQueue("chat_message", message, trigger = "uu_ite_keyword_match")
+        val contentBefore = ReportQueueTestSupport.chatMessageContent(dataSource, message)
+
+        resolveQueue(queue, QueueResolution.HIDE, admin) shouldBe QueueResolutionOutcome.RejectedContentNotApplicable
+
+        ReportResolutionTestSupport.loadQueue(dataSource, queue).status shouldBe "pending"
+        ReportQueueTestSupport.chatMessageContent(dataSource, message) shouldBe contentBefore
+        chatRedactedAt(message) shouldBe null
+        queueAudit(queue) shouldHaveSize 0
+    }
+
+    "4.3f keep on a username_flagged row → RejectedOwnedElsewhere, queue stays pending, no audit" {
+        val admin = seedAdmin()
+        val user = seedUser()
+        val queue = seedQueue("user", user, trigger = "username_flagged")
+
+        resolveQueue(queue, QueueResolution.KEEP, admin) shouldBe QueueResolutionOutcome.RejectedOwnedElsewhere
+
+        ReportResolutionTestSupport.loadQueue(dataSource, queue).status shouldBe "pending"
+        queueAudit(queue) shouldHaveSize 0
+    }
+
+    "4.3g suspend on a csam_detected row → RejectedOwnedElsewhere, author untouched, no audit" {
+        val admin = seedAdmin()
+        val author = seedUser()
+        val post = seedPost(author)
+        val queue = seedQueue("post", post, trigger = "csam_detected")
+
+        resolveQueue(queue, QueueResolution.SUSPEND_AUTHOR_7D, admin) shouldBe QueueResolutionOutcome.RejectedOwnedElsewhere
+
+        ReportResolutionTestSupport.loadQueue(dataSource, queue).status shouldBe "pending"
+        ReportResolutionTestSupport.loadUserModeration(dataSource, author) shouldBe
+            ReportResolutionTestSupport.UserModState(isBanned = false, suspendedUntil = null, isShadowBanned = false)
         queueAudit(queue) shouldHaveSize 0
     }
 

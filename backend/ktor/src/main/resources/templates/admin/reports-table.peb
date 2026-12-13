@@ -100,7 +100,7 @@
                 <button type="submit" class="btn tonal sm">Resolve report</button>
             </form>
 
-            {% if row.hasQueue %}
+            {% if row.queueResolvable %}
             <div class="vdiv"></div>
             {# Queue resolution — PERFORMS enforcement IMMEDIATELY. keep/hide
                toggle content visibility (post/reply only); suspend/ban/shadow-
@@ -118,7 +118,7 @@
                 <label class="field">
                     <span>Queue enforcement (immediate, destructive)</span>
                     <select name="resolution">
-                        <option value="keep">keep — restore (un-hide) content [post/reply]</option>
+                        <option value="keep">keep — un-hide content [post/reply] · dismiss, no action [user/chat]</option>
                         <option value="hide">hide content [post/reply]</option>
                         <option value="suspend_author_7d">suspend author 7 days</option>
                         <option value="ban_author">permanently ban author</option>
@@ -127,6 +127,8 @@
                 </label>
                 <button type="submit" class="btn danger sm">Apply &amp; resolve</button>
             </form>
+            {% elseif row.hasQueue %}
+            <span class="queue-owned-elsewhere"><i>Queue item resolves on its own page ({% if row.queueTrigger == 'username_flagged' %}<a href="/admin/username-oversight">Username oversight</a>{% else %}<a href="/admin/csam">CSAM log</a>{% endif %}).</i></span>
             {% endif %}
         </div>
     </article>

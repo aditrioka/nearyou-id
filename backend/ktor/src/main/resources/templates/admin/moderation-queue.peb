@@ -1,0 +1,57 @@
+{% extends "layout.peb" %}
+
+{% block title %}Moderation Queue — NearYouID{% endblock %}
+
+{% block content %}
+<h2>Moderation Queue</h2>
+<p class="pg-sub">moderation_queue rows, report or no report (Layer 2–4 flags, login anomaly) · keyset newest-first · username_flagged and csam_detected live on their own pages</p>
+
+{# Filter form (admin-moderation-queue). hx-get swaps only the
+   #moderation-queue-table fragment; method=GET keeps it working without JS.
+   The selects are a styling affordance over the same tolerant contract as the
+   report queue: an out-of-enum value binds as a literal and matches no row.
+   Option lists are the moderation_queue CHECK enums (V9 + V36) minus the two
+   triggers excluded from this surface. #}
+<div class="filterbar">
+    <input type="checkbox" id="filters-toggle" class="filters-toggle" aria-label="Toggle filters">
+    <label for="filters-toggle" class="btn tonal sm filters-label">Filters</label>
+    <span class="filters-chips">{% for f in filters %}{% if f.value is not empty %}<span class="pill">{{ f.key }}: {{ f.value }}</span>{% endif %}{% endfor %}</span>
+    <form class="filters"
+          action="/admin/moderation-queue"
+          hx-get="/admin/moderation-queue"
+          hx-target="#moderation-queue-table"
+          hx-swap="outerHTML"
+          hx-push-url="true"
+          method="GET">
+        <label class="field">
+            <span>Status</span>
+            <select name="status">
+                <option value="">any</option>
+                <option value="pending" {% if filters.status == 'pending' %}selected{% endif %}>pending</option>
+                <option value="resolved" {% if filters.status == 'resolved' %}selected{% endif %}>resolved</option>
+            </select>
+        </label>
+        <label class="field">
+            <span>Trigger</span>
+            <select name="trigger">
+                <option value="">any</option>
+                {% for t in ['perspective_api_high_score', 'uu_ite_keyword_match', 'area_spam', 'anomaly_detection', 'auto_hide_3_reports', 'admin_flag'] %}
+                <option value="{{ t }}" {% if filters.trigger == t %}selected{% endif %}>{{ t }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label class="field">
+            <span>Target type</span>
+            <select name="target_type">
+                <option value="">any</option>
+                {% for t in ['post', 'reply', 'user', 'chat_message'] %}
+                <option value="{{ t }}" {% if filters.target_type == t %}selected{% endif %}>{{ t }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <button type="submit" class="btn filled">Filter</button>
+    </form>
+</div>
+
+{% include "moderation-queue-table.peb" %}
+{% endblock %}

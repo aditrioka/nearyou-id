@@ -4,6 +4,7 @@ import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminCsrfGate
 import id.nearyou.app.admin.auth.AdminPrincipal
 import id.nearyou.app.admin.auth.AdminRoleGate
+import id.nearyou.app.admin.moderationqueue.ModerationQueueListRepository
 import id.nearyou.app.admin.reportqueue.QueueResolution
 import id.nearyou.app.admin.reportqueue.QueueResolutionOutcome
 import id.nearyou.app.admin.reportqueue.ReportDecision
@@ -56,10 +57,17 @@ import java.util.UUID
  * or 303-redirects back to the filtered `/admin/reports` for the no-JS path. A
  * no-op / rejection re-renders the table with a message (fragment for HTMX,
  * full page for no-JS).
+ *
+ * The queue resolution is shared with the moderation-queue viewer
+ * ([adminModerationQueue], `admin-moderation-queue` design D5): a form carrying
+ * `surface=moderation-queue` gets every outcome rendered back on that surface
+ * ([respondModerationQueueView]) instead of the report queue. The field picks
+ * the response view only — gates and enforcement are identical.
  */
 fun Route.adminReportResolution(
     resolutionRepo: ReportResolutionRepository,
     reportQueueRepo: ReportQueueRepository,
+    moderationQueueRepo: ModerationQueueListRepository,
     auditLogger: AdminAuditLogger,
     layout: AdminLayout,
 ) {
@@ -124,6 +132,22 @@ fun Route.adminReportResolution(
                 return@post
             }
 
+        // null message = success; otherwise the in-band outcome message.
+        val onQueueSurface = body.field(SURFACE_FIELD) == SURFACE_MODERATION_QUEUE
+
+        suspend fun respondOutcome(message: String?) =
+            when {
+                onQueueSurface ->
+                    call.respondModerationQueueView(
+                        moderationQueueRepo,
+                        layout,
+                        parseModerationQueueFilters { body[it] },
+                        message,
+                    )
+                message == null -> call.respondResolutionSuccess(reportQueueRepo, body)
+                else -> call.respondReportsView(reportQueueRepo, layout, body, message)
+            }
+
         val outcome =
             resolutionRepo.resolveQueueItem(
                 queueId = queueId,
@@ -133,29 +157,25 @@ fun Route.adminReportResolution(
                 ip = call.clientIp,
                 userAgent = call.request.headers[HttpHeaders.UserAgent],
             )
-        when (outcome) {
-            QueueResolutionOutcome.Applied -> call.respondResolutionSuccess(reportQueueRepo, body)
-            QueueResolutionOutcome.NoOpAlreadyResolved ->
-                call.respondReportsView(reportQueueRepo, layout, body, MSG_QUEUE_ALREADY_RESOLVED)
-            QueueResolutionOutcome.NotFound ->
-                call.respondReportsView(reportQueueRepo, layout, body, MSG_QUEUE_NOT_FOUND)
-            QueueResolutionOutcome.RejectedContentNotApplicable ->
-                call.respondReportsView(reportQueueRepo, layout, body, MSG_CONTENT_NOT_APPLICABLE)
-            QueueResolutionOutcome.RejectedAuthorUnresolvable ->
-                call.respondReportsView(reportQueueRepo, layout, body, MSG_AUTHOR_UNRESOLVABLE)
-            QueueResolutionOutcome.RejectedSuspendGuard ->
-                call.respondReportsView(reportQueueRepo, layout, body, MSG_SUSPEND_GUARD)
-            QueueResolutionOutcome.ForbiddenBanTier ->
+        respondOutcome(
+            when (outcome) {
+                QueueResolutionOutcome.Applied -> null
+                QueueResolutionOutcome.NoOpAlreadyResolved -> MSG_QUEUE_ALREADY_RESOLVED
+                QueueResolutionOutcome.NotFound -> MSG_QUEUE_NOT_FOUND
+                QueueResolutionOutcome.RejectedOwnedElsewhere -> MSG_OWNED_ELSEWHERE
+                QueueResolutionOutcome.RejectedContentNotApplicable -> MSG_CONTENT_NOT_APPLICABLE
+                QueueResolutionOutcome.RejectedAuthorUnresolvable -> MSG_AUTHOR_UNRESOLVABLE
+                QueueResolutionOutcome.RejectedSuspendGuard -> MSG_SUSPEND_GUARD
                 // 200 + message (NOT 403), consistent with the sibling rejection
-                // branches above — so the message renders in the swapped table
-                // fragment under HTMX (htmx does not swap a 4xx body by default).
-                // The base role gate already 403s a non-write role; this tier
-                // rejection is an in-band "no change made" outcome.
-                call.respondReportsView(reportQueueRepo, layout, body, MSG_BAN_TIER)
-            QueueResolutionOutcome.RateLimited ->
+                // branches — so the message renders in the swapped fragment under
+                // HTMX (htmx does not swap a 4xx body by default). The base role
+                // gate already 403s a non-write role; this tier rejection is an
+                // in-band "no change made" outcome.
+                QueueResolutionOutcome.ForbiddenBanTier -> MSG_BAN_TIER
                 // In-band "quota exceeded" — queue stays pending, nothing written.
-                call.respondReportsView(reportQueueRepo, layout, body, MSG_RATE_LIMITED)
-        }
+                QueueResolutionOutcome.RateLimited -> MSG_RATE_LIMITED
+            },
+        )
     }
 }
 
@@ -239,6 +259,10 @@ private const val HX_REQUEST = "HX-Request"
 private const val DECISION_FIELD = "decision"
 private const val RESOLUTION_FIELD = "resolution"
 
+/** Hidden form field naming the surface the queue-resolution form came from. */
+private const val SURFACE_FIELD = "surface"
+private const val SURFACE_MODERATION_QUEUE = "moderation-queue"
+
 // User-facing informational messages (admin panel is English-only, matching the
 // existing index/login/actions-log/moderation templates).
 private const val MSG_INVALID_ID = "Invalid id."
@@ -249,8 +273,10 @@ private const val MSG_REPORT_NOT_FOUND = "No matching report."
 private const val MSG_REPORT_ALREADY_RESOLVED = "Report is already resolved. No change made."
 private const val MSG_QUEUE_NOT_FOUND = "No matching queue item."
 private const val MSG_QUEUE_ALREADY_RESOLVED = "Queue item is already resolved. No change made."
+private const val MSG_OWNED_ELSEWHERE =
+    "This queue item is resolved on its own page (Username oversight or CSAM log). No change made."
 private const val MSG_CONTENT_NOT_APPLICABLE =
-    "Keep/Hide apply only to post or reply targets. No change made."
+    "Hide applies only to post or reply targets. No change made."
 private const val MSG_AUTHOR_UNRESOLVABLE =
     "Cannot resolve the offending author (target was hard-deleted). No change made."
 private const val MSG_SUSPEND_GUARD =

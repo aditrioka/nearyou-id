@@ -18,6 +18,7 @@ import id.nearyou.app.admin.deletionqueue.DeletionQueueRepository
 import id.nearyou.app.admin.featureflags.FeatureFlagService
 import id.nearyou.app.admin.featureflags.FeatureFlagToggleRateLimiter
 import id.nearyou.app.admin.moderation.UserModerationRepository
+import id.nearyou.app.admin.moderationqueue.ModerationQueueListRepository
 import id.nearyou.app.admin.postedits.PostEditHistoryRepository
 import id.nearyou.app.admin.postedits.PostEditHistoryService
 import id.nearyou.app.admin.privacyflips.AdminPrivacyFlipsRepository
@@ -48,6 +49,7 @@ import id.nearyou.app.admin.routes.adminDataExportQueue
 import id.nearyou.app.admin.routes.adminDeletionQueue
 import id.nearyou.app.admin.routes.adminFeatureFlags
 import id.nearyou.app.admin.routes.adminIndex
+import id.nearyou.app.admin.routes.adminModerationQueue
 import id.nearyou.app.admin.routes.adminPostEdits
 import id.nearyou.app.admin.routes.adminPrivacyFlips
 import id.nearyou.app.admin.routes.adminReferralGrants
@@ -202,6 +204,7 @@ fun Application.admin(
     val privacyFlipsRepository =
         AdminPrivacyFlipsRepository(dataSource, auditLogger, privacyFlipResolveRateLimiter)
     val reportQueueRepository = ReportQueueRepository(dataSource)
+    val moderationQueueListRepository = ModerationQueueListRepository(dataSource)
     val destructiveActionRateLimiter = DestructiveActionRateLimiter(dataSource)
     val reservedUsernameActionRateLimiter = ReservedUsernameActionRateLimiter(dataSource)
     val reservedUsernamesRepository =
@@ -355,9 +358,11 @@ fun Application.admin(
                     privacyFlipsClock,
                 )
                 adminReportQueue(reportQueueRepository, layout)
+                adminModerationQueue(moderationQueueListRepository, layout)
                 adminReportResolution(
                     reportResolutionRepository,
                     reportQueueRepository,
+                    moderationQueueListRepository,
                     auditLogger,
                     layout,
                 )

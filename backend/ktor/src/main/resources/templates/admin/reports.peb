@@ -20,6 +20,7 @@
     <label for="filters-toggle" class="btn tonal sm filters-label">Filters</label>
     <span class="filters-chips">{% for f in filters %}{% if f.value is not empty %}<span class="pill">{{ f.key }}: {{ f.value }}</span>{% endif %}{% endfor %}</span>
     <form class="filters"
+          action="/admin/reports"
           hx-get="/admin/reports"
           hx-target="#reports-table"
           hx-swap="outerHTML"

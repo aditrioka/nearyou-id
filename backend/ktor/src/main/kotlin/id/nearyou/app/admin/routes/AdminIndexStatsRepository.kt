@@ -1,5 +1,6 @@
 package id.nearyou.app.admin.routes
 
+import id.nearyou.app.admin.moderationqueue.ModerationQueueListRepository
 import java.sql.Connection
 import java.sql.Timestamp
 import java.time.Instant
@@ -45,6 +46,10 @@ class AdminIndexStatsRepository(
         val pendingReports: Long,
         /** `created_at` of the oldest pending report; null when none. */
         val oldestPendingAt: Instant?,
+        /** Pending `moderation_queue` rows in the `admin-moderation-queue` scope. */
+        val pendingQueueItems: Long,
+        /** `created_at` of the oldest such row; null when none. */
+        val oldestPendingQueueAt: Instant?,
         /** `rejected_identifiers` rows in the last 24 h. */
         val rejectedLast24h: Long,
         /**
@@ -96,6 +101,21 @@ class AdminIndexStatsRepository(
                     rs.next()
                     pendingReports = rs.getLong("pending_count")
                     oldestPendingAt = rs.getTimestamp("oldest_at")?.toInstant()
+                }
+            }
+
+            var pendingQueueItems = 0L
+            var oldestPendingQueueAt: Instant? = null
+            conn.prepareStatement(
+                // Same scope as the /admin/moderation-queue listing (design D3);
+                // rides moderation_queue_status_idx (status, priority, created_at).
+                "SELECT COUNT(*) AS pending_count, MIN(created_at) AS oldest_at FROM moderation_queue " +
+                    "WHERE status = 'pending' AND trigger NOT IN ${ModerationQueueListRepository.EXCLUDED_TRIGGERS_SQL}",
+            ).use { ps ->
+                ps.executeQuery().use { rs ->
+                    rs.next()
+                    pendingQueueItems = rs.getLong("pending_count")
+                    oldestPendingQueueAt = rs.getTimestamp("oldest_at")?.toInstant()
                 }
             }
 
@@ -163,6 +183,8 @@ class AdminIndexStatsRepository(
             return IndexStats(
                 pendingReports = pendingReports,
                 oldestPendingAt = oldestPendingAt,
+                pendingQueueItems = pendingQueueItems,
+                oldestPendingQueueAt = oldestPendingQueueAt,
                 rejectedLast24h = rejectedLast24h,
                 rejectedTopReason = rejectedTopReason,
                 auditActionsToday = auditActionsToday,

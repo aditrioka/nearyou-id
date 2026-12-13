@@ -30,6 +30,8 @@ class AdminDashboardTemplateTest : StringSpec({
             put("adminName", "Oka")
             put("pendingReports", 0L)
             put("oldestPendingAge", "—")
+            put("pendingQueueItems", 0L)
+            put("oldestPendingQueueAge", "—")
             put("rejectedLast24h", 0L)
             put("rejectedTopReason", "—")
             put("auditActionsToday", 0L)

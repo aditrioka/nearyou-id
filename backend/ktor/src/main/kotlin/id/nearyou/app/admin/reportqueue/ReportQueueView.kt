@@ -1,6 +1,7 @@
 package id.nearyou.app.admin.reportqueue
 
 import id.nearyou.app.admin.ADMIN_TS_FORMAT
+import id.nearyou.app.admin.moderationqueue.ModerationQueueListRepository
 
 /**
  * Shared row → template-model shaping for the report-queue table, used by BOTH
@@ -29,6 +30,10 @@ internal fun ReportQueueRow.toViewMap(): Map<String, Any?> =
         "status" to status,
         "reporter" to (reporterUsername ?: reporterId.toString()),
         "hasQueue" to (queueTrigger != null),
+        // A representative row owned by another surface (username_flagged /
+        // csam_detected, admin-moderation-queue design D3) gets no queue form:
+        // the resolve endpoint rejects it, so the form would be a dead end.
+        "queueResolvable" to (queueTrigger != null && queueTrigger !in ModerationQueueListRepository.OWNED_ELSEWHERE_TRIGGERS),
         "queueTrigger" to (queueTrigger ?: REPORT_EM_DASH),
         "queuePriority" to (queuePriority?.toString() ?: REPORT_EM_DASH),
         "queueStatus" to (queueStatus ?: REPORT_EM_DASH),

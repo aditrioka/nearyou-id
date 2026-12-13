@@ -37,6 +37,8 @@ fun Route.adminIndex(
                 layout.putShellModel(call, this, pageTitle = "Dashboard", activePath = "/admin/")
                 put("pendingReports", stats.pendingReports)
                 put("oldestPendingAge", stats.oldestPendingAt?.let { relativeAge(it, clock()) } ?: EMPTY_SLOT)
+                put("pendingQueueItems", stats.pendingQueueItems)
+                put("oldestPendingQueueAge", stats.oldestPendingQueueAt?.let { relativeAge(it, clock()) } ?: EMPTY_SLOT)
                 put("rejectedLast24h", stats.rejectedLast24h)
                 put("rejectedTopReason", stats.rejectedTopReason ?: EMPTY_SLOT)
                 put("auditActionsToday", stats.auditActionsToday)
