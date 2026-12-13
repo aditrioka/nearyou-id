@@ -95,8 +95,7 @@ class AdminIndexStatsRouteTest : StringSpec({
                 }
             res.status shouldBe HttpStatusCode.OK
             val body = res.bodyAsText()
-            body shouldContain "<dt>Pending</dt><dd>4</dd>"
-            body shouldContain "<dt>Oldest</dt><dd>2 h ago</dd>"
+            reportCard(body) shouldBe ("4" to "2 h ago")
             body shouldContain "<dt>Last 24 h</dt><dd>12</dd>"
             body shouldContain "<dt>Top reason</dt><dd>age_under_18</dd>"
             body shouldContain "<dt>Actions today</dt><dd>9</dd>"
@@ -155,8 +154,8 @@ class AdminIndexStatsRouteTest : StringSpec({
                 }
             res.status shouldBe HttpStatusCode.OK
             val body = res.bodyAsText()
-            body shouldContain "<dt>Pending</dt><dd>0</dd>"
-            body shouldContain "<dt>Oldest</dt><dd>—</dd>"
+            // Scoped: the Moderation queue card renders the same zero-state markup.
+            reportCard(body) shouldBe ("0" to "—")
             body shouldContain "<dt>Last 24 h</dt><dd>0</dd>"
             body shouldContain "<dt>Top reason</dt><dd>—</dd>"
             body shouldContain "<dt>Actions today</dt><dd>0</dd>"
@@ -275,10 +274,18 @@ private fun auditRowCount(dataSource: DataSource): Long =
     }
 
 /** (pending count, oldest age) rendered in the Moderation queue card. */
-private fun queueCard(body: String): Pair<String, String> {
+private fun queueCard(body: String): Pair<String, String> = cardKv(body, "Moderation queue")
+
+private fun reportCard(body: String): Pair<String, String> = cardKv(body, "Report queue")
+
+/** The Pending / Oldest pair of the quick-link card titled [title]. */
+private fun cardKv(
+    body: String,
+    title: String,
+): Pair<String, String> {
     val m =
-        Regex("Moderation queue</h4>\\s*<dl class=\"kv\"><dt>Pending</dt><dd>([^<]*)</dd><dt>Oldest</dt><dd>([^<]*)</dd>")
-            .find(body) ?: error("Moderation queue card not rendered")
+        Regex("$title</h4>\\s*<dl class=\"kv\"><dt>Pending</dt><dd>([^<]*)</dd><dt>Oldest</dt><dd>([^<]*)</dd>")
+            .find(body) ?: error("$title card not rendered")
     return m.groupValues[1] to m.groupValues[2]
 }
 

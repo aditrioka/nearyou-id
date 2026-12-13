@@ -12,6 +12,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeIn
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
@@ -119,14 +120,19 @@ class AdminModerationQueueRouteTest : StringSpec({
 
     "every admin role can view the listing; a report-less row renders with the nav item active" {
         val target = post()
-        queue("post", target, "perspective_api_high_score")
+        val q = queue("post", target, "perspective_api_high_score", createdAt = FAR_FUTURE)
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
             listOf("owner", "admin", "moderator", "read_only").forEach { role ->
                 val res = client.list(session(role))
                 res.status shouldBe HttpStatusCode.OK
                 val body = res.bodyAsText()
-                body shouldContain target.toString()
-                body shouldContain "perspective_api_high_score"
+                // Scoped to the row's card: the trigger name is also a filter <option>.
+                val c = card(body, q)
+                c shouldContain target.toString()
+                c shouldContain "<span class=\"st reason\">perspective_api_high_score</span>"
+                c shouldContain "<span class=\"st info\">post</span>"
+                c shouldContain ">pending</span>"
+                c shouldContain "no user report"
                 body shouldContain "nitem active\" href=\"/admin/moderation-queue\""
             }
         }
@@ -145,7 +151,7 @@ class AdminModerationQueueRouteTest : StringSpec({
 
     "HTMX GET returns only the fragment; plain GET returns the full page with the CSRF field" {
         val s = session()
-        queue("post", post(), "area_spam")
+        val q = queue("post", post(), "area_spam", createdAt = FAR_FUTURE)
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
             val fragment = client.list(s, htmx = true).bodyAsText()
             fragment shouldContain "id=\"moderation-queue-table\""
@@ -153,7 +159,8 @@ class AdminModerationQueueRouteTest : StringSpec({
             val page = client.list(s).bodyAsText()
             page shouldContain "<html"
             page shouldContain "id=\"moderation-queue-table\""
-            page shouldContain "name=\"_csrf\" value=\"${AdminAuthTestSupport.csrfFor(s.token)}\""
+            // Scoped to the row's form: the layout's logout form carries the same field.
+            card(page, q) shouldContain "name=\"_csrf\" value=\"${AdminAuthTestSupport.csrfFor(s.token)}\""
         }
     }
 
@@ -212,11 +219,54 @@ class AdminModerationQueueRouteTest : StringSpec({
         }
     }
 
+    "target_type is parsed from the query and composes; an injection-shaped value is inert" {
+        val s = session()
+        val onPost = queue("post", post(), "area_spam", createdAt = FAR_FUTURE)
+        val onUser = queue("user", user(), "area_spam", createdAt = FAR_FUTURE)
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body = client.list(s, "?status=pending&trigger=area_spam&target_type=post").bodyAsText()
+            body shouldContain "id=\"mq-$onPost\""
+            body shouldNotContain "id=\"mq-$onUser\""
+            val injected = client.list(s, "?target_type=post%27%20OR%201%3D1--")
+            injected.status shouldBe HttpStatusCode.OK
+            injected.bodyAsText() shouldNotContain "id=\"mq-$onPost\""
+        }
+    }
+
+    "a card renders target state, report count, deep-links and a UTC timestamp" {
+        val s = session()
+        val hiddenPost = post()
+        ReportQueueTestSupport.exec(dataSource, "UPDATE posts SET is_auto_hidden = TRUE WHERE id = ?", hiddenPost)
+        ReportQueueTestSupport.seedReport(dataSource, user(), "post", hiddenPost, FAR_FUTURE)
+        ReportQueueTestSupport.seedReport(dataSource, user(), "post", hiddenPost, FAR_FUTURE)
+        val postRow = queue("post", hiddenPost, "perspective_api_high_score", createdAt = FAR_FUTURE)
+        val message = ReportQueueTestSupport.seedChatMessage(dataSource, user()).also { seeded += it }
+        val chatRow = queue("chat_message", message, "uu_ite_keyword_match", createdAt = FAR_FUTURE)
+        val missing = UUID.randomUUID().also { seeded += it }
+        val goneRow = queue("post", missing, "admin_flag", createdAt = FAR_FUTURE)
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body = client.list(s).bodyAsText()
+            val p = card(body, postRow)
+            p shouldContain "<span class=\"st err\">auto-hidden</span>"
+            p shouldContain "Reports <b>2</b>"
+            p shouldNotContain "no user report"
+            p shouldContain "href=\"/admin/posts/$hiddenPost/edits\""
+            p shouldContain "2098-01-01 00:00 UTC"
+            val c = card(body, chatRow)
+            c shouldContain "<span class=\"st ok\">visible</span>"
+            c shouldContain "href=\"/admin/chat-messages/$message\""
+            val g = card(body, goneRow)
+            g shouldContain "<span class=\"st neut\">gone</span>"
+            g shouldContain "<span class=\"code\">$missing</span>"
+            g shouldNotContain "/admin/users?q="
+        }
+    }
+
     "pending rows carry a form (hide only on content targets); a resolved row shows its resolution and no form" {
         val s = session()
-        val p = queue("post", post(), "area_spam")
-        val u = queue("user", user(), "anomaly_detection")
-        val resolved = queue("post", post(), "uu_ite_keyword_match", status = "resolved")
+        val p = queue("post", post(), "area_spam", createdAt = FAR_FUTURE)
+        val u = queue("user", user(), "anomaly_detection", createdAt = FAR_FUTURE)
+        val resolved = queue("post", post(), "uu_ite_keyword_match", status = "resolved", createdAt = FAR_FUTURE)
         ReportQueueTestSupport.exec(dataSource, "UPDATE moderation_queue SET resolution = 'keep' WHERE id = ?", resolved)
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
             val body = client.list(s).bodyAsText()
@@ -280,17 +330,21 @@ class AdminModerationQueueRouteTest : StringSpec({
     "HTMX hide on an area_spam post re-renders this surface's fragment" {
         val s = session("admin")
         val p = post()
-        val q = queue("post", p, "area_spam")
+        val q = queue("post", p, "area_spam", createdAt = FAR_FUTURE)
+        val otherTrigger = queue("post", post(), "perspective_api_high_score", createdAt = FAR_FUTURE)
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
-            val res = client.resolve(s, q, "hide", htmx = true)
+            val res = client.resolve(s, q, "hide", htmx = true, extra = listOf("trigger" to "area_spam"))
             res.status shouldBe HttpStatusCode.OK
             val body = res.bodyAsText()
             body shouldContain "id=\"moderation-queue-table\""
             body shouldNotContain "id=\"reports-table\""
             body shouldNotContain "<html"
+            // The re-render keeps the submitted filter: the resolved row shows, the other trigger does not.
+            card(body, q) shouldContain "resolved · hide"
+            body shouldNotContain "id=\"mq-$otherTrigger\""
         }
         ReportResolutionTestSupport.loadAutoHidden(dataSource, "post", p) shouldBe true
-        audit(q) shouldHaveSize 1
+        audit(q).single().adminId shouldBe s.adminId
     }
 
     "keep on an anomaly user dismisses: resolved, user untouched, no notification" {
@@ -304,7 +358,7 @@ class AdminModerationQueueRouteTest : StringSpec({
         ReportResolutionTestSupport.loadUserModeration(dataSource, flagged) shouldBe
             ReportResolutionTestSupport.UserModState(isBanned = false, suspendedUntil = null, isShadowBanned = false)
         UserModerationTestSupport.notificationsForUser(dataSource, flagged) shouldHaveSize 0
-        audit(q) shouldHaveSize 1
+        audit(q).single().adminId shouldBe s.adminId
     }
 
     "keep on a uu_ite chat message dismisses it" {
@@ -315,7 +369,7 @@ class AdminModerationQueueRouteTest : StringSpec({
             client.resolve(s, q, "keep", htmx = true).status shouldBe HttpStatusCode.OK
         }
         queueState(q).resolution shouldBe "keep"
-        audit(q) shouldHaveSize 1
+        audit(q).single().adminId shouldBe s.adminId
     }
 
     "suspend_author_7d from this surface suspends the post author" {
@@ -325,9 +379,11 @@ class AdminModerationQueueRouteTest : StringSpec({
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
             client.resolve(s, q, "suspend_author_7d").headers[HttpHeaders.Location]!! shouldStartWith "/admin/moderation-queue"
         }
-        ReportResolutionTestSupport.loadUserModeration(dataSource, author).isBanned shouldBe true
+        val mod = ReportResolutionTestSupport.loadUserModeration(dataSource, author)
+        mod.isBanned shouldBe true
+        mod.suspendedUntil shouldNotBe null
         queueState(q).resolution shouldBe "suspend_author_7d"
-        audit(q) shouldHaveSize 1
+        audit(q).single().adminId shouldBe s.adminId
     }
 
     "shadow_ban_author from this surface shadow-bans the flagged user with no notification" {
@@ -339,7 +395,7 @@ class AdminModerationQueueRouteTest : StringSpec({
         }
         ReportResolutionTestSupport.loadUserModeration(dataSource, flagged).isShadowBanned shouldBe true
         UserModerationTestSupport.notificationsForUser(dataSource, flagged) shouldHaveSize 0
-        audit(q) shouldHaveSize 1
+        audit(q).single().adminId shouldBe s.adminId
     }
 
     "moderator ban_author is an in-band rejection rendered on this surface; nothing written" {
@@ -373,16 +429,42 @@ class AdminModerationQueueRouteTest : StringSpec({
         audit(q) shouldHaveSize 0
     }
 
+    "a second resolve of the same row is an in-band no-op on this surface; still one audit row" {
+        val s = session("moderator")
+        val q = queue("user", user(), "anomaly_detection")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            client.resolve(s, q, "keep", htmx = true).status shouldBe HttpStatusCode.OK
+            val again = client.resolve(s, q, "keep", htmx = true).bodyAsText()
+            again shouldContain "id=\"moderation-queue-table\""
+            again shouldContain "already resolved"
+        }
+        audit(q) shouldHaveSize 1
+    }
+
+    "an owned-elsewhere rejection without the surface field renders on the report queue" {
+        val s = session()
+        val q = queue("user", user(), "username_flagged")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body = client.resolve(s, q, "keep", htmx = true, surface = null).bodyAsText()
+            body shouldContain "id=\"reports-table\""
+            body shouldContain "resolved on its own page"
+        }
+        queueState(q).status shouldBe "pending"
+        audit(q) shouldHaveSize 0
+    }
+
     "owner ban_author from this surface bans the author" {
         val s = session("owner")
         val author = user()
         val q = queue("post", post(author), "area_spam")
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
-            client.resolve(s, q, "ban_author").status shouldBe HttpStatusCode.SeeOther
+            val res = client.resolve(s, q, "ban_author")
+            res.status shouldBe HttpStatusCode.SeeOther
+            res.headers[HttpHeaders.Location]!! shouldStartWith "/admin/moderation-queue"
         }
         ReportResolutionTestSupport.loadUserModeration(dataSource, author) shouldBe
             ReportResolutionTestSupport.UserModState(isBanned = true, suspendedUntil = null, isShadowBanned = false)
-        audit(q) shouldHaveSize 1
+        audit(q).single().adminId shouldBe s.adminId
     }
 
     "no-JS in-band rejection (hide on a user) re-renders the full page here with the message" {
@@ -425,6 +507,7 @@ class AdminModerationQueueRouteTest : StringSpec({
             res.status shouldBe HttpStatusCode.Forbidden
         }
         queueState(q).status shouldBe "pending"
+        audit(q) shouldHaveSize 0
         AdminAuthTestSupport.latestAuditRows(dataSource, s.adminId).any { it.actionType == "admin_csrf_violation" } shouldBe true
     }
 

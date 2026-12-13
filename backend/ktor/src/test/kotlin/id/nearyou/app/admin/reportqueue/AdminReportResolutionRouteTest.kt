@@ -300,6 +300,23 @@ class AdminReportResolutionRouteTest : StringSpec({
         }
     }
 
+    "4.11f a representative csam_detected row points at the CSAM log instead of a queue form" {
+        val token =
+            run {
+                val admin = seedAdmin()
+                AdminAuthTestSupport.seedSession(dataSource, admin.id)
+            }
+        val post = seedPost(seedUser())
+        seedReport(seedUser(), "post", post, reasonNote = "rr-411f")
+        val queue = ReportQueueTestSupport.seedQueueRow(dataSource, "post", post, trigger = "csam_detected", priority = 1)
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body = client.get("/admin/reports") { header(HttpHeaders.Cookie, cookie(token)) }.bodyAsText()
+            body shouldContain "rr-411f"
+            body shouldNotContain "action=\"/admin/moderation-queue/$queue/resolve\""
+            body shouldContain "Queue item resolves on its own page (<a href=\"/admin/csam\">"
+        }
+    }
+
     "4.11b rendered control page HTML-escapes a reason_note containing a script tag" {
         val token =
             run {

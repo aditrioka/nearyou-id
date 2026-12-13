@@ -1,6 +1,6 @@
 ## Context
 
-`moderation_queue` has eight trigger values and six live writers. Two triggers already have a dedicated admin surface with its own resolution contract:
+`moderation_queue` has eight trigger values; seven have live writers (every one except `admin_flag`). Two triggers already have a dedicated admin surface with its own resolution contract:
 
 | Trigger | Admin reader today | Resolution path |
 |---|---|---|
