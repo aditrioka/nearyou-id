@@ -6,8 +6,8 @@
 --   * neither holds any privilege on any app table, view, sequence or routine in schema public:
 --     effective privileges, so a grant through PUBLIC, through a role they are members of, or on
 --     a single column all count;
---   * no default privilege of the migrator (global, or for schema public) grants them or PUBLIC
---     anything, and functions the migrator creates later start without PUBLIC EXECUTE;
+--   * no default privilege of the migrator (global, or for schema public or private) grants them or
+--     PUBLIC anything, and functions the migrator creates later start without PUBLIC EXECUTE;
 --   * in schema `private` (not exposed through the Data API), neither may execute any routine except
 --     `authenticated` on private.caller_is_active_participant(uuid), which the realtime
 --     participants_can_subscribe policy calls (V45, #661).
@@ -57,11 +57,14 @@ WITH me AS (
         (SELECT count(*) FROM pg_proc p, api a
           WHERE p.pronamespace = to_regnamespace('private')
             AND has_function_privilege(a.oid, p.oid, 'EXECUTE')
+            -- NULL-safe: were the function renamed or dropped, every authenticated grant here would count.
             AND NOT (a.rolname = 'authenticated'
-                     AND p.oid = to_regprocedure('private.caller_is_active_participant(uuid)'))) AS private_routine_grants,
+                     AND p.oid IS NOT DISTINCT FROM to_regprocedure('private.caller_is_active_participant(uuid)')))
+            AS private_routine_grants,
         (SELECT count(*) FROM pg_default_acl d, aclexplode(d.defaclacl) x
           WHERE d.defaclrole = (SELECT oid FROM me)
-            AND d.defaclnamespace IN (0, 'public'::regnamespace)  -- global + public; storage etc. are Supabase's
+            -- global, public and private (V45); storage etc. are Supabase's
+            AND d.defaclnamespace IN (0, 'public'::regnamespace, to_regnamespace('private'))
             AND (x.grantee IN (SELECT oid FROM api) OR x.grantee = 0)) AS default_acl_grants,
         -- No global function entry = the built-in default, which grants PUBLIC EXECUTE.
         NOT EXISTS (

@@ -51,7 +51,7 @@ BEGIN
     RETURN EXISTS (
         SELECT 1 FROM public.conversation_participants cp
          WHERE cp.conversation_id = conversation
-           AND cp.user_id = (auth.jwt() ->> 'sub')::uuid
+           AND cp.user_id = (auth.jwt() ->> 'sub')::pg_catalog.uuid
            AND cp.left_at IS NULL
     );
 END;
@@ -73,7 +73,7 @@ Regex-first gate: the regex is the cheaper conjunct, so it is evaluated before t
 
 **Topic format**: `conversation:<uuid>` (string delimiter + canonical lowercase UUID).
 
-**Mandatory test cases** (`ChatRealtimeRlsTest`, run as `authenticated` with exactly Supabase's privileges, no table grants): non-participant deny; `left_at` set deny; JWT `sub` not in `public.users` deny (defense); malformed topic (no delimiter, no UUID) deny via regex; invalid / uppercase UUID deny via regex; SQL-injection attempt deny via regex; empty/null topic deny via regex; active participant allow; shadow-banned active participant allow; active participant in a blocked pair allow.
+**Mandatory test cases** (`ChatRealtimeRlsTest`, run as `authenticated` with exactly Supabase's privileges, no table grants): non-participant deny; `left_at` set deny; JWT `sub` not in `public.users` deny (defense); token without `sub`, or with role `anon`, deny (no error: the policy is `TO authenticated`); malformed topic (no delimiter, no UUID) deny via regex; invalid / uppercase UUID deny via regex; SQL-injection attempt deny via regex; empty/null topic deny via regex; active participant allow; shadow-banned active participant allow; active participant in a blocked pair allow.
 
 **Checking a live database.** `dev/scripts/realtime-policy-probe.sql` (read-only, rolled back) runs a join's evaluation as `authenticated` for a given `sub` and conversation: `allowed = t` only for an active participant, and a policy that reads a table `authenticated` cannot SELECT fails it with `42501`. The CI `migrate-supabase-parity` lane runs it after Flyway.
 

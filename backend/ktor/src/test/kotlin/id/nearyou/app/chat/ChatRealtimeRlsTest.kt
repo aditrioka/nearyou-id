@@ -91,9 +91,9 @@ class ChatRealtimeRlsTest : StringSpec({
                 END IF;
             END ${'$'}${'$'}
             """.trimIndent(),
-            "GRANT USAGE ON SCHEMA public, realtime, auth TO authenticated",
-            "GRANT SELECT, INSERT ON realtime.messages TO authenticated",
-            "GRANT EXECUTE ON FUNCTION realtime.topic(), auth.jwt() TO authenticated",
+            "GRANT USAGE ON SCHEMA public, realtime, auth TO anon, authenticated",
+            "GRANT SELECT, INSERT ON realtime.messages TO anon, authenticated",
+            "GRANT EXECUTE ON FUNCTION realtime.topic(), auth.jwt() TO anon, authenticated",
             v45Sql,
         )
 
@@ -159,21 +159,23 @@ class ChatRealtimeRlsTest : StringSpec({
      * How many `realtime.messages` rows on [topic] the join of [topic] by a token for [sub] may read: the
      * Realtime decision (1 = allowed). The message row is written as the superuser, which bypasses RLS.
      * [topic] is what Realtime puts in `realtime.topic` ("" = none: `realtime.topic()` is then NULL).
+     * [sub] null = a token without a `sub` claim; [role] = the token's role, which Realtime switches to.
      */
     fun Connection.joinAs(
-        sub: UUID,
+        sub: UUID?,
         topic: String,
+        role: String = "authenticated",
     ): Int {
         prepareStatement("INSERT INTO realtime.messages (topic) VALUES (?)").use { ps ->
             ps.setString(1, topic)
             ps.executeUpdate()
         }
         prepareStatement("SELECT set_config('request.jwt.claims', ?, true), set_config('realtime.topic', ?, true)").use { ps ->
-            ps.setString(1, """{"sub":"$sub","role":"authenticated"}""")
+            ps.setString(1, if (sub == null) """{"role":"$role"}""" else """{"sub":"$sub","role":"$role"}""")
             ps.setString(2, topic)
             ps.executeQuery().close()
         }
-        exec("SET LOCAL ROLE authenticated")
+        exec("SET LOCAL ROLE $role")
         // An error aborts the transaction, which is rolled back anyway: no RESET ROLE in a finally.
         val visible =
             prepareStatement("SELECT count(*) FROM realtime.messages WHERE topic = ?").use { ps ->
@@ -269,6 +271,21 @@ class ChatRealtimeRlsTest : StringSpec({
                 "GRANT EXECUTE ON FUNCTION private.v45_probe_fn() TO authenticated",
             )
             privateGrants() shouldBe 2
+            // NULL-safe allowlist: were the V45 function renamed, authenticated's EXECUTE on it would count.
+            conn.exec("ALTER FUNCTION private.caller_is_active_participant(uuid) RENAME TO v45_renamed")
+            privateGrants() shouldBe 3
+            // Default privileges in schema private count too.
+            val defaultAclGrants = {
+                conn.createStatement().use { st ->
+                    st.executeQuery(postureCheckSql).use { rs ->
+                        rs.next() shouldBe true
+                        rs.getInt("default_acl_grants")
+                    }
+                }
+            }
+            val before = defaultAclGrants()
+            conn.exec("ALTER DEFAULT PRIVILEGES IN SCHEMA private GRANT EXECUTE ON FUNCTIONS TO authenticated")
+            defaultAclGrants() shouldBe before + 1
         }
     }
 
@@ -313,6 +330,16 @@ class ChatRealtimeRlsTest : StringSpec({
                 "conversation:'; DROP TABLE conversations; --",
             ).forEach { topic -> conn.joinAs(member, topic) shouldBe 0 }
             conn.bool("SELECT to_regclass('public.conversations') IS NOT NULL") shouldBe true
+        }
+    }
+
+    // The policy is TO authenticated: an anon token has no policy to pass, and nothing errors.
+    "an anon token, and a token without a sub, are denied without an error" {
+        inRolledBackTx { conn ->
+            val member = conn.seedUser()
+            val conv = conn.seedConversation(member)
+            conn.joinAs(member, "conversation:$conv", role = "anon") shouldBe 0
+            conn.joinAs(null, "conversation:$conv") shouldBe 0
         }
     }
 

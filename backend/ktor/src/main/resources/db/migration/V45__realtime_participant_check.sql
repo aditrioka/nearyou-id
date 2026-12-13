@@ -11,9 +11,10 @@
 -- A table grant is not the fix: RLS is off on app tables, so SELECT for `authenticated` would make the
 -- table readable through /rest/v1 with any realtime token. Instead:
 --   * private.caller_is_active_participant(conversation) is a SECURITY DEFINER function owned by the
---     migrator, with search_path pinned to '' (every name in it is schema-qualified). It answers one
---     question about the caller only: is the JWT `sub` an active participant (left_at IS NULL) of that
---     conversation? It takes no member argument, so a caller cannot ask about anyone else.
+--     migrator, with search_path pinned to ''. Every name in it is schema-qualified, the uuid type too,
+--     because pg_temp is still searched first for types. It answers one question about the caller only:
+--     is the JWT `sub` an active participant (left_at IS NULL) of that conversation? It takes no member
+--     argument, so a caller cannot ask about anyone else.
 --   * Schema `private` is not exposed through the Data API and is on no role's search_path
 --     (docs/05 § Supabase API Roles).
 --   * EXECUTE is revoked from PUBLIC and granted to `authenticated` only, with USAGE on the schema.
@@ -42,7 +43,7 @@ BEGIN
         SELECT 1
           FROM public.conversation_participants cp
          WHERE cp.conversation_id = conversation
-           AND cp.user_id = (auth.jwt() ->> 'sub')::uuid
+           AND cp.user_id = (auth.jwt() ->> 'sub')::pg_catalog.uuid
            AND cp.left_at IS NULL
     );
 END;
