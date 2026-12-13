@@ -99,8 +99,7 @@ object KeywordMatcher {
      * then lowercased with the Indonesian locale. NFKC never outputs a character [visibleText]
      * removes. The admin wordlist editor stores entries in this form too.
      */
-    fun normalizeForMatch(text: String): String =
-        Normalizer.normalize(visibleText(text), Normalizer.Form.NFKC).lowercase(ID_LOCALE)
+    fun normalizeForMatch(text: String): String = Normalizer.normalize(visibleText(text), Normalizer.Form.NFKC).lowercase(ID_LOCALE)
 
     private fun matchInto(
         loweredContent: String,
