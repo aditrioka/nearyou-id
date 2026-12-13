@@ -1,5 +1,6 @@
 package id.nearyou.app.admin.auth
 
+import io.ktor.http.HttpHeaders
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.AuthenticationConfig
 import io.ktor.server.auth.AuthenticationContext
@@ -31,6 +32,14 @@ import java.time.Instant
  *  5. Refresh `last_active_at` to NOW().
  *  6. Populate [AdminPrincipal] with adminId + sessionId + csrfTokenHash
  *     + role + expiresAt + lastActiveAt.
+ *  6a. Mark the response `Cache-Control: no-store` (#660, `admin-panel-scaffold`
+ *     "Authenticated admin responses are never stored by the browser"). This
+ *     success path runs for exactly the `authenticate(ADMIN_AUTH_NAME)` subtree:
+ *     every handler response (pages, HTMX fragments, handler 4xx/5xx, the logout
+ *     redirect), and nothing outside it, so the login page, `/admin/static/` and
+ *     the JWKS keep their own caching.
+ *     A route-pipeline intercept leaked across sibling routes (see `AdminModule`),
+ *     and `ADMIN_SECURITY_HEADERS` is host-wide, so neither can carry it.
  *  7. **Fail closed on DB exception** (per spec scenario "Session
  *     middleware fails CLOSED on DB exception" + design.md D16). Catch
  *     and 302 + WARN log; never proceed to the route handler with a
@@ -76,6 +85,10 @@ class AdminAuthProvider(
             }
 
             sessionRepository.refreshLastActive(session.id)
+
+            // Without it, Back after logout replays the previous admin's page from the
+            // browser's back/forward or HTTP cache, bypassing every role gate (#660).
+            call.response.headers.append(HttpHeaders.CacheControl, NO_STORE)
 
             context.principal(
                 AdminPrincipal(
@@ -134,6 +147,7 @@ class AdminAuthProvider(
     companion object {
         const val COOKIE_NAME = "__Host-admin_session"
         const val LOGIN_PATH = "/admin/login"
+        const val NO_STORE = "no-store"
         val DEFAULT_IDLE_TIMEOUT: Duration = Duration.ofMinutes(30)
 
         private val log = LoggerFactory.getLogger("id.nearyou.app.admin.auth.AdminAuthProvider")
