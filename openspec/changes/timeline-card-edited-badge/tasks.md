@@ -18,6 +18,7 @@
 - [ ] 1.4 `JdbcSinglePostRepository`: replace the private `LEFT JOIN LATERAL … e` with the shared fragment (same value)
 - [ ] 1.5 `TimelineRoutes.kt`: `editedAt: String? = null` on `NearbyPostDto` / `FollowingPostDto` / `GlobalPostDto`; the Nearby / Following builders and `toGlobalPostDto` map `editedAt?.toString()`
 - [ ] 1.6 docs/05 § Timeline Implementation: the Nearby / Following / Global / profile canonical queries gain the `edited_at` line + a note on the shared fragment
+- [ ] 1.7 Review follow-through (docs-only): docs/02 § Post editing + docs/03 say tap-to-open history is post-detail only (a card label is display-only); docs/05 canonical Nearby / Following / Global blocks re-synced to the code (`p.image_id`, Nearby `author_hides_distance`, `JOIN users u`); `mobile-design-system` MODIFIED delta lists the card label as a sentence-form site
 
 ## 2. Backend tests
 

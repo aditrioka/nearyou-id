@@ -863,6 +863,8 @@ SELECT p.id,
        ST_X(p.display_location::geometry) AS lng,
        ST_Distance(p.display_location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) AS distance_m,
        p.city_name,
+       p.image_id,
+       p.author_hides_distance,
        p.created_at,
        (pl.user_id IS NOT NULL) AS liked_by_viewer,
        c.n AS reply_count,
@@ -871,9 +873,10 @@ SELECT p.id,
       (   -- visible arm: everyone else's posts — V20 view + bidirectional block exclusion
           SELECT p.id, p.author_id, u.username AS author_username,
                  u.display_name AS author_display_name, p.content,
-                 p.display_location, p.city_name, p.created_at
+                 p.display_location, p.city_name, p.image_id, p.created_at,
+                 (u.hide_distance_opt_in AND u.subscription_status IN ('premium_active', 'premium_billing_retry')) AS author_hides_distance
             FROM visible_posts p          -- auto-hide + soft-delete + author shadow-ban/delete via the V20 view
-            JOIN visible_users u ON u.id = p.author_id   -- author display identity; PK-equality, cardinality-neutral
+            JOIN users u ON u.id = p.author_id   -- raw users: a tombstoned author renders 'Akun Dihapus'; shadow-ban-safe (visible_posts already excluded shadow-banned authors; account-deletion-tombstone)
            WHERE p.author_id <> :viewer_id               -- disjoint from the self arm (UNION ALL stays duplicate-free)
              AND ST_DWithin(p.display_location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography, :radius_m)
              AND p.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = :viewer_id)
@@ -890,7 +893,8 @@ SELECT p.id,
           -- @AllowRawPostsRead-allowlisted, scoped to author_id = :viewer_id.
           SELECT p.id, p.author_id, u.username AS author_username,
                  u.display_name AS author_display_name, p.content,
-                 p.display_location, p.city_name, p.created_at
+                 p.display_location, p.city_name, p.image_id, p.created_at,
+                 (u.hide_distance_opt_in AND u.subscription_status IN ('premium_active', 'premium_billing_retry')) AS author_hides_distance
             FROM posts p
             JOIN users u ON u.id = p.author_id
            WHERE p.author_id = :viewer_id
@@ -923,12 +927,13 @@ SELECT p.id,
        ST_Y(p.display_location::geometry) AS lat,
        ST_X(p.display_location::geometry) AS lng,
        p.city_name,
+       p.image_id,
        p.created_at,
        (pl.user_id IS NOT NULL) AS liked_by_viewer,
        c.n AS reply_count,
        (SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id) AS edited_at   -- POST_EDITED_AT_SQL
   FROM visible_posts p          -- auto-hide + soft-delete + author shadow-ban/delete via the V20 view
-  JOIN visible_users u ON u.id = p.author_id   -- author display identity; PK-equality, cardinality-neutral (visible_posts already filters these authors)
+  JOIN users u ON u.id = p.author_id   -- raw users: a tombstoned author renders 'Akun Dihapus'; shadow-ban-safe (visible_posts already excluded shadow-banned authors; account-deletion-tombstone)
   LEFT JOIN post_likes pl ON pl.post_id = p.id AND pl.user_id = :viewer_id
   LEFT JOIN LATERAL (
       SELECT COUNT(*) AS n
@@ -955,6 +960,7 @@ SELECT p.id,
        ST_Y(p.display_location::geometry) AS lat,
        ST_X(p.display_location::geometry) AS lng,
        p.city_name,
+       p.image_id,
        p.created_at,
        (pl.user_id IS NOT NULL) AS liked_by_viewer,
        c.n AS reply_count,
@@ -963,9 +969,9 @@ SELECT p.id,
       (   -- visible arm: everyone else's posts — V20 view + bidirectional block exclusion
           SELECT p.id, p.author_id, u.username AS author_username,
                  u.display_name AS author_display_name, p.content,
-                 p.display_location, p.city_name, p.created_at
+                 p.display_location, p.city_name, p.image_id, p.created_at
             FROM visible_posts p
-            JOIN visible_users u ON u.id = p.author_id   -- author display identity; PK-equality, cardinality-neutral
+            JOIN users u ON u.id = p.author_id   -- raw users: a tombstoned author renders 'Akun Dihapus'; shadow-ban-safe (visible_posts already excluded shadow-banned authors; account-deletion-tombstone)
            WHERE p.author_id <> :viewer_id               -- disjoint from the self arm
              AND p.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = :viewer_id)
              AND p.author_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = :viewer_id)
@@ -978,7 +984,7 @@ SELECT p.id,
           -- block's annotations — same predicate rationale, no spatial filter on Global)
           SELECT p.id, p.author_id, u.username AS author_username,
                  u.display_name AS author_display_name, p.content,
-                 p.display_location, p.city_name, p.created_at
+                 p.display_location, p.city_name, p.image_id, p.created_at
             FROM posts p
             JOIN users u ON u.id = p.author_id
            WHERE p.author_id = :viewer_id

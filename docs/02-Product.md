@@ -141,7 +141,7 @@ User-facing strings (kept in Bahasa Indonesia):
 
 Edited posts must have an audit trail.
 
-**Frontend**: "Diedit [relative time]" label (user-facing); tapping it opens the "Riwayat edit" modal (user-facing) — full chronological history, versions rendered "Versi ke-N" (user-facing; `ROW_NUMBER OVER PARTITION BY post_id ORDER BY edited_at`).
+**Frontend**: "Diedit [relative time]" label (user-facing), on post detail and on feed/profile cards (`timeline-card-edited-badge`); on post detail, tapping it opens the "Riwayat edit" modal (user-facing), while on a card it is display-only and the card tap opens post detail — full chronological history, versions rendered "Versi ke-N" (user-facing; `ROW_NUMBER OVER PARTITION BY post_id ORDER BY edited_at`).
 
 **Admin Panel**: full access via post detail; report-queue filter "post has edit history" for prioritized review.
 

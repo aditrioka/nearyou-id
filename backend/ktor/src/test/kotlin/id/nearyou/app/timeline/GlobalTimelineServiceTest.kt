@@ -407,7 +407,7 @@ class GlobalTimelineServiceTest : StringSpec({
         }
     }
 
-    // 7a. liked_by_viewer true.
+    // timeline-card-edited-badge: editedAt on an edited post, absent on a never-edited one.
     "editedAt — the latest edit on an edited post, absent on a never-edited post (timeline-card-edited-badge)" {
         val (viewer, vt) = seedUser()
         val (author, _) = seedUser()
@@ -435,6 +435,7 @@ class GlobalTimelineServiceTest : StringSpec({
         }
     }
 
+    // 7a. liked_by_viewer true.
     "liked_by_viewer — true when caller has liked a post" {
         val (viewer, vt) = seedUser()
         val (author, _) = seedUser()

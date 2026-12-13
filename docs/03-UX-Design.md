@@ -226,7 +226,7 @@ Toggle "Tampilkan preview pesan chat di notifikasi", default OFF; ON then body =
 
 ## Post Edit UX
 
-- An edited post shows a "Diedit [relative time]" label; tapping it opens a "Riwayat edit" modal with the full chronological history
+- An edited post shows a "Diedit [relative time]" label; on post detail, tapping it opens a "Riwayat edit" modal with the full chronological history. On feed and profile cards the same label is display-only: a tap opens post detail like the rest of the card (`timeline-card-edited-badge`)
 - Content version display: "Versi ke-N"
 - Transactional error edge case (sub-microsecond collision): return 409 CONFLICT with "Coba lagi sebentar."
 

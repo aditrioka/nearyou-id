@@ -29,6 +29,7 @@ _None._
 - `mobile-nearby-timeline`, `mobile-following-timeline`, `mobile-global-timeline`: one ADDED requirement each. The DTO decodes `editedAt` and the card shows or omits the label.
 - `mobile-profile-post-tabs`: one ADDED requirement, the profile list cards show the label through the shared Global model.
 - `mobile-post-editing`: RENAMED + MODIFIED. "This change does not add a timeline-card edited indicator" becomes "Timeline cards surface the edited state through the shared post card".
+- `mobile-design-system`: MODIFIED. "Post and notification times render as relative ages" lists the card's "Diedit {time}" label among the sentence-form sites.
 
 ## Impact
 
@@ -45,7 +46,7 @@ _None._
   - Display models and mappers: `screens/timeline/{Nearby,Following,Global}TimelineUiState.kt` and the three `toCardModel()` mappers.
   - The card: `ui/components/PostCard.kt` (`PostCardModel.editedAt` + the label).
   - Tests: `PostCardTest`, the three timeline screen tests, the profile posts screen test, and DTO decode tests.
-- **Docs**: docs/05 § Timeline Implementation. The Nearby / Following / Global / profile canonical queries gain the `edited_at` projection line.
+- **Docs**: docs/05 § Timeline Implementation. The Nearby / Following / Global / profile canonical queries gain the `edited_at` projection line. docs/05 also gets two found-while fixes to the same canonical blocks: the projected columns missing there are added (`p.image_id`, plus Nearby's `author_hides_distance`), and `JOIN visible_users u` becomes `JOIN users u` to match the code. **Docs amended**: docs/02 § Post editing and docs/03 now say the tap-to-open "Riwayat edit" behaviour is post-detail only; on a card the label is display-only (design D6).
 - **Strings**: none new. `post_edit_edited_label` ("Diedit %1$s") is reused.
 - **Admin**: not applicable. Admin already has the per-post edit history viewer (`admin-post-edit-history`), and no admin surface renders the user feed card (docs/12 § 2).
 - **Search**: `premium-search` results are a reduced snippet projection with no city, image, like or reply state. They render through `SearchResultCard`, not the shared post card, and are out of scope (design D5).
