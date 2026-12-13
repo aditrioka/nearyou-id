@@ -167,7 +167,7 @@ class AdminSecurityHeadersTest : StringSpec({
                     client.get("/admin/") { header(HttpHeaders.Cookie, cookie) }.bodyAsText(),
                 )
             for (body in pages) {
-                val htmx = body.indexOf("<script src=\"/admin/static/htmx.min.js\" defer></script>")
+                val htmx = body.indexOf(AdminAuthTestSupport.HTMX_JS_TAG)
                 val panel = body.indexOf(AdminAuthTestSupport.ADMIN_JS_TAG)
                 (htmx in 0 until panel) shouldBe true
                 body shouldContain

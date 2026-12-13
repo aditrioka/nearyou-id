@@ -11,6 +11,7 @@ import io.kotest.matchers.collections.shouldBeIn
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.ktor.client.call.body
 import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
@@ -100,6 +101,8 @@ class AdminCacheControlTest : StringSpec({
                         withClue("${endpoint.key} (htmx=$htmx) answered ${res.status}") {
                             res.cacheControl() shouldBe listOf(AdminAuthProvider.NO_STORE)
                             if (endpoint.method != HttpMethod.Get) res.status shouldBeIn REJECTED_BEFORE_ANY_WRITE
+                            // #671: every rendered page links its assets by versioned URL.
+                            STATIC_REF.findAll(res.bodyAsText()).forEach { it.value shouldBeIn VERSIONED_URLS }
                         }
                     }
                 }
@@ -150,6 +153,34 @@ class AdminCacheControlTest : StringSpec({
         }
     }
 
+    "the login page links every asset by versioned URL" {
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body = client.request("/admin/login").bodyAsText()
+            STATIC_REF.findAll(body).map { it.value }.toSet() shouldBe VERSIONED_URLS.toSet()
+        }
+    }
+
+    "a current or absent asset version is left cacheable; an outdated one is answered no-store" {
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            for (file in AdminStaticAssets.TEMPLATE_ASSETS) {
+                val bare = client.request("/admin/static/$file")
+                val current = client.request(AdminAuthTestSupport.ASSET_URLS.getValue(file))
+                val outdated = client.request("/admin/static/$file?v=000000000000")
+                withClue(file) {
+                    listOf(bare, current, outdated).forEach { it.status shouldBe HttpStatusCode.OK }
+                    current.body<ByteArray>() shouldBe bare.body<ByteArray>()
+                    outdated.body<ByteArray>() shouldBe bare.body<ByteArray>()
+                    bare.cacheControl() shouldBe emptyList()
+                    current.cacheControl() shouldBe emptyList()
+                    outdated.cacheControl() shouldBe listOf(AdminAuthProvider.NO_STORE)
+                }
+            }
+            // A file with no version (the font) has no current `v` to match.
+            client.request("/admin/static/plus-jakarta-sans-latin.woff2?v=1").cacheControl() shouldBe
+                listOf(AdminAuthProvider.NO_STORE)
+        }
+    }
+
     "the panel script reloads a page restored from the back/forward cache" {
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
             val js = client.request("/admin/static/admin.js").bodyAsText()
@@ -159,14 +190,14 @@ class AdminCacheControlTest : StringSpec({
         }
     }
 
-    "only the session gate sets Cache-Control in the admin module" {
+    "only the session gate and the asset-version guard set Cache-Control in the admin module" {
         val setters =
             File("src/main/kotlin/id/nearyou/app/admin").walkTopDown()
                 .filter { it.isFile && it.extension == "kt" }
                 .filter { file -> file.readLines().any { it.isCode() && CACHE_CONTROL_CODE.containsMatchIn(it) } }
                 .map { it.name }
                 .toList()
-        setters shouldBe listOf("AdminAuthPlugin.kt")
+        setters.sorted() shouldBe listOf("AdminAuthPlugin.kt", "AdminStaticAssets.kt")
     }
 })
 
@@ -191,6 +222,12 @@ private val CACHE_CONTROL_CODE = Regex("""(?i)cache-?control|CachingHeaders|Cach
 
 /** Comment lines (KDoc, `//`, block comments) are prose, not setters. */
 private fun String.isCode(): Boolean = trimStart().let { !it.startsWith("//") && !it.startsWith("*") && !it.startsWith("/*") }
+
+/** An `/admin/static/...` reference in rendered HTML, up to its closing quote. */
+private val STATIC_REF = Regex("""/admin/static/[^"'\s)<>&]*""")
+
+/** The only static URLs a page may render: the template assets at their current version (#671). */
+private val VERSIONED_URLS = AdminAuthTestSupport.ASSET_URLS.values.toList()
 
 /** `staticResources`' own transparent child selector (internal to Ktor, so matched by name). */
 private const val STATIC_CONTENT_SELECTOR = "io.ktor.server.http.content.TailcardSelector"

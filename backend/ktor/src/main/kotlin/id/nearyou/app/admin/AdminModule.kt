@@ -89,6 +89,7 @@ import io.ktor.server.response.respondRedirect
 import io.ktor.server.routing.get
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
+import io.pebbletemplates.pebble.extension.AbstractExtension
 import io.pebbletemplates.pebble.loader.ClasspathLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
@@ -109,7 +110,8 @@ import javax.sql.DataSource
 //   /admin             — GET → 302 /admin/ — UNAUTHENTICATED (no content)
 //   /admin/login       — GET (form) + POST (auth) — UNAUTHENTICATED
 //   /admin/logout      — POST — AUTHENTICATED + CSRF-required
-//   /admin/static/...  — public vendored assets (HTMX)
+//   /admin/static/...  — public vendored assets (HTMX); templates link them with
+//                       a ?v=<content hash> query (AdminStaticAssets, #671)
 //   /admin/...         — ALL OTHER routes — AUTHENTICATED + CSRF-required
 // AdminSecurityHeaders (strict CSP 'self' etc.) goes on every response the host serves.
 // The session gate adds Cache-Control: no-store to every authenticated response
@@ -292,10 +294,18 @@ fun Application.admin(
             dataSource = dataSource,
         )
 
+    // Read once at startup (#671): templates load /admin/static/* only through this
+    // global, so a deploy that changes an asset changes its URL past every cache.
+    val staticAssets = AdminStaticAssets.load()
     install(Pebble) {
         loader(
             ClasspathLoader().apply {
                 prefix = "templates/admin"
+            },
+        )
+        extension(
+            object : AbstractExtension() {
+                override fun getGlobalVariables(): Map<String, Any> = mapOf(AdminStaticAssets.PEBBLE_GLOBAL to staticAssets.urls)
             },
         )
     }
@@ -332,8 +342,11 @@ fun Application.admin(
             // Static assets served from the classpath. Public path-traversal-
             // resistant (Ktor's staticResources uses getResource() which
             // does not resolve `..` segments). Inner path /static + outer
-            // route /admin combine to URL /admin/static/<file>.
-            staticResources("/static", "admin/static")
+            // route /admin combine to URL /admin/static/<file>. A request naming an
+            // outdated ?v= is answered no-store so no cache keeps the mismatch (#671 D5).
+            staticResources("/static", AdminStaticAssets.RESOURCE_DIR) {
+                modify { resource, call -> staticAssets.markVersionMismatch(call, resource.path.substringAfterLast('/')) }
+            }
 
             authenticate(ADMIN_AUTH_NAME) {
                 // CSRF gating is performed PER STATE-CHANGING HANDLER via an
