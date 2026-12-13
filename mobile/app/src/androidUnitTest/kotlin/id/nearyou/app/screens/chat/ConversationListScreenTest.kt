@@ -1,8 +1,12 @@
 package id.nearyou.app.screens.chat
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasAnyAncestor
@@ -17,6 +21,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -63,6 +70,7 @@ import org.robolectric.annotation.Config
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
@@ -328,23 +336,45 @@ class ConversationListScreenTest {
     // --- chat-unread-badge (mockup frame 2 "badge jumlah belum dibaca") ---
 
     @Test
-    fun unreadRow_showsTheCountBadge_withItsDescription() {
+    fun unreadRow_showsTheCountBadge_withItsDescription_andAPrimaryBoldTime() {
         installKoin(ConversationListOutcome.Loaded(listOf(item("c1", unread = 3)), null))
+        var primary = Color.Unspecified
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        primary = MaterialTheme.colorScheme.primary
+                        ConversationListScreen(onBack = {}, onOpenThread = {})
+                    }
+                }
+            }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true).assertContentDescriptionEquals(unreadDescription(3))
             onNode(hasText("3") and hasAnyAncestor(hasTestTag(CONVERSATION_ROW_UNREAD_TAG)), useUnmergedTree = true).assertExists()
+            val time = onNodeWithTag(CONVERSATION_ROW_TIME_TAG, useUnmergedTree = true).textStyle()
+            assertEquals(primary, time.color, "the unread time is primary")
+            assertEquals(FontWeight.Bold, time.fontWeight, "the unread time is bold")
         }
     }
 
     @Test
-    fun readRow_showsNoBadge() {
+    fun readRow_showsNoBadge_andAMutedTime() {
         installKoin(ConversationListOutcome.Loaded(listOf(item("c1", unread = 0)), null))
+        var muted = Color.Unspecified
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        muted = MaterialTheme.colorScheme.onSurfaceVariant
+                        ConversationListScreen(onBack = {}, onOpenThread = {})
+                    }
+                }
+            }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true).assertDoesNotExist()
+            val time = onNodeWithTag(CONVERSATION_ROW_TIME_TAG, useUnmergedTree = true).textStyle()
+            assertEquals(muted, time.color, "a read row keeps the shipped onSurfaceVariant time")
+            assertNotEquals(FontWeight.Bold, time.fontWeight, "a read row's time is not bold")
         }
     }
 
@@ -426,4 +456,11 @@ class ConversationListScreenTest {
             assertEquals(1, onAllNodesWithTag(CONVERSATION_LIST_TAG).fetchSemanticsNodes().size)
         }
     }
+}
+
+// The style a Text node resolved to: M3 Text merges its color/fontWeight arguments into the laid-out style.
+private fun SemanticsNodeInteraction.textStyle(): TextStyle {
+    val results = mutableListOf<TextLayoutResult>()
+    fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+    return results.first().layoutInput.style
 }

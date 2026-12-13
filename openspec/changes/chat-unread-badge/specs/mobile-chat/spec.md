@@ -17,13 +17,13 @@ A row with `unreadCount = 0` SHALL render no badge and the time in `onSurfaceVar
 
 - **GIVEN** a loaded list whose row has `unreadCount = 3`
 - **WHEN** `ConversationListScreen` renders
-- **THEN** the row shows a badge node with text "3" AND content description `chat_unread_count_a11y` formatted with 3
+- **THEN** the row shows a badge node with text "3" AND content description `chat_unread_count_a11y` formatted with 3 AND its time label is `primary` + bold
 
 #### Scenario: A read row shows no badge
 
 - **GIVEN** a loaded list whose row has `unreadCount = 0`
 - **WHEN** the screen renders
-- **THEN** the row shows no badge node
+- **THEN** the row shows no badge node AND its time label is `onSurfaceVariant`, not bold
 
 #### Scenario: A count over 99 renders 99+
 
@@ -39,7 +39,7 @@ A row with `unreadCount = 0` SHALL render no badge and the time in `onSurfaceVar
 - After every history load that yields `ChatThreadOutcome.Loaded`: the initial load, a resubscribe resync, or a pull-to-refresh.
 - After every realtime inbound whose `senderId` is not the viewer, so a message that arrives while the thread is open is not left unread.
 
-It SHALL NOT call `markRead` after a failed history load, after an older-page load, or for the viewer's own message echo.
+It SHALL NOT call `markRead` after a failed history load, after an older-page load, or for the viewer's own message echo once the viewer id is known. Until the viewer id resolves, an inbound counts as the partner's: a spare idempotent mark-read, never a missed one.
 
 Calls SHALL be conflated: while one is in flight, further triggers collapse into at most one trailing call. The network leg SHALL run under `withContext(NonCancellable)` (docs/11 §2.2 must-complete writes), so leaving the thread right after the load still lands the write.
 

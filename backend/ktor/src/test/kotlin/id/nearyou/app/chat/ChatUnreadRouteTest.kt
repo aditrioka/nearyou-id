@@ -90,6 +90,9 @@ class ChatUnreadRouteTest : StringSpec({
             moderationQueue = id.nearyou.app.moderation.TestModerationFixtures.SHARED_QUEUE_REPO,
         )
     val contentGuard = ContentLengthGuard(mapOf(CHAT_CONTENT_KEY to 2000))
+
+    // Counts publishes, so the mark-read test can assert it broadcasts nothing.
+    val realtime = NoopChatRealtimeClient()
     val adminIds = mutableListOf<UUID>()
 
     fun seedUser(shadowBanned: Boolean = false): Pair<UUID, String> {
@@ -292,7 +295,7 @@ class ChatUnreadRouteTest : StringSpec({
                     )
                 }
                 install(Authentication) { configureUserJwt(keys, users, Instant::now) }
-                chatRoutes(service, contentGuard, NoopChatRealtimeClient())
+                chatRoutes(service, contentGuard, realtime)
             }
             block()
         }
@@ -540,10 +543,15 @@ class ChatUnreadRouteTest : StringSpec({
             seedMessages(x, b, 3)
             withChat {
                 unreadFor(tokA, x) shouldBe 3
+                val publishesBefore = realtime.invocationCount
+                val emitsBefore = NoopUnreadEmitter.emitted.get()
                 val resp = patchRead(tokA, x.toString())
                 resp.status shouldBe HttpStatusCode.NoContent
                 resp.bodyAsText() shouldBe ""
                 unreadFor(tokA, x) shouldBe 0
+                // No fan-out: no realtime broadcast, no notification.
+                realtime.invocationCount shouldBe publishesBefore
+                NoopUnreadEmitter.emitted.get() shouldBe emitsBefore
             }
         } finally {
             cleanup(a, b)
@@ -685,6 +693,8 @@ private class CountingDataSource(private val delegate: DataSource) : DataSource 
 }
 
 private object NoopUnreadEmitter : NotificationEmitter {
+    val emitted = AtomicInteger(0)
+
     override fun emit(
         conn: Connection,
         recipientId: UUID,
@@ -693,5 +703,8 @@ private object NoopUnreadEmitter : NotificationEmitter {
         targetType: String?,
         targetId: UUID?,
         bodyData: JsonObject,
-    ): UUID? = null
+    ): UUID? {
+        emitted.incrementAndGet()
+        return null
+    }
 }

@@ -3,7 +3,7 @@
 ### Requirement: Conversation unread count
 
 Every conversation row that `GET /api/v1/conversations` and `GET /api/v1/conversations/{conversation_id}` return SHALL carry an item-level integer `unread_count`, computed in the same SQL statement as the row (no per-row query). It is the number of messages in the conversation that satisfy ALL of:
-- `sender_id` = the OTHER active participant (the caller's own messages never count);
+- `sender_id` ≠ the caller (in a 1:1 conversation, the partner; the caller's own messages never count);
 - `redacted_at IS NULL` (a moderator-redacted message never counts);
 - `created_at > ` the caller's `conversation_participants.last_read_at`, or any `created_at` while that value is NULL (never marked read).
 

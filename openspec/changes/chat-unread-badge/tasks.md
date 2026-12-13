@@ -12,7 +12,7 @@
 
 - [x] 2.1 New `ChatUnreadRouteTest`: `unread_count` on the list (after last_read_at, NULL = all, own messages excluded both ways, redacted excluded, block A→B and B→A → 0 with row kept, shadow-banned partner → 0, shadow-banned caller still counts, cap 100, partner's read state has no effect + no `last_read_at` key in the body); a statement-counting `DataSource` proxy pins that `listMyConversations` issues ONE statement for a multi-row page
 - [x] 2.2 Same spec: `GET /api/v1/conversations/{id}` carries the same `unread_count` as the list row
-- [x] 2.3 Same spec: `PATCH …/read` → 204 + empty body + count 0; a later partner message counts again; idempotent + monotonic; only the caller's row written; allowed after a block; non-participant / left / unknown → 404 with no row changed; malformed → 400 `invalid_uuid`; unauthenticated → 401
+- [x] 2.3 Same spec: `PATCH …/read` → 204 + empty body + count 0 + no realtime publish and no notification emit (counting doubles); a later partner message counts again; idempotent + monotonic; only the caller's row written; allowed after a block; non-participant / left / unknown → 404 with no row changed; malformed → 400 `invalid_uuid`; unauthenticated → 401
 - [x] 2.4 Same spec: mark-read with a Free caller past the daily send cap → 204 and the rate limiter never consulted (spy limiter)
 - [x] 2.5 Same spec: an EXPLAIN of the list SELECT (seq scans off, rolled back) keeps the unread `created_at` bound in an index condition on `chat_messages_conv_idx`, never a filter on `last_read_at`, and never uses `chat_messages_sender_idx`
 
@@ -37,13 +37,13 @@
 - [x] 5.3 `ChatThreadViewModelTest`: mark on successful initial load; none on failed load; mark on partner inbound; none on own echo; burst conflates to one trailing call; none on an older page; marks on pull-to-refresh + resubscribe resync; an in-flight mark completes after the VM is cleared
 - [x] 5.4 `ConversationListUiStateTest`: row carries `unreadCount`, no UUID property
 - [x] 5.5 `ConversationListViewModelTest`: `onThreadOpened` zeroes one row only; first `onResumed` no refetch; second `onResumed` refetches with `isRefreshing` never true and no `Loading`; a failed re-read keeps the list; an in-flight re-read absorbs a resume and a pull; a read in flight at the tap keeps the row cleared
-- [x] 5.6 `ConversationListScreenTest`: badge "3" + a11y description on an unread row; no badge at 0; "99+" + the overflow description at 100; row tap fires `onOpenThread` and clears the badge; `ON_RESUME` re-read skipping the first resume (LifecycleRegistry)
+- [x] 5.6 `ConversationListScreenTest`: badge "3" + a11y description + primary bold time on an unread row; no badge and an onSurfaceVariant non-bold time at 0; "99+" + the overflow description at 100; row tap fires `onOpenThread` and clears the badge; `ON_RESUME` re-read skipping the first resume (LifecycleRegistry)
 
 ## 6. Gates + verification
 
 - [ ] 6.1 `./gradlew ktlintCheck :mobile:app:ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest` green (orchestrator Gradle turn, `--no-daemon`)
 - [ ] 6.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` green locally
-- [ ] 6.3 Local E2E (slot A: Ktor 8181 / PG 54331 / Redis 63791): a second user sends messages via the API, the badge shows the count, opening the thread clears it; SEBELUM/SESUDAH evidence, never committed
+- [ ] 6.3 Local E2E (slot A: Ktor 8181 / PG 54331 / Redis 63791): a second user sends messages via the API, the badge shows the count, opening the thread clears it; the unread time reads primary + bold and a read row's time stays onSurfaceVariant (light + dark); SEBELUM/SESUDAH evidence, never committed
 - [ ] 6.4 Staging check (branch deploy, operator's signed-in account): same flow; staging writes only with operator approval via the orchestrator
 - [ ] 6.5 Review: four lenses (general / security-and-invariant / OpenSpec / test-coverage) as two waves of two sub-agents; findings tallied in the PR body
-- [ ] 6.6 Archive: sync the deltas; refresh the `mobile-chat` Purpose line (it says "with no backend change"; the list now carries the unread badge)
+- [ ] 6.6 Archive: sync the deltas; refresh the `mobile-chat` Purpose line (drop "with no backend change"; name the list badge and the thread's mark-read) and the `chat-conversations` Purpose line (add the unread count and mark-read)

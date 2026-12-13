@@ -28,7 +28,7 @@ _None._
 ## Impact
 
 - **Backend** (`backend/ktor/.../chat/`): `ChatRepository` (list projection + `markRead`), `ChatService`, `ChatRoutes` (new `PATCH` route), `ChatDtos` (`unread_count`). New DB-backed tests.
-- **Mobile** (`mobile/app/.../chat/`, `screens/chat/`): `ConversationsApiClient` DTO, `ChatMessagesApiClient` + `ChatFlow`/`ChatRepository` `markRead`, `ChatThreadViewModel`, `ConversationListViewModel`/`UiState`/`Screen`. Two new CMP strings. Fakes and tests.
+- **Mobile** (`mobile/app/.../chat/`, `screens/chat/`): `ConversationsApiClient` DTO, `ChatMessagesApiClient` + `ChatFlow`/`ChatRepository` `markRead`, `ChatThreadViewModel`, `ConversationListViewModel`/`UiState`/`Screen`. Three new CMP strings (`chat_unread_overflow`, `chat_unread_count_a11y`, `chat_unread_count_overflow_a11y`). Fakes and tests.
 - **Admin:** none. The admin chat-redaction viewer reads messages, not per-user read state.
 - **Wire:** additive. `unread_count` is a new field; older mobile builds ignore it (`ignoreUnknownKeys`). The new route is additive.
 - **Data:** existing staging conversations start with `last_read_at = NULL`, so their partner messages show as unread (up to 99+) until opened once. Pre-launch synthetic data, so no backfill.
