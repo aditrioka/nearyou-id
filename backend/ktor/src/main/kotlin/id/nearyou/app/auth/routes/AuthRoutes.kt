@@ -104,6 +104,8 @@ class Providers(
 
 private val log = LoggerFactory.getLogger("id.nearyou.app.auth.routes.AuthRoutes")
 
+private const val USER_AGENT_LOG_MAX = 200
+
 fun Application.authRoutes(
     providers: Providers,
     users: UserRepository,
@@ -232,7 +234,17 @@ fun Application.authRoutes(
             val rotated =
                 try {
                     tokens.rotate(req.refreshToken, req.deviceFingerprintHash)
-                } catch (_: TokenReuseException) {
+                } catch (reuse: TokenReuseException) {
+                    // docs/05 § Rotation Logic: reuse revokes the family and bumps token_version, a sign-out on every
+                    // device, so it must leave a trace (#673 had to be rebuilt from refresh_tokens rows). No token
+                    // material; the IP as its rate-limit hash; the client-controlled UA without control characters.
+                    log.warn(
+                        "event=security.token_reuse_detected user_id={} family_id={} ip_hash={} user_agent={}",
+                        reuse.ownerUserId,
+                        reuse.familyId,
+                        refreshHashedIp,
+                        call.request.headers[HttpHeaders.UserAgent]?.filterNot { it.isISOControl() }?.take(USER_AGENT_LOG_MAX),
+                    )
                     call.respond(
                         HttpStatusCode.Unauthorized,
                         errorBody("token_reuse_detected", "Refresh token reuse detected; please sign in again."),

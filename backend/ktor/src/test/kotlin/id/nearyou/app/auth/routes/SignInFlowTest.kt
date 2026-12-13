@@ -1,5 +1,7 @@
 package id.nearyou.app.auth.routes
 
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.auth0.jwt.JWT
 import id.nearyou.app.auth.AuthRateLimiter
 import id.nearyou.app.auth.configureUserJwt
@@ -25,6 +27,7 @@ import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.header
@@ -32,6 +35,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
@@ -43,8 +47,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.slf4j.LoggerFactory
 import java.security.MessageDigest
 import java.time.Instant
+import ch.qos.logback.classic.Logger as LogbackLogger
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientCN
 
 private fun sha256Hex(input: String): String {
@@ -555,6 +561,50 @@ class SignInFlowTest : StringSpec({
                 }
             resp.status shouldBe HttpStatusCode.Forbidden
             events.recorded shouldHaveSize 1 // unchanged — the denied refresh recorded nothing
+        }
+    }
+
+    "refresh reuse after the overlap logs security.token_reuse_detected without token material (#673)" {
+        val sub = "google-refresh-reuse"
+        val user = userRow(googleIdHash = sha256Hex(sub))
+        setup(InMemoryUsers(listOf(user)), StaticVerifier(sub)) { tokens ->
+            val client = createClient { install(ClientCN) { json() } }
+            val signin: TokenPairResponse =
+                client.post("/api/v1/auth/signin") {
+                    contentType(ContentType.Application.Json)
+                    setBody(SignInRequest(provider = "google", idToken = "ok"))
+                }.body()
+            client.post("/api/v1/auth/refresh") {
+                contentType(ContentType.Application.Json)
+                setBody(RefreshRequest(refreshToken = signin.refreshToken))
+            }.status shouldBe HttpStatusCode.OK
+            // The rotation marked the sign-in token used; move that use past the 30 s overlap.
+            val used = tokens.rows.values.single { it.usedAt != null }
+            tokens.rows[used.id] = used.copy(usedAt = used.usedAt!!.minusSeconds(60))
+
+            val logger = LoggerFactory.getLogger("id.nearyou.app.auth.routes.AuthRoutes") as LogbackLogger
+            val appender = ListAppender<ILoggingEvent>().apply { start() }
+            logger.addAppender(appender)
+            try {
+                val replay =
+                    client.post("/api/v1/auth/refresh") {
+                        contentType(ContentType.Application.Json)
+                        header(HttpHeaders.UserAgent, "nearyou-test\tua")
+                        setBody(RefreshRequest(refreshToken = signin.refreshToken))
+                    }
+                replay.status shouldBe HttpStatusCode.Unauthorized
+                replay.bodyAsText() shouldContain "token_reuse_detected"
+            } finally {
+                logger.detachAppender(appender)
+            }
+
+            val line = appender.list.single { it.formattedMessage.contains("event=security.token_reuse_detected") }.formattedMessage
+            line shouldContain "user_id=${user.id}"
+            line shouldContain "family_id=${used.familyId}"
+            line shouldContain "ip_hash="
+            line shouldContain "user_agent=nearyou-testua"
+            line shouldNotContain signin.refreshToken
+            line shouldNotContain used.tokenHash
         }
     }
 })
