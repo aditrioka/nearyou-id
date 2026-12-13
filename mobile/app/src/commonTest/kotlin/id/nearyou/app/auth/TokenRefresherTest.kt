@@ -463,7 +463,10 @@ class TokenRefresherTest {
             assertNotNull(later, "the refresh 22 min later is accepted")
             assertEquals(0, store.clearCount, "the session is never invalidated")
             assertTrue(firstRound.all { it.getOrNull() != null }, "both callers get the retried pair: $firstRound")
+            assertEquals(firstRound[0].getOrNull(), firstRound[1].getOrNull(), "the follower gets the leader's pair")
             assertEquals(2, postsInFirstRound, "one shared refresh: the lost POST plus one retry, not one per caller")
+            assertEquals(listOf(0L, 15_000L), server.postTimes.take(2), "the retry goes out the moment the timeout fires")
+            assertEquals(later.refreshToken, store.read()?.refreshToken, "the latest pair is the stored one")
         }
 
     @Test
@@ -501,15 +504,56 @@ class TokenRefresherTest {
             val httpClient =
                 client(store, invalidator) {
                     refreshCalls++
+                    delay(50) // widen the in-flight window so the second caller queues as a follower
                     respond("bad gateway", HttpStatusCode.BadGateway)
                 }
             val refresher = TokenRefresher(store, invalidator) { 0L }
 
-            assertFailsWith<IOException> { refresher.refresh(httpClient) }
+            val results = List(2) { async { runCatching { refresher.refresh(httpClient) } } }.awaitAll()
 
-            assertEquals(2, refreshCalls, "one immediate retry, no retry loop")
+            assertTrue(results.all { it.exceptionOrNull() is IOException }, "leader and follower both fail: $results")
+            assertEquals(2, refreshCalls, "one shared refresh with one immediate retry, no retry loop")
             assertEquals(0, store.clearCount, "a 502 used to sign this device out")
             assertEquals(original, store.read(), "the token pair is kept")
+        }
+
+    @Test
+    fun transitFailureThenRejection_invalidatesOnce() =
+        runTest {
+            var refreshCalls = 0
+            val store = InMemoryTokenStore(TokenPair("at-stale", "rt-revoked", PAST_EPOCH))
+            val invalidator = SessionInvalidator(store)
+            val httpClient =
+                client(store, invalidator) {
+                    if (++refreshCalls == 1) throw IOException("connection reset")
+                    respond("""{"error":{"code":"refresh_token_invalid"}}""", HttpStatusCode.Unauthorized, JSON_CT)
+                }
+            val refresher = TokenRefresher(store, invalidator) { 0L }
+
+            assertNull(refresher.refresh(httpClient), "a rejection on the retry is still a rejection")
+            assertEquals(2, refreshCalls)
+            assertEquals(1, store.clearCount, "invalidated exactly once")
+            assertNull(store.read())
+        }
+
+    @Test
+    fun transitFailureThenRateLimit_throwsRateLimited_andKeepsTokens() =
+        runTest {
+            var refreshCalls = 0
+            val original = TokenPair("at-stale", "rt-Y", PAST_EPOCH)
+            val store = InMemoryTokenStore(original)
+            val invalidator = SessionInvalidator(store)
+            val httpClient =
+                client(store, invalidator) {
+                    if (++refreshCalls == 1) throw IOException("connection reset")
+                    respond("""{"error":{"code":"rate_limited"}}""", HttpStatusCode.TooManyRequests, JSON_CT)
+                }
+            val refresher = TokenRefresher(store, invalidator) { 0L }
+
+            assertFailsWith<RefreshRateLimitedException> { refresher.refresh(httpClient) }
+            assertEquals(2, refreshCalls, "the 429 on the retry is not retried again")
+            assertEquals(0, store.clearCount)
+            assertEquals(original, store.read())
         }
 
     @Test
@@ -550,13 +594,15 @@ private class RotatingRefreshServer(
     var familyRevoked = false
         private set
 
-    var refreshPosts = 0
-        private set
+    /** The virtual time of each refresh POST. */
+    val postTimes = mutableListOf<Long>()
+
+    val refreshPosts get() = postTimes.size
 
     fun issue(): String = "rt-${++serial}".also { usedAt[it] = null }
 
     suspend fun MockRequestHandleScope.handle(request: HttpRequestData): HttpResponseData {
-        refreshPosts++
+        postTimes += now()
         val token = REFRESH_TOKEN_FIELD.find((request.body as TextContent).text)!!.groupValues[1]
         val issued =
             serverScope

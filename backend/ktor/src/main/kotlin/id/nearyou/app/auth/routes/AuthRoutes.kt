@@ -238,15 +238,16 @@ fun Application.authRoutes(
                     // docs/05 § Rotation Logic: reuse revokes the family and bumps token_version, a sign-out on every
                     // device, so it must leave a trace (#673 had to be rebuilt from refresh_tokens rows). No token
                     // material; the IP as its rate-limit hash; the client-controlled UA quoted, without control
-                    // characters or quotes, so it cannot forge the fields before it.
+                    // characters, quotes or backslashes, so it cannot forge the fields before it.
                     log.warn(
                         "event=security.token_reuse_detected user_id={} family_id={} ip_hash={} user_agent=\"{}\"",
                         reuse.ownerUserId,
                         reuse.familyId,
                         refreshHashedIp,
                         call.request.headers[HttpHeaders.UserAgent]
-                            ?.filterNot { it.isISOControl() || it == '"' }
-                            ?.take(USER_AGENT_LOG_MAX),
+                            ?.filterNot { it.isISOControl() || it == '"' || it == '\\' }
+                            ?.take(USER_AGENT_LOG_MAX)
+                            .orEmpty(),
                     )
                     call.respond(
                         HttpStatusCode.Unauthorized,

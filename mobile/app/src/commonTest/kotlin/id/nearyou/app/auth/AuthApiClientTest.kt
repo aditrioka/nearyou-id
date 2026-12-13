@@ -20,9 +20,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.io.IOException
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -222,6 +224,34 @@ class AuthApiClientTest {
             assertNull(refreshAuth, "the refresh POST is sent without an Authorization header")
             assertEquals(1, store.clearCount, "invalidated exactly once: the post-refresh guard adds no second one")
             assertNull(store.read(), "both access AND refresh tokens cleared")
+        }
+
+    // (d2) #673: a 5xx on the refresh (and on its one retry) is not a rejected refresh token. The GET fails as a network
+    // error and the session is kept. HttpRequestRetry runs the GET three times, each run one refresh round of two POSTs.
+    @Test
+    fun `refresh answering 5xx keeps the session and fails the request as a network error`() =
+        runTest {
+            val original = TokenPair("at-stale", "rt-Y", PAST_EPOCH)
+            val store = InMemoryTokenStore(original)
+            var refreshPosts = 0
+            var gets = 0
+            val httpClient =
+                client(store) { request ->
+                    if (request.url.encodedPath == "/api/v1/auth/refresh") {
+                        refreshPosts++
+                        respond("unavailable", HttpStatusCode.ServiceUnavailable)
+                    } else {
+                        gets++
+                        respond("", HttpStatusCode.Unauthorized, headersOf(HttpHeaders.WWWAuthenticate, "Bearer realm=\"nearyou\""))
+                    }
+                }
+
+            assertFailsWith<IOException> { httpClient.get("/api/v1/posts") }
+
+            assertEquals(0, store.clearCount, "a 5xx on the refresh is never a sign-out")
+            assertEquals(original, store.read(), "the token pair is kept")
+            assertEquals(3, gets, "HttpRequestRetry runs the GET three times")
+            assertEquals(6, refreshPosts, "each run is one refresh round: the POST plus its one retry")
         }
 
     // (e) network failure surfaces as SignInApiResult.NetworkError (no token write).

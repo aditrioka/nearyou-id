@@ -41,8 +41,8 @@ import kotlin.time.Clock
  * reactive `RefreshTokensParams.client` and the proactively-injected shared client are the same
  * singleton, and passing it avoids a Koin construction cycle (`HttpClient` ↔ `TokenRefresher`).
  *
- * On a rejected refresh token (null refresh token in the store, or a `4xx` refresh response other than
- * `429`) the refresh funnels through [SessionInvalidator.invalidate] → the reliable re-route to
+ * On a rejected refresh token (null refresh token in the store, or any non-success refresh response
+ * other than a `5xx` or `429`, e.g. `401`) the refresh funnels through [SessionInvalidator.invalidate] → the reliable re-route to
  * `SignInScreen`. A transport failure (IOException/timeout) or a `5xx` is retried ONCE immediately,
  * because the server may already have rotated the token (#673). A second failure is NOT swallowed: it
  * propagates so the caller surfaces a connectivity error and the token pair is kept (no spurious
@@ -194,7 +194,8 @@ class TokenRefresher(
             // distinct from the rejected-refresh-token path below that DOES invalidate.
             throw RefreshRateLimitedException(response.headers[HttpHeaders.RetryAfter]?.toLongOrNull())
         } else {
-            // A 4xx: refresh token expired/revoked (terminal) → clear the store + signal the re-route.
+            // Any other non-success (e.g. 401): refresh token expired/revoked (terminal) → clear the store + signal the
+            // re-route.
             sessionInvalidator.invalidate()
             null
         }
