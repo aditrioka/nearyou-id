@@ -353,4 +353,5 @@ private fun FollowingTimelinePost.toCardModel(): PostCardModel =
         likedByViewer = likedByViewer,
         replyCount = replyCount,
         imageUrl = imageUrl,
+        editedAt = editedAt,
     )

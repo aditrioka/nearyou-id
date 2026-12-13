@@ -120,7 +120,8 @@ class JdbcProfilePostsRepository(
                    p.content, p.city_name, p.image_id, p.created_at,
                    (pl.user_id IS NOT NULL) AS liked_by_viewer,
                    (SELECT COUNT(*) FROM post_replies pr JOIN visible_users vu ON vu.id = pr.author_id
-                     WHERE pr.post_id = p.id AND pr.deleted_at IS NULL) AS reply_count
+                     WHERE pr.post_id = p.id AND pr.deleted_at IS NULL) AS reply_count,
+                   $POST_EDITED_AT_SQL AS edited_at
               FROM posts p
               JOIN users u ON u.id = p.author_id
               LEFT JOIN post_likes pl ON pl.post_id = p.id AND pl.user_id = ?
@@ -159,7 +160,8 @@ class JdbcProfilePostsRepository(
                    p.content, p.city_name, p.image_id, p.created_at,
                    (pl.user_id IS NOT NULL) AS liked_by_viewer,
                    (SELECT COUNT(*) FROM post_replies pr JOIN visible_users vu ON vu.id = pr.author_id
-                     WHERE pr.post_id = p.id AND pr.deleted_at IS NULL) AS reply_count
+                     WHERE pr.post_id = p.id AND pr.deleted_at IS NULL) AS reply_count,
+                   $POST_EDITED_AT_SQL AS edited_at
               FROM visible_posts p
               JOIN visible_users u ON u.id = p.author_id
               LEFT JOIN post_likes pl ON pl.post_id = p.id AND pl.user_id = ?
@@ -213,7 +215,8 @@ class JdbcProfilePostsRepository(
             SELECT p.id, p.author_id, p.author_username, p.author_display_name, p.content, p.city_name,
                    p.image_id, p.created_at, p.liked_at, TRUE AS liked_by_viewer,
                    (SELECT COUNT(*) FROM post_replies pr JOIN visible_users vu ON vu.id = pr.author_id
-                     WHERE pr.post_id = p.id AND pr.deleted_at IS NULL) AS reply_count
+                     WHERE pr.post_id = p.id AND pr.deleted_at IS NULL) AS reply_count,
+                   $POST_EDITED_AT_SQL AS edited_at
               FROM (
                   (
                       SELECT p.id, p.author_id, u.username AS author_username,
@@ -314,6 +317,7 @@ class JdbcProfilePostsRepository(
                 replyCount = getInt("reply_count"),
                 cityName = getString("city_name"),
                 imageId = getString("image_id"),
+                editedAt = getTimestamp("edited_at")?.toInstant(),
             )
     }
 }

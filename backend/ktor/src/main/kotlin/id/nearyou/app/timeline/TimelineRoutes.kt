@@ -45,6 +45,10 @@ data class NearbyPostDto(
     // (explicitNulls=false) for a text-only post. Bare camelCase wire (same convention as the other
     // bare fields); coordinate-independent (no PII). Built server-side via the shared builder.
     val imageUrl: String? = null,
+    // timeline-card-edited-badge: the post's most recent edit (ISO-8601, the `single-post-read` `editedAt`
+    // key), from the shared POST_EDITED_AT_SQL fragment; null/omitted (explicitNulls=false) when never
+    // edited. Bare camelCase wire. Drives the card's "Diedit" label.
+    val editedAt: String? = null,
 )
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -73,6 +77,10 @@ data class FollowingPostDto(
     // (explicitNulls=false) for a text-only post. Bare camelCase wire (same convention as the other
     // bare fields); coordinate-independent (no PII). Built server-side via the shared builder.
     val imageUrl: String? = null,
+    // timeline-card-edited-badge: the post's most recent edit (ISO-8601, the `single-post-read` `editedAt`
+    // key), from the shared POST_EDITED_AT_SQL fragment; null/omitted (explicitNulls=false) when never
+    // edited. Bare camelCase wire. Drives the card's "Diedit" label.
+    val editedAt: String? = null,
 )
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -103,6 +111,10 @@ data class GlobalPostDto(
     // (explicitNulls=false) for a text-only post. Bare camelCase wire (same convention as the other
     // bare fields); coordinate-independent (no PII). Built server-side via the shared builder.
     val imageUrl: String? = null,
+    // timeline-card-edited-badge: the post's most recent edit (ISO-8601, the `single-post-read` `editedAt`
+    // key), from the shared POST_EDITED_AT_SQL fragment; null/omitted (explicitNulls=false) when never
+    // edited. Bare camelCase wire. Drives the card's "Diedit" label.
+    val editedAt: String? = null,
 )
 
 /**
@@ -126,6 +138,7 @@ internal fun TimelineRow.toGlobalPostDto(
         likedByViewer = likedByViewer,
         replyCount = replyCount,
         imageUrl = imageUrls.forImage(imageId),
+        editedAt = editedAt?.toString(),
     )
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -194,6 +207,7 @@ fun Application.followingTimelineRoutes(
                                             likedByViewer = it.likedByViewer,
                                             replyCount = it.replyCount,
                                             imageUrl = imageUrls.forImage(it.imageId),
+                                            editedAt = it.editedAt?.toString(),
                                         )
                                     },
                                 nextCursor = page.nextCursor?.let(::encodeCursor),
@@ -339,6 +353,7 @@ fun Application.timelineRoutes(
                                             likedByViewer = it.likedByViewer,
                                             replyCount = it.replyCount,
                                             imageUrl = imageUrls.forImage(it.imageId),
+                                            editedAt = it.editedAt?.toString(),
                                         )
                                     },
                                 nextCursor = page.nextCursor?.let(::encodeCursor),

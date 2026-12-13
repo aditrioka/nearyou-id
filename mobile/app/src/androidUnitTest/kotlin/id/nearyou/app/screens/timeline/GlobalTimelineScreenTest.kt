@@ -2,6 +2,9 @@ package id.nearyou.app.screens.timeline
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -40,6 +43,7 @@ import id.nearyou.app.ui.components.LOAD_MORE_FOOTER_TAG
 import id.nearyou.app.ui.components.LOAD_MORE_RETRY_TAG
 import id.nearyou.app.ui.components.POST_CARD_BLOCK_ITEM_TAG
 import id.nearyou.app.ui.components.POST_CARD_DELETE_ITEM_TAG
+import id.nearyou.app.ui.components.POST_CARD_EDITED_LABEL_TAG
 import id.nearyou.app.ui.components.POST_CARD_KEBAB_TAG
 import id.nearyou.app.ui.components.POST_CARD_LIKE_ACTION_TAG
 import id.nearyou.app.ui.components.POST_CARD_LIKE_FILLED_TAG
@@ -805,6 +809,34 @@ class GlobalTimelineScreenTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(LOADING).fetchSemanticsNodes().isNotEmpty() }
             onAllNodesWithTag(LOAD_MORE_FOOTER_TAG).assertCountEquals(0)
             onAllNodesWithTag(LOAD_MORE_RETRY_TAG).assertCountEquals(0)
+        }
+    }
+
+    // timeline-card-edited-badge: the edited post's card shows the "Diedit" label; the unedited post's card does not.
+    @Test
+    fun editedPost_showsTheDieditLabel_uneditedPostDoesNot() {
+        installKoin(
+            GlobalTimelineOutcome.Loaded(
+                listOf(
+                    fakeGlobalPost(id = "edited", content = "EDITED_GLOBAL", editedAt = "2026-05-31T11:00:00Z"),
+                    fakeGlobalPost(id = "plain", content = "PLAIN_GLOBAL"),
+                ),
+                null,
+                null,
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { GlobalTimelineScreen() } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("PLAIN_GLOBAL").fetchSemanticsNodes().isNotEmpty() }
+            onAllNodesWithTag(POST_CARD_EDITED_LABEL_TAG, useUnmergedTree = true).assertCountEquals(1)
+            fun cardWithLabel(content: String) =
+                onNode(
+                    hasTestTag(GLOBAL_POST_CARD_TAG) and hasAnyDescendant(hasText(content)) and
+                        hasAnyDescendant(hasTestTag(POST_CARD_EDITED_LABEL_TAG)),
+                    useUnmergedTree = true,
+                )
+            cardWithLabel("EDITED_GLOBAL").assertExists()
+            cardWithLabel("PLAIN_GLOBAL").assertDoesNotExist()
         }
     }
 }

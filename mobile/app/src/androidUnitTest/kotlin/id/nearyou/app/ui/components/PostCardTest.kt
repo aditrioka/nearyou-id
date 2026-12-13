@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -60,6 +61,7 @@ class PostCardTest {
         likedByViewer: Boolean = false,
         replyCount: Int = 4,
         imageUrl: String? = null,
+        editedAt: String? = null,
     ) = PostCardModel(
         id = "p1",
         authorUsername = authorUsername,
@@ -71,6 +73,7 @@ class PostCardTest {
         likedByViewer = likedByViewer,
         replyCount = replyCount,
         imageUrl = imageUrl,
+        editedAt = editedAt,
     )
 
     /** Composes the card under [NearYouTheme] with recording-or-no-op callbacks. */
@@ -412,5 +415,58 @@ class PostCardTest {
             setContent { Card(model = model(imageUrl = null)) }
             // The no-image card renders NO image element — unchanged from the pre-image baseline.
             onNodeWithTag(POST_CARD_IMAGE_TAG, useUnmergedTree = true).assertDoesNotExist()
+        }
+
+    // mobile-post-card § "The card shows the \"Diedit\" label for an edited post" (timeline-card-edited-badge).
+    @Test
+    fun editedPostShowsThePostDetailDieditLabelWithTheSentenceAge() =
+        runComposeUiTest {
+            // 5 min 30 s ago: mid-minute, so the sentence age reads "5 menit lalu" for the whole test.
+            val editedAt = (Clock.System.now() - 5.minutes - 30.seconds).toString()
+            setContent { Card(model = model(editedAt = editedAt)) }
+            onNodeWithTag(POST_CARD_EDITED_LABEL_TAG, useUnmergedTree = true)
+                .assertIsDisplayed()
+                .assertTextEquals("Diedit 5 menit lalu")
+        }
+
+    @Test
+    fun uneditedPostShowsNoDieditLabel() =
+        runComposeUiTest {
+            setContent { Card(model = model(editedAt = null)) }
+            onNodeWithTag(POST_CARD_EDITED_LABEL_TAG, useUnmergedTree = true).assertDoesNotExist()
+            onAllNodesWithText("Diedit", substring = true).assertCountEquals(0)
+        }
+
+    @Test
+    fun editedLabelStillRendersWhenTheLocationMetaRowIsOmitted() =
+        runComposeUiTest {
+            val editedAt = (Clock.System.now() - 5.minutes - 30.seconds).toString()
+            setContent { Card(model = model(cityName = "", distanceM = null, editedAt = editedAt)) }
+            onNodeWithTag(POST_CARD_PIN_TAG, useUnmergedTree = true).assertDoesNotExist()
+            onNodeWithTag(POST_CARD_EDITED_LABEL_TAG, useUnmergedTree = true).assertIsDisplayed()
+        }
+
+    @Test
+    fun tappingTheEditedLabelOpensTheDetail_andAddsNoClickTarget() =
+        runComposeUiTest {
+            var opened = 0
+            var liked = 0
+            var replied = 0
+            var profile = 0
+            val editedAt = (Clock.System.now() - 5.minutes - 30.seconds).toString()
+            setContent {
+                Card(
+                    model = model(editedAt = editedAt),
+                    onOpen = { opened++ },
+                    onToggleLike = { liked++ },
+                    onReplyShortcut = { replied++ },
+                    onOpenProfile = { profile++ },
+                )
+            }
+            // Still the four click targets: the label is plain text, not a fifth affordance.
+            onAllNodes(hasClickAction()).assertCountEquals(4)
+            onNodeWithTag(POST_CARD_EDITED_LABEL_TAG, useUnmergedTree = true).performClick()
+            assertEquals(1, opened, "a tap on the label falls through to the whole-card onOpen")
+            assertEquals(0, liked + replied + profile, "a tap on the label fires no other callback")
         }
 }

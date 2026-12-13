@@ -39,10 +39,11 @@ class JdbcSinglePostRepository(
         //  - LEFT JOIN LATERAL reply counter with the shadow-ban exclusion (JOIN visible_users);
         //    viewer-block exclusion DELIBERATELY NOT applied (public viewer-independent counter,
         //    the documented post-replies-v8 Decision 5 tradeoff).
-        //  - LEFT JOIN LATERAL MAX(post_edits.edited_at) for `edited_at` (mobile-post-editing
-        //    "Diedit" label), keyed on the RESOLVED p.id so an invisible/blocked post yields no
-        //    edit-existence signal; post_edits is in neither lint rule's pattern and lives in THIS
-        //    same literal so the four block tokens stay co-located (BlockExclusionJoinRule integrity).
+        //  - `edited_at` via the shared POST_EDITED_AT_SQL fragment (mobile-post-editing "Diedit" label;
+        //    the same source the timeline + profile cards use, timeline-card-edited-badge), keyed on the
+        //    RESOLVED p.id so an invisible/blocked post yields no edit-existence signal; post_edits is in
+        //    neither lint rule's pattern, and the four block tokens stay co-located in this literal
+        //    (BlockExclusionJoinRule integrity).
         //  - No display_location / coordinates projected at all (the #202 coordinate discipline).
         //  - p.author_id backs the per-viewer is_author flag AND (mobile-block-from-content D1) the
         //    row's authorUserId — timeline-wire parity, never rendered client-side, block-action-only.
@@ -63,7 +64,7 @@ class JdbcSinglePostRepository(
                    p.created_at,
                    (pl.user_id IS NOT NULL) AS liked_by_viewer,
                    c.n AS reply_count,
-                   e.edited_at AS edited_at,
+                   $POST_EDITED_AT_SQL AS edited_at,
                    (f.follower_id IS NOT NULL) AS followed_by_viewer,
                    p.author_deleted
               FROM (
@@ -101,11 +102,6 @@ class JdbcSinglePostRepository(
                    WHERE pr.post_id = p.id
                      AND pr.deleted_at IS NULL
               ) c ON TRUE
-              LEFT JOIN LATERAL (
-                  SELECT MAX(pe.edited_at) AS edited_at
-                    FROM post_edits pe
-                   WHERE pe.post_id = p.id
-              ) e ON TRUE
             """.trimIndent()
         dataSource.connection.use { conn ->
             conn.prepareStatement(sql).use { ps ->

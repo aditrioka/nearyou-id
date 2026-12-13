@@ -3,6 +3,9 @@ package id.nearyou.app.screens.timeline
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -46,6 +49,7 @@ import id.nearyou.app.ui.components.HARD_LIMIT_RETRY_TAG
 import id.nearyou.app.ui.components.LOAD_MORE_FOOTER_TAG
 import id.nearyou.app.ui.components.LOAD_MORE_RETRY_TAG
 import id.nearyou.app.ui.components.POST_CARD_DELETE_ITEM_TAG
+import id.nearyou.app.ui.components.POST_CARD_EDITED_LABEL_TAG
 import id.nearyou.app.ui.components.POST_CARD_KEBAB_TAG
 import id.nearyou.app.ui.components.POST_CARD_LIKE_ACTION_TAG
 import id.nearyou.app.ui.components.POST_CARD_LIKE_FILLED_TAG
@@ -740,6 +744,34 @@ class NearbyTimelineScreenTest {
             }
             assertEquals(listOf("mine"), deleteBackend.requests, "exactly one DELETE for the own post")
             onNodeWithText("THEIR_NEARBY_POST").assertExists()
+        }
+    }
+
+    // timeline-card-edited-badge: the edited post's card shows the "Diedit" label; the unedited post's card does not.
+    @Test
+    fun editedPost_showsTheDieditLabel_uneditedPostDoesNot() {
+        installKoin(
+            NearbyTimelineOutcome.Loaded(
+                listOf(
+                    fakeNearbyPost(id = "edited", content = "EDITED_NEARBY", editedAt = "2026-05-31T11:00:00Z"),
+                    fakeNearbyPost(id = "plain", content = "PLAIN_NEARBY"),
+                ),
+                null,
+                null,
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NearbyTimelineScreen() } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("PLAIN_NEARBY").fetchSemanticsNodes().isNotEmpty() }
+            onAllNodesWithTag(POST_CARD_EDITED_LABEL_TAG, useUnmergedTree = true).assertCountEquals(1)
+            fun cardWithLabel(content: String) =
+                onNode(
+                    hasTestTag(NEARBY_POST_CARD_TAG) and hasAnyDescendant(hasText(content)) and
+                        hasAnyDescendant(hasTestTag(POST_CARD_EDITED_LABEL_TAG)),
+                    useUnmergedTree = true,
+                )
+            cardWithLabel("EDITED_NEARBY").assertExists()
+            cardWithLabel("PLAIN_NEARBY").assertDoesNotExist()
         }
     }
 }

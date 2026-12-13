@@ -3,6 +3,9 @@ package id.nearyou.app.screens.timeline
 import android.os.Looper
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -50,6 +53,7 @@ import id.nearyou.app.ui.components.HARD_LIMIT_PREMIUM_TAG
 import id.nearyou.app.ui.components.HARD_LIMIT_RETRY_TAG
 import id.nearyou.app.ui.components.LOAD_MORE_FOOTER_TAG
 import id.nearyou.app.ui.components.LOAD_MORE_RETRY_TAG
+import id.nearyou.app.ui.components.POST_CARD_EDITED_LABEL_TAG
 import id.nearyou.app.ui.components.POST_CARD_LIKE_ACTION_TAG
 import id.nearyou.app.ui.components.POST_CARD_LIKE_FILLED_TAG
 import id.nearyou.app.ui.components.POST_CARD_LIKE_OUTLINED_TAG
@@ -631,6 +635,34 @@ class FollowingTimelineScreenTest {
             assertNull(store.read(), "the fresh-but-rejected session is cleared")
             assertEquals(HomeRoute, returnDestination.peek(), "re-auth returns to the feed")
             assertTrue(returnDestination.wasInvoluntary(), "the sign-in shows the session-expired notice")
+        }
+    }
+
+    // timeline-card-edited-badge: the edited post's card shows the "Diedit" label; the unedited post's card does not.
+    @Test
+    fun editedPost_showsTheDieditLabel_uneditedPostDoesNot() {
+        installKoin(
+            FollowingTimelineOutcome.Loaded(
+                listOf(
+                    fakeFollowingPost(id = "edited", content = "EDITED_FOLLOWING", editedAt = "2026-05-31T11:00:00Z"),
+                    fakeFollowingPost(id = "plain", content = "PLAIN_FOLLOWING"),
+                ),
+                null,
+                null,
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { FollowingTimelineScreen() } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("PLAIN_FOLLOWING").fetchSemanticsNodes().isNotEmpty() }
+            onAllNodesWithTag(POST_CARD_EDITED_LABEL_TAG, useUnmergedTree = true).assertCountEquals(1)
+            fun cardWithLabel(content: String) =
+                onNode(
+                    hasTestTag(FOLLOWING_POST_CARD_TAG) and hasAnyDescendant(hasText(content)) and
+                        hasAnyDescendant(hasTestTag(POST_CARD_EDITED_LABEL_TAG)),
+                    useUnmergedTree = true,
+                )
+            cardWithLabel("EDITED_FOLLOWING").assertExists()
+            cardWithLabel("PLAIN_FOLLOWING").assertDoesNotExist()
         }
     }
 }
