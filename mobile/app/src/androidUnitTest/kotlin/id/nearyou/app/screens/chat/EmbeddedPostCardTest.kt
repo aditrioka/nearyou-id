@@ -9,7 +9,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
 import id.nearyou.app.theme.NearYouTheme
-import id.nearyou.app.ui.components.localDateLabel
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
 import org.koin.core.context.startKoin
@@ -25,6 +24,9 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Render coverage of [EmbeddedPostCard] via the Robolectric CMP runner (tasks 8.2 + 8.4): a live card
@@ -66,7 +68,8 @@ class EmbeddedPostCardTest {
             authorDisplayName = "Raka Pratama",
             content = "halo dunia ini postingan",
             cityName = "Jakarta",
-            createdAt = "2026-06-01T10:00:00Z",
+            // Mid-minute, so the age reads "18 mnt" for the whole test.
+            createdAt = (Clock.System.now() - 18.minutes - 30.seconds).toString(),
             editedAt = null,
         )
 
@@ -88,8 +91,8 @@ class EmbeddedPostCardTest {
             }
             onNodeWithText("Raka Pratama").assertExists()
             onNodeWithText("@raka").assertExists()
-            // The shared post identity meta: "@handle · <post date>" (frame 5 `.meta`).
-            onNodeWithText(localDateLabel(snapshot.createdAt)).assertExists()
+            // The shared post identity meta: "@handle · <post age>" (frame 5 `.meta`, "@dewi.kuliner · 18 mnt").
+            onNodeWithText("18 mnt").assertExists()
             onNodeWithText("halo dunia ini postingan").assertExists()
             onNodeWithText("Jakarta").assertExists()
             // Tapping a live card navigates (onTap fires).

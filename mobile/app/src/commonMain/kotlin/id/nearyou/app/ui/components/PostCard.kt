@@ -117,9 +117,8 @@ data class PostCardModel(
  *
  * - Identity header: [LetterAvatar] + display name (single-line, ellipsized) + the
  *   `post_card_handle` @-handle (single-line, ellipsized) + the middot separator + the time label
- *   as plain TEXT — the clock glyph is gone (mobile-design-system § Material-icons delta; the
- *   relative "5 mnt" treatment stays deferred to `mobile-timeline-relative-timestamp`, so the
- *   value is still [localDateLabel]).
+ *   as plain TEXT — the clock glyph is gone (mobile-design-system § Material-icons delta). The
+ *   time label is the compact relative age ("5 mnt", [relativeAgeLabel] via [PostIdentityText]).
  * - Content (bodyLarge).
  * - Location meta row: coral `locationPin` pin + `city_name` (when non-empty) + the distance via
  *   `DistanceRenderer.render` (when [PostCardModel.distanceM] is non-null). The whole row

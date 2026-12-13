@@ -1,7 +1,11 @@
 package id.nearyou.app.ui.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import id.nearyou.resources.generated.resources.Res
+import id.nearyou.resources.generated.resources.date_day_month
+import id.nearyou.resources.generated.resources.date_day_month_year
 import id.nearyou.resources.generated.resources.date_today
 import id.nearyou.resources.generated.resources.date_yesterday
 import id.nearyou.resources.generated.resources.month_short_agu
@@ -16,6 +20,15 @@ import id.nearyou.resources.generated.resources.month_short_mei
 import id.nearyou.resources.generated.resources.month_short_nov
 import id.nearyou.resources.generated.resources.month_short_okt
 import id.nearyou.resources.generated.resources.month_short_sep
+import id.nearyou.resources.generated.resources.time_ago_days
+import id.nearyou.resources.generated.resources.time_ago_days_sentence
+import id.nearyou.resources.generated.resources.time_ago_hours
+import id.nearyou.resources.generated.resources.time_ago_hours_sentence
+import id.nearyou.resources.generated.resources.time_ago_just_now
+import id.nearyou.resources.generated.resources.time_ago_just_now_sentence
+import id.nearyou.resources.generated.resources.time_ago_minutes
+import id.nearyou.resources.generated.resources.time_ago_minutes_sentence
+import id.nearyou.resources.generated.resources.time_ago_yesterday_sentence
 import id.nearyou.resources.generated.resources.weekday_short_fri
 import id.nearyou.resources.generated.resources.weekday_short_mon
 import id.nearyou.resources.generated.resources.weekday_short_sat
@@ -23,6 +36,7 @@ import id.nearyou.resources.generated.resources.weekday_short_sun
 import id.nearyou.resources.generated.resources.weekday_short_thu
 import id.nearyou.resources.generated.resources.weekday_short_tue
 import id.nearyou.resources.generated.resources.weekday_short_wed
+import kotlinx.coroutines.delay
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.Month
 import kotlinx.datetime.TimeZone
@@ -31,6 +45,8 @@ import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 /**
@@ -119,7 +135,8 @@ fun relativeDayLabel(
 /**
  * The relative day-or-time of [instantIso] in the device time zone: today → the clock time ("09.12"), yesterday →
  * "Kemarin", the rest of the past week → the short weekday ("Sel"), anything older → the date. A value that is not a
- * full instant renders its date portion. The conversation row's last-message time (mockup frame 2).
+ * full instant renders its date portion. Only the conversation row's last-message time (mockup frame 2, a chat clock
+ * label); how long ago a post / reply / edit / notification happened is [relativeAgeLabel].
  */
 @Composable
 fun relativeDayTimeLabel(
@@ -145,3 +162,93 @@ private fun weekdayShortLabel(instantIso: String): StringResource =
         DayOfWeek.SATURDAY -> Res.string.weekday_short_sat
         DayOfWeek.SUNDAY -> Res.string.weekday_short_sun
     }
+
+/**
+ * How long ago an instant was, as a rung of the ONE relative-age ladder (`mobile-design-system` § "Post and
+ * notification times render as relative ages"). [relativeAgeLabel] maps it to copy.
+ */
+sealed interface RelativeAge {
+    data object JustNow : RelativeAge
+
+    data class Minutes(val count: Int) : RelativeAge
+
+    data class Hours(val count: Int) : RelativeAge
+
+    data object Yesterday : RelativeAge
+
+    data class Days(val count: Int) : RelativeAge
+
+    /** Seven or more local days ago: a date, [year] null when it is [now]'s local year ("11 Jun" vs "11 Jun 2025"). */
+    data class Date(val day: Int, val month: Month, val year: Int?) : RelativeAge
+}
+
+/**
+ * The relative-age rung of [instantIso] at [now], or null when it is not a full instant. Elapsed time decides first
+ * (under 1 min, a future instant from clock skew included → [RelativeAge.JustNow]; under 1 h → floored minutes;
+ * under 24 h → floored hours, so 23.50 yesterday seen at 08.00 is "8 j"), then local calendar days in [zone]: 1 →
+ * [RelativeAge.Yesterday], 2–6 → [RelativeAge.Days], 7+ → [RelativeAge.Date]. [now] and [zone] are the test seams.
+ */
+fun relativeAge(
+    instantIso: String,
+    now: Instant,
+    zone: TimeZone = TimeZone.currentSystemDefault(),
+): RelativeAge? {
+    val instant = Instant.parseOrNull(instantIso) ?: return null
+    val elapsed = now - instant
+    return when {
+        elapsed < 1.minutes -> RelativeAge.JustNow
+        elapsed < 1.hours -> RelativeAge.Minutes(elapsed.inWholeMinutes.toInt())
+        elapsed < 24.hours -> RelativeAge.Hours(elapsed.inWholeHours.toInt())
+        else -> {
+            val date = instant.toLocalDateTime(zone).date
+            val today = now.toLocalDateTime(zone).date
+            // ponytail: clamp — a 25 h DST day could put 24 h+ on the same date; Indonesia has no DST.
+            when (val days = maxOf(1, date.daysUntil(today))) {
+                1 -> RelativeAge.Yesterday
+                in 2..6 -> RelativeAge.Days(days)
+                else -> RelativeAge.Date(date.day, date.month, date.year.takeIf { it != today.year })
+            }
+        }
+    }
+}
+
+/** Where a [relativeAgeLabel] sits: a meta line ("· 5 mnt", frames 1/4/7) or inside a sentence ("Diposting dari …, 5 menit lalu"). */
+enum class RelativeAgeForm { COMPACT, SENTENCE }
+
+/**
+ * How long ago [instantIso] was, as Bahasa Indonesia copy in [form] ([relativeAge] at [clock]'s now, device time
+ * zone). The label re-reads [clock] once a minute while composed, so a visible "5 mnt" becomes "6 mnt" with no
+ * reload (the minute-tick idiom of `DailyCapUpsellDialog`); leaving composition stops it. A value that is not a
+ * full instant renders its date portion ([localDateLabel]).
+ */
+@Composable
+fun relativeAgeLabel(
+    instantIso: String,
+    clock: Clock = Clock.System,
+    form: RelativeAgeForm = RelativeAgeForm.COMPACT,
+): String {
+    val now by produceState(clock.now(), clock) {
+        while (true) {
+            value = clock.now() // read first: a new clock (the key) is current at once, not up to 60 s later
+            delay(60_000)
+        }
+    }
+    val sentence = form == RelativeAgeForm.SENTENCE
+    return when (val age = relativeAge(instantIso, now)) {
+        null -> localDateLabel(instantIso)
+        RelativeAge.JustNow -> stringResource(if (sentence) Res.string.time_ago_just_now_sentence else Res.string.time_ago_just_now)
+        is RelativeAge.Minutes ->
+            stringResource(if (sentence) Res.string.time_ago_minutes_sentence else Res.string.time_ago_minutes, age.count)
+        is RelativeAge.Hours -> stringResource(if (sentence) Res.string.time_ago_hours_sentence else Res.string.time_ago_hours, age.count)
+        RelativeAge.Yesterday -> stringResource(if (sentence) Res.string.time_ago_yesterday_sentence else Res.string.date_yesterday)
+        is RelativeAge.Days -> stringResource(if (sentence) Res.string.time_ago_days_sentence else Res.string.time_ago_days, age.count)
+        is RelativeAge.Date -> {
+            val month = stringResource(monthShortLabel(age.month))
+            if (age.year == null) {
+                stringResource(Res.string.date_day_month, age.day, month)
+            } else {
+                stringResource(Res.string.date_day_month_year, age.day, month, age.year)
+            }
+        }
+    }
+}

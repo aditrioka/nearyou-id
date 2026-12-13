@@ -108,6 +108,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
 private const val CONTENT = "halo"
@@ -115,9 +118,11 @@ private const val CITY = "Jakarta Selatan"
 
 /** The session user for the reply self-block gate — matches NO fixture reply author by default. */
 private const val SELF_USER_ID = "99999999-9999-9999-9999-999999999999"
-private const val CREATED_AT = "2026-06-06T10:00:00Z"
-private const val POSTED_FROM = "Diposting dari Jakarta Selatan, 2026-06-06" // post_detail_posted_from
-private const val POSTED_FROM_NO_CITY = "Diposting 2026-06-06" // post_detail_posted_from_no_city
+
+/** The route's post time: 2 h 30 s old, so outside the 30-min edit window and mid-minute ("2 jam lalu" all test). */
+private val CREATED_AT: String get() = (Clock.System.now() - 2.hours - 30.seconds).toString()
+private const val POSTED_FROM = "Diposting dari Jakarta Selatan, 2 jam lalu" // post_detail_posted_from + sentence age
+private const val POSTED_FROM_NO_CITY = "Diposting 2 jam lalu" // post_detail_posted_from_no_city + sentence age
 private const val REPLIES_EMPTY = "Belum ada balasan. Jadilah yang pertama."
 private const val LOADING = "Sedang memuat postingan…" // timeline_loading
 private const val ERR_NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu." // signin_error_network
@@ -288,7 +293,7 @@ class PostDetailScreenTest {
     fun editAffordance_hidden_forOwnButStalePost() {
         installKoin(
             FakePostDetailFlow(),
-            // own post (isAuthor = true) but the route's createdAt is the far-past CREATED_AT (outside 30 min).
+            // own post (isAuthor = true) but the route's createdAt is the 2-hour-old CREATED_AT (outside 30 min).
             FakePostEditFlow(
                 refreshOutcome = PostRefreshOutcome.Loaded(content = CONTENT, editedAt = "2026-06-07T09:00:00Z", isAuthor = true),
             ),
@@ -390,6 +395,36 @@ class PostDetailScreenTest {
 
     // ---- header ----
 
+    // mobile-post-editing § "Diedit [relative time]": the sentence-form age (mobile-design-system relative ages).
+    @Test
+    fun editedLabel_rendersTheSentenceFormAge() {
+        val editedAt = (Clock.System.now() - 5.minutes - 30.seconds).toString()
+        installKoin(
+            FakePostDetailFlow(),
+            FakePostEditFlow(refreshOutcome = PostRefreshOutcome.Loaded(content = CONTENT, editedAt = editedAt, isAuthor = false)),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
+            waitUntil(timeoutMillis = 2_000) { onAllNodesWithText("Diedit 5 menit lalu").fetchSemanticsNodes().isNotEmpty() }
+        }
+    }
+
+    // Frame 7's reply rows ("Sinta Maharani · 25 mnt"): the compact relative age.
+    @Test
+    fun replyRow_rendersTheCompactAge() {
+        val createdAt = (Clock.System.now() - 25.minutes - 30.seconds).toString()
+        installKoin(
+            FakePostDetailFlow(
+                repliesOutcome = RepliesOutcome.Loaded(listOf(fakeReply(content = "AGED_REPLY", createdAt = createdAt)), nextCursor = null),
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
+            waitUntil(timeoutMillis = 2_000) { onAllNodesWithText("AGED_REPLY").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("25 mnt").assertExists()
+        }
+    }
+
     @Test
     fun header_showsContentAndPostedFrom_andNoBlockAffordance() {
         installKoin(FakePostDetailFlow())
@@ -446,7 +481,7 @@ class PostDetailScreenTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(cityName = ""), onBack = {}) } } }
             onNodeWithText(CONTENT).assertExists()
-            onNodeWithText(POSTED_FROM_NO_CITY).assertExists() // date only, no dangling "dari ,"
+            onNodeWithText(POSTED_FROM_NO_CITY).assertExists() // age only, no dangling "dari ,"
             onNodeWithText("\"\"").assertDoesNotExist() // no literal empty-quotes leaked
         }
     }

@@ -521,6 +521,21 @@
     <string name="weekday_short_fri">Jum</string>
     <string name="weekday_short_sat">Sab</string>
     <string name="weekday_short_sun">Min</string>
+    <!-- Relative ages (ui/components/LocalDateLabel.kt relativeAgeLabel; mobile-design-system § "Post and notification
+         times render as relative ages", mockup frames 1/4/7). The compact form sits on meta lines ("@raka.jkt · 5 mnt");
+         "Kemarin" reuses date_yesterday. The sentence form sits inside "Diposting dari {city}, {time}" / "Diedit {time}".
+         Seven days and older render a date: date_day_month in the current year, date_day_month_year otherwise. -->
+    <string name="time_ago_just_now">Baru saja</string>
+    <string name="time_ago_minutes" formatted="true">%1$d mnt</string>
+    <string name="time_ago_hours" formatted="true">%1$d j</string>
+    <string name="time_ago_days" formatted="true">%1$d hr</string>
+    <string name="time_ago_just_now_sentence">baru saja</string>
+    <string name="time_ago_minutes_sentence" formatted="true">%1$d menit lalu</string>
+    <string name="time_ago_hours_sentence" formatted="true">%1$d jam lalu</string>
+    <string name="time_ago_yesterday_sentence">kemarin</string>
+    <string name="time_ago_days_sentence" formatted="true">%1$d hari lalu</string>
+    <string name="date_day_month" formatted="true">%1$d %2$s</string>
+    <string name="date_day_month_year" formatted="true">%1$d %2$s %3$d</string>
     <!-- chat-embedded-posts (share a post into a DM): the post-detail "Bagikan ke chat" action, the
          conversation picker, the in-thread context card chrome (edited-since-shared banner +
          hard-deleted state), and the picker result one-shots. BI consistent with the existing register

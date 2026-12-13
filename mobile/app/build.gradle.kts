@@ -478,6 +478,7 @@ tasks.withType<Test>().configureEach {
             "**/PostFeedListTest*",
             "**/ListStatesTest*",
             "**/DailyCapUpsellDialogTest*",
+            "**/RelativeAgeLabelTest*",
             "**/PremiumActivatingDialogTest*",
             "**/RememberPremiumActivatingTest*",
             "**/ReportDialogTest*",

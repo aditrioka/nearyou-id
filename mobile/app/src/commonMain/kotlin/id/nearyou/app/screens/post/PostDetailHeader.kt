@@ -38,7 +38,8 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import id.nearyou.app.ui.components.BackNavigationIcon
 import id.nearyou.app.ui.components.LetterAvatar
-import id.nearyou.app.ui.components.localDateLabel
+import id.nearyou.app.ui.components.RelativeAgeForm
+import id.nearyou.app.ui.components.relativeAgeLabel
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.chat_share_to_chat_action
 import id.nearyou.resources.generated.resources.cta_edit_post
@@ -182,7 +183,7 @@ private fun PostActionsMenu(
  * over the @handle (the `mobile-post-card` treatments, so they cannot drift; omitted gracefully for an empty
  * legacy payload). Frame 7's meta line also shows a distance, but post-detail stays distance-free
  * (`hide-distance` § "Scope is Nearby only" — spec over mockup). Then the content, the optional attached image, the pin-led "Diposting dari
- * {city}, {date}" line (empty `cityName` → the no-city variant), and the "Diedit" label (opens the history
+ * {city}, {age}" line (sentence-form age; empty `cityName` → the no-city variant), and the "Diedit" label (opens the history
  * overlay). Built solely from the route payload + the freshness read — no `author_id`, no coordinate. The
  * identity row is a tap target iff [onOpenProfile] is non-null (the freshness read resolved the author).
  */
@@ -264,11 +265,13 @@ internal fun PostHeader(
                         .testTag(POST_DETAIL_IMAGE_TAG),
             )
         }
+        // docs/03 "Diposting dari {city_name}, {relative_time}": the sentence-form age ("2 jam lalu").
+        val postedAge = relativeAgeLabel(createdAtIso, form = RelativeAgeForm.SENTENCE)
         val postedFrom =
             if (cityName.isEmpty()) {
-                stringResource(Res.string.post_detail_posted_from_no_city, localDateLabel(createdAtIso))
+                stringResource(Res.string.post_detail_posted_from_no_city, postedAge)
             } else {
-                stringResource(Res.string.post_detail_posted_from, cityName, localDateLabel(createdAtIso))
+                stringResource(Res.string.post_detail_posted_from, cityName, postedAge)
             }
         // Frame 7's coral `.loc` meta line; the spec'd copy is a place sentence, so the glyph is the pin.
         Row(
@@ -288,10 +291,10 @@ internal fun PostHeader(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        // mobile-post-editing: "Diedit [tanggal]" iff the freshness read reports an edit; opens the history.
+        // mobile-post-editing: "Diedit [relative time]" iff the freshness read reports an edit; opens the history.
         if (editedAtIso != null) {
             Text(
-                text = stringResource(Res.string.post_edit_edited_label, localDateLabel(editedAtIso)),
+                text = stringResource(Res.string.post_edit_edited_label, relativeAgeLabel(editedAtIso, form = RelativeAgeForm.SENTENCE)),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
                 modifier =

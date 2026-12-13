@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -55,7 +56,7 @@ private const val COPY_GENERIC = "Notifikasi baru" // notif_generic
 private const val COPY_POST_REPLIED = "Seseorang membalas postingan kamu" // notif_post_replied
 private const val GROUP_NEW = "Baru" // notifications_group_new
 private const val GROUP_EARLIER = "Sebelumnya" // notifications_group_earlier
-private const val YESTERDAY = "Kemarin" // date_yesterday — the row's relative day/time label
+private const val YESTERDAY = "Kemarin" // date_yesterday — the row's compact relative age for the previous day
 
 // notification-actor-identity (#194): the *_actor strings with %1$s substituted; the name sits inside
 // invisible Unicode isolates (FSI … PDI) so a right-to-left name cannot flip the line.
@@ -705,8 +706,9 @@ class NotificationsScreenTest {
     }
 
     @Test
-    fun aRow_showsItsDayTimeLabel() {
-        // A fixed clock (the screen's injectable one), so the day bucket never depends on the host's date.
+    fun aRowFromThePreviousCalendarDay_showsKemarin() {
+        // A fixed clock (the screen's injectable one), so the day bucket never depends on the host's date: 24 h
+        // before 12.00 UTC is the previous calendar day in every zone within ±11 h.
         val now = Instant.parse("2026-06-10T12:00:00Z")
         val fixedClock =
             object : Clock {
@@ -716,6 +718,28 @@ class NotificationsScreenTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { NotificationsScreen(clock = fixedClock) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(YESTERDAY, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        }
+    }
+
+    // mobile-notifications-list § "A recent row shows its age in minutes" (frame 4's "5 mnt"), not a clock time.
+    @Test
+    fun aRecentRow_showsItsAgeInMinutes() {
+        val now = Instant.parse("2026-06-10T12:00:00Z")
+        val fixedClock =
+            object : Clock {
+                override fun now(): Instant = now
+            }
+        installKoin(NotificationsOutcome.Loaded(listOf(fakeNotification(createdAt = (now - 5.minutes).toString())), null))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NotificationsScreen(clock = fixedClock) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("5 mnt").fetchSemanticsNodes().isNotEmpty() }
+            // No "HH.mm" clock time (the old conversation-row idiom) anywhere in the row.
+            val clockTime = Regex("""\d{2}\.\d{2}""")
+            val isClockTime =
+                SemanticsMatcher("an HH.mm clock-time text") { node ->
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { clockTime.matches(it.text) }
+                }
+            onAllNodes(isClockTime, useUnmergedTree = true).assertCountEquals(0)
         }
     }
 
