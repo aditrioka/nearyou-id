@@ -64,6 +64,9 @@ BEGIN
     GRANT EXECUTE ON FUNCTION private.caller_is_active_participant(UUID) TO authenticated;
 
     IF EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = 'realtime') THEN
+        -- A queued ACCESS EXCLUSIVE request blocks every new join while it waits: fail the migration
+        -- (and this boot) fast instead, and let the next start retry.
+        SET LOCAL lock_timeout = '5s';
         DROP POLICY IF EXISTS participants_can_subscribe ON realtime.messages;
         CREATE POLICY participants_can_subscribe ON realtime.messages
             FOR SELECT TO authenticated

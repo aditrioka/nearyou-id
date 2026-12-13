@@ -12,10 +12,17 @@
 --   * allowed: the policy's own expression, read from pg_policy, which is the join decision. True only
 --     when `sub` is an active participant of `conversation`. (visible_rows is 0 here either way: the
 --     probe writes no message row.)
+--   * select_policies: Realtime ORs every SELECT policy on realtime.messages into the decision, so
+--     anything other than 1 means `allowed` is not the whole answer.
+-- Both ids are cast to uuid up front: a typo fails loudly instead of reading as a deny.
 BEGIN;
 
-SELECT set_config('request.jwt.claims', json_build_object('sub', :'sub', 'role', 'authenticated')::text, true),
-       set_config('realtime.topic', 'conversation:' || :'conversation', true);
+SELECT set_config('request.jwt.claims', json_build_object('sub', :'sub'::uuid, 'role', 'authenticated')::text, true),
+       set_config('realtime.topic', 'conversation:' || :'conversation'::uuid, true);
+
+SELECT count(*) AS select_policies
+  FROM pg_policy
+ WHERE polrelid = 'realtime.messages'::regclass AND polcmd IN ('r', '*');
 
 SELECT format('SELECT (%s) AS allowed', pg_get_expr(polqual, polrelid)) AS decision
   FROM pg_policy

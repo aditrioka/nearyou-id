@@ -362,6 +362,7 @@ jobs:
           }
           out="$(probe "$member")"
           echo "$out"
+          echo "$out" | grep -Eq '^select_policies +\| 1$'
           echo "$out" | grep -Eq '^allowed +\| t$'
           out="$(probe 00000000-0000-0000-0000-000000000000)"
           echo "$out"
