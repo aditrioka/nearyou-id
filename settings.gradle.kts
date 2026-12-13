@@ -11,7 +11,12 @@ pluginManagement {
                 includeGroupAndSubgroups("com.google")
             }
         }
-        mavenCentral()
+        // Google's mirror of Maven Central, ahead of Central itself: repo.maven.apache.org answers
+        // shared CI/Docker egress with HTTP 429, and every CI + deploy build resolves cold (#674).
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
+        // No separate mavenCentral() probe: portal-only plugin markers (e.g. io.ktor.plugin) are
+        // found here without a 404 lookup against Central, and the portal redirects any Central
+        // artifact the mirror lacks to repo.maven.apache.org.
         gradlePluginPortal()
     }
 }
@@ -25,6 +30,9 @@ dependencyResolutionManagement {
                 includeGroupAndSubgroups("com.google")
             }
         }
+        // Same Maven Central mirror as pluginManagement above (#674). Central stays as the fallback
+        // for artifacts published after the mirror's last sync.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
     }
 }

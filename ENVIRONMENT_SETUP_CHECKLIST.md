@@ -80,6 +80,7 @@ repo.maven.apache.org
 *.maven.org
 plugins.gradle.org
 *.googleapis.com
+maven-central.storage-download.googleapis.com
 *.gstatic.com
 api-cloud.browserstack.com
 api.browserstack.com
