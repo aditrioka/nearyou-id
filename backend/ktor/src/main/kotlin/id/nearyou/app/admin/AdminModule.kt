@@ -305,8 +305,7 @@ fun Application.admin(
         )
         extension(
             object : AbstractExtension() {
-                override fun getGlobalVariables(): Map<String, Any> =
-                    mapOf(AdminStaticAssets.PEBBLE_GLOBAL to staticAssetUrls)
+                override fun getGlobalVariables(): Map<String, Any> = mapOf(AdminStaticAssets.PEBBLE_GLOBAL to staticAssetUrls)
             },
         )
     }

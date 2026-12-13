@@ -29,7 +29,7 @@
 
 - [ ] 4.1 Local gate: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` (Gradle turn from the orchestrator), plus the CI `SHA256SUMS` check run locally (`docs/13` § 4).
 - [ ] 4.2 Local admin E2E on slot B, `main` (SEBELUM) vs this branch (SESUDAH): the login page HTML shows unversioned vs versioned asset URLs; a one-byte local edit to `admin.js` moves its version. Annotated evidence in the shared notes folder, never committed.
-- [ ] 4.3 Staging branch deploy (orchestrator staging slot): `curl -sI` each versioned URL through Cloudflare (first `MISS`, then `HIT`) and the login page HTML referencing them. No admin writes.
+- [ ] 4.3 Staging branch deploy (orchestrator staging slot): request the bare `/admin/static/admin.js` until it is a Cloudflare `HIT`, then `curl -sI` each versioned URL: first `MISS` (proving the query string is in the cache key), then `HIT`. The login page HTML references the versioned URLs. No admin writes.
 
 ## 5. Archive
 

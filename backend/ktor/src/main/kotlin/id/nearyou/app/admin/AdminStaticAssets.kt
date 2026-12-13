@@ -7,7 +7,7 @@ import java.util.HexFormat
  * Content-versioned URLs for the vendored panel assets (#671, `admin-panel-scaffold`
  * "Admin static asset URLs carry a content version").
  *
- * Cloudflare and browsers cache `/admin/static/*` for hours. Every template reaches an
+ * Cloudflare and browsers cache the files under `/admin/static/` for hours. Every template reaches an
  * asset only through the [PEBBLE_GLOBAL] Pebble global, which renders
  * `/admin/static/<file>?v=<version>`. A deploy that changes a file changes its URL, so
  * both caches miss; an unchanged file keeps its URL and stays cached. The served bytes
