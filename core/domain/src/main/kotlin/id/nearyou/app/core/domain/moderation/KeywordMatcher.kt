@@ -9,7 +9,8 @@ import java.util.Locale
  *
  * `matchedKeywords` is in first-occurrence order across the content (left-to-right),
  * with each distinct keyword listed at most once even if it appears multiple times.
- * `matchCount` is the size of `matchedKeywords` (distinct count, not occurrence count).
+ * `matchCount` is the size of `matchedKeywords` (distinct count, not occurrence count). Each
+ * entry is the keyword in [KeywordMatcher.normalizeForMatch] form.
  *
  * The threshold semantics in `TextModerator` are over distinct list entries — repeating
  * the same keyword does not move you closer to the threshold. See `### Requirement:
@@ -38,8 +39,8 @@ data class MatchResult(
  *    `"xabcdy"` matches neither).
  *  - **Distinct counting** — repeated occurrences of one keyword count once.
  *  - **Invisible-character-blind** — content and keywords are matched in [normalizeForMatch] form:
- *    NFKC, then every format / default-ignorable / non-whitespace control character removed
- *    ([visibleText]), then lowercased, so `"ka\u200Bsar"` matches `"kasar"`.
+ *    every format / default-ignorable / non-whitespace control character removed ([visibleText]),
+ *    then NFKC, then lowercased, so `"ka\u200Bsar"` matches `"kasar"`.
  *  - **Display-order-aware** — content with an explicit bidi control is also matched in display
  *    order, so letters reversed under a right-to-left override still match the word they show.
  *  - The caller's content is never changed, and [MatchResult] carries no offsets, so no span maps
@@ -92,12 +93,14 @@ object KeywordMatcher {
     }
 
     /**
-     * The form content and keywords are compared in: NFKC (content normally arrives NFKC from
-     * `ContentLengthGuard` already; keyword entries may not), [visibleText], then lowercased with
-     * the Indonesian locale. The admin wordlist editor stores entries in this form too.
+     * The form content and keywords are compared in: [visibleText] first, so an invisible
+     * character between a letter and its combining mark cannot block composition, then NFKC
+     * (content normally arrives NFKC from `ContentLengthGuard` already; keyword entries may not),
+     * then lowercased with the Indonesian locale. NFKC never outputs a character [visibleText]
+     * removes. The admin wordlist editor stores entries in this form too.
      */
     fun normalizeForMatch(text: String): String =
-        visibleText(Normalizer.normalize(text, Normalizer.Form.NFKC)).lowercase(ID_LOCALE)
+        Normalizer.normalize(visibleText(text), Normalizer.Form.NFKC).lowercase(ID_LOCALE)
 
     private fun matchInto(
         loweredContent: String,

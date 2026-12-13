@@ -181,6 +181,11 @@ class KeywordMatcherTest : StringSpec({
             MatchResult(matchedKeywords = emptyList(), matchCount = 0)
     }
 
+    "Logical and display order hitting different entries count as two distinct keywords" {
+        KeywordMatcher.match("\u202Erasak\u202C", listOf("kasar", "rasak")) shouldBe
+            MatchResult(matchedKeywords = listOf("rasak", "kasar"), matchCount = 2)
+    }
+
     "A non-whitespace control character inside a keyword is ignored; whitespace controls stay boundaries" {
         for (control in listOf("\u0001", "\u001B", "\u007F", "\u0085")) {
             KeywordMatcher.match("ini ka${control}sar", listOf("kasar")) shouldBe
@@ -195,6 +200,14 @@ class KeywordMatcherTest : StringSpec({
             MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
         KeywordMatcher.match("ini kasar sekali", listOf(fullwidth)) shouldBe
             MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+    }
+
+    "An invisible character before a combining mark does not block NFKC composition" {
+        // u + CGJ + U+0308 is drawn as "\u00FC": the CGJ is removed before NFKC, so the pair composes.
+        for (invisible in listOf("\u034F", "\u200B")) {
+            KeywordMatcher.match("ini du$invisible\u0308nia", listOf("d\u00FCnia")) shouldBe
+                MatchResult(matchedKeywords = listOf("d\u00FCnia"), matchCount = 1)
+        }
     }
 
     "Brackets and parentheses are recognized as word boundaries" {

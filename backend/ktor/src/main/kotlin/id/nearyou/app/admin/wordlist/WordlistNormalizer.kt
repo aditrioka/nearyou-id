@@ -7,7 +7,7 @@ import id.nearyou.app.core.domain.moderation.visibleText
  * Pure (no I/O) normalization + staging + diff for the moderation wordlist editor
  * (`admin-moderation-wordlist-editor`). Entries are normalized to the exact form
  * the `KeywordMatcher` reader compares against (`content-moderation-keyword-lists`):
- * `KeywordMatcher.normalizeForMatch` (NFKC, invisible characters removed, lowercased with
+ * `KeywordMatcher.normalizeForMatch` (invisible characters removed, NFKC, lowercased with
  * the Indonesian locale, diacritics preserved), trimmed, and de-duplicated (the matcher
  * counts DISTINCT keywords, so duplicates are inert).
  */
