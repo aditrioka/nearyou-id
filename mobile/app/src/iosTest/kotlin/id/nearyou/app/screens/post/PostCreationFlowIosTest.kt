@@ -95,7 +95,7 @@ class PostCreationFlowIosTest {
     fun initialRender_showsTitlePlaceholderChipNoteZeroCounterDisabledCta() {
         installKoin(FakeCreatePostFlow())
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}) } } }
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
             onNodeWithText(TITLE).assertExists()
             onNodeWithText(PLACEHOLDER).assertExists()
             onNodeWithText(LOCATION_CHIP).assertExists()
@@ -105,11 +105,50 @@ class PostCreationFlowIosTest {
         }
     }
 
+    // #574 (mockup frame 6): the app-bar ✕ closes without a post; "Posting" sits in the bar; the self avatar leads.
+    @Test
+    fun closeTap_invokesOnClose_andNeverTheSuccessPop() {
+        var closed = 0
+        var created = 0
+        installKoin(FakeCreatePostFlow())
+        runComposeUiTest {
+            setContent {
+                KoinContext { NearYouTheme { PostCreationScreen(onClose = { closed++ }, onPostCreated = { created++ }) } }
+            }
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("draf")
+            onNodeWithTag(POST_CREATE_CLOSE_TAG).performClick()
+            waitForIdle()
+            assertEquals(1, closed)
+            assertEquals(0, created)
+        }
+    }
+
+    @Test
+    fun postingCta_inTheAppBar_isDisabledUntilValid() {
+        installKoin(FakeCreatePostFlow())
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
+            onNodeWithTag(POST_SUBMIT_TAG).assertIsNotEnabled()
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
+            onNodeWithTag(POST_SUBMIT_TAG).assertIsEnabled()
+        }
+    }
+
+    @Test
+    fun selfAvatar_rendersFromTheSelfRead() {
+        installKoin(FakeCreatePostFlow())
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CREATE_AVATAR_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(POST_CREATE_AVATAR_TAG).assertExists()
+        }
+    }
+
     @Test
     fun typingValidContent_enablesCta_andUpdatesCounter() {
         installKoin(FakeCreatePostFlow())
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}) } } }
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText("4/280").assertExists()
             onNodeWithText(CTA_POST).assertIsEnabled()
@@ -120,7 +159,7 @@ class PostCreationFlowIosTest {
     fun typing281CodePoints_disablesCta() {
         installKoin(FakeCreatePostFlow())
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}) } } }
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("a".repeat(281))
             onNodeWithText("281/280").assertExists()
             onNodeWithText(CTA_POST).assertIsNotEnabled()
@@ -131,7 +170,7 @@ class PostCreationFlowIosTest {
     fun loadingState_showsLoadingCopyAndDisabledCta() {
         installKoin(FakeCreatePostFlow(suspendForever = true))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}) } } }
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText(CTA_POST).performClick()
             waitForIdle()
@@ -144,7 +183,7 @@ class PostCreationFlowIosTest {
     fun contentRejectedOutcome_showsKeywordFreeModerationBanner() {
         installKoin(FakeCreatePostFlow(outcome = PostCreationOutcome.ContentRejected))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}) } } }
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText(CTA_POST).performClick()
             waitForIdle()
@@ -156,7 +195,7 @@ class PostCreationFlowIosTest {
     fun locationUnavailableOutcome_settingsCtaInvokesOpenAppSettings() {
         installKoin(FakeCreatePostFlow(outcome = PostCreationOutcome.LocationUnavailable))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}) } } }
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText(CTA_POST).performClick()
             waitForIdle()
@@ -172,7 +211,7 @@ class PostCreationFlowIosTest {
         val fake = FakeCreatePostFlow(outcome = PostCreationOutcome.NetworkError)
         installKoin(fake)
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}) } } }
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText(CTA_POST).performClick()
             waitForIdle()
@@ -189,7 +228,7 @@ class PostCreationFlowIosTest {
         var popped = 0
         installKoin(FakeCreatePostFlow(outcome = PostCreationOutcome.Success("SECRET-POST-ID-9999")))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = { popped++ }) } } }
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = { popped++ }) } } }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText(CTA_POST).performClick()
             waitForIdle()
@@ -204,7 +243,15 @@ class PostCreationFlowIosTest {
         val activated = mutableListOf<PaywallEntry>()
         runComposeUiTest {
             setContent {
-                KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}, onActivatePremium = { activated += it }) } }
+                KoinContext {
+                    NearYouTheme {
+                        PostCreationScreen(
+                            onClose = {},
+                            onPostCreated = {},
+                            onActivatePremium = { activated += it },
+                        )
+                    }
+                }
             }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText(CTA_POST).performClick()
@@ -223,7 +270,7 @@ class PostCreationFlowIosTest {
         var activated = 0
         runComposeUiTest {
             setContent {
-                KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}, onActivatePremium = { activated++ }) } }
+                KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}, onActivatePremium = { activated++ }) } }
             }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_ATTACH_IMAGE_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(POST_ATTACH_IMAGE_TAG).performScrollTo().performClick()
@@ -239,7 +286,15 @@ class PostCreationFlowIosTest {
         val activated = mutableListOf<PaywallEntry>()
         runComposeUiTest {
             setContent {
-                KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}, onActivatePremium = { activated += it }) } }
+                KoinContext {
+                    NearYouTheme {
+                        PostCreationScreen(
+                            onClose = {},
+                            onPostCreated = {},
+                            onActivatePremium = { activated += it },
+                        )
+                    }
+                }
             }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_ATTACH_IMAGE_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(POST_ATTACH_IMAGE_TAG).performScrollTo().performClick()

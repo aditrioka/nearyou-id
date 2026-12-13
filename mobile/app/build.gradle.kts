@@ -486,6 +486,7 @@ tasks.withType<Test>().configureEach {
             "**/DailyCapUpsellDialogTest*",
             "**/RelativeAgeLabelTest*",
             "**/PremiumActivatingDialogTest*",
+            "**/CloseNavigationIconTest*",
             "**/RememberPremiumActivatingTest*",
             "**/ReportDialogTest*",
             "**/SettingsScreenTest*",

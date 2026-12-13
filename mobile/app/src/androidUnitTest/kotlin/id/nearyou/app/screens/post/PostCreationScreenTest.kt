@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -22,6 +23,7 @@ import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.auth.SessionInvalidator
 import id.nearyou.app.billing.PremiumEntitlementSession
 import id.nearyou.app.billing.confirmedPremiumSession
+import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.image.FakeImagePicker
 import id.nearyou.app.image.FakeImageUploadRepository
 import id.nearyou.app.image.ImagePicker
@@ -97,6 +99,7 @@ private const val LOC_UNAVAILABLE = "Aktifkan lokasi untuk membuat postingan."
 private const val OPEN_SETTINGS = "Buka Pengaturan"
 private const val ERR_NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
 private const val RETRY = "Coba lagi"
+private const val CLOSE_CD = "Tutup" // cta_close — the shared app-bar ✕ (#623)
 
 // cap-upsell-parity: post_create_cap_upsell with the cap dialog's 1140s countdown ("19 mnt").
 private const val POST_CAP_19M =
@@ -148,6 +151,8 @@ class PostCreationScreenTest {
         uploader: ImageUploader = FakeImageUploadRepository(),
         // #517: bind a session whose purchase is confirmed (the webhook-lag window).
         confirmedPurchase: Boolean = false,
+        // #574: a failed on-entry self read leaves the composer with no self avatar.
+        selfReadFails: Boolean = false,
     ) {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
         fakeController = FakeLocationPermissionController(current = LocationPermissionStatus.GRANTED)
@@ -160,8 +165,11 @@ class PostCreationScreenTest {
                     single<LocationPermissionController> { fakeController }
                     single { imagePicker }
                     single { uploader }
-                    single<ProfileFlow> { FakeProfileFlow(profileOutcome = ProfileOutcome.Loaded(profile)) }
+                    single<ProfileFlow> {
+                        FakeProfileFlow(profileOutcome = if (selfReadFails) ProfileOutcome.NetworkError else ProfileOutcome.Loaded(profile))
+                    }
                     single<SelfUserIdProvider> { FakeSelfUserIdProvider("self-id") }
+                    single { SelfProfileCache() }
                     // The host-push test navigates onward to PaywallRoute (Unconfigured fail-soft state).
                     single<PurchaseController> { FakePurchaseController(OfferingsResult.Unavailable) }
                     if (confirmedPurchase) single<PremiumEntitlementSession> { confirmedPremiumSession() }
@@ -179,7 +187,7 @@ class PostCreationScreenTest {
     fun initialRender_showsTitlePlaceholderZeroCounterDisabledCta() {
         installKoin(FakeCreatePostFlow())
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}) } } }
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
             onNodeWithText(TITLE).assertExists()
             onNodeWithText(PLACEHOLDER).assertExists()
             onNodeWithText(COUNTER_ZERO).assertExists()
@@ -194,7 +202,7 @@ class PostCreationScreenTest {
     fun chipAndPrivacyNote_renderStaticCopy_counterInBottomBar_imageAttachAffordancePresent() {
         installKoin(FakeCreatePostFlow())
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}) } } }
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
             // The attach affordance appears once the on-entry Premium gate resolves — wait for it.
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_ATTACH_IMAGE_TAG).fetchSemanticsNodes().isNotEmpty() }
             // Chip + note render the static catalog copy (no coordinate/city — the only location
@@ -222,7 +230,7 @@ class PostCreationScreenTest {
     fun typingValidContent_enablesCta_andUpdatesCounter() {
         installKoin(FakeCreatePostFlow())
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}) } } }
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText("4/280").assertExists()
             onNodeWithText(CTA_POST).assertIsEnabled()
@@ -233,7 +241,7 @@ class PostCreationScreenTest {
     fun typing281CodePoints_disablesCta() {
         installKoin(FakeCreatePostFlow())
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}) } } }
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("a".repeat(281))
             onNodeWithText("281/280").assertExists()
             onNodeWithText(CTA_POST).assertIsNotEnabled()
@@ -244,12 +252,75 @@ class PostCreationScreenTest {
     fun loadingState_showsLoadingCopyAndDisabledCta() {
         installKoin(FakeCreatePostFlow(suspendForever = true))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}) } } }
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText(CTA_POST).performClick()
             waitForIdle()
             onNodeWithText(LOADING).assertExists()
             onNodeWithText(LOADING).assertIsNotEnabled()
+            onNodeWithTag(POST_SUBMIT_TAG).assertIsNotEnabled() // the app-bar CTA itself is the loading control
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).assertIsNotEnabled()
+        }
+    }
+
+    // #574 (mockup frame 6): the full-screen-dialog app bar — the shared ✕ closes, "Posting" lives in the bar.
+    @Test
+    fun closeTap_invokesOnClose_andNeverTheSuccessPop() {
+        var closed = 0
+        var created = 0
+        installKoin(FakeCreatePostFlow())
+        runComposeUiTest {
+            setContent {
+                KoinContext { NearYouTheme { PostCreationScreen(onClose = { closed++ }, onPostCreated = { created++ }) } }
+            }
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("draf")
+            onNodeWithContentDescription(CLOSE_CD).assertExists()
+            onNodeWithTag(POST_CREATE_CLOSE_TAG).performClick()
+            waitForIdle()
+            assertEquals(1, closed, "the ✕ invokes onClose once")
+            assertEquals(0, created, "closing is not a successful post (no feed-reload signal)")
+        }
+    }
+
+    @Test
+    fun postingCta_sitsInTheAppBarAboveTheField_disabledUntilValid() {
+        installKoin(FakeCreatePostFlow())
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
+            val ctaBottom = onNodeWithTag(POST_SUBMIT_TAG).getUnclippedBoundsInRoot().bottom
+            val fieldTop = onNodeWithTag(POST_CONTENT_FIELD_TAG).getUnclippedBoundsInRoot().top
+            assertTrue(ctaBottom <= fieldTop, "the CTA sits in the app bar above the field (ctaBottom=$ctaBottom, fieldTop=$fieldTop)")
+            onNodeWithTag(POST_SUBMIT_TAG).assertIsNotEnabled()
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("   ")
+            onNodeWithTag(POST_SUBMIT_TAG).assertIsNotEnabled() // blank is never postable
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
+            onNodeWithTag(POST_SUBMIT_TAG).assertIsEnabled()
+        }
+    }
+
+    @Test
+    fun selfAvatar_leadsTheField_withTheViewersInitials() {
+        installKoin(FakeCreatePostFlow())
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CREATE_AVATAR_TAG).fetchSemanticsNodes().isNotEmpty() }
+            val avatar = onNodeWithTag(POST_CREATE_AVATAR_TAG).getUnclippedBoundsInRoot()
+            val field = onNodeWithTag(POST_CONTENT_FIELD_TAG).getUnclippedBoundsInRoot()
+            assertTrue(avatar.right <= field.left, "the avatar leads the field (avatar.right=${avatar.right}, field.left=${field.left})")
+            // Decorative: the initials ("RP" for "Raka Pratama") are cleared from the semantics tree.
+            onNodeWithText("RP").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun selfAvatar_isAbsent_whenTheSelfReadFails() {
+        installKoin(FakeCreatePostFlow(), selfReadFails = true)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
+            // The failed read resolves the gate to Free, which renders the attach affordance — then assert.
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_ATTACH_IMAGE_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onAllNodesWithTag(POST_CREATE_AVATAR_TAG).assertCountEquals(0)
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).assertExists()
         }
     }
 
@@ -271,7 +342,7 @@ class PostCreationScreenTest {
     ) {
         installKoin(FakeCreatePostFlow(outcome = outcome))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}) } } }
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText(CTA_POST).performClick()
             waitForIdle()
@@ -283,7 +354,7 @@ class PostCreationScreenTest {
     fun locationUnavailableOutcome_showsBannerAndSettingsCta_thatInvokesOpenAppSettings() {
         installKoin(FakeCreatePostFlow(outcome = PostCreationOutcome.LocationUnavailable))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}) } } }
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText(CTA_POST).performClick()
             waitForIdle()
@@ -300,7 +371,7 @@ class PostCreationScreenTest {
         val fake = FakeCreatePostFlow(outcome = PostCreationOutcome.NetworkError)
         installKoin(fake)
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}) } } }
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText(CTA_POST).performClick()
             waitForIdle()
@@ -317,7 +388,7 @@ class PostCreationScreenTest {
         var popped = 0
         installKoin(FakeCreatePostFlow(outcome = PostCreationOutcome.Success("SECRET-POST-ID-9999")))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = { popped++ }) } } }
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = { popped++ }) } } }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText(CTA_POST).performClick()
             waitForIdle()
@@ -362,12 +433,13 @@ class PostCreationScreenTest {
                     single<ImageUploader> { FakeImageUploadRepository() }
                     single<ProfileFlow> { FakeProfileFlow(profileOutcome = ProfileOutcome.Loaded(profile)) }
                     single<SelfUserIdProvider> { FakeSelfUserIdProvider("self-id") }
+                    single { SelfProfileCache() }
                 },
             )
         }
         runComposeUiTest {
             var created = 0
-            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = { created++ }) } } }
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = { created++ }) } } }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText(CTA_POST).performClick()
             // Wait for the PROCESSED 201 (the Success effect), not just the captured request: otherwise the
@@ -396,7 +468,7 @@ class PostCreationScreenTest {
         runComposeUiTest {
             setContent {
                 KoinContext {
-                    NearYouTheme { PostCreationScreen(onPostCreated = {}, onActivatePremium = { activatedPremium++ }) }
+                    NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}, onActivatePremium = { activatedPremium++ }) }
                 }
             }
             // The affordance appears only once the on-entry Premium gate resolves — waiting for it makes the
@@ -422,7 +494,7 @@ class PostCreationScreenTest {
         runComposeUiTest {
             setContent {
                 KoinContext {
-                    NearYouTheme { PostCreationScreen(onPostCreated = {}, onActivatePremium = { activated += it }) }
+                    NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}, onActivatePremium = { activated += it }) }
                 }
             }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_ATTACH_IMAGE_TAG).fetchSemanticsNodes().isNotEmpty() }
@@ -443,7 +515,7 @@ class PostCreationScreenTest {
         runComposeUiTest {
             setContent {
                 KoinContext {
-                    NearYouTheme { PostCreationScreen(onPostCreated = {}, onActivatePremium = { activated += it }) }
+                    NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}, onActivatePremium = { activated += it }) }
                 }
             }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_ATTACH_IMAGE_TAG).fetchSemanticsNodes().isNotEmpty() }
@@ -465,7 +537,15 @@ class PostCreationScreenTest {
         val activated = mutableListOf<PaywallEntry>()
         runComposeUiTest {
             setContent {
-                KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}, onActivatePremium = { activated += it }) } }
+                KoinContext {
+                    NearYouTheme {
+                        PostCreationScreen(
+                            onClose = {},
+                            onPostCreated = {},
+                            onActivatePremium = { activated += it },
+                        )
+                    }
+                }
             }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText(CTA_POST).performClick()
@@ -486,7 +566,17 @@ class PostCreationScreenTest {
         installKoin(FakeCreatePostFlow(outcome = PostCreationOutcome.RateLimited(retryAfterSeconds = 1_140)))
         var activated = 0
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { PostCreationScreen(onPostCreated = {}, onActivatePremium = { activated++ }) } } }
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        PostCreationScreen(
+                            onClose = {},
+                            onPostCreated = {},
+                            onActivatePremium = { activated++ },
+                        )
+                    }
+                }
+            }
             onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
             onNodeWithText(CTA_POST).performClick()
             waitForIdle()

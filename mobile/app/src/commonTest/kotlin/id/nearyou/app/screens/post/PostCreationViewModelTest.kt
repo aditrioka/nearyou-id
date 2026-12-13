@@ -1,5 +1,7 @@
 package id.nearyou.app.screens.post
 
+import id.nearyou.app.data.profile.SelfIdentity
+import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.image.FakeImagePicker
 import id.nearyou.app.image.FakeImageUploadRepository
 import id.nearyou.app.image.ImageUploadOutcome
@@ -58,6 +60,7 @@ class PostCreationViewModelTest {
         uploader: FakeImageUploadRepository = FakeImageUploadRepository(),
         profileOutcome: ProfileOutcome = profileOutcome(isPremium = true),
         selfUserId: String? = "self-id",
+        selfProfileCache: SelfProfileCache = SelfProfileCache(),
     ): PostCreationViewModel =
         PostCreationViewModel(
             flow = createFlow,
@@ -65,7 +68,10 @@ class PostCreationViewModelTest {
             imageUploader = uploader,
             profileFlow = FakeProfileFlow(profileOutcome = profileOutcome),
             selfUserIdProvider = FakeSelfUserIdProvider(selfUserId),
+            selfProfileCache = selfProfileCache,
         )
+
+    private val PostCreationViewModel.ui: PostCreationScreenState get() = uiState.value
 
     private fun profileOutcome(isPremium: Boolean): ProfileOutcome =
         ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile(userId = "self-id", isSelf = true).copy(isPremium = isPremium))
@@ -78,12 +84,12 @@ class PostCreationViewModelTest {
             val picker = FakeImagePicker()
             val vm = viewModel(imagePicker = picker)
             advanceUntilIdle() // resolve isPremium = true
-            assertEquals(true, vm.isPremium.value)
+            assertEquals(true, vm.ui.isPremium)
 
             vm.onAttachClick()
             advanceUntilIdle()
             assertEquals(1, picker.pickInvocationCount, "a Premium attach invokes the OS picker")
-            assertFalse(vm.routeToPaywall.value, "a Premium attach does NOT route to the paywall")
+            assertFalse(vm.ui.routeToPaywall, "a Premium attach does NOT route to the paywall")
         }
 
     @Test
@@ -92,15 +98,15 @@ class PostCreationViewModelTest {
             val picker = FakeImagePicker()
             val vm = viewModel(imagePicker = picker, profileOutcome = profileOutcome(isPremium = false))
             advanceUntilIdle() // resolve isPremium = false
-            assertEquals(false, vm.isPremium.value)
+            assertEquals(false, vm.ui.isPremium)
 
             vm.onAttachClick()
             advanceUntilIdle()
             assertEquals(0, picker.pickInvocationCount, "a Free attach must NOT invoke the picker")
-            assertTrue(vm.routeToPaywall.value, "a Free attach raises the paywall one-shot")
+            assertTrue(vm.ui.routeToPaywall, "a Free attach raises the paywall one-shot")
 
             vm.onPaywallRouted()
-            assertFalse(vm.routeToPaywall.value, "the one-shot clears after routing")
+            assertFalse(vm.ui.routeToPaywall, "the one-shot clears after routing")
         }
 
     @Test
@@ -109,11 +115,11 @@ class PostCreationViewModelTest {
             val picker = FakeImagePicker()
             val vm = viewModel(imagePicker = picker, profileOutcome = ProfileOutcome.NetworkError)
             advanceUntilIdle()
-            assertEquals(false, vm.isPremium.value, "a failed self-read degrades to Free")
+            assertEquals(false, vm.ui.isPremium, "a failed self-read degrades to Free")
             vm.onAttachClick()
             advanceUntilIdle()
             assertEquals(0, picker.pickInvocationCount)
-            assertTrue(vm.routeToPaywall.value)
+            assertTrue(vm.ui.routeToPaywall)
         }
 
     // ---- The two-step upload lifecycle ----
@@ -125,7 +131,7 @@ class PostCreationViewModelTest {
             advanceUntilIdle()
             vm.onAttachClick()
             advanceUntilIdle()
-            val attached = assertIs<ImageAttachUiState.Attached>(vm.imageAttach.value)
+            val attached = assertIs<ImageAttachUiState.Attached>(vm.ui.imageAttach)
             assertEquals("img-abc", attached.imageId)
             assertEquals("https://img/abc/public", attached.deliveryUrl)
         }
@@ -139,7 +145,7 @@ class PostCreationViewModelTest {
             advanceUntilIdle()
             vm.onAttachClick()
             advanceUntilIdle()
-            assertEquals(ImageAttachUiState.None, vm.imageAttach.value, "a cancelled pick leaves None")
+            assertEquals(ImageAttachUiState.None, vm.ui.imageAttach, "a cancelled pick leaves None")
             assertEquals(0, uploader.uploadInvocationCount, "a cancelled pick attempts no upload")
         }
 
@@ -150,7 +156,7 @@ class PostCreationViewModelTest {
             advanceUntilIdle()
             vm.onAttachClick()
             advanceUntilIdle()
-            val failed = assertIs<ImageAttachUiState.Failed>(vm.imageAttach.value)
+            val failed = assertIs<ImageAttachUiState.Failed>(vm.ui.imageAttach)
             assertEquals(ImageUploadError.MODERATION_REJECTED, failed.error)
         }
 
@@ -163,10 +169,10 @@ class PostCreationViewModelTest {
             vm.onContentChange("halo")
             vm.onAttachClick()
             advanceUntilIdle()
-            assertIs<ImageAttachUiState.Attached>(vm.imageAttach.value)
+            assertIs<ImageAttachUiState.Attached>(vm.ui.imageAttach)
 
             vm.onRemoveImage()
-            assertEquals(ImageAttachUiState.None, vm.imageAttach.value)
+            assertEquals(ImageAttachUiState.None, vm.ui.imageAttach)
 
             vm.onSubmit()
             advanceUntilIdle()
@@ -184,11 +190,11 @@ class PostCreationViewModelTest {
 
             vm.onSubmit()
             advanceUntilIdle()
-            assertEquals(PostCreationOutcome.RateLimited(retryAfterSeconds = 1_140), vm.createOutcome.value)
+            assertEquals(PostCreationOutcome.RateLimited(retryAfterSeconds = 1_140), vm.ui.outcome)
 
             vm.onCapDialogDismissed()
-            assertNull(vm.createOutcome.value, "dismissing the cap dialog clears the outcome")
-            assertEquals("halo", vm.content.value, "the draft survives the cap dialog")
+            assertNull(vm.ui.outcome, "dismissing the cap dialog clears the outcome")
+            assertEquals("halo", vm.ui.content, "the draft survives the cap dialog")
         }
 
     // ---- The two-step submit: image_id present ONLY when attached ----
@@ -235,11 +241,81 @@ class PostCreationViewModelTest {
             vm.onContentChange("halo")
             vm.onAttachClick()
             advanceUntilIdle()
-            assertIs<ImageAttachUiState.Failed>(vm.imageAttach.value)
+            assertIs<ImageAttachUiState.Failed>(vm.ui.imageAttach)
 
             vm.onSubmit()
             advanceUntilIdle()
             assertNull(createFlow.lastSubmittedImageId, "a failed upload must never submit a post referencing the image")
+        }
+
+    // ---- The frame-6 self avatar (#574): the reply composer's identity source, no extra read ----
+
+    @Test
+    fun `the self avatar identity comes from the on-entry self read`() =
+        runTest {
+            val vm = viewModel()
+            advanceUntilIdle()
+            assertEquals(SelfIdentity("self-id", "raka.jkt", "Raka Pratama"), vm.ui.selfIdentity)
+        }
+
+    @Test
+    fun `a cached self identity wins over the read and follows cache updates`() =
+        runTest {
+            val cached = FakeProfileFlow.sampleProfile(userId = "self-id", isSelf = true).copy(displayName = "Raka Baru")
+            val cache = SelfProfileCache().apply { remember(cached) }
+            val vm = viewModel(selfProfileCache = cache)
+            advanceUntilIdle()
+            assertEquals("Raka Baru", vm.ui.selfIdentity?.displayName, "the app-wide cache entry is preferred")
+
+            cache.remember(cached.copy(displayName = "Raka Lagi"))
+            advanceUntilIdle()
+            assertEquals("Raka Lagi", vm.ui.selfIdentity?.displayName, "a later self read (e.g. an edit) updates the avatar")
+        }
+
+    @Test
+    fun `no avatar when the self read fails or returns someone else or another account is cached`() =
+        runTest {
+            assertNull(viewModel(profileOutcome = ProfileOutcome.NetworkError).also { advanceUntilIdle() }.ui.selfIdentity)
+            val other = ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile(userId = "someone", isSelf = false))
+            assertNull(
+                viewModel(profileOutcome = other).also { advanceUntilIdle() }.ui.selfIdentity,
+                "a non-self profile is never the avatar",
+            )
+            val previousAccount = SelfProfileCache().apply { remember(FakeProfileFlow.sampleProfile(userId = "old-id", isSelf = true)) }
+            val vm = viewModel(profileOutcome = ProfileOutcome.NetworkError, selfProfileCache = previousAccount)
+            advanceUntilIdle()
+            assertNull(vm.ui.selfIdentity, "a cached identity of another user id never shows")
+        }
+
+    @Test
+    fun `no avatar without a signed-in user id`() =
+        runTest {
+            val vm = viewModel(selfUserId = null)
+            advanceUntilIdle()
+            assertNull(vm.ui.selfIdentity)
+            assertEquals(false, vm.ui.isPremium, "no id still degrades the gate to Free")
+        }
+
+    // ---- The single screen state carries the CTA gate (docs/11 § 2.2 consolidation) ----
+
+    @Test
+    fun `the screen state form projects the draft and the in-flight submit`() =
+        runTest {
+            val createFlow = FakeCreatePostFlow(suspendForever = true)
+            val vm = viewModel(createFlow = createFlow)
+            advanceUntilIdle()
+            assertFalse(vm.ui.form.submitEnabled, "a blank draft cannot be posted")
+            vm.onContentChange("halo")
+            advanceUntilIdle()
+            assertTrue(vm.ui.form.submitEnabled)
+            assertEquals(4, vm.ui.form.charCount)
+
+            vm.onSubmit()
+            vm.onSubmit() // a same-frame double tap must not double-POST
+            advanceUntilIdle()
+            assertTrue(vm.ui.form.loading, "the parked submit shows the loading state")
+            assertFalse(vm.ui.form.submitEnabled, "the CTA is disabled while the submit is in flight")
+            assertEquals(1, createFlow.submitInvocationCount, "the in-flight claim is synchronous")
         }
 
     // ---- The "Posting" CTA gating while an upload is in flight ----
@@ -253,7 +329,7 @@ class PostCreationViewModelTest {
             advanceUntilIdle()
             vm.onAttachClick()
             advanceUntilIdle()
-            assertEquals(ImageAttachUiState.Uploading, vm.imageAttach.value, "the upload parks in the Uploading phase")
+            assertEquals(ImageAttachUiState.Uploading, vm.ui.imageAttach, "the upload parks in the Uploading phase")
         }
 
     @Test

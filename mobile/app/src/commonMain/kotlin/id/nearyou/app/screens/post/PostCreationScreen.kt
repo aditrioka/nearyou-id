@@ -1,43 +1,56 @@
 package id.nearyou.app.screens.post
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeContentPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import id.nearyou.app.auth.SelfUserIdProvider
+import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.image.ImagePicker
 import id.nearyou.app.image.ImageUploader
 import id.nearyou.app.location.LocationPermissionController
@@ -46,7 +59,9 @@ import id.nearyou.app.post.PostCreationOutcome
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.ui.billing.rememberPremiumActivating
+import id.nearyou.app.ui.components.CloseNavigationIcon
 import id.nearyou.app.ui.components.DailyCapUpsellDialog
+import id.nearyou.app.ui.components.LetterAvatar
 import id.nearyou.app.ui.components.PremiumActivatingDialog
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_post
@@ -93,6 +108,15 @@ import org.koin.compose.koinInject
 /** Test tag on the multiline content field — lets the screen test target it for text input. */
 const val POST_CONTENT_FIELD_TAG: String = "postContentField"
 
+/** Test tag on the app bar's close ✕ (mockup frame 6 `.appbar .iconbtn.lead`). */
+const val POST_CREATE_CLOSE_TAG: String = "postCreateClose"
+
+/** Test tag on the app bar's filled "Posting" CTA (mockup frame 6 `.btn.filled.sm`). */
+const val POST_SUBMIT_TAG: String = "postSubmit"
+
+/** Test tag on the viewer's own avatar beside the field (mockup frame 6 `.composer-body .avatar`). */
+const val POST_CREATE_AVATAR_TAG: String = "postCreateAvatar"
+
 /** Test tag on the image-attach affordance (`image-attached-posts`, mockup frame 6 image button). */
 const val POST_ATTACH_IMAGE_TAG: String = "postAttachImage"
 
@@ -105,21 +129,24 @@ const val POST_IMAGE_REMOVE_TAG: String = "postImageRemove"
 /**
  * The first content-creation surface — the post composer
  * ([PostCreationRoute][id.nearyou.app.screens.routing.PostCreationRoute]), appended to the back stack
- * by the home-surface FAB. Renders a title, a multiline content field, the coral location chip
- * (static label — no city/coordinate) + the UU-PDP privacy note (mockup frame 6,
- * mobile-mockup-visual-conformance), a **Premium image-attach affordance** (image-attached-posts,
- * the activated mockup frame 6 image button) with its two-step upload → preview/remove sub-UI, a live
- * Unicode-code-point `N/280` counter in the bottom bar, an outcome-driven error banner, and a "Posting"
- * CTA, all under `NearYouTheme` (applied by the host) with every string via `stringResource` (zero literals).
+ * by the home-surface FAB. Mockup frame 6 is a full-screen dialog (#574): an M3 `TopAppBar` with the shared
+ * [CloseNavigationIcon] ✕ ([onClose]), the title, and the filled "Posting" CTA; below it the viewer's own
+ * [LetterAvatar] beside a borderless multiline content field, the coral location chip (static label — no
+ * city/coordinate) + the UU-PDP privacy note (mobile-mockup-visual-conformance), a **Premium image-attach
+ * affordance** (image-attached-posts, the activated mockup frame 6 image button) with its two-step
+ * upload → preview/remove sub-UI, and an outcome-driven error banner; the live Unicode-code-point `N/280`
+ * counter sits right-aligned in the bottom composer bar. Everything renders under `NearYouTheme` (applied by
+ * the host) with every string via `stringResource` (zero literals). The composer is a root-stack overlay, so
+ * it owns its `Scaffold`; the bottom bar keeps itself above the navigation bar and the IME.
  *
  * Layering (design D2): observes a route-scoped [PostCreationViewModel] (production deps: [CreatePostFlow],
- * [ImagePicker], [ImageUploadRepository], [ProfileFlow], [SelfUserIdProvider]) that owns content / the
- * create lifecycle / the on-entry self-Premium gate / the image-attach two-step flow. The coordinate is
- * acquired and the POST issued entirely inside `flow.submit(...)` — this screen never sees the `LatLng`
- * (PII discipline, design D7): no coordinate is rendered and the success path pops without echoing the
- * actual location. The image bytes never reach this screen (the VM uploads them; only the opaque delivery
- * URL reaches the thumbnail). Automatic-location-only — there is deliberately NO map, draggable pin, manual
- * coordinate-entry field, or place search (design D1 / #144).
+ * [ImagePicker], [ImageUploader], [ProfileFlow], [SelfUserIdProvider], [SelfProfileCache]) through its one
+ * `uiState`; the VM owns content / the create lifecycle / the on-entry self-Premium gate / the image-attach
+ * two-step flow / the self avatar identity. The coordinate is acquired and the POST issued entirely inside
+ * `flow.submit(...)` — this screen never sees the `LatLng` (PII discipline, design D7): no coordinate is
+ * rendered and the success path pops without echoing the actual location. The image bytes never reach this
+ * screen (the VM uploads them; only the opaque delivery URL reaches the thumbnail). Automatic-location-only —
+ * there is deliberately NO map, draggable pin, manual coordinate-entry field, or place search (design D1 / #144).
  *
  * Gating (mobile-image-attachment): the attach affordance routes a Premium viewer to the OS picker and a
  * Free viewer to the shared paywall (the hoisted [onActivatePremium] with `IMAGE_ATTACH`; `appEntryProvider`
@@ -130,11 +157,14 @@ const val POST_IMAGE_REMOVE_TAG: String = "postImageRemove"
  * `FeatureDisabled` upload outcome renders the "not available yet" state).
  *
  * On `Success` the composer invokes [onPostCreated], wired by
- * [appEntryProvider][id.nearyou.app.screens.routing.appEntryProvider] to `backStack.removeLastOrNull()`
- * (the Nav3 equivalent of pop) to return to the home surface.
+ * [appEntryProvider][id.nearyou.app.screens.routing.appEntryProvider] to raise the feed-reload signal and
+ * `backStack.removeLastOrNull()` (the Nav3 equivalent of pop) to return to the home surface. [onClose] (the ✕)
+ * is wired to the same pop WITHOUT the signal — leaving without a post never reloads the feeds.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PostCreationScreen(
+    onClose: () -> Unit,
     onPostCreated: () -> Unit,
     onActivatePremium: (PaywallEntry) -> Unit = {},
 ) {
@@ -143,33 +173,22 @@ fun PostCreationScreen(
     val imageUploader = koinInject<ImageUploader>()
     val profileFlow = koinInject<ProfileFlow>()
     val selfUserIdProvider = koinInject<SelfUserIdProvider>()
+    val selfProfileCache = koinInject<SelfProfileCache>()
     val permissionController = koinInject<LocationPermissionController>()
 
     val viewModel =
         viewModel {
-            PostCreationViewModel(flow, imagePicker, imageUploader, profileFlow, selfUserIdProvider)
+            PostCreationViewModel(flow, imagePicker, imageUploader, profileFlow, selfUserIdProvider, selfProfileCache)
         }
-    val content by viewModel.content.collectAsStateWithLifecycle()
-    val outcome by viewModel.createOutcome.collectAsStateWithLifecycle()
-    val inFlight by viewModel.createInFlight.collectAsStateWithLifecycle()
-    val imageAttach by viewModel.imageAttach.collectAsStateWithLifecycle()
-    val isPremium by viewModel.isPremium.collectAsStateWithLifecycle()
-    val routeToPaywall by viewModel.routeToPaywall.collectAsStateWithLifecycle()
-
-    val uiState =
-        postCreationUiState(
-            content = content,
-            outcome = outcome,
-            inFlight = inFlight,
-            imageUploading = imageAttach is ImageAttachUiState.Uploading,
-        )
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val uiState = state.form
 
     // Navigate from an effect (never mutate the back stack during composition). On Success the
     // composer pops back to the home surface (via onPostCreated → backStack.removeLastOrNull()). The host
     // (appEntryProvider) raises the feed-reload signal so Nearby + Global show the new post (#173); the composer
     // itself stays feed-agnostic and emits no feed signal.
-    LaunchedEffect(outcome) {
-        if (outcome is PostCreationOutcome.Success) {
+    LaunchedEffect(state.outcome) {
+        if (state.outcome is PostCreationOutcome.Success) {
             onPostCreated()
         }
     }
@@ -179,19 +198,19 @@ fun PostCreationScreen(
     // purchase the Free read is the server tier lagging the webhook (#517): the same one-shot shows the
     // activating notice instead, so a buyer is never sent to buy again; dismissing clears it.
     val premiumActivating = rememberPremiumActivating()
-    LaunchedEffect(routeToPaywall, premiumActivating) {
-        if (routeToPaywall && !premiumActivating) {
+    LaunchedEffect(state.routeToPaywall, premiumActivating) {
+        if (state.routeToPaywall && !premiumActivating) {
             onActivatePremium(PaywallEntry.IMAGE_ATTACH)
             viewModel.onPaywallRouted()
         }
     }
-    if (routeToPaywall && premiumActivating) {
+    if (state.routeToPaywall && premiumActivating) {
         PremiumActivatingDialog(onDismiss = viewModel::onPaywallRouted)
     }
 
     // The Free 10/day post cap (cap-upsell-parity, frame 18): shown while the VM's outcome is RateLimited;
     // every dismissal path clears it (onCapDialogDismissed). The content field is untouched.
-    (outcome as? PostCreationOutcome.RateLimited)?.let { rateLimited ->
+    (state.outcome as? PostCreationOutcome.RateLimited)?.let { rateLimited ->
         DailyCapUpsellDialog(
             retryAfterSeconds = rateLimited.retryAfterSeconds,
             body = { countdown -> stringResource(Res.string.post_create_cap_upsell, countdown) },
@@ -222,35 +241,97 @@ fun PostCreationScreen(
             }
         }
 
-    Column(
-        modifier =
-            Modifier
-                .background(MaterialTheme.colorScheme.background)
-                .safeContentPadding()
-                .fillMaxSize()
-                .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        // The content area scrolls when the banner + retry control + IME leave too little room
-        // (the bottom bar below stays pinned and reachable — the CTA must never be pushed
-        // off-screen by an open keyboard).
+    Scaffold(
+        topBar = {
+            // Frame 6 .appbar: ✕ · title (spec-pinned post_create_title) · the filled "Posting" CTA, which keeps
+            // the projection's enable gate (blank / over-limit / in-flight / image uploading) and loading copy.
+            TopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(Res.string.post_create_title),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                navigationIcon = {
+                    CloseNavigationIcon(onClick = onClose, modifier = Modifier.testTag(POST_CREATE_CLOSE_TAG))
+                },
+                actions = {
+                    Button(
+                        onClick = viewModel::onSubmit,
+                        enabled = uiState.submitEnabled,
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        modifier = Modifier.padding(end = 8.dp).testTag(POST_SUBMIT_TAG),
+                    ) {
+                        Text(text = ctaText)
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            // Frame 6 .composer-bar: the outline-variant top rule + the right-aligned live counter, kept above
+            // the navigation bar and the IME.
+            Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text(
+                    text = stringResource(Res.string.post_create_char_counter, uiState.charCount),
+                    style = MaterialTheme.typography.labelMedium,
+                    color =
+                        if (uiState.overLimit) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+            }
+        },
+    ) { padding ->
+        // The content scrolls when the banner + retry control + IME leave too little room.
         Column(
             verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .consumeWindowInsets(padding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
         ) {
-            Text(
-                text = stringResource(Res.string.post_create_title),
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-            OutlinedTextField(
-                value = content,
-                onValueChange = viewModel::onContentChange,
-                placeholder = { Text(text = stringResource(Res.string.post_create_content_placeholder)) },
-                enabled = !uiState.loading,
-                minLines = 4,
-                modifier = Modifier.fillMaxWidth().testTag(POST_CONTENT_FIELD_TAG),
-            )
+            // Frame 6 .composer-body: the viewer's own 40 dp avatar (decorative — no semantics beyond its tag)
+            // beside the borderless multiline field. While the on-entry self read is pending (isPremium == null)
+            // its slot is held, so the field does not jump under the cursor when the avatar lands.
+            Row(verticalAlignment = Alignment.Top) {
+                val self = state.selfIdentity
+                if (self != null) {
+                    LetterAvatar(
+                        displayName = self.displayName,
+                        username = self.username,
+                        modifier = Modifier.clearAndSetSemantics { testTag = POST_CREATE_AVATAR_TAG },
+                    )
+                } else if (state.isPremium == null) {
+                    Spacer(Modifier.size(40.dp))
+                }
+                TextField(
+                    value = state.content,
+                    onValueChange = viewModel::onContentChange,
+                    placeholder = { Text(text = stringResource(Res.string.post_create_content_placeholder)) },
+                    enabled = !uiState.loading,
+                    minLines = 4,
+                    textStyle = MaterialTheme.typography.bodyLarge,
+                    colors =
+                        TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            disabledContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            disabledIndicatorColor = Color.Transparent,
+                        ),
+                    modifier = Modifier.weight(1f).testTag(POST_CONTENT_FIELD_TAG),
+                )
+            }
             // Frame 6 .chip.loc — the coral location chip (32dp / radius 8 / 12dp pad / 6dp gap per
             // the measurement annex). STATIC label only: no reverse-geocoding is shipped and the PII
             // discipline (D7) forbids rendering the coordinate, so no city/coordinate appears here.
@@ -301,8 +382,8 @@ fun PostCreationScreen(
             // picker, Free routes to the paywall and never opens the picker. Below the affordance, the picked
             // image's lifecycle: in-progress → thumbnail preview + remove → or a mapped error message.
             ImageAttachSection(
-                state = imageAttach,
-                isPremiumResolved = isPremium != null,
+                state = state.imageAttach,
+                isPremiumResolved = state.isPremium != null,
                 onAttach = viewModel::onAttachClick,
                 onRemove = viewModel::onRemoveImage,
             )
@@ -335,28 +416,6 @@ fun PostCreationScreen(
                     else -> Unit
                 }
             }
-        }
-        // Frame 6 .composer-bar — the counter + CTA are the pinned bottom bar (the weighted
-        // scrollable content column above keeps them on-screen even with the banner + retry +
-        // IME present).
-        Text(
-            text = stringResource(Res.string.post_create_char_counter, uiState.charCount),
-            style = MaterialTheme.typography.labelMedium,
-            color =
-                if (uiState.overLimit) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            textAlign = TextAlign.End,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Button(
-            onClick = viewModel::onSubmit,
-            enabled = uiState.submitEnabled,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(text = ctaText)
         }
     }
 }
