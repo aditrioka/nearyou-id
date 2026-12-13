@@ -45,8 +45,8 @@
 - [x] 6.1 Local gate `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` (Gradle turn from the orchestrator, `--no-daemon`).
 - [x] 6.2 Local admin E2E on slot B (Ktor 8182, PG 54332, Redis 63792, `stg20-*` containers): seed synthetic report-less rows (AutoHide post, `area_spam` post, `anomaly_detection` user), show them invisible on `main` (SEBELUM) and listed + resolvable on the branch (SESUDAH); SEBELUM/SESUDAH panels with Indonesian bullets in the shared evidence folder, never committed.
 - [x] 6.3 Four-lens review (general / security-and-invariant / OpenSpec-and-code-correctness / test-coverage), two sub-agents at a time.
-- [ ] 6.4 Staging branch deploy + smoke in the orchestrator's staging slot: unauthenticated `GET /admin/moderation-queue` → 302; smoke owner `GET` → 200 (`dev/scripts/smoke-admin-moderation-queue-viewer.sh`: also the HTMX fragment + trigger filter, the dashboard card, logout; read-only apart from the login's own rows).
+- [x] 6.4 Staging branch deploy + smoke in the orchestrator's staging slot: unauthenticated `GET /admin/moderation-queue` → 302; smoke owner `GET` → 200 (`dev/scripts/smoke-admin-moderation-queue-viewer.sh`: also the HTMX fragment + trigger filter, the dashboard card, logout; read-only apart from the login's own rows).
 
 ## 7. Archive
 
-- [ ] 7.1 `openspec archive admin-moderation-queue-viewer`; validate the touched specs `--strict`; check no `TBD - created by archiving` Purpose.
+- [x] 7.1 `openspec archive admin-moderation-queue-viewer`; validate the touched specs `--strict`; check no `TBD - created by archiving` Purpose.

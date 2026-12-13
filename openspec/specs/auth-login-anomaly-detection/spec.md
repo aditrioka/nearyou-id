@@ -2,7 +2,6 @@
 
 ## Purpose
 Consume the `login_events` history (V35, `login-history-tracking`) for the anti-abuse anomaly leg it was built to feed: a periodic, Cloud Scheduler-driven sweep that flags any user whose logins span more than 5 distinct `/24` IP subnets within a trailing 1-hour window — the "credentials shared / account takeover / bot farm" signal from `docs/05-Implementation.md` § Anomaly Detection Metrics. Flagged users are recorded idempotently as `moderation_queue` rows (`trigger='anomaly_detection'`, `target_type='user'` — the value the schema already reserved) for human moderator review; no automated enforcement, no user-visible effect, no PII in notes or logs. The detector runs behind the OIDC-gated internal-worker pattern (`POST /internal/login-anomaly-check`), inert until the operator's Cloud Scheduler job invokes it.
-
 ## Requirements
 ### Requirement: OIDC-gated login-anomaly-check worker endpoint
 
@@ -94,11 +93,18 @@ This capability SHALL implement ONLY the per-user login-source-spread (distinct 
 - **WHEN** the login-anomaly-check sweep runs
 - **THEN** it evaluates only the distinct-`ip_subnet_24` spread over `login_events` AND its only output is the `moderation_queue` row AND it does NOT compute any JWT-verify-failure-rate, realtime-channel-subscription-count, RevenueCat-signature-failure-rate, image-delivery, or username-flagged anomaly-score signal AND it fires no Sentry/Slack alert
 
-### Requirement: The admin anomaly-review surface is explicitly deferred
+### Requirement: Anomaly rows are reviewed in the admin moderation-queue viewer
 
-A dedicated admin UI for reviewing `target_type='user'` + `trigger='anomaly_detection'` `moderation_queue` rows SHALL NOT ship in this change; it is deferred (per `docs/12-Integration-Contracts.md` §3) to a future admin-surface change governed by the admin mockup board (`docs/11` §3.6), of which the already-tracked `admin-operational-dashboard` "anomaly spike-alert banner" deferred follow-up is the natural home — this change gives that future surface its real data source. This change SHALL produce the durable, queryable `moderation_queue` signal now (the canonical anti-abuse ledger row), and SHALL track the admin review surface with a `follow-up` GitHub issue. This change SHALL NOT add, modify, or render any admin HTML/Pebble/HTMX surface, and SHALL NOT introduce a `reports` row for an anomaly (the signal is a `moderation_queue` row, not a user-submitted report).
+The `target_type='user'` + `trigger='anomaly_detection'` `moderation_queue` rows this capability writes SHALL be reviewable in the `admin-moderation-queue` viewer (`GET /admin/moderation-queue`, filterable by `trigger=anomaly_detection`), which renders the row's non-PII `notes`, deep-links to the flagged user in `/admin/users`, and resolves the row through `POST /admin/moderation-queue/{id}/resolve`: `keep` dismisses it with no enforcement, and the author resolutions (`suspend_author_7d`, `ban_author`, `shadow_ban_author`) act on the flagged user. This capability itself SHALL NOT add any admin HTML/Pebble/HTMX surface, and SHALL NOT introduce a `reports` row for an anomaly (the signal is a `moderation_queue` row, not a user-submitted report). The `admin-operational-dashboard` anomaly spike-alert banner stays in that capability's deferred cluster.
 
-#### Scenario: The durable signal is produced but no admin UI is added
-- **WHEN** the change is implemented
-- **THEN** a flagged user's anomaly is recorded as a `moderation_queue` row queryable by admins AND the change adds no new admin HTML/Pebble route or template AND it writes no `reports` row for the anomaly
+#### Scenario: An anomaly row is visible and dismissable in the admin viewer
+- **GIVEN** a user flagged by the sweep, with a `pending` `anomaly_detection` row and no `reports` row
+- **WHEN** an authenticated admin opens `GET /admin/moderation-queue?trigger=anomaly_detection`
+- **THEN** the row SHALL be listed with its `notes`
+- **AND WHEN** a write-role admin resolves it with `resolution=keep`
+- **THEN** the row SHALL be `resolved` AND the user's ban and shadow-ban state SHALL be unchanged
+
+#### Scenario: The sweep writes no report row
+- **WHEN** the sweep records an anomaly
+- **THEN** it writes no `reports` row for the anomaly
 

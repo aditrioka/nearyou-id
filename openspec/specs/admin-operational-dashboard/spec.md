@@ -3,18 +3,17 @@
 ## Purpose
 
 The read-only Operational Dashboard at `GET /admin/` — the admin panel's home surface, the first thing an operator opens to monitor platform health at a glance. It expands the scaffold landing's three quick-link stat cards (see `admin-panel-scaffold`) into the full set of live-data widgets backed by data that exists today: posts / signups / reports volume (with a per-hour trend), the signups age-gate signal, top active cities, and current database size. The dashboard is strictly read-only — no writes, no `admin_actions_log` row, no CSRF state-change — and viewable by any authenticated admin role. Widgets whose data source does not yet exist (subscription, CSAM, attestation, DAU/MAU, external embeds, …) are explicitly deferred until their source lands.
-
 ## Requirements
 ### Requirement: `GET /admin/` renders the read-only Operational Dashboard
 
-The `/admin/` index page SHALL render the Operational Dashboard per admin mockup board frame 3 — a read-only operational overview that extends the shared admin base layout, is served through the authenticated-session middleware, and is HTMX-rendered with a plain-`GET` fallback. The dashboard SHALL be viewable by **any** authenticated admin role (no role gate). The dashboard SHALL be strictly read-only: serving it SHALL NOT write any `admin_actions_log` row, SHALL NOT perform a CSRF-protected state change, and SHALL NOT mutate any table. It SHALL host the three quick-link stat cards from the scaffold landing as its first widgets plus the operational widgets defined below; all time arithmetic SHALL use UTC, computed server-side.
+The `/admin/` index page SHALL render the Operational Dashboard per admin mockup board frame 3 — a read-only operational overview that extends the shared admin base layout, is served through the authenticated-session middleware, and is HTMX-rendered with a plain-`GET` fallback. The dashboard SHALL be viewable by **any** authenticated admin role (no role gate). The dashboard SHALL be strictly read-only: serving it SHALL NOT write any `admin_actions_log` row, SHALL NOT perform a CSRF-protected state change, and SHALL NOT mutate any table. It SHALL host the three quick-link stat cards from the scaffold landing plus the Moderation queue quick-link card as its first widgets, followed by the operational widgets defined below; all time arithmetic SHALL use UTC, computed server-side.
 
 #### Scenario: Authenticated admin sees the dashboard
 
 - **GIVEN** an authenticated admin session of any role (owner, admin, or moderator)
 - **WHEN** `GET /admin/` is served
 - **THEN** the response status SHALL be 200
-- **AND** the page SHALL render the greeting, the three quick-link stat cards, and the operational widgets (posts/signups/reports volume, top active cities, database size)
+- **AND** the page SHALL render the greeting, the three scaffold quick-link stat cards plus the Moderation queue card, and the operational widgets (posts/signups/reports volume, top active cities, database size)
 
 #### Scenario: Unauthenticated request redirects to login
 
@@ -142,4 +141,18 @@ Operational widgets whose data source is a Phase-4 table or an external service 
 
 - **WHEN** this change ships
 - **THEN** a `follow-up`-labeled GitHub issue SHALL exist enumerating the deferred cluster and pointing at this requirement
+
+### Requirement: Moderation-queue quick-link card
+
+The dashboard SHALL render, in the quick-links row next to the scaffold's Report queue card, a "Moderation queue" card showing the count of `moderation_queue` rows with `status = 'pending'` in the `admin-moderation-queue` scope (every trigger except `username_flagged` and `csam_detected`) and the relative age of the oldest such row, linking to `/admin/moderation-queue?status=pending`. With no pending in-scope row it SHALL render a zero count and the empty placeholder for the age. Like every dashboard widget it is read-only and viewable by any admin role.
+
+#### Scenario: The card counts pending in-scope rows only
+- **GIVEN** an authenticated session AND 2 `pending` `area_spam` rows, 1 `resolved` `area_spam` row, 1 `pending` `username_flagged` row, and 1 `pending` `csam_detected` row
+- **WHEN** `GET /admin/` is served
+- **THEN** the Moderation queue card SHALL show a pending count of 2 AND link to `/admin/moderation-queue?status=pending`
+
+#### Scenario: Zero-state renders a zero count
+- **GIVEN** an authenticated session AND no `pending` in-scope `moderation_queue` row
+- **WHEN** `GET /admin/` is served
+- **THEN** the Moderation queue card SHALL show a pending count of 0 and the empty placeholder for the oldest age
 
