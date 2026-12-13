@@ -197,7 +197,7 @@ NO span produced by `:backend:ktor` SHALL ever carry these attribute keys or val
 - **Raw `user_id` UUID** — in any attribute, including custom names like `user_uuid`, `principal`, `actor`, etc. Use `UserIdHasher.hash(...)` instead.
   - The keys `user_id`, `user_uuid` and `user.uuid` are forbidden outright.
   - A key whose tokens include `user`, `enduser`, `principal`, `actor`, `subject`, `owner` or `account` MUST NOT carry a raw identifier (a raw UUID or a raw JWT/OIDC `sub`).
-  - Other user-referencing keys (e.g. `author_id`, `sender_id`) carrying a raw UUID are equally forbidden. These are defended by code review only, plus the layer-3 JWT-claim sentinel where it applies — layer 1 strips only the `FORBIDDEN_KEYS` key names, never values. The compile-time lint value-checks the enumerated alias token set (see § "`OtelForbiddenAttributeRule` checks attribute-key positions").
+  - Other user-referencing keys (e.g. `author_id`, `sender_id`) carrying a raw UUID are equally forbidden. These are defended by code review only — layer 1 strips only the `FORBIDDEN_KEYS` key names, never values, and no layer-3 test covers this category. The compile-time lint value-checks the enumerated alias token set (see § "`OtelForbiddenAttributeRule` checks attribute-key positions").
 - **Raw client IP** read from `CF-Connecting-IP` or `X-Forwarded-For`.
   - The sanctioned anonymization shape is `IpHasher.hash(ip)` (16-hex truncated SHA-256, exported from `:infra:otel`). IP-axis rate-limit Redis keys use it per [`rate-limit-infrastructure/spec.md`](/openspec/specs/rate-limit-infrastructure/spec.md).
   - Embedding the raw IP directly in any span attribute, log field or Redis key segment is forbidden. The hashed form is the only sanctioned way for IP-derived values to surface in telemetry.
@@ -207,27 +207,40 @@ NO span produced by `:backend:ktor` SHALL ever carry these attribute keys or val
   - NEW-semconv names: `client.address` (unchanged), `network.peer.address`, `network.peer.port`.
   
   The OTel Java 2.x instrumentation migrated to the new HTTP semconv (verified at staging soak: `opentelemetry-ktor-3.0:2.25.0-alpha` emits `network.peer.address`). Both name sets MUST be stripped to handle BOM upgrades and instrumentation alternates. Behind Cloudflare these attributes would carry the Cloudflare-edge peer IP (NOT the real client IP, which comes from `CF-Connecting-IP`). On the Cloud Run direct URL they carry the internal load-balancer link-local IP. Neither shape is acceptable per project posture. The implementation MUST suppress these keys via the SDK pipeline. The canonical mechanism is a `SpanExporter` decorator that strips forbidden keys before delegate export — see [`infra/otel/src/main/kotlin/id/nearyou/app/infra/otel/ForbiddenAttributeStripper.kt`](/infra/otel/src/main/kotlin/id/nearyou/app/infra/otel/ForbiddenAttributeStripper.kt).
+- **OTel HTTP semconv raw-URL attributes** — `url.path`, `url.query`, `url.full`, and the old-semconv `http.target` / `http.url`.
+  - The HTTP instrumentation records the raw request URL on every span. Server spans carry the path with its path parameters substituted (a raw user UUID on `/api/v1/users/{user_id}`) and the query string (search terms on `/api/v1/search?q=…`). Client spans carry the full outbound URL, query included.
+  - The same `SpanExporter` decorator MUST strip these keys from every span, server and client, whatever the endpoint: other endpoints carry user content in the URL too.
+  - The templated `http.route` (and the route-based server span name) is the sanctioned request identifier. Client spans keep `server.address` and the method.
+  - (Added by issue #522; previously the raw URL reached Tempo.)
 - **Raw secrets** — raw JWT tokens, raw refresh tokens, raw API bearer tokens, raw OAuth client secrets, JWKS contents, raw Supabase service role key.
   - **Values with a stable marker** are compile-time-enforced by `OtelForbiddenAttributeRule` Tier 2 (§ "`OtelForbiddenAttributeRule` fences forbidden span-attribute writes"): JWT shape, PEM private key, JWKS RSA, credentialed `redis://` / `rediss://` / `postgres(ql)://` connection URIs, Google OAuth `GOCSPX-` client secrets / `ya29.` (incl. metadata-server `ya29.c.`) access tokens / `1//` refresh tokens, Supabase `sb_secret_` keys, raw Grafana Cloud `glc_` tokens, OpenAI keys (`sk-proj-` / `sk-svcacct-` / `sk-admin-`, or the `T3BlbkFJ` marker), RevenueCat / Stripe-style `sk_` keys.
-  - **Prefix-less opaque secrets** have no value shape any regex can recognise: project-issued refresh tokens (`SecureRandom` base64url), Supabase GoTrue refresh tokens, operator-generated webhook / HMAC / AES secrets, Cloudflare API tokens, Resend API keys (`re_…` — rejected as a value pattern because the prefix collides with `re_threshold`-style identifiers), and the stored OTLP exporter credential (`otel-grafana-otlp-token` is a base64 Basic-auth wrapping, so its `glc_` prefix is not visible). Their values are defended by code review only, plus the layer-3 bearer-token sentinel for the `Authorization` header — layer 1 never inspects values. The attribute KEYS that would carry them (`refresh_token`, `client_secret`, `authorization`, …) are compile-time-enforced by the credential-key check.
+  - **Prefix-less opaque secrets** have no value shape any regex can recognise: project-issued refresh tokens (`SecureRandom` base64url), Supabase GoTrue refresh tokens, operator-generated webhook / HMAC / AES secrets, Cloudflare API tokens, Resend API keys (`re_…` — rejected as a value pattern because the prefix collides with `re_threshold`-style identifiers), and the stored OTLP exporter credential (`otel-grafana-otlp-token` is a base64 Basic-auth wrapping, so its `glc_` prefix is not visible). Their values are defended by code review only — layer 1 never inspects values. The `Authorization` header reaches no span because `KtorServerTelemetry` captures no request headers. The attribute KEYS that would carry them (`refresh_token`, `client_secret`, `authorization`, …) are compile-time-enforced by the credential-key check.
 - **Raw JWT claims** (`sub`, `aud`, `iss`, custom claims). The truncated SHA-256 token correlation id pattern from [`internal-endpoint-auth/spec.md:18`](/openspec/specs/internal-endpoint-auth/spec.md) is the only sanctioned anonymization shape for token-related identifiers. The compile-time lint forbids the `jwt.sub` / `jwt.aud` / `jwt.iss` keys anywhere, AND a raw claim value (`.sub`, or `.subject` read off a token `payload` / `decoded` / `claims` / `jwt`) under ANY attribute key.
 - **Raw `actual_location` GIS coordinates** from `posts`.
   - Forbid any attribute key whose tokens include a location token (`location`, `lat`, `latitude`, `lng`, `lon`, `longitude`, `coord`, `coordinate`, and their plural / compound forms enumerated in § "`OtelForbiddenAttributeRule` checks attribute-key positions") unless explicitly sanctioned.
   - **The one explicit sanction is the exact key `display_location`**, carrying the post's `display_location` column value: the HMAC-fuzzed coordinate that every non-admin post read path already returns to API clients. Derived or look-alike keys (`display_lat`, `display_lng`, `display_actual_location`) are NOT sanctioned — they could carry an unfuzzed viewer coordinate. The spatial-fuzzing invariant (non-admin paths use `display_location`, never `actual_location`) is unchanged.
   - The change that adds the first `display_location` span-attribute writer MUST also amend the Grafana Cloud processor disclosure in [`docs/06-Security-Privacy.md`](/docs/06-Security-Privacy.md) § Consent Flow (today: "hashed user IDs, parameterized SQL, route patterns") to name fuzzed post location, in the same PR. No writer exists today.
   - (Amended by `otel-attribute-rule-spec-parity`; previously even `display_location`-derived numbers were unsanctioned.)
-- **Raw user-private content** — raw post `content`, raw chat message `content`, raw search query strings (e.g. the `q` query parameter on the search endpoint). The span attribute surface is observable to operators with read access, and these surfaces are user-private content. Their values have no recognizable shape; they are defended by layer 3 plus code review.
+- **Raw user-private content** — raw post `content`, raw chat message `content`, raw search query strings (e.g. the `q` query parameter on the search endpoint). The span attribute surface is observable to operators with read access, and these surfaces are user-private content. Their values have no recognizable shape, so no layer can match them by value.
+  - The search query reaches spans only through the raw-URL attributes above, which layer 1 strips; a layer-3 test backs this.
+  - Post and chat content reach no span through any instrumentation in use: no request or response body is recorded, and JDBC statements are sanitized. A leak needs a developer-written attribute, span name or event, which code review rejects. Chat content is additionally layer-3 tested.
 - **Plaintext password fields** — defensive: none are accepted by the current API, but the rule preempts a future regression. Attribute keys with a `password` / `passwd` / `secret` token are compile-time-enforced by the credential-key check.
 - **Raw Redis cluster credentials.**
   - The Lettuce auto-instrumentation's `db.connection_string` attribute MUST be sanitized to strip the `userinfo` portion of the Redis URI (the password) — see the Mandatory span attributes requirement above.
   - Connection URIs with embedded credentials (`redis://`, `rediss://`, `postgres(ql)://`; with or without a username) are compile-time-enforced by Tier 2.
 
 This requirement is enforced via three defense-in-depth layers:
-1. **Runtime stripping** at the SDK export pipeline via `ForbiddenAttributeStripper.kt`. This covers auto-instrumentation peer-identity attrs the developer didn't write.
+1. **Runtime stripping** at the SDK export pipeline via `ForbiddenAttributeStripper.kt`. This covers the auto-instrumentation attrs the developer didn't write: peer identity and the raw request URL.
 2. **Compile-time lint** at developer-written call sites via `OtelForbiddenAttributeRule`:
    - anywhere-firing Tier 1 keys, Tier 2 value patterns and IP-axis shapes (§ "`OtelForbiddenAttributeRule` fences forbidden span-attribute writes");
    - attribute-key-position checks for `user_id`, user-identity aliases, location keys, credential keys, raw JWT-claim values and raw client-IP values (§ "`OtelForbiddenAttributeRule` checks attribute-key positions").
-3. **Integration-test sentinel-string regression** at staging, for end-to-end coverage of the high-velocity categories (post content, chat content, peer-IP, raw-IP-in-Lua-key, bearer token, JWT claim, search query, Redis password) — see the per-category scenarios below.
+3. **Sentinel-string span-capture tests**, run in CI (not at staging), for the categories an instrumentation can actually leak:
+   - chat content — `ChatRealtimeBroadcastSpanPairingTest`;
+   - peer IP — `ForbiddenAttributeStripperTest`;
+   - the raw request URL (search query, path parameters, outbound query string) — `UrlQueryNeverExportedTest`, through the real Ktor server and client instrumentation and the production export pipeline;
+   - raw IP in the Lua key — `LettuceSpanCaptureTest`.
+
+   Post content, the bearer token, JWT claims and the Redis password have no instrumentation path to a span. No request or response body and no request header is recorded, JDBC statements are sanitized, claims reach spans only through developer-written writes, and the Redis URI is userinfo-stripped before Lettuce sees it. These categories are defended by code review plus layers 1–2, not by an integration test; their scenarios below say so.
 
 #### Scenario: Setting raw user_id on a span is a code-review blocker
 - **GIVEN** a hypothetical PR adds `Span.setAttribute("user.id", userId.toString())` (raw UUID)
@@ -240,9 +253,9 @@ This requirement is enforced via three defense-in-depth layers:
 - **THEN** the change is acceptable only if the same PR amends the Grafana Cloud processor disclosure in `docs/06-Security-Privacy.md` § Consent Flow AND an equivalent write under `display_lat` / `actual_location` / `geo.lat` / any other location-token key is rejected
 
 #### Scenario: No raw post content appears in any span
-- **GIVEN** a `POST /api/v1/posts` request whose body content is `"sentinel-post-content-DO-NOT-LEAK"` AND a test that captures all spans emitted during the request
-- **WHEN** the captured spans' attributes are scanned for the literal `"sentinel-post-content-DO-NOT-LEAK"` (recursive substring match across all attribute values)
-- **THEN** the literal does NOT appear in any span attribute
+- **GIVEN** a hypothetical PR that writes a post's raw `content` into a span attribute, span name or span event (e.g. `withSpan("post.create", mapOf("content" to request.content))`)
+- **WHEN** a reviewer applies this requirement
+- **THEN** the change is rejected. No layer-3 test backs this category, because post content reaches no span through any instrumentation: the HTTP instrumentation records no request body, and JDBC spans carry the sanitized statement, never bound parameters
 
 #### Scenario: No raw chat message content appears in any span
 - **GIVEN** a `POST /api/v1/chat/{conversation_id}/messages` request whose body content is `"sentinel-chat-content-DO-NOT-LEAK"` AND a test that captures all spans emitted during the request
@@ -260,24 +273,24 @@ This requirement is enforced via three defense-in-depth layers:
 - **THEN** the literal does NOT appear AND the `db.statement` value carries the hashed form `{ip:[0-9a-f]{16}}` instead (output of `IpHasher.hash("1.2.3.4")`)
 
 #### Scenario: No raw bearer token appears in any span
-- **GIVEN** an authenticated request whose `Authorization: Bearer <token>` header value is the well-known sentinel `"sentinel-bearer-token-DO-NOT-LEAK"` AND a test SpanRecorder captures every span emitted during the request
-- **WHEN** the captured spans' attribute values, event attribute values, and span names are scanned for the literal sentinel
-- **THEN** the literal does NOT appear
+- **GIVEN** a hypothetical PR that captures request headers on server spans (e.g. `setCapturedRequestHeaders(listOf("Authorization"))` on `KtorServerTelemetry`) OR writes the bearer token into a span attribute
+- **WHEN** a reviewer applies this requirement
+- **THEN** the change is rejected. No layer-3 test backs this category: `KtorServerTelemetry` is installed without captured request headers, so the `Authorization` header reaches no span, and a developer-written attribute key carrying it (`authorization`, `bearer`, `access token`) is caught by layer 2's credential-key check
 
 #### Scenario: No raw JWT claim appears in any span
-- **GIVEN** an authenticated request whose JWT carries `sub = <UUID>` AND `aud = "api.nearyou.id"` AND a test SpanRecorder captures every span emitted during the request
-- **WHEN** the captured spans' attribute values and event attribute values are scanned for the literal raw `<UUID>` and the literal `"api.nearyou.id"` (in any attribute key — `jwt.sub`, `jwt.aud`, custom keys)
-- **THEN** the raw `<UUID>` does NOT appear in any attribute value (the `user.id` attribute uses the truncated `UserIdHasher.hash(...)` form) AND no span carries an attribute key named `jwt.sub`, `jwt.aud`, `jwt.iss`, or any other raw-claim attribute
+- **GIVEN** a hypothetical PR that writes a raw JWT claim (`sub`, `aud`, `iss`, or a custom claim) onto a span, under a `jwt.*` key or any other key
+- **WHEN** a reviewer applies this requirement AND layer 2 runs
+- **THEN** the change is rejected: the `user.id` attribute uses the truncated `UserIdHasher.hash(...)` form, and layer 2 fires on the `jwt.sub` / `jwt.aud` / `jwt.iss` keys anywhere and on a raw claim value (`.sub`, `payload.subject`) under any attribute key. No layer-3 test backs this category, because claims reach spans only through developer-written writes
 
 #### Scenario: No raw search query appears in any span
-- **GIVEN** an authenticated `GET /api/v1/search?q=<sentinel>` request where `<sentinel>` is the well-known string `"sentinel-search-query-DO-NOT-LEAK"` AND a test SpanRecorder captures every span emitted during the request
-- **WHEN** the captured spans' attribute values are scanned for the literal sentinel
-- **THEN** the literal does NOT appear in any attribute (the server span's `http.route` is the route pattern `"/api/v1/search"` — query strings are not part of the route pattern)
+- **GIVEN** a `GET /api/v1/search?q=<sentinel>` request where `<sentinel>` is the well-known string `"sentinel-search-query-DO-NOT-LEAK"`, a request to an unrouted path carrying the same sentinel in its query string, AND an outbound Ktor-client request whose URL query carries it, all traced by the real Ktor instrumentation into the production export pipeline (`ForbiddenAttributeStripper`) with a capturing exporter
+- **WHEN** the exported spans' names, attribute values and event attribute values are scanned for the literal sentinel
+- **THEN** the literal does NOT appear AND no exported span carries `url.query`, `url.path`, `url.full`, `http.target` or `http.url` AND the search server span's `http.route` is the route pattern `"/api/v1/search"`
 
 #### Scenario: No raw Redis password appears in `db.connection_string` (Lettuce auto-instrumentation)
-- **GIVEN** the production Lettuce client is configured with a Redis URI `redis://default:<password>@<host>:<port>/0` AND `<password>` is a sentinel `"sentinel-redis-password-DO-NOT-LEAK"` AND a test SpanRecorder captures the `EVALSHA` / `GET` / `PING` Lettuce spans
-- **WHEN** the captured spans' attribute values (including `db.connection_string` if emitted) are scanned for the literal sentinel
-- **THEN** the literal does NOT appear (the Lettuce telemetry is configured to drop or sanitize the userinfo portion of the URI)
+- **GIVEN** a hypothetical PR that builds a Lettuce client from a Redis URI with a password in its userinfo (`redis://default:<password>@<host>:<port>/0`) without passing it through `OtelInstrumentation.sanitizeRedisUri(...)`, OR that writes a credentialed Redis URI into a span attribute
+- **WHEN** a reviewer applies this requirement AND layer 2 runs
+- **THEN** the change is rejected: the password reaches a Lettuce span only if the unsanitized URI reaches the client, and a credentialed `redis://` / `rediss://` literal is caught by layer 2 Tier 2. No layer-3 test backs this category
 
 ### Requirement: W3C Trace Context propagation on outbound HTTP from `:backend:ktor` (excluding FCM)
 
@@ -408,10 +421,11 @@ The same rule additionally runs the PSI-context-restricted attribute-key-positio
 
 **Tier 1 — forbidden-attribute-key literals (anywhere)**:
 
-The rule MUST fire on any string literal exactly equal to one of the following 21 keys. Together with the attribute-key-position check on `"user_id"`, these keys form a SUPERSET of the runtime `ForbiddenAttributeStripper.FORBIDDEN_KEYS` enumeration in [`infra/otel/.../ForbiddenAttributeStripper.kt`](/infra/otel/src/main/kotlin/id/nearyou/app/infra/otel/ForbiddenAttributeStripper.kt), with zero carve-outs.
+The rule MUST fire on any string literal exactly equal to one of the following 26 keys. Together with the attribute-key-position check on `"user_id"`, these keys form a SUPERSET of the runtime `ForbiddenAttributeStripper.FORBIDDEN_KEYS` enumeration in [`infra/otel/.../ForbiddenAttributeStripper.kt`](/infra/otel/src/main/kotlin/id/nearyou/app/infra/otel/ForbiddenAttributeStripper.kt), with zero carve-outs.
 
-**Group A — `ForbiddenAttributeStripper.FORBIDDEN_KEYS` entries enforced anywhere (10)**:
+**Group A — `ForbiddenAttributeStripper.FORBIDDEN_KEYS` entries enforced anywhere (15)**:
 - HTTP client-identity semconv: `client.address`, `client.port`, `http.client_ip`
+- HTTP raw-URL semconv (new + old): `url.path`, `url.query`, `url.full`, `http.target`, `http.url`
 - New OTel-Java-2.x peer semconv: `network.peer.address`, `network.peer.port`
 - Old OTel-Java-1.x peer semconv: `net.peer.ip`, `net.peer.port`, `net.sock.peer.addr`
 - User-id typo-defensive variants: `user_uuid`, `user.uuid` (the sanctioned key is `user.id` with `UserIdHasher.hash(...)` consumption)
@@ -569,7 +583,7 @@ All four allowlist gates MUST support the detekt-test `lint(String)` synthetic-f
 
 `lint/detekt-rules/src/test/kotlin/id/nearyou/lint/detekt/OtelForbiddenAttributeLintTest.kt` SHALL cover, at minimum:
 
-1. **Tier 1 Group A positive-fail**: each of the 10 Group A keys triggers from a synthetic non-allowlisted file, one test per key: `client.address`, `client.port`, `http.client_ip`, `network.peer.address`, `network.peer.port`, `net.peer.ip`, `net.peer.port`, `net.sock.peer.addr`, `user_uuid`, `user.uuid`. PLUS a `"user_id"` pair:
+1. **Tier 1 Group A positive-fail**: each of the 15 Group A keys triggers from a synthetic non-allowlisted file, one test per key: `client.address`, `client.port`, `http.client_ip`, `url.path`, `url.query`, `url.full`, `http.target`, `http.url`, `network.peer.address`, `network.peer.port`, `net.peer.ip`, `net.peer.port`, `net.sock.peer.addr`, `user_uuid`, `user.uuid`. PLUS a `"user_id"` pair:
    - a bare `"user_id"` / `rs.getObject("user_id", UUID::class.java)` literal does NOT fire;
    - `span.setAttribute("user_id", v)` DOES fire.
 2. **Tier 1 Group B positive-fail**: each of the 8 underscore-variant typo-defensive keys triggers (e.g., `"client_address"`, `"network_peer_address"`).

@@ -20,6 +20,11 @@ import io.opentelemetry.sdk.trace.export.SpanExporter
  * `clientIp` request-context value at attribute-set sites, never via the
  * auto-instrumented HTTP semconv.
  *
+ * The same instrumentation also records the raw request URL: `url.path` (path params
+ * substituted — a raw user UUID on `/api/v1/users/{user_id}`) and `url.query` (search terms on
+ * `/api/v1/search?q=…`) on server spans, `url.full` on client spans. Those are stripped too, for
+ * every endpoint; the templated `http.route` stays as the request identifier (issue #522).
+ *
  * The strip is applied at export time (defense in depth: regardless of which
  * instrumentation set the attribute, it never reaches Tempo). The internal
  * `Span.current()` API still observes the attribute on the live span, but
@@ -95,6 +100,17 @@ internal class ForbiddenAttributeStripper(
                 "client.address",
                 "client.port",
                 "http.client_ip",
+                // Raw request URL — new semconv (server: path + query; client: full URL) and the
+                // old-semconv equivalents. User content and raw user UUIDs travel in the URL;
+                // `http.route` (templated) stays. Verified leaking on
+                // `opentelemetry-ktor-3.0:2.28.1-alpha` by `UrlQueryNeverExportedTest`.
+                // ponytail: dropped, not query-redacted — client spans stay identifiable by
+                // `server.address` + method; redact instead if a client span ever needs its path.
+                "url.path",
+                "url.query",
+                "url.full",
+                "http.target",
+                "http.url",
                 // Peer/network — new semconv (OTel Java 2.x).
                 "network.peer.address",
                 "network.peer.port",

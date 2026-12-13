@@ -57,6 +57,9 @@ dependencies {
     // needing a Postgres container.
     testImplementation(libs.h2)
     testImplementation(libs.hikaricp)
+    // UrlQueryNeverExportedTest drives real Ktor server + client instrumentation.
+    testImplementation(libs.ktor.serverTestHost)
+    testImplementation(libs.ktor.clientMock)
 
     // SpanRecorder test fixture — published via `java-test-fixtures` so
     // `:backend:ktor` and `:infra:fcm` test classpaths can consume it via

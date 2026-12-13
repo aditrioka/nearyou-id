@@ -40,7 +40,7 @@ class OtelForbiddenAttributeLintTest : StringSpec({
     }
 
     // ============================================================
-    // Item 1 — Tier 1 Group A positive-fail (10) + the user_id pair (non-AKP passes / AKP fires)
+    // Item 1 — Tier 1 Group A positive-fail (15) + the user_id pair (non-AKP passes / AKP fires)
     // ============================================================
 
     "Tier 1 Group A: client.address literal fires" {
@@ -143,6 +143,13 @@ class OtelForbiddenAttributeLintTest : StringSpec({
             val k = "user.uuid"
             """.trimIndent()
         rule.lint(code) shouldHaveSize 1
+    }
+
+    // Raw request URL keys (issue #522) — one test per key.
+    listOf("url.path", "url.query", "url.full", "http.target", "http.url").forEach { key ->
+        "Tier 1 Group A: $key literal fires" {
+            rule.lint("package id.nearyou.app.feature\n\nval k = \"$key\"") shouldHaveSize 1
+        }
     }
 
     "user_id outside an attribute-key position does NOT fire (bare / SQL column literal)" {
@@ -845,6 +852,11 @@ class OtelForbiddenAttributeLintTest : StringSpec({
                 "client.address",
                 "client.port",
                 "http.client_ip",
+                "url.path",
+                "url.query",
+                "url.full",
+                "http.target",
+                "http.url",
                 "network.peer.address",
                 "network.peer.port",
                 "net.peer.ip",

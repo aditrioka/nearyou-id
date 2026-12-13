@@ -42,6 +42,14 @@ class ForbiddenAttributeStripperTest : StringSpec({
         ForbiddenAttributeStripper.FORBIDDEN_KEYS shouldContain "http.client_ip"
     }
 
+    "FORBIDDEN_KEYS covers raw-URL keys, new and old semconv (issue #522)" {
+        // url.path / url.query / url.full are exercised end-to-end by UrlQueryNeverExportedTest;
+        // the old-semconv http.target / http.url are not emitted by the pinned instrumentation.
+        listOf("url.path", "url.query", "url.full", "http.target", "http.url").forEach {
+            ForbiddenAttributeStripper.FORBIDDEN_KEYS shouldContain it
+        }
+    }
+
     "FORBIDDEN_KEYS covers defensive raw user-UUID typo'd keys" {
         ForbiddenAttributeStripper.FORBIDDEN_KEYS shouldContain "user_id"
         ForbiddenAttributeStripper.FORBIDDEN_KEYS shouldContain "user_uuid"
