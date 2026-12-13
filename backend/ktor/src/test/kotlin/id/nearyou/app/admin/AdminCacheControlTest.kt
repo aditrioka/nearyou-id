@@ -7,7 +7,6 @@ import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldContainAll
-import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.ktor.client.request.header
@@ -121,11 +120,11 @@ class AdminCacheControlTest : StringSpec({
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
             val bare = client.request("/admin")
             bare.status shouldBe HttpStatusCode.Found
-            bare.cacheControl() shouldNotContain AdminAuthProvider.NO_STORE
+            bare.cacheControl().none { AdminAuthProvider.NO_STORE in it } shouldBe true
 
             val asset = client.request("/admin/static/admin.js")
             asset.status shouldBe HttpStatusCode.OK
-            asset.cacheControl() shouldNotContain AdminAuthProvider.NO_STORE
+            asset.cacheControl().none { AdminAuthProvider.NO_STORE in it } shouldBe true
         }
     }
 

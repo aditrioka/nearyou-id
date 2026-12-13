@@ -31,7 +31,7 @@ Rejected alternatives:
 - **`ADMIN_SECURITY_HEADERS`.** That set goes on every response the host serves, and `JwksController` deliberately sends `public, max-age=3600`. The JSON API would lose cacheability too.
 - **A route-pipeline intercept on the `authenticate` block.** `AdminModule` records that this pattern leaked across sibling routes (the CSRF-exempt login POST) and ran in the wrong order against the Authentication phase.
 - **A per-handler call.** About 50 handlers would need it, and any new one could forget it. That is the failure the route-walk test exists to catch, so it is better avoided by construction.
-- **Ktor's `CachingHeaders` plugin.** It keys on content type, not on authentication, so it cannot tell the login page from an authenticated page.
+- **Ktor's `CachingHeaders` plugin.** Its options callback could key on the admin principal, but it would add a host-wide plugin for one header, and it decides at send time, after the gate, instead of where the session is proven. A later host-wide install would also put a second `Cache-Control` on admin HTML, so `docs/11` § 3.3 now points at the § 3.6 rule.
 
 ### D2: The value is `no-store` alone
 

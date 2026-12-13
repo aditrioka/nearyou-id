@@ -35,7 +35,8 @@ import java.time.Instant
  *  6a. Mark the response `Cache-Control: no-store` (#660, `admin-panel-scaffold`
  *     "Authenticated admin responses are never stored by the browser"). This
  *     success path runs for exactly the `authenticate(ADMIN_AUTH_NAME)` subtree:
- *     every page, HTMX fragment, 4xx and the logout redirect, and nothing outside
+ *     every handler response (pages, HTMX fragments, handler 4xx/5xx, the logout
+ *     redirect), and nothing outside
  *     it, so the login page, `/admin/static/` and the JWKS keep their own caching.
  *     A route-pipeline intercept leaked across sibling routes (see `AdminModule`),
  *     and `ADMIN_SECURITY_HEADERS` is host-wide, so neither can carry it.

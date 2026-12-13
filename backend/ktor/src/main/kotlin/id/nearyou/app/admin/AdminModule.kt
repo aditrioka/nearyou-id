@@ -111,6 +111,9 @@ import javax.sql.DataSource
 //   /admin/static/...  — public vendored assets (HTMX)
 //   /admin/...         — ALL OTHER routes — AUTHENTICATED + CSRF-required
 // AdminSecurityHeaders (strict CSP 'self' etc.) goes on every response the host serves.
+// The session gate adds Cache-Control: no-store to every authenticated response
+// (#660). The four routes outside it are a closed, reviewed list: a new one must
+// be added to AdminCacheControlTest's UNGATED_ADMIN_ROUTES on purpose.
 //
 // Dependencies injected from Application.kt:
 //   - dataSource:      backing repositories (admin_users, admin_sessions,
