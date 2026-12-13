@@ -91,6 +91,29 @@ class SettingsSourceGuardTest {
         }
     }
 
+    // #614 / mockup frame 16: "Sembunyikan jarak" draws location_off, "Privasi & data" draws shield_person and
+    // "Perjalanan Premium" tints its glyph amber. Leading row glyphs are decorative (no contentDescription), so
+    // the semantics tree cannot name them; this pins each glyph to its row at the call site instead.
+    @Test
+    fun frame16Glyphs_areWiredToTheirRows() {
+        val rows = stripped(settingsScreenPath).split("SettingsRow(").drop(1)
+
+        fun rowFor(titleKey: String) = rows.single { it.contains("title = stringResource(Res.string.$titleKey)") }
+        assertTrue(
+            rowFor("settings_row_hide_distance").contains("icon = Res.drawable.ic_location_off"),
+            "the Sembunyikan jarak row draws the frame-16 location_off glyph",
+        )
+        assertTrue(
+            rowFor("consent_title").contains("icon = Res.drawable.ic_shield_person"),
+            "the Privasi & data row draws the frame-16 shield_person glyph",
+        )
+        // The leading-icon tint is not in the semantics tree either: frame 16 draws this glyph amber.
+        assertTrue(
+            rowFor("settings_row_premium_journey").contains("iconTint = MaterialTheme.colorScheme.premiumBadge"),
+            "the Perjalanan Premium row tints its glyph premiumBadge",
+        )
+    }
+
     // mobile-data-export-entry § "No hardcoded strings in the data-export affordance": the row + dialog +
     // banner route every user-visible label/title/body/confirm/cancel through `Res.string.*`. The negative
     // is the screen-wide no-hardcoded-`Text("…")` invariant the data-export additions must also honor.

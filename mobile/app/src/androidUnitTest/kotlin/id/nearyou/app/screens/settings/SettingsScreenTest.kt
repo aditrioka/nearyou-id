@@ -1,14 +1,30 @@
 package id.nearyou.app.screens.settings
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -82,6 +98,9 @@ private const val PAYWALL_CTA = "Aktifkan Premium" // cta_activate_premium — m
 private const val CHAT_PREVIEW = "Tampilkan preview pesan chat di notifikasi"
 private const val USERNAME_SUB = "1× per 30 hari" // settings_row_change_username_sub
 private const val USERNAME_COOLDOWN_14 = "Ganti username berikutnya tersedia dalam 14 hari." // username_cooldown_countdown(14)
+private const val PREMIUM_PERK = "Fitur Premium" // settings_premium_perk_description (#614)
+private const val PREMIUM_JOURNEY = "Perjalanan Premium"
+private const val DELETE_ACCOUNT = "Hapus akun" // settings_row_delete_account
 private const val USERNAME_RETAINED = "Username @dewi.kuliner tetap milikmu. Untuk mengubahnya lagi, aktifkan Premium."
 
 /**
@@ -227,6 +246,112 @@ class SettingsScreenTest {
             onNodeWithText("PREMIUM").assertExists()
             onNodeWithText("PRIVASI").assertExists()
             onNodeWithText("LAINNYA").assertExists()
+        }
+    }
+
+    /** The style a text node was laid out with (M3 `Text` merges the resolved colour into it). */
+    private fun SemanticsNodeInteraction.laidOutStyle(): TextStyle {
+        val results = mutableListOf<TextLayoutResult>()
+        fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+        return results.first().layoutInput.style
+    }
+
+    /** Composes Settings and returns the theme's (primary, onSurface, error) colours. */
+    private fun androidx.compose.ui.test.ComposeUiTest.settingsWithThemeColors(): Triple<Color, Color, Color> {
+        var colors = Triple(Color.Unspecified, Color.Unspecified, Color.Unspecified)
+        setContent {
+            KoinContext {
+                NearYouTheme {
+                    val scheme = MaterialTheme.colorScheme
+                    colors = Triple(scheme.primary, scheme.onSurface, scheme.error)
+                    SettingsScreen(onBack = {}, onOpenBlocked = {}, onOpenConsent = {}, onLoggedOut = {})
+                }
+            }
+        }
+        waitForIdle()
+        return colors
+    }
+
+    @Test
+    fun sectionHeaders_arePrimaryAndExtraBold_rowTitlesSemibold() {
+        // #614 / mockup frame 16: headers 12/800 in the primary colour; row titles semibold.
+        installKoin()
+        runComposeUiTest {
+            val (primary, onSurface, _) = settingsWithThemeColors()
+            for (header in listOf("AKUN", "PREMIUM", "PRIVASI", "LAINNYA")) {
+                val style = onNodeWithText(header).laidOutStyle()
+                assertEquals(primary, style.color, "$header is drawn in the primary colour")
+                assertEquals(FontWeight.ExtraBold, style.fontWeight, "$header is extra-bold")
+            }
+            for (title in listOf(EDIT_PROFILE_ROW, GANTI_USERNAME, HIDE_DISTANCE, PRIVACY_DATA, BLOCKED)) {
+                val style = onNodeWithText(title, useUnmergedTree = true).laidOutStyle()
+                assertEquals(FontWeight.SemiBold, style.fontWeight, "the $title row title is semibold")
+                assertEquals(onSurface, style.color, "the $title row title keeps onSurface")
+            }
+        }
+    }
+
+    @Test
+    fun premiumPerkBadge_marksExactlyTheThreePremiumGatedRows() {
+        // #614 / mockup frame 16: the ✦ badge follows "Ganti username", "Profil privat", "Sembunyikan jarak"
+        // and no other row. It labels the feature, so a Free user (the default fakes) sees it too.
+        installKoin()
+        runComposeUiTest {
+            settingsWithThemeColors()
+            onAllNodesWithContentDescription(PREMIUM_PERK, useUnmergedTree = true).assertCountEquals(3)
+            for (title in listOf(GANTI_USERNAME, PRIVATE_PROFILE, HIDE_DISTANCE)) {
+                // The row's merged node carries the title and the badge's label together (TalkBack reads both).
+                onNode(hasText(title, substring = true) and hasContentDescription(PREMIUM_PERK)).assertExists()
+            }
+            for (title in listOf(EDIT_PROFILE_ROW, PREMIUM_JOURNEY, MANAGE_SUBSCRIPTION, CHAT_PREVIEW, PRIVACY_DATA, BLOCKED)) {
+                onNode(hasText(title, substring = true) and hasContentDescription(PREMIUM_PERK)).assertDoesNotExist()
+            }
+        }
+    }
+
+    @Test
+    fun premiumPerkBadge_staysOnTheCooldownRow() {
+        // The disabled cooldown row (#333) keeps its badge: the perk label does not depend on the row state.
+        installKoin(selfRead = selfProfile(isPremium = true, usernameLastChangedAt = Clock.System.now() - 16.days))
+        runComposeUiTest {
+            settingsCountingUsernameOpens()
+            awaitSelfRead()
+            onNodeWithText(USERNAME_COOLDOWN_14, substring = true).assertExists()
+            onNode(hasText(GANTI_USERNAME, substring = true) and hasContentDescription(PREMIUM_PERK)).assertExists()
+            onAllNodesWithContentDescription(PREMIUM_PERK, useUnmergedTree = true).assertCountEquals(3)
+        }
+    }
+
+    @Test
+    fun switchRows_areOneLabelledToggleNodeEach() {
+        // A toggle row is a single a11y stop: the row carries Role.Switch + the on/off state together with
+        // its title, instead of a labelled row plus a separate unlabelled "Off, switch" node.
+        installKoin()
+        runComposeUiTest {
+            settingsWithThemeColors()
+            onAllNodes(isToggleable()).assertCountEquals(3)
+            val switchRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
+            for (title in listOf(PRIVATE_PROFILE, HIDE_DISTANCE, CHAT_PREVIEW)) {
+                onNode(isToggleable() and switchRole and hasText(title, substring = true)).assertIsOff()
+            }
+        }
+    }
+
+    @Test
+    fun destructiveRows_logoutAndDeleteAccount_useTheErrorColour() {
+        // Mockup frame 16 draws "Keluar" in the error colour; the mobile-settings spec requires a
+        // destructive-styled "Hapus Akun". Both titles render in colorScheme.error.
+        installKoin()
+        runComposeUiTest {
+            val (_, onSurface, error) = settingsWithThemeColors()
+            for (title in listOf(LOGOUT_ROW, DELETE_ACCOUNT)) {
+                val style = onNodeWithText(title, useUnmergedTree = true).laidOutStyle()
+                assertEquals(error, style.color, "the $title row is destructive-styled")
+            }
+            // The spec calls "Unduh Data Saya" non-destructive; it and an ordinary row keep onSurface.
+            for (title in listOf(DATA_EXPORT, INVITE_FRIENDS)) {
+                assertEquals(onSurface, onNodeWithText(title, useUnmergedTree = true).laidOutStyle().color, "$title is not destructive")
+            }
         }
     }
 
