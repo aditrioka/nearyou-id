@@ -57,7 +57,7 @@ Other audit rows that name the user in `after_state.user_id` are not moderation 
 
 Shadow-ban stealth SHALL hold on every path: no shadow-ban entry appears, whether it is a queue `shadow_ban_author`, a direct `user_shadow_banned`, or the lift of a shadow ban (`user_shadow_unbanned`).
 
-A row matching both arms SHALL appear once. Rows are ordered oldest-first. `moderation_actions.csv` SHALL keep exactly the columns `action_type,created_at` (`admin_id` omitted).
+Each audit row SHALL appear at most once (the two arms are disjoint on `action_type`). Rows are ordered oldest-first. `moderation_actions.csv` SHALL keep exactly the columns `action_type,created_at` (`admin_id` omitted).
 
 The read SHALL be index-served: the direct arm by `admin_actions_target_idx` and the queue arm by the partial expression index `admin_actions_after_user_idx`. It MUST NOT require a sequential scan of `admin_actions_log`. Queue rows logged before `after_state.user_id` existed are not backfilled (the log is append-only).
 
@@ -81,8 +81,8 @@ The read SHALL be index-served: the direct arm by `admin_actions_target_idx` and
 - **THEN** the moderation actions are empty
 
 #### Scenario: A content-only queue resolution does not appear
-- **WHEN** a queue row for `A`'s post is resolved with `resolution = hide` AND `A`'s export is gathered
-- **THEN** the moderation actions are empty
+- **WHEN** a queue row for `A`'s post is resolved with `resolution = hide` AND `moderation_queue_resolved` rows with `resolution` `hide` and `keep` name `A` in `after_state.user_id` AND `A`'s export is gathered
+- **THEN** the moderation actions are empty (the resolution allowlist, not the absent `user_id`, keeps them out)
 
 #### Scenario: Another user's enforcement does not leak
 - **GIVEN** user `B` was banned through the report queue AND warned directly
@@ -90,7 +90,7 @@ The read SHALL be index-served: the direct arm by `admin_actions_target_idx` and
 - **THEN** `A`'s moderation actions are empty AND `B`'s own export contains `user_banned` and `user_warned`
 
 #### Scenario: Direct and queue enforcement merge oldest-first without duplicates
-- **GIVEN** `A` was warned directly, then suspended through the queue, then banned by a direct row whose `after_state.user_id` also names `A`
+- **GIVEN** `A` was warned directly, then suspended through the queue, then banned by a direct row that also names `A` in `after_state.user_id`
 - **WHEN** `A`'s export is gathered
 - **THEN** the moderation actions are exactly `user_warned`, `user_suspended`, `user_banned` in that order
 
@@ -123,7 +123,7 @@ The chat category SHALL also apply the chat data plane's shadow-ban visibility r
 #### Scenario: A redacted message is masked in both participants' exports
 - **GIVEN** a conversation between `S` and `R` with three messages, the second of which (sent by `S`) an admin redacted
 - **WHEN** `S`'s and `R`'s exports are each gathered and serialized
-- **THEN** in each, the chat rows' contents are the first message, NULL, the third message, AND their `redacted` values are `false`, `true`, `false`, AND the redacted text appears in no file of either archive
+- **THEN** in each, the chat rows' contents are the first message, NULL, the third message, AND their `redacted` values are `false`, `true`, `false`, AND neither the redacted text nor the redaction reason appears in any file of either archive, AND the README explains `redacted = true`
 
 #### Scenario: A shadow-banned sender's messages reach only the sender's own export
 - **GIVEN** a conversation between a shadow-banned user `S` and user `R`, with one message from each

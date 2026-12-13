@@ -26,19 +26,19 @@
   - queue `ban_author` → `user_banned`;
   - queue `shadow_ban_author` → absent;
   - direct `user_shadow_banned` + `user_shadow_unbanned` → absent;
-  - queue `hide` → absent;
+  - queue `hide` → absent, and so are synthetic `hide`/`keep` rows that name the user (the allowlist, not the missing `user_id`, keeps them out);
   - another user's queue ban + warn → absent from A, present in B (positive control);
-  - direct + queue rows merge oldest-first, and a row matching both arms appears once;
+  - direct + queue rows merge oldest-first, each row once;
   - `appeal_approved`, `appeal_rejected` and `deletion_request_expedited` naming the user → absent;
   - `moderation_actions.csv` header is exactly `action_type,created_at` and carries the label, never `moderation_queue` or the raw resolution;
   - direct allowlist: `user_warned`, `user_suspended`, `user_banned`, `user_unbanned` appear; `csam_takedown` + the four bookkeeping types do not.
-- [x] 4.2 Index-served (DB, same spec): with `enable_seqscan` + `enable_indexscan` off (`SET LOCAL` + rollback), EXPLAIN `SELECT 1 FROM admin_actions_log WHERE <MODERATION_ACTIONS_PREDICATE>`. Expect `BitmapOr`, `admin_actions_after_user_idx` and `admin_actions_target_idx`, and no `Seq Scan on admin_actions_log`.
+- [x] 4.2 Index-served (DB, same spec): with `enable_seqscan` + `enable_indexscan` off (`SET LOCAL` + rollback), EXPLAIN `SELECT 1 FROM admin_actions_log WHERE <MODERATION_ACTIONS_PREDICATE>`. Drop the competing `admin_actions_type_idx` inside the rolled-back transaction (the #631 precedent). Expect `BitmapOr`, `admin_actions_after_user_idx` and `admin_actions_target_idx`, and no `Seq Scan on admin_actions_log`.
 - [x] 4.3 Redacted chat (same spec, real `ChatRedactionRepository.redact`). In both the sender's and the recipient's export:
   - the redacted row has NULL content and `redacted = true`;
   - the other two messages are intact with `redacted = false`;
-  - the redacted text appears in no archive file;
+  - neither the redacted text nor the redaction reason appears in any archive file, and the README explains `redacted = true`;
   - the `chat_messages.csv` header is exact and the redacted row's content field is empty.
-- [x] 4.4 Shadow-banned sender (same spec): the recipient's export holds only their own message, and the hidden text appears in no file of their archive. The shadow-banned sender's export holds both messages. `DataExportWorkerTest` 8.8 seeds the real queue shape (`moderation_queue_resolved` / `moderation_queue` / `after_state {resolution: shadow_ban_author, user_id}`) in place of the fictional `resolve_report` row.
+- [x] 4.4 Shadow-banned sender (same spec): the recipient's export holds only their own message, and the hidden text appears in no file of their archive. The shadow-banned sender's export holds both messages. `DataExportWorkerTest` 8.8 seeds the real queue shape (`moderation_queue_resolved` / `moderation_queue` / `after_state {resolution: shadow_ban_author, user_id}`) in place of the fictional `resolve_report` row. It also adds direct `user_shadow_banned` + `user_shadow_unbanned` rows and asserts `moderation_actions.csv` has no shadow entry.
 
 ## 5. Verification
 

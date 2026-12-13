@@ -179,6 +179,17 @@ class DataExportModerationFidelityTest : StringSpec({
         val admin = seedAdmin()
         val author = seedUser()
         resolveOnPostOf(author, QueueResolution.HIDE, admin)
+        // The real writer gives hide/keep no user_id; these synthetic rows DO name the author, so
+        // only the queue arm's resolution allowlist keeps them out.
+        listOf("hide", "keep").forEach {
+            insertAudit(
+                admin,
+                "moderation_queue_resolved",
+                "moderation_queue",
+                UUID.randomUUID().toString(),
+                """{"resolution":"$it","user_id":"$author"}""",
+            )
+        }
 
         actionTypes(author).shouldBeEmpty()
     }
@@ -195,12 +206,12 @@ class DataExportModerationFidelityTest : StringSpec({
         actionTypes(b) shouldContainExactly listOf("user_banned", "user_warned")
     }
 
-    "direct and queue enforcement merge oldest-first; a row matching both arms appears once" {
+    "direct and queue enforcement merge oldest-first, each row once" {
         val admin = seedAdmin()
         val user = seedUser()
         insertAudit(admin, "user_warned", "user", user.toString())
         resolveOnPostOf(user, QueueResolution.SUSPEND_AUTHOR_7D, admin)
-        // Matches both arms (direct target AND after_state.user_id) — must not double.
+        // A direct row that ALSO names the user in after_state.user_id — still one row.
         insertAudit(
             admin,
             "user_banned",
@@ -250,7 +261,8 @@ class DataExportModerationFidelityTest : StringSpec({
         seedMessage(conv, sender, "halo, apa kabar")
         val redactedId = seedMessage(conv, sender, secret)
         seedMessage(conv, recipient, "baik, makasih")
-        redactionRepo.redact(redactedId, admin, "doxxing", IP, UA) shouldBe RedactionOutcome.Applied
+        val reason = "reason-${UUID.randomUUID()}"
+        redactionRepo.redact(redactedId, admin, reason, IP, UA) shouldBe RedactionOutcome.Applied
 
         for (user in listOf(sender, recipient)) {
             withClue("export of ${if (user == sender) "sender" else "recipient"}") {
@@ -260,6 +272,8 @@ class DataExportModerationFidelityTest : StringSpec({
 
                 val files = archiveFiles(user)
                 files.values.none { it.contains(secret) } shouldBe true
+                files.values.none { it.contains(reason) } shouldBe true
+                files["README.txt"]!! shouldContain "redacted = true"
                 val lines = files["chat_messages.csv"]!!.trimEnd().split("\r\n")
                 lines.first() shouldBe "conversation_id,peer_id_hash,direction,content,created_at,redacted"
                 lines.size shouldBe 4
@@ -302,7 +316,7 @@ class DataExportModerationFidelityTest : StringSpec({
         val lines = csv.trimEnd().split("\r\n")
         lines.first() shouldBe "action_type,created_at"
         lines.size shouldBe 2
-        lines[1] shouldContain "user_banned,"
+        lines[1].startsWith("user_banned,") shouldBe true
         csv shouldNotContain "moderation_queue"
         csv shouldNotContain "ban_author"
     }
@@ -312,13 +326,19 @@ class DataExportModerationFidelityTest : StringSpec({
         // Same technique as UserProfileHistoryTest: seq scans + plain index scans off leave only
         // bitmap paths, which need an index qual on EACH OR arm. SET LOCAL + rollback keeps the
         // settings off the pooled connection. Plans the production predicate alone (no join).
+        // Unlike that predicate, both arms here also filter action_type, so V16's
+        // admin_actions_type_idx (action_type, created_at) is a competing bitmap source that can
+        // tie on a near-empty table and flip between planners (the #631 precedent). Dropping it
+        // inside this rolled-back transaction pins the plan to the two indexes the read relies on.
         val plan =
             dataSource.connection.use { conn ->
                 conn.autoCommit = false
                 try {
                     conn.createStatement().use {
+                        it.execute("SET LOCAL lock_timeout = '10s'")
                         it.execute("SET LOCAL enable_seqscan = off")
                         it.execute("SET LOCAL enable_indexscan = off")
+                        it.execute("DROP INDEX admin_actions_type_idx")
                     }
                     conn.prepareStatement(
                         "EXPLAIN SELECT 1 FROM admin_actions_log WHERE ${DataExportGatherRepository.MODERATION_ACTIONS_PREDICATE}",

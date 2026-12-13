@@ -742,6 +742,15 @@ class DataExportWorkerTest : StringSpec({
             UUID.randomUUID().toString(),
             uid.toString(),
         )
+        // Direct shadow-ban + its lift (target_type='user') — neither may surface.
+        listOf("user_shadow_banned", "user_shadow_unbanned").forEach { action ->
+            exec(
+                "INSERT INTO admin_actions_log (admin_id, action_type, target_type, target_id) VALUES (?, ?, 'user', ?)",
+                admin,
+                action,
+                uid.toString(),
+            )
+        }
         // A benign moderation entry that SHOULD appear.
         exec(
             "INSERT INTO admin_actions_log (admin_id, action_type, target_type, target_id) VALUES (?, 'user_warned', 'user', ?)",
@@ -756,6 +765,8 @@ class DataExportWorkerTest : StringSpec({
         // No file anywhere reveals the shadow-ban.
         files.values.none { it.contains("shadow_ban", ignoreCase = true) } shouldBe true
         files.values.none { it.contains("is_shadow_banned", ignoreCase = true) } shouldBe true
+        // "shadow_ban" doesn't match user_shadow_unbanned; check the moderation file for any shadow entry.
+        files["moderation_actions.csv"]!!.contains("shadow", ignoreCase = true) shouldBe false
         // The benign moderation action still surfaces.
         files["moderation_actions.csv"]!!.contains("user_warned") shouldBe true
         // profile.json carries no shadow-ban field.
