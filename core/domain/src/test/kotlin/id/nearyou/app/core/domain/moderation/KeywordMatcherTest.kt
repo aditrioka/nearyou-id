@@ -176,8 +176,9 @@ class KeywordMatcherTest : StringSpec({
             MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
         KeywordMatcher.match("lihat \u202Ekasar\u202C dong", listOf("kasar")) shouldBe
             MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
-        // Natural right-to-left text without an override is left alone.
-        KeywordMatcher.match("\u0633\u0644\u0627\u0645 rasak", listOf("kasar")) shouldBe
+        // Natural right-to-left text without a bidi control is matched in logical order only: its
+        // display order (the letters reversed) would equal this keyword.
+        KeywordMatcher.match("\u05E9\u05DC\u05D5\u05DD", listOf("\u05DD\u05D5\u05DC\u05E9")) shouldBe
             MatchResult(matchedKeywords = emptyList(), matchCount = 0)
     }
 
