@@ -14,7 +14,7 @@ pluginManagement {
         // Google's mirror of Maven Central, ahead of Central itself: repo.maven.apache.org answers
         // shared CI/Docker egress with HTTP 429, and every CI + deploy build resolves cold (#674).
         maven("https://maven-central.storage-download.googleapis.com/maven2/")
-        // No separate mavenCentral() probe: portal-only plugin markers (ktor, ktlint, flyway) are
+        // No separate mavenCentral() probe: portal-only plugin markers (e.g. io.ktor.plugin) are
         // found here without a 404 lookup against Central, and the portal redirects any Central
         // artifact the mirror lacks to repo.maven.apache.org.
         gradlePluginPortal()

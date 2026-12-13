@@ -90,6 +90,9 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.exclude("**/ColorSchemeExtensionsTest*")
+                // Robolectric's own `android-all-instrumented` download: Maven Central mirror, not
+                // repo1.maven.org (#674; same as mobile/app/build.gradle.kts).
+                it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2/")
             }
         }
     }

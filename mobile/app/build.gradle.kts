@@ -241,6 +241,12 @@ android {
         unitTests {
             // Mobile #3 — Robolectric-backed Compose UI tests need merged Android resources.
             isIncludeAndroidResources = true
+            // Robolectric downloads `android-all-instrumented` itself at test time (not via Gradle),
+            // from repo1.maven.org by default: point it at the same Maven Central mirror as
+            // settings.gradle.kts so CI's cold `~/.m2` doesn't hit Central's 429s (#674).
+            all {
+                it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2/")
+            }
         }
     }
 
