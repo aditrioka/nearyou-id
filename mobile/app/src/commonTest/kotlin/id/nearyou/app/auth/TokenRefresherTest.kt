@@ -48,7 +48,9 @@ private val JSON_CT = headersOf(HttpHeaders.ContentType, "application/json")
  *  - BOTH `invalidate()` call sites funnel through the refresher: a null refresh token (no POST) AND a
  *    non-success refresh response (POST → 401 → invalidate); and
  *  - a cancellation of the LEADER's coroutine mid-POST does NOT poison a follower with a foreign
- *    `CancellationException`, and the in-flight slot is still cleared (audit 2026-06-10, finding 05-#16).
+ *    `CancellationException`, and the in-flight slot is still cleared (audit 2026-06-10, finding 05-#16); and
+ *  - a refresh that fails in transit or with a `5xx` is retried once, immediately, inside the server's 30 s
+ *    overlap, and a second failure keeps the token pair (#673, the staging sign-out after a cold start).
  *
  * The shipped `Auth`-plugin "Concurrent 401s … retry once" guarantee (now routed through the same
  * `TokenRefresher`) stays covered by `AuthApiClientTest`.
@@ -433,6 +435,7 @@ class TokenRefresherTest {
             val server = RotatingRefreshServer(backgroundScope, now = { testScheduler.currentTime }, readyAt = 16_000)
             val store = InMemoryTokenStore(TokenPair("at-0", server.issue(), PAST_EPOCH))
             val invalidator = SessionInvalidator(store)
+            val refresher = TokenRefresher(store, invalidator) { testScheduler.currentTime }
             // The real factory, so the production 15 s HttpTimeout applies; the engine runs on virtual time.
             val httpClient =
                 HttpClientFactory.create(
@@ -447,10 +450,10 @@ class TokenRefresherTest {
                             },
                         ),
                     installLogging = false,
+                    tokenRefresher = refresher,
                 )
-            val refresher = TokenRefresher(store, invalidator) { testScheduler.currentTime }
 
-            // A proactive and a reactive refresh at the same resume, as on the phone.
+            // Two overlapping callers, like the proactive and the reactive refresh at one resume on the phone.
             val firstRound = List(2) { async { runCatching { refresher.refresh(httpClient) } } }.awaitAll()
             val postsInFirstRound = server.refreshPosts
             delay(22.minutes)
@@ -461,6 +464,52 @@ class TokenRefresherTest {
             assertEquals(0, store.clearCount, "the session is never invalidated")
             assertTrue(firstRound.all { it.getOrNull() != null }, "both callers get the retried pair: $firstRound")
             assertEquals(2, postsInFirstRound, "one shared refresh: the lost POST plus one retry, not one per caller")
+        }
+
+    @Test
+    fun serverErrorOnRefresh_isRetriedOnce_andTheRetriedPairIsKept() =
+        runTest {
+            var refreshCalls = 0
+            val store = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", PAST_EPOCH))
+            val invalidator = SessionInvalidator(store)
+            val httpClient =
+                client(store, invalidator) {
+                    refreshCalls++
+                    if (refreshCalls == 1) {
+                        respond("""{"error":{"code":"unavailable"}}""", HttpStatusCode.ServiceUnavailable, JSON_CT)
+                    } else {
+                        respond(REFRESH_OK_BODY, HttpStatusCode.OK, JSON_CT)
+                    }
+                }
+            val refresher = TokenRefresher(store, invalidator) { 0L }
+
+            val result = refresher.refresh(httpClient)
+
+            assertEquals("rt-new", result?.refreshToken, "the retry's pair is returned")
+            assertEquals("rt-new", store.read()?.refreshToken, "and persisted")
+            assertEquals(2, refreshCalls)
+            assertEquals(0, store.clearCount, "a 503 is never a sign-out")
+        }
+
+    @Test
+    fun serverErrorTwice_propagates_keepsTokens_andDoesNotInvalidate() =
+        runTest {
+            var refreshCalls = 0
+            val original = TokenPair("at-stale", "rt-Y", PAST_EPOCH)
+            val store = InMemoryTokenStore(original)
+            val invalidator = SessionInvalidator(store)
+            val httpClient =
+                client(store, invalidator) {
+                    refreshCalls++
+                    respond("bad gateway", HttpStatusCode.BadGateway)
+                }
+            val refresher = TokenRefresher(store, invalidator) { 0L }
+
+            assertFailsWith<IOException> { refresher.refresh(httpClient) }
+
+            assertEquals(2, refreshCalls, "one immediate retry, no retry loop")
+            assertEquals(0, store.clearCount, "a 502 used to sign this device out")
+            assertEquals(original, store.read(), "the token pair is kept")
         }
 
     @Test

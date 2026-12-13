@@ -589,7 +589,7 @@ class SignInFlowTest : StringSpec({
                 val replay =
                     client.post("/api/v1/auth/refresh") {
                         contentType(ContentType.Application.Json)
-                        header(HttpHeaders.UserAgent, "nearyou-test\tua")
+                        header(HttpHeaders.UserAgent, "nearyou-test\t\" user_id=forged")
                         setBody(RefreshRequest(refreshToken = signin.refreshToken))
                     }
                 replay.status shouldBe HttpStatusCode.Unauthorized
@@ -602,7 +602,8 @@ class SignInFlowTest : StringSpec({
             line shouldContain "user_id=${user.id}"
             line shouldContain "family_id=${used.familyId}"
             line shouldContain "ip_hash="
-            line shouldContain "user_agent=nearyou-testua"
+            line shouldContain "user_agent=\"nearyou-test user_id=forged\""
+            line shouldContain "user_id=${user.id} "
             line shouldNotContain signin.refreshToken
             line shouldNotContain used.tokenHash
         }

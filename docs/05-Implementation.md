@@ -138,7 +138,7 @@ CREATE INDEX refresh_tokens_expires_idx ON refresh_tokens (expires_at) WHERE rev
 ### Rotation Logic (`POST /api/v1/auth/refresh`)
 
 - Valid token (`used_at IS NULL` or within 30s overlap): issue new token, mark old `used_at = NOW()`, update `last_used_at` on every use.
-- Valid token but `used_at` set AND outside overlap = **reuse detected**: revoke the entire family (`UPDATE refresh_tokens SET revoked_at = NOW() WHERE family_id = ?`), increment `users.token_version` (kicks all active sessions), invalidate Redis cache, force re-auth via Google/Apple + attestation, log `security.token_reuse_detected` with user_id, family_id, IP (as its rate-limit hash `rateLimitIpHash`: raw IPs stay out of structured logs), UA (control characters stripped, truncated). Never token material. Shipped in `AuthRoutes` (#673).
+- Valid token but `used_at` set AND outside overlap = **reuse detected**: revoke the entire family (`UPDATE refresh_tokens SET revoked_at = NOW() WHERE family_id = ?`), increment `users.token_version` (kicks all active sessions), invalidate Redis cache, force re-auth via Google/Apple + attestation, log `security.token_reuse_detected` with user_id, family_id, IP (as its rate-limit hash `rateLimitIpHash`, the same value as the rate-limit `key=` field: pseudonymised, not anonymous, since an unsalted IPv4 hash is reversible, so it stays personal data under UU PDP log retention), UA (quoted; control characters and quotes stripped; truncated). Never token material. Shipped in `AuthRoutes` (#673).
 - Revoked token: 401, force re-auth.
 
 ### Cleanup + Global Revocation

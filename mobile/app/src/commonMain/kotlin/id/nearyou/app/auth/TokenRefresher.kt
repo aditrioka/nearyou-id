@@ -41,9 +41,9 @@ import kotlin.time.Clock
  * reactive `RefreshTokensParams.client` and the proactively-injected shared client are the same
  * singleton, and passing it avoids a Koin construction cycle (`HttpClient` ↔ `TokenRefresher`).
  *
- * On a rejected refresh token (null refresh token in the store, or a non-success, **non-429**
- * refresh response) the refresh funnels through [SessionInvalidator.invalidate] → the reliable
- * re-route to `SignInScreen`. A transport failure (IOException/timeout) is retried ONCE immediately,
+ * On a rejected refresh token (null refresh token in the store, or a `4xx` refresh response other than
+ * `429`) the refresh funnels through [SessionInvalidator.invalidate] → the reliable re-route to
+ * `SignInScreen`. A transport failure (IOException/timeout) or a `5xx` is retried ONCE immediately,
  * because the server may already have rotated the token (#673). A second failure is NOT swallowed: it
  * propagates so the caller surfaces a connectivity error and the token pair is kept (no spurious
  * logout). A `429` (auth-endpoint-rate-limits) is treated like a transport failure — it throws
@@ -165,12 +165,13 @@ class TokenRefresher(
             try {
                 postRefresh(client, refreshToken)
             } catch (_: IOException) {
-                // #673: a refresh that fails in transit may still have rotated on the server. On staging, a Cloud Run cold
-                // start answered at ~16.5 s, after the 15 s request timeout. Kept, the old refresh token is replayed on the
-                // next refresh, and a replay later than the server's 30 s overlap is reuse detection: the family is revoked
-                // and every device is signed out. Retrying now lands inside that overlap, so the server answers 200.
+                // #673: a refresh that fails in transit (or with a 5xx) may still have rotated on the server. On staging,
+                // a Cloud Run cold start answered at ~16.5 s, after the 15 s request timeout. Kept, the old refresh token
+                // is replayed on the next refresh, and a replay later than the server's 30 s overlap is reuse detection:
+                // the family is revoked and every device is signed out. Retrying now lands inside that overlap, so the
+                // server answers 200. A second client.post also gets its own 15 s timeout budget.
                 // ponytail: one immediate retry; a response lost AND a failed retry (offline right after the server
-                // commits) still ends in reuse detection later, which only a server-side grace could absorb.
+                // commits) still ends in reuse detection later, which only a server-side grace could absorb (#676).
                 postRefresh(client, refreshToken)
             }
         return if (response.status.isSuccess()) {
@@ -193,7 +194,7 @@ class TokenRefresher(
             // distinct from the rejected-refresh-token path below that DOES invalidate.
             throw RefreshRateLimitedException(response.headers[HttpHeaders.RetryAfter]?.toLongOrNull())
         } else {
-            // Refresh token expired/revoked (terminal) → clear the store + signal the re-route.
+            // A 4xx: refresh token expired/revoked (terminal) → clear the store + signal the re-route.
             sessionInvalidator.invalidate()
             null
         }
@@ -202,20 +203,27 @@ class TokenRefresher(
     private suspend fun postRefresh(
         client: HttpClient,
         refreshToken: String,
-    ): HttpResponse =
-        client.post("/api/v1/auth/refresh") {
-            // Equivalent to `RefreshTokensParams.markAsRefreshTokenRequest()`: tag the request with
-            // the AuthCircuitBreaker attribute so the shared `Auth` plugin does NOT attempt a
-            // refresh-on-401 of the refresh POST itself (which would re-enter this single-flight and
-            // deadlock the Mutex). The member-extension is only callable inside the `refreshTokens { }`
-            // block; the proactive path issues the POST here, so the same attribute is set directly.
-            attributes.put(AuthCircuitBreaker, Unit)
-            contentType(ContentType.Application.Json)
-            setBody(RefreshRequest(refreshToken))
-        }
+    ): HttpResponse {
+        val response =
+            client.post("/api/v1/auth/refresh") {
+                // Equivalent to `RefreshTokensParams.markAsRefreshTokenRequest()`: tag the request with
+                // the AuthCircuitBreaker attribute so the shared `Auth` plugin does NOT attempt a
+                // refresh-on-401 of the refresh POST itself (which would re-enter this single-flight and
+                // deadlock the Mutex). The member-extension is only callable inside the `refreshTokens { }`
+                // block; the proactive path issues the POST here, so the same attribute is set directly.
+                attributes.put(AuthCircuitBreaker, Unit)
+                contentType(ContentType.Application.Json)
+                setBody(RefreshRequest(refreshToken))
+            }
+        // A 5xx (a Cloud Run 503 while an instance starts, a proxy 502) says nothing about the refresh token, so it is
+        // a transient failure like a lost response, never a sign-out. It used to fall into the invalidate branch.
+        if (response.status.value >= HTTP_SERVER_ERROR) throw IOException("Token refresh failed: HTTP ${response.status.value}")
+        return response
+    }
 
     private companion object {
         const val HTTP_TOO_MANY_REQUESTS = 429
+        const val HTTP_SERVER_ERROR = 500
     }
 }
 
