@@ -15,7 +15,12 @@ const val INVISIBLE_CHAR_CLASS: String =
 private val INVISIBLE = Regex("[$INVISIBLE_CHAR_CLASS]")
 
 /**
- * [text] as a reader sees it: every [INVISIBLE_CHAR_CLASS] character removed. A copy for matching
- * and emptiness checks only; stored text keeps its ZWJ so emoji sequences survive.
+ * [text] as a reader sees it: every [INVISIBLE_CHAR_CLASS] character removed. A copy for keyword
+ * matching, emptiness checks and wordlist-entry normalization; stored user text keeps its ZWJ so
+ * emoji sequences survive.
  */
-fun visibleText(text: String): String = text.replace(INVISIBLE, "")
+fun visibleText(text: String): String {
+    // No format or default-ignorable code point lies below U+00AD: plain ASCII text skips the regex.
+    if (text.all { it < '\u00AD' }) return text
+    return text.replace(INVISIBLE, "")
+}
