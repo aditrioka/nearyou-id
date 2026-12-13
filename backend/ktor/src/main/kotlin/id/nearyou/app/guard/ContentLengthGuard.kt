@@ -22,11 +22,12 @@ class ContentLengthGuard(
     private val limits: Map<String, Int>,
 ) {
     /**
-     * Normalize (NFKC) + trim the input, then length-check. Returns the normalized
-     * string on success. Throws [ContentEmptyException] for null input and for input with
-     * no visible character: empty, whitespace-only, or only the format / default-ignorable
-     * characters [visibleText] removes (the one definition of "invisible", shared with
-     * `KeywordMatcher`). The returned string keeps those characters (ZWJ in emoji sequences).
+     * Normalize (NFKC), drop U+0000 (Postgres `text` cannot store it), trim, then
+     * length-check. Returns the normalized string on success. Throws [ContentEmptyException]
+     * for null input and for input with no visible character: empty, whitespace-only, or only
+     * the format / default-ignorable characters [visibleText] removes (the one definition of
+     * "invisible", shared with `KeywordMatcher`). The returned string keeps those characters
+     * (ZWJ in emoji sequences).
      * Throws [ContentTooLongException] for code-point count > the registered limit.
      */
     fun enforce(
@@ -34,7 +35,7 @@ class ContentLengthGuard(
         raw: String?,
     ): String {
         val limit = limits[key] ?: error("ContentLengthGuard: no limit registered for '$key'")
-        val normalized = Normalizer.normalize(raw ?: "", Normalizer.Form.NFKC).trim()
+        val normalized = Normalizer.normalize(raw ?: "", Normalizer.Form.NFKC).replace("\u0000", "").trim()
         if (visibleText(normalized).isBlank()) throw ContentEmptyException(key)
         val codePoints = normalized.codePointCount(0, normalized.length)
         if (codePoints > limit) throw ContentTooLongException(key, codePoints, limit)

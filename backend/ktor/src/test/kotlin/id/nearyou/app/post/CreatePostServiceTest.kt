@@ -328,6 +328,34 @@ class CreatePostServiceTest : StringSpec({
         }
     }
 
+    "a NUL character is dropped, not stored (Postgres text cannot hold it): 201, not 500" {
+        val (userId, token) = seedUserAndIssue()
+        try {
+            withPosts {
+                val client = createClient { install(ClientCN) { json() } }
+                val resp =
+                    client.post("/api/v1/posts") {
+                        header(HttpHeaders.Authorization, "Bearer $token")
+                        contentType(ContentType.Application.Json)
+                        setBody("""{"content":"ha\u0000lo","latitude":-6.2,"longitude":106.8}""")
+                    }
+                resp.status shouldBe HttpStatusCode.Created
+                Json.parseToJsonElement(resp.bodyAsText()).jsonObject["content"]!!.jsonPrimitive.content shouldBe "halo"
+            }
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("SELECT content FROM posts WHERE author_id = ?").use { ps ->
+                    ps.setObject(1, userId)
+                    ps.executeQuery().use { rs ->
+                        rs.next() shouldBe true
+                        rs.getString(1) shouldBe "halo"
+                    }
+                }
+            }
+        } finally {
+            cleanup(userId)
+        }
+    }
+
     "coord bounds — Jakarta ok, New York rejected" {
         val (userId, token) = seedUserAndIssue()
         try {

@@ -520,6 +520,31 @@ class ReportEndpointsTest : StringSpec({
         }
     }
 
+    "6.2d a NUL character in reason_note is dropped, not stored: 204, not 500" {
+        val (reporter, tok) = seedAgedUser()
+        val (author, _) = seedUser()
+        val p = seedPost(author)
+        try {
+            withReports {
+                postReport(
+                    tok,
+                    """{"target_type":"post","target_id":"$p","reason_category":"spam","reason_note":"ok\u0000"}""",
+                ).status shouldBe HttpStatusCode.NoContent
+            }
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("SELECT reason_note FROM reports WHERE target_id = ?").use { ps ->
+                    ps.setObject(1, p)
+                    ps.executeQuery().use { rs ->
+                        rs.next() shouldBe true
+                        rs.getString(1) shouldBe "ok"
+                    }
+                }
+            }
+        } finally {
+            cleanup(reporter, author)
+        }
+    }
+
     // --- 6.3 Self-report rejection --------------------------------------------------------
 
     "6.3 self-report — user target rejected, post target not self-rejected" {

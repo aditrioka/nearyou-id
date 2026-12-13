@@ -56,6 +56,12 @@ class ContentLengthGuardTest : StringSpec({
         guard.enforce("post.content", "\u200Bhalo") shouldBe "\u200Bhalo"
     }
 
+    "U+0000 is dropped from the stored string; NUL-only content is empty" {
+        guard.enforce("post.content", "a\u0000b") shouldBe "ab"
+        guard.enforce("post.content", "\u0000 halo \u0000") shouldBe "halo"
+        shouldThrow<ContentEmptyException> { guard.enforce("post.content", "\u0000\u0000") }
+    }
+
     "NFKC normalization: fullwidth digit ASCII-folds" {
         // fullwidth "１２３" (U+FF11..U+FF13) → "123" under NFKC
         guard.enforce("post.content", "１２３") shouldBe "123"

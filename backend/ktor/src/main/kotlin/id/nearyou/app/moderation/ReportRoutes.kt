@@ -141,10 +141,16 @@ private fun errorEnvelope(
     message: String,
 ): Map<String, Any> = mapOf("error" to mapOf("code" to code, "message" to message))
 
-/** NFKC; a note with no visible character (blank or only [visibleText]-removed characters) is no note. */
+/**
+ * NFKC, minus U+0000 (Postgres `text` cannot store it); a note with no visible character
+ * (blank or only [visibleText]-removed characters) is no note.
+ */
 private fun normalizeReasonNote(raw: String?): String? {
     if (raw == null) return null
-    return Normalizer.normalize(raw, Normalizer.Form.NFKC).takeUnless { visibleText(it).isBlank() }
+    return Normalizer
+        .normalize(raw, Normalizer.Form.NFKC)
+        .replace("\u0000", "")
+        .takeUnless { visibleText(it).isBlank() }
 }
 
 private suspend fun io.ktor.server.application.ApplicationCall.respondInvalidRequest(message: String) {
