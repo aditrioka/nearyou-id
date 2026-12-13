@@ -468,7 +468,7 @@ class AdminAuditLogger(
     ) {
         insertWithConnection(
             conn = conn,
-            actionType = "admin_chat_redaction",
+            actionType = ACTION_CHAT_REDACTION,
             adminId = adminId,
             targetType = "chat_message",
             targetId = messageId.toString(),
@@ -1221,6 +1221,11 @@ class AdminAuditLogger(
     }
 
     companion object {
+        /** `admin_chat_redaction` — also keys the audit-log viewer's owner/admin-only
+         *  state mask (`OWNER_ADMIN_STATE_ACTION_TYPES` in `AdminActionsLogRoute.kt`), so the
+         *  writer and the mask cannot drift apart on a rename. */
+        const val ACTION_CHAT_REDACTION = "admin_chat_redaction"
+
         private val log = LoggerFactory.getLogger("id.nearyou.app.admin.auth.AdminAuditLogger")
         private val json = Json { encodeDefaults = false }
 
