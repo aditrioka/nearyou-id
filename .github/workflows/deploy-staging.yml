@@ -62,11 +62,17 @@ jobs:
           push: true
           tags: ${{ env.IMAGE }}
           # `mode=max` caches every intermediate layer (not just the final
-          # exported one), so a deploy whose sources are unchanged reuses the
-          # whole `installDist` layer. The cache is scoped per-branch by GHA
-          # automatically; main-branch deploys share state across runs.
+          # exported one), so a deploy whose backend sources are unchanged reuses
+          # the whole `installDist` layer (the ~1.3 min deploys).
+          #
+          # Only `main` writes. A branch deploy (workflow_dispatch on a branch)
+          # reads main's layers, but anything it wrote would be scoped to that
+          # branch and read by nothing but its own later deploys: ~257 MB per
+          # branch. Those blobs filled the repo's 10 GB Actions cache (876 entries,
+          # all BuildKit) and crowded out the Gradle cache that gradle-cache.yml
+          # writes.
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,mode=max' || '' }}
 
       # max-instances=1 while RUN_FLYWAY_ON_STARTUP=true — prevents racing on the
       # flyway_schema_history_lock during scale-out. Lift this cap once migrations

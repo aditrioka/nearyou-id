@@ -1,0 +1,63 @@
+name: Gradle cache
+
+# Writes the Gradle User Home cache that every PR's Gradle jobs restore.
+#
+# setup-gradle saves its cache only from the default branch (`cache-read-only`
+# defaults to true elsewhere), and every Gradle job in ci.yml, device-run.yml and
+# instrumented-test.yml runs on `pull_request`. Before this workflow existed no run
+# ever wrote a cache, so each PR job resolved every dependency, compiled build-logic
+# and ran the Android artifact transforms from scratch (~4.5 min of `test` on #681).
+#
+# A PR run can read cache entries from `main`. setup-gradle restores the newest
+# entry for the same job id, else the newest entry on the same OS. So `test` and
+# `lint` in ci.yml, and the device workflows, all restore what this job saves.
+#
+# The job compiles what ci.yml's `test` and `lint` jobs build, and runs ktlint and
+# detekt, but it disables every Test task. Compile and lint outputs land in the
+# local build cache (`org.gradle.caching=true`), so a PR reuses them for modules it
+# didn't touch. Test results never enter the cache, so PR tests always execute.
+#
+# The `pull_request` trigger fires only when a PR edits this file. It writes a
+# PR-scoped entry (readable only by that PR's own runs), so the PR can rerun its CI
+# `test` job and show that the restore works before merge.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/gradle-cache.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: gradle-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Same job id as ci.yml's `test`, the critical-path job, so its restore matches
+  # this entry by job id first.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          # Writes on `main` by default; also write on the self-test PR run.
+          cache-read-only: false
+      # The task list mirrors ci.yml's `lint` and `test` runs. A disabled task still
+      # runs its dependencies, so every main and test source set compiles.
+      - name: Compile and lint, run no tests
+        run: |
+          cat > "$RUNNER_TEMP/no-tests.init.gradle.kts" <<'EOF'
+          allprojects {
+              tasks.withType<Test>().configureEach { enabled = false }
+          }
+          EOF
+          ./gradlew --init-script "$RUNNER_TEMP/no-tests.init.gradle.kts" \
+            ktlintCheck detekt \
+            test :mobile:app:testStagingDebugUnitTest :mobile:app:testDevReleaseUnitTest \
+            -x :mobile:app:test
