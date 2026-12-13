@@ -39,6 +39,18 @@
         });
     }
 
+    // Back/forward cache: a page restored from it never reaches the server, so
+    // an admin page kept from before logout or a server-side revocation could
+    // reappear. Reload every restored page; the session gate then answers it
+    // (or 302s to login). Backstop for browsers that keep no-store pages in
+    // that cache (admin-panel-scaffold "Authenticated admin responses are
+    // never stored by the browser", #660).
+    window.addEventListener('pageshow', function (evt) {
+        if (evt.persisted) {
+            window.location.reload();
+        }
+    });
+
     // Wordlist editor: client-side entry filter (graceful: the list renders
     // fully without JS). Delegated from document so it survives HTMX swaps of
     // #wl-content without re-binding.

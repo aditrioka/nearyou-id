@@ -15,7 +15,7 @@ htmx is already told not to keep page snapshots (`historyCacheSize: 0`, `refresh
 
 **Non-Goals:**
 - No change to the host-wide security header set or the JSON API.
-- No `Clear-Site-Data` on logout. It would also clear the static-asset cache, and `no-store` already closes the gap.
+- No `Clear-Site-Data` on logout. It would also clear the static-asset cache, so every admin re-downloads htmx, the CSS and the font after each logout. The `pageshow` reload (D5) covers the back/forward-cache case at no such cost.
 - No cache headers on the static assets. Their caching is unchanged.
 
 ## Decisions
@@ -35,7 +35,14 @@ Rejected alternatives:
 
 ### D2: The value is `no-store` alone
 
-`no-store` (RFC 9111 § 5.2.2.5) forbids every cache from storing the response, which covers the HTTP cache. Browsers keep a `no-store` page out of the back/forward cache, or evict it once the site's cookies change, and logout clears the session cookie. `no-cache`, `private` and `Pragma` add nothing on top of `no-store` for current browsers.
+`no-store` (RFC 9111 § 5.2.2.5) forbids every cache from storing the response, which covers the HTTP cache. `no-cache`, `private`, `Pragma`, `Expires` and `Vary: Cookie` add nothing on top of it.
+
+The back/forward cache is browser policy, not HTTP caching:
+- Firefox keeps a `no-store` page out of it.
+- Chrome admits a `no-store` page but evicts it when the site's cookies change, which logout does, and after 3 minutes.
+- Safari has admitted `no-store` pages on HTTPS in some versions. Its current behaviour is checked in no test here.
+
+Chrome's cookie rule also leaves one gap: a session revoked on the server (by another owner) keeps the cookie, so the page stays restorable for a while. D5 closes both gaps.
 
 ### D3: Exemptions
 
@@ -54,11 +61,24 @@ Rejected alternatives:
 
 - **Gated routes.** Each is requested with a valid session and a placeholder UUID for each `{param}`. GETs go as a full page and as an HTMX fragment. State-changing verbs go without a CSRF token, so they stop at the 403 and the walk changes no state. Every response must carry exactly `["no-store"]`, which also catches a handler that appends a second `Cache-Control`.
 - **Ungated routes.** The set must equal the four reviewed routes in D3. A new route outside the gate fails the test until someone adds it to the list on purpose.
-- **Exemptions.** A separate test asserts that the login page, the bare redirect and a static asset carry no `no-store`. The existing `JwksControllerTest` pins the JWKS header.
+- **Exemptions.** A separate test asserts that the bare redirect and a static asset carry no `no-store`. The login page is neither required nor forbidden to carry it: its caching has no value, and nothing in this change depends on it. The existing `JwksControllerTest` pins the JWKS header.
+- **Handlers.** A source scan asserts that `AdminAuthPlugin.kt` is the only admin file that references `Cache-Control`. The route walk uses placeholder ids, so it does not reach deep success paths.
 - **Unknown selectors.** A path selector the walker does not know (optional, wildcard, regex) fails loudly instead of being skipped.
+
+### D5: A `pageshow` reload backstop in `admin.js`
+
+The vendored `admin.js`, loaded on every admin page including the login page, reloads any page the browser restores from its back/forward cache (`pageshow` with `persisted`). The reload goes to the server, where the session gate either serves the page again or answers 302 to `/admin/login`.
+
+- It is browser-independent. It covers Safari and the server-revoked session from D2.
+- It is CSP-`'self'`-safe.
+- Unlike an `unload` handler, it does not disqualify the page from the back/forward cache. Inside a live session it only costs a refetch.
+- `admin.js` is re-pinned in `htmx.min.js.SHA256SUMS`.
+
+A restored login page reloads too, so a deep Back to it shows a fresh empty form.
 
 ## Risks / Trade-offs
 
 - **Back after logout costs a round-trip.** It now reaches the server, which answers 302 to `/admin/login`. That is the intent.
 - **No back/forward cache inside a session.** Browsing back within a live session also refetches each page instead of restoring it. The panel is server-rendered and its pages are small, and htmx already refetches on history navigation (`refreshOnHistoryMiss`).
-- **Browser policy varies.** Back/forward-cache rules for `no-store` pages differ between browsers and versions. The local E2E checks the actual behaviour in a real browser.
+- **Browser policy varies.** Back/forward-cache rules for `no-store` pages differ between browsers and versions (D2). The `pageshow` reload (D5) is the backstop, and the local E2E checks the actual behaviour in a real browser.
+- **No-JS browser.** With scripts off, the D5 backstop is absent and D2's browser policy alone applies. The panel needs JS for htmx anyway.

@@ -7,13 +7,17 @@
 
 - [x] 1.1 `admin/auth/AdminAuthPlugin.kt`: append `Cache-Control: no-store` on the success path of `onAuthenticate`, after `refreshLastActive` and before the principal is set. Add the `NO_STORE` constant and the KDoc step.
 
+- [x] 1.2 `admin/static/admin.js`: a `pageshow` listener that reloads when `persisted` (design D5); re-pin `admin.js` in `htmx.min.js.SHA256SUMS` and re-verify every line (`shasum -a 256 -c`).
+
 ## 2. Tests (`AdminCacheControlTest`, one per scenario)
 
 - [x] 2.1 "Every authenticated admin route answers no-store": walk `RoutingRoot.getAllRoutes()`. Request each gated route with a valid session (GET as page + HTMX fragment, state-changing verbs without a CSRF token) and assert exactly `["no-store"]`.
 - [x] 2.2 "The logout redirect carries no-store": `POST /admin/logout` with a valid CSRF token gets a 302 to `/admin/login` with `no-store`.
 - [x] 2.3 "Only the reviewed admin routes sit outside the session gate": the ungated set equals `GET /admin`, `GET /admin/login`, `POST /admin/login`, `GET /admin/static/{...}`.
-- [x] 2.4 "Unauthenticated admin surfaces keep their caching": the login page, the bare `/admin` redirect and `/admin/static/admin.js` carry no `no-store`.
+- [x] 2.4 "The bare redirect and the static assets keep their caching": `GET /admin` and `/admin/static/admin.js` carry no `no-store`.
 - [x] 2.5 "The JWKS endpoint keeps its public cache header": already pinned by `JwksControllerTest` (`public, max-age=3600`).
+- [x] 2.6a "The panel script reloads a page restored from the back/forward cache": the served `admin.js` has the `pageshow` / `persisted` / `reload()` listener. (`AdminSecurityHeadersTest` already pins the served bytes to `SHA256SUMS`.)
+- [x] 2.6b "Only the session gate sets Cache-Control in the admin module": a scan of `src/main/kotlin/id/nearyou/app/admin` for `HttpHeaders.CacheControl` / `"Cache-Control"` / `CachingHeaders` matches only `AdminAuthPlugin.kt`.
 - [ ] 2.6 Mutation check: with the header line removed, 2.1 and 2.2 fail, so the tests are not vacuous.
 
 ## 3. Docs

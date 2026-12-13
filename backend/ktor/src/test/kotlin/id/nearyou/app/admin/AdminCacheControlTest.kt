@@ -9,10 +9,12 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
@@ -32,6 +34,7 @@ import io.ktor.server.routing.RoutingNode
 import io.ktor.server.routing.RoutingRoot
 import io.ktor.server.routing.TrailingSlashRouteSelector
 import io.ktor.server.routing.getAllRoutes
+import java.io.File
 import java.util.UUID
 
 /**
@@ -114,12 +117,8 @@ class AdminCacheControlTest : StringSpec({
         }
     }
 
-    "the login page, the bare /admin redirect and the static assets keep their caching" {
+    "the bare /admin redirect and the static assets keep their caching" {
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
-            val login = client.request("/admin/login")
-            login.status shouldBe HttpStatusCode.OK
-            login.cacheControl() shouldNotContain AdminAuthProvider.NO_STORE
-
             val bare = client.request("/admin")
             bare.status shouldBe HttpStatusCode.Found
             bare.cacheControl() shouldNotContain AdminAuthProvider.NO_STORE
@@ -128,6 +127,25 @@ class AdminCacheControlTest : StringSpec({
             asset.status shouldBe HttpStatusCode.OK
             asset.cacheControl() shouldNotContain AdminAuthProvider.NO_STORE
         }
+    }
+
+    "the panel script reloads a page restored from the back/forward cache" {
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val js = client.request("/admin/static/admin.js").bodyAsText()
+            js shouldContain "window.addEventListener('pageshow', function (evt) {"
+            js shouldContain "if (evt.persisted) {"
+            js shouldContain "window.location.reload();"
+        }
+    }
+
+    "only the session gate sets Cache-Control in the admin module" {
+        val setters =
+            File("src/main/kotlin/id/nearyou/app/admin").walkTopDown()
+                .filter { it.isFile && it.extension == "kt" }
+                .filter { CACHE_CONTROL_CODE.containsMatchIn(it.readText()) }
+                .map { it.name }
+                .toList()
+        setters shouldBe listOf("AdminAuthPlugin.kt")
     }
 })
 
@@ -139,9 +157,13 @@ private data class Endpoint(val method: HttpMethod, val template: String, val re
  * The admin routes mounted outside `authenticate(ADMIN_AUTH_NAME)`, each reviewed for #660:
  * the bare `/admin` → `/admin/` redirect carries no content, the login form renders no
  * per-admin data (no echoed email, no token), and the vendored static assets are public.
+ * The login page is neither required nor forbidden to carry `no-store`.
  */
 private val UNGATED_ADMIN_ROUTES =
     setOf("GET /admin", "GET /admin/login", "POST /admin/login", "GET /admin/static/{...}")
+
+/** A code reference that sets or caches by `Cache-Control` (prose in comments does not match). */
+private val CACHE_CONTROL_CODE = Regex("""HttpHeaders\.CacheControl|"Cache-Control"|CachingHeaders""")
 
 /** Placeholder for every `{param}`: a well-formed id that matches no row. */
 private val PLACEHOLDER_ID: UUID = UUID.fromString("00000000-0000-4000-8000-000000000660")

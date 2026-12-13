@@ -16,7 +16,9 @@ The admin routes mounted outside the session gate SHALL be exactly these four:
 - `GET /admin/login` and `POST /admin/login`, whose form renders no per-admin data;
 - `GET /admin/static/{...}`, the public vendored assets.
 
-They keep their current caching: none of them carries `no-store`. A new admin route outside the gate SHALL be added to this list deliberately. The unauthenticated 302 to `/admin/login` carries no content and is not required to carry the header.
+None of them is required to carry `no-store`. The bare redirect and the static assets SHALL NOT carry it, so the assets stay cacheable. A new admin route outside the gate SHALL be added to this list deliberately. The unauthenticated 302 to `/admin/login` carries no content and is not required to carry the header.
+
+Some browsers can still restore a page from the back/forward cache despite `no-store`, and a session revoked on the server leaves the cookie in place. As a backstop, the vendored panel script SHALL reload any admin page the browser restores from its back/forward cache, so the session gate answers the page again.
 
 `Cache-Control` is not part of the host-wide security header set. The JWKS endpoint keeps `Cache-Control: public, max-age=3600` (`auth-jwt`), and the JSON API is unaffected.
 
@@ -38,10 +40,20 @@ They keep their current caching: none of them carries `no-store`. A new admin ro
 - **WHEN** the registered `/admin` routes are enumerated
 - **THEN** the routes outside the `authenticate(ADMIN_AUTH_NAME)` block SHALL be exactly `GET /admin`, `GET /admin/login`, `POST /admin/login` and `GET /admin/static/{...}`
 
-#### Scenario: Unauthenticated admin surfaces keep their caching
+#### Scenario: The bare redirect and the static assets keep their caching
 
-- **WHEN** a client without a session sends `GET /admin/login` (answered `200`), `GET /admin` (answered `302` to `/admin/`) and `GET /admin/static/admin.js` (answered `200`)
-- **THEN** none of the responses SHALL carry `Cache-Control: no-store`
+- **WHEN** a client without a session sends `GET /admin` (answered `302` to `/admin/`) and `GET /admin/static/admin.js` (answered `200`)
+- **THEN** neither response SHALL carry `Cache-Control: no-store`
+
+#### Scenario: The panel script reloads a page restored from the back/forward cache
+
+- **WHEN** a client fetches `/admin/static/admin.js`
+- **THEN** the script SHALL register a `pageshow` listener that reloads the page when the event's `persisted` flag is true
+
+#### Scenario: Only the session gate sets Cache-Control in the admin module
+
+- **WHEN** the admin module's main sources are scanned for a `Cache-Control` header reference (`HttpHeaders.CacheControl`, a `"Cache-Control"` literal or the `CachingHeaders` plugin)
+- **THEN** the only match SHALL be the admin session middleware (`AdminAuthPlugin.kt`)
 
 #### Scenario: The JWKS endpoint keeps its public cache header
 
