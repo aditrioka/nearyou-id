@@ -189,6 +189,7 @@ class ChatMessagesApiClientTest {
     fun `a 204 mark-read is success while 404 and 500 and a transport failure log the status and return false`() =
         runTest {
             val logged = mutableListOf<Int>()
+
             fun repo(handler: MockRequestHandler): ChatRepository {
                 val http = client(handler)
                 return ChatRepository(ChatMessagesApiClient(http), ConversationsApiClient(http), diagnosticLog = { logged.add(it) })

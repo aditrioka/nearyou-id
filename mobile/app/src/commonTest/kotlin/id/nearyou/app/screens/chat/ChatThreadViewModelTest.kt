@@ -101,11 +101,12 @@ class ChatThreadViewModelTest {
         reportSubmitter: ReportSubmitter = FakeReportSubmitter(),
         postEditFlow: FakePostEditFlow = FakePostEditFlow(),
         deletedPostIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
+        viewerIdProvider: ViewerIdProvider = ViewerIdProvider { VIEWER },
     ) = ChatThreadViewModel(
         conversationId = CONV,
         flow = flow,
         chatRealtimeSubscriber = subscriber,
-        viewerIdProvider = ViewerIdProvider { VIEWER },
+        viewerIdProvider = viewerIdProvider,
         reportSubmitter = reportSubmitter,
         postEditFlow = postEditFlow,
         nowIso = { "2026-06-01T12:00:00Z" },
@@ -483,6 +484,7 @@ class ChatThreadViewModelTest {
             val flow = FakeChatFlow(listOf(ChatThreadOutcome.NetworkError))
             val viewModel = vm(flow, FakeChatRealtimeSubscriber())
             advanceUntilIdle()
+            assertEquals(1, flow.loadHistoryCount, "the failed initial load ran")
             assertEquals(emptyList(), flow.markReadConversationIds)
             viewModel.tearDown()
         }
@@ -509,7 +511,32 @@ class ChatThreadViewModelTest {
             advanceUntilIdle()
             sub.emit(inbound(SERVER_MSG, sender = VIEWER))
             advanceUntilIdle()
+            assertTrue(viewModel.rows.value.any { it.id == SERVER_MSG }, "the echo was delivered and merged")
             assertEquals(listOf(CONV), flow.markReadConversationIds, "only the initial load marked read")
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun partnerMessageBeforeTheViewerIdResolvesStillMarksRead() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val viewerGate = CompletableDeferred<Unit>()
+            val flow = FakeChatFlow(listOf(ChatThreadOutcome.Loaded(listOf(dto("m1")), null)))
+            val viewModel =
+                vm(
+                    flow,
+                    sub,
+                    viewerIdProvider = ViewerIdProvider {
+                        viewerGate.await()
+                        VIEWER
+                    },
+                )
+            advanceUntilIdle()
+            sub.emit(inbound(MSG_ID, sender = OTHER))
+            advanceUntilIdle()
+            assertEquals(listOf(CONV, CONV), flow.markReadConversationIds, "an inbound before the id resolves counts as the partner's")
+            viewerGate.complete(Unit)
+            advanceUntilIdle()
             viewModel.tearDown()
         }
 

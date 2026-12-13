@@ -163,14 +163,17 @@ class ConversationListViewModelTest {
 
     @Test
     fun `a failed silent re-read keeps the retained list`() {
-        val flow = FakeConversationsFlow(outcome = ConversationListOutcome.Loaded(listOf(item("c1", 2)), null))
-        val vm = ConversationListViewModel(flow)
-        vm.activateUiState()
-        vm.onResumed()
-        flow.outcome = ConversationListOutcome.NetworkError
-        vm.onResumed()
-        assertEquals(2, flow.loadInvocationCount)
-        assertEquals(mapOf("c1" to 2), vm.unreadById(), "a background failure never swaps content for the error state")
+        // Both failure outcomes the spec names: a transport failure and a retryable server error.
+        for (failure in listOf(ConversationListOutcome.NetworkError, ConversationListOutcome.Error)) {
+            val flow = FakeConversationsFlow(outcome = ConversationListOutcome.Loaded(listOf(item("c1", 2)), null))
+            val vm = ConversationListViewModel(flow)
+            vm.activateUiState()
+            vm.onResumed()
+            flow.outcome = failure
+            vm.onResumed()
+            assertEquals(2, flow.loadInvocationCount)
+            assertEquals(mapOf("c1" to 2), vm.unreadById(), "a background $failure never swaps content for the error state")
+        }
     }
 
     @Test

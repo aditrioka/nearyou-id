@@ -391,6 +391,17 @@ class ConversationListScreenTest {
     }
 
     @Test
+    fun countOf99_stillRendersTheExactCount() {
+        installKoin(ConversationListOutcome.Loaded(listOf(item("c1", unread = 99)), null))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNode(hasText("99") and hasAnyAncestor(hasTestTag(CONVERSATION_ROW_UNREAD_TAG)), useUnmergedTree = true).assertExists()
+            onNodeWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true).assertContentDescriptionEquals(unreadDescription(99))
+        }
+    }
+
+    @Test
     fun rowTap_clearsThatRowsBadge_andOpensTheThread() {
         installKoin(
             ConversationListOutcome.Loaded(

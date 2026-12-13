@@ -17,6 +17,7 @@ import id.nearyou.data.repository.NotificationType
 import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.comparables.shouldBeGreaterThanOrEqualTo
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -332,6 +333,7 @@ class ChatUnreadRouteTest : StringSpec({
             setLastReadAt(x, a, readAt)
             seedMessage(x, b, readAt.minus(2, ChronoUnit.MINUTES))
             seedMessage(x, b, readAt.minus(1, ChronoUnit.MINUTES))
+            seedMessage(x, b, readAt) // exactly at last_read_at: already read (strict >)
             repeat(3) { seedMessage(x, b, readAt.plus(it + 1L, ChronoUnit.MINUTES)) }
             withChat { unreadFor(tokA, x) shouldBe 3 }
         } finally {
@@ -385,19 +387,24 @@ class ChatUnreadRouteTest : StringSpec({
         val (a, tokA) = seedUser()
         val (b, _) = seedUser()
         val (c, _) = seedUser()
+        val (d, _) = seedUser()
         try {
             val callerBlocked = conv(a, b)
             val partnerBlocked = conv(a, c)
+            val unblocked = conv(a, d)
             seedMessages(callerBlocked, b, 3)
             seedMessages(partnerBlocked, c, 3)
+            seedMessages(unblocked, d, 2)
             seedBlock(a, b) // the caller blocked the partner
             seedBlock(c, a) // the partner blocked the caller
             withChat {
                 unreadFor(tokA, callerBlocked) shouldBe 0
                 unreadFor(tokA, partnerBlocked) shouldBe 0
+                // Control: the caller's blocks zero only the blocked pairs, not every conversation.
+                unreadFor(tokA, unblocked) shouldBe 2
             }
         } finally {
-            cleanup(a, b, c)
+            cleanup(a, b, c, d)
         }
     }
 
@@ -558,7 +565,7 @@ class ChatUnreadRouteTest : StringSpec({
         }
     }
 
-    "a partner message after the mark counts again" {
+    "a partner message after the mark counts again and the next mark clears it" {
         val (a, tokA) = seedUser()
         val (b, _) = seedUser()
         try {
@@ -568,6 +575,9 @@ class ChatUnreadRouteTest : StringSpec({
                 patchRead(tokA, x.toString()).status shouldBe HttpStatusCode.NoContent
                 seedMessage(x, b)
                 unreadFor(tokA, x) shouldBe 1
+                // The second mark must ADVANCE the non-NULL last_read_at, not just set it once.
+                patchRead(tokA, x.toString()).status shouldBe HttpStatusCode.NoContent
+                unreadFor(tokA, x) shouldBe 0
             }
         } finally {
             cleanup(a, b)
@@ -579,12 +589,15 @@ class ChatUnreadRouteTest : StringSpec({
         val (b, _) = seedUser()
         try {
             val x = conv(a, b)
+            val past = Instant.now().minus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
+            setLastReadAt(x, a, past)
             withChat {
                 patchRead(tokA, x.toString()).status shouldBe HttpStatusCode.NoContent
                 val first = lastReadAt(x, a)
-                first shouldNotBe null
+                // A past value moves forward to the server clock.
+                first!! shouldBeGreaterThan past
                 patchRead(tokA, x.toString()).status shouldBe HttpStatusCode.NoContent
-                lastReadAt(x, a)!! shouldBeGreaterThanOrEqualTo first!!
+                lastReadAt(x, a)!! shouldBeGreaterThanOrEqualTo first
                 // A value ahead of the server clock is kept (GREATEST), never pulled back to NOW().
                 val future = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
                 setLastReadAt(x, a, future)

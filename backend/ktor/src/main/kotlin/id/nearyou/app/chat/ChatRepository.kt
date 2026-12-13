@@ -36,8 +36,9 @@ const val UNREAD_COUNT_CAP: Int = 100
  * Lint note: the unread CASE reads `users` and `chat_messages`, and the query passes `BlockExclusionJoinRule` only
  * because that CASE carries the bidirectional `user_blocks` pair. Any further protected-table read added here (a
  * last-message preview, say) needs its own block AND shadow-ban predicate: the rule will not flag its absence.
+ *
+ * `internal`: ChatUnreadRouteTest plans it to pin the unread subquery's index condition.
  */
-// internal: ChatUnreadRouteTest plans it to pin the unread subquery's index condition.
 internal val CONVERSATION_LIST_SELECT: String =
     """
     SELECT c.id AS conv_id,
