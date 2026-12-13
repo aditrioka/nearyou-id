@@ -3,22 +3,30 @@ package id.nearyou.app.auth
 import id.nearyou.app.network.HttpClientFactory
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
+import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.HttpRequestData
+import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
+import kotlinx.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -26,6 +34,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
 
 private const val PAST_EPOCH = 1_000L
 private const val REFRESH_OK_BODY =
@@ -412,4 +421,120 @@ class TokenRefresherTest {
             assertNotNull(settled, "invalidateRejected must not hang on a refresh cancelled mid-round-trip")
             assertEquals(1, store.clearCount, "the store still holds the rejected token, so the session is invalidated")
         }
+
+    /**
+     * #673, the staging sign-out. The first refresh lands on a Cloud Run cold start: the server rotates the token, but
+     * answers 16 s in, after the client's 15 s request timeout. Before #673 the client kept the rotated token, and its next
+     * refresh, 22 min later, was reuse detection: the family was revoked and the user signed out everywhere.
+     */
+    @Test
+    fun refreshAnsweredAfterTheTimeout_isRetriedInsideTheOverlap_soTheNextRefreshIsNotReuse() =
+        runTest {
+            val server = RotatingRefreshServer(backgroundScope, now = { testScheduler.currentTime }, readyAt = 16_000)
+            val store = InMemoryTokenStore(TokenPair("at-0", server.issue(), PAST_EPOCH))
+            val invalidator = SessionInvalidator(store)
+            // The real factory, so the production 15 s HttpTimeout applies; the engine runs on virtual time.
+            val httpClient =
+                HttpClientFactory.create(
+                    apiBaseUrl = "http://test.local",
+                    tokenStore = store,
+                    sessionInvalidator = invalidator,
+                    engine =
+                        MockEngine(
+                            MockEngineConfig().apply {
+                                dispatcher = StandardTestDispatcher(testScheduler)
+                                addHandler { request -> with(server) { handle(request) } }
+                            },
+                        ),
+                    installLogging = false,
+                )
+            val refresher = TokenRefresher(store, invalidator) { testScheduler.currentTime }
+
+            // A proactive and a reactive refresh at the same resume, as on the phone.
+            val firstRound = List(2) { async { runCatching { refresher.refresh(httpClient) } } }.awaitAll()
+            val postsInFirstRound = server.refreshPosts
+            delay(22.minutes)
+            val later = refresher.refresh(httpClient)
+
+            assertFalse(server.familyRevoked, "the replay after the overlap revoked the refresh-token family")
+            assertNotNull(later, "the refresh 22 min later is accepted")
+            assertEquals(0, store.clearCount, "the session is never invalidated")
+            assertTrue(firstRound.all { it.getOrNull() != null }, "both callers get the retried pair: $firstRound")
+            assertEquals(2, postsInFirstRound, "one shared refresh: the lost POST plus one retry, not one per caller")
+        }
+
+    @Test
+    fun refreshFailingInTransitTwice_propagates_keepsTokens_andPostsTwice() =
+        runTest {
+            var refreshCalls = 0
+            val original = TokenPair("at-stale", "rt-Y", PAST_EPOCH)
+            val store = InMemoryTokenStore(original)
+            val invalidator = SessionInvalidator(store)
+            val httpClient =
+                client(store, invalidator) {
+                    refreshCalls++
+                    throw IOException("connection reset")
+                }
+            val refresher = TokenRefresher(store, invalidator) { 0L }
+
+            assertFailsWith<IOException> { refresher.refresh(httpClient) }
+
+            assertEquals(2, refreshCalls, "one immediate retry, no retry loop")
+            assertEquals(0, store.clearCount, "a transport failure never invalidates")
+            assertEquals(original, store.read(), "the token pair is kept")
+        }
+}
+
+/**
+ * A refresh endpoint with `RefreshTokenService.rotate`'s rule: a used token is accepted again within the 30 s overlap;
+ * a later replay is reuse, which revokes the whole family. The server's work runs in [serverScope], so a client that
+ * times out does not undo a rotation (as on Cloud Run). Requests wait until [readyAt] (a cold start).
+ */
+private class RotatingRefreshServer(
+    private val serverScope: CoroutineScope,
+    private val now: () -> Long,
+    private val readyAt: Long,
+) {
+    private var serial = 0
+    private val usedAt = mutableMapOf<String, Long?>()
+
+    var familyRevoked = false
+        private set
+
+    var refreshPosts = 0
+        private set
+
+    fun issue(): String = "rt-${++serial}".also { usedAt[it] = null }
+
+    suspend fun MockRequestHandleScope.handle(request: HttpRequestData): HttpResponseData {
+        refreshPosts++
+        val token = REFRESH_TOKEN_FIELD.find((request.body as TextContent).text)!!.groupValues[1]
+        val issued =
+            serverScope
+                .async {
+                    delay(readyAt - now())
+                    rotate(token)
+                }.await()
+        return if (issued == null) {
+            respond("""{"error":{"code":"token_reuse_detected"}}""", HttpStatusCode.Unauthorized, JSON_CT)
+        } else {
+            respond("""{"access_token":"at-$issued","refresh_token":"$issued","expires_in":900}""", HttpStatusCode.OK, JSON_CT)
+        }
+    }
+
+    private fun rotate(token: String): String? {
+        if (familyRevoked || token !in usedAt) return null
+        val used = usedAt[token]
+        if (used != null && now() - used > OVERLAP_MILLIS) {
+            familyRevoked = true
+            return null
+        }
+        usedAt[token] = now()
+        return issue()
+    }
+
+    private companion object {
+        const val OVERLAP_MILLIS = 30_000L
+        val REFRESH_TOKEN_FIELD = Regex(""""refresh_token":"([^"]+)"""")
+    }
 }

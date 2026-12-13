@@ -140,9 +140,9 @@ object HttpClientFactory {
             }
 
             // Idempotent GETs only (docs/11 §2.6): IO failures + 5xx retry twice
-            // with exponential backoff. Writes (POST/PATCH/DELETE — incl. the
-            // token-refresh POST) are NEVER auto-retried; 401s flow to the Auth
-            // plugin untouched.
+            // with exponential backoff. Writes (POST/PATCH/DELETE) are NEVER
+            // auto-retried here; 401s flow to the Auth plugin untouched. The
+            // token-refresh POST's single in-transit retry lives in TokenRefresher (#673).
             install(HttpRequestRetry) {
                 maxRetries = 2
                 retryIf { request, response ->
