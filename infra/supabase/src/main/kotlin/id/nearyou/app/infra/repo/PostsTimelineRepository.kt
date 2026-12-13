@@ -31,7 +31,21 @@ data class TimelineRow(
     // are unaffected. The route maps this to the public delivery URL via the shared builder; the
     // raw id never reaches the wire.
     val imageId: String? = null,
+    // The post's most recent `post_edits.edited_at` (timeline-card-edited-badge), or null when never edited.
+    // Projected via [POST_EDITED_AT_SQL]; defaulted null so existing constructors are unaffected.
+    val editedAt: Instant? = null,
 )
+
+/**
+ * The ONE "is this post edited" source (timeline-card-edited-badge, design D2): the most recent
+ * `post_edits.edited_at` for the outer row aliased `p`, or NULL when the post was never edited. Every query
+ * that feeds the shared post card (Nearby / Following / Global, the profile lists) and the post-detail read
+ * (`single-post-read`) projects it as `$POST_EDITED_AT_SQL AS edited_at`, so a card and its detail never
+ * disagree. Keyed on the already-resolved row, so a post hidden from the viewer yields no edit signal. Never
+ * `posts.updated_at` (not a reliable edited signal). The MAX is a one-row probe on a `post_id`-leading
+ * `post_edits` index, pinned by `PostEditedAtIndexTest`. `post_edits` matches neither raw-read lint rule.
+ */
+const val POST_EDITED_AT_SQL: String = "(SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id)"
 
 interface PostsTimelineRepository {
     /**

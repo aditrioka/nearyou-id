@@ -52,6 +52,8 @@ class JdbcPostsFollowingRepository(
         //  - LEFT JOIN LATERAL for `reply_count` — same sub-scalar shape as Nearby.
         //    Shadow-ban exclusion applied; viewer-block exclusion deliberately NOT
         //    applied (privacy tradeoff; post-replies-v8 design Decision 5).
+        //  - `edited_at` via the shared POST_EDITED_AT_SQL fragment (timeline-card-edited-badge):
+        //    a one-row post_edits index probe per page row, keyed on the resolved p.id.
         //
         // Both user_blocks NOT-IN subqueries are required for BlockExclusionJoinRule.
         //
@@ -76,7 +78,8 @@ class JdbcPostsFollowingRepository(
                            p.image_id,
                            p.created_at,
                            (pl.user_id IS NOT NULL) AS liked_by_viewer,
-                           c.n AS reply_count
+                           c.n AS reply_count,
+                           $POST_EDITED_AT_SQL AS edited_at
                       FROM visible_posts p
                       JOIN users u ON u.id = p.author_id
                       LEFT JOIN post_likes pl ON pl.post_id = p.id AND pl.user_id = ?
@@ -128,6 +131,7 @@ class JdbcPostsFollowingRepository(
                                 replyCount = rs.getInt("reply_count"),
                                 cityName = rs.getString("city_name"),
                                 imageId = rs.getString("image_id"),
+                                editedAt = rs.getTimestamp("edited_at")?.toInstant(),
                             )
                     }
                     return out

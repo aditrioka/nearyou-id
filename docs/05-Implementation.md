@@ -863,16 +863,20 @@ SELECT p.id,
        ST_X(p.display_location::geometry) AS lng,
        ST_Distance(p.display_location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) AS distance_m,
        p.city_name,
+       p.image_id,
+       p.author_hides_distance,
        p.created_at,
        (pl.user_id IS NOT NULL) AS liked_by_viewer,
-       c.n AS reply_count
+       c.n AS reply_count,
+       (SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id) AS edited_at   -- POST_EDITED_AT_SQL
   FROM (
       (   -- visible arm: everyone else's posts — V20 view + bidirectional block exclusion
           SELECT p.id, p.author_id, u.username AS author_username,
                  u.display_name AS author_display_name, p.content,
-                 p.display_location, p.city_name, p.created_at
+                 p.display_location, p.city_name, p.image_id, p.created_at,
+                 (u.hide_distance_opt_in AND u.subscription_status IN ('premium_active', 'premium_billing_retry')) AS author_hides_distance
             FROM visible_posts p          -- auto-hide + soft-delete + author shadow-ban/delete via the V20 view
-            JOIN visible_users u ON u.id = p.author_id   -- author display identity; PK-equality, cardinality-neutral
+            JOIN users u ON u.id = p.author_id   -- raw users: a tombstoned author renders 'Akun Dihapus'; shadow-ban-safe (visible_posts already excluded shadow-banned authors; account-deletion-tombstone)
            WHERE p.author_id <> :viewer_id               -- disjoint from the self arm (UNION ALL stays duplicate-free)
              AND ST_DWithin(p.display_location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography, :radius_m)
              AND p.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = :viewer_id)
@@ -889,7 +893,8 @@ SELECT p.id,
           -- @AllowRawPostsRead-allowlisted, scoped to author_id = :viewer_id.
           SELECT p.id, p.author_id, u.username AS author_username,
                  u.display_name AS author_display_name, p.content,
-                 p.display_location, p.city_name, p.created_at
+                 p.display_location, p.city_name, p.image_id, p.created_at,
+                 (u.hide_distance_opt_in AND u.subscription_status IN ('premium_active', 'premium_billing_retry')) AS author_hides_distance
             FROM posts p
             JOIN users u ON u.id = p.author_id
            WHERE p.author_id = :viewer_id
@@ -922,11 +927,13 @@ SELECT p.id,
        ST_Y(p.display_location::geometry) AS lat,
        ST_X(p.display_location::geometry) AS lng,
        p.city_name,
+       p.image_id,
        p.created_at,
        (pl.user_id IS NOT NULL) AS liked_by_viewer,
-       c.n AS reply_count
+       c.n AS reply_count,
+       (SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id) AS edited_at   -- POST_EDITED_AT_SQL
   FROM visible_posts p          -- auto-hide + soft-delete + author shadow-ban/delete via the V20 view
-  JOIN visible_users u ON u.id = p.author_id   -- author display identity; PK-equality, cardinality-neutral (visible_posts already filters these authors)
+  JOIN users u ON u.id = p.author_id   -- raw users: a tombstoned author renders 'Akun Dihapus'; shadow-ban-safe (visible_posts already excluded shadow-banned authors; account-deletion-tombstone)
   LEFT JOIN post_likes pl ON pl.post_id = p.id AND pl.user_id = :viewer_id
   LEFT JOIN LATERAL (
       SELECT COUNT(*) AS n
@@ -953,16 +960,18 @@ SELECT p.id,
        ST_Y(p.display_location::geometry) AS lat,
        ST_X(p.display_location::geometry) AS lng,
        p.city_name,
+       p.image_id,
        p.created_at,
        (pl.user_id IS NOT NULL) AS liked_by_viewer,
-       c.n AS reply_count
+       c.n AS reply_count,
+       (SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id) AS edited_at   -- POST_EDITED_AT_SQL
   FROM (
       (   -- visible arm: everyone else's posts — V20 view + bidirectional block exclusion
           SELECT p.id, p.author_id, u.username AS author_username,
                  u.display_name AS author_display_name, p.content,
-                 p.display_location, p.city_name, p.created_at
+                 p.display_location, p.city_name, p.image_id, p.created_at
             FROM visible_posts p
-            JOIN visible_users u ON u.id = p.author_id   -- author display identity; PK-equality, cardinality-neutral
+            JOIN users u ON u.id = p.author_id   -- raw users: a tombstoned author renders 'Akun Dihapus'; shadow-ban-safe (visible_posts already excluded shadow-banned authors; account-deletion-tombstone)
            WHERE p.author_id <> :viewer_id               -- disjoint from the self arm
              AND p.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = :viewer_id)
              AND p.author_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = :viewer_id)
@@ -975,7 +984,7 @@ SELECT p.id,
           -- block's annotations — same predicate rationale, no spatial filter on Global)
           SELECT p.id, p.author_id, u.username AS author_username,
                  u.display_name AS author_display_name, p.content,
-                 p.display_location, p.city_name, p.created_at
+                 p.display_location, p.city_name, p.image_id, p.created_at
             FROM posts p
             JOIN users u ON u.id = p.author_id
            WHERE p.author_id = :viewer_id
@@ -997,6 +1006,8 @@ SELECT p.id,
  LIMIT 31;  -- page-size 30 + one probe row for next_cursor
 ```
 
+**Edited indicator** (`timeline-card-edited-badge`). Every query above, the profile lists below and the `single-post-read` header read project `edited_at` from ONE shared scalar fragment, `POST_EDITED_AT_SQL` in `infra/supabase/.../PostsTimelineRepository.kt`: `(SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id)`. It is keyed on the already-resolved outer row, so a hidden post yields no edit signal, and it is never `posts.updated_at`. It is a one-row probe on a `post_id`-leading `post_edits` index (§ Post Edit History; pinned by `PostEditedAtIndexTest`), with no new index and no `posts` column. The wire key is bare camelCase `editedAt` (ISO-8601), omitted when the post was never edited.
+
 **Profile post lists** (`profile-post-tabs`) — mirror `infra/supabase/src/main/kotlin/id/nearyou/app/infra/repo/JdbcProfilePostsRepository.kt`; update both when changing the canonical shape. Keyset `(created_at DESC, id DESC)` (liked list: `(liked_at DESC, id DESC)`), 30 per page (the repository reads 31 to detect `nextCursor`), no coordinates selected. Read-only and **not rate-limited** (operator decision 2026-12-06), so they do not count against the timeline-read budget. No new index: the author list and the header count ride `posts_author_idx` (V20); the liked list rides `post_likes_user_idx (user_id, created_at DESC)` (V7).
 
 `GET /api/v1/users/{user_id}/posts` — another user's posts. The route first resolves access over `visible_users`: unknown / shadow-banned / soft-deleted / blocked in either direction → the constant 404 `user_not_found` body (byte-identical to the profile read); effectively private and not followed → 403 `profile_private`. Then:
@@ -1006,7 +1017,8 @@ SELECT p.id, p.author_id, u.username AS author_username, u.display_name AS autho
        p.content, p.city_name, p.image_id, p.created_at,
        (pl.user_id IS NOT NULL) AS liked_by_viewer,
        (SELECT COUNT(*) FROM post_replies pr JOIN visible_users vu ON vu.id = pr.author_id
-         WHERE pr.post_id = p.id AND pr.deleted_at IS NULL) AS reply_count
+         WHERE pr.post_id = p.id AND pr.deleted_at IS NULL) AS reply_count,
+       (SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id) AS edited_at   -- POST_EDITED_AT_SQL
   FROM visible_posts p
   JOIN visible_users u ON u.id = p.author_id
   LEFT JOIN post_likes pl ON pl.post_id = p.id AND pl.user_id = :viewer_id
@@ -1025,7 +1037,8 @@ When `:target_id = :viewer_id` the route takes the **own-content path** instead 
 `GET /api/v1/user/liked-posts` — the caller's liked posts, the viewer-aware two-arm shape of Global, keyed on the like time:
 
 ```sql
-SELECT p.*, TRUE AS liked_by_viewer, (/* Global reply counter */) AS reply_count
+SELECT p.*, TRUE AS liked_by_viewer, (/* Global reply counter */) AS reply_count,
+       (/* POST_EDITED_AT_SQL */) AS edited_at
   FROM (
       (SELECT p.id, p.author_id, u.username AS author_username, u.display_name AS author_display_name,
               p.content, p.city_name, p.image_id, p.created_at, pl.created_at AS liked_at

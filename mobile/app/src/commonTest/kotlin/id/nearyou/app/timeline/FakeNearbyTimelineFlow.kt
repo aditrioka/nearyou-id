@@ -95,6 +95,7 @@ fun fakeNearbyPost(
     createdAt: String = "2026-05-31T10:00:00Z",
     likedByViewer: Boolean = false,
     replyCount: Int = 2,
+    editedAt: String? = null,
 ): NearbyPostDto =
     NearbyPostDto(
         id = id,
@@ -109,4 +110,5 @@ fun fakeNearbyPost(
         createdAt = createdAt,
         likedByViewer = likedByViewer,
         replyCount = replyCount,
+        editedAt = editedAt,
     )

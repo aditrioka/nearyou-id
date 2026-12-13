@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -71,6 +72,7 @@ import id.nearyou.app.timeline.NearbyTimelineFlow
 import id.nearyou.app.timeline.NearbyTimelineOutcome
 import id.nearyou.app.timeline.fakeGlobalPost
 import id.nearyou.app.ui.components.POST_CARD_DELETE_ITEM_TAG
+import id.nearyou.app.ui.components.POST_CARD_EDITED_LABEL_TAG
 import id.nearyou.app.ui.components.POST_CARD_KEBAB_TAG
 import id.nearyou.app.ui.components.POST_CARD_REPORT_ITEM_TAG
 import kotlinx.coroutines.CompletableDeferred
@@ -549,6 +551,36 @@ class ProfileScreenTest {
             onNodeWithTag(PROFILE_TAB_LIKED_TAG).assertIsNotSelected()
             assertEquals(listOf<Pair<String, String?>>("self-1" to null), postsFake.userPostsCalls)
             assertEquals(emptyList(), postsFake.likedPostsCalls)
+        }
+
+    // timeline-card-edited-badge: the Postingan tab reuses the Global card model, so an edited post shows "Diedit".
+    @Test
+    fun postinganTab_showsTheDieditLabel_onlyOnTheEditedPost() =
+        runComposeUiTest {
+            installKoin(
+                selfLoaded(),
+                posts =
+                    FakeProfilePostsFlow(
+                        userPosts =
+                            page(
+                                fakeGlobalPost(
+                                    id = "p1",
+                                    content = "EDITED_POST",
+                                    authorUserId = "self-1",
+                                    editedAt = "2026-05-31T11:00:00Z",
+                                ),
+                                fakeGlobalPost(id = "p2", content = "PLAIN_POST", authorUserId = "self-1"),
+                            ),
+                    ),
+            )
+            setContent { SelfProfile() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("PLAIN_POST").fetchSemanticsNodes().isNotEmpty() }
+            onAllNodesWithTag(POST_CARD_EDITED_LABEL_TAG, useUnmergedTree = true).assertCountEquals(1)
+            onNode(
+                hasTestTag(PROFILE_POST_CARD_TAG) and hasAnyDescendant(hasText("EDITED_POST")) and
+                    hasAnyDescendant(hasTestTag(POST_CARD_EDITED_LABEL_TAG)),
+                useUnmergedTree = true,
+            ).assertExists()
         }
 
     @Test

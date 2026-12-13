@@ -42,6 +42,7 @@ import id.nearyou.resources.generated.resources.post_card_action_reply
 import id.nearyou.resources.generated.resources.post_card_like_state_liked
 import id.nearyou.resources.generated.resources.post_card_like_state_not_liked
 import id.nearyou.resources.generated.resources.post_delete_action
+import id.nearyou.resources.generated.resources.post_edit_edited_label
 import id.nearyou.resources.generated.resources.post_image_alt
 import id.nearyou.resources.generated.resources.profile_actions_menu_description
 import id.nearyou.resources.generated.resources.profile_block_action
@@ -88,6 +89,10 @@ const val POST_CARD_REPORT_ITEM_TAG: String = "postCardReportItem"
 /** Test tag on the kebab menu's "Blokir @{username}" item (`timeline-card-block-kebab`). */
 const val POST_CARD_BLOCK_ITEM_TAG: String = "postCardBlockItem"
 
+/** Test tag on the "Diedit {relative time}" label (`timeline-card-edited-badge`) — present only when
+ *  `editedAt != null`, so a test can assert it shows on an edited post and is absent on an unedited one. */
+const val POST_CARD_EDITED_LABEL_TAG: String = "postCardEditedLabel"
+
 /**
  * The display-only model the shared post card renders (`mobile-post-card` capability). Carries
  * ONLY display fields: deliberately NO author UUID and NO raw `latitude`/`longitude`, so the card
@@ -109,6 +114,9 @@ data class PostCardModel(
     // (null = text-only post). NOT PII (the image path carries no location). When non-null the card renders
     // a Coil AsyncImage below the content; when null the card is byte-identical to the pre-image baseline.
     val imageUrl: String? = null,
+    // timeline-card-edited-badge: the ISO-8601 time of the post's most recent edit (null = never edited). When
+    // non-null the card renders the post-detail "Diedit {relative time}" label; when null the card is unchanged.
+    val editedAt: String? = null,
 )
 
 /**
@@ -123,6 +131,10 @@ data class PostCardModel(
  * - Location meta row: coral `locationPin` pin + `city_name` (when non-empty) + the distance via
  *   `DistanceRenderer.render` (when [PostCardModel.distanceM] is non-null). The whole row
  *   (including the pin) is omitted when there is no city AND no distance — no orphan pin.
+ * - The edited label (`timeline-card-edited-badge`): "Diedit {relative time}" when
+ *   [PostCardModel.editedAt] is non-null — the post-detail label mirrored (same string, sentence-form
+ *   age, `bodySmall` / `primary`). Not its own tap target: the card tap opens the detail, where the
+ *   label opens "Riwayat edit".
  * - The **action row** (`mobile-inline-post-actions`, frame 1): a reply affordance (icon +
  *   `reply_count` as ONE tappable unit → [onReplyShortcut]) and a like affordance (icon only —
  *   filled + `locationPin` when liked, outlined + muted otherwise → [onToggleLike]). Real controls:
@@ -230,6 +242,20 @@ fun PostCard(
                 distanceM = model.distanceM,
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             )
+            // timeline-card-edited-badge (design D6): the post-detail "Diedit {relative time}" label mirrored —
+            // same string, sentence-form age and style, below the location meta row (4 dp, the post-detail gap;
+            // 12 dp under the content when the meta row is omitted). No clickable of its own: a tap falls
+            // through to the whole-card onOpen, which lands on the detail where the label opens the history.
+            val editedAt = model.editedAt
+            if (editedAt != null) {
+                val hasLocationMeta = model.cityName.isNotBlank() || model.distanceM != null
+                Text(
+                    text = stringResource(Res.string.post_edit_edited_label, relativeAgeLabel(editedAt, form = RelativeAgeForm.SENTENCE)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = if (hasLocationMeta) 4.dp else 12.dp).testTag(POST_CARD_EDITED_LABEL_TAG),
+                )
+            }
             // The action row per mockup frame 1 (mobile-inline-post-actions): reply affordance FIRST
             // (icon + count, ONE tappable unit), then the like affordance. The mockup's middle `send`
             // action is deliberately ABSENT (chat isn't built — the deferred requirement is the chat

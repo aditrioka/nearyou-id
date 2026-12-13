@@ -2,6 +2,7 @@ package id.nearyou.app.user
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.admin.postedits.PostEditsTestSupport
 import id.nearyou.app.auth.configureUserJwt
 import id.nearyou.app.auth.jwt.JwtIssuer
 import id.nearyou.app.auth.jwt.RsaKeyLoader
@@ -696,6 +697,33 @@ class ProfilePostsRoutesTest : StringSpec({
             }
         } finally {
             cleanup(v, replier, banned)
+        }
+    }
+
+    "editedAt — the latest edit on edited posts in all three lists, absent on a never-edited post (timeline-card-edited-badge)" {
+        val v = seedUser()
+        val t = seedUser()
+        try {
+            val ownEdited = seedPost(v.id, t0)
+            val ownUnedited = seedPost(v.id, t0.plusSeconds(10))
+            val otherEdited = seedPost(t.id, t0.plusSeconds(20))
+            PostEditsTestSupport.seedEdit(dataSource, ownEdited, v.id, "v1", t0.plusSeconds(60))
+            PostEditsTestSupport.seedEdit(dataSource, otherEdited, t.id, "v1", t0.plusSeconds(70))
+            PostEditsTestSupport.seedEdit(dataSource, otherEdited, t.id, "v2", t0.plusSeconds(80))
+            like(v.id, otherEdited, t0.plusSeconds(100))
+            withApp {
+                fun List<JsonObject>.editedAt(id: UUID): String? =
+                    first { it["id"]!!.jsonPrimitive.content == id.toString() }["editedAt"]?.jsonPrimitive?.content
+                val own = call("/api/v1/users/${v.id}/posts", v.token).second.obj().posts()
+                own.editedAt(ownEdited) shouldBe t0.plusSeconds(60).toString()
+                own.editedAt(ownUnedited) shouldBe null
+                val liked = call("/api/v1/user/liked-posts", v.token).second.obj().posts()
+                liked.editedAt(otherEdited) shouldBe t0.plusSeconds(80).toString()
+                val author = call("/api/v1/users/${t.id}/posts", v.token).second.obj().posts()
+                author.editedAt(otherEdited) shouldBe t0.plusSeconds(80).toString()
+            }
+        } finally {
+            cleanup(v, t)
         }
     }
 

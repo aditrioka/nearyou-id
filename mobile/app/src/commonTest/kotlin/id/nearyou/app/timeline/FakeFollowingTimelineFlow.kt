@@ -54,6 +54,7 @@ fun fakeFollowingPost(
     createdAt: String = "2026-06-13T10:00:00Z",
     likedByViewer: Boolean = false,
     replyCount: Int = 2,
+    editedAt: String? = null,
 ): FollowingPostDto =
     FollowingPostDto(
         id = id,
@@ -67,4 +68,5 @@ fun fakeFollowingPost(
         createdAt = createdAt,
         likedByViewer = likedByViewer,
         replyCount = replyCount,
+        editedAt = editedAt,
     )

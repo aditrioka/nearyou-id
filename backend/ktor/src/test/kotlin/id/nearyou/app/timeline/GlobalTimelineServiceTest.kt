@@ -2,6 +2,7 @@ package id.nearyou.app.timeline
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.admin.postedits.PostEditsTestSupport
 import id.nearyou.app.auth.configureUserJwt
 import id.nearyou.app.auth.jwt.JwtIssuer
 import id.nearyou.app.auth.jwt.RsaKeyLoader
@@ -30,7 +31,9 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.sql.Date
+import java.time.Instant
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientCN
 
@@ -401,6 +404,34 @@ class GlobalTimelineServiceTest : StringSpec({
             createClient { install(ClientCN) { json() } }
                 .get("/api/v1/timeline/global")
                 .status shouldBe HttpStatusCode.Unauthorized
+        }
+    }
+
+    // timeline-card-edited-badge: editedAt on an edited post, absent on a never-edited one.
+    "editedAt — the latest edit on an edited post, absent on a never-edited post (timeline-card-edited-badge)" {
+        val (viewer, vt) = seedUser()
+        val (author, _) = seedUser()
+        try {
+            val edited = seedPost(author)
+            val unedited = seedPost(author)
+            // Whole-second instants: the wire carries Instant.toString(), so equality is exact (no CI micros drift).
+            val now = Instant.now().truncatedTo(ChronoUnit.SECONDS)
+            PostEditsTestSupport.seedEdit(dataSource, edited, author, "v1", now.minus(2, ChronoUnit.HOURS))
+            PostEditsTestSupport.seedEdit(dataSource, edited, author, "v2", now.minus(1, ChronoUnit.HOURS))
+            withGlobal {
+                val resp =
+                    createClient { install(ClientCN) { json() } }
+                        .get("/api/v1/timeline/global") {
+                            header(HttpHeaders.Authorization, "Bearer $vt")
+                        }
+                val posts = Json.parseToJsonElement(resp.bodyAsText()).jsonObject["posts"]!!.jsonArray.map { it.jsonObject }
+                val editedPost = posts.first { it["id"]!!.jsonPrimitive.content == edited.toString() }
+                Instant.parse(editedPost["editedAt"]!!.jsonPrimitive.content) shouldBe now.minus(1, ChronoUnit.HOURS)
+                editedPost.containsKey("edited_at") shouldBe false
+                posts.first { it["id"]!!.jsonPrimitive.content == unedited.toString() }.containsKey("editedAt") shouldBe false
+            }
+        } finally {
+            cleanup(viewer, author)
         }
     }
 

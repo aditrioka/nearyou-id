@@ -218,7 +218,7 @@ Copy and formatting rules:
   - the post card identity line through the shared `PostIdentityText`, on timeline Nearby / Following / Global, the profile post list, search results and the chat embedded-post card;
   - the post-detail reply row;
   - the Notifikasi row.
-- The **sentence** form is used where the time sits inside a sentence: post-detail "Diposting dari {city}, {time}" / "Diposting {time}", and the post-detail "Diedit {time}" label.
+- The **sentence** form is used where the time sits inside a sentence: post-detail "Diposting dari {city}, {time}" / "Diposting {time}", the post-detail "Diedit {time}" label, and the same "Diedit {time}" label on the shared post card (timeline Nearby / Following / Global and the profile post lists; `timeline-card-edited-badge`).
 
 **Refresh.** A rendered label SHALL re-read its `Clock` once a minute while it stays in composition, so a visible "5 mnt" becomes "6 mnt" without a reload. Leaving composition stops the tick.
 

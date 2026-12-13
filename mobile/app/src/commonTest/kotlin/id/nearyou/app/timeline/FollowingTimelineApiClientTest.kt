@@ -123,6 +123,17 @@ class FollowingTimelineApiClientTest {
             assertFalse(req.url.parameters.contains("radius_m"), "Following load-more has no spatial filter: no radius_m")
         }
 
+    // timeline-card-edited-badge: the bare camelCase `editedAt` decodes when present; an absent key is null.
+    @Test
+    fun `editedAt decodes when present and is null when absent`() =
+        runTest {
+            val editedBody = MIXED_CASE_BODY.replace(""""reply_count":3}""", """"reply_count":3,"editedAt":"2026-05-31T11:00:00Z"}""")
+            val editedApi = FollowingTimelineApiClient(client { respond(editedBody, HttpStatusCode.OK, JSON_HEADERS) })
+            assertEquals("2026-05-31T11:00:00Z", assertIsSuccess(editedApi.fetchFollowing(sessionId = "s")).posts.single().editedAt)
+            val plainApi = FollowingTimelineApiClient(client { respond(MIXED_CASE_BODY, HttpStatusCode.OK, JSON_HEADERS) })
+            assertNull(assertIsSuccess(plainApi.fetchFollowing(sessionId = "s")).posts.single().editedAt)
+        }
+
     @Test
     fun `full post shape parses against the shipped distance-less mixed-case wire`() =
         runTest {

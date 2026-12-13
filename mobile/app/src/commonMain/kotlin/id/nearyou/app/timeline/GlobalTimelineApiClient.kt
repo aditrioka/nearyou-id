@@ -46,6 +46,10 @@ data class GlobalPostDto(
     // TimelineRoutes.kt mixed-case precedent — NOT snake_case). The backend OMITS it (explicitNulls=false)
     // for a text-only post, so it decodes to null. NOT a raw coordinate — safe to carry/render.
     val imageUrl: String? = null,
+    // timeline-card-edited-badge: the post's most recent edit (ISO-8601), BARE camelCase on the wire (the
+    // single-post-read `editedAt` key). The backend OMITS it (explicitNulls=false) for a never-edited post,
+    // so it decodes to null. Drives the card's "Diedit" label; NOT PII.
+    val editedAt: String? = null,
 )
 
 /**

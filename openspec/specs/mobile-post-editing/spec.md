@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The `mobile-post-editing` capability is the `:mobile:app` surface for the shipped premium post-editing backend (`PATCH /api/v1/posts/{post_id}` + `GET /api/v1/posts/{post_id}/edits`). On the post-detail screen it adds: an Edit affordance for the viewer's own post within the 30-minute window (gated by the server-authoritative `isAuthor` from `single-post-read`), a prefilled edit screen reusing the post-creation content editor, reactive premium gating (a `403 premium_required` raises the "Aktifkan Premium" upsell — no client-side premium flag) with the full edit error-contract mapped to Bahasa Indonesia UX, a "Diedit [relative time]" label driven by the `editedAt` projection, and a screen-local "Riwayat edit" history modal listing the chronological "Versi ke-N" content versions (no location). Post-detail reads this edit state via a `single-post-read` refresh on each resume, degrading silently on failure. The timeline-card edited badge and the chat context-card edit-history navigation are tracked follow-up work, not part of this capability.
+The `mobile-post-editing` capability is the `:mobile:app` surface for the shipped premium post-editing backend (`PATCH /api/v1/posts/{post_id}` + `GET /api/v1/posts/{post_id}/edits`). On the post-detail screen it adds: an Edit affordance for the viewer's own post within the 30-minute window (gated by the server-authoritative `isAuthor` from `single-post-read`), a prefilled edit screen reusing the post-creation content editor, reactive premium gating (a `403 premium_required` raises the "Aktifkan Premium" upsell — no client-side premium flag) with the full edit error-contract mapped to Bahasa Indonesia UX, a "Diedit [relative time]" label driven by the `editedAt` projection, and a screen-local "Riwayat edit" history modal listing the chronological "Versi ke-N" content versions (no location). Post-detail reads this edit state via a `single-post-read` refresh on each resume, degrading silently on failure. The same `editedAt` projection also drives the "Diedit" label on the Nearby, Following, Global and profile-list cards; `mobile-post-card` renders it. The chat context-card edit-history navigation is tracked follow-up work and is not part of this capability.
 ## Requirements
 ### Requirement: The post-detail screen offers an Edit affordance on the viewer's own recent post
 
@@ -186,20 +186,6 @@ The client history DTO MUST bind the endpoint's actual wire keys, which are **sn
 - **WHEN** the `GET /api/v1/posts/{post_id}/edits` call fails
 - **THEN** the modal shows an error state with a retry affordance (not a crash or blank modal)
 
-### Requirement: This change does not add a timeline-card edited indicator
-
-This change SHALL NOT render an edited indicator (a "Diedit" badge) on the Nearby, Following, or Global timeline cards. Surfacing the edited state on timeline cards requires the perf-sensitive timeline queries and DTOs to carry the indicator and is intentionally deferred to a follow-up change that will MODIFY the timeline capabilities. The deferral SHALL be tracked as a `follow-up` issue, not silently dropped.
-
-#### Scenario: Timeline cards carry no edited indicator in this change
-
-- **WHEN** a previously-edited post appears on a Nearby / Following / Global timeline card
-- **THEN** the card shows no "Diedit" badge (the edited surface exists only in post-detail in this change)
-
-#### Scenario: The deferred timeline-card badge is tracked
-
-- **WHEN** this change is implemented
-- **THEN** the timeline-card edited-badge work remains tracked as explicit follow-up work (a filed `follow-up` issue) for a later change to MODIFY the timeline capabilities
-
 ### Requirement: This change does not add chat context-card edit-history navigation
 
 This change SHALL NOT add edit-history navigation or the "post edited after you chatted" banner to chat context cards (the embedded-post surface in chat). That behavior (`docs/03` § Chat Context Card UX; Phase 4 item 14) is deferred to a separate follow-up change and SHALL be tracked as a `follow-up` issue, not silently dropped.
@@ -213,4 +199,20 @@ This change SHALL NOT add edit-history navigation or the "post edited after you 
 
 - **WHEN** this change is implemented
 - **THEN** the chat context-card edit-history navigation remains tracked as explicit follow-up work (a filed `follow-up` issue) for a later change
+
+### Requirement: Timeline cards surface the edited state through the shared post card
+
+The edited state SHALL NOT be a post-detail-only surface. The Nearby, Following and Global timeline cards, and the profile list cards that reuse the same shared card, SHALL show the same "Diedit [relative time]" label as post detail whenever the post has edit history. That label is the `post_edit_edited_label` string with the sentence-form relative age of the most recent edit. Its source SHALL be the per-post `editedAt` that the timeline and profile list reads project (`nearby-timeline`, `following-timeline`, `global-timeline`, `profile-post-lists`). That projection SHALL come from the same shared `MAX(post_edits.edited_at)` fragment that `single-post-read` uses, so a card and its post detail never disagree about whether a post is edited. The card label opens post detail through the whole-card tap; the "Riwayat edit" history stays a post-detail affordance. Rendering is owned by `mobile-post-card` § "The card shows the \"Diedit\" label for an edited post". This supersedes the deferral tracked by issue #338.
+
+#### Scenario: An edited post shows Diedit on its timeline card and on post detail
+
+- **GIVEN** a post with edit history is returned by a Nearby, Following or Global read
+- **WHEN** the feed renders its card and the viewer then opens it
+- **THEN** the card shows the "Diedit" label AND post detail shows the "Diedit" label for the same most recent edit
+
+#### Scenario: A never-edited post shows no Diedit label on its card
+
+- **GIVEN** a post with no edit history is returned by a Nearby, Following or Global read
+- **WHEN** the feed renders its card
+- **THEN** the card shows no "Diedit" label
 

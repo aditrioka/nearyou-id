@@ -62,6 +62,8 @@ class JdbcPostsGlobalRepository(
         //    the viewer's own self-arm rows (counts are public + viewer-independent); viewer-
         //    block exclusion DELIBERATELY NOT applied (privacy tradeoff, same as Nearby /
         //    Following per post-replies-v8 Decision 5).
+        //  - `edited_at` via the shared POST_EDITED_AT_SQL fragment (timeline-card-edited-badge): a
+        //    one-row post_edits index probe on the merged, resolved outer row (self rows included).
         //  - p.city_name projected through each arm (populated by V11 trigger). NULL for
         //    legacy rows + polygon-coverage gaps; HTTP layer maps to "".
         //  - No ST_Contains / no admin_regions JOIN / no ST_DWithin at read time — the
@@ -91,7 +93,8 @@ class JdbcPostsGlobalRepository(
                    p.image_id,
                    p.created_at,
                    (pl.user_id IS NOT NULL) AS liked_by_viewer,
-                   c.n AS reply_count
+                   c.n AS reply_count,
+                   $POST_EDITED_AT_SQL AS edited_at
               FROM (
                   (
                       SELECT p.id, p.author_id, u.username AS author_username,
@@ -171,6 +174,7 @@ class JdbcPostsGlobalRepository(
                                 replyCount = rs.getInt("reply_count"),
                                 cityName = rs.getString("city_name"),
                                 imageId = rs.getString("image_id"),
+                                editedAt = rs.getTimestamp("edited_at")?.toInstant(),
                             )
                     }
                     return out

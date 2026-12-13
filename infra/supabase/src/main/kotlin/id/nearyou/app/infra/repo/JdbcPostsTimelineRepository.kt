@@ -51,6 +51,8 @@ class JdbcPostsTimelineRepository(
         //   viewer's own self-arm rows (counts are public and viewer-independent). Viewer-block
         //   exclusion DELIBERATELY NOT applied (per-viewer count would leak block state;
         //   post-replies-v8 design Decision 5 + spec privacy tradeoff).
+        // - `edited_at` via the shared POST_EDITED_AT_SQL fragment (timeline-card-edited-badge): a
+        //   one-row post_edits index probe on the merged, resolved outer row (self rows included).
         //
         // Lint literal-structure pin (design Decision 6): BlockExclusionJoinRule checks each
         // string template in isolation, so the self arm MUST live in this same template as the
@@ -77,7 +79,8 @@ class JdbcPostsTimelineRepository(
                    p.author_hides_distance,
                    p.created_at,
                    (pl.user_id IS NOT NULL) AS liked_by_viewer,
-                   c.n AS reply_count
+                   c.n AS reply_count,
+                   $POST_EDITED_AT_SQL AS edited_at
               FROM (
                   (
                       SELECT p.id, p.author_id, u.username AS author_username,
@@ -171,6 +174,7 @@ class JdbcPostsTimelineRepository(
                                 cityName = rs.getString("city_name"),
                                 authorHidesDistance = rs.getBoolean("author_hides_distance"),
                                 imageId = rs.getString("image_id"),
+                                editedAt = rs.getTimestamp("edited_at")?.toInstant(),
                             )
                     }
                     return out
