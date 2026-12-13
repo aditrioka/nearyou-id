@@ -1,15 +1,15 @@
 package id.nearyou.app.admin.wordlist
 
+import id.nearyou.app.core.domain.moderation.KeywordMatcher
 import id.nearyou.app.core.domain.moderation.visibleText
-import java.util.Locale
 
 /**
  * Pure (no I/O) normalization + staging + diff for the moderation wordlist editor
  * (`admin-moderation-wordlist-editor`). Entries are normalized to the exact form
  * the `KeywordMatcher` reader compares against (`content-moderation-keyword-lists`):
- * invisible characters removed (`visibleText`), trimmed, lowercased with the Indonesian
- * locale (diacritics preserved), and de-duplicated (the matcher counts DISTINCT
- * keywords, so duplicates are inert).
+ * `KeywordMatcher.normalizeForMatch` (NFKC, invisible characters removed, lowercased with
+ * the Indonesian locale, diacritics preserved), trimmed, and de-duplicated (the matcher
+ * counts DISTINCT keywords, so duplicates are inert).
  */
 object WordlistNormalizer {
     /** Per-entry character ceiling (design D5). */
@@ -18,10 +18,8 @@ object WordlistNormalizer {
     /** Resulting-list size ceiling (design D5) — well above realistic curation. */
     const val MAX_LIST_SIZE: Int = 10_000
 
-    private val ID_LOCALE: Locale = Locale.forLanguageTag("id")
-
-    /** Drop invisible characters, trim, Indonesian-locale lowercase a single token (diacritics preserved). */
-    fun normalizeEntry(raw: String): String = visibleText(raw).trim().lowercase(ID_LOCALE)
+    /** A single token in the matcher's form (`KeywordMatcher.normalizeForMatch`), trimmed. */
+    fun normalizeEntry(raw: String): String = KeywordMatcher.normalizeForMatch(raw).trim()
 
     /** A single add-single entry, normalized; `null` when blank. Taken literally — a
      *  leading `#` is NOT stripped here (that is bulk-import-only syntax, design D5/N1). */

@@ -24,6 +24,7 @@ class WordlistNormalizerTest : StringSpec({
 
     "normalizeEntry drops invisible characters (#621): the stored entry is what the matcher compares" {
         WordlistNormalizer.normalizeEntry(" Ka\u200Bsar\uFEFF ") shouldBe "kasar"
+        WordlistNormalizer.normalizeEntry("\uFF2B\uFF41\uFF53\uFF41\uFF52") shouldBe "kasar" // fullwidth → NFKC
         WordlistNormalizer.normalizeSingle("\u200B\u200D").shouldBeNull()
         WordlistNormalizer.normalizeDirect("kasar\nka\u00ADsar\n\u200B").shouldContainExactly("kasar")
         val parsed = WordlistNormalizer.parseImport("\u200B\n\u200B# note\nka\u200Csar")

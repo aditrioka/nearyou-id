@@ -1,5 +1,7 @@
 package id.nearyou.app.core.domain.moderation
 
+import java.text.Bidi
+import java.text.Normalizer
 import java.util.Locale
 
 /**
@@ -35,10 +37,13 @@ data class MatchResult(
  *    `"abc"` and `"bcd"` because the chain `[0,3]` has start-of-string + end-of-string;
  *    `"xabcdy"` matches neither).
  *  - **Distinct counting** — repeated occurrences of one keyword count once.
- *  - **Invisible-character-blind** — content and keywords are matched as [visibleText]: every
- *    format / default-ignorable character is removed from the working copies first, so
- *    `"an\u200Bjing"` matches `"anjing"`. The caller's content is never changed, and
- *    [MatchResult] carries no offsets, so no span maps back to the original text.
+ *  - **Invisible-character-blind** — content and keywords are matched in [normalizeForMatch] form:
+ *    NFKC, then every format / default-ignorable / non-whitespace control character removed
+ *    ([visibleText]), then lowercased, so `"ka\u200Bsar"` matches `"kasar"`.
+ *  - **Display-order-aware** — content with an explicit bidi control is also matched in display
+ *    order, so letters reversed under a right-to-left override still match the word they show.
+ *  - The caller's content is never changed, and [MatchResult] carries no offsets, so no span maps
+ *    back to the original text.
  *
  * The matcher SHALL NOT mutate the keyword list.
  */
@@ -68,21 +73,65 @@ object KeywordMatcher {
     ): MatchResult {
         if (content.isEmpty() || keywords.isEmpty()) return EMPTY_RESULT
 
-        val loweredContent = visibleText(content).lowercase(ID_LOCALE)
-        val loweredKeywords = keywords.map { visibleText(it).lowercase(ID_LOCALE) }
+        val loweredKeywords = keywords.map { normalizeForMatch(it) }
 
         val automaton = AhoCorasickAutomaton.build(loweredKeywords)
         if (automaton.isEmpty) return EMPTY_RESULT
 
+        // LinkedHashSet preserves first-occurrence order while deduping by normalized keyword
+        // string (so two keyword indices that normalize to the same string also dedupe).
+        val emitted = LinkedHashSet<String>()
+        matchInto(normalizeForMatch(content), automaton, loweredKeywords, emitted)
+        // A bidi override displays its letters reversed, so "<RLO>rasak" shows as "kasar":
+        // match the display order as well (the union counts each keyword once).
+        if (content.any { isBidiControl(it) }) {
+            matchInto(normalizeForMatch(displayOrder(content)), automaton, loweredKeywords, emitted)
+        }
+        if (emitted.isEmpty()) return EMPTY_RESULT
+        return MatchResult(matchedKeywords = emitted.toList(), matchCount = emitted.size)
+    }
+
+    /**
+     * The form content and keywords are compared in: NFKC (content normally arrives NFKC from
+     * `ContentLengthGuard` already; keyword entries may not), [visibleText], then lowercased with
+     * the Indonesian locale. The admin wordlist editor stores entries in this form too.
+     */
+    fun normalizeForMatch(text: String): String =
+        visibleText(Normalizer.normalize(text, Normalizer.Form.NFKC)).lowercase(ID_LOCALE)
+
+    private fun matchInto(
+        loweredContent: String,
+        automaton: AhoCorasickAutomaton,
+        loweredKeywords: List<String>,
+        emitted: LinkedHashSet<String>,
+    ) {
         val rawMatches = collectRawMatches(loweredContent, automaton, loweredKeywords)
-        if (rawMatches.isEmpty()) return EMPTY_RESULT
+        if (rawMatches.isEmpty()) return
 
         // Sort by (startIdx, endIdx). Same startIdx is rare (would require two keywords
         // ending at the same content position with same length — only if the keywords are
         // duplicates, which we dedupe at the LinkedHashSet level downstream).
         rawMatches.sortWith(compareBy({ it.startIdx }, { it.endIdx }))
 
-        return assembleChainsAndEmit(loweredContent, rawMatches, loweredKeywords)
+        assembleChainsAndEmit(loweredContent, rawMatches, loweredKeywords, emitted)
+    }
+
+    /** Explicit bidi embeddings, overrides and isolates (LRE..RLO, LRI..PDI). */
+    private fun isBidiControl(c: Char): Boolean = c in '\u202A'..'\u202E' || c in '\u2066'..'\u2069'
+
+    /** [text] in display order per the Unicode Bidirectional Algorithm: runs reordered, right-to-left runs reversed. */
+    private fun displayOrder(text: String): String {
+        val bidi = Bidi(text, Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT)
+        if (bidi.isLeftToRight) return text
+        val runCount = bidi.runCount
+        val levels = ByteArray(runCount) { bidi.getRunLevel(it).toByte() }
+        val runs =
+            Array<Any>(runCount) {
+                val run = StringBuilder(text.substring(bidi.getRunStart(it), bidi.getRunLimit(it)))
+                if (bidi.getRunLevel(it) % 2 == 1) run.reverse() else run
+            }
+        Bidi.reorderVisually(levels, 0, runs, 0, runCount)
+        return runs.joinToString("")
     }
 
     private fun collectRawMatches(
@@ -122,10 +171,8 @@ object KeywordMatcher {
         loweredContent: String,
         rawMatches: List<RawMatch>,
         loweredKeywords: List<String>,
-    ): MatchResult {
-        // LinkedHashSet preserves first-occurrence order while deduping by lowercased
-        // keyword string (so two keyword indices that lowercase to the same string also dedupe).
-        val emitted = LinkedHashSet<String>()
+        emitted: LinkedHashSet<String>,
+    ) {
         var chainStart = rawMatches[0].startIdx
         var chainMaxEnd = rawMatches[0].endIdx
         val chainBuffer = mutableListOf(rawMatches[0])
@@ -146,8 +193,6 @@ object KeywordMatcher {
             }
         }
         flushChain(loweredContent, chainStart, chainMaxEnd, chainBuffer, loweredKeywords, emitted)
-        if (emitted.isEmpty()) return EMPTY_RESULT
-        return MatchResult(matchedKeywords = emitted.toList(), matchCount = emitted.size)
     }
 
     private fun flushChain(

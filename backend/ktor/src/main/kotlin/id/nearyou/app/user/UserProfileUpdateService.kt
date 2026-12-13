@@ -27,7 +27,7 @@ import kotlin.coroutines.cancellation.CancellationException
  *   variation selectors or Hangul fillers) is `content_empty`; such a bio is stored as `NULL`.
  * - Moderation runs once over both fields, BEFORE any connection is opened (docs/11 §3.2). ZWJ is kept
  *   in the stored text for emoji sequences; the matcher sees through it and every other invisible
- *   character (`KeywordMatcher` matches on `visibleText`, so "an\u200Djing" is checked as "anjing"). A
+ *   character (`KeywordMatcher` matches in `normalizeForMatch` form, so "ka\u200Dsar" is checked as "kasar"). A
  *   profanity `Reject` AND a UU ITE `Flag` both reject the whole save: a profile field has no
  *   hidden/queued state, so a soft-flagged bio would publish while waiting for review (the
  *   username precedent, docs/06 § Profile text moderation). Nothing is written and no

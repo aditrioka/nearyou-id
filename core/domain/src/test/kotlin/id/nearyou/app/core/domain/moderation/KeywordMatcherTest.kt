@@ -11,8 +11,9 @@ import io.kotest.matchers.shouldBe
  *  - overlapping Aho-Corasick suffix-link emission
  *  - Indonesian non-ASCII content lowercased
  *  - long content × many keywords (no quadratic blowup)
- * plus the invisible-character scenarios (#621): zero-width / format / default-ignorable
- * characters inside or around a keyword, or inside a keyword entry, never hide a match.
+ * plus the invisible-character scenarios (#621): zero-width / format / default-ignorable /
+ * control characters inside or around a keyword, or inside a keyword entry, a right-to-left
+ * override, or a fullwidth form never hide a match.
  */
 class KeywordMatcherTest : StringSpec({
 
@@ -167,6 +168,33 @@ class KeywordMatcherTest : StringSpec({
         for (keywords in listOf(listOf("kata"), listOf("kata", "kunci"), listOf("katakunci"))) {
             KeywordMatcher.match("kata\u200Bkunci", keywords) shouldBe KeywordMatcher.match("katakunci", keywords)
         }
+    }
+
+    "A keyword displayed through a right-to-left override still matches (display order)" {
+        // "rasak" under RLO is drawn as "kasar"; the logical text matches too, so both forms are caught.
+        KeywordMatcher.match("lihat \u202Erasak\u202C dong", listOf("kasar")) shouldBe
+            MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+        KeywordMatcher.match("lihat \u202Ekasar\u202C dong", listOf("kasar")) shouldBe
+            MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+        // Natural right-to-left text without an override is left alone.
+        KeywordMatcher.match("\u0633\u0644\u0627\u0645 rasak", listOf("kasar")) shouldBe
+            MatchResult(matchedKeywords = emptyList(), matchCount = 0)
+    }
+
+    "A non-whitespace control character inside a keyword is ignored; whitespace controls stay boundaries" {
+        for (control in listOf("\u0001", "\u001B", "\u007F", "\u0085")) {
+            KeywordMatcher.match("ini ka${control}sar", listOf("kasar")) shouldBe
+                MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+        }
+        KeywordMatcher.match("ka\tsar", listOf("kasar")) shouldBe MatchResult(matchedKeywords = emptyList(), matchCount = 0)
+    }
+
+    "Content and keyword entries are compared in NFKC form (fullwidth letters)" {
+        val fullwidth = "\uFF4B\uFF41\uFF53\uFF41\uFF52"
+        KeywordMatcher.match("ini $fullwidth sekali", listOf("kasar")) shouldBe
+            MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+        KeywordMatcher.match("ini kasar sekali", listOf(fullwidth)) shouldBe
+            MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
     }
 
     "Brackets and parentheses are recognized as word boundaries" {

@@ -14,6 +14,18 @@ class VisibleTextTest : StringSpec({
         visibleText("a\uDB40\uDC20b") shouldBe "ab"
     }
 
+    "drops non-whitespace control characters, keeps the whitespace ones" {
+        visibleText("a\u0000b\u0008c\u001Bd\u007Fe\u0085f\u009Fg") shouldBe "abcdefg"
+        visibleText("a\tb\nc\u000Bd\u000Ce\rf\u001Cg\u001Fh") shouldBe "a\tb\nc\u000Bd\u000Ce\rf\u001Cg\u001Fh"
+    }
+
+    "the ASCII fast path is safe: no printable-ASCII or whitespace-control char is in the class" {
+        val invisible = Regex("[$INVISIBLE_CHAR_CLASS]")
+        for (c in (' '..'~') + ('\t'..'\r')) {
+            invisible.containsMatchIn(c.toString()) shouldBe false
+        }
+    }
+
     "keeps visible text, whitespace and the emoji a ZWJ joins" {
         visibleText("\uD83D\uDC69\u200D\uD83D\uDCBB Raka") shouldBe "\uD83D\uDC69\uD83D\uDCBB Raka"
         visibleText("halo D\u00FCnia, apa kabar?\n") shouldBe "halo D\u00FCnia, apa kabar?\n"

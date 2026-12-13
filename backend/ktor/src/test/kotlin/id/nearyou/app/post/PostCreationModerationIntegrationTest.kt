@@ -257,7 +257,15 @@ class PostCreationModerationIntegrationTest : StringSpec({
 
         withApp(loader) {
             val client = createClient { install(ClientCN) { json() } }
-            for (keyword in listOf("sentinelbadword", "sentinel\\u200Bbadword", "\\u200Bsenti\\u00ADnel\\uFEFFbadword\\u200C")) {
+            // The last one is the keyword reversed under a right-to-left override (drawn as the keyword).
+            val variants =
+                listOf(
+                    "sentinelbadword",
+                    "sentinel\\u200Bbadword",
+                    "\\u200Bsenti\\u00ADnel\\uFEFFbadword\\u200C",
+                    "\\u202Edrowdablenitnes\\u202C",
+                )
+            for (keyword in variants) {
                 val resp =
                     client.post("/api/v1/posts") {
                         header(HttpHeaders.Authorization, "Bearer $token")
