@@ -8,7 +8,9 @@ name: Instrumented test
 #
 # Informational, like device-run: merge-gate is the only required check. Same
 # triggers as device-run.yml: once per PR, the `device-run` label, dispatch; opt a
-# PR out with the `skip-device-run` label.
+# PR out of the automatic run with `skip-device-run`. A draft PR (our sessions keep
+# theirs draft until merge) gets a run only from the `device-run` label: add it on
+# the final head, and remove and re-add it to run again.
 on:
   pull_request:
     branches: [main]

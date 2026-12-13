@@ -5,11 +5,16 @@ name: Device run
 # screenshots/video to the PR. This is the CI side of the "see my change on a
 # device" loop (the local/cloud-sandbox side is scripts/run_on_device.sh).
 #
-# Triggers: once per mobile-touching PR (when it opens or leaves draft), the
-# `device-run` label, and manual dispatch. Quota-aware: Firebase Test Lab's free
-# tier is 5 physical-device runs/day, so pushes to an open PR don't re-run it,
-# superseded runs are cancelled, and it fires only when the PR touches
-# mobile/shared code. Opt a PR out with the `skip-device-run` label.
+# Triggers: once per mobile-touching PR (when it opens non-draft or leaves draft),
+# the `device-run` label, and manual dispatch. Pushes to an open PR don't re-run it:
+# Firebase Test Lab's free tier is ~5 physical-device runs/day.
+#
+# Our sessions keep PRs as draft until merge, so for them the `device-run` label
+# is the normal way to get device evidence: add it once the PR's head is final.
+# To run again on a newer head, remove the label and add it again.
+#
+# Superseded runs are cancelled, and it fires only when the PR touches
+# mobile/shared code. Opt a PR out of the automatic run with `skip-device-run`.
 on:
   pull_request:
     branches: [main]
