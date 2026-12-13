@@ -420,7 +420,7 @@ class DataExportGatherRepository(
         }
 
     // Moderation actions APPLIED to the user. Two allowlisted arms (DATA_EXPORT_MODERATION_ACTIONS_PREDICATE):
-    // a direct enforcement action (target_type='user', DIRECT_ENFORCEMENT_ACTIONS) and a
+    // a direct enforcement action (target_type='user', DIRECT_ENFORCEMENT_LABELS) and a
     // report-queue author enforcement keyed to the queue row whose after_state.user_id names the
     // user (#604; the #496 convention, V41 index). shadow_ban_author, user_shadow_(un)banned,
     // csam_takedown, admin bookkeeping and any future type stay out by default; a queue
@@ -443,7 +443,7 @@ class DataExportGatherRepository(
                                     if (actionType == QUEUE_RESOLVED_ACTION) {
                                         QUEUE_ENFORCEMENT_LABELS.getValue(rs.getString("resolution"))
                                     } else {
-                                        actionType
+                                        DIRECT_ENFORCEMENT_LABELS.getValue(actionType)
                                     },
                                 createdAt = rs.getTimestamp("created_at").toInstant(),
                             ),
@@ -678,16 +678,25 @@ private val QUEUE_ENFORCEMENT_LABELS =
         QueueResolution.BAN_AUTHOR.wire to "user_banned",
     )
 
-/** Direct admin actions that are moderation applied to the user (operator decision,
- *  #604 option A). Allowlist: admin bookkeeping, `csam_takedown`, shadow entries and any
- *  future audit type stay out until deliberately added here. */
-private val DIRECT_ENFORCEMENT_ACTIONS = listOf("user_warned", "user_suspended", "user_banned", "user_unbanned")
+/** Direct actions that are moderation applied to the user → the exported label (operator
+ *  decisions, #604 option A + the suspension auto-expiry). Allowlist: admin bookkeeping,
+ *  `csam_takedown`, `system_privacy_flip_applied`, shadow entries and any future audit type stay
+ *  out until deliberately added here. The worker's auto-expiry reads as the same lift an admin
+ *  unban does. */
+private val DIRECT_ENFORCEMENT_LABELS =
+    mapOf(
+        "user_warned" to "user_warned",
+        "user_suspended" to "user_suspended",
+        "user_banned" to "user_banned",
+        "user_unbanned" to "user_unbanned",
+        "system_unban_applied" to "user_unbanned",
+    )
 
 /** The two moderation-action arms (both bound to the user id). */
 internal val DATA_EXPORT_MODERATION_ACTIONS_PREDICATE =
     """
     (target_type = 'user' AND target_id = ?
-        AND action_type IN (${DIRECT_ENFORCEMENT_ACTIONS.joinToString { "'$it'" }}))
+        AND action_type IN (${DIRECT_ENFORCEMENT_LABELS.keys.joinToString { "'$it'" }}))
     OR ((after_state ->> 'user_id') = ?
         AND action_type = '$QUEUE_RESOLVED_ACTION'
         AND (after_state ->> 'resolution') IN (${QUEUE_ENFORCEMENT_LABELS.keys.joinToString { "'$it'" }}))

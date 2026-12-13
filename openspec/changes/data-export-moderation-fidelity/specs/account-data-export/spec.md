@@ -46,7 +46,7 @@ Scope-matrix reads are own-content raw reads — they intentionally read the use
 
 The "moderation actions applied to the user" category SHALL be read from `admin_actions_log` with two arms, both bound to the requester's id. Both arms are allowlists, so any audit type not named here stays out until deliberately added (operator decision 2026-12-13):
 
-- **Direct**: `target_type = 'user' AND target_id = {id} AND action_type IN ('user_warned', 'user_suspended', 'user_banned', 'user_unbanned')`. Admin bookkeeping (`subscription_grace_expedite`, `referral_manual_grant`, `privacy_flip_resolved`, `username_flag_resolved`), `csam_takedown`, `user_shadow_banned` and `user_shadow_unbanned` MUST NOT appear, even though they are logged against the user.
+- **Direct**: `target_type = 'user' AND target_id = {id} AND action_type IN ('user_warned', 'user_suspended', 'user_banned', 'user_unbanned', 'system_unban_applied')`. A suspension that ends on its own (`system_unban_applied`, written by the suspension-unban worker) SHALL be exported as `user_unbanned`, the same lift an admin unban gives. Admin bookkeeping (`subscription_grace_expedite`, `referral_manual_grant`, `privacy_flip_resolved`, `username_flag_resolved`), the premium-lapse privacy flip (`system_privacy_flip_applied`), `csam_takedown`, `user_shadow_banned` and `user_shadow_unbanned` MUST NOT appear, even though they are logged against the user.
 - **Report queue**: `action_type = 'moderation_queue_resolved' AND (after_state ->> 'user_id') = {id} AND (after_state ->> 'resolution') IN ('suspend_author_7d', 'ban_author')`. This arm uses the `after_state.user_id` convention: a queue author resolution names the enforced author in `after_state.user_id`.
 
 The queue arm's resolution filter SHALL be an allowlist. `shadow_ban_author`, the content-only resolutions (`keep` / `hide`, which carry no `user_id`), and any resolution not on the list MUST NOT appear.
@@ -98,6 +98,11 @@ The read SHALL be index-served: the direct arm by `admin_actions_target_idx` and
 - **GIVEN** `admin_actions_log` rows with `target_type = 'user'`, `target_id = A` for `user_warned`, `csam_takedown`, `user_suspended`, `subscription_grace_expedite`, `referral_manual_grant`, `privacy_flip_resolved`, `username_flag_resolved`, `user_banned`, `user_unbanned` (in that order)
 - **WHEN** `A`'s export is gathered
 - **THEN** the moderation actions are exactly `user_warned`, `user_suspended`, `user_banned`, `user_unbanned`
+
+#### Scenario: A suspension that expires on its own appears as user_unbanned
+- **GIVEN** `A` was suspended (`user_suspended`) AND the suspension elapsed
+- **WHEN** the suspension-unban worker lifts it AND a `system_privacy_flip_applied` row is logged against `A` AND `A`'s export is gathered
+- **THEN** the moderation actions are exactly `user_suspended`, `user_unbanned`
 
 #### Scenario: Appeal decisions and deletion expedites are not moderation actions
 - **GIVEN** `appeal_approved`, `appeal_rejected` and `deletion_request_expedited` rows whose `after_state.user_id` is `A`

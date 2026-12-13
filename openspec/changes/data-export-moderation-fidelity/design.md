@@ -58,11 +58,11 @@ The test plans `DATA_EXPORT_MODERATION_ACTIONS_PREDICATE`, the exact production 
 
 ### D6 — Direct arm is an allowlist too (operator decision 2026-12-13, option A)
 
-The direct arm was a denylist over every audit row with `target_type = 'user'`. Besides enforcement, that covers admin bookkeeping (`subscription_grace_expedite`, `referral_manual_grant`, `privacy_flip_resolved`, `username_flag_resolved`) and `csam_takedown`.
+The direct arm was a denylist over every audit row with `target_type = 'user'`. Besides enforcement, that covers admin bookkeeping (`subscription_grace_expedite`, `referral_manual_grant`, `privacy_flip_resolved`, `username_flag_resolved`) and `csam_takedown`. Two worker-written types sit there too: `system_unban_applied` (a suspension ending on its own) and `system_privacy_flip_applied` (a lapsed premium profile flipped to public).
 - **Bookkeeping** is not "moderation applied to the user", and its effects already have their own categories (subscription history, username history).
 - **`csam_takedown`** matters because a request pending at takedown time is still processed and emailed. The row would tell the uploader that a CSAM detection fired, which conflicts with the legal-preservation posture of the CSAM path.
 
-The operator chose an allowlist: `user_warned`, `user_suspended`, `user_banned`, `user_unbanned`. A future audit type must be added to `DIRECT_ENFORCEMENT_ACTIONS` deliberately. With both arms allowlisted, the trailing `NOT ILIKE '%shadow%'` guard is belt-and-suspenders.
+The operator chose an allowlist: `user_warned`, `user_suspended`, `user_banned`, `user_unbanned`. Review found the first list had missed the two worker types, so the operator decided them separately. `system_unban_applied` joins the allowlist under the `user_unbanned` label: without it, a user whose suspension simply runs out sees the suspension but never its lift. `system_privacy_flip_applied` stays out as a billing consequence, not a sanction. The label map `DIRECT_ENFORCEMENT_LABELS` is the single source for the `IN` list and the exported label, so a future audit type must be added there deliberately. With both arms allowlisted, the trailing `NOT ILIKE '%shadow%'` guard is belt-and-suspenders.
 
 The rejected option B kept the denylist and fixed only the shadow-unban leak.
 

@@ -1,8 +1,10 @@
 package id.nearyou.app.account
 
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.admin.SuspensionUnbanWorker
 import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminAuthTestSupport
+import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import id.nearyou.app.admin.chatredaction.ChatRedactionRepository
 import id.nearyou.app.admin.chatredaction.RedactionOutcome
 import id.nearyou.app.admin.moderation.UserModerationRepository
@@ -16,6 +18,7 @@ import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -250,6 +253,33 @@ class DataExportModerationFidelityTest : StringSpec({
         ).forEach { insertAudit(admin, it, "user", user.toString()) }
 
         actionTypes(user) shouldContainExactly listOf("user_warned", "user_suspended", "user_banned", "user_unbanned")
+    }
+
+    "an auto-expired suspension exports as user_unbanned; the premium privacy flip does not appear" {
+        val admin = seedAdmin()
+        val user =
+            ReportResolutionTestSupport
+                .seedUser(dataSource, isBanned = true, suspendedUntil = Instant.now().minusSeconds(60))
+                .also { seededIds += it }
+        try {
+            insertAudit(admin, "user_suspended", "user", user.toString())
+            // The real worker writes the auto-expiry row (system actor), pinning its action_type.
+            SuspensionUnbanWorker(dataSource).execute().unbannedUserIds shouldContain user
+            insertAudit(admin, "system_privacy_flip_applied", "user", user.toString())
+
+            actionTypes(user) shouldContainExactly listOf("user_suspended", "user_unbanned")
+        } finally {
+            dataSource.connection.use { conn ->
+                conn.withAuditLogImmutabilityBypassed {
+                    conn.prepareStatement(
+                        "DELETE FROM admin_actions_log WHERE action_type = 'system_unban_applied' AND target_id = ?",
+                    ).use { ps ->
+                        ps.setString(1, user.toString())
+                        ps.executeUpdate()
+                    }
+                }
+            }
+        }
     }
 
     "a redacted chat message is exported empty + redacted=true for BOTH participants; others stay intact" {
