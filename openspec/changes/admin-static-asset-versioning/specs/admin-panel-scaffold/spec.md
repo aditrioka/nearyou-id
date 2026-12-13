@@ -10,7 +10,7 @@ The versioned URLs SHALL reach the templates only through the `adminAssets` Pebb
 
 The served bytes SHALL NOT change, so the `htmx.min.js.SHA256SUMS` pin of every file in `admin/static/` still holds. The font that `admin.css` loads is not a template asset and stays unversioned.
 
-A request for an asset SHALL be answered with the asset's current bytes whatever its `v` value: the current version, an older version, or none. The app SHALL NOT add a `Cache-Control` header to any of them; the session gate remains the only `Cache-Control` setter in the admin module.
+A request for an asset SHALL be answered with the asset's current bytes whatever its `v` value. A request with the current `v`, or with no `v`, SHALL get no `Cache-Control` header from the app. A request whose `v` differs from the file's current version SHALL carry exactly one `Cache-Control: no-store`; a file without a version (the font) has no current version, so any `v` on it differs. Without that, during a rollout the HTML from a new revision can send its `?v=<new>` request to an old revision, and Cloudflare would keep the old bytes under the new URL. This guard is the one deliberate exception to the session gate being the only `Cache-Control` setter in the admin module.
 
 #### Scenario: Every rendered admin page links its assets by the current versioned URL
 
@@ -36,8 +36,83 @@ A request for an asset SHALL be answered with the asset's current bytes whatever
 - **WHEN** the versioned URLs are computed against a classpath without the admin assets
 - **THEN** the computation SHALL fail, naming the missing file
 
-#### Scenario: Asset requests get the current bytes and no app Cache-Control
+#### Scenario: A current or absent version stays cacheable; an outdated one is answered no-store
 
 - **WHEN** a client requests each template asset with its current `v`, with an outdated `v`, and with no `v`
 - **THEN** each response SHALL be `200` with the same bytes
-- **AND** none SHALL carry a `Cache-Control` header
+- **AND** the current-`v` and no-`v` responses SHALL carry no `Cache-Control` header
+- **AND** the outdated-`v` response SHALL carry exactly one `Cache-Control` header, with the value `no-store`
+
+#### Scenario: Any version on an unversioned file is answered no-store
+
+- **WHEN** a client requests the font `plus-jakarta-sans-latin.woff2` with a `v` query
+- **THEN** the response SHALL carry `Cache-Control: no-store`
+
+## MODIFIED Requirements
+
+### Requirement: Authenticated admin responses are never stored by the browser
+
+The system SHALL send `Cache-Control: no-store` on every response served by a route inside the `authenticate(ADMIN_AUTH_NAME)` block. That includes:
+- full pages and HTMX fragments;
+- 4xx responses from the CSRF gate, the role gates and input validation;
+- the `POST /admin/logout` redirect.
+
+Each such response SHALL carry exactly one `Cache-Control` header, with the value `no-store`. No admin handler SHALL set its own `Cache-Control`. The header is attached on the success path of the `admin-login` session middleware, after the session validates, so it covers exactly the authenticated subtree.
+
+Without it, a browser can restore a previous admin's page from its back/forward or HTTP cache after logout, without asking the server, which bypasses every role gate.
+
+The admin routes mounted outside the session gate SHALL be exactly these four:
+- `GET /admin`, the redirect to `/admin/`, which carries no content;
+- `GET /admin/login` and `POST /admin/login`, whose form renders no per-admin data;
+- `GET /admin/static/{...}`, the public vendored assets.
+
+None of them is required to carry `no-store`. The bare redirect and the static assets SHALL NOT carry it, so the assets stay cacheable. The one exception is a static asset request that names an asset version other than the current one: it is answered `no-store` per "Admin static asset URLs carry a content version". A new admin route outside the gate SHALL be added to this list deliberately. The unauthenticated 302 to `/admin/login` carries no content and is not required to carry the header.
+
+Some browsers can still restore a page from the back/forward cache despite `no-store`, and a session revoked on the server leaves the cookie in place. As a backstop, the vendored panel script SHALL reload any admin page the browser restores from its back/forward cache, so the session gate answers the page again.
+
+`Cache-Control` is not part of the host-wide security header set. The JWKS endpoint's cache header, owned by `auth-jwt`, and the JSON API are unaffected.
+
+#### Scenario: Every authenticated admin route answers no-store
+
+- **GIVEN** an authenticated session
+- **WHEN** the client requests every route registered inside the `authenticate(ADMIN_AUTH_NAME)` block: each GET as a full page and as an HTMX fragment (`HX-Request: true`), and each state-changing route without a CSRF token (answered `403` by the CSRF gate, or `404` where the handler rejects the placeholder path id first)
+- **THEN** each response SHALL carry exactly one `Cache-Control` header, with the value `no-store`, whatever its status
+
+#### Scenario: A role-gate rejection carries no-store
+
+- **GIVEN** an authenticated `read_only` session
+- **WHEN** the client sends `GET /admin/appeals` (an owner/admin-only page)
+- **THEN** the response SHALL be `403`
+- **AND** it SHALL carry `Cache-Control: no-store`
+
+#### Scenario: The logout redirect carries no-store
+
+- **GIVEN** an authenticated session
+- **WHEN** the client sends `POST /admin/logout` with a valid CSRF token
+- **THEN** the response SHALL be `302` with `Location: /admin/login`
+- **AND** it SHALL carry `Cache-Control: no-store`
+
+#### Scenario: Only the reviewed admin routes sit outside the session gate
+
+- **WHEN** the registered `/admin` routes are enumerated
+- **THEN** the routes outside the `authenticate(ADMIN_AUTH_NAME)` block SHALL be exactly `GET /admin`, `GET /admin/login`, `POST /admin/login` and `GET /admin/static/{...}`
+
+#### Scenario: The bare redirect and the static assets keep their caching
+
+- **WHEN** a client without a session sends `GET /admin` (answered `302` to `/admin/`) and `GET /admin/static/admin.js` (answered `200`)
+- **THEN** neither response SHALL carry `Cache-Control: no-store`
+
+#### Scenario: The panel script reloads a page restored from the back/forward cache
+
+- **WHEN** a client fetches `/admin/static/admin.js`
+- **THEN** the script SHALL register a `pageshow` listener that reloads the page when the event's `persisted` flag is true
+
+#### Scenario: Only the session gate and the asset-version guard set Cache-Control in the admin module
+
+- **WHEN** the admin module's main sources are scanned, outside comments, for a `Cache-Control` reference (e.g. `HttpHeaders.CacheControl`, a header literal, `cacheControl(...)`, `caching =`, `CachingOptions`, the `CachingHeaders` plugin)
+- **THEN** the only matches SHALL be the admin session middleware (`AdminAuthPlugin.kt`) and the static asset version guard (`AdminStaticAssets.kt`)
+
+#### Scenario: The JWKS endpoint is not marked no-store
+
+- **WHEN** a client sends `GET /.well-known/jwks.json`
+- **THEN** the response SHALL NOT carry `Cache-Control: no-store` (its cacheable header stays as `auth-jwt` sets it)

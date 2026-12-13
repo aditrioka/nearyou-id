@@ -16,6 +16,8 @@ import java.io.File
 class AdminStaticAssetsTest : StringSpec({
 
     "the version is stable for the same bytes and changes when one byte changes" {
+        // FIPS 180-2 test vector: SHA-256("abc") = ba7816bf8f01cfea…
+        AdminStaticAssets.version("abc".toByteArray()) shouldBe "ba7816bf8f01"
         val bytes = "body { color: red; }".toByteArray()
         val version = AdminStaticAssets.version(bytes)
         version shouldMatch Regex("[0-9a-f]{12}")
@@ -24,18 +26,23 @@ class AdminStaticAssetsTest : StringSpec({
         AdminStaticAssets.version(changed) shouldNotBe version
     }
 
-    "each template asset URL carries the version of its classpath bytes" {
-        val urls = AdminStaticAssets.versionedUrls()
+    "each template asset URL carries the prefix of its CI-pinned SHA-256" {
+        // The SHA256SUMS manifest is hash-checked against the served files in CI (docs/13 § 4).
+        val pins =
+            checkNotNull(javaClass.classLoader.getResource("admin/static/htmx.min.js.SHA256SUMS"))
+                .readText()
+                .lines()
+                .map { it.trim().split(Regex("\\s+")) }
+                .filter { it.size == 2 }
+                .associate { (hash, file) -> file to hash }
+        val urls = AdminStaticAssets.load().urls
         urls.keys shouldBe AdminStaticAssets.TEMPLATE_ASSETS.toSet()
-        for ((file, url) in urls) {
-            val bytes = checkNotNull(javaClass.classLoader.getResource("admin/static/$file")).readBytes()
-            url shouldBe "/admin/static/$file?v=${AdminStaticAssets.version(bytes)}"
-        }
+        for ((file, url) in urls) url shouldBe "/admin/static/$file?v=${pins.getValue(file).take(12)}"
     }
 
     "a missing asset fails startup instead of rendering a broken link" {
         val empty = object : ClassLoader(null) {}
-        runCatching { AdminStaticAssets.versionedUrls(empty) }.exceptionOrNull()?.message shouldBe
+        runCatching { AdminStaticAssets.load(empty) }.exceptionOrNull()?.message shouldBe
             "admin static asset missing: admin.css"
     }
 

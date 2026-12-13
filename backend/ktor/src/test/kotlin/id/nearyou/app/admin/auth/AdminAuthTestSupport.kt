@@ -62,7 +62,7 @@ object AdminAuthTestSupport {
     val INLINE_SCRIPT_TAG = Regex("""<script(?![^>]*\ssrc=)[^>]*>""")
 
     /** The content-versioned `/admin/static/` URL of each template asset (#671). */
-    val ASSET_URLS: Map<String, String> = AdminStaticAssets.versionedUrls()
+    val ASSET_URLS: Map<String, String> = AdminStaticAssets.load().urls
 
     /** The vendored panel script tag every admin page loads. */
     val ADMIN_JS_TAG = "<script src=\"${ASSET_URLS.getValue("admin.js")}\" defer></script>"

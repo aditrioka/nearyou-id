@@ -296,7 +296,7 @@ fun Application.admin(
 
     // Read once at startup (#671): templates load /admin/static/* only through this
     // global, so a deploy that changes an asset changes its URL past every cache.
-    val staticAssetUrls = AdminStaticAssets.versionedUrls()
+    val staticAssets = AdminStaticAssets.load()
     install(Pebble) {
         loader(
             ClasspathLoader().apply {
@@ -305,7 +305,7 @@ fun Application.admin(
         )
         extension(
             object : AbstractExtension() {
-                override fun getGlobalVariables(): Map<String, Any> = mapOf(AdminStaticAssets.PEBBLE_GLOBAL to staticAssetUrls)
+                override fun getGlobalVariables(): Map<String, Any> = mapOf(AdminStaticAssets.PEBBLE_GLOBAL to staticAssets.urls)
             },
         )
     }
@@ -342,8 +342,11 @@ fun Application.admin(
             // Static assets served from the classpath. Public path-traversal-
             // resistant (Ktor's staticResources uses getResource() which
             // does not resolve `..` segments). Inner path /static + outer
-            // route /admin combine to URL /admin/static/<file>.
-            staticResources("/static", AdminStaticAssets.RESOURCE_DIR)
+            // route /admin combine to URL /admin/static/<file>. A request naming an
+            // outdated ?v= is answered no-store so no cache keeps the mismatch (#671 D5).
+            staticResources("/static", AdminStaticAssets.RESOURCE_DIR) {
+                modify { resource, call -> staticAssets.markVersionMismatch(call, resource.path.substringAfterLast('/')) }
+            }
 
             authenticate(ADMIN_AUTH_NAME) {
                 // CSRF gating is performed PER STATE-CHANGING HANDLER via an

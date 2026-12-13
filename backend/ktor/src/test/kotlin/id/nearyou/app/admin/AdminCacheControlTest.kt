@@ -160,20 +160,24 @@ class AdminCacheControlTest : StringSpec({
         }
     }
 
-    "versioned, stale and unversioned asset requests get the same bytes and no app Cache-Control" {
+    "a current or absent asset version is left cacheable; an outdated one is answered no-store" {
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
             for (file in AdminStaticAssets.TEMPLATE_ASSETS) {
                 val bare = client.request("/admin/static/$file")
-                for (path in listOf(AdminAuthTestSupport.ASSET_URLS.getValue(file), "/admin/static/$file?v=000000000000")) {
-                    val res = client.request(path)
-                    withClue(path) {
-                        res.status shouldBe HttpStatusCode.OK
-                        res.body<ByteArray>() shouldBe bare.body<ByteArray>()
-                        res.cacheControl() shouldBe emptyList()
-                    }
+                val current = client.request(AdminAuthTestSupport.ASSET_URLS.getValue(file))
+                val outdated = client.request("/admin/static/$file?v=000000000000")
+                withClue(file) {
+                    listOf(bare, current, outdated).forEach { it.status shouldBe HttpStatusCode.OK }
+                    current.body<ByteArray>() shouldBe bare.body<ByteArray>()
+                    outdated.body<ByteArray>() shouldBe bare.body<ByteArray>()
+                    bare.cacheControl() shouldBe emptyList()
+                    current.cacheControl() shouldBe emptyList()
+                    outdated.cacheControl() shouldBe listOf(AdminAuthProvider.NO_STORE)
                 }
-                withClue(file) { bare.cacheControl() shouldBe emptyList() }
             }
+            // A file with no version (the font) has no current `v` to match.
+            client.request("/admin/static/plus-jakarta-sans-latin.woff2?v=1").cacheControl() shouldBe
+                listOf(AdminAuthProvider.NO_STORE)
         }
     }
 
@@ -186,14 +190,14 @@ class AdminCacheControlTest : StringSpec({
         }
     }
 
-    "only the session gate sets Cache-Control in the admin module" {
+    "only the session gate and the asset-version guard set Cache-Control in the admin module" {
         val setters =
             File("src/main/kotlin/id/nearyou/app/admin").walkTopDown()
                 .filter { it.isFile && it.extension == "kt" }
                 .filter { file -> file.readLines().any { it.isCode() && CACHE_CONTROL_CODE.containsMatchIn(it) } }
                 .map { it.name }
                 .toList()
-        setters shouldBe listOf("AdminAuthPlugin.kt")
+        setters.sorted() shouldBe listOf("AdminAuthPlugin.kt", "AdminStaticAssets.kt")
     }
 })
 
@@ -220,7 +224,7 @@ private val CACHE_CONTROL_CODE = Regex("""(?i)cache-?control|CachingHeaders|Cach
 private fun String.isCode(): Boolean = trimStart().let { !it.startsWith("//") && !it.startsWith("*") && !it.startsWith("/*") }
 
 /** An `/admin/static/...` reference in rendered HTML, up to its closing quote. */
-private val STATIC_REF = Regex("""/admin/static/[^"'\s)>]*""")
+private val STATIC_REF = Regex("""/admin/static/[^"'\s)<>&]*""")
 
 /** The only static URLs a page may render: the template assets at their current version (#671). */
 private val VERSIONED_URLS = AdminAuthTestSupport.ASSET_URLS.values.toList()
