@@ -104,7 +104,7 @@ class DataExportArchiveService {
             )
         files["chat_messages.csv"] =
             csv(
-                listOf("conversation_id", "peer_id_hash", "direction", "content", "created_at"),
+                listOf("conversation_id", "peer_id_hash", "direction", "content", "created_at", "redacted"),
                 bundle.chatMessages.map {
                     listOf(
                         it.conversationId.toString(),
@@ -112,6 +112,7 @@ class DataExportArchiveService {
                         it.direction,
                         it.content.orEmpty(),
                         it.createdAt.toString(),
+                        it.redacted.toString(),
                     )
                 },
             )
@@ -248,9 +249,13 @@ class DataExportArchiveService {
         |  - follows.csv              : daftar mengikuti / pengikut (ID lawan di-hash).
         |  - blocks.csv               : daftar blokir (ID yang diblokir di-hash).
         |  - chat_messages.csv        : pesan yang kamu kirim & terima (ID lawan di-hash).
+        |                               Pesan yang dihapus moderator: kolom content kosong
+        |                               dan redacted = true.
         |  - reports.csv              : laporan yang kamu ajukan (ID target di-hash).
         |  - notifications.csv        : notifikasi yang kamu terima.
-        |  - moderation_actions.csv   : tindakan moderasi yang diterapkan ke akun kamu.
+        |  - moderation_actions.csv   : tindakan moderasi yang diterapkan ke akun kamu
+        |                               (peringatan, penangguhan, penonaktifan permanen, pemulihan).
+        |                               Hasil banding ada di notifications.csv.
         |  - session_history.csv      : riwayat sesi (90 hari terakhir).
         |  - subscription_history.csv : riwayat langganan Premium.
         |

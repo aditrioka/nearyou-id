@@ -65,6 +65,11 @@
 # Exit codes: 0 pass · 1 assertion failed · 2 usage / mint / prerequisite error.
 set -euo pipefail
 
+# Every response body, the downloaded archive and its headers land in one private dir that is
+# removed on exit: they hold the user's export and a live signed URL, so nothing is left in $TMPDIR.
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
 STAGING_API_BASE="https://api-staging.nearyou.id"
 API_BASE="$STAGING_API_BASE"
 # Canonical staging smoke-test user (smoketest_adi); mirror mint-staging-jwt.sh's default.
@@ -131,8 +136,10 @@ ok "health ready (200)"
 mint() {
     JWT="$("$repo_root/dev/scripts/mint-dev-jwt.sh" "$USER_UUID")"
     [[ -n "$JWT" ]] || { echo "ERROR: JWT mint failed (check KTOR_RSA_PRIVATE_KEY)." >&2; exit 2; }
-    AUTH=(-H "Authorization: Bearer $JWT")
 }
+# curl with the bearer fed on stdin (printf is a builtin, curl reads headers via -H @-), so the
+# JWT never appears in any process's argv.
+acurl() { printf 'Authorization: Bearer %s\n' "$JWT" | curl -H @- "$@"; }
 mint
 ok "JWT minted (${#JWT} chars)"
 echo
@@ -142,8 +149,8 @@ echo
 #    idempotent (same requestId, no 2nd active row).
 #    Wire DTO is camelCase: {requestId, status}.
 # ----------------------------------------------------------------------------
-RESP1=$(mktemp)
-CODE=$(curl -s -o "$RESP1" -w "%{http_code}" --max-time 15 "${AUTH[@]}" -X POST "$API_BASE/api/v1/account/export")
+RESP1=$(mktemp "$WORK/r.XXXXXX")
+CODE=$(acurl -s -o "$RESP1" -w "%{http_code}" --max-time 15 -X POST "$API_BASE/api/v1/account/export")
 [[ "$CODE" == "202" ]] || { cat "$RESP1" >&2; die "POST export → $CODE (want 202)"; }
 REQ_ID=$(jq -r '.requestId' "$RESP1")
 STATUS=$(jq -r '.status' "$RESP1")
@@ -151,8 +158,8 @@ STATUS=$(jq -r '.status' "$RESP1")
 [[ "$STATUS" == "pending" ]] || warn "first POST status=$STATUS (expected pending; a prior request may already be processing)"
 ok "POST export → 202 (requestId=$REQ_ID, status=$STATUS)"
 
-RESP2=$(mktemp)
-CODE=$(curl -s -o "$RESP2" -w "%{http_code}" --max-time 15 "${AUTH[@]}" -X POST "$API_BASE/api/v1/account/export")
+RESP2=$(mktemp "$WORK/r.XXXXXX")
+CODE=$(acurl -s -o "$RESP2" -w "%{http_code}" --max-time 15 -X POST "$API_BASE/api/v1/account/export")
 [[ "$CODE" == "202" ]] || { cat "$RESP2" >&2; die "re-POST export → $CODE (want 202)"; }
 REQ_ID2=$(jq -r '.requestId' "$RESP2")
 [[ "$REQ_ID2" == "$REQ_ID" ]] || die "re-POST returned a DIFFERENT requestId ($REQ_ID2 ≠ $REQ_ID) — idempotency/single-active broken"
@@ -168,7 +175,7 @@ echo
 if [[ "$TRIGGER_WORKER" != "1" ]]; then
     warn "TRIGGER_WORKER=0 — not triggering the worker; waiting for the Cloud Scheduler cadence"
 elif [[ -n "${OIDC_TOKEN:-}" ]]; then
-    WRESP=$(mktemp)
+    WRESP=$(mktemp "$WORK/r.XXXXXX")
     CODE=$(curl -s -o "$WRESP" -w "%{http_code}" --max-time 60 \
         -H "Authorization: Bearer $OIDC_TOKEN" -X POST "$API_BASE/internal/data-export-worker" || true)
     [[ "$CODE" == "200" ]] || { cat "$WRESP" >&2; die "worker POST → $CODE (want 200; 401 = token audience ≠ API base, 403 = principal not allowlisted)"; }
@@ -184,12 +191,12 @@ echo
 # 4. Poll GET /api/v1/account/export until status=ready (bounded). Then assert
 #    downloadExpiresAt ≈ now+24h. Wire DTO: {status, downloadExpiresAt, downloadUrl}.
 # ----------------------------------------------------------------------------
-SRESP=$(mktemp)
+SRESP=$(mktemp "$WORK/r.XXXXXX")
 READY=0
 ST=""
 REMINTED=0
 for ((i = 1; i <= POLL_TRIES; i++)); do
-    CODE=$(curl -s -o "$SRESP" -w "%{http_code}" --max-time 15 "${AUTH[@]}" "$API_BASE/api/v1/account/export" || true)
+    CODE=$(acurl -s -o "$SRESP" -w "%{http_code}" --max-time 15 "$API_BASE/api/v1/account/export" || true)
     # The access JWT lives 15 min, so a cadence wait outlives it: re-mint and poll again. A 401
     # that survives a fresh mint (token_version bump, key rotation) is not expiry: stop.
     if [[ "$CODE" == "401" ]]; then
@@ -233,8 +240,8 @@ echo
 #    the same download_expires_at column, same Instant.toString()), so an earlier run's still-live
 #    notification cannot stand in for one this request never emitted.
 # ----------------------------------------------------------------------------
-NRESP=$(mktemp)
-CODE=$(curl -s -o "$NRESP" -w "%{http_code}" --max-time 15 "${AUTH[@]}" "$API_BASE/api/v1/notifications?limit=50")
+NRESP=$(mktemp "$WORK/r.XXXXXX")
+CODE=$(acurl -s -o "$NRESP" -w "%{http_code}" --max-time 15 "$API_BASE/api/v1/notifications?limit=50")
 [[ "$CODE" == "200" ]] || { cat "$NRESP" >&2; die "GET notifications → $CODE (want 200)"; }
 SIGNED_URL=$(jq -r --arg exp "$EXPIRES" \
     'first(.items[] | select(.type == "data_export_ready" and .body_data.expires_at == $exp) | .body_data.signed_url) // empty' "$NRESP")
@@ -249,8 +256,8 @@ echo
 DL_URL="$SIGNED_URL"
 [[ -n "$DL_URL" && "$DL_URL" != "null" ]] || DL_URL=$(jq -r '.downloadUrl' "$SRESP")
 [[ -n "$DL_URL" && "$DL_URL" != "null" ]] || die "no signed download URL to fetch"
-ZIP=$(mktemp)
-DLHDR=$(mktemp)
+ZIP=$(mktemp "$WORK/r.XXXXXX")
+DLHDR=$(mktemp "$WORK/r.XXXXXX")
 CODE=$(curl -s -o "$ZIP" -D "$DLHDR" -w "%{http_code}" --max-time 60 "$DL_URL")
 [[ "$CODE" == "200" ]] || die "signed URL GET → $CODE (want 200; bucket lifecycle may have already expired it, or TTL drift)"
 CTYPE=$(grep -i '^content-type:' "$DLHDR" | tr -d '\r' | awk '{print $2}' || true)
@@ -283,6 +290,18 @@ OTHER_ENTRIES=$(grep -vxF manifest.json <<<"$ENTRIES")
 [[ "$(sort <<<"$MANIFEST_FILES")" == "$(sort <<<"$OTHER_ENTRIES")" ]] ||
     die "manifest.json files ≠ the archive's other entries: $(setdiff "$MANIFEST_FILES" "$OTHER_ENTRIES")"
 ok "archive has exactly the 16 documented entries; manifest.json lists every other entry"
+
+# Column contracts (account-data-export spec): the chat file carries the trailing `redacted`
+# marker (#659) and the moderation file stays two columns. The exported action labels print for
+# comparison with the user's admin_actions_log rows (direct-action vocabulary only, #604).
+CHAT_HDR=$(unzip -p "$ZIP" chat_messages.csv | sed -n 1p | tr -d '\r')
+[[ "$CHAT_HDR" == "conversation_id,peer_id_hash,direction,content,created_at,redacted" ]] \
+    || die "chat_messages.csv header is '$CHAT_HDR' (expected the trailing redacted column)"
+MOD_CSV=$(unzip -p "$ZIP" moderation_actions.csv | tr -d '\r')
+[[ "$(sed -n 1p <<<"$MOD_CSV")" == "action_type,created_at" ]] \
+    || die "moderation_actions.csv header is '$(sed -n 1p <<<"$MOD_CSV")' (expected action_type,created_at)"
+ok "chat_messages.csv + moderation_actions.csv headers match the spec"
+echo "        moderation actions: $(sed -n '2,$p' <<<"$MOD_CSV" | cut -d, -f1 | paste -sd, - || true)"
 echo
 
 # ----------------------------------------------------------------------------

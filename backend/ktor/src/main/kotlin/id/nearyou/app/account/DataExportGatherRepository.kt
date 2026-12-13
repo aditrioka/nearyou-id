@@ -1,5 +1,6 @@
 package id.nearyou.app.account
 
+import id.nearyou.app.admin.reportqueue.QueueResolution
 import id.nearyou.app.core.domain.lint.AllowActualLocationRead
 import id.nearyou.app.core.domain.lint.AllowMissingBlockJoin
 import id.nearyou.app.core.domain.lint.AllowRawPostsRead
@@ -87,7 +88,12 @@ data class BlockExportRow(
     val createdAt: Instant,
 )
 
-/** A chat message the user sent OR received — CSV. Peer id is HMAC-hashed. */
+/**
+ * A chat message the user sent OR received — CSV. Peer id is HMAC-hashed. A message an admin
+ * redacted carries `content = null` + `redacted = true` for BOTH participants (#659, matching the
+ * chat data plane); the redacted text is masked in SQL and never leaves the database here.
+ * A currently shadow-banned peer's messages are withheld from the recipient (data plane rule).
+ */
 data class ChatMessageExportRow(
     val conversationId: UUID,
     val peerIdHash: String,
@@ -95,6 +101,7 @@ data class ChatMessageExportRow(
     val direction: String,
     val content: String?,
     val createdAt: Instant,
+    val redacted: Boolean,
 )
 
 /** A report the user submitted — CSV. Target id is HMAC-hashed. */
@@ -181,8 +188,10 @@ data class DataExportBundle(
  *
  * EXCLUDED per the matrix + the shadow-ban stealth invariant: reports-received, attestation,
  * admin-audit, CSAM, `rejected_identifiers`, the `users.is_shadow_banned` column itself, and any
- * shadow-ban moderation entry (the `moderation_queue_resolved` rows whose
- * `after_state->>'resolution' = 'shadow_ban_author'` are filtered out of moderation actions).
+ * shadow-ban moderation entry (both moderation-action arms are allowlists — see
+ * [gatherModerationActions]). A chat message an admin redacted is exported NULL-masked with a
+ * `redacted` marker for both participants (#659), and a currently shadow-banned peer's messages
+ * are withheld from the recipient, as in the chat data plane.
  */
 @AllowRawPostsRead(
     "data export own-content — the requester's own posts/replies incl. auto-hidden + " +
@@ -356,9 +365,11 @@ class DataExportGatherRepository(
     ): List<ChatMessageExportRow> =
         conn.prepareStatement(SQL_CHAT).use { ps ->
             // 1 = conversation membership (the INNER JOIN scopes to the user's conversations);
-            // 2 = peer resolution (the OTHER participant). Direction is derived from sender_id.
+            // 2 = peer resolution (the OTHER participant); 3 = the shadow-ban visibility rule's
+            // "own message" arm. Direction is derived from sender_id.
             ps.setObject(1, userId)
             ps.setObject(2, userId)
+            ps.setObject(3, userId)
             ps.executeQuery().use { rs ->
                 buildList {
                     while (rs.next()) {
@@ -372,6 +383,7 @@ class DataExportGatherRepository(
                                 direction = if (rs.getString("sender_id") == userId.toString()) "sent" else "received",
                                 content = rs.getString("content"),
                                 createdAt = rs.getTimestamp("created_at").toInstant(),
+                                redacted = rs.getBoolean("redacted"),
                             ),
                         )
                     }
@@ -407,23 +419,32 @@ class DataExportGatherRepository(
             )
         }
 
-    // Moderation actions APPLIED to the user (admin_actions_log, target_type='user').
-    // Shadow-ban stealth: the load-bearing exclusion is the target_type='user' predicate —
-    // a shadow-ban is logged under target_type='moderation_queue', never 'user', so it is
-    // already out of scope here. The after_state->>'resolution' <> 'shadow_ban_author' and
-    // action_type NOT ILIKE '%shadow_ban%' clauses are belt-and-suspenders. admin_id is NOT selected.
+    // Moderation actions APPLIED to the user. Two allowlisted arms (DATA_EXPORT_MODERATION_ACTIONS_PREDICATE):
+    // a direct enforcement action (target_type='user', DIRECT_ENFORCEMENT_LABELS) and a
+    // report-queue author enforcement keyed to the queue row whose after_state.user_id names the
+    // user (#604; the #496 convention, V41 index). shadow_ban_author, user_shadow_(un)banned,
+    // csam_takedown, admin bookkeeping and any future type stay out by default; a queue
+    // resolution is relabelled to the direct-action vocabulary so the export never reveals that a
+    // report or the queue triggered it. admin_id is NOT selected.
     private fun gatherModerationActions(
         conn: Connection,
         userId: UUID,
     ): List<ModerationActionExportRow> =
         conn.prepareStatement(SQL_MODERATION_ACTIONS).use { ps ->
             ps.setString(1, userId.toString()) // admin_actions_log.target_id is TEXT
+            ps.setString(2, userId.toString())
             ps.executeQuery().use { rs ->
                 buildList {
                     while (rs.next()) {
+                        val actionType = rs.getString("action_type")
                         add(
                             ModerationActionExportRow(
-                                actionType = rs.getString("action_type"),
+                                actionType =
+                                    if (actionType == QUEUE_RESOLVED_ACTION) {
+                                        QUEUE_ENFORCEMENT_LABELS.getValue(rs.getString("resolution"))
+                                    } else {
+                                        DIRECT_ENFORCEMENT_LABELS.getValue(actionType)
+                                    },
                                 createdAt = rs.getTimestamp("created_at").toInstant(),
                             ),
                         )
@@ -566,11 +587,18 @@ class DataExportGatherRepository(
         // Sent AND received: every message in a conversation the user participates in
         // (the INNER JOIN on the requester's membership is the scope). peer_id = the
         // OTHER participant (slot-agnostic); direction is derived from sender_id.
+        // A redacted message is NULL-masked here for both participants (#659; the chat data
+        // plane's render rule), so the redacted text never reaches the archive. A shadow-banned
+        // sender's messages are visible only to that sender — the data plane's listMessages rule
+        // (ChatRepository) — so a recipient's archive can't reveal a peer's shadow ban. Current
+        // state, like the data plane; raw `users` (not visible_users) so a tombstoned sender's
+        // messages stay, as they do in-app.
         const val SQL_CHAT =
             """
             SELECT cm.conversation_id,
                    cm.sender_id,
-                   cm.content,
+                   CASE WHEN cm.redacted_at IS NULL THEN cm.content END AS content,
+                   cm.redacted_at IS NOT NULL AS redacted,
                    cm.created_at,
                    peer.user_id AS peer_id
               FROM chat_messages cm
@@ -580,6 +608,12 @@ class DataExportGatherRepository(
                 ON peer.conversation_id = cm.conversation_id
                AND peer.user_id <> ?
                AND peer.left_at IS NULL
+             WHERE cm.sender_id = ?
+                OR NOT EXISTS (
+                       SELECT 1 FROM users u
+                        WHERE u.id = cm.sender_id
+                          AND u.is_shadow_banned = TRUE
+                   )
              ORDER BY cm.created_at ASC
             """
 
@@ -599,15 +633,14 @@ class DataExportGatherRepository(
              ORDER BY created_at ASC
             """
 
-        // Applied-to-user actions; shadow-ban entries filtered for stealth.
-        const val SQL_MODERATION_ACTIONS =
+        // Applied-to-user actions. Both arms are allowlists, so shadow entries (direct or
+        // queue) can't match; the trailing guard is belt-and-suspenders for the stealth invariant.
+        val SQL_MODERATION_ACTIONS =
             """
-            SELECT action_type, created_at
+            SELECT action_type, after_state ->> 'resolution' AS resolution, created_at
               FROM admin_actions_log
-             WHERE target_type = 'user'
-               AND target_id = ?
-               AND COALESCE(after_state ->> 'resolution', '') <> 'shadow_ban_author'
-               AND action_type NOT ILIKE '%shadow_ban%'
+             WHERE ($DATA_EXPORT_MODERATION_ACTIONS_PREDICATE)
+               AND action_type NOT ILIKE '%shadow%'
              ORDER BY created_at ASC
             """
 
@@ -633,3 +666,38 @@ class DataExportGatherRepository(
             """
     }
 }
+
+// Moderation-action allowlists (#604). File-level so only the predicate is visible beyond this
+// file (the index-served test plans it). Declaration order matters: each val reads the ones above.
+private const val QUEUE_RESOLVED_ACTION = "moderation_queue_resolved"
+
+/** Report-queue author resolutions that reach the export → the direct-action label. */
+private val QUEUE_ENFORCEMENT_LABELS =
+    mapOf(
+        QueueResolution.SUSPEND_AUTHOR_7D.wire to "user_suspended",
+        QueueResolution.BAN_AUTHOR.wire to "user_banned",
+    )
+
+/** Direct actions that are moderation applied to the user → the exported label (operator
+ *  decisions, #604 option A + the suspension auto-expiry). Allowlist: admin bookkeeping,
+ *  `csam_takedown`, `system_privacy_flip_applied`, shadow entries and any future audit type stay
+ *  out until deliberately added here. The worker's auto-expiry reads as the same lift an admin
+ *  unban does. */
+private val DIRECT_ENFORCEMENT_LABELS =
+    mapOf(
+        "user_warned" to "user_warned",
+        "user_suspended" to "user_suspended",
+        "user_banned" to "user_banned",
+        "user_unbanned" to "user_unbanned",
+        "system_unban_applied" to "user_unbanned",
+    )
+
+/** The two moderation-action arms (both bound to the user id). */
+internal val DATA_EXPORT_MODERATION_ACTIONS_PREDICATE =
+    """
+    (target_type = 'user' AND target_id = ?
+        AND action_type IN (${DIRECT_ENFORCEMENT_LABELS.keys.joinToString { "'$it'" }}))
+    OR ((after_state ->> 'user_id') = ?
+        AND action_type = '$QUEUE_RESOLVED_ACTION'
+        AND (after_state ->> 'resolution') IN (${QUEUE_ENFORCEMENT_LABELS.keys.joinToString { "'$it'" }}))
+    """.trimIndent()

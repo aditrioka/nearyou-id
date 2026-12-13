@@ -362,7 +362,7 @@ Request recorded in `deletion_requests` (`05-Implementation.md`).
 - Reports submitted by the user (audit integrity)
 - Post edit history
 
-**Rationale for chat tombstone over cascade**: User A's deletion must not wipe the whole conversation for User B — tombstone preserves the other party's context while sender PII is still nulled (display name "Akun Dihapus", avatar default). If the message content itself is problematic (third-party PII, doxxing): admin-triggered redaction via `redacted_at`, not default behavior.
+**Rationale for chat tombstone over cascade**: User A's deletion must not wipe the whole conversation for User B — tombstone preserves the other party's context while sender PII is still nulled (display name "Akun Dihapus", avatar default). If the message content itself is problematic (third-party PII, doxxing): admin-triggered redaction via `redacted_at`, not default behavior. A redacted message is masked everywhere it reaches a user: the chat API returns `content = null`, and the data export emits empty content + `redacted = true` (§ Data Export Scope Matrix).
 
 **30-day grace period**: data intact, user can restore. After 30 days the hard-delete worker executes and writes an entry to the deletion log.
 
@@ -384,11 +384,11 @@ Endpoint `/account/export` returns JSON + CSV ZIP:
 | Replies given | Yes | CSV | content + parent_post_id + timestamp |
 | Follow list | Yes | CSV | user_id hash + timestamp |
 | Block list | Yes | CSV | blocked_id hash + timestamp |
-| Chat messages (sent + received) | Yes | CSV | conversation_id + content + timestamp + peer_id_hash |
+| Chat messages (sent + received) | Yes | CSV | conversation_id + content + timestamp + peer_id_hash + `redacted`. A message an admin redacted (§ chat tombstone rationale) is exported with empty content and `redacted = true` for **both** participants, matching the chat data plane; the redacted text never leaves the database (operator decision 2026-12-13, #659). A message from a currently shadow-banned sender is exported only to that sender, the chat data plane's visibility rule, so the recipient's archive can't reveal the peer's shadow ban |
 | Reports submitted by the user | Yes | CSV | target_id_hash + reason + timestamp |
 | Notifications received | Yes | CSV | type + target + timestamp + read state |
 | Reports received about the user | No | - | Out of scope (affects third parties) |
-| Moderation actions applied to the user | Yes | CSV | action_type + timestamp (admin_id omitted) |
+| Moderation actions applied to the user | Yes | CSV | action_type + timestamp (admin_id omitted). **Allowlist** (operator decision 2026-12-13, #604): direct `user_warned` / `user_suspended` / `user_banned` / `user_unbanned`, the automatic end of a suspension (`system_unban_applied`, exported as `user_unbanned`), plus report-queue enforcement (`moderation_queue_resolved` whose `after_state.user_id` names the user, resolution `suspend_author_7d` / `ban_author`) exported as `user_suspended` / `user_banned` — never revealing the queue or a report. Every other audit type stays out, and a new one is opt-in: shadow-ban entries incl. a shadow-ban lift (stealth invariant), `csam_takedown`, admin bookkeeping (grace expedite, referral grant, privacy-flip / username-flag resolution), the premium-lapse privacy flip (`system_privacy_flip_applied`), appeal decisions (the user's `appeal_decided` notification carries them), deletion expedites, chat redactions (logged against the message; both participants see them as `redacted = true` in the chat file). Queue rows logged before `after_state.user_id` existed (pre-V41) are not backfilled |
 | Session history (`login_events`: occurred_at, event_type, fingerprint, IP, /24 subnet) | Yes | CSV | 90-day window only |
 | Premium subscription history | Yes | CSV | tier + start/end + source (paid/referral) |
 | Attestation verdicts (own device) | No | - | Internal security data |

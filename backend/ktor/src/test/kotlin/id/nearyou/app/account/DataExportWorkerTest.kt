@@ -730,18 +730,30 @@ class DataExportWorkerTest : StringSpec({
         val email = RecordingEmailSender()
         val admin = seedAdmin()
         val uid = seedUser(shadowBanned = true)
-        // A shadow-ban moderation entry that MUST be filtered out of moderation_actions.
+        // A shadow-ban moderation entry that MUST be filtered out of moderation_actions — the
+        // real report-queue shape (keyed to the queue row, the author in after_state.user_id).
         exec(
             """
             INSERT INTO admin_actions_log (admin_id, action_type, target_type, target_id, after_state)
-            VALUES (?, 'resolve_report', 'user', ?, '{"resolution":"shadow_ban_author"}'::jsonb)
+            VALUES (?, 'moderation_queue_resolved', 'moderation_queue', ?,
+                    jsonb_build_object('resolution', 'shadow_ban_author', 'is_shadow_banned', TRUE, 'user_id', ?::text))
             """.trimIndent(),
             admin,
+            UUID.randomUUID().toString(),
             uid.toString(),
         )
+        // Direct shadow-ban + its lift (target_type='user') — neither may surface.
+        listOf("user_shadow_banned", "user_shadow_unbanned").forEach { action ->
+            exec(
+                "INSERT INTO admin_actions_log (admin_id, action_type, target_type, target_id) VALUES (?, ?, 'user', ?)",
+                admin,
+                action,
+                uid.toString(),
+            )
+        }
         // A benign moderation entry that SHOULD appear.
         exec(
-            "INSERT INTO admin_actions_log (admin_id, action_type, target_type, target_id) VALUES (?, 'warn_user', 'user', ?)",
+            "INSERT INTO admin_actions_log (admin_id, action_type, target_type, target_id) VALUES (?, 'user_warned', 'user', ?)",
             admin,
             uid.toString(),
         )
@@ -753,8 +765,10 @@ class DataExportWorkerTest : StringSpec({
         // No file anywhere reveals the shadow-ban.
         files.values.none { it.contains("shadow_ban", ignoreCase = true) } shouldBe true
         files.values.none { it.contains("is_shadow_banned", ignoreCase = true) } shouldBe true
+        // "shadow_ban" doesn't match user_shadow_unbanned; check the moderation file for any shadow entry.
+        files["moderation_actions.csv"]!!.contains("shadow", ignoreCase = true) shouldBe false
         // The benign moderation action still surfaces.
-        files["moderation_actions.csv"]!!.contains("warn_user") shouldBe true
+        files["moderation_actions.csv"]!!.contains("user_warned") shouldBe true
         // profile.json carries no shadow-ban field.
         files["profile.json"]!!.contains("shadow", ignoreCase = true) shouldBe false
     }
