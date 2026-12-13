@@ -32,11 +32,20 @@ Refresh tokens SHALL be persisted in the `refresh_tokens` table with one row per
 
 ### Requirement: Reuse detection revokes the family
 
-When a refresh token is presented after the 30-second overlap has elapsed AND the row's `used_at` is non-null, the server SHALL: (a) mark every row sharing the same `family_id` as `revoked_at = NOW()`, (b) increment `users.token_version` for the owning user, and (c) respond HTTP 401 with code `token_reuse_detected`.
+When a refresh token is presented after the 30-second overlap has elapsed AND the row's `used_at` is non-null, the server SHALL: (a) mark every row sharing the same `family_id` as `revoked_at = NOW()`, (b) increment `users.token_version` for the owning user, (c) respond HTTP 401 with code `token_reuse_detected`, and (d) log one WARN line `event=security.token_reuse_detected` with `user_id` (the token's owner), `family_id`, `ip_hash` (the client IP as its rate-limit hash `rateLimitIpHash`, never the raw IP) and `user_agent` (quoted; control characters, quotes and backslashes stripped; at most 200 characters), and never any token material (#673, per `docs/05-Implementation.md` § Rotation Logic).
 
 #### Scenario: Reuse outside overlap
 - **WHEN** a refresh token is re-presented > 30 seconds after first use
 - **THEN** the response is HTTP 401 code `token_reuse_detected`, every row in the same `family_id` has `revoked_at` set, and `users.token_version` has incremented by 1
+
+#### Scenario: Reuse is logged without token material
+- **GIVEN** a refresh token re-presented > 30 seconds after first use, with a `User-Agent` carrying a tab, a quote, a backslash and more than 200 characters
+- **WHEN** the server detects the reuse
+- **THEN** exactly one WARN line `event=security.token_reuse_detected` is logged, carrying the owner's `user_id`, the `family_id`, a 16-hex `ip_hash` and the sanitised, truncated `user_agent` as its last field, AND the line contains neither the refresh token nor its hash
+
+#### Scenario: A replay inside the overlap is not logged as reuse
+- **WHEN** a refresh token is re-presented within 30 seconds of first use
+- **THEN** the response is HTTP 200 AND no `event=security.token_reuse_detected` line is logged
 
 ### Requirement: Logout endpoints
 

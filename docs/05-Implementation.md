@@ -35,7 +35,7 @@ Alert (Sentry + Slack admin channel) if: one `sub` subscribes to >50 conversatio
 
 Priority on 401: (1) Ktor JWT expired (REST) → `POST /api/v1/auth/refresh` returns new Ktor + Supabase JWT in one round-trip. (2) Supabase JWT only (WSS disconnect) → `GET /api/v1/realtime/token` with valid Ktor JWT. (3) Refresh token expired/invalid → force re-auth via Google/Apple + attestation. A `401` on the retry after a *successful* refresh (account deleted, `token_version` bumped in between) is also terminal: the mobile client invalidates the session and forces re-auth the same way (#595). (4) Both expired → path (1) handles it.
 
-Preemptive refresh: on app wake / cold start, if either JWT expires in <5 min, refresh async non-blocking. Mutex against refresh storms: client uses single-flight; server allows a 30-second overlap window for the same refresh token.
+Preemptive refresh: on app wake / cold start, if either JWT expires in <5 min, refresh async non-blocking. Mutex against refresh storms: client uses single-flight; server allows a 30-second overlap window for the same refresh token. A refresh `POST` that fails in transit (timeout / IO error) or with a `5xx` is retried once immediately with the same refresh token, because the server may already have rotated it (#673: a Cloud Run cold start answered after the client's 15 s timeout, and the replay 22 min later tripped reuse detection). The immediate retry lands inside the overlap window; a later replay would not.
 
 ### RLS Policy with Regex Guard
 
@@ -138,7 +138,7 @@ CREATE INDEX refresh_tokens_expires_idx ON refresh_tokens (expires_at) WHERE rev
 ### Rotation Logic (`POST /api/v1/auth/refresh`)
 
 - Valid token (`used_at IS NULL` or within 30s overlap): issue new token, mark old `used_at = NOW()`, update `last_used_at` on every use.
-- Valid token but `used_at` set AND outside overlap = **reuse detected**: revoke the entire family (`UPDATE refresh_tokens SET revoked_at = NOW() WHERE family_id = ?`), increment `users.token_version` (kicks all active sessions), invalidate Redis cache, force re-auth via Google/Apple + attestation, log `security.token_reuse_detected` with user_id, family_id, IP, UA.
+- Valid token but `used_at` set AND outside overlap = **reuse detected**: revoke the entire family (`UPDATE refresh_tokens SET revoked_at = NOW() WHERE family_id = ?`), increment `users.token_version` (kicks all active sessions), invalidate Redis cache, force re-auth via Google/Apple + attestation, log `security.token_reuse_detected` with user_id, family_id, IP (as its rate-limit hash `rateLimitIpHash`, the same value as the rate-limit `key=` field: pseudonymised, not anonymous, since an unsalted IPv4 hash is reversible, so it stays personal data under UU PDP log retention), UA (quoted; control characters, quotes and backslashes stripped; at most 200 characters). Never token material. Shipped in `AuthRoutes` (#673).
 - Revoked token: 401, force re-auth.
 
 ### Cleanup + Global Revocation

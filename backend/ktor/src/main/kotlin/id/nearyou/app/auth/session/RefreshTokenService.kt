@@ -18,7 +18,10 @@ data class IssuedRefresh(
     val row: RefreshTokenRow,
 )
 
-class TokenReuseException(val ownerUserId: UUID) : RuntimeException("refresh token reuse detected")
+class TokenReuseException(
+    val ownerUserId: UUID,
+    val familyId: UUID,
+) : RuntimeException("refresh token reuse detected")
 
 class RefreshTokenInvalidException : RuntimeException("refresh token invalid or revoked")
 
@@ -68,7 +71,7 @@ class RefreshTokenService(
             if (elapsed > REFRESH_OVERLAP_SECONDS) {
                 tokens.revokeFamily(existing.familyId, now)
                 users.incrementTokenVersion(existing.userId)
-                throw TokenReuseException(existing.userId)
+                throw TokenReuseException(existing.userId, existing.familyId)
             }
         }
 

@@ -138,7 +138,7 @@ The mobile app SHALL construct a single `HttpClient` in `:mobile:app` commonMain
 - The platform engine (`OkHttp` engine in `androidMain`, `Darwin` engine in `iosMain`).
 - `ContentNegotiation` plugin with `Json { ignoreUnknownKeys = true }`.
 - `DefaultRequest` plugin setting `url(apiBaseUrl)` from the `expect val apiBaseUrl: String` per Requirement: Environment-aware API base URL.
-- `Auth` plugin with a `bearer { ... }` provider whose `loadTokens { ... }` reads from `SecureTokenStore` and whose `refreshTokens { ... }` invokes `POST /api/v1/auth/refresh` to obtain a new `BearerTokens(accessToken, refreshToken)` pair from the backend; on refresh failure (network error OR `401` response from the refresh endpoint), `refreshTokens` MUST return `null` so the Ktor `Auth` plugin surfaces a terminal `401` to the caller.
+- `Auth` plugin with a `bearer { ... }` provider whose `loadTokens { ... }` reads from `SecureTokenStore` and whose `refreshTokens { ... }` invokes `POST /api/v1/auth/refresh` to obtain a new `BearerTokens(accessToken, refreshToken)` pair from the backend, through `TokenRefresher`'s single-flight. A refresh that fails in transit (an I/O failure, including the request timeout) or with a `5xx` SHALL be retried once, immediately, with the same refresh token (#673): the server may already have rotated it, and it accepts that replay only inside its 30 s overlap window, while a later replay is reuse detection, which revokes the whole token family. If the retry also fails that way, the refresh throws and the stored `TokenPair` is kept; a `429` throws without a retry and keeps the pair too. Only a rejection of the refresh token (no stored refresh token, or any other non-success response, e.g. `401`) invalidates the session, and then `refreshTokens` MUST return `null` so the Ktor `Auth` plugin surfaces a terminal `401` to the caller.
 - `Logging` plugin — debug-build-gated (never installed in production builds) with `LogLevel.HEADERS` (NEVER `LogLevel.ALL`, which would log request bodies including the raw refresh-token body of `POST /api/v1/auth/refresh`) AND mandatory `sanitizeHeader { it.equals(HttpHeaders.Authorization, ignoreCase = true) }` per Decision 4. If the build is a release build, the Logging plugin is NOT installed at all (the spec scenario asserts behavior conditional on the plugin being installed).
 
 The Ktor `Auth { bearer { ... } }` plugin's built-in request-queuing-during-refresh behavior is the canonical mechanism — handlers MUST NOT reimplement custom 401-retry logic.
@@ -172,6 +172,24 @@ A `401` on the plugin's retry of a request (the retry carries the just-refreshed
 - **GIVEN** `SecureTokenStore` contains `TokenPair("at-stale", "rt-revoked", <past-epoch>)` AND the MockEngine responds 401 to the first request AND responds 401 to the subsequent refresh call (simulating `token_reuse_detected` per `auth-session` spec)
 - **WHEN** the request is issued via the shared `HttpClient`
 - **THEN** the caller receives the terminal 401, AND `TokenRefresher` has invoked `SessionInvalidator.invalidate()`, which clears the store (BOTH access token AND refresh token AND expiration timestamp — not just the access token) AND signals `SessionExpiryEffect` to re-route to `SignInScreen`; the invalidation runs exactly once (the post-refresh guard adds no second invalidation for the same `401`)
+
+#### Scenario: A refresh lost in transit is retried once inside the overlap window
+
+- **GIVEN** `SecureTokenStore` contains a `TokenPair` whose refresh token is `rt-1` AND the server rotates `rt-1` but answers after the client's 15 s request timeout (a Cloud Run cold start)
+- **WHEN** two overlapping callers refresh AND a third refresh runs 22 minutes later
+- **THEN** the single-flight retries the `POST /api/v1/auth/refresh` once with `rt-1`, the moment the timeout fires (two POSTs in all, not one per caller), inside the server's 30 s overlap window, AND both callers receive the retried pair AND the refresh 22 minutes later is accepted AND the token family is never revoked AND `SessionInvalidator.invalidate()` is not called
+
+#### Scenario: A refresh that fails twice keeps the session
+
+- **GIVEN** `SecureTokenStore` contains `TokenPair("at-stale", "rt-Y", <past-epoch>)` AND every `POST /api/v1/auth/refresh` fails in transit (or answers a `5xx`)
+- **WHEN** a refresh runs
+- **THEN** exactly two `POST /api/v1/auth/refresh` calls are observed (one retry, no retry loop) AND the refresh throws AND the store still holds `TokenPair("at-stale", "rt-Y", <past-epoch>)` AND `SessionInvalidator.invalidate()` is not called
+
+#### Scenario: A 5xx on the refresh is retried, not a sign-out
+
+- **GIVEN** `SecureTokenStore` contains `TokenPair("at-stale", "rt-Y", <past-epoch>)` AND the first `POST /api/v1/auth/refresh` answers `503` AND the second answers 200 with a fresh pair
+- **WHEN** a refresh runs
+- **THEN** the fresh pair is returned and written to the store AND `SessionInvalidator.invalidate()` is not called
 
 #### Scenario: Concurrent 401s during in-flight refresh queue and retry once
 
@@ -540,7 +558,7 @@ When the app routes to `SignInScreen` because of an **involuntary** session inva
 
 ### Requirement: Proactive preemptive token refresh on app resume within the expiry window
 
-The mobile app SHALL, on each app-root `Lifecycle.Event.ON_RESUME` (which covers both the cold-start first resume and every foreground return), read the stored `TokenPair.accessExpiresAtEpochMillis` and, when the access token is within **5 minutes** of expiry (or already expired) AND a token pair exists, trigger a single proactive refresh **asynchronously and non-blocking** — it MUST NOT block composition or the first frame. The proactive refresh SHALL share the **single-flight** refresh path with the reactive (Ktor `Auth` bearer) refresh, so that concurrent proactive + reactive attempts perform **exactly ONE** network `POST /api/v1/auth/refresh` (preserving the existing "Concurrent 401s … retry once" guarantee). Reactive 401-triggered refresh remains the fallback and is otherwise unchanged. A proactive refresh whose refresh token is rejected SHALL invoke the same `SessionInvalidator` path (→ the reliable re-route above). This realizes the preemptive-refresh behavior prescribed by `docs/05-Implementation.md` § Session management (line 38), which the client previously stored the expiry for but never acted on. The lifecycle hook SHALL be implemented in commonMain via the already-present `lifecycle-runtime-compose` (no new dependency, no vendor SDK import outside `:infra:*`).
+The mobile app SHALL, on each app-root `Lifecycle.Event.ON_RESUME` (which covers both the cold-start first resume and every foreground return), read the stored `TokenPair.accessExpiresAtEpochMillis` and, when the access token is within **5 minutes** of expiry (or already expired) AND a token pair exists, trigger a single proactive refresh **asynchronously and non-blocking** — it MUST NOT block composition or the first frame. The proactive refresh SHALL share the **single-flight** refresh path with the reactive (Ktor `Auth` bearer) refresh, so that concurrent proactive + reactive attempts perform **exactly ONE** refresh: one network `POST /api/v1/auth/refresh`, plus at most one immediate retry of it when it fails in transit or with a `5xx` (#673) (preserving the existing "Concurrent 401s … retry once" guarantee). Reactive 401-triggered refresh remains the fallback and is otherwise unchanged. A proactive refresh whose refresh token is rejected SHALL invoke the same `SessionInvalidator` path (→ the reliable re-route above). This realizes the preemptive-refresh behavior prescribed by `docs/05-Implementation.md` § Session management (line 38), which the client previously stored the expiry for but never acted on. The lifecycle hook SHALL be implemented in commonMain via the already-present `lifecycle-runtime-compose` (no new dependency, no vendor SDK import outside `:infra:*`).
 
 #### Scenario: resume within the expiry window refreshes once, non-blocking
 - **GIVEN** a stored `TokenPair` whose access token expires in less than 5 minutes
@@ -555,7 +573,7 @@ The mobile app SHALL, on each app-root `Lifecycle.Event.ON_RESUME` (which covers
 #### Scenario: single-flight across proactive and reactive refresh
 - **GIVEN** a proactive refresh is in flight
 - **WHEN** a concurrent authenticated request receives a 401 and triggers the reactive refresh
-- **THEN** exactly ONE network `POST /api/v1/auth/refresh` occurs (the second path awaits the in-flight refresh and reuses its result)
+- **THEN** exactly ONE network `POST /api/v1/auth/refresh` occurs (the second path awaits the in-flight refresh and reuses its result), or two when the first fails in transit or with a `5xx` and is retried once inside the same single-flight
 
 #### Scenario: proactive refresh with a rejected refresh token re-routes
 - **GIVEN** the app-root `ON_RESUME` triggers a proactive refresh

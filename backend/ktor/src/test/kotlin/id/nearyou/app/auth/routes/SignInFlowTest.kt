@@ -1,5 +1,8 @@
 package id.nearyou.app.auth.routes
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.auth0.jwt.JWT
 import id.nearyou.app.auth.AuthRateLimiter
 import id.nearyou.app.auth.configureUserJwt
@@ -25,6 +28,8 @@ import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldEndWith
+import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.call.body
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.header
@@ -32,6 +37,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
@@ -43,8 +49,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.slf4j.LoggerFactory
 import java.security.MessageDigest
 import java.time.Instant
+import ch.qos.logback.classic.Logger as LogbackLogger
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientCN
 
 private fun sha256Hex(input: String): String {
@@ -555,6 +563,57 @@ class SignInFlowTest : StringSpec({
                 }
             resp.status shouldBe HttpStatusCode.Forbidden
             events.recorded shouldHaveSize 1 // unchanged — the denied refresh recorded nothing
+        }
+    }
+
+    "refresh reuse after the overlap logs security.token_reuse_detected without token material (#673)" {
+        val sub = "google-refresh-reuse"
+        val user = userRow(googleIdHash = sha256Hex(sub))
+        setup(InMemoryUsers(listOf(user)), StaticVerifier(sub)) { tokens ->
+            val client = createClient { install(ClientCN) { json() } }
+            val signin: TokenPairResponse =
+                client.post("/api/v1/auth/signin") {
+                    contentType(ContentType.Application.Json)
+                    setBody(SignInRequest(provider = "google", idToken = "ok"))
+                }.body()
+
+            suspend fun refresh(userAgent: String? = null) =
+                client.post("/api/v1/auth/refresh") {
+                    contentType(ContentType.Application.Json)
+                    userAgent?.let { header(HttpHeaders.UserAgent, it) }
+                    setBody(RefreshRequest(refreshToken = signin.refreshToken))
+                }
+            val logger = LoggerFactory.getLogger("id.nearyou.app.auth.routes.AuthRoutes") as LogbackLogger
+            val appender = ListAppender<ILoggingEvent>().apply { start() }
+            logger.addAppender(appender)
+            val forgedUa = "nearyou-test\t\" user_id=forged\\" + "x".repeat(300)
+            val used =
+                try {
+                    refresh().status shouldBe HttpStatusCode.OK
+                    // A replay inside the 30 s overlap is not reuse, so it logs nothing.
+                    refresh().status shouldBe HttpStatusCode.OK
+                    appender.list.none { it.formattedMessage.contains("security.token_reuse_detected") } shouldBe true
+                    // The rotation marked the sign-in token used; move that use past the 30 s overlap.
+                    val usedRow = tokens.rows.values.single { it.usedAt != null }
+                    tokens.rows[usedRow.id] = usedRow.copy(usedAt = usedRow.usedAt!!.minusSeconds(60))
+                    val replay = refresh(forgedUa)
+                    replay.status shouldBe HttpStatusCode.Unauthorized
+                    replay.bodyAsText() shouldContain "token_reuse_detected"
+                    usedRow
+                } finally {
+                    logger.detachAppender(appender)
+                }
+
+            val event = appender.list.single { it.formattedMessage.contains("event=security.token_reuse_detected") }
+            event.level shouldBe Level.WARN
+            val line = event.formattedMessage
+            line shouldContain "user_id=${user.id} "
+            line shouldContain "family_id=${used.familyId} "
+            line shouldContain Regex("ip_hash=[0-9a-f]{16} ")
+            // Control characters, quotes and backslashes stripped, then capped at 200 characters.
+            line shouldEndWith "user_agent=\"${("nearyou-test user_id=forged" + "x".repeat(300)).take(200)}\""
+            line shouldNotContain signin.refreshToken
+            line shouldNotContain used.tokenHash
         }
     }
 })

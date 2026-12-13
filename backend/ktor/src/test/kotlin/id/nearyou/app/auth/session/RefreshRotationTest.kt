@@ -59,6 +59,7 @@ class RefreshRotationTest : StringSpec({
                 service.rotate(first.rawToken, deviceFingerprintHash = null)
             }
         ex.ownerUserId shouldBe user.id
+        ex.familyId shouldBe first.row.familyId
 
         users.rows[user.id]!!.tokenVersion shouldBe 1
         tokens.rows[first.row.id]!!.revokedAt shouldBe now

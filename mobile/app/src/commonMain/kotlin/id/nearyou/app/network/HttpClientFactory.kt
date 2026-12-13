@@ -81,8 +81,9 @@ private class CoordinateMaskingLogger(
  *    queue is the canonical mechanism; callers MUST NOT reimplement 401-retry. The
  *    `refreshTokens` callback **delegates the round-trip to [TokenRefresher]** (single-flight
  *    shared with the proactive on-resume trigger, mobile-session-expiry-and-proactive-refresh D2);
- *    on refresh failure [TokenRefresher] invokes [SessionInvalidator.invalidate] (clears tokens +
- *    signals re-route) and the callback returns `null` so the plugin surfaces a terminal 401.
+ *    on a rejected refresh token [TokenRefresher] invokes [SessionInvalidator.invalidate] (clears tokens +
+ *    signals re-route) and the callback returns `null` so the plugin surfaces a terminal 401. A refresh
+ *    that fails in transit or with a `5xx` is retried once and then throws, keeping the tokens (#673).
  *  - `TerminalUnauthorized` guard, installed just before `Auth` so it wraps it (#595): a `401` on the
  *    plugin's retry after a SUCCESSFUL refresh is terminal too, and goes through
  *    [TokenRefresher.invalidateRejected] (single-flight, current-token-only). With the failed-refresh path
@@ -140,9 +141,9 @@ object HttpClientFactory {
             }
 
             // Idempotent GETs only (docs/11 §2.6): IO failures + 5xx retry twice
-            // with exponential backoff. Writes (POST/PATCH/DELETE — incl. the
-            // token-refresh POST) are NEVER auto-retried; 401s flow to the Auth
-            // plugin untouched.
+            // with exponential backoff. Writes (POST/PATCH/DELETE) are NEVER
+            // auto-retried here; 401s flow to the Auth plugin untouched. The
+            // token-refresh POST's single in-transit retry lives in TokenRefresher (#673).
             install(HttpRequestRetry) {
                 maxRetries = 2
                 retryIf { request, response ->
