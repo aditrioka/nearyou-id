@@ -318,6 +318,19 @@ jobs:
             -f dev/scripts/supabase-api-roles-check.sql)"
           echo "$out"
           echo "$out" | grep -Eq '^ok +\| t$'
+      # Realtime evaluates participants_can_subscribe as `authenticated` for every private-channel join.
+      # The probe fails with 42501 if the policy reads a table that role cannot SELECT (#661), and an
+      # unknown user must be denied.
+      - name: Check the realtime join policy evaluates as authenticated
+        run: |
+          out="$(PGPASSWORD=postgres psql \
+            -h localhost -p 5434 -U postgres -d parity \
+            -v ON_ERROR_STOP=1 -X -q -x \
+            -v sub=00000000-0000-0000-0000-000000000000 \
+            -v conversation=00000000-0000-0000-0000-000000000000 \
+            -f dev/scripts/realtime-policy-probe.sql)"
+          echo "$out"
+          echo "$out" | grep -Eq '^allowed +\| f$'
 
   # Single required-status-check that the `main-protection` ruleset blocks on.
   # Always runs (`if: always()`) so docs-only PRs — where `lint`/`test`/

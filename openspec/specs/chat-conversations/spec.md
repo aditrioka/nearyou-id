@@ -477,7 +477,7 @@ This marker is documentation-only (not a Detekt-enforced rule in this change) �
 
 ### Requirement: Realtime RLS test set runs against real schema
 
-The mandatory RLS test set per [`CLAUDE.md` § Critical invariants](../../../../CLAUDE.md) ("RLS changes: mandatory test case JWT `sub` not in `public.users` → deny on every policy change") SHALL run in CI against a Supabase-mode Postgres container that has `realtime.messages` and the V15-installed policy active. A staging-only verification is INSUFFICIENT — the policy is installed by V15 (with the corrected subscriber-side definition; see Requirement: Schema applies cleanly via Flyway scenario "V15 installs realtime RLS policy with corrected definition") and the test set MUST run against a real schema in CI before the change can ship. The set SHALL cover the deny cases enumerated in [`docs/05-Implementation.md:108-110`](../../../../docs/05-Implementation.md): JWT-sub-not-in-users, non-participant, `left_at`-participant, malformed topic (`conversation:` no UUID, `conversation` no delimiter), invalid-UUID topic (`conversation:not-a-uuid`), SQL-injection topic. The set SHALL ALSO include an allow case for the shadow-banned active participant (the V15 policy does NOT carry V2's subscriber-side `is_shadow_banned` clause).
+The mandatory RLS test set per [`CLAUDE.md` § Critical invariants](../../../../CLAUDE.md) ("RLS changes: mandatory test case JWT `sub` not in `public.users` → deny on every policy change") SHALL run in CI against a Supabase-mode Postgres container that has `realtime.messages` and the V15-installed policy active. A staging-only verification is INSUFFICIENT — the policy is installed by V15 (with the corrected subscriber-side definition; see Requirement: Schema applies cleanly via Flyway scenario "V15 installs realtime RLS policy with corrected definition") and the test set MUST run against a real schema in CI before the change can ship. The set SHALL cover the deny cases enumerated in [`docs/05-Implementation.md` § RLS Policy with Regex Guard](../../../../docs/05-Implementation.md): JWT-sub-not-in-users, non-participant, `left_at`-participant, malformed topic (`conversation:` no UUID, `conversation` no delimiter), invalid-UUID topic (`conversation:not-a-uuid`), SQL-injection topic, empty/null topic. The set SHALL ALSO include allow cases for the active participant, the shadow-banned active participant (the policy does NOT carry V2's subscriber-side `is_shadow_banned` clause), and an active participant in a blocked pair (history stays readable after a block). The set SHALL evaluate the policy as `authenticated` holding exactly the privileges Supabase gives it, with no grant on any app table (V44), against the grants and policy the migration itself installs (V45, #661); a policy-evaluation error SHALL fail the set, never count as a deny.
 
 #### Scenario: JWT sub not in users denies
 - **GIVEN** a JWT with a `sub` UUID that does not exist in `public.users`
@@ -506,6 +506,10 @@ The mandatory RLS test set per [`CLAUDE.md` § Critical invariants](../../../../
 - **WHEN** a SELECT runs with topic `conversation:'; DROP TABLE conversations; --`
 - **THEN** the policy denies via the regex guard, and the database remains intact
 
+#### Scenario: Empty or null topic denies
+- **WHEN** a SELECT runs with an empty topic (so `realtime.topic()` is NULL)
+- **THEN** the policy denies via the regex guard
+
 #### Scenario: Active participant succeeds
 - **GIVEN** a user in JWT context who is an active participant (`left_at IS NULL`) of the topic conversation
 - **WHEN** a SELECT against `realtime.messages` runs
@@ -515,6 +519,16 @@ The mandatory RLS test set per [`CLAUDE.md` § Critical invariants](../../../../
 - **GIVEN** a user in JWT context who is an active participant of the topic conversation AND has `is_shadow_banned = TRUE`
 - **WHEN** a SELECT against `realtime.messages` runs
 - **THEN** the policy ALLOWS (the V15-installed policy intentionally does NOT carry V2's subscriber-side `is_shadow_banned` clause; per the invisible-actor model in `design.md` § D9, shadow-banned subscribers retain their own realtime view)
+
+#### Scenario: Active participant in a blocked pair succeeds
+- **GIVEN** a user in JWT context who is an active participant of the topic conversation AND a `user_blocks` row exists between the two participants
+- **WHEN** a SELECT against `realtime.messages` runs
+- **THEN** the policy ALLOWS (the send path rejects new messages in a blocked pair, so nothing is published)
+
+#### Scenario: The set runs without app-table grants
+- **GIVEN** the role evaluating the policy is `authenticated` with no grant on any app table
+- **WHEN** V15's EXISTS-on-`conversation_participants` body is evaluated in that context
+- **THEN** it fails with `42501` (the #661 defect the set must be able to see) AND the V45 body evaluates without error
 
 ### Requirement: Daily send-rate cap — 50/day Free, unlimited Premium, with WIB stagger
 

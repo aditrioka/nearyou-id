@@ -39,28 +39,43 @@ Preemptive refresh: on app wake / cold start, if either JWT expires in <5 min, r
 
 ### RLS Policy with Regex Guard
 
+> Mirrors `backend/ktor/src/main/resources/db/migration/V45__realtime_participant_check.sql` (V15 first installed the policy; V45 recreated it, #661).
+
+Supabase Realtime authorizes a join of a private channel by evaluating the SELECT policies on `realtime.messages` as `authenticated`, with the token's claims in `request.jwt.claims` and the topic in `realtime.topic`. `authenticated` holds no privilege on app tables ([§ Supabase API Roles](#supabase-api-roles-anon--authenticated-no-grants)), and Postgres checks privileges on every table a policy reads, so the policy reads none: the membership lookup is a `SECURITY DEFINER` function in schema `private`, which the Data API does not expose.
+
 ```sql
-CREATE POLICY "participants_can_subscribe" ON realtime.messages
-FOR SELECT USING (
-    realtime.topic() ~ '^conversation:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-    AND EXISTS (
+CREATE FUNCTION private.caller_is_active_participant(conversation UUID) RETURNS BOOLEAN
+    LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+BEGIN
+    RETURN EXISTS (
         SELECT 1 FROM public.conversation_participants cp
-        WHERE cp.conversation_id = (split_part(realtime.topic(), ':', 2))::uuid
-            AND cp.user_id = ((auth.jwt()->>'sub')::uuid)
-            AND cp.left_at IS NULL
-            AND NOT EXISTS (
-                SELECT 1 FROM public.users u
-                WHERE u.id = cp.user_id AND u.is_shadow_banned = TRUE
-            )
-    )
+         WHERE cp.conversation_id = conversation
+           AND cp.user_id = (auth.jwt() ->> 'sub')::uuid
+           AND cp.left_at IS NULL
+    );
+END;
+$$;
+REVOKE ALL ON FUNCTION private.caller_is_active_participant(UUID) FROM PUBLIC;
+GRANT USAGE ON SCHEMA private TO authenticated;
+GRANT EXECUTE ON FUNCTION private.caller_is_active_participant(UUID) TO authenticated;
+
+CREATE POLICY "participants_can_subscribe" ON realtime.messages
+FOR SELECT TO authenticated USING (
+    realtime.topic() ~ '^conversation:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    AND private.caller_is_active_participant((split_part(realtime.topic(), ':', 2))::uuid)
 );
 ```
 
-Regex-first gate ensures short-circuit AND evaluates regex before cast. Malformed topic, missing delimiter, or invalid UUID format fails the regex and denies silently, without raising.
+The function answers only for the caller (the JWT `sub`); it takes no member argument, so it cannot be used to ask about another user. Shadow-banned participants are allowed (invisible-actor model, `chat-foundation` design D9: hiding them from others is the publish side's job), and blocks do not apply: chat history stays readable after a block, and the send path rejects new messages, so nothing is published.
 
-**Topic format**: `conversation:<uuid>` (string delimiter + canonical UUID format).
+Regex-first gate: the regex is the cheaper conjunct, so it is evaluated before the cast. Malformed topic, missing delimiter, invalid or uppercase UUID, or an empty topic (`realtime.topic()` is then NULL) fails the regex and denies without raising.
 
-**Mandatory test cases**: non-participant deny; `left_at` set deny; shadow-banned deny; JWT `sub` not in `public.users` deny (defense); malformed topic (no delimiter) deny via regex; invalid UUID format deny via regex; SQL-injection attempt deny via regex; empty/null topic deny via regex.
+**Topic format**: `conversation:<uuid>` (string delimiter + canonical lowercase UUID).
+
+**Mandatory test cases** (`ChatRealtimeRlsTest`, run as `authenticated` with exactly Supabase's privileges, no table grants): non-participant deny; `left_at` set deny; JWT `sub` not in `public.users` deny (defense); malformed topic (no delimiter, no UUID) deny via regex; invalid / uppercase UUID deny via regex; SQL-injection attempt deny via regex; empty/null topic deny via regex; active participant allow; shadow-banned active participant allow; active participant in a blocked pair allow.
+
+**Checking a live database.** `dev/scripts/realtime-policy-probe.sql` (read-only, rolled back) runs a join's evaluation as `authenticated` for a given `sub` and conversation: `allowed = t` only for an active participant, and a policy that reads a table `authenticated` cannot SELECT fails it with `42501`. The CI `migrate-supabase-parity` lane runs it after Flyway.
 
 ### Supabase API Roles (`anon` / `authenticated`): No Grants
 
@@ -74,7 +89,7 @@ Regex-first gate ensures short-circuit AND evaluates regex before cast. Malforme
 
 **Limits.** Objects a Supabase role owns (above) keep the grants Supabase gave the API roles: only their owner can revoke them. Default privileges cover objects created by the role that ran V44; a different creating role (the `flyway_migrator` of #657) must repeat V44's statements for itself. Functions the migrator creates in any schema after V44 have no PUBLIC EXECUTE, so a non-owner role that calls one directly needs an explicit `GRANT EXECUTE` (trigger functions need nothing: EXECUTE is checked when a trigger is created, not when it fires). Extension functions keep their own grants, except that on local / CI an extension created later by the same superuser would also start without PUBLIC EXECUTE.
 
-**Realtime dependency.** The `participants_can_subscribe` policy above runs as `authenticated` and its subquery reads `public.conversation_participants`, on which `authenticated` has had no SELECT since before V44. Postgres checks privileges on every table a policy subquery reads, so private-channel joins fail with `permission denied` (reproduced locally). Do not fix it with `GRANT SELECT … TO authenticated`: with RLS off that table would become readable through `/rest/v1`. The fix is a `SECURITY DEFINER` membership function in a schema the Data API does not expose, with an explicit `GRANT EXECUTE … TO authenticated`, called from the policy (#661).
+**The one grant: Realtime.** Realtime evaluates the `participants_can_subscribe` policy above as `authenticated`. Until V45 its subquery read `public.conversation_participants`, on which `authenticated` has no SELECT, so every private-channel join failed with `permission denied` (#661). The fix is not `GRANT SELECT … TO authenticated`: with RLS off, that table would become readable through `/rest/v1`. V45 instead grants `authenticated` USAGE on schema `private` and EXECUTE on `private.caller_is_active_participant(uuid)`, a `SECURITY DEFINER` function with a pinned `search_path` that answers only whether the caller is an active participant of a conversation. `private` must never be added to the Data API's exposed schemas. `dev/scripts/supabase-api-roles-check.sql` allows exactly that one grant (`private_routine_grants` counts any other API-role EXECUTE in `private`).
 
 **Changing it.** A future grant to `anon` / `authenticated` (or `TO PUBLIC` on an app object) must be narrow, justified in this section, and reflected in `dev/scripts/supabase-api-roles-check.sql`. Prefer a `SECURITY DEFINER` function in a schema that is not exposed through the Data API over a table grant.
 

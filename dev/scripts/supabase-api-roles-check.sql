@@ -7,7 +7,10 @@
 --     effective privileges, so a grant through PUBLIC, through a role they are members of, or on
 --     a single column all count;
 --   * no default privilege of the migrator (global, or for schema public) grants them or PUBLIC
---     anything, and functions the migrator creates later start without PUBLIC EXECUTE.
+--     anything, and functions the migrator creates later start without PUBLIC EXECUTE;
+--   * in schema `private` (not exposed through the Data API), neither may execute any routine except
+--     `authenticated` on private.caller_is_active_participant(uuid), which the realtime
+--     participants_can_subscribe policy calls (V45, #661).
 -- App objects = everything in public except extension members. Those (PostGIS catalogs and
 -- functions, pg_trgm, ...) are owned by supabase_admin on Supabase, out of the migrator's reach;
 -- the Data API exposed-schema setting covers them (docs/05 § Supabase API Roles).
@@ -15,7 +18,7 @@ WITH me AS (
     -- The migrator = the owner of Flyway's history table, whichever role runs this check.
     SELECT relowner AS oid FROM pg_class WHERE oid = 'public.flyway_schema_history'::regclass
 ), api AS (
-    SELECT oid FROM pg_roles WHERE rolname IN ('anon', 'authenticated')
+    SELECT oid, rolname FROM pg_roles WHERE rolname IN ('anon', 'authenticated')
 ), rels AS (
     SELECT c.oid, c.relkind
       FROM pg_class c
@@ -50,6 +53,12 @@ WITH me AS (
         (SELECT count(*) FROM routines) AS routines,
         (SELECT count(*) FROM routines f, api a
           WHERE has_function_privilege(a.oid, f.oid, 'EXECUTE')) AS routine_grants,
+        -- to_regnamespace is NULL before V45 creates the schema: nothing to count then.
+        (SELECT count(*) FROM pg_proc p, api a
+          WHERE p.pronamespace = to_regnamespace('private')
+            AND has_function_privilege(a.oid, p.oid, 'EXECUTE')
+            AND NOT (a.rolname = 'authenticated'
+                     AND p.oid = to_regprocedure('private.caller_is_active_participant(uuid)'))) AS private_routine_grants,
         (SELECT count(*) FROM pg_default_acl d, aclexplode(d.defaclacl) x
           WHERE d.defaclrole = (SELECT oid FROM me)
             AND d.defaclnamespace IN (0, 'public'::regnamespace)  -- global + public; storage etc. are Supabase's
@@ -62,6 +71,7 @@ WITH me AS (
 )
 SELECT *,
        api_roles = 2 AND relations > 0
-           AND relation_grants = 0 AND routine_grants = 0 AND default_acl_grants = 0
+           AND relation_grants = 0 AND routine_grants = 0 AND private_routine_grants = 0
+           AND default_acl_grants = 0
            AND NOT new_functions_public_execute AS ok
   FROM checks;

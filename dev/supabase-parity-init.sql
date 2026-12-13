@@ -14,7 +14,12 @@
 --      not-yet-created table. See V2 incident (PR #7).
 --
 --   3. An `auth.jwt()` stub for the same reason — policy bodies on Supabase
---      typically reference `auth.jwt()`.
+--      typically reference `auth.jwt()`. Both stubs use Supabase's own bodies
+--      (they read the `realtime.topic` / `request.jwt.claims` settings), and
+--      `authenticated` gets the realtime/auth access Supabase gives it, so the
+--      lane can run dev/scripts/realtime-policy-probe.sql as `authenticated`
+--      after Flyway: a policy that reads a table `authenticated` cannot SELECT
+--      fails it (#661).
 --
 --   4. The Supabase API roles `anon` / `authenticated` (plus `service_role`) exist,
 --      with USAGE on schema public and default privileges of `postgres` that grant them
@@ -44,7 +49,7 @@ CREATE OR REPLACE FUNCTION realtime.topic()
     RETURNS TEXT
     LANGUAGE SQL
     STABLE
-    AS $$ SELECT ''::TEXT $$;
+    AS $$ SELECT nullif(current_setting('realtime.topic', true), '')::TEXT $$;
 
 CREATE SCHEMA IF NOT EXISTS auth;
 
@@ -52,7 +57,12 @@ CREATE OR REPLACE FUNCTION auth.jwt()
     RETURNS JSONB
     LANGUAGE SQL
     STABLE
-    AS $$ SELECT '{}'::JSONB $$;
+    AS $$
+        SELECT coalesce(
+            nullif(current_setting('request.jwt.claim', true), ''),
+            nullif(current_setting('request.jwt.claims', true), '')
+        )::JSONB
+    $$;
 
 DO $$
 DECLARE
@@ -69,3 +79,8 @@ GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authenticated, service_role;
+
+-- Supabase's realtime/auth access for `authenticated` (staging, 2026-12-13). The stub functions keep
+-- the built-in PUBLIC EXECUTE: they are created before V44 changes the default.
+GRANT USAGE ON SCHEMA realtime, auth TO authenticated;
+GRANT SELECT, INSERT ON realtime.messages TO authenticated;

@@ -468,9 +468,9 @@ class MigrationV15SmokeTest : StringSpec({
                     ).use { rs ->
                         rs.next() shouldBe true
                         val body = rs.getString(1).lowercase()
-                        body shouldContain "conversation_participants"
-                        body shouldContain "left_at is null"
-                        // The V2 subscriber-side clause is REMOVED in V15 per design.md § D9.
+                        // The V2 subscriber-side clause is REMOVED in V15 per design.md § D9. V45 (#661) moved
+                        // the participant read into private.caller_is_active_participant; ChatRealtimeRlsTest
+                        // pins that body.
                         body shouldNotContain "is_shadow_banned"
                     }
                 }
