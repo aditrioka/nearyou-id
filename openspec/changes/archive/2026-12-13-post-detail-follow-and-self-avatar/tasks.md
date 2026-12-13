@@ -2,8 +2,8 @@
 
 **Human-required tasks** (routed through the orchestrator session, not the operator directly):
 
-- [ ] P.1 Staging slot: a `deploy-staging.yml --ref post-detail-follow-and-self-avatar` branch deploy (runtime-impacting backend change, docs/11 § 5 DoD #4), then the stagingDebug check on the phone RRGL20CTDBM. Follow and unfollow are normal app-flow writes; the original follow state is restored afterwards.
-- [ ] P.2 Phone unlock for the local E2E and the staging check (never entered by the agent).
+- [x] P.1 Staging slot: a `deploy-staging.yml --ref post-detail-follow-and-self-avatar` branch deploy (runtime-impacting backend change, docs/11 § 5 DoD #4), then the stagingDebug check on the phone RRGL20CTDBM. Follow and unfollow are normal app-flow writes; the original follow state is restored afterwards.
+- [x] P.2 Phone unlock for the local E2E and the staging check (never entered by the agent).
 
 **Cross-layer cohesion (docs/12)**: backend wire (`single-post-read`) + mobile (`mobile-post-detail`) ship together in this PR. Admin: not applicable (no admin surface reads a viewer-relative follow flag).
 
@@ -56,8 +56,8 @@
 ## 7. Gates + verification
 
 - [x] 7.1 `./gradlew ktlintCheck :mobile:app:ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest` green (orchestrator Gradle turn, `--no-daemon`)
-- [ ] 7.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` green locally
-- [ ] 7.3 Local E2E on the phone (dev flavor → local Ktor :8181): SEBELUM/SESUDAH evidence, never committed
-- [ ] 7.4 Review: one general sub-agent lens; findings applied
-- [ ] 7.5 Staging branch deploy + stagingDebug check (P.1); follow state restored
-- [ ] 7.6 Archive: `openspec archive`, specs synced, PR body current
+- [x] 7.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` green locally
+- [x] 7.3 Local E2E on the phone (dev flavor → local Ktor :8181): SEBELUM/SESUDAH evidence, never committed
+- [x] 7.4 Review: one general sub-agent lens; findings applied
+- [x] 7.5 Staging branch deploy + stagingDebug check (P.1); follow state restored
+- [x] 7.6 Archive: `openspec archive`, specs synced, PR body current
