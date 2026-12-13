@@ -44,6 +44,9 @@ Preemptive refresh: on app wake / cold start, if either JWT expires in <5 min, r
 Supabase Realtime authorizes a join of a private channel by evaluating the SELECT policies on `realtime.messages` as `authenticated`, with the token's claims in `request.jwt.claims` and the topic in `realtime.topic`. `authenticated` holds no privilege on app tables ([§ Supabase API Roles](#supabase-api-roles-anon--authenticated-no-grants)), and Postgres checks privileges on every table a policy reads, so the policy reads none: the membership lookup is a `SECURITY DEFINER` function in schema `private`, which the Data API does not expose.
 
 ```sql
+-- Grants and policy run only where the `authenticated` role (and, for the policy, the realtime schema)
+-- exist: Supabase and the CI supabase-parity lane.
+CREATE SCHEMA IF NOT EXISTS private;
 CREATE FUNCTION private.caller_is_active_participant(conversation UUID) RETURNS BOOLEAN
     LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
 AS $$
@@ -67,7 +70,7 @@ FOR SELECT TO authenticated USING (
 );
 ```
 
-The function answers only for the caller (the JWT `sub`); it takes no member argument, so it cannot be used to ask about another user. Shadow-banned participants are allowed (invisible-actor model, `chat-foundation` design D9: hiding them from others is the publish side's job), and blocks do not apply: chat history stays readable after a block, and the send path rejects new messages, so nothing is published.
+The function answers only for the caller (the JWT `sub`); it takes no member argument, so it cannot be used to ask about another user. The stored policy calls it by OID and needs only EXECUTE; USAGE on `private` lets `authenticated` name it, which the probe below needs. Shadow-banned participants are allowed (invisible-actor model, `chat-foundation` design D9: hiding them from others is the publish side's job), and blocks do not apply: chat history stays readable after a block, and the send path rejects new messages, so nothing is published.
 
 Regex-first gate: the regex is the cheaper conjunct, so it is evaluated before the cast. Malformed topic, missing delimiter, invalid or uppercase UUID, or an empty topic (`realtime.topic()` is then NULL) fails the regex and denies without raising.
 

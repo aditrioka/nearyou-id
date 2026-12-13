@@ -17,8 +17,11 @@
 --     argument, so a caller cannot ask about anyone else.
 --   * Schema `private` is not exposed through the Data API and is on no role's search_path
 --     (docs/05 § Supabase API Roles).
---   * EXECUTE is revoked from PUBLIC and granted to `authenticated` only, with USAGE on the schema.
---     dev/scripts/supabase-api-roles-check.sql fails on any other API-role grant in `private`.
+--   * EXECUTE is revoked from PUBLIC and granted to `authenticated` only. The stored policy needs only
+--     that (it calls the function by OID). USAGE on the schema lets `authenticated` name the function,
+--     which dev/scripts/realtime-policy-probe.sql needs to re-evaluate the policy; called directly, the
+--     function still answers only about the caller. dev/scripts/supabase-api-roles-check.sql fails on
+--     any other API-role grant in `private`.
 --   * participants_can_subscribe is recreated TO authenticated: regex guard first, then the function.
 --     The decision is V15's: shadow-banned participants are allowed (chat-foundation D9), and blocks do
 --     not apply (history stays readable after a block; the send path enforces blocks).
