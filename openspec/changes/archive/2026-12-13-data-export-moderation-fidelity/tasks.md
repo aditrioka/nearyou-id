@@ -43,7 +43,7 @@
 
 ## 5. Verification
 
-- [ ] 5.1 Local gate: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test --no-daemon` against a fresh slot-B Postgres + Redis.
-- [ ] 5.2 Local E2E on slot B (Ktor 8182): export before and after the change, showing `chat_messages.csv` + `moderation_actions.csv`. SEBELUM/SESUDAH evidence goes to the session notes folder and is never committed.
-- [ ] 5.3 Staging: deploy the branch, request an export for a smoke account, and inspect the archive.
+- [x] 5.1 Local gate: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test --no-daemon` against a fresh slot-B Postgres + Redis. Green: backend 3064/3064, detekt-rules 364/364.
+- [x] 5.2 Local E2E on slot B (Ktor 8182): export before and after the change, showing `chat_messages.csv` + `moderation_actions.csv`. SEBELUM/SESUDAH evidence goes to the session notes folder and is never committed.
+- [x] 5.3 Staging: deploy the branch, request an export for a smoke account, and inspect the archive. Done 2026-12-13 for two smoke accounts: one showed the moderation allowlist (labels only, appeal rows absent), the other a redacted message (empty content + `redacted=true`, all other rows intact).
 - [x] 5.4 `openspec validate data-export-moderation-fidelity --strict`.
