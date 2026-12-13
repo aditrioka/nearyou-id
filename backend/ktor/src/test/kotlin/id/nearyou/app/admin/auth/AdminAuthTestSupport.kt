@@ -4,6 +4,7 @@ import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import dev.samstevens.totp.code.DefaultCodeGenerator
 import dev.samstevens.totp.code.HashingAlgorithm
+import id.nearyou.app.admin.AdminStaticAssets
 import id.nearyou.app.admin.admin
 import id.nearyou.app.common.AppJson
 import id.nearyou.app.common.installAppStatusPages
@@ -60,8 +61,14 @@ object AdminAuthTestSupport {
      *  and in template sources alike. */
     val INLINE_SCRIPT_TAG = Regex("""<script(?![^>]*\ssrc=)[^>]*>""")
 
+    /** The content-versioned `/admin/static/` URL of each template asset (#671). */
+    val ASSET_URLS: Map<String, String> = AdminStaticAssets.versionedUrls()
+
     /** The vendored panel script tag every admin page loads. */
-    const val ADMIN_JS_TAG = "<script src=\"/admin/static/admin.js\" defer></script>"
+    val ADMIN_JS_TAG = "<script src=\"${ASSET_URLS.getValue("admin.js")}\" defer></script>"
+
+    /** The vendored htmx script tag every admin page loads before [ADMIN_JS_TAG]. */
+    val HTMX_JS_TAG = "<script src=\"${ASSET_URLS.getValue("htmx.min.js")}\" defer></script>"
 
     private val secureRandom = SecureRandom()
     private val base32 = Base32()

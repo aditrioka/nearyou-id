@@ -273,7 +273,7 @@ class AdminPanelScaffoldAuthTest : StringSpec({
             // Layout extension is proven by the vendored panel stylesheet; the
             // authenticated shell (header/nav/footer) intentionally does not
             // render without a session (board frame 1, docs/11 § 3.6).
-            body shouldContain "/admin/static/admin.css"
+            body shouldContain AdminAuthTestSupport.ASSET_URLS.getValue("admin.css")
             (body.contains("<meta name=\"csrf-token\"")) shouldBe false
             (body.contains("htmx:configRequest")) shouldBe false
         }

@@ -13,8 +13,12 @@
     <meta name="csrf-token" content="{{ csrfToken | escape("html") }}">
     {% endif %}
     {# Vendored panel stylesheet — design language per docs/11 § 3.6
-       (canonical board: dev/mockups/nearyou-admin-mockup.html). #}
-    <link rel="stylesheet" href="/admin/static/admin.css">
+       (canonical board: dev/mockups/nearyou-admin-mockup.html).
+       Every vendored asset URL comes from the adminAssets global, which adds a
+       ?v=<content hash> query, so a deploy that changes a file is not masked by
+       the browser or Cloudflare cache (#671). Never hard-code an asset URL
+       (AdminStaticAssetsTest fails on one). #}
+    <link rel="stylesheet" href="{{ adminAssets['admin.css'] }}">
     {# The panel runs under CSP 'self' (AdminSecurityHeaders): htmx must not
        inject its indicator <style>, eval anything or re-run scripts found in
        swapped content, and every panel script (incl. the CSRF configRequest
@@ -22,8 +26,8 @@
        snapshots (user PII, reports, CSAM metadata) out of localStorage, where
        they would outlive logout; a back/forward miss then does a full reload. #}
     <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyCacheSize":0,"refreshOnHistoryMiss":true}'>
-    <script src="/admin/static/htmx.min.js" defer></script>
-    <script src="/admin/static/admin.js" defer></script>
+    <script src="{{ adminAssets['htmx.min.js'] }}" defer></script>
+    <script src="{{ adminAssets['admin.js'] }}" defer></script>
 </head>
 <body class="{% if csrfToken is not null %}shell{% else %}bare{% endif %}">
     {% if csrfToken is not null %}

@@ -114,7 +114,7 @@ class AdminLoginRouteTest : StringSpec({
             // Layout extension is proven by the vendored panel stylesheet; the
             // authenticated shell (sidebar nav + logout) must NOT render on
             // the unauthenticated login page (board frame 1, docs/11 § 3.6).
-            body shouldContain "/admin/static/admin.css"
+            body shouldContain AdminAuthTestSupport.ASSET_URLS.getValue("admin.css")
             body shouldNotContain "<nav>"
             body shouldNotContain "/admin/logout"
             body shouldNotContain "envchip"

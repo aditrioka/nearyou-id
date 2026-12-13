@@ -11,6 +11,7 @@ import io.kotest.matchers.collections.shouldBeIn
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.ktor.client.call.body
 import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
@@ -100,6 +101,8 @@ class AdminCacheControlTest : StringSpec({
                         withClue("${endpoint.key} (htmx=$htmx) answered ${res.status}") {
                             res.cacheControl() shouldBe listOf(AdminAuthProvider.NO_STORE)
                             if (endpoint.method != HttpMethod.Get) res.status shouldBeIn REJECTED_BEFORE_ANY_WRITE
+                            // #671: every rendered page links its assets by versioned URL.
+                            STATIC_REF.findAll(res.bodyAsText()).forEach { it.value shouldBeIn VERSIONED_URLS }
                         }
                     }
                 }
@@ -150,6 +153,30 @@ class AdminCacheControlTest : StringSpec({
         }
     }
 
+    "the login page links every asset by versioned URL" {
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body = client.request("/admin/login").bodyAsText()
+            STATIC_REF.findAll(body).map { it.value }.toSet() shouldBe VERSIONED_URLS.toSet()
+        }
+    }
+
+    "versioned, stale and unversioned asset requests get the same bytes and no app Cache-Control" {
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            for (file in AdminStaticAssets.TEMPLATE_ASSETS) {
+                val bare = client.request("/admin/static/$file")
+                for (path in listOf(AdminAuthTestSupport.ASSET_URLS.getValue(file), "/admin/static/$file?v=000000000000")) {
+                    val res = client.request(path)
+                    withClue(path) {
+                        res.status shouldBe HttpStatusCode.OK
+                        res.body<ByteArray>() shouldBe bare.body<ByteArray>()
+                        res.cacheControl() shouldBe emptyList()
+                    }
+                }
+                withClue(file) { bare.cacheControl() shouldBe emptyList() }
+            }
+        }
+    }
+
     "the panel script reloads a page restored from the back/forward cache" {
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
             val js = client.request("/admin/static/admin.js").bodyAsText()
@@ -191,6 +218,12 @@ private val CACHE_CONTROL_CODE = Regex("""(?i)cache-?control|CachingHeaders|Cach
 
 /** Comment lines (KDoc, `//`, block comments) are prose, not setters. */
 private fun String.isCode(): Boolean = trimStart().let { !it.startsWith("//") && !it.startsWith("*") && !it.startsWith("/*") }
+
+/** An `/admin/static/...` reference in rendered HTML, up to its closing quote. */
+private val STATIC_REF = Regex("""/admin/static/[^"'\s)>]*""")
+
+/** The only static URLs a page may render: the template assets at their current version (#671). */
+private val VERSIONED_URLS = AdminAuthTestSupport.ASSET_URLS.values.toList()
 
 /** `staticResources`' own transparent child selector (internal to Ktor, so matched by name). */
 private const val STATIC_CONTENT_SELECTOR = "io.ktor.server.http.content.TailcardSelector"
