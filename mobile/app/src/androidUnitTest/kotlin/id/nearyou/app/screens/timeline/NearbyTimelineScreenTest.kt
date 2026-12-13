@@ -764,6 +764,7 @@ class NearbyTimelineScreenTest {
             setContent { KoinContext { NearYouTheme { NearbyTimelineScreen() } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("PLAIN_NEARBY").fetchSemanticsNodes().isNotEmpty() }
             onAllNodesWithTag(POST_CARD_EDITED_LABEL_TAG, useUnmergedTree = true).assertCountEquals(1)
+
             fun cardWithLabel(content: String) =
                 onNode(
                     hasTestTag(NEARBY_POST_CARD_TAG) and hasAnyDescendant(hasText(content)) and

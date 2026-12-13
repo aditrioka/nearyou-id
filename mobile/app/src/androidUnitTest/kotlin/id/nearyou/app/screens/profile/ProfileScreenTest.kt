@@ -563,7 +563,12 @@ class ProfileScreenTest {
                     FakeProfilePostsFlow(
                         userPosts =
                             page(
-                                fakeGlobalPost(id = "p1", content = "EDITED_POST", authorUserId = "self-1", editedAt = "2026-05-31T11:00:00Z"),
+                                fakeGlobalPost(
+                                    id = "p1",
+                                    content = "EDITED_POST",
+                                    authorUserId = "self-1",
+                                    editedAt = "2026-05-31T11:00:00Z",
+                                ),
                                 fakeGlobalPost(id = "p2", content = "PLAIN_POST", authorUserId = "self-1"),
                             ),
                     ),

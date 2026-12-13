@@ -655,6 +655,7 @@ class FollowingTimelineScreenTest {
             setContent { KoinContext { NearYouTheme { FollowingTimelineScreen() } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("PLAIN_FOLLOWING").fetchSemanticsNodes().isNotEmpty() }
             onAllNodesWithTag(POST_CARD_EDITED_LABEL_TAG, useUnmergedTree = true).assertCountEquals(1)
+
             fun cardWithLabel(content: String) =
                 onNode(
                     hasTestTag(FOLLOWING_POST_CARD_TAG) and hasAnyDescendant(hasText(content)) and
