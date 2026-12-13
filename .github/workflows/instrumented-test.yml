@@ -6,11 +6,17 @@ name: Instrumented test
 # behind the Google Sign-In wall (with fakes), so authenticated screens get real
 # device evidence. The local/cloud-sandbox side is scripts/test_android.sh.
 #
-# Informational, like device-run: merge-gate is the only required check. Opt a
-# PR out with the `skip-device-run` label (shared with device-run.yml).
+# Informational, like device-run: merge-gate is the only required check. Same
+# triggers as device-run.yml: once per PR, the `device-run` label, dispatch; opt a
+# PR out with the `skip-device-run` label.
 on:
   pull_request:
     branches: [main]
+    # Once per PR, not once per push: Test Lab's free tier is ~5 physical-device
+    # runs a day, and device-run + instrumented-test spend one each. To run again
+    # on a later head, remove and re-add the `device-run` label, or dispatch the
+    # workflow on the branch.
+    types: [opened, reopened, ready_for_review, labeled]
     paths:
       - 'mobile/**'
       - 'shared/**'
@@ -22,15 +28,25 @@ on:
         description: 'Test Lab device spec (gcloud firebase test android models list)'
         default: 'model=shiba,version=34,locale=en_US,orientation=portrait'
 
-concurrency:
-  group: instrumented-test-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   instrumented-test:
+    # Runs on dispatch; on a non-draft PR's opened / reopened / ready_for_review
+    # unless it carries `skip-device-run`; and when the `device-run` label is added
+    # (an explicit ask, so it wins over `skip-device-run`). Any other label event
+    # skips the job.
     # Dependabot-triggered runs get no Actions secrets (the GCP auth step would fail
     # on an empty key); never add the Test Lab SA key as a Dependabot secret.
-    if: ${{ !contains(github.event.pull_request.labels.*.name, 'skip-device-run') && github.actor != 'dependabot[bot]' }}
+    if: >-
+      github.actor != 'dependabot[bot]' && (
+        github.event_name == 'workflow_dispatch' ||
+        (github.event.action == 'labeled' && github.event.label.name == 'device-run') ||
+        (github.event.action != 'labeled' && !github.event.pull_request.draft &&
+          !contains(github.event.pull_request.labels.*.name, 'skip-device-run')))
+    # Job-level, not workflow-level: a run for an unrelated label event must skip
+    # without cancelling a device run already in flight.
+    concurrency:
+      group: instrumented-test-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     permissions:
       contents: read

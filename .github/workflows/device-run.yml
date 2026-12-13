@@ -5,13 +5,19 @@ name: Device run
 # screenshots/video to the PR. This is the CI side of the "see my change on a
 # device" loop (the local/cloud-sandbox side is scripts/run_on_device.sh).
 #
-# Triggers: mobile-touching PRs + manual dispatch. Quota-aware — Firebase Test
-# Lab's free tier is 5 physical-device runs/day, so we cancel superseded runs and
-# only fire when mobile/shared code changes (docs/test-tick pushes are ignored by
-# the path filter). Opt out of a single PR by adding the `skip-device-run` label.
+# Triggers: once per mobile-touching PR (when it opens or leaves draft), the
+# `device-run` label, and manual dispatch. Quota-aware: Firebase Test Lab's free
+# tier is 5 physical-device runs/day, so pushes to an open PR don't re-run it,
+# superseded runs are cancelled, and it fires only when the PR touches
+# mobile/shared code. Opt a PR out with the `skip-device-run` label.
 on:
   pull_request:
     branches: [main]
+    # Once per PR, not once per push: Test Lab's free tier is ~5 physical-device
+    # runs a day, and device-run + instrumented-test spend one each. To run again
+    # on a later head, remove and re-add the `device-run` label, or dispatch the
+    # workflow on the branch.
+    types: [opened, reopened, ready_for_review, labeled]
     paths:
       - 'mobile/**'
       - 'shared/**'
@@ -26,16 +32,25 @@ on:
         description: 'Product flavor to build'
         default: 'staging'
 
-concurrency:
-  group: device-run-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   device-run:
-    # Skip when the PR carries the opt-out label.
+    # Runs on dispatch; on a non-draft PR's opened / reopened / ready_for_review
+    # unless it carries `skip-device-run`; and when the `device-run` label is added
+    # (an explicit ask, so it wins over `skip-device-run`). Any other label event
+    # skips the job.
     # Dependabot-triggered runs get no Actions secrets (the GCP auth step would fail
     # on an empty key); never add the Test Lab SA key as a Dependabot secret.
-    if: ${{ !contains(github.event.pull_request.labels.*.name, 'skip-device-run') && github.actor != 'dependabot[bot]' }}
+    if: >-
+      github.actor != 'dependabot[bot]' && (
+        github.event_name == 'workflow_dispatch' ||
+        (github.event.action == 'labeled' && github.event.label.name == 'device-run') ||
+        (github.event.action != 'labeled' && !github.event.pull_request.draft &&
+          !contains(github.event.pull_request.labels.*.name, 'skip-device-run')))
+    # Job-level, not workflow-level: a run for an unrelated label event must skip
+    # without cancelling a device run already in flight.
+    concurrency:
+      group: device-run-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -140,7 +155,7 @@ jobs:
               `- **Screenshots captured:** ${shots} (download the **device-run** workflow artifact above)`,
               consoleUrl ? `- **Live results + video:** ${consoleUrl}` : '- _Console URL not found in log — check the workflow logs._',
               '',
-              '<sub>Auto-posted by `.github/workflows/device-run.yml`. Add the `skip-device-run` label to opt a PR out.</sub>',
+              '<sub>Auto-posted by `.github/workflows/device-run.yml`. Runs once per PR; re-add the `device-run` label to run it on a newer commit.</sub>',
             ].join('\n');
 
             await github.rest.issues.createComment({

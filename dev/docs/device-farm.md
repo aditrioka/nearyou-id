@@ -81,8 +81,11 @@ the free quota. Verify current numbers at
 run on a real device for every PR that touches `mobile/**` / `shared/**`, then
 posts a comment with the result, screenshot count, a link to the live Firebase
 console results (screenshots + video), and uploads the captured artifacts to the
-workflow run. Manual runs via **workflow_dispatch** (pick device + flavor); opt a
-PR out with the `skip-device-run` label.
+workflow run. It runs once per PR: when the PR opens (or reopens) as non-draft,
+or leaves draft. Later pushes don't re-run it. To run it on a newer head, add the
+`device-run` label (remove and re-add it to run again). Manual runs via
+**workflow_dispatch** (pick device + flavor); opt a PR out with the
+`skip-device-run` label.
 
 Credentials: the workflow uses `secrets.GCP_TESTLAB_SA_KEY` if set (the
 least-privilege `test-lab-runner` key from `provision-test-lab-sa.sh`), else falls
@@ -91,10 +94,11 @@ hold `roles/editor` (so Test Lab can initialize the default results bucket) — 
 deploy SA behind `GCP_SA_KEY` does **not** by default, so either set
 `GCP_TESTLAB_SA_KEY` (recommended) or grant the deploy SA `roles/editor`.
 
-It's quota-aware: superseded runs are cancelled and only mobile-code pushes
-trigger it. With `instrumented-test.yml` (below) a mobile push now spends two
-physical-device runs, both short; `nearyou-staging` is on Blaze, so that sits
-inside the 30 min/day of free physical-device time.
+It's quota-aware: it runs once per mobile PR rather than once per push,
+superseded runs are cancelled, and only mobile-code PRs trigger it. With
+`instrumented-test.yml` (below) each run spends two physical-device runs, both
+short; `nearyou-staging` is on Blaze, so that sits inside the 30 min/day of free
+physical-device time.
 
 ## Screens behind sign-in: on-device instrumented tests
 
@@ -120,8 +124,9 @@ evidence from instrumented tests instead:
 - **Run it:** `scripts/test_android.sh` (cloud routes to Test Lab; a local
   session with no device uses `FARM=firebase scripts/test_android.sh`, and
   without a key it runs as the active `gcloud auth login` account). CI:
-  `.github/workflows/instrumented-test.yml` on every mobile PR, one PR comment
-  edited in place, screenshots in the workflow artifact.
+  `.github/workflows/instrumented-test.yml` on every mobile PR (same once-per-PR
+  triggers and `device-run` label as `device-run.yml`), one PR comment edited in
+  place, screenshots in the workflow artifact.
 
 ## Google Sign-In on the device: the shared staging-debug keystore
 
