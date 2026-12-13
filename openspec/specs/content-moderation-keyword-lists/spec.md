@@ -21,6 +21,7 @@ The matcher SHALL be:
 - **Case-insensitive**: input content and keywords are lowercased (Locale-Indonesian where applicable) before comparison.
 - **Word-boundary-aware**: a keyword `"foo"` SHALL match the substring `"foo"` in `"hello foo bar"` AND in `"foo!"` (boundary chars: whitespace, punctuation `[.,!?;:()\[\]{}]`, start-of-string, end-of-string), but SHALL NOT match the substring `"foo"` inside `"foobar"` or `"barfoo"` (no boundary).
 - **Distinct-keyword counting**: a keyword that appears multiple times in the content counts once (the matcher returns *distinct keywords matched*, not total occurrences). Rationale: threshold semantics are over distinct list entries, not repetitions of one entry.
+- **Invisible-character-blind**: before comparison, every character a reader cannot see SHALL be removed from the matcher's working copies of the content AND of every keyword: each Unicode format character (`\p{Cf}`: zero-width space U+200B, ZWNJ U+200C, ZWJ U+200D, bidi controls, BOM U+FEFF, soft hyphen U+00AD, …) and each other `Default_Ignorable_Code_Point` (combining grapheme joiner, variation selectors, Hangul fillers, tag characters, …). A keyword split or flanked by such characters SHALL therefore match exactly like the plain keyword. An invisible character is not a word boundary: removing it joins its neighbours the way the reader sees them. A keyword made only of invisible characters is empty after removal and SHALL be skipped. The caller's content SHALL NOT be modified (stored text keeps its ZWJ for emoji sequences), and `MatchResult` carries no character offsets, so no match span maps back to the original text. The character set SHALL be defined once in `:core:domain` (`INVISIBLE_CHAR_CLASS` / `visibleText`), shared with the `profile-edit` visible-emptiness check and the admin wordlist editor's entry normalization. Every content type moderated through `TextModerator` (posts, replies, chat messages, post edits, profile text, usernames) inherits this.
 - **Allocation-free for the common no-match path**: when no keyword matches, the returned `matchedKeywords` is an empty immutable list (singleton), no per-call allocation beyond the `MatchResult` data instance.
 
 The matcher SHALL NOT mutate the keyword list. Automaton-build cost is sub-millisecond for ~50 patterns; the matcher SHALL build a fresh automaton per call by default (no internal cache). If profiling at p99 shows the rebuild matters, a future change MAY introduce a per-call-site memoization layer; the current contract is "build per call, no caching" so test surface stays simple and the implementation is deterministic.
@@ -68,6 +69,26 @@ The matcher SHALL NOT mutate the keyword list. Automaton-build cost is sub-milli
 #### Scenario: Indonesian non-ASCII content lowercased correctly
 - **WHEN** `KeywordMatcher.match("halo Dünia", listOf("dünia"))` is invoked
 - **THEN** the result equals `MatchResult(matchedKeywords = listOf("dünia"), matchCount = 1)` (the `"D"` lowercases to `"d"` AND the `"ü"` is preserved; Indonesian-locale lowercasing does not strip diacritics)
+
+#### Scenario: A ZWSP-split keyword still matches
+- **WHEN** `KeywordMatcher.match("ini ka\u200Bsar sekali", listOf("kasar"))` is invoked (a zero-width space U+200B inside the keyword)
+- **THEN** the result equals `MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)`, the same as for `"ini kasar sekali"`; the same holds with ZWNJ U+200C, ZWJ U+200D, BOM U+FEFF or soft hyphen U+00AD in place of the zero-width space
+
+#### Scenario: Invisible characters around a keyword do not hide its word boundary
+- **WHEN** `KeywordMatcher.match("\u200Bkasar\u200B, \u202Ekasar\u202C!", listOf("kasar"))` is invoked
+- **THEN** the result equals `MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)` (with the invisible characters removed, start-of-string, `,` and `!` are the boundaries)
+
+#### Scenario: Invisible characters in a keyword entry are ignored
+- **WHEN** `KeywordMatcher.match("ini kasar sekali", listOf("ka\u200Bsar"))` is invoked
+- **THEN** the result equals `MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)`
+
+#### Scenario: A keyword made only of invisible characters is skipped
+- **WHEN** `KeywordMatcher.match("hello\u200B world", listOf("\u200B", "world"))` is invoked
+- **THEN** the result equals `MatchResult(matchedKeywords = listOf("world"), matchCount = 1)` (the empty pattern does not match everything)
+
+#### Scenario: An emoji ZWJ sequence does not false-match
+- **WHEN** `KeywordMatcher.match("ka👨\u200D👩\u200D👧sar", listOf("kasar"))` is invoked
+- **THEN** the result equals `MatchResult(matchedKeywords = emptyList(), matchCount = 0)` (removing the joiners leaves the emoji, which still separate `"ka"` from `"sar"`)
 
 ### Requirement: `:core:domain` MUST NOT depend on a vendor Aho-Corasick library
 

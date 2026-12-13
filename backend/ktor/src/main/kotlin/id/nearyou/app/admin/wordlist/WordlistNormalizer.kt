@@ -1,13 +1,15 @@
 package id.nearyou.app.admin.wordlist
 
+import id.nearyou.app.core.domain.moderation.visibleText
 import java.util.Locale
 
 /**
  * Pure (no I/O) normalization + staging + diff for the moderation wordlist editor
  * (`admin-moderation-wordlist-editor`). Entries are normalized to the exact form
  * the `KeywordMatcher` reader compares against (`content-moderation-keyword-lists`):
- * trimmed, lowercased with the Indonesian locale (diacritics preserved), and
- * de-duplicated (the matcher counts DISTINCT keywords, so duplicates are inert).
+ * invisible characters removed (`visibleText`), trimmed, lowercased with the Indonesian
+ * locale (diacritics preserved), and de-duplicated (the matcher counts DISTINCT
+ * keywords, so duplicates are inert).
  */
 object WordlistNormalizer {
     /** Per-entry character ceiling (design D5). */
@@ -18,8 +20,8 @@ object WordlistNormalizer {
 
     private val ID_LOCALE: Locale = Locale.forLanguageTag("id")
 
-    /** Trim + Indonesian-locale lowercase a single token (diacritics preserved). */
-    fun normalizeEntry(raw: String): String = raw.trim().lowercase(ID_LOCALE)
+    /** Drop invisible characters, trim, Indonesian-locale lowercase a single token (diacritics preserved). */
+    fun normalizeEntry(raw: String): String = visibleText(raw).trim().lowercase(ID_LOCALE)
 
     /** A single add-single entry, normalized; `null` when blank. Taken literally — a
      *  leading `#` is NOT stripped here (that is bulk-import-only syntax, design D5/N1). */
@@ -44,7 +46,9 @@ object WordlistNormalizer {
         var commentOrBlankSkipped = 0
         val out = mutableListOf<String>()
         for (line in text.lineSequence()) {
-            val trimmedLine = line.trim()
+            // Invisible characters dropped first, so a zero-width-only line is blank and a
+            // zero-width character cannot hide a leading `#`.
+            val trimmedLine = visibleText(line).trim()
             // Comment + blank detection is LINE-oriented: a leading-`#` line is a
             // comment in full, so `# foo, bar` is skipped entirely (NOT split on the
             // comma into a stray `bar` keyword).

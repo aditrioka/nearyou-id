@@ -1609,9 +1609,11 @@ Stored under `ClientIpAttributeKey` (`AttributeKey<String>("ClientIp")`); consum
 
 ---
 
-## Content Moderation Keyword Lists — DESIGN
+## Content Moderation Keyword Lists
 
-> **Status: DESIGN** (as of 2026-05-07). No `ModerationListLoader`, no Aho-Corasick matcher; Remote Config keys `moderation_profanity_list` / `moderation_uu_ite_list` / `moderation_match_threshold` reserved (no Kotlin consumer). Fallback resource files not committed. Secret slot `content-moderation-fallback-list` reserved. Future proposal will define storage layers (Remote Config primary + repo fallback + Secret Manager last-resort), deterministic fallback ladder (Redis 5-min cache → Remote Config → file → Secret Manager), Aho-Corasick matching engine, threshold-based "high score", quarterly UU ITE legal-advisor review.
+> **Status: SHIPPED** (`content-moderation-keyword-lists`). Authoritative: `openspec/specs/content-moderation-keyword-lists/spec.md`.
+
+`TextModerator.moderate(content)` (`backend/ktor/.../moderation/`) runs Layer 1 (profanity, reject) then Layer 2 (UU ITE, flag at `moderation_match_threshold`, default 3) for every text write path. `ModerationListLoader` resolves each list through Redis (5-min cache) → Remote Config `moderation_profanity_list` / `moderation_uu_ite_list` → the repo `moderation/*.default.txt` files → Secret Manager `content-moderation-fallback-list`. `KeywordMatcher` (`:core:domain`) is a pure-Kotlin Aho-Corasick matcher: case-insensitive (Indonesian locale), word-boundary-aware, counts distinct keywords, and matches content and keywords with every invisible character removed (`visibleText`: `\p{Cf}` and the other default-ignorable code points, ZWJ included), so a zero-width space cannot hide a keyword. Stored text is never changed by the matcher.
 
 ---
 

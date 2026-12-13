@@ -383,6 +383,26 @@ class PostEditServiceTest : StringSpec({
         }
     }
 
+    // #621 — a zero-width / format character inside or around the keyword is rejected like the plain keyword.
+    "edit split by a zero-width space is rejected exactly like the plain keyword, post unchanged" {
+        val author = seedUser("premium_active")
+        try {
+            val post = seedPost(author, content = "clean original", ageMinutes = 5)
+            for (keyword in listOf("badword", "bad\u200Bword", "\u200Bbad\u00ADwo\uFEFFrd\u200C")) {
+                runBlocking {
+                    shouldThrow<ContentModeratedProfanityException> {
+                        service(textModerator = moderator(reject = listOf("badword")))
+                            .edit(author, post, "this has $keyword inside", "premium_active")
+                    }
+                }
+            }
+            postState(post).content shouldBe "clean original"
+            editCount(post) shouldBe 0
+        } finally {
+            cleanup(author)
+        }
+    }
+
     // 5.9 — Atomicity: simulated UPDATE failure after snapshot insert → full rollback, no orphan post_edits row.
     "5.9 atomicity: an UPDATE posts failure after the snapshot insert rolls back the whole transaction" {
         val author = seedUser("premium_active")

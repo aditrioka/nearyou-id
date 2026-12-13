@@ -11,6 +11,8 @@ import io.kotest.matchers.shouldBe
  *  - overlapping Aho-Corasick suffix-link emission
  *  - Indonesian non-ASCII content lowercased
  *  - long content × many keywords (no quadratic blowup)
+ * plus the invisible-character scenarios (#621): zero-width / format / default-ignorable
+ * characters inside or around a keyword, or inside a keyword entry, never hide a match.
  */
 class KeywordMatcherTest : StringSpec({
 
@@ -120,6 +122,51 @@ class KeywordMatcherTest : StringSpec({
         // than treating them as 'matches everything'.
         val result = KeywordMatcher.match("hello world", listOf("", "world"))
         result shouldBe MatchResult(matchedKeywords = listOf("world"), matchCount = 1)
+    }
+
+    "A zero-width-split keyword still matches (#621)" {
+        val result = KeywordMatcher.match("ini ka\u200Bsar sekali", listOf("kasar"))
+        result shouldBe MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+    }
+
+    "ZWNJ, ZWJ, BOM and soft hyphen inside a keyword are ignored like ZWSP" {
+        for (invisible in listOf("\u200C", "\u200D", "\uFEFF", "\u00AD", "\u2060", "\u034F", "\uFE0F")) {
+            KeywordMatcher.match("ini ka${invisible}sar sekali", listOf("kasar")) shouldBe
+                MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+        }
+    }
+
+    "Invisible characters next to a keyword do not hide its word boundary" {
+        val result = KeywordMatcher.match("\u200Bkasar\u200B, \u202Ekasar\u202C!", listOf("kasar"))
+        result shouldBe MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+    }
+
+    "Invisible characters in a keyword entry are ignored" {
+        val result = KeywordMatcher.match("ini kasar sekali", listOf("ka\u200Bsar"))
+        result shouldBe MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+    }
+
+    "A keyword made only of invisible characters is skipped, not a match-everything pattern" {
+        KeywordMatcher.match("hello\u200B world", listOf("\u200B", "\u200D\uFEFF", "world")) shouldBe
+            MatchResult(matchedKeywords = listOf("world"), matchCount = 1)
+        KeywordMatcher.match("a\u200Bb", listOf("\u200B")) shouldBe MatchResult(matchedKeywords = emptyList(), matchCount = 0)
+    }
+
+    "An emoji ZWJ sequence does not false-match: removing the joiner keeps the emoji" {
+        // The emoji still separates "ka" from "sar", so no keyword appears.
+        KeywordMatcher.match("ka👨\u200D👩\u200D👧sar", listOf("kasar")) shouldBe
+            MatchResult(matchedKeywords = emptyList(), matchCount = 0)
+        // A family emoji next to a keyword leaves the keyword's own boundaries alone.
+        KeywordMatcher.match("👨\u200D👩\u200D👧 kasar", listOf("kasar")) shouldBe
+            MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+    }
+
+    "An invisible character is not a word boundary: a word joined by one reads as the joined word" {
+        KeywordMatcher.match("kata\u200Bkunci", listOf("kata")) shouldBe
+            MatchResult(matchedKeywords = emptyList(), matchCount = 0)
+        for (keywords in listOf(listOf("kata"), listOf("kata", "kunci"), listOf("katakunci"))) {
+            KeywordMatcher.match("kata\u200Bkunci", keywords) shouldBe KeywordMatcher.match("katakunci", keywords)
+        }
     }
 
     "Brackets and parentheses are recognized as word boundaries" {

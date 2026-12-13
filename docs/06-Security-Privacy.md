@@ -171,7 +171,7 @@ All land at `POST /internal/apple/s2s-notifications` (OIDC-exempt; Apple JWT sig
    - Kill switch: feature flag `perspective_api_enabled` (name historical; toggles the OpenAI Moderation dispatch)
 4. **Month 6+ scope (if MAU >10k)**: dedicated ID-language moderation (Meta XLM-R open model self-host, or Hive Moderation paid)
 
-> Keyword list storage, hot-reload, and matching engine: `05-Implementation.md` "Content Moderation Keyword Lists". Profanity list is admin-editable via the Admin Panel (audit-logged); UU ITE list reviewed quarterly with the legal advisor.
+> Keyword list storage, hot-reload, and matching engine: `05-Implementation.md` "Content Moderation Keyword Lists". Profanity list is admin-editable via the Admin Panel (audit-logged); UU ITE list reviewed quarterly with the legal advisor. Layers 1 and 2 match every content type (posts, replies, chat, post edits, profile text, usernames) with invisible characters removed — zero-width spaces, bidi controls, BOM, soft hyphens, ZWJ and the other default-ignorable code points — so a keyword cannot be hidden by splitting it with one (#621). The stored text keeps those characters.
 
 ### Endpoint Flow
 

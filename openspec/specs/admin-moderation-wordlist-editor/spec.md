@@ -80,11 +80,15 @@ The editor SHALL reject any publish whose resulting list contains zero entries, 
 
 ### Requirement: Entries are normalized to the matcher contract before publish
 
-Before diffing or publishing, every entry SHALL be trimmed, lowercased using the Indonesian locale (diacritics preserved, matching the `KeywordMatcher` contract), and the resulting list de-duplicated. Blank or whitespace-only entries SHALL be rejected/dropped. An entry exceeding the per-entry length cap (100 characters) SHALL be rejected; a resulting list exceeding the list-size cap (10000 entries) SHALL be rejected — each inline, with no publish and no audit row. Inline rejection applies to submissions within the editor paths' 4 MiB transport limit (`backend-bootstrap` § Global request body size limit); a request body above it is rejected `413 payload_too_large` before the route runs, with no publish and no audit row.
+Before diffing or publishing, every entry SHALL have its invisible characters removed (the `KeywordMatcher` invisible-character set, `content-moderation-keyword-lists`), be trimmed, lowercased using the Indonesian locale (diacritics preserved, matching the `KeywordMatcher` contract), and the resulting list de-duplicated. Blank or whitespace-only entries SHALL be rejected/dropped. An entry exceeding the per-entry length cap (100 characters) SHALL be rejected; a resulting list exceeding the list-size cap (10000 entries) SHALL be rejected — each inline, with no publish and no audit row. Inline rejection applies to submissions within the editor paths' 4 MiB transport limit (`backend-bootstrap` § Global request body size limit); a request body above it is rejected `413 payload_too_large` before the route runs, with no publish and no audit row.
 
 #### Scenario: A mixed-case entry is lowercased with diacritics preserved
 - **WHEN** an admin adds the entry `"Dünia"`
 - **THEN** the staged entry is normalized to `"dünia"` (lowercased, the `ü` diacritic preserved)
+
+#### Scenario: An entry with invisible characters is normalized to its visible form
+- **WHEN** an admin adds the entry `" Ka\u200Bsar\uFEFF "` (a zero-width space and a BOM inside), or a bulk-import line made only of invisible characters
+- **THEN** the entry is normalized to `"kasar"`, and the invisible-only line is skipped as blank — no entry the matcher could never match is published
 
 #### Scenario: Duplicate entries collapse to one
 - **WHEN** an admin's staged additions include the same keyword twice (or a keyword already present after normalization)

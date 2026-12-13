@@ -48,12 +48,4 @@ class UserProfileTextSanitizerTest : StringSpec({
         sanitizeBio("baris1   \nbaris2") shouldBe "baris1\nbaris2"
         sanitizeBio("a\n  b") shouldBe "a\n  b"
     }
-
-    "visible text drops every default-ignorable code point (ZWJ, CGJ, variation selectors, fillers, tags)" {
-        visibleText("ka\u200Dsar") shouldBe "kasar"
-        visibleText("ka\u034F\uFE0F\u180Bsar") shouldBe "kasar"
-        visibleText("\u3164\uFFA0\u115F") shouldBe ""
-        visibleText("a\uDB40\uDC20b") shouldBe "ab"
-        visibleText("👩\u200D💻 Raka") shouldBe "👩💻 Raka"
-    }
 })

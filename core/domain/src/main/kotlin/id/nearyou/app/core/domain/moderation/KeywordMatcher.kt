@@ -35,6 +35,10 @@ data class MatchResult(
  *    `"abc"` and `"bcd"` because the chain `[0,3]` has start-of-string + end-of-string;
  *    `"xabcdy"` matches neither).
  *  - **Distinct counting** — repeated occurrences of one keyword count once.
+ *  - **Invisible-character-blind** — content and keywords are matched as [visibleText]: every
+ *    format / default-ignorable character is removed from the working copies first, so
+ *    `"an\u200Bjing"` matches `"anjing"`. The caller's content is never changed, and
+ *    [MatchResult] carries no offsets, so no span maps back to the original text.
  *
  * The matcher SHALL NOT mutate the keyword list.
  */
@@ -64,8 +68,8 @@ object KeywordMatcher {
     ): MatchResult {
         if (content.isEmpty() || keywords.isEmpty()) return EMPTY_RESULT
 
-        val loweredContent = content.lowercase(ID_LOCALE)
-        val loweredKeywords = keywords.map { it.lowercase(ID_LOCALE) }
+        val loweredContent = visibleText(content).lowercase(ID_LOCALE)
+        val loweredKeywords = keywords.map { visibleText(it).lowercase(ID_LOCALE) }
 
         val automaton = AhoCorasickAutomaton.build(loweredKeywords)
         if (automaton.isEmpty) return EMPTY_RESULT
