@@ -106,10 +106,13 @@ class AdminBlockRegistryRouteTest : StringSpec({
             // the NEGATIVE guard: no username-lookup link survives
             fragment shouldNotContain "/admin/users?q="
 
-            // The target resolves: the profile page renders the linked user.
-            val profile = client.get("/admin/users/$blocker") { header(HttpHeaders.Cookie, cookie(token)) }
-            profile.status shouldBe HttpStatusCode.OK
-            profile.bodyAsText() shouldContain "blk_blocker"
+            // Each target resolves to its own user (an unknown id would also answer 200, with the
+            // empty state, so the username is the proof).
+            for ((id, username) in listOf(blocker to "blk_blocker", blocked to "blk_blocked")) {
+                val profile = client.get("/admin/users/$id") { header(HttpHeaders.Cookie, cookie(token)) }
+                profile.status shouldBe HttpStatusCode.OK
+                profile.bodyAsText() shouldContain "@$username"
+            }
         }
     }
 

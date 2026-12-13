@@ -8,12 +8,11 @@
 
 ## 2. Tests (`AdminBlockRegistryRouteTest`)
 
-- [x] 2.1 7.1a: the HTMX fragment links both usernames to `/admin/users/<id>`, contains no `/admin/users?q=`, and following the blocker link with the same session returns the profile page (200) with the username.
+- [x] 2.1 7.1a: the HTMX fragment links both usernames to `/admin/users/<id>`, contains no `/admin/users?q=`, and following each link with the same session renders that user's profile (`@<username>`).
 
 ## 3. Docs
 
 - [x] 3.1 `docs/07-Operations.md` § Block User Registry: usernames deep-link to the per-user profile page.
-- [ ] 3.2 At archive: the `admin-block-registry` spec Purpose names the profile page instead of the `/admin/users` lookup.
 
 ## 4. Verification
 
@@ -23,4 +22,4 @@
 
 ## 5. Archive
 
-- [ ] 5.1 `openspec archive admin-block-registry-profile-links`, then `openspec validate admin-block-registry --type spec --strict`.
+- [ ] 5.1 `openspec archive admin-block-registry-profile-links`; then edit the `admin-block-registry` spec Purpose (a delta cannot carry it) to name the profile page instead of the `/admin/users` lookup, keeping "no other PII" true now that the hrefs carry user ids; then `openspec validate admin-block-registry --type spec --strict`.

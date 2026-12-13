@@ -31,7 +31,7 @@ The system SHALL serve `GET /admin/blocks` as an authenticated route, wired INSI
 - **WHEN** `GET /admin/blocks` is served and the row is rendered
 - **THEN** the blocker username SHALL be rendered as a link to `/admin/users/<blocker-id>` (the `admin-user-management` per-user profile page), and the blocked username likewise to `/admin/users/<blocked-id>`
 - **AND** the row SHALL NOT link to the `/admin/users?q=` username lookup
-- **AND** following the blocker link with the same session SHALL return the profile page (200) for that user
+- **AND** following each link with the same session SHALL render that user's profile page, showing their username
 
 ### Requirement: Block relationships are surfaced for dispute-resolution context only
 
