@@ -137,7 +137,7 @@ import org.jetbrains.kotlin.psi.psiUtil.getParentOfType
  * (`refreshtoken`, `userid`), and user-referencing keys outside the alias token set
  * (`author_id`, …) are invisible to this rule. Same-file name resolution (builder variables, hoisted maps / keys, `UUID`-typed
  * names) is by name, not lexical scope. Dynamic keys are a code-review smell; the runtime
- * stripper + sentinel scenarios + review backstop the rest.
+ * stripper, the CI span-capture tests where a category has one, and review backstop the rest.
  *
  * Composition with sibling rules: orthogonal. A literal can fire `CoordinateJitterRule`
  * (raw `actual_location`) AND this rule (Tier 1 key, or the location check on a
@@ -253,7 +253,7 @@ class OtelForbiddenAttributeRule(config: Config = Config.empty) : Rule(config) {
      * ponytail: syntactic only (project detekt has no type resolution). Untraced: maps built
      * in another file, via `buildMap { }`, or composed with `+`; unqualified `put` inside
      * `Attributes.builder().apply { }`; key constants declared in another file; dynamic key
-     * concatenation. The runtime `ForbiddenAttributeStripper` + sentinel scenarios backstop those.
+     * concatenation. The runtime `ForbiddenAttributeStripper` + review backstop those.
      */
     private fun keySite(key: KtExpression): AttributeKeySite? {
         val parent = key.parent
@@ -683,7 +683,7 @@ class OtelForbiddenAttributeRule(config: Config = Config.empty) : Rule(config) {
          * Prefix-less opaque secrets (project-issued refresh tokens, webhook / HMAC / AES
          * secrets) have no recognizable value shape — the attribute-key credential check
          * covers the keys that would carry them; the spec routes their values to the
-         * runtime / sentinel / review layers.
+         * runtime-stripper / review layers.
          */
         private val TIER_2_PATTERNS: List<Regex> =
             listOf(

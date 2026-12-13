@@ -51,12 +51,11 @@ object OtelInstrumentation {
      * and the redis ops emit spans with `db.system="redis"` and `db.operation`.
      *
      * Per the `observability-otel-foundation` capability spec § "Forbidden
-     * span attributes": Lettuce auto-instrumentation's default
-     * `db.connection_string` carries the userinfo password from
-     * `redis://user:password@host:port`. We enable statement sanitization at
-     * the Lettuce telemetry layer AND additionally sanitize the `RedisURI`
-     * itself (passwords stripped via [sanitizeRedisUri]) at the construction
-     * site — defense in depth.
+     * span attributes", no Lettuce span may carry the Redis password. The
+     * pinned instrumentation emits no `db.connection_string` and its tracer
+     * sees only the socket address; `RedisHandles` builds the client via
+     * `RedisURI.create`, which holds the password apart from the URI string.
+     * [sanitizeRedisUri] is not on that path (see `RedisHandles`).
      */
     fun lettuceClientResources(openTelemetry: OpenTelemetry = getOpenTelemetry()): ClientResources {
         // Instrumentation 2.28.x renamed newTracing → createTracing (verified

@@ -160,7 +160,7 @@ Every Postgres JDBC span SHALL carry:
 Every Redis Lettuce span SHALL carry:
 - `db.system = "redis"` (auto-instrumentation).
 - `db.operation` (e.g., `"EVALSHA"`, `"GET"`).
-- `db.connection_string` MUST be omitted OR sanitized — the Lettuce auto-instrumentation's default `db.connection_string` value carries the Redis URI in the form `redis://user:password@host:port/db`. The Redis password is a secret per the secrets convention (`openspec/project.md` § "Coding Conventions & CI Lint Rules"); emitting it as a span attribute is forbidden. The implementation MUST configure Lettuce telemetry to either drop the attribute or strip the userinfo portion before export.
+- `db.connection_string`, if emitted, MUST NOT carry the Redis password. The password is a secret per the secrets convention (`openspec/project.md` § "Coding Conventions & CI Lint Rules"); emitting it as a span attribute is forbidden. Today nothing needs configuring: the pinned Lettuce instrumentation emits no `db.connection_string`, its tracer sees only the socket address, and `RedisURI.create` keeps the password out of any URI string. A Lettuce or instrumentation upgrade that starts emitting a URI attribute MUST strip its userinfo.
 
 Every Realtime publish span (the `chat.realtime.publish` manual-span site) SHALL carry:
 - `supabase.realtime.channel` — the channel name (e.g., `chat:{conversation_id}`). The conversation_id UUID portion is acceptable in span attributes: it is a primary key, not user-PII, and it is the natural correlation key for trace-by-conversation queries in Grafana Tempo. Raw `user_id` UUIDs remain forbidden per the forbidden-attributes contract.
@@ -198,6 +198,7 @@ NO span produced by `:backend:ktor` SHALL ever carry these attribute keys or val
   - The keys `user_id`, `user_uuid` and `user.uuid` are forbidden outright.
   - A key whose tokens include `user`, `enduser`, `principal`, `actor`, `subject`, `owner` or `account` MUST NOT carry a raw identifier (a raw UUID or a raw JWT/OIDC `sub`).
   - Other user-referencing keys (e.g. `author_id`, `sender_id`) carrying a raw UUID are equally forbidden. These are defended by code review only — layer 1 strips only the `FORBIDDEN_KEYS` key names, never values, and no layer-3 test covers this category. The compile-time lint value-checks the enumerated alias token set (see § "`OtelForbiddenAttributeRule` checks attribute-key positions").
+  - Known gap: user-axis rate-limit Redis keys (`{scope:…}:{user:<uuid>}`) reach the Lettuce `EVALSHA` span's `db.statement` verbatim — the instrumentation masks only ARGV, never KEYS. Tracked in `follow-up` [#694](https://github.com/aditrioka/nearyou-id/issues/694).
 - **Raw client IP** read from `CF-Connecting-IP` or `X-Forwarded-For`.
   - The sanctioned anonymization shape is `IpHasher.hash(ip)` (16-hex truncated SHA-256, exported from `:infra:otel`). IP-axis rate-limit Redis keys use it per [`rate-limit-infrastructure/spec.md`](/openspec/specs/rate-limit-infrastructure/spec.md).
   - Embedding the raw IP directly in any span attribute, log field or Redis key segment is forbidden. The hashed form is the only sanctioned way for IP-derived values to surface in telemetry.
@@ -224,10 +225,10 @@ NO span produced by `:backend:ktor` SHALL ever carry these attribute keys or val
 - **Raw user-private content** — raw post `content`, raw chat message `content`, raw search query strings (e.g. the `q` query parameter on the search endpoint). The span attribute surface is observable to operators with read access, and these surfaces are user-private content. Their values have no recognizable shape, so no layer can match them by value.
   - The search query reaches span attributes only through the raw-URL attributes above, which layer 1 strips; a layer-3 test backs this. Span event attributes are not stripped, and an exception message can embed a URL (a Ktor client timeout names the full request URL). So outbound request URLs MUST NOT carry user content, and handlers MUST NOT put it in exception messages; code review enforces this.
   - Post and chat content reach no span attribute through any instrumentation in use: no request or response body is recorded, and JDBC statements are sanitized. A leak needs a developer-written attribute, span name or event, which code review rejects. Chat content is additionally layer-3 tested.
-  - Known gap: a JDBC span records a failing statement's exception as a span event, and pgjdbc's default `logServerErrorDetail=true` puts the server's error detail (row values such as `Key (…)=(…)`) in the exception message. Layer 1 does not strip event attributes. Tracked in issue #695.
+  - Known gap: a JDBC span records a failing statement's exception as a span event, and pgjdbc's default `logServerErrorDetail=true` puts the server's error detail (row values such as `Key (…)=(…)`) in the exception message. Layer 1 does not strip event attributes. Tracked in `follow-up` [#695](https://github.com/aditrioka/nearyou-id/issues/695).
 - **Plaintext password fields** — defensive: none are accepted by the current API, but the rule preempts a future regression. Attribute keys with a `password` / `passwd` / `secret` token are compile-time-enforced by the credential-key check.
 - **Raw Redis cluster credentials.**
-  - The Lettuce auto-instrumentation's `db.connection_string` attribute MUST be sanitized to strip the `userinfo` portion of the Redis URI (the password) — see the Mandatory span attributes requirement above.
+  - No Lettuce span attribute may carry the Redis password (`db.connection_string` included, if a future instrumentation emits it) — see the Mandatory span attributes requirement above.
   - Connection URIs with embedded credentials (`redis://`, `rediss://`, `postgres(ql)://`; with or without a username) are compile-time-enforced by Tier 2.
 
 This requirement is enforced via three defense-in-depth layers:
@@ -258,8 +259,8 @@ This requirement is enforced via three defense-in-depth layers:
 - **THEN** the change is rejected. No layer-3 test backs this category, because post content reaches no span through any instrumentation: the HTTP instrumentation records no request body, and JDBC spans carry the sanitized statement, never bound parameters
 
 #### Scenario: No raw chat message content appears in any span
-- **GIVEN** a `POST /api/v1/chat/{conversation_id}/messages` request whose body content is `"sentinel-chat-content-DO-NOT-LEAK"` AND a test that captures all spans emitted during the request
-- **WHEN** the captured spans' attributes are scanned for the literal `"sentinel-chat-content-DO-NOT-LEAK"`
+- **GIVEN** a chat send whose body content is `"sentinel-chat-content-DO-NOT-LEAK"` AND a test that captures the `"chat.realtime.publish"` span it emits (the one span that handles the content; the HTTP instrumentation records no request body)
+- **WHEN** the captured span's name, attribute values and event attribute values are scanned for the literal sentinel
 - **THEN** the literal does NOT appear
 
 #### Scenario: No raw client IP / peer IP appears in any server span
@@ -748,7 +749,7 @@ In an AKP the rule SHALL fire when any of these checks matches:
 
 The path allowlist and the `@AllowForbiddenSpanAttribute("<non-blank reason>")` bypass (§ "Allowlist for `OtelForbiddenAttributeRule`") SHALL apply to these checks unchanged (for a hoisted key literal, at each use site as described above). A literal SHALL be reported at most once, however many checks match it. The sanctioned `display_location` key is sanctioned by NAME only — that its value is the `display_location` column (not a raw or viewer coordinate) is defended by code review.
 
-**Known limits** (documented in the rule KDoc). The runtime stripper, the sentinel scenarios and code review remain the backstop for each of these:
+**Known limits** (documented in the rule KDoc). The runtime stripper, the CI span-capture tests where a category has one, and code review remain the backstop for each of these:
 - Maps built in another file, through `buildMap { }`, or composed with `+`.
 - An unqualified `put` inside `Attributes.builder().apply { }`.
 - Key constants declared in another file.

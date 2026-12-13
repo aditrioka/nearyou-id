@@ -123,8 +123,7 @@ internal class ForbiddenAttributeStripper(
                 "net.peer.port",
                 "net.sock.peer.addr",
                 // Defensive: also strip raw user UUIDs at common typo'd keys
-                // in case a future writer bypasses `UserIdHasher`. The spec's
-                // sentinel-based tests will still catch a value-leak.
+                // in case a future writer bypasses `UserIdHasher`.
                 "user_id",
                 "user_uuid",
                 "user.uuid",

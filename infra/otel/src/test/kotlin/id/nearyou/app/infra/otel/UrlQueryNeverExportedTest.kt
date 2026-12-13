@@ -25,8 +25,9 @@ import io.opentelemetry.sdk.trace.export.SpanExporter
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * `observability-otel-foundation` § "Forbidden span attributes" — scenarios "No raw search
- * query appears in any span" and "Server span carries route pattern, not raw URL" (issue #522).
+ * `observability-otel-foundation` § "Forbidden span attributes" — scenario "No raw search
+ * query appears in any span" — plus the "no attribute carries the raw path value" half of
+ * "Server span carries route pattern, not raw URL" (issue #522).
  *
  * The OTel HTTP semconv records the raw request URL: `url.path` + `url.query` on server spans,
  * `url.full` on client spans. For `GET /api/v1/search?q=<terms>` that would export a user's
