@@ -119,16 +119,17 @@ private const val USERNAME_MAX = 60 // users.username VARCHAR(60) column width
  * Pre-format a row into display values for the template. `createdAt` renders via
  * [ADMIN_TS_FORMAT] — the panel-wide minute-precision UTC stamp, never a
  * host-local interpretation. The `blockerUrl` / `blockedUrl` deep-links target
- * the SHIPPED `/admin/users?q=` lookup (design.md D5), NOT the in-flight
- * `/admin/users/{id}` profile page. Pebble autoescaping escapes the usernames on
- * output — load-bearing here, because `username` is user-controlled free text.
+ * the per-user profile page `/admin/users/{id}` by user id (#612), which stays
+ * correct across a rename, unlike a username lookup. Pebble autoescaping escapes
+ * the usernames on output — load-bearing here, because `username` is
+ * user-controlled free text.
  */
 private fun BlockRegistryRow.toViewMap(): Map<String, Any> =
     mapOf(
         "blockerUsername" to blockerUsername,
         "blockedUsername" to blockedUsername,
-        "blockerUrl" to "/admin/users?q=${URLEncoder.encode(blockerUsername, Charsets.UTF_8)}",
-        "blockedUrl" to "/admin/users?q=${URLEncoder.encode(blockedUsername, Charsets.UTF_8)}",
+        "blockerUrl" to "/admin/users/$blockerId",
+        "blockedUrl" to "/admin/users/$blockedId",
         "createdAt" to ADMIN_TS_FORMAT.format(createdAt),
         "bidirectional" to bidirectional,
     )

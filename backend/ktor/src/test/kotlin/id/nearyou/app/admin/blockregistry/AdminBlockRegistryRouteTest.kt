@@ -86,7 +86,7 @@ class AdminBlockRegistryRouteTest : StringSpec({
         }
     }
 
-    "7.1a — usernames deep-link to /admin/users?q=<username>, NOT /admin/users/{id}" {
+    "7.1a — usernames deep-link to the per-user profile page /admin/users/{id}, NOT the ?q= lookup (#612)" {
         val admin = seedAdmin()
         val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
         val blocker = user("blk_blocker")
@@ -101,11 +101,18 @@ class AdminBlockRegistryRouteTest : StringSpec({
                     header(HttpHeaders.Cookie, cookie(token))
                     header("HX-Request", "true")
                 }.bodyAsText()
-            fragment shouldContain "href=\"/admin/users?q=blk_blocker\""
-            fragment shouldContain "href=\"/admin/users?q=blk_blocked\""
-            // the NEGATIVE guard against coupling to the in-flight profile page
-            fragment shouldNotContain "/admin/users/$blocker"
-            fragment shouldNotContain "/admin/users/$blocked"
+            fragment shouldContain "href=\"/admin/users/$blocker\">blk_blocker</a>"
+            fragment shouldContain "href=\"/admin/users/$blocked\">blk_blocked</a>"
+            // the NEGATIVE guard: no username-lookup link survives
+            fragment shouldNotContain "/admin/users?q="
+
+            // Each target resolves to its own user (an unknown id would also answer 200, with the
+            // empty state, so the username is the proof).
+            for ((id, username) in listOf(blocker to "blk_blocker", blocked to "blk_blocked")) {
+                val profile = client.get("/admin/users/$id") { header(HttpHeaders.Cookie, cookie(token)) }
+                profile.status shouldBe HttpStatusCode.OK
+                profile.bodyAsText() shouldContain "@$username"
+            }
         }
     }
 
