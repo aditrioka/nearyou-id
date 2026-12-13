@@ -11,13 +11,13 @@
 - [x] 1.2 `ReportQueueRoute.kt`: `ReportFilters.hasEditHistory`, parsed as `true` only for a trimmed, case-insensitive `true`, and echoed as `has_edit_history=true`.
 - [x] 1.3 `reports.peb`: "Has edit history" checkbox field after "To"; `admin.css` `.ctl.check` box + narrow-viewport checkbox exclusion.
 
-- [x] 1.4 Found while applying: the resolution route's re-render (HTMX success and in-band outcome) dropped the "Load older" control. `ReportFilters.olderUrl` now builds that URL for the listing and both resolution re-renders.
+- [x] 1.4 Found while applying: the resolution route's re-render (HTMX success and in-band outcome) dropped the "Load older" control. `ReportFilters.url(cursor)` now builds that URL for the listing and both resolution re-renders, and the no-JS 303 target too (one builder instead of two).
 
 ## 2. Tests
 
 - [x] 2.1 `ReportQueueTestSupport.seedPostEdit`.
 - [x] 2.2 `ReportQueueRouteTest` (replacing 5.14, "parameter ignored"): filter on keeps only edited posts; non-post targets excluded; absent / `false` / garbage leaves the list unfiltered; AND with `status`; the "older" link carries the filter and page 2 stays filtered with no overlap; the checkbox is checked only while the filter is on.
-- [x] 2.3 `AdminReportResolutionRouteTest` (replacing 4.13, "parameter ignored"): the no-JS resolve 303 carries `has_edit_history=true`; an HTMX resolve re-renders only edited-post reports; the HTMX re-render keeps "Load older" with the active filters (1.4).
+- [x] 2.3 `AdminReportResolutionRouteTest` (replacing 4.13, "parameter ignored"): the no-JS resolve 303 carries `has_edit_history=true`; an HTMX resolve re-renders only edited-post reports, with both in-row forms carrying the filter; both re-renders (HTMX success, in-band outcome) keep "Load older" with the active filters (1.4).
 - [x] 2.4 EXPLAIN spec: `EDIT_HISTORY_PREDICATE` planned alone uses a `post_id`-leading `post_edits` index, with no seq scan.
 
 ## 3. Docs + board
@@ -29,9 +29,9 @@
 
 - [ ] 4.1 Local gate `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` (Gradle turn from the orchestrator, `--no-daemon`).
 - [ ] 4.2 Local admin E2E on slot B (Ktor 8182, PG 54332, Redis 63792): seed reports on an edited and an unedited post. SEBELUM on `main`: no checkbox, and `?has_edit_history=true` is ignored. SESUDAH on the branch: the checkbox filters the list. Panels with Indonesian bullets in the shared evidence folder, never committed.
-- [ ] 4.3 One general review lens (no migration, no security path).
+- [x] 4.3 One general review lens: 0 blocking, 6 suggestions, all applied. One lens because there is no migration and no security-invariant change. The filter is read-only, and the resolution route's only change is a view-model key (`olderUrl`) and the 303 URL builder; its auth, CSRF, role gate and enforcement code is untouched.
 - [ ] 4.4 Staging branch deploy + read-only smoke-admin check in the orchestrator's staging slot.
 
 ## 5. Archive
 
-- [ ] 5.1 Sync the deltas into `openspec/specs/`, update the `admin-report-queue` Purpose (nothing deferred), and move the change under `archive/`.
+- [ ] 5.1 Sync the deltas into `openspec/specs/` and move the change under `archive/`. Update two Purpose lines by hand: `admin-report-queue` (nothing deferred), and `post-editing` (both follow-up surfaces delivered, by `mobile-post-editing` and by this change).

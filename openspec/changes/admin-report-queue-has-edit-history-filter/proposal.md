@@ -21,7 +21,7 @@ None.
 ### Modified Capabilities
 
 - `admin-report-queue`: "The post-edit-history prioritization filter is deferred" is RENAMED to "Reports can be filtered to posts with edit history" and MODIFIED. It covers the filter's semantics, composition, pagination and resolution round-trip, the checkbox, and the index-served predicate.
-- `post-editing`: "This change delivers no mobile or admin client surface" is MODIFIED. Its "Follow-up surfaces are tracked" scenario now records both deferred surfaces as delivered: the mobile edit/history UI shipped in `mobile-post-editing`, and the admin filter ships here.
+- `post-editing`: "This change delivers no mobile or admin client surface" is MODIFIED. Its "Follow-up surfaces are tracked" scenario is replaced by "Follow-up surfaces are delivered by their own changes", which records both deferred surfaces as delivered: the mobile edit/history UI shipped in `mobile-post-editing`, and the admin filter ships here.
 
 ## Impact
 

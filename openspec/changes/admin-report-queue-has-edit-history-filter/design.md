@@ -20,7 +20,7 @@
 
 **D5. Free round-trips through `echo`.** Adding `has_edit_history` to `ReportFilters` and its `echo` list is enough. The chips, the older link, the hidden inputs in both resolution forms and the no-JS redirect already iterate that list. No template or resolution-route change is needed beyond the checkbox.
 
-**D6. Checkbox styled as the board's `.ctl` box.** The field sits after "To" and before the Filter button. It is a `<label class="field">` whose control is a `.ctl.check` box: 34 px tall, 0 12 px padding, 8 px radius, `--sc-lowest` fill, `--outline-variant` border, 12.5 px text, 6 px gap, matching the frame 4 annex. The board's `history` icon is not rendered because the panel vendors no icon font; the checkbox is the glyph. The narrow-viewport rule that stretches filter inputs to 100 % excludes checkboxes.
+**D6. Checkbox styled as the board's `.ctl` box.** The field sits after "To" and before the Filter button. It is a `<label class="field">` whose control is a `.ctl.check` box: 34 px tall, 0 12 px padding, 8 px radius, `--sc-lowest` fill, `--outline-variant` border, 12.5 px text, 6 px gap, matching the frame 4 annex. The board's control now draws a checkbox glyph (`check_box_outline_blank`) where it drew `history`, and the native checkbox renders it, so no `icon()` macro glyph is needed. The narrow-viewport rule that stretches filter inputs to 100 % excludes checkboxes.
 
 ## Risks / Trade-offs
 

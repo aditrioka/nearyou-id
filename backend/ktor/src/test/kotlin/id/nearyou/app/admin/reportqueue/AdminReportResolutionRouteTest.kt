@@ -412,7 +412,7 @@ class AdminReportResolutionRouteTest : StringSpec({
         val admin = seedAdmin()
         val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
         val author = seedUser()
-        val post = seedPost(author).also { ReportQueueTestSupport.seedPostEdit(dataSource, it, author) }
+        val post = seedPost(author).also { ReportQueueTestSupport.seedPostEdit(dataSource, it) }
         val report = seedReport(seedUser(), "post", post)
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
             val res =
@@ -437,8 +437,9 @@ class AdminReportResolutionRouteTest : StringSpec({
         val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
         val reporter = seedUser()
         val author = seedUser()
-        val edited = seedPost(author).also { ReportQueueTestSupport.seedPostEdit(dataSource, it, author) }
+        val edited = seedPost(author).also { ReportQueueTestSupport.seedPostEdit(dataSource, it) }
         seedReport(reporter, "post", edited, reasonNote = "rr-413-edited")
+        val queueId = seedQueue("post", edited)
         seedReport(reporter, "post", seedPost(author), reasonNote = "rr-413-plain")
         val toResolve = seedReport(reporter, "user", seedUser(), reasonNote = "rr-413-user")
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
@@ -460,13 +461,16 @@ class AdminReportResolutionRouteTest : StringSpec({
             body shouldContain "rr-413-edited"
             body shouldNotContain "rr-413-plain"
             body shouldNotContain "rr-413-user"
-            // the re-rendered forms keep carrying the filter
-            body shouldContain """name="has_edit_history" value="true""""
+            // both in-row forms of the re-rendered card keep carrying the filter
+            val reportForm = Regex("""action="/admin/reports/[^"]+/resolve"[\s\S]*?</form>""").find(body)!!.value
+            reportForm shouldContain """name="has_edit_history" value="true""""
+            val queueForm = Regex("""action="/admin/moderation-queue/$queueId/resolve"[\s\S]*?</form>""").find(body)!!.value
+            queueForm shouldContain """name="has_edit_history" value="true""""
         }
         ReportResolutionTestSupport.loadReport(dataSource, toResolve).status shouldBe "dismissed"
     }
 
-    "4.13c an HTMX resolution re-render keeps the Load older control, carrying the active filters" {
+    "4.13c both resolution re-renders (HTMX success, in-band outcome) keep Load older with the active filters" {
         val admin = seedAdmin()
         val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
         val reporter = seedUser()
@@ -493,6 +497,25 @@ class AdminReportResolutionRouteTest : StringSpec({
                 }.bodyAsText()
             body shouldContain "pagination-older"
             body shouldContain "/admin/reports?from=2092-03-10&amp;to=2092-03-10&amp;cursor="
+
+            // In-band outcome (unknown report id → not-found message), no-JS full page.
+            val outcome =
+                client.post("/admin/reports/${UUID.randomUUID()}/resolve") {
+                    header(HttpHeaders.Cookie, cookie(token))
+                    contentType(ContentType.Application.FormUrlEncoded)
+                    setBody(
+                        formBody(
+                            "_csrf" to AdminAuthTestSupport.csrfFor(token),
+                            "decision" to "dismissed",
+                            "from" to "2092-03-10",
+                            "to" to "2092-03-10",
+                        ),
+                    )
+                }
+            outcome.status shouldBe HttpStatusCode.OK
+            val outcomeBody = outcome.bodyAsText()
+            outcomeBody shouldContain "outcome-message"
+            outcomeBody shouldContain "/admin/reports?from=2092-03-10&amp;to=2092-03-10&amp;cursor="
         }
     }
 })

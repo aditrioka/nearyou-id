@@ -76,23 +76,22 @@ object ReportQueueTestSupport {
         return id
     }
 
-    /** Give [postId] one `post_edits` snapshot, edited by [editorId] (the author). It
-     *  cascades away with the post, so [cleanup] needs no extra sweep. */
+    /** Give [postId] one `post_edits` snapshot, edited by the post's own author (so it
+     *  cascades away with the post and never pins a user row in [cleanup]). */
     fun seedPostEdit(
         dataSource: DataSource,
         postId: UUID,
-        editorId: UUID,
     ) {
         dataSource.connection.use { conn ->
             conn.prepareStatement(
                 """
                 INSERT INTO post_edits (post_id, content_snapshot, location_snapshot, edited_by)
-                VALUES (?, 'before-edit', ST_SetSRID(ST_MakePoint(106.8, -6.2), 4326)::geography, ?)
+                SELECT id, 'before-edit', ST_SetSRID(ST_MakePoint(106.8, -6.2), 4326)::geography, author_id
+                  FROM posts WHERE id = ?
                 """.trimIndent(),
             ).use { ps ->
                 ps.setObject(1, postId)
-                ps.setObject(2, editorId)
-                ps.executeUpdate()
+                check(ps.executeUpdate() == 1) { "seedPostEdit: no post $postId" }
             }
         }
     }

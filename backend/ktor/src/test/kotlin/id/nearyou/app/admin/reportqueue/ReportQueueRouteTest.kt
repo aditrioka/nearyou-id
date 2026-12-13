@@ -372,7 +372,7 @@ class ReportQueueRouteTest : StringSpec({
         edited: Boolean,
     ): UUID =
         ReportQueueTestSupport.seedPost(dataSource, author).also {
-            if (edited) ReportQueueTestSupport.seedPostEdit(dataSource, it, author)
+            if (edited) ReportQueueTestSupport.seedPostEdit(dataSource, it)
         }
 
     "5.14a — has_edit_history=true keeps only reports on edited posts; reply / user / chat_message targets drop out" {

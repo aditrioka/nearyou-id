@@ -47,7 +47,7 @@ fun Route.adminReportQueue(
 
         val page = repo.query(filters.toQuery(cursor))
 
-        val olderUrl = filters.olderUrl(page.nextCursor)
+        val olderUrl = page.nextCursor?.let { filters.url(it) }
 
         val isHtmx = call.request.headers["HX-Request"] == "true"
         val model =
@@ -110,14 +110,15 @@ internal data class ReportFilters(
 
     val echoMap: Map<String, String> get() = echo.toMap()
 
-    /** The "Load older" URL for [next], carrying every active filter; null on the last page. */
-    fun olderUrl(next: ActionLogCursor?): String? =
-        next?.let { cursor ->
-            "/admin/reports?" +
-                (echo + ("cursor" to cursor.encode())).joinToString("&") { (k, v) ->
-                    "$k=${URLEncoder.encode(v, Charsets.UTF_8)}"
-                }
-        }
+    /**
+     * `/admin/reports` carrying every active filter, plus [cursor] when given: the
+     * "Load older" link (listing + resolution re-renders) and the no-JS 303 target.
+     */
+    fun url(cursor: ActionLogCursor? = null): String {
+        val pairs = if (cursor == null) echo else echo + ("cursor" to cursor.encode())
+        if (pairs.isEmpty()) return "/admin/reports"
+        return "/admin/reports?" + pairs.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, Charsets.UTF_8)}" }
+    }
 }
 
 /**

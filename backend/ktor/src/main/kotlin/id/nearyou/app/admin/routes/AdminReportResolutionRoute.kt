@@ -23,7 +23,6 @@ import io.ktor.server.pebble.PebbleContent
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.post
-import java.net.URLEncoder
 import java.util.UUID
 
 /**
@@ -209,13 +208,12 @@ private suspend fun ApplicationCall.respondResolutionSuccess(
                     put("rows", page.rows.map { it.toViewMap() })
                     put("hasRows", page.rows.isNotEmpty())
                     put("filters", filters.echoMap)
-                    filters.olderUrl(page.nextCursor)?.let { put("olderUrl", it) }
+                    page.nextCursor?.let { put("olderUrl", filters.url(it)) }
                 },
             ),
         )
     } else {
-        val qs = filters.echo.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, Charsets.UTF_8)}" }
-        response.headers.append(HttpHeaders.Location, if (qs.isEmpty()) "/admin/reports" else "/admin/reports?$qs")
+        response.headers.append(HttpHeaders.Location, filters.url())
         respond(HttpStatusCode.SeeOther)
     }
 }
@@ -242,7 +240,7 @@ private suspend fun ApplicationCall.respondReportsView(
             put("rows", page.rows.map { it.toViewMap() })
             put("hasRows", page.rows.isNotEmpty())
             put("filters", filters.echoMap)
-            filters.olderUrl(page.nextCursor)?.let { put("olderUrl", it) }
+            page.nextCursor?.let { put("olderUrl", filters.url(it)) }
             put("message", message)
             if (!isHtmx) {
                 layout.putShellModel(
