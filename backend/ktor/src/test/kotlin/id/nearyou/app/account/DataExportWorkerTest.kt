@@ -741,7 +741,7 @@ class DataExportWorkerTest : StringSpec({
         )
         // A benign moderation entry that SHOULD appear.
         exec(
-            "INSERT INTO admin_actions_log (admin_id, action_type, target_type, target_id) VALUES (?, 'warn_user', 'user', ?)",
+            "INSERT INTO admin_actions_log (admin_id, action_type, target_type, target_id) VALUES (?, 'user_warned', 'user', ?)",
             admin,
             uid.toString(),
         )
@@ -754,7 +754,7 @@ class DataExportWorkerTest : StringSpec({
         files.values.none { it.contains("shadow_ban", ignoreCase = true) } shouldBe true
         files.values.none { it.contains("is_shadow_banned", ignoreCase = true) } shouldBe true
         // The benign moderation action still surfaces.
-        files["moderation_actions.csv"]!!.contains("warn_user") shouldBe true
+        files["moderation_actions.csv"]!!.contains("user_warned") shouldBe true
         // profile.json carries no shadow-ban field.
         files["profile.json"]!!.contains("shadow", ignoreCase = true) shouldBe false
     }
