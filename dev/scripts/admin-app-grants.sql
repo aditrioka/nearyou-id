@@ -6,6 +6,9 @@
 -- Assumes the `admin_app` role exists. Idempotent: GRANT/REVOKE converge on re-run.
 -- Enumerated per table, never `ON ALL TABLES`; no ALTER DEFAULT PRIVILEGES; no
 -- BYPASSRLS. A new table the admin module touches needs its line here.
+-- No function grants: every app function in public is a trigger function. Since V44 (#547)
+-- PUBLIC cannot execute functions the migrator creates, so a non-trigger function the admin
+-- code calls needs a GRANT EXECUTE line here (docs/05 § Supabase API Roles).
 -- No tilde character anywhere in this file: the provisioning script passes it
 -- through gcloud --set-env-vars with the tilde as the delimiter.
 

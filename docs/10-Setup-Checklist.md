@@ -114,6 +114,7 @@ Bisa signup berurutan dalam 1-2 sore. Gunakan email dedicated untuk admin NearYo
 - [~] Save connection string + JWT secret untuk kedua project — staging done: 6 slots (`staging-db-url`, `staging-db-user`, `staging-db-password`, `staging-supabase-jwt-secret`, `staging-supabase-url`, `staging-supabase-service-role-key`) semua v1 + wired (§ 4.2); prod equivalents pending
 - [ ] Prod: stay on Free tier sampai Pre-Launch, lalu upgrade ke Pro ($25/bulan)
 - [x] Staging: stay on Free tier selamanya (auto-pause setelah 7 hari idle = OK) — Free tier active
+- [ ] Data API: hapus `public` dari exposed schemas (Dashboard → Project Settings → Data API) di staging dan prod — wajib sejak V44 (#547); alasan di `docs/05` § Supabase API Roles
 
 **Notes**:
 - Prod project URL: _________________
