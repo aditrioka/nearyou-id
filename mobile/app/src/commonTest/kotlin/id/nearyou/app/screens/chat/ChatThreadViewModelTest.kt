@@ -522,15 +522,12 @@ class ChatThreadViewModelTest {
             val sub = FakeChatRealtimeSubscriber()
             val viewerGate = CompletableDeferred<Unit>()
             val flow = FakeChatFlow(listOf(ChatThreadOutcome.Loaded(listOf(dto("m1")), null)))
-            val viewModel =
-                vm(
-                    flow,
-                    sub,
-                    viewerIdProvider = ViewerIdProvider {
-                        viewerGate.await()
-                        VIEWER
-                    },
-                )
+            val gatedViewer =
+                ViewerIdProvider {
+                    viewerGate.await()
+                    VIEWER
+                }
+            val viewModel = vm(flow, sub, viewerIdProvider = gatedViewer)
             advanceUntilIdle()
             sub.emit(inbound(MSG_ID, sender = OTHER))
             advanceUntilIdle()
