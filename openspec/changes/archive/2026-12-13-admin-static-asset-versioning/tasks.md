@@ -30,9 +30,9 @@
 ## 4. Verification
 
 - [x] 4.1 Local gate: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` green at e4d5c565 on fresh containers (3084 tests); after the D5 guard, `ktlintCheck detekt` + every `id.nearyou.app.admin` spec green (1151 tests). The CI `SHA256SUMS` check run locally (`docs/13` § 4): all OK.
-- [ ] 4.2 Local admin E2E on slot B, `main` (SEBELUM) vs this branch (SESUDAH): the login page HTML shows unversioned vs versioned asset URLs; a one-byte local edit to `admin.js` moves its version. Annotated evidence in the shared notes folder, never committed.
-- [ ] 4.3 Staging branch deploy (orchestrator staging slot): request the bare `/admin/static/admin.js` until it is a Cloudflare `HIT`, then GET each versioned URL with `curl -s -o /dev/null -D -` (not `curl -sI`: the static route answers no HEAD): first `MISS` (proving the query string is in the cache key), then `HIT`. An outdated `v` answers `cache-control: no-store` and is not cached by Cloudflare. The login page HTML references the versioned URLs. No admin writes.
+- [x] 4.2 Local admin E2E on slot B, `main` (SEBELUM) vs this branch (SESUDAH): the login page HTML shows unversioned vs versioned asset URLs; a one-byte local edit to `admin.js` moves its version. Annotated evidence in the shared notes folder, never committed.
+- [x] 4.3 Staging branch deploy (orchestrator staging slot): request the bare `/admin/static/admin.js` until it is a Cloudflare `HIT`, then GET each versioned URL with `curl -s -o /dev/null -D -` (not `curl -sI`: the static route answers no HEAD): first `MISS` (proving the query string is in the cache key), then `HIT`. An outdated `v` answers `cache-control: no-store` and is not cached by Cloudflare. The login page HTML references the versioned URLs. No admin writes. Done 2026-12-13 on 127faa1b (deploy run 49129937529): each versioned URL MISS then HIT with bytes equal to the pins; `v=000000000000` answered `no-store`, `BYPASS` three times; the bare URL still served a pre-deploy `HIT` (age 420), the masking this change avoids.
 
 ## 5. Archive
 
-- [ ] 5.1 `openspec archive admin-static-asset-versioning`, then `openspec validate admin-panel-scaffold --type spec --strict`.
+- [x] 5.1 `openspec archive admin-static-asset-versioning`, then `openspec validate admin-panel-scaffold --type spec --strict`.
