@@ -10,7 +10,7 @@
 
 ## 2. Backend tests (database-tagged, one test per spec scenario)
 
-- [ ] 2.1 New `ChatUnreadRouteTest`: `unread_count` on the list (after last_read_at, NULL = all, own messages excluded both ways, redacted excluded, block A→B and B→A → 0 with row kept, shadow-banned partner → 0, shadow-banned caller still counts, cap 100, partner's read state has no effect + no `last_read_at` key in the body)
+- [ ] 2.1 New `ChatUnreadRouteTest`: `unread_count` on the list (after last_read_at, NULL = all, own messages excluded both ways, redacted excluded, block A→B and B→A → 0 with row kept, shadow-banned partner → 0, shadow-banned caller still counts, cap 100, partner's read state has no effect + no `last_read_at` key in the body); a statement-counting `DataSource` proxy pins that `listMyConversations` issues ONE statement for a multi-row page
 - [ ] 2.2 Same spec: `GET /api/v1/conversations/{id}` carries the same `unread_count` as the list row
 - [ ] 2.3 Same spec: `PATCH …/read` → 204 + empty body + count 0; a later partner message counts again; idempotent + monotonic; only the caller's row written; allowed after a block; non-participant / left / unknown → 404 with no row changed; malformed → 400 `invalid_uuid`; unauthenticated → 401
 - [ ] 2.4 Same spec: mark-read with a Free caller past the daily send cap → 204 and the rate limiter never consulted (spy limiter)
