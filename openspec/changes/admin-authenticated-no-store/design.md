@@ -1,0 +1,64 @@
+## Context
+
+Every response the host serves carries the `ADMIN_SECURITY_HEADERS` set, attached host-wide at `CallSetup` (#531). That set has no `Cache-Control`, and no admin route sets one. So an authenticated admin page is cacheable by the browser's default rules. After logout (a POST, then a 302 to `/admin/login`), Back can restore the previous admin's page from the back/forward cache or the HTTP cache without a server round-trip.
+
+Pages at risk include the audit log, a user profile and the CSAM log. Role masking (#610) and role gates run on the server, so a restored page skips them.
+
+htmx is already told not to keep page snapshots (`historyCacheSize: 0`, `refreshOnHistoryMiss: true` in `layout.peb`, #531). The browser's own caches are the remaining gap. Cloudflare does not cache extensionless HTML by default, so a shared cache is not the main risk.
+
+## Goals / Non-Goals
+
+**Goals:**
+- Every response from the authenticated admin subtree carries `Cache-Control: no-store`, including HTMX fragments, 4xx responses and the logout redirect.
+- The surfaces outside the gate keep their caching: the login page, the static assets and the JWKS.
+- A test fails when a new admin route lands outside the gate unreviewed, or inside it without the header.
+
+**Non-Goals:**
+- No change to the host-wide security header set or the JSON API.
+- No `Clear-Site-Data` on logout. It would also clear the static-asset cache, and `no-store` already closes the gap.
+- No cache headers on the static assets. Their caching is unchanged.
+
+## Decisions
+
+### D1: Attach the header on the session middleware's success path
+
+`AdminAuthProvider.onAuthenticate` appends `Cache-Control: no-store` right after the session validates, before the principal is handed to the route.
+
+- That path runs for exactly the routes inside `authenticate(ADMIN_AUTH_NAME)`, and for nothing outside it. A new authenticated route is covered with no extra wiring.
+- The header is on the response before any handler runs. So it is also present on the CSRF 403, the role-gate 403, validation 400s, the logout redirect and the StatusPages 500.
+
+Rejected alternatives:
+- **`ADMIN_SECURITY_HEADERS`.** That set goes on every response the host serves, and `JwksController` deliberately sends `public, max-age=3600`. The JSON API would lose cacheability too.
+- **A route-pipeline intercept on the `authenticate` block.** `AdminModule` records that this pattern leaked across sibling routes (the CSRF-exempt login POST) and ran in the wrong order against the Authentication phase.
+- **A per-handler call.** About 50 handlers would need it, and any new one could forget it. That is the failure the route-walk test exists to catch, so it is better avoided by construction.
+- **Ktor's `CachingHeaders` plugin.** It keys on content type, not on authentication, so it cannot tell the login page from an authenticated page.
+
+### D2: The value is `no-store` alone
+
+`no-store` (RFC 9111 § 5.2.2.5) forbids every cache from storing the response, which covers the HTTP cache. Browsers keep a `no-store` page out of the back/forward cache, or evict it once the site's cookies change, and logout clears the session cookie. `no-cache`, `private` and `Pragma` add nothing on top of `no-store` for current browsers.
+
+### D3: Exemptions
+
+| Surface | Caching | Why |
+|---|---|---|
+| `GET /admin` (bare) | unchanged | A 302 to `/admin/` with no content. The target applies the gate. |
+| `GET` / `POST /admin/login` | unchanged | The form renders no per-admin data: `login.peb` echoes no email (no `value=`), and the POST is CSRF-exempt, so there is no token to go stale. A failed or throttled POST re-renders the same empty form. |
+| `/admin/static/*` | unchanged | Public vendored assets (htmx, `admin.js`, CSS), the same for every admin. |
+| Unauthenticated 302 to `/admin/login` | unchanged | No content. The browser does not cache a 302 without explicit freshness. |
+| `/.well-known/jwks.json` | `public, max-age=3600` | Public keys, cacheable by design (`auth-jwt`). Not under `/admin`. |
+| `/api/v1/*` | unchanged | Not served by the admin session gate. |
+
+### D4: The route-walk test reads the live routing tree
+
+`AdminCacheControlTest` enumerates the routing tree (`RoutingRoot.getAllRoutes()`). For each `/admin` endpoint it builds the path from the route selectors and checks for an ancestor `AuthenticationRouteSelector` naming `admin`.
+
+- **Gated routes.** Each is requested with a valid session and a placeholder UUID for each `{param}`. GETs go as a full page and as an HTMX fragment. State-changing verbs go without a CSRF token, so they stop at the 403 and the walk changes no state. Every response must carry exactly `["no-store"]`, which also catches a handler that appends a second `Cache-Control`.
+- **Ungated routes.** The set must equal the four reviewed routes in D3. A new route outside the gate fails the test until someone adds it to the list on purpose.
+- **Exemptions.** A separate test asserts that the login page, the bare redirect and a static asset carry no `no-store`. The existing `JwksControllerTest` pins the JWKS header.
+- **Unknown selectors.** A path selector the walker does not know (optional, wildcard, regex) fails loudly instead of being skipped.
+
+## Risks / Trade-offs
+
+- **Back after logout costs a round-trip.** It now reaches the server, which answers 302 to `/admin/login`. That is the intent.
+- **No back/forward cache inside a session.** Browsing back within a live session also refetches each page instead of restoring it. The panel is server-rendered and its pages are small, and htmx already refetches on history navigation (`refreshOnHistoryMiss`).
+- **Browser policy varies.** Back/forward-cache rules for `no-store` pages differ between browsers and versions. The local E2E checks the actual behaviour in a real browser.
