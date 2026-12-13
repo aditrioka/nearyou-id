@@ -34,6 +34,7 @@ class SinglePostResponseSerializationTest : StringSpec({
                     createdAt = "2026-01-01T00:00:00Z",
                     likedByViewer = true,
                     replyCount = 5,
+                    followedByViewer = false,
                 ),
             )
         // snake_case keys
@@ -60,6 +61,10 @@ class SinglePostResponseSerializationTest : StringSpec({
         // isAuthor defaults to false → omitted at its default under encodeDefaults = false (like distanceM);
         // a non-author single-post-read carries no isAuthor key (the client SinglePostDto defaults it false).
         encoded shouldNotContain "isAuthor"
+        // followedByViewer has NO default, so `false` is always on the wire (the client reads an absent key as
+        // "unknown" and hides the post-detail follow toggle) — bare camelCase, never snake_case.
+        encoded shouldContain "\"followedByViewer\":false"
+        encoded shouldNotContain "followed_by_viewer"
     }
 
     "6.3 editedAt serializes bare camelCase when present, and binds only from editedAt" {
@@ -78,6 +83,7 @@ class SinglePostResponseSerializationTest : StringSpec({
                     likedByViewer = false,
                     replyCount = 0,
                     isAuthor = true,
+                    followedByViewer = true,
                 ),
             )
         // bare camelCase key (like createdAt), NOT snake_case
@@ -85,13 +91,14 @@ class SinglePostResponseSerializationTest : StringSpec({
         encoded shouldNotContain "\"edited_at\""
         // isAuthor IS serialized when true (non-default) — the author-own case
         encoded shouldContain "\"isAuthor\":true"
+        encoded shouldContain "\"followedByViewer\":true"
         // negative guard: a snake_case edited_at decoy does NOT bind — only the camelCase key binds
         val decoded =
             json.decodeFromString(
                 SinglePostResponse.serializer(),
                 """{"id":"p1","authorUserId":"a1","authorUsername":"u","authorDisplayName":"D","content":"c",""" +
                     """"city_name":"Jakarta","createdAt":"t","edited_at":"WRONG_SNAKE",""" +
-                    """"editedAt":"2026-01-01T00:05:00Z","liked_by_viewer":false,"reply_count":0}""",
+                    """"editedAt":"2026-01-01T00:05:00Z","liked_by_viewer":false,"reply_count":0,"followedByViewer":false}""",
             )
         decoded.editedAt shouldBe "2026-01-01T00:05:00Z"
     }
@@ -102,7 +109,7 @@ class SinglePostResponseSerializationTest : StringSpec({
         val body =
             """{"id":"p1","authorUserId":"a1","authorUsername":"u","authorDisplayName":"D","content":"c",""" +
                 """"cityName":"WRONG_CAMEL","city_name":"Jakarta","createdAt":"t",""" +
-                """"liked_by_viewer":false,"reply_count":0}"""
+                """"liked_by_viewer":false,"reply_count":0,"followedByViewer":false}"""
         val dto = json.decodeFromString(SinglePostResponse.serializer(), body)
         dto.cityName shouldBe "Jakarta"
     }

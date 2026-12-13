@@ -27,6 +27,9 @@ data class SinglePostDto(
     val editedAt: String? = null,
     val isAuthor: Boolean = false,
     val authorUserId: String? = null,
+    // post-detail-follow-and-self-avatar: whether the viewer follows the author. The backend always emits it;
+    // ABSENT (an older backend) decodes to null = unknown, and the header follow toggle stays hidden.
+    val followedByViewer: Boolean? = null,
 )
 
 /**

@@ -11,6 +11,7 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private val JSON_HEADERS = headersOf("Content-Type", "application/json")
@@ -184,5 +185,24 @@ class PostEditRepositoryTest {
             assertEquals(PostRefreshOutcome.Unavailable, notFound.refreshPost("p1"))
             val transport = repository { throw RuntimeException("io") }
             assertEquals(PostRefreshOutcome.Unavailable, transport.refreshPost("p1"))
+        }
+
+    @Test
+    fun `refreshPost threads the camelCase followedByViewer and leaves it null when absent`() =
+        runTest {
+            fun body(extra: String) = """{"content":"segar","isAuthor":false,"authorUserId":"a1"$extra}"""
+            val followed = repository { respond(body(""","followedByViewer":true"""), HttpStatusCode.OK, JSON_HEADERS) }
+            assertEquals(
+                PostRefreshOutcome.Loaded("segar", null, isAuthor = false, authorUserId = "a1", followedByViewer = true),
+                followed.refreshPost("p1"),
+            )
+            val notFollowed = repository { respond(body(""","followedByViewer":false"""), HttpStatusCode.OK, JSON_HEADERS) }
+            assertEquals(false, (notFollowed.refreshPost("p1") as PostRefreshOutcome.Loaded).followedByViewer)
+            // An older backend without the field: unknown, so post-detail renders no follow toggle.
+            val absent = repository { respond(body(""), HttpStatusCode.OK, JSON_HEADERS) }
+            assertNull((absent.refreshPost("p1") as PostRefreshOutcome.Loaded).followedByViewer)
+            // The snake key never binds (the single-post wire is camelCase).
+            val snake = repository { respond(body(""","followed_by_viewer":true"""), HttpStatusCode.OK, JSON_HEADERS) }
+            assertNull((snake.refreshPost("p1") as PostRefreshOutcome.Loaded).followedByViewer)
         }
 }

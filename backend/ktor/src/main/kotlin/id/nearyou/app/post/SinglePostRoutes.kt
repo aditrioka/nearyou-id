@@ -132,6 +132,12 @@ data class SinglePostResponse(
     // (explicitNulls=false) for a text-only post. Coordinate-independent — no PII. Built server-side
     // via the shared builder; the client treats it as opaque.
     val imageUrl: String? = null,
+    // post-detail-follow-and-self-avatar: whether the calling viewer follows the post's author (bare camelCase,
+    // the user-profile-read vocabulary). Drives the post-detail header "Ikuti" toggle; false on an own post.
+    // Deliberately NO default: the app Json does not encode defaults, and the client reads an ABSENT key as
+    // "no follow state" and hides the toggle — so `false` must always be on the wire. `null` (omitted under
+    // explicitNulls=false) only for a tombstoned author, who cannot be followed.
+    val followedByViewer: Boolean?,
 )
 
 private const val POST_NOT_FOUND_BODY = """{"error":{"code":"post_not_found"}}"""

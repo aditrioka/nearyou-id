@@ -44,6 +44,13 @@ data class SinglePostRow(
     // self arm. The route maps it to the public delivery URL via the shared builder; the raw id never
     // reaches the wire. Defaulted for non-DB construction.
     val imageId: String? = null,
+    // True iff the calling viewer follows this post's author (post-detail-follow-and-self-avatar): a PK-scoped
+    // follows join on the RESOLVED row, so an invisible/blocked post yields no follow signal; always false on the
+    // viewer's own post (follows_no_self_follow CHECK). Defaulted for non-DB construction.
+    val followedByViewer: Boolean = false,
+    // True iff the author's account is tombstoned (account-deletion-tombstone): V28 still surfaces the post,
+    // anonymized as "Akun Dihapus", but the account cannot be followed. Defaulted for non-DB construction.
+    val authorDeleted: Boolean = false,
 )
 
 interface SinglePostRepository {

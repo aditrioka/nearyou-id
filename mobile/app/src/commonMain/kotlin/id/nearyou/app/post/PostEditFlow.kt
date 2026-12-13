@@ -79,7 +79,9 @@ sealed interface EditHistoryOutcome {
  * [Unavailable] (any non-200 + transport/IO). [Unavailable] is the graceful-degradation signal: post-detail
  * keeps its nav-payload content and hides the "Diedit" label. [Loaded.authorUserId]
  * (mobile-block-from-content D1) is the post author's UUID — never rendered/logged, block-target-only;
- * null on an older-backend body, which simply hides the post-header block affordance.
+ * null on an older-backend body, which simply hides the post-header block affordance. [Loaded.followedByViewer]
+ * (post-detail-follow-and-self-avatar) is whether the viewer follows the author; null on an older-backend body,
+ * which hides the post-header follow toggle.
  */
 sealed interface PostRefreshOutcome {
     data class Loaded(
@@ -87,6 +89,7 @@ sealed interface PostRefreshOutcome {
         val editedAt: String?,
         val isAuthor: Boolean,
         val authorUserId: String? = null,
+        val followedByViewer: Boolean? = null,
     ) : PostRefreshOutcome
 
     data object Unavailable : PostRefreshOutcome

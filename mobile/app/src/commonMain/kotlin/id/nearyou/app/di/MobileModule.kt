@@ -57,6 +57,7 @@ import id.nearyou.app.data.profile.ProfileEditRepository
 import id.nearyou.app.data.profile.ProfilePostsApiClient
 import id.nearyou.app.data.profile.ProfilePostsFlow
 import id.nearyou.app.data.profile.ProfilePostsRepository
+import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.ReportApiClient
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.diagnostics.CompositeDiagnosticSink
@@ -531,9 +532,13 @@ val mobileModule =
                 reportSubmitter = get(),
                 blockSubmitter = get(),
                 diagnosticLog = { status, errorCode -> sink.log("profile_error: status=$status code=$errorCode") },
+                selfProfileCache = get(),
             )
         }
         single<ProfileFlow> { get<ProfileRepository>() }
+        // post-detail-follow-and-self-avatar — the app-wide self identity (the post-detail composer avatar),
+        // written through by every self profile read above.
+        single { SelfProfileCache() }
         // profile-post-tabs — the profile "Postingan" / "Disukai" list reads, on the shared HttpClient (no
         // X-Session-Id: not session-soft-capped). Bound behind ProfilePostsFlow so a fake drives the tests.
         single { ProfilePostsApiClient(get()) }

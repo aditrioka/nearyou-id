@@ -214,6 +214,31 @@ class SinglePostRoutesTest : StringSpec({
         }
     }
 
+    /** Marks [userId] tombstoned the way the hard-delete worker does (deleted_at + the "Akun Dihapus" name). */
+    fun tombstone(userId: UUID) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("UPDATE users SET deleted_at = NOW(), display_name = 'Akun Dihapus' WHERE id = ?").use { ps ->
+                ps.setObject(1, userId)
+                ps.executeUpdate()
+            }
+        }
+    }
+
+    fun insertFollow(
+        follower: UUID,
+        followee: UUID,
+    ) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(
+                "INSERT INTO follows (follower_id, followee_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+            ).use { ps ->
+                ps.setObject(1, follower)
+                ps.setObject(2, followee)
+                ps.executeUpdate()
+            }
+        }
+    }
+
     // posts/replies/likes/blocks FK to users — delete children then users to be order-safe.
     fun cleanup(vararg ids: UUID) {
         dataSource.connection.use { conn ->
@@ -305,6 +330,25 @@ class SinglePostRoutesTest : StringSpec({
         }
     }
 
+    "D1 200 — a tombstoned author's post omits followedByViewer (cannot be followed)" {
+        val author = seedUser()
+        val viewer = seedUser()
+        try {
+            val post = seedPost(author.id)
+            tombstone(author.id)
+            withApp {
+                val (status, body) = getPost(post.toString(), viewer.token)
+                status shouldBe HttpStatusCode.OK
+                val o = body.obj()
+                o.str("authorDisplayName") shouldBe "Akun Dihapus"
+                o.hasKey("followedByViewer") shouldBe false
+                o.hasKey("followed_by_viewer") shouldBe false
+            }
+        } finally {
+            cleanup(author.id, viewer.id)
+        }
+    }
+
     "5.1 200 — likedByViewer reflects the viewer's own like state" {
         val author = seedUser()
         val viewer = seedUser()
@@ -318,6 +362,28 @@ class SinglePostRoutesTest : StringSpec({
             }
         } finally {
             cleanup(author.id, viewer.id)
+        }
+    }
+
+    "D1 200 — followedByViewer is on the wire for a follower (true) and a non-follower (false)" {
+        val author = seedUser()
+        val follower = seedUser()
+        val stranger = seedUser()
+        // follows rows cascade on the users DELETE in cleanup (ON DELETE CASCADE, V6).
+        insertFollow(follower.id, author.id)
+        try {
+            val post = seedPost(author.id)
+            withApp {
+                getPost(post.toString(), follower.token).second.obj().bool("followedByViewer") shouldBe true
+                val strangerBody = getPost(post.toString(), stranger.token).second.obj()
+                // `false` is present (not omitted): the client reads an absent key as "unknown".
+                strangerBody.hasKey("followedByViewer") shouldBe true
+                strangerBody.bool("followedByViewer") shouldBe false
+                strangerBody.hasKey("followed_by_viewer") shouldBe false
+                getPost(post.toString(), author.token).second.obj().bool("followedByViewer") shouldBe false
+            }
+        } finally {
+            cleanup(author.id, follower.id, stranger.id)
         }
     }
 

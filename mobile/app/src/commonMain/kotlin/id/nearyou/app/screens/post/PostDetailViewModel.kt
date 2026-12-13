@@ -7,6 +7,8 @@ import id.nearyou.app.data.block.BlockOutcome
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.post.PostDeleteOutcome
 import id.nearyou.app.data.post.PostDeleteRepository
+import id.nearyou.app.data.profile.SelfIdentity
+import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.data.report.ReportTargetType
@@ -19,6 +21,10 @@ import id.nearyou.app.post.RepliesOutcome
 import id.nearyou.app.post.ReplyDeleteOutcome
 import id.nearyou.app.post.ReplyDto
 import id.nearyou.app.post.ReplyPostOutcome
+import id.nearyou.app.profile.ProfileFlow
+import id.nearyou.app.profile.ProfileOutcome
+import id.nearyou.app.screens.profile.ProfileMessage
+import id.nearyou.app.screens.profile.settle
 import id.nearyou.app.screens.routing.PostDetailRoute
 import id.nearyou.app.ui.timeline.LoadMoreController
 import id.nearyou.app.ui.timeline.LoadMorePage
@@ -57,6 +63,12 @@ import kotlin.coroutines.cancellation.CancellationException
  * in it and THIS VM is not mid-delete — so the deleting VM pops only after a `Deleted` (a failure unmarks the
  * id first), and a stale copy of the same post lower on the back stack pops as soon as the id is marked.
  *
+ * Header follow toggle + composer self-avatar (`post-detail-follow-and-self-avatar`): the toggle reuses the
+ * `ProfileFlow` follow seam and the shared `settle` mapping (the profile / follow-list behaviour); a
+ * [followVersion][VmState.followVersion] guard keeps a resume freshness read from overwriting a newer toggle.
+ * The self identity is observed from the app-wide [SelfProfileCache] (docs/11 § 2.3), read once from the
+ * profile on a miss.
+ *
  * Counter semantics: a posted reply bumps [PostDetailUiState.replyCount]; an own-reply delete decrements it
  * (the public `reply_count` excludes soft-deleted replies); a reply **block** does NOT (the counter is the
  * public, viewer-independent aggregate — the documented post-replies-v8 tradeoff).
@@ -69,6 +81,8 @@ class PostDetailViewModel(
     private val reportSubmitter: ReportSubmitter,
     private val blockSubmitter: BlockSubmitter,
     private val postDeleteRepository: PostDeleteRepository,
+    private val profileFlow: ProfileFlow,
+    private val selfProfileCache: SelfProfileCache,
 ) : ViewModel() {
     private val postId: String = route.postId
 
@@ -101,6 +115,13 @@ class PostDetailViewModel(
         val postDeleteInFlight: Boolean = false,
         val postDeleteFailed: Boolean = false,
         val postDeletePoppedBack: Boolean = false,
+        // The viewer's follow of the author: null until the freshness read resolves it (no toggle meanwhile).
+        val followedByViewer: Boolean? = null,
+        val followInFlight: Boolean = false,
+        // Bumped by every toggle tap: a freshness read applies its follow value only if this is unchanged.
+        val followVersion: Int = 0,
+        val followMessage: ProfileMessage? = null,
+        val selfIdentity: SelfIdentity? = null,
     )
 
     private val state =
@@ -138,12 +159,18 @@ class PostDetailViewModel(
             loadMoreController.isLoadingMore,
             loadMoreController.loadMoreError,
             postDeleteRepository.deletedPostIds,
-        ) { s, loadingMore, loadMoreError, deleted ->
-            s.toUiState(loadingMore, loadMoreError, postId in deleted)
+            selfProfileCache.identity,
+        ) { s, loadingMore, loadMoreError, deleted, cachedIdentity ->
+            s.toUiState(loadingMore, loadMoreError, postId in deleted, cachedIdentity)
         }.stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(5_000),
-            state.value.toUiState(false, false, postId in postDeleteRepository.deletedPostIds.value),
+            state.value.toUiState(
+                false,
+                false,
+                postId in postDeleteRepository.deletedPostIds.value,
+                selfProfileCache.identity.value,
+            ),
         )
 
     init {
@@ -162,8 +189,22 @@ class PostDetailViewModel(
         viewModelScope.launch {
             val self = selfUserIdProvider.selfUserId()
             state.update { it.copy(selfUserId = self) }
+            if (self != null) {
+                // Resolve OUTSIDE update: its CAS loop may re-run the lambda, which would repeat a network read.
+                val identity = resolveSelfIdentity(self)
+                state.update { it.copy(selfIdentity = identity ?: it.selfIdentity) }
+            }
         }
     }
+
+    /** The composer avatar's identity: the app-wide cache, else ONE self profile read (which the repository
+     *  writes through to the cache). A failed / non-self read leaves it null (no avatar), retried next open. */
+    private suspend fun resolveSelfIdentity(self: String): SelfIdentity? =
+        selfProfileCache.identityFor(self)
+            ?: (profileFlow.loadProfile(self) as? ProfileOutcome.Loaded)
+                ?.profile
+                ?.takeIf { it.isSelf && it.userId == self }
+                ?.let { SelfIdentity(it.userId, it.username, it.displayName) }
 
     // ---- freshness read (mobile-post-editing) ----
 
@@ -171,20 +212,69 @@ class PostDetailViewModel(
      *  from the editor): freshens the content + reads `editedAt` (the "Diedit" label), `isAuthor` (the Edit
      *  gate) and `authorUserId` (the block target / profile arg). `Unavailable` degrades silently. */
     fun refreshPost() {
+        val followVersion = state.value.followVersion
         viewModelScope.launch {
             when (val refresh = editFlow.refreshPost(postId)) {
                 is PostRefreshOutcome.Loaded ->
                     state.update {
+                        // A toggle in flight, or one tapped after this read started, outranks the read's value.
+                        val followFresh = !it.followInFlight && it.followVersion == followVersion
                         it.copy(
                             content = refresh.content,
                             editedAtIso = refresh.editedAt,
                             isAuthor = refresh.isAuthor,
                             authorUserId = refresh.authorUserId,
+                            followedByViewer = if (followFresh) refresh.followedByViewer else it.followedByViewer,
                         )
                     }
                 PostRefreshOutcome.Unavailable -> Unit
             }
         }
+    }
+
+    // ---- header follow toggle (post-detail-follow-and-self-avatar) ----
+
+    /**
+     * The header "Ikuti" / "Mengikuti" toggle: a no-op on an own post, before the freshness read resolved the
+     * author + follow state, or while a toggle is in flight. Claims the slot + flips optimistically BEFORE the
+     * launch, then issues the cancel-safe write through the shared follow seam and settles via the shared
+     * `settle` (success keeps the confirmed value; 429 / constant 404 revert with their message; a network
+     * error reverts silently).
+     */
+    fun onToggleFollow() {
+        val before = state.value
+        val author = before.authorUserId ?: return
+        val previouslyFollowed = before.followedByViewer ?: return
+        if (before.isAuthor || before.followInFlight) return
+        val wantFollow = !previouslyFollowed
+        state.update {
+            it.copy(
+                followedByViewer = wantFollow,
+                followInFlight = true,
+                followVersion = it.followVersion + 1,
+                followMessage = null,
+            )
+        }
+        viewModelScope.launch {
+            val outcome =
+                withContext(NonCancellable) { if (wantFollow) profileFlow.follow(author) else profileFlow.unfollow(author) }
+            val settled = outcome.settle(previouslyFollowed = previouslyFollowed)
+            state.update {
+                // The settle bumps the version too: a freshness read started while the write was in flight may
+                // carry the pre-write value, and must not overwrite the settled one.
+                it.copy(
+                    followedByViewer = settled.followed,
+                    followInFlight = false,
+                    followVersion = it.followVersion + 1,
+                    followMessage = settled.message,
+                )
+            }
+        }
+    }
+
+    /** Clears the follow one-shot message after the snackbar has shown it. */
+    fun onFollowMessageShown() {
+        state.update { it.copy(followMessage = null) }
     }
 
     // ---- replies list + paging ----
@@ -526,6 +616,7 @@ class PostDetailViewModel(
         isLoadingMore: Boolean,
         loadMoreError: Boolean,
         sessionDeleted: Boolean,
+        cachedIdentity: SelfIdentity?,
     ): PostDetailUiState =
         PostDetailUiState(
             content = content,
@@ -554,6 +645,11 @@ class PostDetailViewModel(
             postDeleteConfirm = postDeleteConfirm,
             postDeleteFailed = postDeleteFailed,
             postDeletedPopBack = sessionDeleted && !postDeleteInFlight && !postDeletePoppedBack,
+            followToggle = followToggleUi(isAuthor, authorUserId, followedByViewer, followInFlight),
+            followMessage = followMessage,
+            // The app-wide cache (observed, so an identity edited elsewhere shows at once) wins over the
+            // one-off read's result; either only for the signed-in user.
+            selfIdentity = cachedIdentity?.takeIf { it.userId == selfUserId } ?: selfIdentity,
         )
 }
 

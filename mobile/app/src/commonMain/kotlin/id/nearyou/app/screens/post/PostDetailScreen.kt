@@ -27,11 +27,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.post.PostDeleteRepository
+import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.post.LikeOutcome
 import id.nearyou.app.post.PostDetailFlow
 import id.nearyou.app.post.PostEditFlow
 import id.nearyou.app.post.ReplyPostOutcome
+import id.nearyou.app.profile.ProfileFlow
+import id.nearyou.app.screens.profile.resource
 import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.screens.routing.PostDetailRoute
 import id.nearyou.app.ui.components.BlockConfirmDialog
@@ -97,9 +100,21 @@ fun PostDetailScreen(
     val reportSubmitter = koinInject<ReportSubmitter>()
     val blockSubmitter = koinInject<BlockSubmitter>()
     val postDeleteRepository = koinInject<PostDeleteRepository>()
+    val profileFlow = koinInject<ProfileFlow>()
+    val selfProfileCache = koinInject<SelfProfileCache>()
     val viewModel =
         viewModel {
-            PostDetailViewModel(route, flow, editFlow, selfUserIdProvider, reportSubmitter, blockSubmitter, postDeleteRepository)
+            PostDetailViewModel(
+                route,
+                flow,
+                editFlow,
+                selfUserIdProvider,
+                reportSubmitter,
+                blockSubmitter,
+                postDeleteRepository,
+                profileFlow,
+                selfProfileCache,
+            )
         }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -155,6 +170,14 @@ fun PostDetailScreen(
         if (blockMessageText != null) {
             snackbarHostState.showSnackbar(blockMessageText)
             viewModel.onBlockMessageShown()
+        }
+    }
+    // The header follow toggle's 429 / constant-404 message (the shared profile copy via ProfileMessage.resource()).
+    val followMessageText = uiState.followMessage?.let { stringResource(it.resource()) }
+    LaunchedEffect(followMessageText) {
+        if (followMessageText != null) {
+            snackbarHostState.showSnackbar(followMessageText)
+            viewModel.onFollowMessageShown()
         }
     }
     val deleteFailedText = stringResource(Res.string.post_detail_reply_delete_failed)
@@ -220,6 +243,7 @@ fun PostDetailScreen(
                     banner = replyBanner(uiState.replyOutcome),
                     onSubmit = { viewModel.onSubmitReply(replyContent) },
                     focusRequester = replyFocusRequester,
+                    selfIdentity = uiState.selfIdentity,
                 )
             },
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -290,6 +314,9 @@ private fun PostDetailContent(
                 imageUrl = route.imageUrl,
                 // post-detail-tap-to-profile: tappable iff the freshness read resolved the author UUID.
                 onOpenProfile = uiState.authorUserId?.let { id -> { onOpenProfile(id) } },
+                // post-detail-follow-and-self-avatar: "Ikuti" / "Mengikuti" for another author's resolved post.
+                followToggle = uiState.followToggle,
+                onToggleFollow = viewModel::onToggleFollow,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
