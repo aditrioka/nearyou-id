@@ -19,10 +19,10 @@ Authenticated admin pages are sent without a `Cache-Control` header (issue #660,
   - the bare `/admin` redirect, the login page (GET and POST) and the vendored `/admin/static/*` assets;
   - the JWKS endpoint's `public, max-age=3600` and the JSON API. The header is not added to the host-wide `ADMIN_SECURITY_HEADERS` set, which would reach both.
 - **Route-walk test.** A new `AdminCacheControlTest` reads the live routing tree:
-  - It requests every route inside the session gate (GETs as page and HTMX fragment, state-changing routes stopped at the CSRF 403) and asserts exactly one `Cache-Control: no-store`.
+  - It requests every route inside the session gate (GETs as page and HTMX fragment, state-changing routes stopped at the CSRF 403) and asserts exactly one `Cache-Control: no-store`. A role-gate 403 is checked too.
   - It asserts that the routes outside the gate are exactly the four reviewed ones, so a new route cannot land outside the gate unnoticed.
   - It asserts that the bare redirect and the static assets carry no `no-store`, that the served `admin.js` has the `pageshow` reload, and that `AdminAuthPlugin.kt` is the only admin source that references `Cache-Control`.
-- **Docs.** `docs/07` § Security Layer 2 gains the header, and `docs/11` § 3.6 says the session gate owns `Cache-Control` for the panel.
+- **Docs.** `docs/07` § Security Layer 2 gains the header. `docs/11` § 3.6 says the session gate owns `Cache-Control` for the panel, and § 3.3 keeps `CachingHeaders` off the authenticated admin subtree.
 
 No migration. No mobile change. No new route, secret or wire field.
 

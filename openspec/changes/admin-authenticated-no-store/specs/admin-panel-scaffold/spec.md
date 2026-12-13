@@ -7,7 +7,7 @@ The system SHALL send `Cache-Control: no-store` on every response served by a ro
 - 4xx responses from the CSRF gate, the role gates and input validation;
 - the `POST /admin/logout` redirect.
 
-Each such response SHALL carry exactly one `Cache-Control` header, with the value `no-store`. No admin handler SHALL set its own `Cache-Control`. The header SHALL be attached on the admin session middleware's success path, after the session validates, so it covers exactly the authenticated subtree.
+Each such response SHALL carry exactly one `Cache-Control` header, with the value `no-store`. No admin handler SHALL set its own `Cache-Control`. The header is attached on the success path of the `admin-login` session middleware, after the session validates, so it covers exactly the authenticated subtree.
 
 Without it, a browser can restore a previous admin's page from its back/forward or HTTP cache after logout, without asking the server, which bypasses every role gate.
 
@@ -20,13 +20,20 @@ None of them is required to carry `no-store`. The bare redirect and the static a
 
 Some browsers can still restore a page from the back/forward cache despite `no-store`, and a session revoked on the server leaves the cookie in place. As a backstop, the vendored panel script SHALL reload any admin page the browser restores from its back/forward cache, so the session gate answers the page again.
 
-`Cache-Control` is not part of the host-wide security header set. The JWKS endpoint keeps `Cache-Control: public, max-age=3600` (`auth-jwt`), and the JSON API is unaffected.
+`Cache-Control` is not part of the host-wide security header set. The JWKS endpoint's cache header, owned by `auth-jwt`, and the JSON API are unaffected.
 
 #### Scenario: Every authenticated admin route answers no-store
 
 - **GIVEN** an authenticated session
 - **WHEN** the client requests every route registered inside the `authenticate(ADMIN_AUTH_NAME)` block: each GET as a full page and as an HTMX fragment (`HX-Request: true`), and each state-changing route without a CSRF token (answered `403` by the CSRF gate)
 - **THEN** each response SHALL carry exactly one `Cache-Control` header, with the value `no-store`, whatever its status
+
+#### Scenario: A role-gate rejection carries no-store
+
+- **GIVEN** an authenticated `read_only` session
+- **WHEN** the client sends `GET /admin/appeals` (an owner/admin-only page)
+- **THEN** the response SHALL be `403`
+- **AND** it SHALL carry `Cache-Control: no-store`
 
 #### Scenario: The logout redirect carries no-store
 
@@ -52,10 +59,10 @@ Some browsers can still restore a page from the back/forward cache despite `no-s
 
 #### Scenario: Only the session gate sets Cache-Control in the admin module
 
-- **WHEN** the admin module's main sources are scanned for a `Cache-Control` header reference (`HttpHeaders.CacheControl`, a `"Cache-Control"` literal or the `CachingHeaders` plugin)
+- **WHEN** the admin module's main sources are scanned, outside comments, for a `Cache-Control` reference (e.g. `HttpHeaders.CacheControl`, a header literal, `cacheControl(...)`, `caching =`, `CachingOptions`, the `CachingHeaders` plugin)
 - **THEN** the only match SHALL be the admin session middleware (`AdminAuthPlugin.kt`)
 
-#### Scenario: The JWKS endpoint keeps its public cache header
+#### Scenario: The JWKS endpoint is not marked no-store
 
 - **WHEN** a client sends `GET /.well-known/jwks.json`
-- **THEN** the response SHALL carry `Cache-Control: public, max-age=3600`
+- **THEN** the response SHALL NOT carry `Cache-Control: no-store` (its cacheable header stays as `auth-jwt` sets it)

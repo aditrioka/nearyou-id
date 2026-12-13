@@ -106,6 +106,7 @@ import javax.sql.DataSource
 // this change.
 //
 // Route layout:
+//   /admin             — GET → 302 /admin/ — UNAUTHENTICATED (no content)
 //   /admin/login       — GET (form) + POST (auth) — UNAUTHENTICATED
 //   /admin/logout      — POST — AUTHENTICATED + CSRF-required
 //   /admin/static/...  — public vendored assets (HTMX)

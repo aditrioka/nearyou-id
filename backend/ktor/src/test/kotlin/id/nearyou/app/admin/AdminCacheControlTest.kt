@@ -3,6 +3,7 @@ package id.nearyou.app.admin
 import com.zaxxer.hikari.HikariDataSource
 import id.nearyou.app.admin.auth.AdminAuthProvider
 import id.nearyou.app.admin.auth.AdminAuthTestSupport
+import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
@@ -29,6 +30,7 @@ import io.ktor.server.routing.PathSegmentParameterRouteSelector
 import io.ktor.server.routing.PathSegmentRegexRouteSelector
 import io.ktor.server.routing.PathSegmentTailcardRouteSelector
 import io.ktor.server.routing.PathSegmentWildcardRouteSelector
+import io.ktor.server.routing.RootRouteSelector
 import io.ktor.server.routing.RoutingNode
 import io.ktor.server.routing.RoutingRoot
 import io.ktor.server.routing.TrailingSlashRouteSelector
@@ -77,24 +79,42 @@ class AdminCacheControlTest : StringSpec({
             gated.map { it.key } shouldContainAll
                 listOf("GET /admin/", "POST /admin/logout", "GET /admin/users/{id}", "GET /admin/blocks")
 
-            for (endpoint in gated) {
-                // GETs also as an HTMX fragment; state-changing verbs go without a CSRF token,
-                // so they stop at the 403 gate and the walk changes no state.
-                val htmxVariants = if (endpoint.method == HttpMethod.Get) listOf(false, true) else listOf(false)
-                for (htmx in htmxVariants) {
-                    val res =
-                        client.request(endpoint.requestPath) {
-                            method = endpoint.method
-                            header(HttpHeaders.Cookie, cookie)
-                            if (htmx) header("HX-Request", "true")
-                            if (endpoint.method != HttpMethod.Get) {
-                                contentType(ContentType.Application.FormUrlEncoded)
-                                setBody("")
+            // GETs also as an HTMX fragment; state-changing verbs go without a CSRF token,
+            // so they stop at the 403 gate and the walk changes no state.
+            assertSoftly {
+                for (endpoint in gated) {
+                    val htmxVariants = if (endpoint.method == HttpMethod.Get) listOf(false, true) else listOf(false)
+                    for (htmx in htmxVariants) {
+                        val res =
+                            client.request(endpoint.requestPath) {
+                                method = endpoint.method
+                                header(HttpHeaders.Cookie, cookie)
+                                if (htmx) header("HX-Request", "true")
+                                if (endpoint.method != HttpMethod.Get) {
+                                    contentType(ContentType.Application.FormUrlEncoded)
+                                    setBody("")
+                                }
                             }
+                        withClue("${endpoint.key} (htmx=$htmx) answered ${res.status}") {
+                            res.cacheControl() shouldBe listOf(AdminAuthProvider.NO_STORE)
+                            if (endpoint.method != HttpMethod.Get) res.status shouldBe HttpStatusCode.Forbidden
                         }
-                    withClue("${endpoint.key} (htmx=$htmx) answered ${res.status}") {
-                        res.cacheControl() shouldBe listOf(AdminAuthProvider.NO_STORE)
                     }
+                }
+            }
+        }
+    }
+
+    "a role-gate rejection carries no-store" {
+        val readOnly = AdminAuthTestSupport.seedAdmin(dataSource, role = "read_only").also { seeded += it.id }
+        val cookie = "${AdminAuthProvider.COOKIE_NAME}=${AdminAuthTestSupport.seedSession(dataSource, readOnly.id)}"
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            // Both GET pages are owner/admin-only (AdminRoleGate.requireOwnerOrAdmin).
+            for (path in listOf("/admin/appeals", "/admin/chat-messages/$PLACEHOLDER_ID")) {
+                val res = client.request(path) { header(HttpHeaders.Cookie, cookie) }
+                withClue(path) {
+                    res.status shouldBe HttpStatusCode.Forbidden
+                    res.cacheControl() shouldBe listOf(AdminAuthProvider.NO_STORE)
                 }
             }
         }
@@ -141,7 +161,7 @@ class AdminCacheControlTest : StringSpec({
         val setters =
             File("src/main/kotlin/id/nearyou/app/admin").walkTopDown()
                 .filter { it.isFile && it.extension == "kt" }
-                .filter { CACHE_CONTROL_CODE.containsMatchIn(it.readText()) }
+                .filter { file -> file.readLines().any { it.isCode() && CACHE_CONTROL_CODE.containsMatchIn(it) } }
                 .map { it.name }
                 .toList()
         setters shouldBe listOf("AdminAuthPlugin.kt")
@@ -161,8 +181,17 @@ private data class Endpoint(val method: HttpMethod, val template: String, val re
 private val UNGATED_ADMIN_ROUTES =
     setOf("GET /admin", "GET /admin/login", "POST /admin/login", "GET /admin/static/{...}")
 
-/** A code reference that sets or caches by `Cache-Control` (prose in comments does not match). */
-private val CACHE_CONTROL_CODE = Regex("""HttpHeaders\.CacheControl|"Cache-Control"|CachingHeaders""")
+/**
+ * A code reference to `Cache-Control`: `HttpHeaders.CacheControl`, a header literal, Ktor's
+ * `cacheControl(...)` / `CacheControl.*` / `caching =` / `CachingOptions` / `CachingHeaders`.
+ */
+private val CACHE_CONTROL_CODE = Regex("""(?i)cache-?control|CachingHeaders|CachingOptions|\bcaching\s*=""")
+
+/** Comment lines (KDoc, `//`, block comments) are prose, not setters. */
+private fun String.isCode(): Boolean = trimStart().let { !it.startsWith("//") && !it.startsWith("*") && !it.startsWith("/*") }
+
+/** `staticResources`' own transparent child selector (internal to Ktor, so matched by name). */
+private const val STATIC_CONTENT_SELECTOR = "io.ktor.server.http.content.TailcardSelector"
 
 /** Placeholder for every `{param}`: a well-formed id that matches no row. */
 private val PLACEHOLDER_ID: UUID = UUID.fromString("00000000-0000-4000-8000-000000000660")
@@ -193,7 +222,12 @@ private fun RoutingNode.toEndpoint(): Endpoint {
             is PathSegmentWildcardRouteSelector,
             is PathSegmentRegexRouteSelector,
             -> error("teach AdminCacheControlTest to walk ${s::class.simpleName} ($this)")
-            else -> Unit // root, method, authentication and other non-path selectors
+            is RootRouteSelector, is HttpMethodRouteSelector, is AuthenticationRouteSelector -> Unit
+            else ->
+                check(s::class.qualifiedName == STATIC_CONTENT_SELECTOR) {
+                    "teach AdminCacheControlTest to walk ${s::class.qualifiedName} ($this): a condition selector " +
+                        "(header, param, accept, ...) would be requested without its condition"
+                }
         }
     }
     val method = checkNotNull((selector as? HttpMethodRouteSelector)?.method) { "endpoint without a method selector: $this" }

@@ -36,8 +36,8 @@ import java.time.Instant
  *     "Authenticated admin responses are never stored by the browser"). This
  *     success path runs for exactly the `authenticate(ADMIN_AUTH_NAME)` subtree:
  *     every handler response (pages, HTMX fragments, handler 4xx/5xx, the logout
- *     redirect), and nothing outside
- *     it, so the login page, `/admin/static/` and the JWKS keep their own caching.
+ *     redirect), and nothing outside it, so the login page, `/admin/static/` and
+ *     the JWKS keep their own caching.
  *     A route-pipeline intercept leaked across sibling routes (see `AdminModule`),
  *     and `ADMIN_SECURITY_HEADERS` is host-wide, so neither can carry it.
  *  7. **Fail closed on DB exception** (per spec scenario "Session

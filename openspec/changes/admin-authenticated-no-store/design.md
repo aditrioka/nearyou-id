@@ -52,18 +52,19 @@ Chrome's cookie rule also leaves one gap: a session revoked on the server (by an
 | `GET` / `POST /admin/login` | unchanged | The form renders no per-admin data: `login.peb` echoes no email (no `value=`), and the POST is CSRF-exempt, so there is no token to go stale. A failed or throttled POST re-renders the same empty form. |
 | `/admin/static/*` | unchanged | Public vendored assets (htmx, `admin.js`, CSS), the same for every admin. |
 | Unauthenticated 302 to `/admin/login` | unchanged | No content. The browser does not cache a 302 without explicit freshness. |
-| `/.well-known/jwks.json` | `public, max-age=3600` | Public keys, cacheable by design (`auth-jwt`). Not under `/admin`. |
+| `/.well-known/jwks.json` | unchanged (`public, max-age=3600` today) | Public keys, cacheable by design (`auth-jwt` owns the value). Not under `/admin`. |
 | `/api/v1/*` | unchanged | Not served by the admin session gate. |
 
 ### D4: The route-walk test reads the live routing tree
 
 `AdminCacheControlTest` enumerates the routing tree (`RoutingRoot.getAllRoutes()`). For each `/admin` endpoint it builds the path from the route selectors and checks for an ancestor `AuthenticationRouteSelector` naming `admin`.
 
-- **Gated routes.** Each is requested with a valid session and a placeholder UUID for each `{param}`. GETs go as a full page and as an HTMX fragment. State-changing verbs go without a CSRF token, so they stop at the 403 and the walk changes no state. Every response must carry exactly `["no-store"]`, which also catches a handler that appends a second `Cache-Control`.
+- **Gated routes.** Each is requested with a valid session and a placeholder UUID for each `{param}`. GETs go as a full page and as an HTMX fragment. State-changing verbs go without a CSRF token; the test asserts their 403, so the walk provably changes no state. Every response must carry exactly `["no-store"]`, which also catches a handler that appends a second `Cache-Control`. Soft assertions report every failing route in one run.
+- **Role gates.** A `read_only` session's 403 on two owner/admin-only GET pages must carry `no-store` too.
 - **Ungated routes.** The set must equal the four reviewed routes in D3. A new route outside the gate fails the test until someone adds it to the list on purpose.
 - **Exemptions.** A separate test asserts that the bare redirect and a static asset carry no `no-store`. The login page is neither required nor forbidden to carry it: its caching has no value, and nothing in this change depends on it. The existing `JwksControllerTest` pins the JWKS header.
-- **Handlers.** A source scan asserts that `AdminAuthPlugin.kt` is the only admin file that references `Cache-Control`. The route walk uses placeholder ids, so it does not reach deep success paths.
-- **Unknown selectors.** A path selector the walker does not know (optional, wildcard, regex) fails loudly instead of being skipped.
+- **Handlers.** A source scan asserts that `AdminAuthPlugin.kt` is the only admin file whose code (comments excluded) references `Cache-Control` in any of Ktor's forms. The route walk uses placeholder ids, so it does not reach deep success paths. A host-wide `CachingHeaders` install in `Application.kt` would sit outside both checks; `docs/11` § 3.3 rules it out for the authenticated admin subtree.
+- **Unknown selectors.** A selector the walker does not know fails loudly instead of being skipped: an optional, wildcard or regex path segment, or a condition selector (header, param, accept, ...) that the walk would request without its condition. Only the root, method and authentication selectors and `staticResources`' own transparent child pass.
 
 ### D5: A `pageshow` reload backstop in `admin.js`
 
