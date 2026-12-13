@@ -2,8 +2,7 @@
 
 ## Purpose
 
-Provide moderators a read-only admin surface (`GET /admin/blocks`) over the `user_blocks` block-pair table for dispute-resolution and support-ticket context — looking up which accounts a given user has blocked or been blocked by. The viewer renders a newest-first, keyset-paginated table (blocker → blocked, `created_at` in UTC, and a bidirectional-block indicator) with either-side search by username or user ID, deep-linking each username to the shipped `/admin/users` lookup. It is strictly read-only: it writes no `admin_actions_log` row, notifies neither party, and creates or removes no block — block enforcement stays in the product path via the bidirectional NOT-IN join (the `BlockExclusionJoinRule` invariant). The view is accessible to any authenticated admin role and surfaces only the two usernames plus the block timestamp (no other PII).
-
+Provide moderators a read-only admin surface (`GET /admin/blocks`) over the `user_blocks` block-pair table for dispute-resolution and support-ticket context — looking up which accounts a given user has blocked or been blocked by. The viewer renders a newest-first, keyset-paginated table (blocker → blocked, `created_at` in UTC, and a bidirectional-block indicator) with either-side search by username or user ID, deep-linking each username to that user's profile page (`/admin/users/{id}`). It is strictly read-only: it writes no `admin_actions_log` row, notifies neither party, and creates or removes no block — block enforcement stays in the product path via the bidirectional NOT-IN join (the `BlockExclusionJoinRule` invariant). The view is accessible to any authenticated admin role and surfaces only the two usernames, the two user IDs (in the profile links) and the block timestamp (no other PII).
 ## Requirements
 ### Requirement: Authenticated GET /admin/blocks renders the block-pairs table
 
@@ -30,11 +29,13 @@ The system SHALL serve `GET /admin/blocks` as an authenticated route, wired INSI
 - **WHEN** `GET /admin/blocks` is served
 - **THEN** the row with the latest `created_at` SHALL appear before the others in the rendered table (newest-first `created_at DESC, blocker_id DESC, blocked_id DESC` order)
 
-#### Scenario: Each username deep-links to the shipped user lookup
+#### Scenario: Each username deep-links to the per-user profile page
 
-- **GIVEN** an authenticated session AND a `user_blocks` row whose blocker has username `sari.menyapa`
+- **GIVEN** an authenticated session AND a `user_blocks` row whose blocker has username `sari.menyapa` and user id `<blocker-id>`
 - **WHEN** `GET /admin/blocks` is served and the row is rendered
-- **THEN** the blocker username SHALL be rendered as a link to `/admin/users?q=sari.menyapa` (the shipped `admin-user-moderation` lookup), AND the link SHALL NOT target `/admin/users/{id}` (the per-user profile page is out of this change's scope)
+- **THEN** the blocker username SHALL be rendered as a link to `/admin/users/<blocker-id>` (the `admin-user-management` per-user profile page), and the blocked username likewise to `/admin/users/<blocked-id>`
+- **AND** the row SHALL NOT link to the `/admin/users?q=` username lookup
+- **AND** following each link with the same session SHALL render that user's profile page, showing their username
 
 ### Requirement: Keyset pagination over (created_at, blocker_id, blocked_id) with a fixed page size
 
@@ -208,7 +209,7 @@ The system SHALL expose only `GET` under the `/admin/blocks` path. It SHALL NOT 
 
 ### Requirement: Block relationships are surfaced for dispute-resolution context only
 
-The system SHALL surface block-pair relationships ("who blocked whom") solely for the dispute-resolution / support-ticket context described in [`docs/07-Operations.md`](../../../docs/07-Operations.md) § Block User Registry. Serving this view SHALL NOT notify either user in a pair, SHALL NOT change either user's block state, and SHALL NOT cross-link a row to any surface beyond the username deep-link to the shipped `/admin/users` lookup. The bidirectional block-enforcement semantics in the product path are unaffected by this read surface.
+The system SHALL surface block-pair relationships ("who blocked whom") solely for the dispute-resolution / support-ticket context described in [`docs/07-Operations.md`](../../../docs/07-Operations.md) § Block User Registry. Serving this view SHALL NOT notify either user in a pair, SHALL NOT change either user's block state, and SHALL NOT cross-link a row to any surface beyond the username deep-links to the per-user profile page `/admin/users/{id}`. The bidirectional block-enforcement semantics in the product path are unaffected by this read surface.
 
 #### Scenario: Viewing a block pair notifies neither user
 
@@ -251,3 +252,4 @@ The system SHALL render an explicit empty-state message when no `user_blocks` ro
 - **WHEN** `GET /admin/blocks` is served with no search filter
 - **THEN** the response status SHALL be 200
 - **AND** the rendered body SHALL contain the empty-state indicator (the unfiltered-empty-table case, distinct from the no-match-search case)
+
