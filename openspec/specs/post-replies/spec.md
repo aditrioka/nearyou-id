@@ -64,10 +64,10 @@ The route SHALL parse `{post_id}` via `UUID.fromString(...)`. If the value is no
 
 ### Requirement: POST replies — content length guard (1–280)
 
-The request body SHALL be JSON of shape `{ "content": string }`. The `content` field MUST be non-null, MUST be ≥ 1 character (trimmed), and MUST be ≤ 280 characters. Violations MUST yield HTTP 400 with error code `invalid_request`. The 280-character cap MUST match the `post_replies.content VARCHAR(280)` column length (defense-in-depth with the content-length middleware in Phase 1 item 20).
+The request body SHALL be JSON of shape `{ "content": string }`. The `content` field MUST be non-null, MUST have at least one visible character after the trim (whitespace-only and invisible-only content count as empty, per the `ContentLengthGuard` rule in `backend-bootstrap`), and MUST be ≤ 280 characters. Violations MUST yield HTTP 400 with error code `invalid_request`. The 280-character cap MUST match the `post_replies.content VARCHAR(280)` column length (defense-in-depth with the content-length middleware in Phase 1 item 20).
 
 #### Scenario: Empty content rejected
-- **WHEN** the body is `{ "content": "" }` or `{ "content": "   " }`
+- **WHEN** the body is `{ "content": "" }`, `{ "content": "   " }` or `{ "content": `"\u200B\u2060 \u3164\u200D"` }` (no visible character)
 - **THEN** the response is HTTP 400 with `error.code = "invalid_request"`
 
 #### Scenario: 281-character content rejected

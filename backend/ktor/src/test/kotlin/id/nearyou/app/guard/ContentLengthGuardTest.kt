@@ -35,6 +35,19 @@ class ContentLengthGuardTest : StringSpec({
         shouldThrow<ContentEmptyException> { guard.enforce("post.content", "\t\n  ") }
     }
 
+    "rejects content with no visible character with ContentEmpty (#686)" {
+        // Format characters (ZWSP, word joiner, BOM, soft hyphen), other default-ignorable code points
+        // (CGJ, VS16, Hangul filler), ZWJ, mixed with spaces: each displays as empty.
+        listOf("\u200B", "\u200B\u2060\uFEFF", "\u200B \u3164\u200D", " \u00AD\u034F\uFE0F ").forEach {
+            shouldThrow<ContentEmptyException> { guard.enforce("post.content", it) }
+        }
+    }
+
+    "keeps invisible characters next to visible text (the ZWJ of an emoji sequence survives)" {
+        guard.enforce("post.content", "\uD83D\uDC69\u200D\uD83D\uDCBB") shouldBe "\uD83D\uDC69\u200D\uD83D\uDCBB"
+        guard.enforce("post.content", "\u200Bhalo") shouldBe "\u200Bhalo"
+    }
+
     "NFKC normalization: fullwidth digit ASCII-folds" {
         // fullwidth "１２３" (U+FF11..U+FF13) → "123" under NFKC
         guard.enforce("post.content", "１２３") shouldBe "123"

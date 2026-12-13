@@ -296,6 +296,36 @@ class CreatePostServiceTest : StringSpec({
         }
     }
 
+    "content with no visible character is rejected content_empty, no row inserted (#686)" {
+        val (userId, token) = seedUserAndIssue()
+        try {
+            withPosts {
+                val client = createClient { install(ClientCN) { json() } }
+                val resp =
+                    client.post("/api/v1/posts") {
+                        header(HttpHeaders.Authorization, "Bearer $token")
+                        contentType(ContentType.Application.Json)
+                        // JSON escapes: ZWSP, word joiner, space, Hangul filler, ZWJ.
+                        setBody("""{"content":"\u200B\u2060 \u3164\u200D","latitude":-6.2,"longitude":106.8}""")
+                    }
+                resp.status shouldBe HttpStatusCode.BadRequest
+                Json.parseToJsonElement(resp.bodyAsText())
+                    .jsonObject["error"]!!.jsonObject["code"]!!.jsonPrimitive.content shouldBe "content_empty"
+            }
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("SELECT COUNT(*) FROM posts WHERE author_id = ?").use { ps ->
+                    ps.setObject(1, userId)
+                    ps.executeQuery().use { rs ->
+                        rs.next()
+                        rs.getInt(1) shouldBe 0
+                    }
+                }
+            }
+        } finally {
+            cleanup(userId)
+        }
+    }
+
     "coord bounds — Jakarta ok, New York rejected" {
         val (userId, token) = seedUserAndIssue()
         try {

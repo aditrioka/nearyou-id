@@ -1,5 +1,6 @@
 package id.nearyou.app.guard
 
+import id.nearyou.app.core.domain.moderation.visibleText
 import io.ktor.server.application.Application
 import org.slf4j.LoggerFactory
 import java.text.Normalizer
@@ -22,8 +23,11 @@ class ContentLengthGuard(
 ) {
     /**
      * Normalize (NFKC) + trim the input, then length-check. Returns the normalized
-     * string on success. Throws [ContentEmptyException] for blank/null/empty input
-     * and [ContentTooLongException] for code-point count > the registered limit.
+     * string on success. Throws [ContentEmptyException] for null input and for input with
+     * no visible character: empty, whitespace-only, or only the format / default-ignorable
+     * characters [visibleText] removes (the one definition of "invisible", shared with
+     * `KeywordMatcher`). The returned string keeps those characters (ZWJ in emoji sequences).
+     * Throws [ContentTooLongException] for code-point count > the registered limit.
      */
     fun enforce(
         key: String,
@@ -31,7 +35,7 @@ class ContentLengthGuard(
     ): String {
         val limit = limits[key] ?: error("ContentLengthGuard: no limit registered for '$key'")
         val normalized = Normalizer.normalize(raw ?: "", Normalizer.Form.NFKC).trim()
-        if (normalized.isEmpty()) throw ContentEmptyException(key)
+        if (visibleText(normalized).isBlank()) throw ContentEmptyException(key)
         val codePoints = normalized.codePointCount(0, normalized.length)
         if (codePoints > limit) throw ContentTooLongException(key, codePoints, limit)
         return normalized

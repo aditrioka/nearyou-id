@@ -22,10 +22,10 @@ The post-creation capability defines `POST /api/v1/posts`, the single endpoint t
 
 ### Requirement: Content length guard — 1 to 280 Unicode code points
 
-The endpoint SHALL reject `content` that is empty after NFKC-normalization and trim with HTTP 400 code `content_empty`. It SHALL reject `content` whose NFKC-normalized code-point length exceeds 280 with HTTP 400 code `content_too_long`. The check MUST be on Unicode code points, not bytes, and MUST happen before the DB INSERT.
+The endpoint SHALL reject `content` that has no visible character after NFKC-normalization and trim (empty, whitespace-only, or only invisible characters per the `ContentLengthGuard` rule in `backend-bootstrap`) with HTTP 400 code `content_empty`. It SHALL reject `content` whose NFKC-normalized code-point length exceeds 280 with HTTP 400 code `content_too_long`. The check MUST be on Unicode code points, not bytes, and MUST happen before the DB INSERT.
 
 #### Scenario: Empty content
-- **WHEN** `content` is `""` or only whitespace
+- **WHEN** `content` is `""`, only whitespace, or only invisible characters such as `"\u200B\u2060 \u3164\u200D"`
 - **THEN** the response is HTTP 400 with `error.code = "content_empty"` AND no `posts` row is inserted
 
 #### Scenario: Exactly 280 code points accepted

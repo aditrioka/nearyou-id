@@ -11,6 +11,7 @@ import id.nearyou.app.auth.configureUserJwt
 import id.nearyou.app.auth.jwt.JwtIssuer
 import id.nearyou.app.auth.jwt.RsaKeyLoader
 import id.nearyou.app.auth.jwt.TestKeys
+import id.nearyou.app.common.installAppStatusPages
 import id.nearyou.app.guard.ContentLengthGuard
 import id.nearyou.app.infra.repo.JdbcUserRepository
 import io.kotest.core.annotation.Tags
@@ -216,6 +217,8 @@ class AppealEndpointsTest : StringSpec({
                         ) { call.respond(HttpStatusCode.OK, mapOf("ok" to call.principal<UserPrincipal>()!!.userId.toString())) }
                     }
                 }
+                // Production mounts the app-wide StatusPages (content_empty / content_too_long).
+                installAppStatusPages()
                 appealRoutes(service, guard)
             }
             block()
@@ -280,6 +283,21 @@ class AppealEndpointsTest : StringSpec({
             }
         } finally {
             cleanup(normal, shadow)
+        }
+    }
+
+    "appeal text with no visible character → 400 content_empty, no appeal row (#686)" {
+        val uid = seedUser(banned = true, suspendedUntil = Instant.now().plus(7, ChronoUnit.DAYS))
+        try {
+            withAppeals {
+                // ZWSP, word joiner, space, Hangul filler, ZWJ.
+                val resp = postAppeal(jwtIssuer.issueAppealToken(uid, 0), "\u200B\u2060 \u3164\u200D")
+                resp.status shouldBe HttpStatusCode.BadRequest
+                errorCode(resp.bodyAsText()) shouldBe "content_empty"
+            }
+            actionTypeOf(uid) shouldBe null
+        } finally {
+            cleanup(uid)
         }
     }
 

@@ -1,7 +1,6 @@
 package id.nearyou.app.user
 
 import id.nearyou.app.core.domain.moderation.INVISIBLE_CHAR_CLASS
-import id.nearyou.app.core.domain.moderation.visibleText
 import id.nearyou.app.core.domain.ratelimit.RateLimiter
 import id.nearyou.app.guard.ContentEmptyException
 import id.nearyou.app.guard.ContentLengthGuard
@@ -23,8 +22,9 @@ import kotlin.coroutines.cancellation.CancellationException
  * - Length goes through the shared [ContentLengthGuard] (`user.display_name` = 50,
  *   `user.bio` = 160): NFKC + trim + code points, `content_empty` / `content_too_long` envelopes.
  *   A bio that is blank after normalizing is stored as `NULL`, never rejected.
- * - Visibility: a display name with no visible character (only default-ignorable code points such as ZWJ,
- *   variation selectors or Hangul fillers) is `content_empty`; such a bio is stored as `NULL`.
+ * - Visibility: the guard treats a field with no visible character (only default-ignorable code points such
+ *   as ZWJ, variation selectors or Hangul fillers) as empty, so such a display name is `content_empty` and
+ *   such a bio is stored as `NULL`.
  * - Moderation runs once over both fields, BEFORE any connection is opened (docs/11 §3.2). ZWJ is kept
  *   in the stored text for emoji sequences; the matcher sees through it and every other invisible
  *   character (`KeywordMatcher` matches in `normalizeForMatch` form, so "ka\u200Dsar" is checked as "kasar"). A
@@ -69,16 +69,14 @@ class UserProfileUpdateService(
         }
 
         val displayName = contentGuard.enforce(DISPLAY_NAME_KEY, sanitizeDisplayName(rawDisplayName))
-        if (visibleText(displayName).isBlank()) throw ContentEmptyException(DISPLAY_NAME_KEY)
         val bio =
-            rawBio
-                ?.let {
-                    try {
-                        contentGuard.enforce(BIO_KEY, sanitizeBio(it))
-                    } catch (_: ContentEmptyException) {
-                        null
-                    }
-                }?.takeUnless { visibleText(it).isBlank() }
+            rawBio?.let {
+                try {
+                    contentGuard.enforce(BIO_KEY, sanitizeBio(it))
+                } catch (_: ContentEmptyException) {
+                    null
+                }
+            }
 
         // Moderator does Redis / Remote-Config I/O on a cold cache → bounded dispatcher.
         val text = if (bio == null) displayName else "$displayName\n$bio"
