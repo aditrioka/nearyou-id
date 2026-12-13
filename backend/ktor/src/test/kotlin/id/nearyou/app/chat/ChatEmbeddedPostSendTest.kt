@@ -527,6 +527,15 @@ class ChatEmbeddedPostSendTest : StringSpec({
                 send(tok, conv, """{"content":"\u200B\u2060 \u3164\u200D"}""").status shouldBe HttpStatusCode.BadRequest
                 send(tok, conv, """{}""").status shouldBe HttpStatusCode.BadRequest
             }
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("SELECT COUNT(*) FROM chat_messages WHERE conversation_id = ?").use { ps ->
+                    ps.setObject(1, conv)
+                    ps.executeQuery().use { rs ->
+                        rs.next()
+                        rs.getInt(1) shouldBe 0
+                    }
+                }
+            }
         } finally {
             cleanup(sender, recipient)
         }

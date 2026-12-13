@@ -459,12 +459,13 @@ class ReportEndpointsTest : StringSpec({
                     tok,
                     """{"target_type":"post","target_id":"$p","reason_category":"political_disagreement"}""",
                 ).status shouldBe HttpStatusCode.BadRequest
-                // 201-char reason_note
-                val longNote = "a".repeat(201)
-                postReport(
-                    tok,
-                    """{"target_type":"post","target_id":"$p","reason_category":"spam","reason_note":"$longNote"}""",
-                ).status shouldBe HttpStatusCode.BadRequest
+                // 201-char reason_note; then a visible letter plus 200 ZWSPs (invisible code points count)
+                for (longNote in listOf("a".repeat(201), "a" + "\\u200B".repeat(200))) {
+                    postReport(
+                        tok,
+                        """{"target_type":"post","target_id":"$p","reason_category":"spam","reason_note":"$longNote"}""",
+                    ).status shouldBe HttpStatusCode.BadRequest
+                }
             }
             // no report rows written by any of the above
             countReports("post", p) shouldBe 0
@@ -496,11 +497,19 @@ class ReportEndpointsTest : StringSpec({
         val p = seedPost(author)
         val p2 = seedPost(author)
         val p3 = seedPost(author)
+        val p4 = seedPost(author)
         try {
             withReports {
                 // Whitespace-only; ZWSP, word joiner, space, Hangul filler, ZWJ (JSON escapes);
-                // 201 Hangul fillers (over the 200 limit, still no note).
-                for ((post, note) in listOf(p to "   ", p2 to "\\u200B\\u2060 \\u3164\\u200D", p3 to "\\u3164".repeat(201))) {
+                // 201 Hangul fillers (over the 200 limit, still no note); braille pattern blanks (#691).
+                val notes =
+                    listOf(
+                        p to "   ",
+                        p2 to "\\u200B\\u2060 \\u3164\\u200D",
+                        p3 to "\\u3164".repeat(201),
+                        p4 to "\\u2800 \\u2800",
+                    )
+                for ((post, note) in notes) {
                     postReport(
                         tok,
                         """{"target_type":"post","target_id":"$post","reason_category":"spam","reason_note":"$note"}""",
@@ -508,13 +517,14 @@ class ReportEndpointsTest : StringSpec({
                 }
             }
             dataSource.connection.use { conn ->
-                conn.prepareStatement("SELECT COUNT(*) FROM reports WHERE target_id IN (?, ?, ?) AND reason_note IS NULL").use { ps ->
+                conn.prepareStatement("SELECT COUNT(*) FROM reports WHERE target_id IN (?, ?, ?, ?) AND reason_note IS NULL").use { ps ->
                     ps.setObject(1, p)
                     ps.setObject(2, p2)
                     ps.setObject(3, p3)
+                    ps.setObject(4, p4)
                     ps.executeQuery().use { rs ->
                         rs.next()
-                        rs.getInt(1) shouldBe 3
+                        rs.getInt(1) shouldBe 4
                     }
                 }
             }

@@ -55,6 +55,10 @@ class ContentLengthGuardTest : StringSpec({
         shouldThrow<ContentEmptyException> { guard.enforce("post.content", "\u3164".repeat(281)) }
     }
 
+    "invisible characters next to visible text count toward the limit (the stored string is what is counted)" {
+        shouldThrow<ContentTooLongException> { guard.enforce("post.content", "a" + "\u200B".repeat(280)) }
+    }
+
     "keeps invisible characters next to visible text (the ZWJ of an emoji sequence survives)" {
         guard.enforce("post.content", "\uD83D\uDC69\u200D\uD83D\uDCBB") shouldBe "\uD83D\uDC69\u200D\uD83D\uDCBB"
         guard.enforce("post.content", "\u200Bhalo") shouldBe "\u200Bhalo"

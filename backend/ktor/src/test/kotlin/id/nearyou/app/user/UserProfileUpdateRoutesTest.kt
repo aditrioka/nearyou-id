@@ -454,18 +454,36 @@ class UserProfileUpdateRoutesTest : StringSpec({
                     resp.status shouldBe HttpStatusCode.BadRequest
                     obj(resp.bodyAsText()).errorCode() shouldBe "content_moderated_profanity"
                 }
-                // Names made only of ZWJ / variation selectors / Hangul fillers / braille pattern blanks (#691) are blank.
-                listOf("\u200D\u200D", "\uFE0F", "\u3164\uFFA0", "\u200D \u200D", "\u2800\u2800", "\u2800 \u2800").forEach { invisible ->
+                // Names made only of ZWJ / variation selectors / Hangul fillers are blank.
+                listOf("\u200D\u200D", "\uFE0F", "\u3164\uFFA0", "\u200D \u200D").forEach { invisible ->
                     val resp = patchProfile(jwt, """{"displayName":"$invisible"}""")
                     resp.status shouldBe HttpStatusCode.BadRequest
                     obj(resp.bodyAsText()).errorCode() shouldBe "content_empty"
                 }
-                // No visible character is empty whatever the length: 51 fillers are content_empty, not too long.
-                val fillers51 = "\\u3164".repeat(51)
-                obj(patchProfile(jwt, """{"displayName":"$fillers51"}""").bodyAsText()).errorCode() shouldBe "content_empty"
                 row(uid) shouldBe Row("Raka", "lama")
                 // An invisible-only bio clears it, like a blank one.
                 patchProfile(jwt, """{"displayName":"Raka","bio":"\u200D\u3164"}""").status shouldBe HttpStatusCode.OK
+            }
+            row(uid) shouldBe Row("Raka", null)
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    // A fresh user: failed saves keep their rate-limit slot, and the test above already spends 8 of 10.
+    "a field with no visible character is empty whatever its length; U+2800 reads as blank (#686, #691)" {
+        val (uid, jwt) = seedUser(displayName = "Raka", bio = "lama")
+        try {
+            withApp {
+                // Braille pattern blanks (#691), then 51 Hangul fillers (over the 50 limit): content_empty, not too long.
+                listOf("\u2800\u2800", "\u2800 \u2800", "\\u3164".repeat(51)).forEach { invisible ->
+                    val resp = patchProfile(jwt, """{"displayName":"$invisible"}""")
+                    resp.status shouldBe HttpStatusCode.BadRequest
+                    obj(resp.bodyAsText()).errorCode() shouldBe "content_empty"
+                }
+                row(uid) shouldBe Row("Raka", "lama")
+                // A bio of braille pattern blanks is no bio.
+                patchProfile(jwt, """{"displayName":"Raka","bio":"\u2800\u2800"}""").status shouldBe HttpStatusCode.OK
                 row(uid) shouldBe Row("Raka", null)
                 // Over the 160 limit but invisible: still no bio, not content_too_long.
                 patchProfile(jwt, """{"displayName":"Raka","bio":"lama"}""").status shouldBe HttpStatusCode.OK

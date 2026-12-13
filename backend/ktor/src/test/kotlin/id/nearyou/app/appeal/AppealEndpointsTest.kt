@@ -301,6 +301,20 @@ class AppealEndpointsTest : StringSpec({
         }
     }
 
+    "appeal text over 1000 code points → 400 content_too_long, no appeal row" {
+        val uid = seedUser(banned = true, suspendedUntil = Instant.now().plus(7, ChronoUnit.DAYS))
+        try {
+            withAppeals {
+                val resp = postAppeal(jwtIssuer.issueAppealToken(uid, 0), "a".repeat(1001))
+                resp.status shouldBe HttpStatusCode.BadRequest
+                errorCode(resp.bodyAsText()) shouldBe "content_too_long"
+            }
+            actionTypeOf(uid) shouldBe null
+        } finally {
+            cleanup(uid)
+        }
+    }
+
     "second submission while one is pending → 409 appeal_already_pending" {
         val uid = seedUser(banned = true, suspendedUntil = Instant.now().plus(7, ChronoUnit.DAYS))
         try {
