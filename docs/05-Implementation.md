@@ -1252,7 +1252,7 @@ CASE
            WHERE cm.conversation_id = c.id
              AND cm.sender_id = other.user_id
              AND cm.redacted_at IS NULL
-             AND (me.last_read_at IS NULL OR cm.created_at > me.last_read_at)
+             AND cm.created_at > COALESCE(me.last_read_at, '-infinity'::timestamptz)
            LIMIT 100) unread)
 END AS unread_count
 ```
@@ -1264,7 +1264,7 @@ What counts:
 - A shadow-banned partner counts 0, the same raw-`users` predicate the message list uses to hide that sender.
 - The count caps at 100, and the client shows "99+".
 
-`chat_messages_conv_idx (conversation_id, created_at DESC)` serves the range scan. The mobile thread calls mark-read after each successful history load and after each partner realtime message.
+`chat_messages_conv_idx (conversation_id, created_at DESC)` (or `chat_messages_sender_idx (sender_id, created_at DESC)`) serves the range scan: the `COALESCE(..., '-infinity')` bound keeps `created_at` in the index condition, where an `IS NULL OR` form would demote it to a per-row filter over the whole history. `created_at` is `NOT NULL`, so the two forms count the same rows. The mobile thread calls mark-read after each successful history load and after each partner realtime message.
 
 ### Block Enforcement in Chat
 

@@ -7,6 +7,8 @@ Every conversation row that `GET /api/v1/conversations` and `GET /api/v1/convers
 - `redacted_at IS NULL` (a moderator-redacted message never counts);
 - `created_at > ` the caller's `conversation_participants.last_read_at`, or any `created_at` while that value is NULL (never marked read).
 
+The bound SHALL be written `created_at > COALESCE(last_read_at, '-infinity')` so the `(…, created_at)` index serves it as a range; an `IS NULL OR` form would scan the whole history of a caught-up conversation.
+
 `unread_count` SHALL be `0` when either of these holds:
 - A `user_blocks` row exists in EITHER direction between the caller and the partner. The query SHALL use the canonical bidirectional pair (`blocker_id = caller AND blocked_id = partner` OR `blocker_id = partner AND blocked_id = caller`). The conversation row itself still surfaces, per § "List-conversations endpoint".
 - The partner has `is_shadow_banned = TRUE`. This is the same raw-`users` predicate the list-messages read uses to hide that sender, so the count never exceeds what the thread shows the caller.
@@ -66,6 +68,11 @@ The count SHALL be capped at 100: a value of 100 means "100 or more". The partne
 - **GIVEN** B marked X read (B's `last_read_at` set to now) and B sent 2 messages after A's `last_read_at`
 - **WHEN** A lists conversations
 - **THEN** X's `unread_count` is 2 (B's read state has no effect on A's count) AND no response field carries B's `last_read_at`
+
+#### Scenario: The unread bound is served by the index
+
+- **WHEN** the list SELECT is planned (EXPLAIN, sequential scans disabled)
+- **THEN** the unread subquery's `created_at > COALESCE(last_read_at, '-infinity')` bound appears in an index condition AND no filter references `last_read_at`
 
 ### Requirement: Mark-conversation-read endpoint
 

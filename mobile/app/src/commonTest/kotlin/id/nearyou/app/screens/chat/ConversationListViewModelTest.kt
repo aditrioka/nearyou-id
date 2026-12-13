@@ -6,6 +6,7 @@ import id.nearyou.app.chat.ConversationListOutcome
 import id.nearyou.app.chat.ConversationsFlow
 import id.nearyou.app.chat.FakeConversationsFlow
 import id.nearyou.app.chat.PartnerProfileDto
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -181,6 +182,37 @@ class ConversationListViewModelTest {
         vm.onResumed()
         vm.onResumed()
         assertEquals(2, flow.loadInvocationCount, "the in-flight re-read absorbs the extra resume")
+    }
+
+    @Test
+    fun `a read in flight at the tap does not restore the cleared badge`() {
+        val flow = FakeConversationsFlow(outcome = ConversationListOutcome.Loaded(listOf(item("c1", 2), item("c2", 5)), null))
+        val vm = ConversationListViewModel(flow)
+        vm.activateUiState()
+        vm.onResumed()
+        val gate = CompletableDeferred<Unit>()
+        flow.loadGate = gate
+        vm.onResumed() // a silent re-read is in flight, answered with the pre-tap counts
+        vm.onThreadOpened("c1")
+        gate.complete(Unit)
+        assertEquals(mapOf("c1" to 0, "c2" to 5), vm.unreadById(), "the pre-tap snapshot keeps the tapped row cleared")
+
+        flow.loadGate = null
+        flow.outcome = ConversationListOutcome.Loaded(listOf(item("c1", 1), item("c2", 5)), null)
+        vm.onResumed()
+        assertEquals(mapOf("c1" to 1, "c2" to 5), vm.unreadById(), "a read issued after the tap is trusted")
+    }
+
+    @Test
+    fun `a pull during a silent re-read is absorbed`() {
+        val flow = FakeConversationsFlow(outcome = ConversationListOutcome.Loaded(listOf(item("c1", 1)), null))
+        val vm = ConversationListViewModel(flow)
+        vm.onResumed()
+        flow.loadGate = CompletableDeferred()
+        vm.onResumed()
+        vm.reload()
+        assertEquals(2, flow.loadInvocationCount, "one page-1 read at a time")
+        assertEquals(false, vm.isRefreshing.value, "the absorbed pull shows no indicator")
     }
 
     // Activates the WhileSubscribed(5000) uiState share (on the Unconfined Main) so uiState.value reflects

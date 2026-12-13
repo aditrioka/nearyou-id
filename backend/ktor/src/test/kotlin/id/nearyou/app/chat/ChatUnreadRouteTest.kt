@@ -14,6 +14,7 @@ import id.nearyou.app.infra.supabase.realtime.NoopChatRealtimeClient
 import id.nearyou.app.notifications.NoopNotificationDispatcher
 import id.nearyou.app.notifications.NotificationEmitter
 import id.nearyou.data.repository.NotificationType
+import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.comparables.shouldBeGreaterThanOrEqualTo
@@ -477,6 +478,31 @@ class ChatUnreadRouteTest : StringSpec({
             rows.associate { it.conversation.id to it.unreadCount } shouldBe mapOf(xb to 1, xc to 2, xd to 3)
         } finally {
             cleanup(a, b, c, d)
+        }
+    }
+
+    "the unread subquery bounds created_at in the index condition, not a per-row filter" {
+        // An `IS NULL OR created_at > ...` bound demotes created_at to a Filter, so a caught-up conversation walks its
+        // whole history per list row. Plan the real list SELECT with seq scans off, inside a rolled-back txn.
+        dataSource.connection.use { conn ->
+            conn.autoCommit = false
+            try {
+                conn.createStatement().use { it.execute("SET LOCAL enable_seqscan = off") }
+                val plan = StringBuilder()
+                conn.prepareStatement("EXPLAIN $CONVERSATION_LIST_SELECT").use { ps ->
+                    ps.setObject(1, UUID.randomUUID())
+                    ps.setObject(2, UUID.randomUUID())
+                    ps.executeQuery().use { rs -> while (rs.next()) plan.appendLine(rs.getString(1)) }
+                }
+                val lines = plan.lines()
+                withClue(plan.toString()) {
+                    lines.any { it.contains("Index Cond") && it.contains("created_at >") } shouldBe true
+                    lines.none { it.contains("Filter") && it.contains("last_read_at") } shouldBe true
+                }
+            } finally {
+                conn.rollback()
+                conn.autoCommit = true
+            }
         }
     }
 

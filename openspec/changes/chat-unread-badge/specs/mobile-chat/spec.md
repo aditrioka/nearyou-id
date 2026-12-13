@@ -3,7 +3,7 @@
 ### Requirement: Conversation rows render an unread badge
 
 The list DTO SHALL parse the item-level `unread_count` (`@SerialName("unread_count")`, defaulting to `0` when absent) and the projected `ConversationRow` SHALL carry it as `unreadCount`. A row with `unreadCount > 0` SHALL render, per mockup frame 2:
-- an M3 `Badge` with `containerColor = primary` / `contentColor = onPrimary`, trailing, under the last-message time, showing the count (or `stringResource(Res.string.chat_unread_overflow)` "99+" when the count exceeds 99), with `contentDescription = stringResource(Res.string.chat_unread_count_a11y, count)`;
+- an M3 `Badge` with `containerColor = primary` / `contentColor = onPrimary`, trailing, under the last-message time, showing the count (or `stringResource(Res.string.chat_unread_overflow)` "99+" when the count exceeds 99), with `contentDescription = stringResource(Res.string.chat_unread_count_a11y, count)`, or `stringResource(Res.string.chat_unread_count_overflow_a11y)` ("Lebih dari 99 pesan belum dibaca") over 99 so the spoken label matches the visible "99+";
 - the last-message time in `primary` with bold weight.
 
 A row with `unreadCount = 0` SHALL render no badge and the time in `onSurfaceVariant` (the shipped look). Every badge string SHALL come from CMP Resources. The share-to-chat picker reuses the same row composable and projection, so it shows the same badge.
@@ -29,7 +29,7 @@ A row with `unreadCount = 0` SHALL render no badge and the time in `onSurfaceVar
 
 - **GIVEN** a row with `unreadCount = 100`
 - **WHEN** the screen renders
-- **THEN** the badge text is `chat_unread_overflow` ("99+")
+- **THEN** the badge text is `chat_unread_overflow` ("99+") AND its content description is `chat_unread_count_overflow_a11y`
 
 ### Requirement: An open thread marks the conversation read
 
@@ -82,8 +82,8 @@ Calls SHALL be conflated: while one is in flight, further triggers collapse into
 ### Requirement: The conversation list clears the opened row and re-reads on return
 
 `ConversationListViewModel` SHALL expose:
-- `onThreadOpened(conversationId)`: rewrites the retained `Loaded` outcome so that row's `unreadCount` is 0. `ConversationListScreen` calls it on a row tap, before the hoisted `onOpenThread`.
-- `onResumed()`: the screen forwards every `ON_RESUME` via `LifecycleEventEffect`. The first call is skipped, because the construction load covers it. Each later call runs a silent page-1 reload: `isRefreshing` stays false, the list stays mounted, and the result replaces the outcome. A `NetworkError` or retryable `Error` result keeps a retained `Loaded` list: a background re-read never swaps content for the error state. A reload already in flight absorbs the call.
+- `onThreadOpened(conversationId)`: rewrites the retained `Loaded` outcome so that row's `unreadCount` is 0. `ConversationListScreen` calls it on a row tap, before the hoisted `onOpenThread`. If a page-1 read is in flight at the tap, that read predates the thread's mark-read, so when it lands the row stays at 0.
+- `onResumed()`: the screen forwards every `ON_RESUME` via `LifecycleEventEffect`. The first call is skipped, because the construction load covers it. Each later call runs a silent page-1 reload: `isRefreshing` stays false, the list stays mounted, and the result replaces the outcome. A `NetworkError` or retryable `Error` result keeps a retained `Loaded` list: a background re-read never swaps content for the error state. At most one page-1 read runs at a time (construction, pull-to-refresh or a silent re-read): a resume or a pull while one is in flight is absorbed, so results never land out of order.
 
 The single `uiState` (`combine(_outcome, initialLoad).stateIn(...)` over the unchanged pure `conversationListUiState`) SHALL stay the only screen state. The local clear SHALL edit `_outcome` rather than add a flow.
 
@@ -104,6 +104,18 @@ The single `uiState` (`combine(_outcome, initialLoad).stateIn(...)` over the unc
 - **GIVEN** a `ConversationListViewModel` showing a loaded list that has received its first `onResumed()`
 - **WHEN** `onResumed()` is called again and `loadFirstPage` returns `NetworkError`
 - **THEN** `uiState` still shows the retained rows
+
+#### Scenario: A read in flight at the tap does not restore the badge
+
+- **GIVEN** a silent re-read is in flight, answered with the pre-tap counts
+- **WHEN** the user taps row X (count 2) and then that read lands
+- **THEN** row X still shows `unreadCount = 0` AND a read issued after the tap replaces it with the server's count
+
+#### Scenario: A pull during a silent re-read is absorbed
+
+- **GIVEN** a silent re-read in flight
+- **WHEN** `reload()` is called
+- **THEN** `loadFirstPage` is not invoked again AND `isRefreshing` stays false
 
 #### Scenario: A resume during an in-flight silent re-read is absorbed
 

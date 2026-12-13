@@ -30,7 +30,8 @@ const val UNREAD_COUNT_CAP: Int = 100
  * partner (the same raw-`users` predicate [ChatRepository.listMessages] uses to hide that sender), counts 0, so the
  * badge never exceeds what the thread shows. Served by `chat_messages_conv_idx (conversation_id, created_at DESC)`.
  */
-private val CONVERSATION_LIST_SELECT: String =
+// internal: ChatUnreadRouteTest plans it to pin the unread subquery's index condition.
+internal val CONVERSATION_LIST_SELECT: String =
     """
     SELECT c.id AS conv_id,
            c.created_at AS conv_created_at,
@@ -52,7 +53,7 @@ private val CONVERSATION_LIST_SELECT: String =
                       WHERE cm.conversation_id = c.id
                         AND cm.sender_id = other.user_id
                         AND cm.redacted_at IS NULL
-                        AND (me.last_read_at IS NULL OR cm.created_at > me.last_read_at)
+                        AND cm.created_at > COALESCE(me.last_read_at, '-infinity'::timestamptz)
                       LIMIT $UNREAD_COUNT_CAP) unread)
            END AS unread_count
       FROM conversations c

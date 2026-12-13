@@ -45,6 +45,7 @@ import id.nearyou.resources.generated.resources.chat_list_empty
 import id.nearyou.resources.generated.resources.chat_list_loading
 import id.nearyou.resources.generated.resources.chat_list_title
 import id.nearyou.resources.generated.resources.chat_unread_count_a11y
+import id.nearyou.resources.generated.resources.chat_unread_count_overflow_a11y
 import id.nearyou.resources.generated.resources.chat_unread_overflow
 import id.nearyou.resources.generated.resources.post_card_handle
 import id.nearyou.resources.generated.resources.timeline_session_redirect
@@ -244,11 +245,17 @@ internal fun ConversationRowItem(
     }
 }
 
-/** Frame 2's `.count` pill: the M3 [Badge] in brand primary, announced as "N pesan belum dibaca" (the PostCard
- *  count idiom: the description replaces the bare number in the spoken label). */
+/** Frame 2's `.count` pill: the M3 [Badge] in brand primary, announced as "N pesan belum dibaca", or "more than 99"
+ *  at the cap (the PostCard count idiom: the description replaces the bare number in the spoken label). */
 @Composable
 private fun UnreadBadge(count: Int) {
-    val description = stringResource(Res.string.chat_unread_count_a11y, count)
+    val overflow = count > UNREAD_BADGE_MAX
+    val description =
+        if (overflow) {
+            stringResource(Res.string.chat_unread_count_overflow_a11y)
+        } else {
+            stringResource(Res.string.chat_unread_count_a11y, count)
+        }
     Badge(
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -256,7 +263,7 @@ private fun UnreadBadge(count: Int) {
     ) {
         // Frame 2's .count is 11px w700; the M3 Badge's own labelSmall carries the size, the weight is the frame's.
         Text(
-            text = if (count > UNREAD_BADGE_MAX) stringResource(Res.string.chat_unread_overflow) else count.toString(),
+            text = if (overflow) stringResource(Res.string.chat_unread_overflow) else count.toString(),
             fontWeight = FontWeight.Bold,
         )
     }

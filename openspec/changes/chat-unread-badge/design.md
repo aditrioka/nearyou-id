@@ -49,7 +49,7 @@ CASE
            WHERE cm.conversation_id = c.id
              AND cm.sender_id = other.user_id
              AND cm.redacted_at IS NULL
-             AND (me.last_read_at IS NULL OR cm.created_at > me.last_read_at)
+             AND cm.created_at > COALESCE(me.last_read_at, '-infinity'::timestamptz)
            LIMIT 100) unread)
 END AS unread_count
 ```
@@ -59,7 +59,7 @@ END AS unread_count
 - **Block → 0**, in either direction, with the canonical bidirectional `user_blocks` pair. The list still surfaces the conversation (history-readable contract unchanged). After a block nobody can send, so the badge would only nudge the user toward someone they blocked. It also shows no message the viewer can't already see. Zeroing on a block where the partner blocked the viewer reveals nothing new: the viewer's send already returns 403.
 - **Shadow-banned partner → 0.** Same raw-`users` predicate `listMessages` uses (`is_shadow_banned = TRUE`), so the count can never exceed what the thread shows. A non-zero count for a hidden sender would be a shadow-ban oracle. A deleted (non-shadow-banned) partner's messages still count, as the thread still shows them.
 - **Capped at 100** (`LIMIT 100` inside the count). The per-row cost stays bounded at 50 rows × ≤100 index entries. The client renders `>99` as "99+".
-- **Index:** `chat_messages_conv_idx (conversation_id, created_at DESC)` gives a range scan on `created_at > last_read_at`. No migration, and no V46 claim.
+- **Index:** `chat_messages_conv_idx (conversation_id, created_at DESC)` (or the sender twin) gives a range scan on `created_at > COALESCE(last_read_at, '-infinity')`. The bound must stay sargable: an `IS NULL OR created_at > …` form puts `created_at` in a per-row filter and walks the whole history of a caught-up conversation. A DB test pins the index condition. No migration, and no V46 claim.
 - **Alternatives:**
   - `LEFT JOIN LATERAL` with an aggregate is equivalent but harder to read.
   - A separate `GET /chat/unread-counts` endpoint costs the client a second request and a merge.
@@ -94,7 +94,7 @@ A failure is logged by status only, with no UI and no retry. The next load or in
 
 ### D4 — The list clears the opened row locally and re-reads on resume
 
-- `ConversationListViewModel.onThreadOpened(conversationId)` rewrites the retained `Loaded` outcome with that item's `unreadCount = 0`. The screen calls it before the hoisted `onOpenThread`. The badge is already gone when the user comes back.
+- `ConversationListViewModel.onThreadOpened(conversationId)` rewrites the retained `Loaded` outcome with that item's `unreadCount = 0`. The screen calls it before the hoisted `onOpenThread`. The badge is already gone when the user comes back. A page-1 read in flight at the tap was issued before the thread's PATCH, so the rows tapped meanwhile stay zeroed when it lands. Only one page-1 read runs at a time (construction, pull or silent re-read), so results never land out of order.
 - `onResumed()`, forwarded from `LifecycleEventEffect(ON_RESUME)`, skips the first resume, which the init load covers. Later resumes run a silent page-1 reload: no pull indicator, list stays mounted. This is the docs/11 §2.3 "data the overlay itself edited" pattern (silent `ON_RESUME` re-read), and the `AppShellViewModel.onResumed` first-skip idiom. The server's counts then replace the local edit, which also picks up messages that arrived in other conversations.
 - The single `uiState = combine(_outcome, initialLoad).stateIn(...)` and the pure `conversationListUiState` stay unchanged. The local clear edits `_outcome`, so no third flow is added.
 - The share-to-chat picker reuses `ConversationRowItem` and the same projection, so its rows show the same badge. The picker doesn't call `onThreadOpened`: sharing opens the thread through the share flow, and the list's resume re-read covers it.
@@ -106,7 +106,7 @@ The frame-2 annex (`mockup-measure.sh … 2`):
 - `.count`: an 18dp pill, `primary` bg, `on-primary` 11px w700, gap 6dp under the time.
 - The read-row time stays `on-surface-variant` w500.
 
-The caption names "badge jumlah belum dibaca (primary)". Docs/11 §2.8 says the M3 component owns the metrics, so the badge is M3 `Badge` (with content) with `containerColor = primary` / `contentColor = onPrimary`, in a trailing `Column(spacedBy(6.dp), horizontalAlignment = End)` under the time. The frame bolds the unread *preview* line. The wire carries no message preview (the second line is the handle), so the handle stays unstyled. Strings: `chat_unread_overflow` ("99+") and `chat_unread_count_a11y` ("%1$d pesan belum dibaca") as the badge's `contentDescription`.
+The caption names "badge jumlah belum dibaca (primary)". Docs/11 §2.8 says the M3 component owns the metrics, so the badge is M3 `Badge` (with content) with `containerColor = primary` / `contentColor = onPrimary`, in a trailing `Column(spacedBy(6.dp), horizontalAlignment = End)` under the time. The frame bolds the unread *preview* line. The wire carries no message preview (the second line is the handle), so the handle stays unstyled. Strings: `chat_unread_overflow` ("99+"), and `chat_unread_count_a11y` ("%1$d pesan belum dibaca") / `chat_unread_count_overflow_a11y` ("Lebih dari 99 pesan belum dibaca") as the badge's `contentDescription`, so a screen reader never hears an exact count the badge doesn't show.
 
 ### Standards conformance
 
@@ -136,7 +136,11 @@ The caption names "badge jumlah belum dibaca (primary)". Docs/11 §2.8 says the 
   - Mitigation: accepted. Upgrade path: the client passes the newest rendered message id, and the server bounds `last_read_at` by that message's `created_at`.
 - **[Background marking]** A realtime message that arrives while the app is backgrounded with the thread on top is marked read. The user returns to that open thread, so it is visible on return. Accepted.
 - **[NULL `last_read_at` on existing data]** Pre-existing staging conversations show their partner messages as unread until opened. Pre-launch synthetic data; no backfill.
-- **[Stale reload race]** If the list's resume GET overtook the thread's PATCH, the opened row's badge would reappear until the next resume. The PATCH fires when history loads, before any back press, so in practice it lands first. Accepted.
+- **[Stale reload race]** The list's resume GET can overtake a thread PATCH, and the opened row's badge then shows until the next resume. Two cases remain:
+  - a partner message arrives just before the back press, and its PATCH lands after the list's GET;
+  - the history-load PATCH is slower than the user's back press.
+
+  A read already in flight at the tap is handled: the rows tapped meanwhile stay zeroed. Both remaining windows are one RTT wide, and the next return corrects them. Accepted.
 
 ## Migration Plan
 

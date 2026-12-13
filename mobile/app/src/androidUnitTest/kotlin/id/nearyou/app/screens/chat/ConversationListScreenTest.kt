@@ -355,7 +355,8 @@ class ConversationListScreenTest {
             setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNode(hasText("99+") and hasAnyAncestor(hasTestTag(CONVERSATION_ROW_UNREAD_TAG)), useUnmergedTree = true).assertExists()
-            onNodeWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true).assertContentDescriptionEquals(unreadDescription(100))
+            onNodeWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true)
+                .assertContentDescriptionEquals("Lebih dari 99 pesan belum dibaca")
         }
     }
 
