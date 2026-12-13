@@ -80,9 +80,9 @@ When the queue row's `target_type ∈ {user, chat_message}` (no `is_auto_hidden`
 #### Scenario: keep on a chat_message target dismisses with no enforcement
 - **GIVEN** a `pending` `moderation_queue` row with `target_type = 'chat_message'` (for example `trigger = 'uu_ite_keyword_match'`)
 - **WHEN** the queue row is resolved with `resolution=keep`
-- **THEN** the queue row SHALL be `resolved` with `resolution = keep` AND the `chat_messages` row SHALL be unchanged AND exactly one `moderation_queue_resolved` audit row SHALL be written
+- **THEN** the queue row SHALL be `resolved` with `resolution = keep` AND the `chat_messages` row SHALL be unchanged (content kept, not redacted) AND the sender's `is_banned`, `suspended_until`, and `is_shadow_banned` SHALL be unchanged AND exactly one `moderation_queue_resolved` audit row SHALL be written whose `after_state` is `{"resolution": "keep"}`
 
-#### Scenario: hide on a user target is rejected
-- **GIVEN** a `moderation_queue` row with `target_type = 'user'`
+#### Scenario: hide on a user or chat_message target is rejected
+- **GIVEN** a `moderation_queue` row with `target_type = 'user'` or `target_type = 'chat_message'`
 - **WHEN** the queue row is resolved with `resolution=hide`
 - **THEN** the resolution SHALL be rejected with a message AND no queue mutation, no target write, and no audit row SHALL occur
