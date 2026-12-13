@@ -159,6 +159,12 @@ A surfaced message SHALL render in the screen's snackbar through the shared `Pro
 - **WHEN** that read returns `followedByViewer = false`
 - **THEN** the toggle still reads "Mengikuti" AND the read's content / `editedAt` are applied
 
+#### Scenario: A read that started during the write does not undo the settled toggle
+
+- **GIVEN** a follow tap whose request is in flight AND a freshness read that starts before the request settles
+- **WHEN** the request settles on `Followed` AND the read then returns `followedByViewer = false`
+- **THEN** the toggle still reads "Mengikuti"
+
 ### Requirement: Reply composer leads with the viewer's own avatar
 
 The reply composer row SHALL lead with the signed-in viewer's own `LetterAvatar` (mockup frame 7 `.chatinput` · `avatar sm`: 32 dp, then the row's 10 dp gap before the field), rendered with the viewer's `displayName` (initials) and `username` (tone): the same shared component and initials fallback as every other identity. The avatar is decorative: it SHALL expose no announced semantics content (it keeps a test tag only).
@@ -168,7 +174,7 @@ The identity SHALL come from an app-wide `SelfProfileCache` (a Koin single, docs
 - Every profile read that returns the viewer's own profile (`ProfileRepository.loadProfile` with `isSelf = true`) SHALL write the cache through.
 - `PostDetailViewModel` SHALL resolve the self user id, then use the cached identity for that id. Only when the cache has no identity for that id SHALL it issue ONE `ProfileFlow.loadProfile(selfUserId)`, which fills the cache. A failed read, or one that does not return the self profile, SHALL leave the avatar absent without error chrome.
 - The cache SHALL return an identity only for the user id it was written for, so a different signed-in account never sees a previous account's identity.
-- Every resume (`refreshPost()`) SHALL re-read the cache without network, so an identity changed elsewhere in the session shows when the viewer returns.
+- `PostDetailViewModel` SHALL observe the cache (its `StateFlow`), so an identity changed elsewhere in the session shows on an open detail without a new read. The cached identity, when it matches the self id, takes precedence over the one-off read's result.
 
 When no identity is known (the self id is null, the read failed), the composer SHALL render without the avatar, with its field and send action unchanged.
 
@@ -201,17 +207,23 @@ When no identity is known (the self id is null, the read failed), the composer S
 - **WHEN** `ProfileRepository.loadProfile` returns a profile with `isSelf = true`
 - **THEN** the cache holds that profile's `userId`, `username` and `displayName` AND a profile with `isSelf = false` leaves the cache unchanged
 
-#### Scenario: A resume picks up an identity changed meanwhile
+#### Scenario: An identity changed elsewhere shows without a new read
 
 - **GIVEN** a detail surface showing the self avatar for "Arya Nugraha"
-- **WHEN** a self profile read elsewhere writes "Budi Santoso" into the cache and the detail resumes
+- **WHEN** a self profile read elsewhere writes "Budi Santoso" into the cache
 - **THEN** the composer avatar reads "BS" with no extra request
+
+#### Scenario: A failed self read is not repeated within one open
+
+- **GIVEN** an empty cache AND a self profile read that is still in flight
+- **WHEN** other detail state changes meanwhile (replies, the freshness read) AND the read then fails
+- **THEN** exactly one self profile read was issued for this open
 
 ### Requirement: The follow toggle and composer avatar are covered by tests
 
 The change SHALL ship:
 
-1. `PostDetailViewModelTest` (commonTest): toggle visibility inputs (own post, unresolved, resolved); the optimistic follow and unfollow; the revert on `NetworkError` / `RateLimited` (+ message) / `TargetGone` (+ message); the in-flight double-tap guard; the write completing after the `ViewModelStore` is cleared mid-flight; the freshness read not clobbering an in-flight or newer toggle; the self identity from the cache (no read), from one read on a miss, absent on a failed / non-self read, absent with a null self id, and re-read from the cache on resume.
+1. `PostDetailViewModelTest` (commonTest): toggle visibility inputs (own post, unresolved, resolved); the optimistic follow and unfollow; the revert on `NetworkError` / `RateLimited` (+ message) / `TargetGone` (+ message); the in-flight double-tap guard; the write completing after the `ViewModelStore` is cleared mid-flight; the freshness read not clobbering an in-flight, newer or just-settled toggle; the self identity from the cache (no read), from one read on a miss, absent on a failed / non-self read, absent with a null self id, ignoring another account's cached identity, following the cache when the identity changes elsewhere, and a failed read not repeated while other state moves.
 2. `SelfProfileCache` and `ProfileRepository` write-through tests (commonTest): the keyed read, the self-only write.
 3. A wire test that `SinglePostDto` decodes `followedByViewer` from the shipped camelCase key and defaults it to `null` when absent.
 4. `PostDetailScreenTest` (Robolectric): "Ikuti" on another author's post, "Mengikuti" when followed, no toggle on an own post or an unresolved read, the tap → optimistic "Mengikuti" + one follow call, a failed follow → "Ikuti" again, a rate-limited follow → the snackbar copy, the composer avatar present when the identity resolves and absent when it does not.

@@ -66,7 +66,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * Header follow toggle + composer self-avatar (`post-detail-follow-and-self-avatar`): the toggle reuses the
  * `ProfileFlow` follow seam and the shared `settle` mapping (the profile / follow-list behaviour); a
  * [followVersion][VmState.followVersion] guard keeps a resume freshness read from overwriting a newer toggle.
- * The self identity comes from the app-wide [SelfProfileCache], read once from the profile on a miss.
+ * The self identity is observed from the app-wide [SelfProfileCache] (docs/11 § 2.3), read once from the
+ * profile on a miss.
  *
  * Counter semantics: a posted reply bumps [PostDetailUiState.replyCount]; an own-reply delete decrements it
  * (the public `reply_count` excludes soft-deleted replies); a reply **block** does NOT (the counter is the
@@ -158,12 +159,18 @@ class PostDetailViewModel(
             loadMoreController.isLoadingMore,
             loadMoreController.loadMoreError,
             postDeleteRepository.deletedPostIds,
-        ) { s, loadingMore, loadMoreError, deleted ->
-            s.toUiState(loadingMore, loadMoreError, postId in deleted)
+            selfProfileCache.identity,
+        ) { s, loadingMore, loadMoreError, deleted, cachedIdentity ->
+            s.toUiState(loadingMore, loadMoreError, postId in deleted, cachedIdentity)
         }.stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(5_000),
-            state.value.toUiState(false, false, postId in postDeleteRepository.deletedPostIds.value),
+            state.value.toUiState(
+                false,
+                false,
+                postId in postDeleteRepository.deletedPostIds.value,
+                selfProfileCache.identity.value,
+            ),
         )
 
     init {
@@ -182,7 +189,11 @@ class PostDetailViewModel(
         viewModelScope.launch {
             val self = selfUserIdProvider.selfUserId()
             state.update { it.copy(selfUserId = self) }
-            if (self != null) state.update { it.copy(selfIdentity = resolveSelfIdentity(self)) }
+            if (self != null) {
+                // Resolve OUTSIDE update: its CAS loop may re-run the lambda, which would repeat a network read.
+                val identity = resolveSelfIdentity(self)
+                state.update { it.copy(selfIdentity = identity ?: it.selfIdentity) }
+            }
         }
     }
 
@@ -201,10 +212,6 @@ class PostDetailViewModel(
      *  from the editor): freshens the content + reads `editedAt` (the "Diedit" label), `isAuthor` (the Edit
      *  gate) and `authorUserId` (the block target / profile arg). `Unavailable` degrades silently. */
     fun refreshPost() {
-        // An identity changed elsewhere this session (e.g. Edit Profil) shows on return — cache only, no network.
-        state.value.selfUserId?.let { self ->
-            selfProfileCache.identityFor(self)?.let { identity -> state.update { it.copy(selfIdentity = identity) } }
-        }
         val followVersion = state.value.followVersion
         viewModelScope.launch {
             when (val refresh = editFlow.refreshPost(postId)) {
@@ -253,7 +260,14 @@ class PostDetailViewModel(
                 withContext(NonCancellable) { if (wantFollow) profileFlow.follow(author) else profileFlow.unfollow(author) }
             val settled = outcome.settle(previouslyFollowed = previouslyFollowed)
             state.update {
-                it.copy(followedByViewer = settled.followed, followInFlight = false, followMessage = settled.message)
+                // The settle bumps the version too: a freshness read started while the write was in flight may
+                // carry the pre-write value, and must not overwrite the settled one.
+                it.copy(
+                    followedByViewer = settled.followed,
+                    followInFlight = false,
+                    followVersion = it.followVersion + 1,
+                    followMessage = settled.message,
+                )
             }
         }
     }
@@ -602,6 +616,7 @@ class PostDetailViewModel(
         isLoadingMore: Boolean,
         loadMoreError: Boolean,
         sessionDeleted: Boolean,
+        cachedIdentity: SelfIdentity?,
     ): PostDetailUiState =
         PostDetailUiState(
             content = content,
@@ -632,7 +647,9 @@ class PostDetailViewModel(
             postDeletedPopBack = sessionDeleted && !postDeleteInFlight && !postDeletePoppedBack,
             followToggle = followToggleUi(isAuthor, authorUserId, followedByViewer, followInFlight),
             followMessage = followMessage,
-            selfIdentity = selfIdentity,
+            // The app-wide cache (observed, so an identity edited elsewhere shows at once) wins over the
+            // one-off read's result; either only for the signed-in user.
+            selfIdentity = cachedIdentity?.takeIf { it.userId == selfUserId } ?: selfIdentity,
         )
 }
 

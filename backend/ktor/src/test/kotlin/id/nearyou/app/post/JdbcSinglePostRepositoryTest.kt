@@ -170,6 +170,16 @@ class JdbcSinglePostRepositoryTest : StringSpec({
         }
     }
 
+    /** Marks [userId] tombstoned the way the hard-delete worker does (deleted_at + the "Akun Dihapus" name). */
+    fun tombstone(userId: UUID) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("UPDATE users SET deleted_at = NOW(), display_name = 'Akun Dihapus' WHERE id = ?").use { ps ->
+                ps.setObject(1, userId)
+                ps.executeUpdate()
+            }
+        }
+    }
+
     fun insertFollow(
         follower: UUID,
         followee: UUID,
@@ -321,6 +331,21 @@ class JdbcSinglePostRepositoryTest : StringSpec({
             repo.findById(author, post).shouldNotBeNull().followedByViewer shouldBe false
         } finally {
             cleanup(author, follower, stranger)
+        }
+    }
+
+    "D1 findById — authorDeleted flags a tombstoned author's still-visible post" {
+        val (author, _) = seedUser()
+        val (viewer, _) = seedUser()
+        try {
+            val post = seedPost(author)
+            repo.findById(viewer, post).shouldNotBeNull().authorDeleted shouldBe false
+            tombstone(author)
+            val row = repo.findById(viewer, post).shouldNotBeNull()
+            row.authorDeleted shouldBe true
+            row.authorDisplayName shouldBe "Akun Dihapus"
+        } finally {
+            cleanup(author, viewer)
         }
     }
 

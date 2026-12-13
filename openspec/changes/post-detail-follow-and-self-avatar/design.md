@@ -48,7 +48,7 @@ The tap claims `followInFlight` and flips the shown state synchronously, before 
 
 ### D4 — A freshness read never clobbers the toggle
 
-`refreshPost()` runs on every `ON_RESUME`. Its response could carry a follow value from before a toggle (the read started first) or land while the toggle is in flight. The VM keeps a `followVersion` counter that each tap increments. A refresh captures the counter when it starts and applies its `followedByViewer` only if the counter is unchanged and no toggle is in flight. Its other fields (content, `editedAt`, `isAuthor`, `authorUserId`) always apply.
+`refreshPost()` runs on every `ON_RESUME`. Its response could carry a follow value from before a toggle (the read started first) or land while the toggle is in flight. The VM keeps a `followVersion` counter that each tap increments, and each settle increments again (a read that started while the write was in flight may carry the pre-write value). A refresh captures the counter when it starts and applies its `followedByViewer` only if the counter is unchanged and no toggle is in flight. Its other fields (content, `editedAt`, `isAuthor`, `authorUserId`) always apply.
 
 *Alternative rejected*: cancelling the running refresh on tap (the `ProfileViewModel` idiom). Here the refresh also carries the content edit and the "Diedit" signal, which a cancel would drop until the next resume.
 
@@ -68,9 +68,10 @@ The composer needs the viewer's `displayName` (initials) and `username` (tone). 
 
 - `data/profile/SelfProfileCache.kt` is a Koin single holding the latest self identity (`userId`, `username`, `displayName`) in a `MutableStateFlow` (thread-safe on both platforms). It is an app-wide fact in the docs/11 § 2.3 sense.
 - `ProfileRepository.loadProfile` writes it through whenever a read returns `isSelf = true`. That covers the Profil tab's first read and its silent `ON_RESUME` re-read after Edit Profil or a username change.
+- The cache exposes its identity as a `StateFlow` (the registered docs/11 § 2.3 shape); `PostDetailViewModel` combines it into `uiState`, using it only when its `userId` matches the self id.
 - `PostDetailViewModel` resolves the self id (it already does, for the reply gates), then reads `cache.identityFor(selfId)`. Only on a miss does it call `ProfileFlow.loadProfile(selfId)` once, which fills the cache for every later detail open. A failure, or a response that is not the self profile, leaves the avatar absent; the next detail open retries.
 - `identityFor` returns the cached identity only when its `userId` equals the current self id, so a sign-out and sign-in as another account can never show the previous identity, with no logout wiring.
-- `refreshPost()` (every resume) re-reads the cache without network, so an identity edited while this screen sat on the back stack shows when the user returns.
+- Because the VM observes the cache, an identity edited while this screen sat on the back stack is already shown when the user returns; no resume re-read is needed. The one-off miss read resolves before it updates the state (never inside `MutableStateFlow.update`, whose compare-and-set loop could re-run a network read).
 
 *Alternative rejected*: a per-open self GET (one extra request per detail open, the cost #569 names), or JWT claims (the backend mints `sub` + `token_version` only; adding name claims would make the token stale after every profile edit).
 

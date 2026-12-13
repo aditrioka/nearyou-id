@@ -49,6 +49,8 @@ class JdbcSinglePostRepository(
         //  - LEFT JOIN follows for `followed_by_viewer` (post-detail-follow-and-self-avatar D1): PK-scoped
         //    (follower_id, followee_id) on the RESOLVED p.author_id, so <=1 match and no follow signal for
         //    a post that does not resolve; never true on an own post (follows_no_self_follow CHECK).
+        //    `author_deleted` flags a tombstoned author (V28 surfaces their posts as "Akun Dihapus"), who
+        //    cannot be followed, so the route omits the follow state for them.
         val sql =
             """
             SELECT p.id,
@@ -62,12 +64,14 @@ class JdbcSinglePostRepository(
                    (pl.user_id IS NOT NULL) AS liked_by_viewer,
                    c.n AS reply_count,
                    e.edited_at AS edited_at,
-                   (f.follower_id IS NOT NULL) AS followed_by_viewer
+                   (f.follower_id IS NOT NULL) AS followed_by_viewer,
+                   p.author_deleted
               FROM (
                   (
                       SELECT p.id, p.author_id, u.username AS author_username,
                              u.display_name AS author_display_name, p.content,
-                             p.city_name, p.image_id, p.created_at
+                             p.city_name, p.image_id, p.created_at,
+                             (u.deleted_at IS NOT NULL) AS author_deleted
                         FROM visible_posts p
                         JOIN users u ON u.id = p.author_id
                        WHERE p.id = ?
@@ -78,7 +82,8 @@ class JdbcSinglePostRepository(
                   (
                       SELECT p.id, p.author_id, u.username AS author_username,
                              u.display_name AS author_display_name, p.content,
-                             p.city_name, p.image_id, p.created_at
+                             p.city_name, p.image_id, p.created_at,
+                             (u.deleted_at IS NOT NULL) AS author_deleted
                         FROM posts p
                         JOIN users u ON u.id = p.author_id
                        WHERE p.id = ?
@@ -132,6 +137,7 @@ class JdbcSinglePostRepository(
                             replyCount = rs.getInt("reply_count"),
                             editedAt = rs.getTimestamp("edited_at")?.toInstant(),
                             followedByViewer = rs.getBoolean("followed_by_viewer"),
+                            authorDeleted = rs.getBoolean("author_deleted"),
                         )
                     } else {
                         null

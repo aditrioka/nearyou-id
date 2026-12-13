@@ -37,4 +37,12 @@ class SelfProfileCacheTest {
         cache.remember(self.copy(displayName = "Raka Baru", username = "raka.baru"))
         assertEquals(SelfIdentity("self-1", "raka.baru", "Raka Baru"), cache.identityFor("self-1"))
     }
+
+    @Test
+    fun identityIsObservable() {
+        val cache = SelfProfileCache()
+        assertNull(cache.identity.value)
+        cache.remember(self)
+        assertEquals("self-1", cache.identity.value?.userId)
+    }
 }

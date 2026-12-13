@@ -62,7 +62,8 @@ class PostReadService(
             replyCount = row.replyCount,
             isAuthor = row.isAuthor,
             imageUrl = imageUrls.forImage(row.imageId),
-            followedByViewer = row.followedByViewer,
+            // A tombstoned author cannot be followed: no follow state, so the client renders no toggle.
+            followedByViewer = row.followedByViewer.takeUnless { row.authorDeleted },
         )
     }
 }

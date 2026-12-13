@@ -1093,7 +1093,17 @@ class PostDetailViewModelTest {
     @Test
     fun refreshPost_startedBeforeANewerToggle_doesNotOverwriteIt() =
         runTest {
-            val editFlow = otherAuthorsPost()
+            val editFlow =
+                FakePostEditFlow(
+                    refreshOutcome =
+                        PostRefreshOutcome.Loaded(
+                            "isi segar",
+                            editedAt = "2026-06-07T00:00:00Z",
+                            isAuthor = false,
+                            authorUserId = AUTHOR,
+                            followedByViewer = false,
+                        ),
+                )
             val viewModel = followVm(FakeProfileFlow(), editFlow)
 
             editFlow.refreshGate = CompletableDeferred()
@@ -1105,6 +1115,27 @@ class PostDetailViewModelTest {
             editFlow.refreshGate!!.complete(Unit)
             advanceUntilIdle()
             assertEquals(true, viewModel.ui.followToggle?.followed, "the older read does not clobber the newer toggle")
+            assertEquals("isi segar", viewModel.ui.content, "the read's other fields still apply")
+            assertEquals("2026-06-07T00:00:00Z", viewModel.ui.editedAtIso)
+        }
+
+    @Test
+    fun refreshPost_startedWhileTheWriteWasInFlight_doesNotUndoTheSettledToggle() =
+        runTest {
+            val profile = FakeProfileFlow().apply { actionGate = CompletableDeferred() }
+            val editFlow = otherAuthorsPost()
+            val viewModel = followVm(profile, editFlow)
+
+            viewModel.onToggleFollow()
+            editFlow.refreshGate = CompletableDeferred()
+            viewModel.refreshPost() // starts while the follow POST is in flight: may carry the pre-write false
+            profile.actionGate!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(FollowToggleUi(followed = true, inFlight = false), viewModel.ui.followToggle)
+
+            editFlow.refreshGate!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(true, viewModel.ui.followToggle?.followed, "the pre-write read does not undo the settle")
         }
 
     @Test
@@ -1159,16 +1190,51 @@ class PostDetailViewModelTest {
         }
 
     @Test
-    fun selfIdentity_picksUpAnIdentityEditedElsewhere_onResume() =
+    fun selfIdentity_followsTheCacheWhenTheIdentityChangesElsewhere() =
         runTest {
             val cache = SelfProfileCache()
-            val viewModel = vm(profileFlow = FakeProfileFlow(profileOutcome = selfProfile()), selfProfileCache = cache)
+            val profile = FakeProfileFlow(profileOutcome = selfProfile())
+            val viewModel = vm(profileFlow = profile, selfProfileCache = cache)
             assertEquals("Raka Pratama", viewModel.ui.selfIdentity?.displayName)
 
             cache.remember(
                 FakeProfileFlow.sampleProfile(userId = SELF, isSelf = true).copy(displayName = "Raka Baru"),
             )
-            viewModel.refreshPost()
-            assertEquals("Raka Baru", viewModel.ui.selfIdentity?.displayName)
+            advanceUntilIdle()
+            assertEquals("Raka Baru", viewModel.ui.selfIdentity?.displayName, "observed, no resume needed")
+            assertEquals(1, profile.loadCalls, "no extra read")
+        }
+
+    @Test
+    fun selfIdentity_ignoresAnotherAccountsCachedIdentity_andReadsItsOwn() =
+        runTest {
+            val cache = SelfProfileCache().apply { remember(FakeProfileFlow.sampleProfile(userId = "previous-user", isSelf = true)) }
+            val profile =
+                FakeProfileFlow(
+                    profileOutcome =
+                        ProfileOutcome.Loaded(
+                            FakeProfileFlow.sampleProfile(userId = SELF, isSelf = true).copy(displayName = "Akun Sekarang"),
+                        ),
+                )
+            val viewModel = vm(profileFlow = profile, selfProfileCache = cache)
+
+            assertEquals(1, profile.loadCalls)
+            assertEquals(SELF, viewModel.ui.selfIdentity?.userId)
+            assertEquals("Akun Sekarang", viewModel.ui.selfIdentity?.displayName)
+        }
+
+    @Test
+    fun selfIdentity_aFailedReadIsNotRepeatedWhileOtherStateMoves() =
+        runTest {
+            val profile = FakeProfileFlow(profileOutcome = ProfileOutcome.NetworkError).apply { loadGate = CompletableDeferred() }
+            val viewModel = vm(editFlow = otherAuthorsPost(), profileFlow = profile)
+
+            viewModel.refreshPost() // moves the VM state while the self read is suspended
+            advanceUntilIdle()
+            profile.loadGate!!.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(1, profile.loadCalls, "the read is resolved outside the state update, so it never re-runs")
+            assertNull(viewModel.ui.selfIdentity)
         }
 }

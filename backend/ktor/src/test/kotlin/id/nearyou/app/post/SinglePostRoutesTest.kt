@@ -214,7 +214,16 @@ class SinglePostRoutesTest : StringSpec({
         }
     }
 
-    // posts/replies/likes/blocks FK to users — delete children then users to be order-safe.
+    /** Marks [userId] tombstoned the way the hard-delete worker does (deleted_at + the "Akun Dihapus" name). */
+    fun tombstone(userId: UUID) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("UPDATE users SET deleted_at = NOW(), display_name = 'Akun Dihapus' WHERE id = ?").use { ps ->
+                ps.setObject(1, userId)
+                ps.executeUpdate()
+            }
+        }
+    }
+
     fun insertFollow(
         follower: UUID,
         followee: UUID,
@@ -230,6 +239,7 @@ class SinglePostRoutesTest : StringSpec({
         }
     }
 
+    // posts/replies/likes/blocks FK to users — delete children then users to be order-safe.
     fun cleanup(vararg ids: UUID) {
         dataSource.connection.use { conn ->
             conn.createStatement().use { st ->
@@ -314,6 +324,25 @@ class SinglePostRoutesTest : StringSpec({
                 o.bool("liked_by_viewer") shouldBe false
                 o.int("reply_count") shouldBe 0
                 o.isAbsentOrNull("isAuthor") shouldBe true // non-author → omitted at default false (client reads false)
+            }
+        } finally {
+            cleanup(author.id, viewer.id)
+        }
+    }
+
+    "D1 200 — a tombstoned author's post omits followedByViewer (cannot be followed)" {
+        val author = seedUser()
+        val viewer = seedUser()
+        try {
+            val post = seedPost(author.id)
+            tombstone(author.id)
+            withApp {
+                val (status, body) = getPost(post.toString(), viewer.token)
+                status shouldBe HttpStatusCode.OK
+                val o = body.obj()
+                o.str("authorDisplayName") shouldBe "Akun Dihapus"
+                o.hasKey("followedByViewer") shouldBe false
+                o.hasKey("followed_by_viewer") shouldBe false
             }
         } finally {
             cleanup(author.id, viewer.id)

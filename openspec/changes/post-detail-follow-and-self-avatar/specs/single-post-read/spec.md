@@ -7,7 +7,7 @@ The `SinglePostResponse` serialization MUST match the SHIPPED timeline post DTO 
 #### Scenario: Response serializes with the mixed-case keys
 
 - **WHEN** a `SinglePostResponse` is serialized
-- **THEN** the JSON contains the snake_case keys `city_name`, `liked_by_viewer`, `reply_count` AND the bare camelCase keys `id`, `authorUsername`, `authorDisplayName`, `content`, `createdAt`, `isAuthor`, `followedByViewer` (and `editedAt` when the post is edited) AND no snake_case `followed_by_viewer` key
+- **THEN** the JSON contains the snake_case keys `city_name`, `liked_by_viewer`, `reply_count` AND the bare camelCase keys `id`, `authorUsername`, `authorDisplayName`, `content`, `createdAt`, `isAuthor`, `followedByViewer` (except for a tombstoned author) (and `editedAt` when the post is edited) AND no snake_case `followed_by_viewer` key
 
 #### Scenario: camelCase cityName does not bind — negative guard
 
@@ -28,7 +28,7 @@ A Ktor route SHALL be registered at `GET /api/v1/posts/{post_id}` requiring Bear
 - `editedAt` — `String?`, the timestamp of the post's most recent edit. It MUST be non-null **iff the post has edit history** (one or more `post_edits` rows) and MUST be derived from edit-history existence (e.g. `MAX(post_edits.edited_at)`), NOT from `posts.updated_at` (which is not a reliable edited-signal). For a never-edited post it MUST be `null`/absent (omitted under the app-wide `explicitNulls = false`). This is the only signal the client uses to render the "Diedit" label and to decide whether to surface the edit-history entry; it introduces no PII and no coordinate.
 - `isAuthor` — `Boolean`, true iff the calling viewer authored this post. It MUST be computed server-side from `author_id` — a boolean about the *viewer's* relationship to the post. It gates the `mobile-post-editing` Edit affordance AND the `mobile-block-from-content` post-context block affordance (block is shown only when `isAuthor = false`).
 - `likedByViewer` — whether the calling viewer has liked this post
-- `followedByViewer` — `Boolean`, whether the calling viewer follows the post's author. It MUST be computed from the `follows` primary key (`follower_id = viewer AND followee_id = <resolved post's author_id>`, ≤1 row), on the RESOLVED post only, so a post that does not resolve for the viewer yields no follow signal. It is `false` on the viewer's own post (self-follow is CHECK-impossible). It drives the `mobile-post-detail` header follow toggle; it introduces no PII and no coordinate.
+- `followedByViewer` — `Boolean`, whether the calling viewer follows the post's author. It MUST be computed from the `follows` primary key (`follower_id = viewer AND followee_id = <resolved post's author_id>`, ≤1 row), on the RESOLVED post only, so a post that does not resolve for the viewer yields no follow signal. It is `false` on the viewer's own post (self-follow is CHECK-impossible). For a tombstoned author (`users.deleted_at` set: the post still surfaces, anonymized as "Akun Dihapus", per `account-deletion-tombstone`) the field MUST be omitted, because the account cannot be followed. It drives the `mobile-post-detail` header follow toggle; it introduces no PII and no coordinate.
 - `replyCount` — the post's reply count, computed identically to the timeline DTOs' `reply_count` (NOT viewer-block-filtered — the documented `post-likes` / `post-replies` counter tradeoff)
 - `distanceM` — `Double?`, always `null` in v1 (no viewer-location context on a by-id read)
 - `imageUrl` — `String?`, the public delivery URL of an attached image (`image-attached-posts`), `null`/absent for a text-only post
@@ -96,3 +96,9 @@ The projection MUST NOT include any `latitude`/`longitude` (raw OR fuzzed) or an
 - **GIVEN** viewer V follows user A, and R is a reply V can see on A's post P
 - **WHEN** V calls `GET /api/v1/replies/{R}/post`
 - **THEN** the response is P's projection with `followedByViewer = true`
+
+#### Scenario: A tombstoned author's post carries no follow state
+
+- **GIVEN** post P by user A, and A's account is tombstoned (`deleted_at` set, `display_name = 'Akun Dihapus'`)
+- **WHEN** viewer V calls `GET /api/v1/posts/{P}`
+- **THEN** the response is `200` with `authorDisplayName = "Akun Dihapus"` AND no `followedByViewer` key (nor `followed_by_viewer`)
