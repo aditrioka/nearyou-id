@@ -2,6 +2,7 @@ package id.nearyou.app.profile
 
 import id.nearyou.app.data.block.BlockOutcome
 import id.nearyou.app.data.block.BlockSubmitter
+import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.ReportOutcome
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
@@ -33,10 +34,13 @@ class ProfileRepository(
     // Diagnostic sink for non-user-facing error detail (status + error code only). MUST NOT carry
     // tokens, bodies, the userId, or coordinates.
     private val diagnosticLog: (status: Int, errorCode: String?) -> Unit = { _, _ -> },
+    // post-detail-follow-and-self-avatar D7: every self read writes the app-wide self identity through.
+    private val selfProfileCache: SelfProfileCache = SelfProfileCache(),
 ) : ProfileFlow {
     override suspend fun loadProfile(userId: String): ProfileOutcome =
         when (val result = profileApiClient.getProfile(userId)) {
-            is ProfileReadApiResult.Success -> ProfileOutcome.Loaded(result.body.toDomain())
+            is ProfileReadApiResult.Success ->
+                ProfileOutcome.Loaded(result.body.toDomain().also(selfProfileCache::remember))
             is ProfileReadApiResult.NetworkError -> ProfileOutcome.NetworkError
             is ProfileReadApiResult.HttpError -> mapReadHttpError(result)
         }

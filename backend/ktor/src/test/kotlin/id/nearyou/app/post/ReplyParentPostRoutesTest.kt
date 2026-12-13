@@ -24,6 +24,7 @@ import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.sql.Date
@@ -221,6 +222,31 @@ class ReplyParentPostRoutesTest : StringSpec({
                 o.containsKey("liked_by_viewer") shouldBe true
                 o.containsKey("reply_count") shouldBe true
                 listOf("latitude", "longitude", "display_location", "actual_location").forEach { o.containsKey(it) shouldBe false }
+            }
+        } finally {
+            cleanup(viewer.id, replier.id, postAuthor.id)
+        }
+    }
+
+    "the reply-parent read carries the viewer's followedByViewer for the PARENT post's author" {
+        val postAuthor = seedUser()
+        val replier = seedUser()
+        val viewer = seedUser()
+        // The viewer follows the parent post's author, not the replier: the flag is about the parent author.
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("INSERT INTO follows (follower_id, followee_id) VALUES (?, ?)").use { ps ->
+                ps.setObject(1, viewer.id)
+                ps.setObject(2, postAuthor.id)
+                ps.executeUpdate()
+            }
+        }
+        try {
+            val post = seedPost(postAuthor.id)
+            val reply = seedReply(post, replier.id)
+            withApp {
+                val (status, body) = getParent(reply.toString(), viewer.token)
+                status shouldBe HttpStatusCode.OK
+                body.obj()["followedByViewer"]!!.jsonPrimitive.boolean shouldBe true
             }
         } finally {
             cleanup(viewer.id, replier.id, postAuthor.id)

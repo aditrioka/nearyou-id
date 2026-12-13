@@ -5,6 +5,7 @@ import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
 import id.nearyou.app.data.profile.FakeProfilePostsFlow
 import id.nearyou.app.data.profile.ProfilePostsOutcome
+import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.post.FakePostDetailFlow
 import id.nearyou.app.post.FakePostEditFlow
@@ -115,6 +116,8 @@ class PostDeletionCrossSurfaceTest {
                     FakeReportSubmitter(),
                     FakeBlockSubmitter(),
                     backend.repository,
+                    FakeProfileFlow(),
+                    SelfProfileCache(),
                 )
             backgroundScope.launch { detail.uiState.collect {} }
             detail.refreshPost()

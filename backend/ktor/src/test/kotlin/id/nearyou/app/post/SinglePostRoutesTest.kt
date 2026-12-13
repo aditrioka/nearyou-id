@@ -215,6 +215,21 @@ class SinglePostRoutesTest : StringSpec({
     }
 
     // posts/replies/likes/blocks FK to users — delete children then users to be order-safe.
+    fun insertFollow(
+        follower: UUID,
+        followee: UUID,
+    ) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(
+                "INSERT INTO follows (follower_id, followee_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+            ).use { ps ->
+                ps.setObject(1, follower)
+                ps.setObject(2, followee)
+                ps.executeUpdate()
+            }
+        }
+    }
+
     fun cleanup(vararg ids: UUID) {
         dataSource.connection.use { conn ->
             conn.createStatement().use { st ->
@@ -318,6 +333,28 @@ class SinglePostRoutesTest : StringSpec({
             }
         } finally {
             cleanup(author.id, viewer.id)
+        }
+    }
+
+    "D1 200 — followedByViewer is on the wire for a follower (true) and a non-follower (false)" {
+        val author = seedUser()
+        val follower = seedUser()
+        val stranger = seedUser()
+        // follows rows cascade on the users DELETE in cleanup (ON DELETE CASCADE, V6).
+        insertFollow(follower.id, author.id)
+        try {
+            val post = seedPost(author.id)
+            withApp {
+                getPost(post.toString(), follower.token).second.obj().bool("followedByViewer") shouldBe true
+                val strangerBody = getPost(post.toString(), stranger.token).second.obj()
+                // `false` is present (not omitted): the client reads an absent key as "unknown".
+                strangerBody.hasKey("followedByViewer") shouldBe true
+                strangerBody.bool("followedByViewer") shouldBe false
+                strangerBody.hasKey("followed_by_viewer") shouldBe false
+                getPost(post.toString(), author.token).second.obj().bool("followedByViewer") shouldBe false
+            }
+        } finally {
+            cleanup(author.id, follower.id, stranger.id)
         }
     }
 

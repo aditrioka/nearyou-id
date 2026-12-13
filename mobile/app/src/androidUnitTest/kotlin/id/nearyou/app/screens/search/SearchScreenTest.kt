@@ -22,6 +22,7 @@ import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.post.FakePostDeleteBackend
 import id.nearyou.app.data.post.PostDeleteRepository
+import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.infra.revenuecat.OfferingsResult
@@ -122,6 +123,8 @@ class SearchScreenTest {
                     // A result tap under the host pushes PostDetailRoute, whose screen injects these seams.
                     single<PostDetailFlow> { FakePostDetailFlow() }
                     single<PostEditFlow> { FakePostEditFlow() }
+                    // post-detail-follow-and-self-avatar: PostDetailScreen reads the composer's self identity from this cache.
+                    single { SelfProfileCache() }
                     single<ReportSubmitter> { FakeReportSubmitter() }
                     single<BlockSubmitter> { FakeBlockSubmitter() }
                     single<PostDeleteRepository> { FakePostDeleteBackend().repository }

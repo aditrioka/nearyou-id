@@ -46,6 +46,9 @@ class JdbcSinglePostRepository(
         //  - No display_location / coordinates projected at all (the #202 coordinate discipline).
         //  - p.author_id backs the per-viewer is_author flag AND (mobile-block-from-content D1) the
         //    row's authorUserId — timeline-wire parity, never rendered client-side, block-action-only.
+        //  - LEFT JOIN follows for `followed_by_viewer` (post-detail-follow-and-self-avatar D1): PK-scoped
+        //    (follower_id, followee_id) on the RESOLVED p.author_id, so <=1 match and no follow signal for
+        //    a post that does not resolve; never true on an own post (follows_no_self_follow CHECK).
         val sql =
             """
             SELECT p.id,
@@ -58,7 +61,8 @@ class JdbcSinglePostRepository(
                    p.created_at,
                    (pl.user_id IS NOT NULL) AS liked_by_viewer,
                    c.n AS reply_count,
-                   e.edited_at AS edited_at
+                   e.edited_at AS edited_at,
+                   (f.follower_id IS NOT NULL) AS followed_by_viewer
               FROM (
                   (
                       SELECT p.id, p.author_id, u.username AS author_username,
@@ -84,6 +88,7 @@ class JdbcSinglePostRepository(
                   LIMIT 1
               ) p
               LEFT JOIN post_likes pl ON pl.post_id = p.id AND pl.user_id = ?
+              LEFT JOIN follows f ON f.follower_id = ? AND f.followee_id = p.author_id
               LEFT JOIN LATERAL (
                   SELECT COUNT(*) AS n
                     FROM post_replies pr
@@ -105,7 +110,8 @@ class JdbcSinglePostRepository(
                 ps.setObject(i++, viewerId) // blocked_id = ?
                 ps.setObject(i++, postId) // self arm: p.id = ?
                 ps.setObject(i++, viewerId) // self arm: p.author_id = ?
-                ps.setObject(i, viewerId) // pl.user_id = ?
+                ps.setObject(i++, viewerId) // pl.user_id = ?
+                ps.setObject(i, viewerId) // f.follower_id = ?
                 ps.executeQuery().use { rs ->
                     return if (rs.next()) {
                         val authorId = rs.getObject("author_id", UUID::class.java)
@@ -125,6 +131,7 @@ class JdbcSinglePostRepository(
                             likedByViewer = rs.getBoolean("liked_by_viewer"),
                             replyCount = rs.getInt("reply_count"),
                             editedAt = rs.getTimestamp("edited_at")?.toInstant(),
+                            followedByViewer = rs.getBoolean("followed_by_viewer"),
                         )
                     } else {
                         null

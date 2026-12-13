@@ -21,8 +21,12 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import id.nearyou.app.data.profile.SelfIdentity
+import id.nearyou.app.ui.components.LetterAvatar
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_reply
 import id.nearyou.resources.generated.resources.ic_send_filled
@@ -40,8 +44,9 @@ import org.jetbrains.compose.resources.stringResource
  * in-flight (the [replyComposerUiState] gate, so the client never submits invalid content). While the draft
  * is non-empty a live `N/280` code-point counter renders above the row (error-tinted past the limit). A
  * post-gone / network [banner] renders above too; for the network case the send action itself is the retry
- * (the draft is preserved on failure). Keeps itself above the navigation bar AND the IME (06-#4). The frame's
- * leading self-avatar is the deferred #569.
+ * (the draft is preserved on failure). Keeps itself above the navigation bar AND the IME (06-#4). A known
+ * [selfIdentity] leads the row with the viewer's own 32 dp [LetterAvatar] (frame 7 `avatar sm`,
+ * post-detail-follow-and-self-avatar) — decorative, so it exposes no semantics beyond its test tag.
  */
 @Composable
 internal fun ReplyComposer(
@@ -51,6 +56,7 @@ internal fun ReplyComposer(
     banner: PostDetailBanner?,
     onSubmit: () -> Unit,
     focusRequester: FocusRequester,
+    selfIdentity: SelfIdentity?,
 ) {
     val composer = replyComposerUiState(content, inFlight)
     Column(
@@ -78,6 +84,13 @@ internal fun ReplyComposer(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (selfIdentity != null) {
+                LetterAvatar(
+                    displayName = selfIdentity.displayName,
+                    username = selfIdentity.username,
+                    modifier = Modifier.size(32.dp).clearAndSetSemantics { testTag = POST_DETAIL_COMPOSER_AVATAR_TAG },
+                )
+            }
             TextField(
                 value = content,
                 onValueChange = onContentChange,

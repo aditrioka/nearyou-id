@@ -83,3 +83,9 @@ const val POST_DETAIL_HEADER_PROFILE_TAG: String = "postDetailHeaderProfile"
 
 /** Test tag on a reply row's identity tap target (present iff the reply carries a wire identity). */
 const val POST_DETAIL_REPLY_PROFILE_TAG: String = "postDetailReplyProfile"
+
+/** The post-header follow toggle ("Ikuti" / "Mengikuti", post-detail-follow-and-self-avatar). */
+const val POST_DETAIL_FOLLOW_TOGGLE_TAG: String = "postDetailFollowToggle"
+
+/** The reply composer's leading self-avatar (decorative; post-detail-follow-and-self-avatar). */
+const val POST_DETAIL_COMPOSER_AVATAR_TAG: String = "postDetailComposerAvatar"

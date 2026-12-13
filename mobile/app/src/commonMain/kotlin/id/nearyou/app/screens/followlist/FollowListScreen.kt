@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,9 +18,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -52,6 +49,7 @@ import id.nearyou.app.followlist.FollowListTab
 import id.nearyou.app.followlist.FollowListUser
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.screens.profile.resource
+import id.nearyou.app.ui.components.FollowToggle
 import id.nearyou.app.ui.components.LetterAvatar
 import id.nearyou.app.ui.components.PremiumBadgeIcon
 import id.nearyou.resources.generated.resources.Res
@@ -64,9 +62,7 @@ import id.nearyou.resources.generated.resources.follow_list_tab_followers
 import id.nearyou.resources.generated.resources.follow_list_tab_following
 import id.nearyou.resources.generated.resources.follow_list_title
 import id.nearyou.resources.generated.resources.post_card_handle
-import id.nearyou.resources.generated.resources.profile_follow
 import id.nearyou.resources.generated.resources.profile_not_found
-import id.nearyou.resources.generated.resources.profile_unfollow
 import id.nearyou.resources.generated.resources.signin_error_network
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -323,32 +319,6 @@ private fun FollowListRow(
                 onClick = onToggleFollow,
                 modifier = Modifier.testTag(FOLLOW_LIST_TOGGLE_TAG),
             )
-        }
-    }
-}
-
-/**
- * The inline row follow toggle — mockup frame 7's identity-row "Ikuti" (`btn tonal sm`: tonal, 34 dp tall,
- * 16 dp side padding, pill, bold label). Not followed → `FilledTonalButton` "Ikuti"; followed → an
- * `OutlinedButton` "Mengikuti" at the same metrics (the profile toggle's followed treatment). The M3 button
- * keeps its 48 dp minimum touch target around the 34 dp visual. Copy is the shipped profile toggle's.
- */
-@Composable
-private fun FollowToggle(
-    followed: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val buttonModifier = modifier.height(34.dp)
-    val padding = PaddingValues(horizontal = 16.dp)
-    if (followed) {
-        OutlinedButton(onClick = onClick, enabled = enabled, modifier = buttonModifier, contentPadding = padding) {
-            Text(text = stringResource(Res.string.profile_unfollow), fontWeight = FontWeight.Bold)
-        }
-    } else {
-        FilledTonalButton(onClick = onClick, enabled = enabled, modifier = buttonModifier, contentPadding = padding) {
-            Text(text = stringResource(Res.string.profile_follow), fontWeight = FontWeight.Bold)
         }
     }
 }

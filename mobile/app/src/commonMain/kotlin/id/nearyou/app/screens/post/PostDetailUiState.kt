@@ -1,11 +1,13 @@
 package id.nearyou.app.screens.post
 
 import id.nearyou.app.data.block.BlockOutcome
+import id.nearyou.app.data.profile.SelfIdentity
 import id.nearyou.app.data.report.ReportOutcome
 import id.nearyou.app.post.LikeOutcome
 import id.nearyou.app.post.RepliesOutcome
 import id.nearyou.app.post.ReplyDto
 import id.nearyou.app.post.ReplyPostOutcome
+import id.nearyou.app.screens.profile.ProfileMessage
 
 /** The reply length limit — 280 code points (same cap as posts; `post-replies` content guard). The
  *  client gate counts RAW Unicode code points (no NFKC) for the live counter + submit-enable; the server
@@ -111,7 +113,31 @@ data class PostDetailUiState(
     val postDeleteConfirm: Boolean = false,
     val postDeleteFailed: Boolean = false,
     val postDeletedPopBack: Boolean = false,
+    // post-detail-follow-and-self-avatar: the header follow toggle (null = not rendered: own post, or the
+    // freshness read has not resolved the author + follow state), its one-shot message (cleared via
+    // onFollowMessageShown), and the viewer's own identity for the composer avatar (null = not rendered).
+    val followToggle: FollowToggleUi? = null,
+    val followMessage: ProfileMessage? = null,
+    val selfIdentity: SelfIdentity? = null,
 )
+
+/** The rendered header follow toggle: the shown (optimistic) [followed] value and whether a write is in flight. */
+data class FollowToggleUi(
+    val followed: Boolean,
+    val inFlight: Boolean,
+)
+
+/**
+ * The header follow toggle renders only for another author's post whose freshness read resolved both the
+ * author ([authorUserId]) and the viewer's follow state ([followedByViewer]) — never on an own post, and not
+ * before / without that read (the graceful absence shared with Edit, Block and the identity tap).
+ */
+fun followToggleUi(
+    isAuthor: Boolean,
+    authorUserId: String?,
+    followedByViewer: Boolean?,
+    inFlight: Boolean,
+): FollowToggleUi? = if (isAuthor || authorUserId == null || followedByViewer == null) null else FollowToggleUi(followedByViewer, inFlight)
 
 /**
  * Maps the current replies [outcome] (null = not yet loaded) + [inFlight] to the list sub-state, stamping

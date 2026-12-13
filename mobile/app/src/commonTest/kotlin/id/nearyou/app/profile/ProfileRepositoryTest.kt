@@ -4,6 +4,8 @@ import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SessionInvalidator
 import id.nearyou.app.data.block.BlockOutcome
 import id.nearyou.app.data.block.BlockSubmitter
+import id.nearyou.app.data.profile.SelfIdentity
+import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.ReportApiClient
 import id.nearyou.app.data.report.ReportOutcome
 import id.nearyou.app.data.report.ReportReasonCategory
@@ -25,7 +27,10 @@ import kotlin.time.Instant
 private val JSON = headersOf("Content-Type", "application/json")
 
 class ProfileRepositoryTest {
-    private fun repo(handler: MockRequestHandler): ProfileRepository {
+    private fun repo(
+        selfProfileCache: SelfProfileCache = SelfProfileCache(),
+        handler: MockRequestHandler,
+    ): ProfileRepository {
         val client: HttpClient =
             HttpClientFactory.create(
                 installTimeouts = false,
@@ -45,8 +50,36 @@ class ProfileRepositoryTest {
             ProfileApiClient(client),
             reportSubmitter = ReportSubmitter(ReportApiClient(client)),
             blockSubmitter = BlockSubmitter(client),
+            selfProfileCache = selfProfileCache,
         )
     }
+
+    private fun profileBody(
+        userId: String,
+        isSelf: Boolean,
+        displayName: String = "Raka",
+    ) = """{"userId":"$userId","username":"raka.jkt","displayName":"$displayName","followerCount":0,""" +
+        """"followingCount":0,"isSelf":$isSelf,"followedByViewer":false,"isPremium":false}"""
+
+    @Test
+    fun `loadProfile writes the self profile through to the self cache`() =
+        runTest {
+            val cache = SelfProfileCache()
+            repo(cache) { respond(profileBody("self-1", isSelf = true, displayName = "Raka Baru"), HttpStatusCode.OK, JSON) }
+                .loadProfile("self-1")
+            assertEquals(SelfIdentity("self-1", "raka.jkt", "Raka Baru"), cache.identityFor("self-1"))
+        }
+
+    @Test
+    fun `loadProfile of another user or a failed read leaves the self cache untouched`() =
+        runTest {
+            val cache = SelfProfileCache()
+            repo(cache) { respond(profileBody("u1", isSelf = false), HttpStatusCode.OK, JSON) }.loadProfile("u1")
+            assertNull(cache.identityFor("u1"))
+
+            repo(cache) { respond("", HttpStatusCode.InternalServerError) }.loadProfile("self-1")
+            assertNull(cache.identityFor("self-1"))
+        }
 
     @Test
     fun `loadProfile 200 maps to Loaded with the domain projection`() =

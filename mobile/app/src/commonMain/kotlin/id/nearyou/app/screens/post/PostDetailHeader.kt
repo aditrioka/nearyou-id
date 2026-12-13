@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import id.nearyou.app.ui.components.BackNavigationIcon
+import id.nearyou.app.ui.components.FollowToggle
 import id.nearyou.app.ui.components.LetterAvatar
 import id.nearyou.app.ui.components.RelativeAgeForm
 import id.nearyou.app.ui.components.relativeAgeLabel
@@ -185,7 +186,9 @@ private fun PostActionsMenu(
  * (`hide-distance` § "Scope is Nearby only" — spec over mockup). Then the content, the optional attached image, the pin-led "Diposting dari
  * {city}, {age}" line (sentence-form age; empty `cityName` → the no-city variant), and the "Diedit" label (opens the history
  * overlay). Built solely from the route payload + the freshness read — no `author_id`, no coordinate. The
- * identity row is a tap target iff [onOpenProfile] is non-null (the freshness read resolved the author).
+ * identity row is a tap target iff [onOpenProfile] is non-null (the freshness read resolved the author). A
+ * non-null [followToggle] adds frame 7's "Ikuti" / "Mengikuti" (the shared [FollowToggle]) after the identity,
+ * 12 dp apart — a separate tap target from the identity (post-detail-follow-and-self-avatar).
  */
 @Composable
 internal fun PostHeader(
@@ -198,49 +201,65 @@ internal fun PostHeader(
     authorDisplayName: String,
     imageUrl: String?,
     onOpenProfile: (() -> Unit)?,
+    followToggle: FollowToggleUi?,
+    onToggleFollow: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
         if (authorUsername.isNotEmpty() || authorDisplayName.isNotEmpty()) {
             Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (onOpenProfile != null) {
-                                Modifier
-                                    .clip(MaterialTheme.shapes.small)
-                                    .clickable(onClick = onOpenProfile)
-                                    .testTag(POST_DETAIL_HEADER_PROFILE_TAG)
-                            } else {
-                                Modifier
-                            },
-                        ),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LetterAvatar(displayName = authorDisplayName, username = authorUsername)
-                Column {
-                    if (authorDisplayName.isNotEmpty()) {
-                        Text(
-                            text = authorDisplayName,
-                            // Bold per the shared card's identity treatment (cannot drift).
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                Row(
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .then(
+                                if (onOpenProfile != null) {
+                                    Modifier
+                                        .clip(MaterialTheme.shapes.small)
+                                        .clickable(onClick = onOpenProfile)
+                                        .testTag(POST_DETAIL_HEADER_PROFILE_TAG)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LetterAvatar(displayName = authorDisplayName, username = authorUsername)
+                    Column {
+                        if (authorDisplayName.isNotEmpty()) {
+                            Text(
+                                text = authorDisplayName,
+                                // Bold per the shared card's identity treatment (cannot drift).
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (authorUsername.isNotEmpty()) {
+                            Text(
+                                text = stringResource(Res.string.post_card_handle, authorUsername),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                    if (authorUsername.isNotEmpty()) {
-                        Text(
-                            text = stringResource(Res.string.post_card_handle, authorUsername),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                }
+                if (followToggle != null) {
+                    FollowToggle(
+                        followed = followToggle.followed,
+                        enabled = !followToggle.inFlight,
+                        onClick = onToggleFollow,
+                        modifier = Modifier.testTag(POST_DETAIL_FOLLOW_TOGGLE_TAG),
+                    )
                 }
             }
         }

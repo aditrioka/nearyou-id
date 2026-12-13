@@ -62,6 +62,7 @@ class PostReadService(
             replyCount = row.replyCount,
             isAuthor = row.isAuthor,
             imageUrl = imageUrls.forImage(row.imageId),
+            followedByViewer = row.followedByViewer,
         )
     }
 }

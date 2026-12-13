@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -52,6 +53,7 @@ import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.post.FakePostDeleteBackend
 import id.nearyou.app.data.post.PostDeleteRepository
+import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.infra.revenuecat.OfferingsResult
@@ -76,6 +78,10 @@ import id.nearyou.app.post.ReplyDeleteOutcome
 import id.nearyou.app.post.ReplyPostOutcome
 import id.nearyou.app.post.SinglePostApiClient
 import id.nearyou.app.post.fakeReply
+import id.nearyou.app.profile.FakeProfileFlow
+import id.nearyou.app.profile.FollowToggleOutcome
+import id.nearyou.app.profile.ProfileFlow
+import id.nearyou.app.profile.ProfileOutcome
 import id.nearyou.app.screens.paywall.FakePurchaseController
 import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.screens.routing.PaywallRoute
@@ -114,6 +120,9 @@ import kotlin.time.Duration.Companion.seconds
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
 private const val CONTENT = "halo"
+private const val FOLLOW = "Ikuti" // profile_follow
+private const val FOLLOWING = "Mengikuti" // profile_unfollow
+private const val FOLLOW_RATE_LIMITED = "Terlalu banyak aksi ikuti. Coba lagi nanti." // profile_follow_rate_limited
 private const val CITY = "Jakarta Selatan"
 
 /** The session user for the reply self-block gate — matches NO fixture reply author by default. */
@@ -184,6 +193,10 @@ class PostDetailScreenTest {
         // so the block item defaults to visible on another user's reply.
         selfUserIdProvider: SelfUserIdProvider = FakeSelfUserIdProvider(SELF_USER_ID),
         deleteBackend: FakePostDeleteBackend = FakePostDeleteBackend(),
+        // post-detail-follow-and-self-avatar: the follow seam + the self-identity cache. The default fake's
+        // loadProfile returns a NON-self profile, so no composer avatar unless a test seeds one.
+        profileFlow: ProfileFlow = FakeProfileFlow(),
+        selfProfileCache: SelfProfileCache = SelfProfileCache(),
     ) {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
         startKoin {
@@ -195,6 +208,8 @@ class PostDetailScreenTest {
                     single { blockSubmitter }
                     single { selfUserIdProvider }
                     single { deleteBackend.repository }
+                    single { profileFlow }
+                    single { selfProfileCache }
                     // The host-push tests navigate onward to PaywallRoute, whose screen injects a
                     // PurchaseController (Unavailable → the fail-soft Unconfigured state; the tests assert the
                     // route push, not paywall content).
@@ -1486,6 +1501,8 @@ class PostDetailScreenTest {
                     single<BlockSubmitter> { FakeBlockSubmitter() }
                     single<PostDeleteRepository> { FakePostDeleteBackend().repository }
                     single<SelfUserIdProvider> { FakeSelfUserIdProvider(SELF_USER_ID) }
+                    single<ProfileFlow> { FakeProfileFlow() }
+                    single { SelfProfileCache() }
                 },
             )
         }
@@ -1630,10 +1647,10 @@ class PostDetailScreenTest {
         }
     }
 
-    // ---- the frame-7 deferrals (#569 / #570 / #575): negative guards ----
+    // ---- the frame-7 deferrals still standing (#570 / #575): negative guards ----
 
     @Test
-    fun frame7Deferrals_noFollowButton_noReplyLikeControl() {
+    fun frame7Deferrals_noReplyLikeControl_noReplyPremiumBadge() {
         installKoin(
             FakePostDetailFlow(repliesOutcome = RepliesOutcome.Loaded(listOf(fakeReply(content = "A_REPLY")), nextCursor = null)),
             FakePostEditFlow(
@@ -1651,7 +1668,6 @@ class PostDetailScreenTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("A_REPLY").fetchSemanticsNodes().isNotEmpty() }
             // The spec's GIVEN: the freshness read resolved the post author (the header identity is tappable).
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_DETAIL_HEADER_PROFILE_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithText("Ikuti").assertDoesNotExist() // #569: no header follow button
             // #570: the post's like control is the only one — reply rows carry no heart.
             onAllNodesWithContentDescription("Suka").assertCountEquals(1)
             onAllNodesWithTag(POST_DETAIL_LIKE_TOGGLE_TAG).assertCountEquals(1)
@@ -1659,6 +1675,149 @@ class PostDetailScreenTest {
             onAllNodesWithTag(POST_DETAIL_LIKE_NOT_LIKED_TAG, useUnmergedTree = true).assertCountEquals(1)
             // #575: no Premium identity badge (the app's badge idiom is ic_premium_star described "Akun Premium").
             onAllNodesWithContentDescription("Akun Premium", useUnmergedTree = true).assertCountEquals(0)
+        }
+    }
+
+    // ---- header follow toggle + composer self-avatar (post-detail-follow-and-self-avatar, #569) ----
+
+    private fun resolvedRefresh(
+        isAuthor: Boolean = false,
+        followedByViewer: Boolean? = false,
+    ) = FakePostEditFlow(
+        refreshOutcome =
+            PostRefreshOutcome.Loaded(
+                content = CONTENT,
+                editedAt = null,
+                isAuthor = isAuthor,
+                authorUserId = AUTHOR_UUID,
+                followedByViewer = followedByViewer,
+            ),
+    )
+
+    private fun ComposeUiTest.awaitFollowToggle() =
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_DETAIL_FOLLOW_TOGGLE_TAG).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test
+    fun followToggle_showsIkutiOnAnotherAuthorsPost_andMengikutiWhenFollowed() {
+        installKoin(FakePostDetailFlow(), resolvedRefresh(followedByViewer = false))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
+            awaitFollowToggle()
+            onNodeWithTag(POST_DETAIL_FOLLOW_TOGGLE_TAG).assertTextEquals(FOLLOW)
+        }
+        installKoin(FakePostDetailFlow(), resolvedRefresh(followedByViewer = true))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
+            awaitFollowToggle()
+            onNodeWithTag(POST_DETAIL_FOLLOW_TOGGLE_TAG).assertTextEquals(FOLLOWING)
+        }
+    }
+
+    @Test
+    fun followToggle_absentOnOwnPost_andWithoutAResolvedFollowState() {
+        val profileFlow = FakeProfileFlow()
+        installKoin(FakePostDetailFlow(), resolvedRefresh(isAuthor = true), profileFlow = profileFlow)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
+            // The own-post read resolved (the Delete item appears in the kebab only then): no toggle.
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_DETAIL_HEADER_PROFILE_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onAllNodesWithTag(POST_DETAIL_FOLLOW_TOGGLE_TAG).assertCountEquals(0)
+            onAllNodesWithText(FOLLOW).assertCountEquals(0)
+        }
+        assertEquals(0, profileFlow.followCalls + profileFlow.unfollowCalls, "no follow request on an own post")
+        // An older backend (no followedByViewer) and a degraded read both leave the toggle absent.
+        for (edit in listOf(resolvedRefresh(followedByViewer = null), FakePostEditFlow(refreshOutcome = PostRefreshOutcome.Unavailable))) {
+            installKoin(FakePostDetailFlow(), edit)
+            runComposeUiTest {
+                setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
+                waitForIdle()
+                onAllNodesWithTag(POST_DETAIL_FOLLOW_TOGGLE_TAG).assertCountEquals(0)
+            }
+        }
+    }
+
+    @Test
+    fun followToggle_tapFollowsOptimistically_andSettles() {
+        val profileFlow = FakeProfileFlow(followOutcome = FollowToggleOutcome.Followed)
+        installKoin(FakePostDetailFlow(), resolvedRefresh(followedByViewer = false), profileFlow = profileFlow)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
+            awaitFollowToggle()
+            onNodeWithTag(POST_DETAIL_FOLLOW_TOGGLE_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(FOLLOWING).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(POST_DETAIL_FOLLOW_TOGGLE_TAG).assertTextEquals(FOLLOWING)
+        }
+        assertEquals(1, profileFlow.followCalls)
+        assertEquals(AUTHOR_UUID, profileFlow.followedUserId)
+    }
+
+    @Test
+    fun followToggle_failedFollowRevertsToIkuti() {
+        val profileFlow = FakeProfileFlow(followOutcome = FollowToggleOutcome.NetworkError)
+        installKoin(FakePostDetailFlow(), resolvedRefresh(followedByViewer = false), profileFlow = profileFlow)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
+            awaitFollowToggle()
+            onNodeWithTag(POST_DETAIL_FOLLOW_TOGGLE_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { profileFlow.followsCompleted == 1 }
+            waitForIdle()
+            onNodeWithTag(POST_DETAIL_FOLLOW_TOGGLE_TAG).assertTextEquals(FOLLOW)
+        }
+    }
+
+    @Test
+    fun followToggle_rateLimitedFollowRevertsWithTheRateLimitSnackbar() {
+        val profileFlow = FakeProfileFlow(followOutcome = FollowToggleOutcome.RateLimited(60))
+        installKoin(FakePostDetailFlow(), resolvedRefresh(followedByViewer = false), profileFlow = profileFlow)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
+            awaitFollowToggle()
+            onNodeWithTag(POST_DETAIL_FOLLOW_TOGGLE_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(FOLLOW_RATE_LIMITED).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(POST_DETAIL_FOLLOW_TOGGLE_TAG).assertTextEquals(FOLLOW)
+        }
+    }
+
+    @Test
+    fun composerAvatar_showsTheCachedSelfIdentity_withoutAProfileRead() {
+        val profileFlow = FakeProfileFlow()
+        val cache = SelfProfileCache()
+        cache.remember(FakeProfileFlow.sampleProfile(userId = SELF_USER_ID, isSelf = true).copy(displayName = "Arya Nugraha"))
+        installKoin(FakePostDetailFlow(), profileFlow = profileFlow, selfProfileCache = cache)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(POST_DETAIL_COMPOSER_AVATAR_TAG, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            // Decorative: the initials are cleared from semantics, so TalkBack never reads "AN".
+            onAllNodesWithText("AN").assertCountEquals(0)
+        }
+        assertEquals(0, profileFlow.loadCalls, "a cached identity costs no profile read")
+    }
+
+    @Test
+    fun composerAvatar_loadsOnACacheMiss_andIsAbsentWhenTheReadFails() {
+        val selfProfile = FakeProfileFlow.sampleProfile(userId = SELF_USER_ID, isSelf = true)
+        val loading = FakeProfileFlow(profileOutcome = ProfileOutcome.Loaded(selfProfile))
+        installKoin(FakePostDetailFlow(), profileFlow = loading)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(POST_DETAIL_COMPOSER_AVATAR_TAG, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        assertEquals(1, loading.loadCalls)
+        assertEquals(SELF_USER_ID, loading.loadedUserId)
+        val failing = FakeProfileFlow(profileOutcome = ProfileOutcome.NetworkError)
+        installKoin(FakePostDetailFlow(), profileFlow = failing)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { failing.loadCalls == 1 }
+            waitForIdle()
+            onAllNodesWithTag(POST_DETAIL_COMPOSER_AVATAR_TAG, useUnmergedTree = true).assertCountEquals(0)
+            // The composer itself is unchanged: the field and the send action still render.
+            onNodeWithTag(POST_DETAIL_REPLY_FIELD_TAG).assertExists()
+            onNodeWithTag(POST_DETAIL_REPLY_SEND_TAG).assertExists()
         }
     }
 

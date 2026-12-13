@@ -27,6 +27,7 @@ import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
 import id.nearyou.app.data.post.PostDeleteRepository
+import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.image.FakeImagePicker
@@ -176,6 +177,8 @@ class HomeTabHostScreenTest {
                     // + (mobile-content-report) the ReportSubmitter seam for the post/reply report dialog.
                     single<PostDetailFlow> { FakePostDetailFlow() }
                     single<PostEditFlow> { FakePostEditFlow() }
+                    // post-detail-follow-and-self-avatar: PostDetailScreen reads the composer's self identity from this cache.
+                    single { SelfProfileCache() }
                     single<ReportSubmitter> { FakeReportSubmitter() }
                     // + (mobile-block-from-content) the BlockSubmitter seam for the block kebabs.
                     single<BlockSubmitter> { FakeBlockSubmitter() }

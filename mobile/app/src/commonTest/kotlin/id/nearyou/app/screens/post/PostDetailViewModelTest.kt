@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModelStore
 import id.nearyou.app.data.block.BlockOutcome
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.profile.SelfIdentity
+import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportOutcome
 import id.nearyou.app.data.report.ReportReasonCategory
@@ -17,6 +19,10 @@ import id.nearyou.app.post.RepliesOutcome
 import id.nearyou.app.post.ReplyDeleteOutcome
 import id.nearyou.app.post.ReplyPostOutcome
 import id.nearyou.app.post.fakeReply
+import id.nearyou.app.profile.FakeProfileFlow
+import id.nearyou.app.profile.FollowToggleOutcome
+import id.nearyou.app.profile.ProfileOutcome
+import id.nearyou.app.screens.profile.ProfileMessage
 import id.nearyou.app.screens.routing.PostDetailRoute
 import id.nearyou.app.screens.username.FakeSelfUserIdProvider
 import io.ktor.http.HttpStatusCode
@@ -40,6 +46,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private const val SELF = "self-user"
+private const val AUTHOR = "author-user"
 
 /**
  * Unit coverage of [PostDetailViewModel] — the NavEntry-scoped holder for the whole post-detail surface
@@ -101,6 +108,8 @@ class PostDetailViewModelTest {
         reportSubmitter: FakeReportSubmitter = FakeReportSubmitter(),
         blockSubmitter: FakeBlockSubmitter = FakeBlockSubmitter(),
         deleteBackend: FakePostDeleteBackend = FakePostDeleteBackend(),
+        profileFlow: FakeProfileFlow = FakeProfileFlow(),
+        selfProfileCache: SelfProfileCache = SelfProfileCache(),
     ): PostDetailViewModel {
         val viewModel =
             PostDetailViewModel(
@@ -111,6 +120,8 @@ class PostDetailViewModelTest {
                 reportSubmitter,
                 blockSubmitter,
                 deleteBackend.repository,
+                profileFlow,
+                selfProfileCache,
             )
         backgroundScope.launch { viewModel.uiState.collect {} }
         advanceUntilIdle()
@@ -883,5 +894,281 @@ class PostDetailViewModelTest {
             backend.gate!!.complete(Unit)
             advanceUntilIdle()
             assertTrue(upper.ui.postDeletedPopBack, "the deleting copy pops once the delete is confirmed")
+        }
+
+    // ---- header follow toggle (post-detail-follow-and-self-avatar) ----
+
+    private fun otherAuthorsPost(followedByViewer: Boolean? = false) =
+        FakePostEditFlow(
+            refreshOutcome =
+                PostRefreshOutcome.Loaded(
+                    "halo",
+                    editedAt = null,
+                    isAuthor = false,
+                    authorUserId = AUTHOR,
+                    followedByViewer = followedByViewer,
+                ),
+        )
+
+    /** A VM on another author's post whose freshness read resolved (the toggle is live). */
+    private fun TestScope.followVm(
+        profileFlow: FakeProfileFlow = FakeProfileFlow(),
+        editFlow: FakePostEditFlow = otherAuthorsPost(),
+    ): PostDetailViewModel =
+        vm(editFlow = editFlow, profileFlow = profileFlow).also {
+            it.refreshPost()
+            advanceUntilIdle()
+        }
+
+    @Test
+    fun followToggle_absentBeforeTheFreshnessRead_andOnAnOwnPost() =
+        runTest {
+            val unread = vm(editFlow = otherAuthorsPost())
+            assertNull(unread.ui.followToggle, "no toggle before the freshness read resolves the follow state")
+
+            val own =
+                vm(
+                    editFlow =
+                        FakePostEditFlow(
+                            refreshOutcome =
+                                PostRefreshOutcome.Loaded("halo", null, isAuthor = true, authorUserId = SELF, followedByViewer = false),
+                        ),
+                )
+            own.refreshPost()
+            advanceUntilIdle()
+            assertNull(own.ui.followToggle, "never on the viewer's own post")
+        }
+
+    @Test
+    fun followToggle_absentWhenTheReadOmitsTheFollowState_orIsUnavailable() =
+        runTest {
+            val noField = followVm(editFlow = otherAuthorsPost(followedByViewer = null))
+            assertNull(noField.ui.followToggle, "an older backend without followedByViewer renders no toggle")
+
+            val unavailable = followVm(editFlow = FakePostEditFlow(refreshOutcome = PostRefreshOutcome.Unavailable))
+            assertNull(unavailable.ui.followToggle)
+        }
+
+    @Test
+    fun followToggle_reflectsTheResolvedFollowState() =
+        runTest {
+            assertEquals(FollowToggleUi(followed = false, inFlight = false), followVm().ui.followToggle)
+            assertEquals(
+                FollowToggleUi(followed = true, inFlight = false),
+                followVm(editFlow = otherAuthorsPost(followedByViewer = true)).ui.followToggle,
+            )
+        }
+
+    @Test
+    fun onToggleFollow_followsOptimistically_thenSettlesOnTheConfirmedValue() =
+        runTest {
+            val profile = FakeProfileFlow().apply { actionGate = CompletableDeferred() }
+            val viewModel = followVm(profile)
+
+            viewModel.onToggleFollow()
+            assertEquals(FollowToggleUi(followed = true, inFlight = true), viewModel.ui.followToggle, "optimistic flip")
+            assertEquals(AUTHOR, profile.followedUserId)
+
+            profile.actionGate!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(FollowToggleUi(followed = true, inFlight = false), viewModel.ui.followToggle)
+            assertNull(viewModel.ui.followMessage)
+        }
+
+    @Test
+    fun onToggleFollow_unfollowsAFollowedAuthor() =
+        runTest {
+            val profile = FakeProfileFlow()
+            val viewModel = followVm(profile, otherAuthorsPost(followedByViewer = true))
+
+            viewModel.onToggleFollow()
+            advanceUntilIdle()
+
+            assertEquals(1, profile.unfollowCalls)
+            assertEquals(AUTHOR, profile.unfollowedUserId)
+            assertEquals(FollowToggleUi(followed = false, inFlight = false), viewModel.ui.followToggle)
+        }
+
+    @Test
+    fun onToggleFollow_networkErrorRevertsSilently() =
+        runTest {
+            val viewModel = followVm(FakeProfileFlow(followOutcome = FollowToggleOutcome.NetworkError))
+            viewModel.onToggleFollow()
+            advanceUntilIdle()
+            assertEquals(FollowToggleUi(followed = false, inFlight = false), viewModel.ui.followToggle)
+            assertNull(viewModel.ui.followMessage, "the snap-back is the feedback")
+        }
+
+    @Test
+    fun onToggleFollow_rateLimitRevertsWithTheRateLimitMessage() =
+        runTest {
+            val viewModel = followVm(FakeProfileFlow(followOutcome = FollowToggleOutcome.RateLimited(retryAfterSeconds = 60)))
+            viewModel.onToggleFollow()
+            advanceUntilIdle()
+            assertEquals(false, viewModel.ui.followToggle?.followed)
+            assertEquals(ProfileMessage.FOLLOW_RATE_LIMITED, viewModel.ui.followMessage)
+
+            viewModel.onFollowMessageShown()
+            assertNull(viewModel.ui.followMessage, "the one-shot clears once shown")
+        }
+
+    @Test
+    fun onToggleFollow_targetGoneRevertsWithTheUnavailableMessage() =
+        runTest {
+            val viewModel = followVm(FakeProfileFlow(unfollowOutcome = FollowToggleOutcome.TargetGone), otherAuthorsPost(true))
+            viewModel.onToggleFollow()
+            advanceUntilIdle()
+            assertEquals(true, viewModel.ui.followToggle?.followed)
+            assertEquals(ProfileMessage.TARGET_UNAVAILABLE, viewModel.ui.followMessage)
+        }
+
+    @Test
+    fun onToggleFollow_aSecondTapWhileInFlightIsDropped() =
+        runTest {
+            val profile = FakeProfileFlow().apply { actionGate = CompletableDeferred() }
+            val viewModel = followVm(profile)
+
+            viewModel.onToggleFollow()
+            viewModel.onToggleFollow()
+            profile.actionGate!!.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(1, profile.followCalls)
+            assertEquals(0, profile.unfollowCalls)
+            assertEquals(true, viewModel.ui.followToggle?.followed)
+        }
+
+    @Test
+    fun onToggleFollow_isANoOpOnAnOwnPost_andBeforeTheRead() =
+        runTest {
+            val profile = FakeProfileFlow()
+            vm(editFlow = otherAuthorsPost(), profileFlow = profile).onToggleFollow()
+            val own =
+                vm(
+                    editFlow =
+                        FakePostEditFlow(
+                            refreshOutcome =
+                                PostRefreshOutcome.Loaded("halo", null, isAuthor = true, authorUserId = SELF, followedByViewer = false),
+                        ),
+                    profileFlow = profile,
+                )
+            own.refreshPost()
+            advanceUntilIdle()
+            own.onToggleFollow()
+            advanceUntilIdle()
+            assertEquals(0, profile.followCalls)
+            assertEquals(0, profile.unfollowCalls)
+        }
+
+    @Test
+    fun onToggleFollow_completesAfterTheEntryIsPoppedMidFlight() =
+        runTest {
+            val profile = FakeProfileFlow().apply { actionGate = CompletableDeferred() }
+            val viewModel = followVm(profile)
+
+            viewModel.onToggleFollow()
+            viewModel.popEntry()
+            profile.actionGate!!.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(1, profile.followsCompleted, "the NonCancellable follow write ran to completion")
+        }
+
+    @Test
+    fun refreshPost_doesNotOverwriteAToggleInFlight() =
+        runTest {
+            val profile = FakeProfileFlow().apply { actionGate = CompletableDeferred() }
+            val viewModel = followVm(profile)
+
+            viewModel.onToggleFollow()
+            viewModel.refreshPost() // reads followedByViewer=false while the follow is still in flight
+            advanceUntilIdle()
+            assertEquals(FollowToggleUi(followed = true, inFlight = true), viewModel.ui.followToggle)
+
+            profile.actionGate!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(true, viewModel.ui.followToggle?.followed)
+        }
+
+    @Test
+    fun refreshPost_startedBeforeANewerToggle_doesNotOverwriteIt() =
+        runTest {
+            val editFlow = otherAuthorsPost()
+            val viewModel = followVm(FakeProfileFlow(), editFlow)
+
+            editFlow.refreshGate = CompletableDeferred()
+            viewModel.refreshPost() // started before the tap: carries the stale followedByViewer=false
+            viewModel.onToggleFollow()
+            advanceUntilIdle()
+            assertEquals(true, viewModel.ui.followToggle?.followed, "the follow settled")
+
+            editFlow.refreshGate!!.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(true, viewModel.ui.followToggle?.followed, "the older read does not clobber the newer toggle")
+        }
+
+    @Test
+    fun refreshPost_appliesTheFollowStateWhenNoToggleIntervened() =
+        runTest {
+            val viewModel = followVm(editFlow = otherAuthorsPost(followedByViewer = true))
+            assertEquals(true, viewModel.ui.followToggle?.followed)
+            viewModel.refreshPost()
+            advanceUntilIdle()
+            assertEquals(true, viewModel.ui.followToggle?.followed)
+        }
+
+    // ---- composer self-avatar (post-detail-follow-and-self-avatar) ----
+
+    private fun selfProfile() = ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile(userId = SELF, isSelf = true))
+
+    @Test
+    fun selfIdentity_comesFromTheCache_withoutAProfileRead() =
+        runTest {
+            val cache = SelfProfileCache().apply { remember(FakeProfileFlow.sampleProfile(userId = SELF, isSelf = true)) }
+            val profile = FakeProfileFlow()
+            val viewModel = vm(profileFlow = profile, selfProfileCache = cache)
+
+            assertEquals(SelfIdentity(SELF, "raka.jkt", "Raka Pratama"), viewModel.ui.selfIdentity)
+            assertEquals(0, profile.loadCalls)
+        }
+
+    @Test
+    fun selfIdentity_readsTheSelfProfileOnceOnACacheMiss() =
+        runTest {
+            val profile = FakeProfileFlow(profileOutcome = selfProfile())
+            val viewModel = vm(profileFlow = profile)
+
+            assertEquals(SelfIdentity(SELF, "raka.jkt", "Raka Pratama"), viewModel.ui.selfIdentity)
+            assertEquals(1, profile.loadCalls)
+            assertEquals(SELF, profile.loadedUserId)
+        }
+
+    @Test
+    fun selfIdentity_isAbsentWhenTheReadFails_orReturnsSomeoneElse() =
+        runTest {
+            assertNull(vm(profileFlow = FakeProfileFlow(profileOutcome = ProfileOutcome.NetworkError)).ui.selfIdentity)
+            assertNull(vm(profileFlow = FakeProfileFlow()).ui.selfIdentity, "a non-self profile is never the viewer's avatar")
+        }
+
+    @Test
+    fun selfIdentity_isAbsentWithoutASignedInUserId() =
+        runTest {
+            val profile = FakeProfileFlow(profileOutcome = selfProfile())
+            assertNull(vm(self = null, profileFlow = profile).ui.selfIdentity)
+            assertEquals(0, profile.loadCalls)
+        }
+
+    @Test
+    fun selfIdentity_picksUpAnIdentityEditedElsewhere_onResume() =
+        runTest {
+            val cache = SelfProfileCache()
+            val viewModel = vm(profileFlow = FakeProfileFlow(profileOutcome = selfProfile()), selfProfileCache = cache)
+            assertEquals("Raka Pratama", viewModel.ui.selfIdentity?.displayName)
+
+            cache.remember(
+                FakeProfileFlow.sampleProfile(userId = SELF, isSelf = true).copy(displayName = "Raka Baru"),
+            )
+            viewModel.refreshPost()
+            assertEquals("Raka Baru", viewModel.ui.selfIdentity?.displayName)
         }
 }

@@ -189,4 +189,15 @@ class PostDetailUiStateTest {
         assertNull(replyBanner(ReplyPostOutcome.Success(fakeReply())))
         assertNull(replyBanner(null))
     }
+
+    // ---- header follow toggle (post-detail-follow-and-self-avatar) ----
+
+    @Test
+    fun `follow toggle renders only for another author with a resolved follow state`() {
+        assertEquals(FollowToggleUi(followed = false, inFlight = false), followToggleUi(false, "a1", false, inFlight = false))
+        assertEquals(FollowToggleUi(followed = true, inFlight = true), followToggleUi(false, "a1", true, inFlight = true))
+        assertNull(followToggleUi(isAuthor = true, authorUserId = "self", followedByViewer = false, inFlight = false), "own post")
+        assertNull(followToggleUi(isAuthor = false, authorUserId = null, followedByViewer = false, inFlight = false), "no author")
+        assertNull(followToggleUi(isAuthor = false, authorUserId = "a1", followedByViewer = null, inFlight = false), "unknown")
+    }
 }
