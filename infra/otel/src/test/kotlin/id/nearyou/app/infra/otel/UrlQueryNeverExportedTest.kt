@@ -1,13 +1,16 @@
 package id.nearyou.app.infra.otel
 
+import id.nearyou.app.infra.otel.testing.SpanRecorder
 import id.nearyou.app.infra.otel.testing.instrumentedMockClient
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
@@ -30,7 +33,10 @@ import java.util.concurrent.CopyOnWriteArrayList
  * search terms to Grafana Tempo, and for `GET /api/v1/users/{user_id}` a raw user UUID. This
  * drives real requests through the real Ktor server and client instrumentation into the
  * production export pipeline and asserts neither value reaches any exported span name,
- * attribute value, or event attribute value.
+ * attribute value, or event attribute value. A peer IP sent as `X-Forwarded-For` (recorded as
+ * `client.address`) covers § "No raw client IP / peer IP appears in any server span" the same
+ * way. A recorder ahead of the stripper proves the instrumentation really records all three,
+ * so the export-side assertions can't pass vacuously after an instrumentation upgrade.
  *
  * The routes here are stubs: the URL lands on the span from the server instrumentation, which
  * is handler-independent, and `SearchRoutes` sets no span attributes of its own. The unrouted
@@ -50,7 +56,12 @@ class UrlQueryNeverExportedTest : StringSpec({
 
                 override fun shutdown(): CompletableResultCode = CompletableResultCode.ofSuccess()
             }
-        val provider = SdkTracerProvider.builder().addSpanProcessor(OtelBootstrap.exportProcessor(capture)).build()
+        val raw = SpanRecorder()
+        val provider =
+            SdkTracerProvider.builder()
+                .addSpanProcessor(raw)
+                .addSpanProcessor(OtelBootstrap.exportProcessor(capture))
+                .build()
         val otel = OpenTelemetrySdk.builder().setTracerProvider(provider).build()
 
         testApplication {
@@ -61,7 +72,7 @@ class UrlQueryNeverExportedTest : StringSpec({
                     get("/api/v1/users/{user_id}") { call.respondText("{}") }
                 }
             }
-            client.get("/api/v1/search?q=$SENTINEL")
+            client.get("/api/v1/search?q=$SENTINEL") { header("X-Forwarded-For", PEER_IP) }
             client.get("/api/v1/users/$SENTINEL_USER_ID")
             client.get("/api/v1/unrouted?token=$SENTINEL")
         }
@@ -71,13 +82,16 @@ class UrlQueryNeverExportedTest : StringSpec({
         exported.forEach { println("exported ${it.kind} '${it.name}' ${it.attributes.asMap().mapKeys { (k, _) -> k.key }}") }
         exported.filter { it.kind == SpanKind.SERVER } shouldHaveSize 3
         exported.filter { it.kind == SpanKind.CLIENT } shouldHaveSize 1
+        val leaks = listOf(SENTINEL, SENTINEL_USER_ID, PEER_IP)
+        val rawValues = raw.recordedSpans().flatMap { s -> s.attributes.asMap().values.map { it.toString() } }
+        leaks.forEach { leak -> rawValues.any { leak in it } shouldBe true }
         exported.forEach { span ->
-            listOf(SENTINEL, SENTINEL_USER_ID).forEach { leak ->
+            leaks.forEach { leak ->
                 span.name shouldNotContain leak
                 span.attributes.asMap().values.forEach { it.toString() shouldNotContain leak }
                 span.events.forEach { e -> e.attributes.asMap().values.forEach { it.toString() shouldNotContain leak } }
             }
-            span.attributes.asMap().keys.map { it.key }.filter { it in RAW_URL_KEYS }.shouldBeEmpty()
+            span.attributes.asMap().keys.map { it.key }.filter { it in ForbiddenAttributeStripper.FORBIDDEN_KEYS }.shouldBeEmpty()
         }
         // The route pattern stays observable.
         exported.mapNotNull { it.attributes.get(AttributeKey.stringKey("http.route")) }
@@ -87,4 +101,4 @@ class UrlQueryNeverExportedTest : StringSpec({
 
 private const val SENTINEL = "sentinel-search-query-DO-NOT-LEAK"
 private const val SENTINEL_USER_ID = "5e171e1a-0000-4000-8000-00000000d0e5"
-private val RAW_URL_KEYS = setOf("url.path", "url.query", "url.full", "http.target", "http.url")
+private const val PEER_IP = "203.0.113.77"

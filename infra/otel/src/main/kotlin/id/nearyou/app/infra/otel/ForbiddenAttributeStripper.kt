@@ -92,8 +92,9 @@ internal class ForbiddenAttributeStripper(
          * names is defense-in-depth across BOM upgrades that may flip the
          * naming back, OR consumers using older instrumentation libraries.
          *
-         * NOT stripped: `server.address` / `server.port` (these are the
-         * server's OWN bind info, not client/peer info — not a privacy concern).
+         * NOT stripped: `server.address` / `server.port`. On client spans they name the
+         * upstream; on server spans they come from the `Host` / `Forwarded` request header,
+         * so the requester controls them, but they carry no one else's data.
          */
         val FORBIDDEN_KEYS: Set<String> =
             setOf(

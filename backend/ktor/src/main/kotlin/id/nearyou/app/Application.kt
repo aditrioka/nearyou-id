@@ -308,8 +308,9 @@ fun Application.module() {
     // OTel bootstrap MUST be the first call inside `Application.module()` so
     // every subsequent install + DI binding is auto-instrumented. The
     // bootstrap is exception-safe: missing endpoint/token secrets fall back
-    // to a no-op LoggingSpanExporter (DEBUG severity, dropped by default
-    // Logback). Per `observability-otel-foundation` capability spec.
+    // to a LoggingSpanExporter, which writes each (stripped) span through
+    // java.util.logging at INFO — stderr, since no JUL→SLF4J bridge is
+    // installed. Per `observability-otel-foundation` capability spec.
     val otelEnv = environment.config.propertyOrNull("ktor.environment")?.getString() ?: "production"
     val otelSecrets = EnvVarSecretResolver()
     val otelHandle = OtelBootstrap.start(env = otelEnv, secretResolver = otelSecrets::resolve)
