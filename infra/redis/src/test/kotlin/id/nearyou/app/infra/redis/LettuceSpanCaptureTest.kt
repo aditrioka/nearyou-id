@@ -104,6 +104,12 @@ class LettuceSpanCaptureTest : StringSpec(
                 // was the post-hash form, not just that the raw form was
                 // stripped at the OTel exporter layer).
                 statements.any { it.contains("{ip:$hashedIp}") } shouldBe true
+
+                // observability-otel-foundation § "Mandatory span attributes" (Redis): the pinned
+                // instrumentation emits no `db.connection_string`, so no URI (or password) is
+                // exported. An upgrade that starts emitting one must strip its userinfo.
+                recorder.recordedSpans()
+                    .any { span -> span.attributes.asMap().keys.any { it.key == "db.connection_string" } } shouldBe false
             } finally {
                 client.shutdown()
             }

@@ -2,6 +2,7 @@ package id.nearyou.app.infra.otel
 
 import id.nearyou.app.infra.otel.testing.SpanRecorder
 import id.nearyou.app.infra.otel.testing.instrumentedMockClient
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
@@ -73,26 +74,32 @@ class UrlQueryNeverExportedTest : StringSpec({
                     get("/api/v1/users/{user_id}") { call.respondText("{}") }
                 }
             }
-            client.get("/api/v1/search?q=$SENTINEL") { header("X-Forwarded-For", PEER_IP) }
+            client.get("/api/v1/search?q=$SENTINEL") {
+                header("CF-Connecting-IP", PEER_IP)
+                header("X-Forwarded-For", PEER_IP)
+            }
             client.get("/api/v1/users/$SENTINEL_USER_ID")
             client.get("/api/v1/unrouted?token=$SENTINEL")
         }
         instrumentedMockClient(otel) { respond("{}") }.use { it.get("https://upstream.test/v1/keys?key=$SENTINEL") }
         provider.close() // shutdown flushes the batch processor and joins
 
-        exported.forEach { println("exported ${it.kind} '${it.name}' ${it.attributes.asMap().mapKeys { (k, _) -> k.key }}") }
         exported.filter { it.kind == SpanKind.SERVER } shouldHaveSize 3
         exported.filter { it.kind == SpanKind.CLIENT } shouldHaveSize 1
         val leaks = listOf(SENTINEL, SENTINEL_USER_ID, PEER_IP)
         val rawValues = raw.recordedSpans().flatMap { s -> s.attributes.asMap().values.map { it.toString() } }
-        leaks.forEach { leak -> rawValues.any { leak in it } shouldBe true }
+        leaks.forEach { leak ->
+            withClue("instrumentation recorded $leak pre-strip") { rawValues.any { leak in it } shouldBe true }
+        }
         exported.forEach { span ->
-            leaks.forEach { leak ->
-                span.name shouldNotContain leak
-                span.attributes.asMap().values.forEach { it.toString() shouldNotContain leak }
-                span.events.forEach { e -> e.attributes.asMap().values.forEach { it.toString() shouldNotContain leak } }
+            withClue("exported ${span.kind} '${span.name}' ${span.attributes}") {
+                leaks.forEach { leak ->
+                    span.name shouldNotContain leak
+                    span.attributes.asMap().values.forEach { it.toString() shouldNotContain leak }
+                    span.events.forEach { e -> e.attributes.asMap().values.forEach { it.toString() shouldNotContain leak } }
+                }
+                span.attributes.asMap().keys.map { it.key }.filter { it in ForbiddenAttributeStripper.FORBIDDEN_KEYS }.shouldBeEmpty()
             }
-            span.attributes.asMap().keys.map { it.key }.filter { it in ForbiddenAttributeStripper.FORBIDDEN_KEYS }.shouldBeEmpty()
         }
         // The route pattern stays observable.
         exported.mapNotNull { it.attributes.get(AttributeKey.stringKey("http.route")) }
