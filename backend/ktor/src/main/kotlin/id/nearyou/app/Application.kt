@@ -330,9 +330,9 @@ fun Application.module() {
 
     // Ktor server OTel plugin: emits a server span per inbound request with
     // `http.route` = Ktor route pattern, `http.status_code`, etc. Forbidden
-    // attributes (`client.address`, `net.peer.ip`, `net.sock.peer.addr`,
-    // `http.client_ip`) are stripped at export time by
-    // `ForbiddenAttributeStripper` registered in the OTel SDK pipeline.
+    // attributes (peer IP + the raw request URL, #522 — see
+    // `ForbiddenAttributeStripper.FORBIDDEN_KEYS`) are stripped at export time
+    // by `ForbiddenAttributeStripper` registered in the OTel SDK pipeline.
     installKtorServerTelemetry()
 
     // ClientIpExtractor MUST run before auth, rate-limit, and any business handler.

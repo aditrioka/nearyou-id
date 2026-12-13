@@ -81,7 +81,8 @@ internal class ForbiddenAttributeStripper(
         /**
          * Forbidden attribute keys per the spec § "Forbidden span attributes".
          * These are OTel HTTP / network semconv keys the Ktor server (and
-         * other) instrumentations attach by default that carry peer-IP data.
+         * other) instrumentations attach by default that carry peer-IP data or the
+         * raw request URL.
          *
          * The set covers BOTH old (`net.peer.ip`) and new (`network.peer.address`)
          * OTel semantic-convention names because OTel Java 2.x migrated to
@@ -105,7 +106,9 @@ internal class ForbiddenAttributeStripper(
                 // `http.route` (templated) stays. Verified leaking on
                 // `opentelemetry-ktor-3.0:2.28.1-alpha` by `UrlQueryNeverExportedTest`.
                 // ponytail: dropped, not query-redacted — client spans stay identifiable by
-                // `server.address` + method; redact instead if a client span ever needs its path.
+                // `server.address` + method; redact instead if a client span ever needs its path,
+                // and redact path params as well as the query (RevenueCat puts the raw
+                // `appUserId` in the path).
                 "url.path",
                 "url.query",
                 "url.full",

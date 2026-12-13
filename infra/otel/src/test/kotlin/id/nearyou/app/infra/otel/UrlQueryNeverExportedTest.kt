@@ -20,7 +20,6 @@ import io.opentelemetry.sdk.trace.SdkTracerProvider
 import io.opentelemetry.sdk.trace.data.SpanData
 import io.opentelemetry.sdk.trace.export.SpanExporter
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.TimeUnit
 
 /**
  * `observability-otel-foundation` § "Forbidden span attributes" — scenarios "No raw search
@@ -67,8 +66,7 @@ class UrlQueryNeverExportedTest : StringSpec({
             client.get("/api/v1/unrouted?token=$SENTINEL")
         }
         instrumentedMockClient(otel) { respond("{}") }.use { it.get("https://upstream.test/v1/keys?key=$SENTINEL") }
-        provider.forceFlush().join(5, TimeUnit.SECONDS)
-        provider.shutdown()
+        provider.close() // shutdown flushes the batch processor and joins
 
         exported.forEach { println("exported ${it.kind} '${it.name}' ${it.attributes.asMap().mapKeys { (k, _) -> k.key }}") }
         exported.filter { it.kind == SpanKind.SERVER } shouldHaveSize 3

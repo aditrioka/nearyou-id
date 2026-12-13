@@ -53,8 +53,9 @@ import org.jetbrains.kotlin.psi.psiUtil.getParentOfType
  *   `http.url`, `network.peer.address`, `network.peer.port`, `net.peer.ip`, `net.peer.port`,
  *   `net.sock.peer.addr`, `user_uuid`, `user.uuid`. The 16th entry, `"user_id"`, is enforced
  *   by the attribute-key-position mode below.
- * - **Tier 1 Group B** (8): symmetric typo-defensive underscore variants of Group A's
- *   HTTP / network semconv keys — `client_address`, `client_port`, `http_client_ip`,
+ * - **Tier 1 Group B** (8): typo-defensive underscore variants of Group A's
+ *   client-identity / peer semconv keys (the raw-URL keys have none: `url_path` /
+ *   `http_url` are plausible non-OTel identifiers) — `client_address`, `client_port`, `http_client_ip`,
  *   `network_peer_address`, `network_peer_port`, `net_peer_ip`, `net_peer_port`,
  *   `net_sock_peer_addr`.
  * - **Tier 1 Group C** (3): JWT-claim attribute keys forbidden by canonical spec —
@@ -545,8 +546,9 @@ class OtelForbiddenAttributeRule(config: Config = Config.empty) : Rule(config) {
             )
 
         /**
-         * Tier 1 Group B — symmetric typo-defensive underscore variants of Group A's
-         * HTTP / network semconv keys (8 keys). The runtime stripper does NOT enumerate
+         * Tier 1 Group B — typo-defensive underscore variants of Group A's client-identity /
+         * peer semconv keys (8 keys; the raw-URL keys get none — `url_path` / `http_url` are
+         * plausible non-OTel identifiers). The runtime stripper does NOT enumerate
          * these — they're lint-only coverage for "developer types `client_address` with
          * underscore instead of `client.address` with dot, bypassing the typo guard".
          */

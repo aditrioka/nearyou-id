@@ -222,7 +222,7 @@ NO span produced by `:backend:ktor` SHALL ever carry these attribute keys or val
   - The change that adds the first `display_location` span-attribute writer MUST also amend the Grafana Cloud processor disclosure in [`docs/06-Security-Privacy.md`](/docs/06-Security-Privacy.md) § Consent Flow (today: "hashed user IDs, parameterized SQL, route patterns") to name fuzzed post location, in the same PR. No writer exists today.
   - (Amended by `otel-attribute-rule-spec-parity`; previously even `display_location`-derived numbers were unsanctioned.)
 - **Raw user-private content** — raw post `content`, raw chat message `content`, raw search query strings (e.g. the `q` query parameter on the search endpoint). The span attribute surface is observable to operators with read access, and these surfaces are user-private content. Their values have no recognizable shape, so no layer can match them by value.
-  - The search query reaches spans only through the raw-URL attributes above, which layer 1 strips; a layer-3 test backs this.
+  - The search query reaches span attributes only through the raw-URL attributes above, which layer 1 strips; a layer-3 test backs this. Span event attributes are not stripped, and an exception message can embed a URL (a Ktor client timeout names the full request URL). So outbound request URLs MUST NOT carry user content, and handlers MUST NOT put it in exception messages; code review enforces this.
   - Post and chat content reach no span through any instrumentation in use: no request or response body is recorded, and JDBC statements are sanitized. A leak needs a developer-written attribute, span name or event, which code review rejects. Chat content is additionally layer-3 tested.
 - **Plaintext password fields** — defensive: none are accepted by the current API, but the rule preempts a future regression. Attribute keys with a `password` / `passwd` / `secret` token are compile-time-enforced by the credential-key check.
 - **Raw Redis cluster credentials.**
@@ -435,7 +435,7 @@ The remaining `FORBIDDEN_KEYS` entry, `"user_id"`, is enforced in **attribute-ke
 - **Effect:** the PSI-context restriction lets the rule fire on `setAttribute("user_id", …)` / `withSpan(…, mapOf("user_id" to …))` without a single false positive on those uses.
 - **What remains:** the runtime stripper continues to strip emitted `"user_id"` attributes defensively at export.
 
-**Group B — symmetric typo-defensive underscore variants for HTTP / network semconv keys (8)**:
+**Group B — typo-defensive underscore variants for Group A's client-identity / peer semconv keys (8)** (the raw-URL keys get none: `url_path` / `http_url` are plausible non-OTel identifiers):
 - `client_address`, `client_port`, `http_client_ip` (underscore variants of Group A's HTTP client-identity keys)
 - `network_peer_address`, `network_peer_port` (underscore variants of the new peer semconv)
 - `net_peer_ip`, `net_peer_port`, `net_sock_peer_addr` (underscore variants of the old peer semconv)
