@@ -28,13 +28,13 @@
 
 ## 4. Verification
 
-- [ ] 4.1 Local gate: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` (Gradle turn from the orchestrator).
-- [ ] 4.2 Local admin E2E on slot C, `main` (SEBELUM) vs this branch (SESUDAH):
-  - `curl -sI` on several authenticated pages, the login page, a static asset and the JWKS;
+- [x] 4.1 Local gate: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` (Gradle turn from the orchestrator).
+- [x] 4.2 Local admin E2E on slot C, `main` (SEBELUM) vs this branch (SESUDAH):
+  - `curl -s -D - -o /dev/null` (GET: the admin routes answer no HEAD) on several authenticated pages, the login page, a static asset and the JWKS;
   - Back after logout in a real browser.
   Annotated evidence goes in the shared notes folder and is never committed.
-- [ ] 4.3 Staging branch deploy (orchestrator staging slot) + read-only smoke with one smoke-admin login: `Cache-Control` on authenticated pages, the login page and the JWKS.
+- [x] 4.3 Staging branch deploy (orchestrator staging slot) + read-only smoke with one smoke-admin login: `Cache-Control` on authenticated pages, the login page and the JWKS.
 
 ## 5. Archive
 
-- [ ] 5.1 `openspec archive admin-authenticated-no-store`, then `openspec validate admin-panel-scaffold --type spec --strict`.
+- [x] 5.1 `openspec archive admin-authenticated-no-store`, then `openspec validate admin-panel-scaffold --type spec --strict`.
