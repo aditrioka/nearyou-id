@@ -249,6 +249,64 @@ class PostCreationModerationIntegrationTest : StringSpec({
         }
     }
 
+    // #621 — a zero-width / format character inside or around the keyword is caught like the
+    // plain keyword. `\u200B` etc. are JSON escapes, decoded into the real characters.
+    "Profanity split by a zero-width space → 400 exactly like the plain keyword, no posts row" {
+        val (userId, token) = seedUserAndIssue()
+        val loader = FixedListLoader(profanity = listOf("sentinelbadword"), uuIte = emptyList(), threshold = 3)
+
+        withApp(loader) {
+            val client = createClient { install(ClientCN) { json() } }
+            // The last one is the keyword reversed under a right-to-left override (drawn as the keyword).
+            val variants =
+                listOf(
+                    "sentinelbadword",
+                    "sentinel\\u200Bbadword",
+                    "\\u200Bsenti\\u00ADnel\\uFEFFbadword\\u200C",
+                    "\\u202Edrowdablenitnes\\u202C",
+                )
+            for (keyword in variants) {
+                val resp =
+                    client.post("/api/v1/posts") {
+                        header(HttpHeaders.Authorization, "Bearer $token")
+                        contentType(ContentType.Application.Json)
+                        setBody("""{"content":"this is a $keyword test","latitude":-6.2,"longitude":106.8}""")
+                    }
+                resp.status shouldBe HttpStatusCode.BadRequest
+                val body = Json.parseToJsonElement(resp.bodyAsText()).jsonObject
+                body["error"]!!.jsonObject["code"]!!.jsonPrimitive.content shouldBe "content_moderated_profanity"
+            }
+            postRowCount(userId) shouldBe 0
+        }
+    }
+
+    "Matching runs on a copy: an allowed post keeps its ZWJ emoji sequence in the stored row" {
+        val (_, token) = seedUserAndIssue()
+        val family = "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67" // man-ZWJ-woman-ZWJ-girl
+        val loader = FixedListLoader(profanity = listOf("sentinelbadword"), uuIte = emptyList(), threshold = 3)
+
+        withApp(loader) {
+            val client = createClient { install(ClientCN) { json() } }
+            val resp =
+                client.post("/api/v1/posts") {
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                    contentType(ContentType.Application.Json)
+                    setBody("""{"content":"keluarga $family","latitude":-6.2,"longitude":106.8}""")
+                }
+            resp.status shouldBe HttpStatusCode.Created
+            val postId = UUID.fromString(Json.parseToJsonElement(resp.bodyAsText()).jsonObject["id"]!!.jsonPrimitive.content)
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("SELECT content FROM posts WHERE id = ?").use { ps ->
+                    ps.setObject(1, postId)
+                    ps.executeQuery().use { rs ->
+                        rs.next()
+                        rs.getString(1) shouldBe "keluarga $family"
+                    }
+                }
+            }
+        }
+    }
+
     "UU ITE flag at threshold → 201 + queue row + is_auto_hidden=FALSE" {
         val (userId, token) = seedUserAndIssue()
         val loader =

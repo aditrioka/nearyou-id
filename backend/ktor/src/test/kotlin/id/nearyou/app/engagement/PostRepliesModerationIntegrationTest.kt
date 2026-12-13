@@ -276,6 +276,31 @@ class PostRepliesModerationIntegrationTest : StringSpec({
         }
     }
 
+    // #621 — `\u200B` etc. are JSON escapes, decoded into the real zero-width / format characters.
+    "Profanity reply split by a zero-width space → 400 exactly like the plain keyword, no INSERT, no notification" {
+        val (replierId, replierToken) = seedUser()
+        val (parentAuthorId, _) = seedUser()
+        val parentPostId = seedPost(parentAuthorId)
+        val loader = ReplyFixedLoader(profanity = listOf("sentbadrepl"), uuIte = emptyList(), threshold = 3)
+
+        withApp(loader) {
+            val client = createClient { install(ClientCN) { json() } }
+            for (keyword in listOf("sentbadrepl", "sent\\u200Bbadrepl", "\\u200Bsent\\u00ADbad\\uFEFFrepl\\u200C")) {
+                val resp =
+                    client.post("/api/v1/posts/$parentPostId/replies") {
+                        header(HttpHeaders.Authorization, "Bearer $replierToken")
+                        contentType(ContentType.Application.Json)
+                        setBody("""{"content":"this $keyword reply"}""")
+                    }
+                resp.status shouldBe HttpStatusCode.BadRequest
+                val body = Json.parseToJsonElement(resp.bodyAsText()).jsonObject
+                body["error"]!!.jsonObject["code"]!!.jsonPrimitive.content shouldBe "content_moderated_profanity"
+            }
+            replyRowCount(replierId) shouldBe 0
+            notificationRowCount(parentAuthorId) shouldBe 0
+        }
+    }
+
     "UU ITE flag at threshold → 201 + queue row + notification emitted" {
         val (replierId, replierToken) = seedUser()
         val (parentAuthorId, _) = seedUser()

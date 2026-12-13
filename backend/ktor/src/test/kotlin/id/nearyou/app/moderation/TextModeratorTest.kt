@@ -59,6 +59,19 @@ class TextModeratorTest : StringSpec({
         verdict.shouldBeFlagMatching(listOf("sara1", "sara2", "sara3"))
     }
 
+    "UU ITE keywords split by invisible characters flag exactly like the plain keywords (#621)" {
+        val loader =
+            RecordingLoader(
+                profanity = emptyList(),
+                uuIte = listOf("sara1", "sara2", "sara3", "sara4"),
+                threshold = 3,
+            )
+        val moderator = TextModerator(loader)
+
+        val verdict = moderator.moderate("text with sa\u200Bra1 and \uFEFFsara2 and sa\u00ADra3")
+        verdict.shouldBeFlagMatching(listOf("sara1", "sara2", "sara3"))
+    }
+
     "UU ITE matches above threshold returns Flag" {
         val loader =
             RecordingLoader(

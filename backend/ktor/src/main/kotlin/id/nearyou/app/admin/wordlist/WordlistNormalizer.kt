@@ -1,13 +1,15 @@
 package id.nearyou.app.admin.wordlist
 
-import java.util.Locale
+import id.nearyou.app.core.domain.moderation.KeywordMatcher
+import id.nearyou.app.core.domain.moderation.visibleText
 
 /**
  * Pure (no I/O) normalization + staging + diff for the moderation wordlist editor
  * (`admin-moderation-wordlist-editor`). Entries are normalized to the exact form
  * the `KeywordMatcher` reader compares against (`content-moderation-keyword-lists`):
- * trimmed, lowercased with the Indonesian locale (diacritics preserved), and
- * de-duplicated (the matcher counts DISTINCT keywords, so duplicates are inert).
+ * `KeywordMatcher.normalizeForMatch` (invisible characters removed, NFKC, lowercased with
+ * the Indonesian locale, diacritics preserved), trimmed, and de-duplicated (the matcher
+ * counts DISTINCT keywords, so duplicates are inert).
  */
 object WordlistNormalizer {
     /** Per-entry character ceiling (design D5). */
@@ -16,10 +18,8 @@ object WordlistNormalizer {
     /** Resulting-list size ceiling (design D5) — well above realistic curation. */
     const val MAX_LIST_SIZE: Int = 10_000
 
-    private val ID_LOCALE: Locale = Locale.forLanguageTag("id")
-
-    /** Trim + Indonesian-locale lowercase a single token (diacritics preserved). */
-    fun normalizeEntry(raw: String): String = raw.trim().lowercase(ID_LOCALE)
+    /** A single token in the matcher's form (`KeywordMatcher.normalizeForMatch`), trimmed. */
+    fun normalizeEntry(raw: String): String = KeywordMatcher.normalizeForMatch(raw).trim()
 
     /** A single add-single entry, normalized; `null` when blank. Taken literally — a
      *  leading `#` is NOT stripped here (that is bulk-import-only syntax, design D5/N1). */
@@ -44,7 +44,9 @@ object WordlistNormalizer {
         var commentOrBlankSkipped = 0
         val out = mutableListOf<String>()
         for (line in text.lineSequence()) {
-            val trimmedLine = line.trim()
+            // Invisible characters dropped first, so a zero-width-only line is blank and a
+            // zero-width character cannot hide a leading `#`.
+            val trimmedLine = visibleText(line).trim()
             // Comment + blank detection is LINE-oriented: a leading-`#` line is a
             // comment in full, so `# foo, bar` is skipped entirely (NOT split on the
             // comma into a stray `bar` keyword).

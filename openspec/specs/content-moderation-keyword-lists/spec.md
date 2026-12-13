@@ -12,7 +12,7 @@ A pure-Kotlin Aho-Corasick `KeywordMatcher` SHALL live in `:core:domain` (no ven
 
 ```
 data class MatchResult(
-    val matchedKeywords: List<String>,  // distinct keywords that hit; empty when no match
+    val matchedKeywords: List<String>,  // distinct keywords that hit, in normalizeForMatch form; empty when no match
     val matchCount: Int                  // total distinct keyword hits (== matchedKeywords.size)
 )
 ```
@@ -21,6 +21,8 @@ The matcher SHALL be:
 - **Case-insensitive**: input content and keywords are lowercased (Locale-Indonesian where applicable) before comparison.
 - **Word-boundary-aware**: a keyword `"foo"` SHALL match the substring `"foo"` in `"hello foo bar"` AND in `"foo!"` (boundary chars: whitespace, punctuation `[.,!?;:()\[\]{}]`, start-of-string, end-of-string), but SHALL NOT match the substring `"foo"` inside `"foobar"` or `"barfoo"` (no boundary).
 - **Distinct-keyword counting**: a keyword that appears multiple times in the content counts once (the matcher returns *distinct keywords matched*, not total occurrences). Rationale: threshold semantics are over distinct list entries, not repetitions of one entry.
+- **Invisible-character-blind**: content AND every keyword SHALL be compared in one normalized form (`KeywordMatcher.normalizeForMatch`): the matcher's working copy first has removed each Unicode format character (`\p{Cf}`: zero-width space U+200B, ZWNJ U+200C, ZWJ U+200D, bidi controls, BOM U+FEFF, soft hyphen U+00AD, …), each other `Default_Ignorable_Code_Point` (combining grapheme joiner, variation selectors, Hangul fillers, tag characters, …) and each control character that is not whitespace (`\p{Cc}` except tab, LF, VT, FF, CR and U+001C–U+001F, which stay word boundaries), then it is NFKC-normalized (content normally arrives NFKC from `ContentLengthGuard` already; keyword entries may not; removing first means an invisible character between a letter and its combining mark cannot block composition, and NFKC never outputs a removed character), then it is lowercased. A keyword split or flanked by such characters SHALL therefore match exactly like the plain keyword. ZWJ is removed too: #621 suggested keeping it in the working copy, but between letters it is as invisible as a zero-width space (`"ka\u200Dsar"` reads as `"kasar"`), and the `profile-edit` moderation copy already removed it; removing a ZWJ from an emoji sequence leaves the emoji themselves, so it cannot create a match. An invisible character is not a word boundary: removing it joins its neighbours the way the reader sees them. A keyword made only of invisible characters is empty after removal and SHALL be skipped. The caller's content SHALL NOT be modified (stored text keeps its ZWJ for emoji sequences), and `MatchResult` carries no character offsets, so no match span maps back to the original text. The character set SHALL be defined once in `:core:domain` (`INVISIBLE_CHAR_CLASS` / `visibleText`), shared with the `profile-edit` visible-emptiness check and the admin wordlist editor's entry normalization. Every content type moderated through `TextModerator` (posts, replies, chat messages, post edits, profile text, usernames) inherits this.
+- **Display-order-aware**: when the content contains an explicit bidi control (embeddings, overrides and isolates, U+202A–U+202E and U+2066–U+2069), the matcher SHALL also match the content's display order (Unicode Bidirectional Algorithm via `java.text.Bidi`: runs reordered, right-to-left runs reversed), and the result SHALL be the union of both matches with each keyword counted once (a word whose logical and display forms are both list entries counts as two distinct keywords). Letters reversed under a right-to-left override, which are drawn as the keyword, therefore match it. Content without an explicit bidi control is matched in logical order only.
 - **Allocation-free for the common no-match path**: when no keyword matches, the returned `matchedKeywords` is an empty immutable list (singleton), no per-call allocation beyond the `MatchResult` data instance.
 
 The matcher SHALL NOT mutate the keyword list. Automaton-build cost is sub-millisecond for ~50 patterns; the matcher SHALL build a fresh automaton per call by default (no internal cache). If profiling at p99 shows the rebuild matters, a future change MAY introduce a per-call-site memoization layer; the current contract is "build per call, no caching" so test surface stays simple and the implementation is deterministic.
@@ -68,6 +70,42 @@ The matcher SHALL NOT mutate the keyword list. Automaton-build cost is sub-milli
 #### Scenario: Indonesian non-ASCII content lowercased correctly
 - **WHEN** `KeywordMatcher.match("halo Dünia", listOf("dünia"))` is invoked
 - **THEN** the result equals `MatchResult(matchedKeywords = listOf("dünia"), matchCount = 1)` (the `"D"` lowercases to `"d"` AND the `"ü"` is preserved; Indonesian-locale lowercasing does not strip diacritics)
+
+#### Scenario: A ZWSP-split keyword still matches
+- **WHEN** `KeywordMatcher.match("ini ka\u200Bsar sekali", listOf("kasar"))` is invoked (a zero-width space U+200B inside the keyword)
+- **THEN** the result equals `MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)`, the same as for `"ini kasar sekali"`; the same holds with ZWNJ U+200C, ZWJ U+200D (removed too, unlike #621's suggestion — see the bullet above), BOM U+FEFF or soft hyphen U+00AD in place of the zero-width space
+
+#### Scenario: Invisible characters around a keyword do not hide its word boundary
+- **WHEN** `KeywordMatcher.match("\u200Bkasar\u200B, \u202Ekasar\u202C!", listOf("kasar"))` is invoked
+- **THEN** the result equals `MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)` (with the invisible characters removed, start-of-string, `,` and `!` are the boundaries)
+
+#### Scenario: Invisible characters in a keyword entry are ignored
+- **WHEN** `KeywordMatcher.match("ini kasar sekali", listOf("ka\u200Bsar"))` is invoked
+- **THEN** the result equals `MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)`
+
+#### Scenario: A keyword made only of invisible characters is skipped
+- **WHEN** `KeywordMatcher.match("hello\u200B world", listOf("\u200B", "world"))` is invoked
+- **THEN** the result equals `MatchResult(matchedKeywords = listOf("world"), matchCount = 1)` (the empty pattern does not match everything)
+
+#### Scenario: A keyword drawn through a right-to-left override still matches
+- **WHEN** `KeywordMatcher.match("lihat \u202Erasak\u202C dong", listOf("kasar"))` is invoked (the reversed letters inside a right-to-left override are displayed as `"kasar"`)
+- **THEN** the result equals `MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)`; natural right-to-left text without an explicit bidi control is matched in logical order only
+
+#### Scenario: A control character inside a keyword is ignored
+- **WHEN** `KeywordMatcher.match("ini ka\u0001sar", listOf("kasar"))` is invoked
+- **THEN** the result equals `MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)`; a tab (`"ka\tsar"`) stays a word boundary and matches nothing
+
+#### Scenario: An invisible character before a combining mark does not block composition
+- **WHEN** `KeywordMatcher.match("ini du\u034F\u0308nia", listOf("dünia"))` is invoked (a combining grapheme joiner between `"u"` and the combining diaeresis U+0308)
+- **THEN** the result equals `MatchResult(matchedKeywords = listOf("dünia"), matchCount = 1)` (the joiner is removed before NFKC, so `"u"` + U+0308 composes to `"ü"`)
+
+#### Scenario: Fullwidth content or keyword entries match in NFKC form
+- **WHEN** `KeywordMatcher.match` is invoked with the content `"ini kasar sekali"` and the keyword entry `"ｋａｓａｒ"` (fullwidth), or with fullwidth content and the plain entry
+- **THEN** the result equals `MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)` in both cases
+
+#### Scenario: An emoji ZWJ sequence does not false-match
+- **WHEN** `KeywordMatcher.match("ka👨\u200D👩\u200D👧sar", listOf("kasar"))` is invoked
+- **THEN** the result equals `MatchResult(matchedKeywords = emptyList(), matchCount = 0)` (removing the joiners leaves the emoji, which still separate `"ka"` from `"sar"`)
 
 ### Requirement: `:core:domain` MUST NOT depend on a vendor Aho-Corasick library
 

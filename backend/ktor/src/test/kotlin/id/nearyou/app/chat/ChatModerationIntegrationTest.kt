@@ -279,6 +279,35 @@ class ChatModerationIntegrationTest : StringSpec({
         }
     }
 
+    // #621 — `\u200B` etc. are JSON escapes, decoded into the real zero-width / format characters.
+    "Profanity split by a zero-width space → 400 exactly like the plain keyword, no INSERT, no broadcast" {
+        val (sender, tok) = seedUser()
+        val (recipient, _) = seedUser()
+        val conv = createConv(sender, recipient)
+        val before = lastMessageAtFor(conv)
+
+        val rt = RecordingRealtimeClient()
+        val loader = ChatFixedLoader(profanity = listOf("sentchatbad"), uuIte = emptyList(), threshold = 3)
+
+        withApp(loader, rt) {
+            val client = createClient { install(ClientCN) { json() } }
+            for (keyword in listOf("sentchatbad", "sent\\u200Bchatbad", "\\u200Bsent\\u00ADchat\\uFEFFbad\\u200C")) {
+                val resp =
+                    client.post("/api/v1/chat/$conv/messages") {
+                        header(HttpHeaders.Authorization, "Bearer $tok")
+                        contentType(ContentType.Application.Json)
+                        setBody("""{"content":"hey $keyword goes here"}""")
+                    }
+                resp.status shouldBe HttpStatusCode.BadRequest
+                val body = Json.parseToJsonElement(resp.bodyAsText()).jsonObject
+                body["error"]!!.jsonObject["code"]!!.jsonPrimitive.content shouldBe "content_moderated_profanity"
+            }
+            chatRowCountFromSender(sender) shouldBe 0
+            rt.publishCount.get() shouldBe 0
+            lastMessageAtFor(conv) shouldBe before
+        }
+    }
+
     "UU ITE flag at threshold → 201 + queue row + broadcast + notification" {
         val (sender, tok) = seedUser()
         val (recipient, _) = seedUser()

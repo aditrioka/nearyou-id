@@ -11,6 +11,9 @@ import io.kotest.matchers.shouldBe
  *  - overlapping Aho-Corasick suffix-link emission
  *  - Indonesian non-ASCII content lowercased
  *  - long content × many keywords (no quadratic blowup)
+ * plus the invisible-character scenarios (#621): zero-width / format / default-ignorable /
+ * control characters inside or around a keyword, or inside a keyword entry, a right-to-left
+ * override, or a fullwidth form never hide a match.
  */
 class KeywordMatcherTest : StringSpec({
 
@@ -120,6 +123,92 @@ class KeywordMatcherTest : StringSpec({
         // than treating them as 'matches everything'.
         val result = KeywordMatcher.match("hello world", listOf("", "world"))
         result shouldBe MatchResult(matchedKeywords = listOf("world"), matchCount = 1)
+    }
+
+    "A zero-width-split keyword still matches (#621)" {
+        val result = KeywordMatcher.match("ini ka\u200Bsar sekali", listOf("kasar"))
+        result shouldBe MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+    }
+
+    "ZWNJ, ZWJ, BOM and soft hyphen inside a keyword are ignored like ZWSP" {
+        for (invisible in listOf("\u200C", "\u200D", "\uFEFF", "\u00AD", "\u2060", "\u034F", "\uFE0F")) {
+            KeywordMatcher.match("ini ka${invisible}sar sekali", listOf("kasar")) shouldBe
+                MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+        }
+    }
+
+    "Invisible characters next to a keyword do not hide its word boundary" {
+        val result = KeywordMatcher.match("\u200Bkasar\u200B, \u202Ekasar\u202C!", listOf("kasar"))
+        result shouldBe MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+    }
+
+    "Invisible characters in a keyword entry are ignored" {
+        val result = KeywordMatcher.match("ini kasar sekali", listOf("ka\u200Bsar"))
+        result shouldBe MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+    }
+
+    "A keyword made only of invisible characters is skipped, not a match-everything pattern" {
+        KeywordMatcher.match("hello\u200B world", listOf("\u200B", "\u200D\uFEFF", "world")) shouldBe
+            MatchResult(matchedKeywords = listOf("world"), matchCount = 1)
+        KeywordMatcher.match("a\u200Bb", listOf("\u200B")) shouldBe MatchResult(matchedKeywords = emptyList(), matchCount = 0)
+    }
+
+    "An emoji ZWJ sequence does not false-match: removing the joiner keeps the emoji" {
+        // The emoji still separates "ka" from "sar", so no keyword appears.
+        KeywordMatcher.match("ka👨\u200D👩\u200D👧sar", listOf("kasar")) shouldBe
+            MatchResult(matchedKeywords = emptyList(), matchCount = 0)
+        // A family emoji next to a keyword leaves the keyword's own boundaries alone.
+        KeywordMatcher.match("👨\u200D👩\u200D👧 kasar", listOf("kasar")) shouldBe
+            MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+    }
+
+    "An invisible character is not a word boundary: a word joined by one reads as the joined word" {
+        KeywordMatcher.match("kata\u200Bkunci", listOf("kata")) shouldBe
+            MatchResult(matchedKeywords = emptyList(), matchCount = 0)
+        for (keywords in listOf(listOf("kata"), listOf("kata", "kunci"), listOf("katakunci"))) {
+            KeywordMatcher.match("kata\u200Bkunci", keywords) shouldBe KeywordMatcher.match("katakunci", keywords)
+        }
+    }
+
+    "A keyword displayed through a right-to-left override still matches (display order)" {
+        // "rasak" under RLO is drawn as "kasar"; the logical text matches too, so both forms are caught.
+        KeywordMatcher.match("lihat \u202Erasak\u202C dong", listOf("kasar")) shouldBe
+            MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+        KeywordMatcher.match("lihat \u202Ekasar\u202C dong", listOf("kasar")) shouldBe
+            MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+        // Natural right-to-left text without a bidi control is matched in logical order only: its
+        // display order (the letters reversed) would equal this keyword.
+        KeywordMatcher.match("\u05E9\u05DC\u05D5\u05DD", listOf("\u05DD\u05D5\u05DC\u05E9")) shouldBe
+            MatchResult(matchedKeywords = emptyList(), matchCount = 0)
+    }
+
+    "Logical and display order hitting different entries count as two distinct keywords" {
+        KeywordMatcher.match("\u202Erasak\u202C", listOf("kasar", "rasak")) shouldBe
+            MatchResult(matchedKeywords = listOf("rasak", "kasar"), matchCount = 2)
+    }
+
+    "A non-whitespace control character inside a keyword is ignored; whitespace controls stay boundaries" {
+        for (control in listOf("\u0001", "\u001B", "\u007F", "\u0085")) {
+            KeywordMatcher.match("ini ka${control}sar", listOf("kasar")) shouldBe
+                MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+        }
+        KeywordMatcher.match("ka\tsar", listOf("kasar")) shouldBe MatchResult(matchedKeywords = emptyList(), matchCount = 0)
+    }
+
+    "Content and keyword entries are compared in NFKC form (fullwidth letters)" {
+        val fullwidth = "\uFF4B\uFF41\uFF53\uFF41\uFF52"
+        KeywordMatcher.match("ini $fullwidth sekali", listOf("kasar")) shouldBe
+            MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+        KeywordMatcher.match("ini kasar sekali", listOf(fullwidth)) shouldBe
+            MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+    }
+
+    "An invisible character before a combining mark does not block NFKC composition" {
+        // u + CGJ + U+0308 is drawn as "\u00FC": the CGJ is removed before NFKC, so the pair composes.
+        for (invisible in listOf("\u034F", "\u200B")) {
+            KeywordMatcher.match("ini du$invisible\u0308nia", listOf("d\u00FCnia")) shouldBe
+                MatchResult(matchedKeywords = listOf("d\u00FCnia"), matchCount = 1)
+        }
     }
 
     "Brackets and parentheses are recognized as word boundaries" {

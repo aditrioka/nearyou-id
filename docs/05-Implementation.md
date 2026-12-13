@@ -19,7 +19,7 @@ Two tokens, one primary key pair:
 
 **Third-Party Auth migration path** (~2-3 days when MAU >10k makes it affordable): enable Third-Party Auth in Supabase Dashboard, point at the existing JWKS URL, swap WSS token generation from HS256 to RS256 (same key pair as REST). Zero REST refactor.
 
-**Secrets** (GCP Secret Manager): `ktor-rsa-private-key` (kid rotation via versions), `supabase-jwt-secret`, `apns-key-p8`, `firebase-admin-sa`, `openai-api-key`, `invite-code-secret`, `revenuecat-webhook-secret`(+`-hmac-secret`), `resend-api-key`, `jitter-secret` (256-bit), `cloudflare-origin-secret` (the `X-Origin-Verify` value; fail-soft when unset, #530), `backup-age-private-key`, `admin-app-db-connection-string`, `admin-session-cookie-signing-key` (optional), `cloudflare-images-api-token`, `cloudflare-images-account-id`, `cloudflare-images-account-hash`, `gcp-vision-sa` (the last four added by `premium-image-upload-pipeline`; `:infra:cloudflare-images` + `:infra:cloud-vision` fail soft when unset, so the slots are operator-provisioned at the Month-6 launch). DESIGN-reserved: `csam-archive-aes-key`, `cf-worker-csam-secret`, `content-moderation-fallback-list`. Staging mirrors the list with a `staging-*` prefix.
+**Secrets** (GCP Secret Manager): `ktor-rsa-private-key` (kid rotation via versions), `supabase-jwt-secret`, `apns-key-p8`, `firebase-admin-sa`, `openai-api-key`, `invite-code-secret`, `revenuecat-webhook-secret`(+`-hmac-secret`), `resend-api-key`, `jitter-secret` (256-bit), `cloudflare-origin-secret` (the `X-Origin-Verify` value; fail-soft when unset, #530), `backup-age-private-key`, `admin-app-db-connection-string`, `admin-session-cookie-signing-key` (optional), `cloudflare-images-api-token`, `cloudflare-images-account-id`, `cloudflare-images-account-hash`, `gcp-vision-sa` (the last four added by `premium-image-upload-pipeline`; `:infra:cloudflare-images` + `:infra:cloud-vision` fail soft when unset, so the slots are operator-provisioned at the Month-6 launch), `content-moderation-fallback-list` (Tier 4 of the keyword-list ladder, read by `ModerationListLoader`). DESIGN-reserved: `csam-archive-aes-key`, `cf-worker-csam-secret`. Staging mirrors the list with a `staging-*` prefix.
 
 **HS256 incident rotation**: new Supabase JWT secret → Dashboard update (Realtime sessions kicked within ~20 min) → GCP slot update → rolling Ktor deploy → audit-log pre-rotation refresh tokens.
 
@@ -1324,6 +1324,7 @@ Server-side fetch via Firebase Admin SDK, cached with TTL 5 minutes in Redis.
 - `premium_reply_cap_override` (integer, default 20, oversized-flag clamp at 10,000) — read in `engagement/ReplyService.kt`.
 - `premium_chat_send_cap_override` (integer, default 50, oversized-value fallback threshold at 10,000) — read in `chat/ChatService.kt`. Values above threshold fall back to default 50, not a clamp.
 - `search_enabled` (boolean, default TRUE) — kill switch read in `search/SearchService.kt`.
+- `moderation_profanity_list` / `moderation_uu_ite_list` (string arrays) / `moderation_match_threshold` (integer, default 3) — Layer 1 / Layer 2 keyword lists + threshold, read in `moderation/ModerationListLoader.kt` (§ Content Moderation Keyword Lists).
 
 **Reserved / DESIGN** (referenced in specs; consumer not yet shipped):
 
@@ -1335,7 +1336,6 @@ Server-side fetch via Firebase Admin SDK, cached with TTL 5 minutes in Redis.
 - `perspective_api_high_score_threshold` (number, default 0.8): Layer 3 AutoHide threshold; clamped to `[0.0, 1.0]` on every read; out-of-range falls back to default with Sentry WARN
 - `perspective_api_flag_threshold` (number, default 0.6): Layer 3 FlagOnly band lower bound; clamped to `[0.0, 1.0]`; cross-flag misconfig (`flag > high_score`) reverts to BOTH defaults with Sentry ERROR
 - `premium_username_customization_enabled` (boolean, default TRUE): kill switch (see Premium Customization DESIGN stub)
-- `moderation_profanity_list` / `moderation_uu_ite_list` / `moderation_match_threshold`: tied to the Content Moderation Lists DESIGN stub
 
 Client-side: Firebase Remote Config SDK fetches on app launch + foreground. Server and client MUST fetch the same keys.
 
@@ -1609,9 +1609,11 @@ Stored under `ClientIpAttributeKey` (`AttributeKey<String>("ClientIp")`); consum
 
 ---
 
-## Content Moderation Keyword Lists — DESIGN
+## Content Moderation Keyword Lists
 
-> **Status: DESIGN** (as of 2026-05-07). No `ModerationListLoader`, no Aho-Corasick matcher; Remote Config keys `moderation_profanity_list` / `moderation_uu_ite_list` / `moderation_match_threshold` reserved (no Kotlin consumer). Fallback resource files not committed. Secret slot `content-moderation-fallback-list` reserved. Future proposal will define storage layers (Remote Config primary + repo fallback + Secret Manager last-resort), deterministic fallback ladder (Redis 5-min cache → Remote Config → file → Secret Manager), Aho-Corasick matching engine, threshold-based "high score", quarterly UU ITE legal-advisor review.
+> **Status: SHIPPED** (`content-moderation-keyword-lists`). Authoritative: `openspec/specs/content-moderation-keyword-lists/spec.md`.
+
+`TextModerator.moderate(content)` (`backend/ktor/.../moderation/`) runs Layer 1 (profanity, reject) then Layer 2 (UU ITE, flag at `moderation_match_threshold`, default 3) for every text write path. `ModerationListLoader` resolves each list through Redis (5-min cache) → Remote Config `moderation_profanity_list` / `moderation_uu_ite_list` → the repo `moderation/*.default.txt` files → Secret Manager `content-moderation-fallback-list`. `KeywordMatcher` (`:core:domain`) is a pure-Kotlin Aho-Corasick matcher: case-insensitive (Indonesian locale), word-boundary-aware, counts distinct keywords, and compares content and keywords in one form (`normalizeForMatch`: every `\p{Cf}`, other default-ignorable and non-whitespace control character removed — ZWJ included — then NFKC, then lowercased), so a zero-width space cannot hide a keyword. Content with an explicit bidi control is also matched in display order (`java.text.Bidi`), so letters reversed under a right-to-left override cannot either. Stored text is never changed by the matcher.
 
 ---
 
