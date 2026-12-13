@@ -86,7 +86,8 @@ COPY shared/tmp/src shared/tmp/src
 # Build Ktor distribution. `installDist` produces `backend/ktor/build/install/ktor/`
 # with `bin/ktor` launch script + `lib/*.jar` runtime classpath. We skip tests
 # (CI runs them on its own) and keep Gradle + wrapper caches mounted so rebuilds
-# only pay for the changed subproject.
+# only pay for the changed subproject. The mounts persist on a long-lived local
+# builder only: on GHA runners they start empty (deploy-staging.yml).
 RUN --mount=type=cache,target=/root/.gradle \
     --mount=type=cache,target=/workspace/.gradle \
     ./gradlew :backend:ktor:installDist -x test \

@@ -20,6 +20,8 @@ The recurring failure this file prevents: an agent runs *a* gate, it greens, and
 
 **`merge-gate`** (`needs: [changes, lint, test, migrate-supabase-parity]`, `if: always()`) is the **sole** ruleset-required status check. `changes` is in its `needs` on purpose, so a path-filter bug that silently skips every heavy lane cannot pass the gate by accident.
 
+**Dependency resolution is always cold in CI and the deploy.** `ci.yml` runs only on `pull_request`, and `setup-gradle` writes its cache only from the default branch, so no CI run restores a Gradle User Home. The deploy's BuildKit `--mount=type=cache` mounts are not exported by `cache-to: type=gha`. Both `settings.gradle.kts` and `build-logic/settings.gradle.kts` therefore list Google's Maven Central mirror (`maven-central.storage-download.googleapis.com`) ahead of Central and the Gradle Plugin Portal, so a cold resolve never reaches `repo.maven.apache.org`, whose shared-egress HTTP 429s failed CI and deploys ([#674](https://github.com/aditrioka/nearyou-id/issues/674)). A `429` from `repo.maven.apache.org` in a log means either a repository list lost the mirror or the artifact is newer than the mirror's last sync. A 5xx from the mirror is transient: rerun the job.
+
 ---
 
 ## 2. The matrix

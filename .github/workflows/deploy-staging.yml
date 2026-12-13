@@ -39,12 +39,14 @@ jobs:
         run: |
           gcloud auth configure-docker ${{ secrets.GCP_REGION }}-docker.pkg.dev --quiet
 
-      # buildx + GHA cache: the Dockerfile already declares BuildKit cache mounts
-      # for `/root/.gradle` and `/workspace/.gradle`, but those caches don't
-      # survive between ephemeral GHA runners with the default builder. Switching
-      # to buildx with `cache-from/to type=gha` persists the Gradle dep cache and
-      # most builder layers across deploys. Empirically cuts Docker build time
-      # from ~5 min cold to ~1-2 min warm on incremental code changes.
+      # buildx + GHA cache: `cache-from/to type=gha` persists the builder LAYERS
+      # across deploys (wrapper/settings/build-file COPYs, the base images). It
+      # does NOT persist the Dockerfile's BuildKit cache mounts (`/root/.gradle`,
+      # `/workspace/.gradle`): those start empty on every ephemeral GHA runner,
+      # so any source change re-runs `installDist` with a cold Gradle cache and
+      # re-resolves every dependency. They come from Google's Maven Central
+      # mirror listed first in settings.gradle.kts, not repo.maven.apache.org,
+      # whose shared-egress HTTP 429s failed deploys before (#674).
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
@@ -60,8 +62,8 @@ jobs:
           push: true
           tags: ${{ env.IMAGE }}
           # `mode=max` caches every intermediate layer (not just the final
-          # exported one) so subsequent builds reuse Gradle dep resolution +
-          # subproject compile output. The cache is scoped per-branch by GHA
+          # exported one), so a deploy whose sources are unchanged reuses the
+          # whole `installDist` layer. The cache is scoped per-branch by GHA
           # automatically; main-branch deploys share state across runs.
           cache-from: type=gha
           cache-to: type=gha,mode=max
