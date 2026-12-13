@@ -27,10 +27,10 @@
 
 ## 4. Verification
 
-- [ ] 4.1 Local gate `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` (Gradle turn from the orchestrator, `--no-daemon`).
-- [ ] 4.2 Local admin E2E on slot B (Ktor 8182, PG 54332, Redis 63792): seed reports on an edited and an unedited post. SEBELUM on `main`: no checkbox, and `?has_edit_history=true` is ignored. SESUDAH on the branch: the checkbox filters the list. Panels with Indonesian bullets in the shared evidence folder, never committed.
+- [x] 4.1 Local gate `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` (Gradle turn from the orchestrator, `--no-daemon`): green on fresh slot-B containers, 3,097 backend tests, 0 failures.
+- [x] 4.2 Local admin E2E on slot B (Ktor 8182, PG 54332, Redis 63792): seed reports on an edited and an unedited post. SEBELUM on `main`: no checkbox, and `?has_edit_history=true` is ignored. SESUDAH on the branch: the checkbox filters the list. Panels with Indonesian bullets in the shared evidence folder, never committed.
 - [x] 4.3 One general review lens: 0 blocking, 6 suggestions, all applied. One lens because there is no migration and no security-invariant change. The filter is read-only, and the resolution route's only change is a view-model key (`olderUrl`) and the 303 URL builder; its auth, CSRF, role gate and enforcement code is untouched.
-- [ ] 4.4 Staging branch deploy + read-only smoke-admin check in the orchestrator's staging slot.
+- [ ] 4.4 Staging branch deploy + read-only smoke-admin check in the orchestrator's staging slot: `dev/scripts/smoke-admin-report-queue-edit-filter.sh`. It reads the Keychain smoke admin itself, keeping the secrets out of argv and env, and writes nothing beyond the login's own rows.
 
 ## 5. Archive
 
