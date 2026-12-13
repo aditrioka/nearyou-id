@@ -179,6 +179,15 @@ class ChatService(
         conversationId: UUID,
     ): ConversationListRow? = withContext(dbDispatcher) { repository.findMyConversation(viewerId, conversationId) }
 
+    /**
+     * Marks one of the viewer's active conversations read (`PATCH /api/v1/chat/{id}/read`); `false` → 404. Deliberately
+     * no rate limiter, no block check, no notification and no broadcast (chat-unread-badge design D2).
+     */
+    suspend fun markRead(
+        viewerId: UUID,
+        conversationId: UUID,
+    ): Boolean = withContext(dbDispatcher) { repository.markRead(conversationId, viewerId) }
+
     suspend fun listMessages(
         conversationId: UUID,
         viewerId: UUID,

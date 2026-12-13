@@ -1226,6 +1226,46 @@ CREATE INDEX chat_messages_embedded_post_author_idx ON chat_messages(embedded_po
 
 First CHECK prevents fully empty messages (snapshot term keeps historical rows valid after embedded-post hard-delete — FK cascade nulls `embedded_post_id`). Second CHECK enforces redaction atomicity (all-null OR `redacted_at` + `redacted_by` both set). Third CHECK (`embedded_post_snapshot` size cap, V37 `chat-embedded-posts`) bounds the snapshot to `octet_length(::text) < 4096` so an oversized JSONB can never be persisted or broadcast, keeping the Supabase Realtime broadcast payload within its per-message size limit; the `IS NULL OR` guard short-circuits for every plain (non-embed) message. `embedded_post_edit_id` / `redacted_by` ON DELETE SET NULL preserve history. `embedded_post_author_id` (V38 `embedded-snapshot-author-erasure`) is the share-time post author, used ONLY as the erasure linkage: on account tombstone the hard-delete worker overwrites the snapshot's `authorUsername` / `authorDisplayName` with the tombstoned `users` values for every row keyed on it — independent of `embedded_post_id`, which the post-purge FK nulls. Never serialized to clients. **Embedded post soft-delete projection** (`chat-embedded-posts`): the message-list read projects `embedded_post_id` as `CASE WHEN EXISTS (SELECT 1 FROM posts p WHERE p.id = cm.embedded_post_id AND p.deleted_at IS NOT NULL) THEN NULL ELSE cm.embedded_post_id END`, so a post its author soft-deleted renders the snapshot's deleted state exactly as a hard-deleted one does. The stored column, the snapshot and `embedded_post_edit_id` are never rewritten. Redaction UX: client renders "Pesan ini telah dihapus oleh moderator." regardless of original content; affected conversation participants receive a `chat_message_redacted` notification (one row per active participant — matches docs/07 "Chat Message Redaction").
 
+### Unread Count + Mark-Read (`chat-unread-badge`)
+
+`conversation_participants.last_read_at` (V15) is the caller's read cursor. The V15 column comment's "future chat-read-receipts change" is this one; there are no read receipts, so a partner's `last_read_at` is never serialized.
+
+**Mark read**: `PATCH /api/v1/chat/:conversation_id/read` returns `204`. An unknown conversation and a non-active participant both get the same bodiless `404`. The route is not rate-limited and runs no block check.
+
+```sql
+UPDATE conversation_participants
+   SET last_read_at = GREATEST(last_read_at, NOW())   -- NULL-safe, never moves backwards
+ WHERE conversation_id = :conversation_id AND user_id = :caller AND left_at IS NULL;
+```
+
+**Unread count**: an item-level `unread_count` on every `GET /api/v1/conversations` and `GET /api/v1/conversations/:id` row. It is one projected column of the shared list SELECT (`me` = the caller's participant row, `other` = the partner's), so there is no per-row query:
+
+```sql
+CASE
+  WHEN EXISTS (SELECT 1 FROM users su WHERE su.id = other.user_id AND su.is_shadow_banned = TRUE)
+    OR EXISTS (SELECT 1 FROM user_blocks ub
+                WHERE (ub.blocker_id = me.user_id AND ub.blocked_id = other.user_id)
+                   OR (ub.blocker_id = other.user_id AND ub.blocked_id = me.user_id))
+  THEN 0
+  ELSE (SELECT COUNT(*) FROM (
+          SELECT 1 FROM chat_messages cm
+           WHERE cm.conversation_id = c.id
+             AND cm.sender_id = other.user_id
+             AND cm.redacted_at IS NULL
+             AND (me.last_read_at IS NULL OR cm.created_at > me.last_read_at)
+           LIMIT 100) unread)
+END AS unread_count
+```
+
+What counts:
+- Only the partner's messages count, never your own.
+- Redacted messages never count.
+- A block in either direction zeroes the count. The row itself stays listed (history readable).
+- A shadow-banned partner counts 0, the same raw-`users` predicate the message list uses to hide that sender.
+- The count caps at 100, and the client shows "99+".
+
+`chat_messages_conv_idx (conversation_id, created_at DESC)` serves the range scan. The mobile thread calls mark-read after each successful history load and after each partner realtime message.
+
 ### Block Enforcement in Chat
 
 ```sql

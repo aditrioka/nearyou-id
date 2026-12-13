@@ -83,7 +83,7 @@ Calls SHALL be conflated: while one is in flight, further triggers collapse into
 
 `ConversationListViewModel` SHALL expose:
 - `onThreadOpened(conversationId)`: rewrites the retained `Loaded` outcome so that row's `unreadCount` is 0. `ConversationListScreen` calls it on a row tap, before the hoisted `onOpenThread`.
-- `onResumed()`: the screen forwards every `ON_RESUME` via `LifecycleEventEffect`. The first call is skipped, because the construction load covers it. Each later call runs a silent page-1 reload: `isRefreshing` stays false, the list stays mounted, and the result replaces the outcome. A reload already in flight absorbs the call.
+- `onResumed()`: the screen forwards every `ON_RESUME` via `LifecycleEventEffect`. The first call is skipped, because the construction load covers it. Each later call runs a silent page-1 reload: `isRefreshing` stays false, the list stays mounted, and the result replaces the outcome. A `NetworkError` or retryable `Error` result keeps a retained `Loaded` list: a background re-read never swaps content for the error state. A reload already in flight absorbs the call.
 
 The single `uiState` (`combine(_outcome, initialLoad).stateIn(...)` over the unchanged pure `conversationListUiState`) SHALL stay the only screen state. The local clear SHALL edit `_outcome` rather than add a flow.
 
@@ -98,6 +98,18 @@ The single `uiState` (`combine(_outcome, initialLoad).stateIn(...)` over the unc
 - **GIVEN** a `ConversationListViewModel` that has loaded once and received its first `onResumed()`
 - **WHEN** `onResumed()` is called again
 - **THEN** the flow's `loadFirstPage` is invoked a second time AND `isRefreshing` never becomes true AND `uiState` never returns to `Loading`
+
+#### Scenario: A failed silent re-read keeps the list
+
+- **GIVEN** a `ConversationListViewModel` showing a loaded list that has received its first `onResumed()`
+- **WHEN** `onResumed()` is called again and `loadFirstPage` returns `NetworkError`
+- **THEN** `uiState` still shows the retained rows
+
+#### Scenario: A resume during an in-flight silent re-read is absorbed
+
+- **GIVEN** a silent re-read still in flight
+- **WHEN** `onResumed()` is called again
+- **THEN** `loadFirstPage` is not invoked again
 
 #### Scenario: The first resume does not double-fetch
 

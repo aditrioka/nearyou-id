@@ -13,14 +13,22 @@ import java.time.Instant
 import java.util.UUID
 import javax.sql.DataSource
 
+/** The `unread_count` ceiling: a value of [UNREAD_COUNT_CAP] means "this many or more" (the client shows 99+). */
+const val UNREAD_COUNT_CAP: Int = 100
+
 /**
  * The conversation-list projection shared by [ChatRepository.listMyConversations] and
  * [ChatRepository.findMyConversation]: the caller's active participation (`me`), the other active
  * participant (`other`), and the partner identity via `LEFT JOIN visible_users` with COALESCE
  * placeholders (shadow-banned / filtered partner → 'akun_dihapus'). Binds `?` = viewer twice.
- * No `user_blocks` filter: chat history stays readable after a block (docs/02-Product.md:234). The lint
+ * No `user_blocks` filter on the ROWS: chat history stays readable after a block (docs/02-Product.md:234). The lint
  * allowlist marker is function-scoped, so each function that runs this literal carries its own
  * `@allow-no-block-exclusion` comment; none is needed (or effective) on this top-level value.
+ *
+ * `unread_count` (chat-unread-badge, design D1): the partner's unredacted messages after the caller's
+ * `last_read_at` (all of them while it is NULL), capped at 100. A block in either direction, or a shadow-banned
+ * partner (the same raw-`users` predicate [ChatRepository.listMessages] uses to hide that sender), counts 0, so the
+ * badge never exceeds what the thread shows. Served by `chat_messages_conv_idx (conversation_id, created_at DESC)`.
  */
 private val CONVERSATION_LIST_SELECT: String =
     """
@@ -31,7 +39,22 @@ private val CONVERSATION_LIST_SELECT: String =
            other.user_id AS partner_id,
            COALESCE(u.username, 'akun_dihapus') AS partner_username,
            COALESCE(u.display_name, 'Akun Dihapus') AS partner_display_name,
-           COALESCE(u.subscription_status = 'premium_active', FALSE) AS partner_is_premium
+           COALESCE(u.subscription_status = 'premium_active', FALSE) AS partner_is_premium,
+           CASE
+             WHEN EXISTS (SELECT 1 FROM users su
+                           WHERE su.id = other.user_id AND su.is_shadow_banned = TRUE)
+               OR EXISTS (SELECT 1 FROM user_blocks ub
+                           WHERE (ub.blocker_id = me.user_id AND ub.blocked_id = other.user_id)
+                              OR (ub.blocker_id = other.user_id AND ub.blocked_id = me.user_id))
+             THEN 0
+             ELSE (SELECT COUNT(*) FROM (
+                     SELECT 1 FROM chat_messages cm
+                      WHERE cm.conversation_id = c.id
+                        AND cm.sender_id = other.user_id
+                        AND cm.redacted_at IS NULL
+                        AND (me.last_read_at IS NULL OR cm.created_at > me.last_read_at)
+                      LIMIT $UNREAD_COUNT_CAP) unread)
+           END AS unread_count
       FROM conversations c
       JOIN conversation_participants me
         ON me.conversation_id = c.id
@@ -115,6 +138,8 @@ data class ConversationListRow(
     val partnerUsername: String,
     val partnerDisplayName: String,
     val partnerIsPremium: Boolean,
+    /** The caller's unread count for this conversation (design D1), capped at [UNREAD_COUNT_CAP]. */
+    val unreadCount: Int,
 )
 
 data class ChatMessageRow(
@@ -298,6 +323,35 @@ open class ChatRepository(
         }
     }
 
+    /**
+     * Marks [conversationId] read for [viewerId] (`PATCH /api/v1/chat/{conversation_id}/read`, design D2): one UPDATE of
+     * the caller's OWN active participant row. `GREATEST` ignores a NULL, so the first write sets `NOW()` and the value
+     * never moves backwards. `false` when no row matched (unknown conversation, never joined, or left) — the route
+     * collapses all three to one 404. No block check: marking one's own history read is allowed after a block.
+     *
+     * ponytail: server clock, not a client-supplied bound. A send whose transaction started before this `NOW()` but
+     * commits after it lands at or below `last_read_at` (a milliseconds window; the open thread still shows it via
+     * realtime). Upgrade path: take the newest rendered message id and bound by its `created_at`.
+     */
+    fun markRead(
+        conversationId: UUID,
+        viewerId: UUID,
+    ): Boolean {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(
+                """
+                UPDATE conversation_participants
+                   SET last_read_at = GREATEST(last_read_at, NOW())
+                 WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL
+                """.trimIndent(),
+            ).use { ps ->
+                ps.setObject(1, conversationId)
+                ps.setObject(2, viewerId)
+                return ps.executeUpdate() == 1
+            }
+        }
+    }
+
     private fun ResultSet.toConversationListRow(): ConversationListRow =
         ConversationListRow(
             conversation =
@@ -311,6 +365,7 @@ open class ChatRepository(
             partnerUsername = getString("partner_username"),
             partnerDisplayName = getString("partner_display_name"),
             partnerIsPremium = getBoolean("partner_is_premium"),
+            unreadCount = getInt("unread_count"),
         )
 
     /**

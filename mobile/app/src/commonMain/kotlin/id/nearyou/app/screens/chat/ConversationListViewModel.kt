@@ -26,6 +26,9 @@ import kotlin.coroutines.cancellation.CancellationException
  * spinner and is never folded into [uiState], so the list never shows a skeleton + pull spinner at once.
  * The raw [outcome] stays exposed as the domain-state seam the white-box tests read (it carries the
  * partner UUID the PII-free `ConversationListUiState.Content` rows strip).
+ *
+ * `chat-unread-badge` (design D4): [onThreadOpened] zeroes the tapped row's unread count in the retained outcome,
+ * and [onResumed] re-reads page 1 silently on every return after the first resume (docs/11 §2.3).
  */
 class ConversationListViewModel(
     private val flow: ConversationsFlow,
@@ -37,6 +40,10 @@ class ConversationListViewModel(
 
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    // The construction load covers the first ON_RESUME (the AppShellViewModel.resumedOnce idiom).
+    private var resumedOnce = false
+    private var silentReloadInFlight = false
 
     /**
      * The single screen state (docs/11 §2.2): the pure [conversationListUiState] projection folded into the
@@ -57,6 +64,47 @@ class ConversationListViewModel(
     fun reload() {
         if (_isRefreshing.value || initialLoad.value) return
         load(initial = false)
+    }
+
+    /** Zeroes [conversationId]'s unread count in the retained list, so its badge is gone on return (design D4). */
+    fun onThreadOpened(conversationId: String) {
+        val loaded = _outcome.value as? ConversationListOutcome.Loaded ?: return
+        _outcome.value =
+            loaded.copy(
+                conversations =
+                    loaded.conversations.map { item ->
+                        if (item.conversation.id == conversationId) item.copy(unreadCount = 0) else item
+                    },
+            )
+    }
+
+    /**
+     * Forwarded from `LifecycleEventEffect(ON_RESUME)`. Skips the first resume; each later one re-reads page 1
+     * with no pull indicator and the list kept mounted. A network/retryable failure keeps the retained list (a
+     * background re-read never swaps content for the error state). A load already in flight absorbs the call.
+     */
+    fun onResumed() {
+        if (!resumedOnce) {
+            resumedOnce = true
+            return
+        }
+        if (silentReloadInFlight || _isRefreshing.value || initialLoad.value) return
+        silentReloadInFlight = true
+        viewModelScope.launch {
+            try {
+                val result = flow.loadFirstPage()
+                val keepRetained =
+                    _outcome.value is ConversationListOutcome.Loaded &&
+                        (result == ConversationListOutcome.NetworkError || result == ConversationListOutcome.Error)
+                if (!keepRetained) _outcome.value = result
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                // Silent: the retained list stays; the next resume or a pull-to-refresh retries.
+            } finally {
+                silentReloadInFlight = false
+            }
+        }
     }
 
     private fun load(initial: Boolean) {

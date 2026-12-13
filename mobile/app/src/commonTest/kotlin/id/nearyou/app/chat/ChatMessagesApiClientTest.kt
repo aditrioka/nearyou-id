@@ -8,6 +8,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
@@ -164,6 +165,40 @@ class ChatMessagesApiClientTest {
             val capped = client { respond("""{"error":{"code":"rate_limited"}}""", HttpStatusCode.TooManyRequests, JSON_HEADERS) }
             val outcome = ChatRepository(ChatMessagesApiClient(capped), ConversationsApiClient(capped)).send("c1", "hi", null)
             assertEquals(SendOutcome.RateLimited(retryAfterSeconds = 0), outcome)
+        }
+
+    @Test
+    fun `markRead issues a bodiless PATCH to the conversation-scoped read path`() =
+        runTest {
+            var captured: HttpRequestData? = null
+            val api =
+                ChatMessagesApiClient(
+                    client { request ->
+                        captured = request
+                        respond("", HttpStatusCode.NoContent)
+                    },
+                )
+            assertEquals(204, api.markRead("c1"))
+            val req = requireNotNull(captured)
+            assertEquals(HttpMethod.Patch, req.method)
+            assertEquals("/api/v1/chat/c1/read", req.url.encodedPath)
+            assertEquals(0L, req.body.contentLength, "mark-read carries no body")
+        }
+
+    @Test
+    fun `a 204 mark-read is success while 404 and 500 and a transport failure log the status and return false`() =
+        runTest {
+            val logged = mutableListOf<Int>()
+            fun repo(handler: MockRequestHandler): ChatRepository {
+                val http = client(handler)
+                return ChatRepository(ChatMessagesApiClient(http), ConversationsApiClient(http), diagnosticLog = { logged.add(it) })
+            }
+            assertTrue(repo { respond("", HttpStatusCode.NoContent) }.markRead("c1"))
+            assertEquals(emptyList(), logged, "success logs nothing")
+            assertFalse(repo { respond("", HttpStatusCode.NotFound) }.markRead("c1"))
+            assertFalse(repo { respond("", HttpStatusCode.InternalServerError) }.markRead("c1"))
+            assertFalse(repo { throw RuntimeException("refused") }.markRead("c1"))
+            assertEquals(listOf(404, 500, -1), logged, "status only; -1 = no response")
         }
 
     @Test

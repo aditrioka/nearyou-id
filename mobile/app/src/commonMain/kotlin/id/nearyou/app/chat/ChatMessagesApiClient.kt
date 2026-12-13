@@ -6,6 +6,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
@@ -122,6 +123,19 @@ class ChatMessagesApiClient(
         }
         return ChatMessagesApiResult.HttpError(status = response.status.value)
     }
+
+    /**
+     * `PATCH /api/v1/chat/{conversation_id}/read` (no body): marks the conversation read for the caller
+     * (`chat-unread-badge`). The HTTP status on any answer (`204` = marked), or null for a transport failure.
+     */
+    suspend fun markRead(conversationId: String): Int? =
+        try {
+            client.patch("/api/v1/chat/$conversationId/read").status.value
+        } catch (cause: CancellationException) {
+            throw cause
+        } catch (_: Throwable) {
+            null
+        }
 
     /**
      * Send a message. A plain text-bar send passes [content] only; the share-to-chat flow passes an

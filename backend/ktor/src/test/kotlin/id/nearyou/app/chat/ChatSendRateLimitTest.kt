@@ -29,6 +29,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -329,6 +330,14 @@ class ChatSendRateLimitTest : StringSpec({
             .get("/api/v1/conversations") {
                 header(HttpHeaders.Authorization, "Bearer $token")
             }
+
+    suspend fun ApplicationTestBuilder.patchRead(
+        token: String,
+        conversationId: UUID,
+    ) = createClient { install(ClientCN) { json() } }
+        .patch("/api/v1/chat/$conversationId/read") {
+            header(HttpHeaders.Authorization, "Bearer $token")
+        }
 
     suspend fun ApplicationTestBuilder.postConversation(
         token: String,
@@ -1014,6 +1023,32 @@ class ChatSendRateLimitTest : StringSpec({
             val spy = SpyRateLimiterChat(limiter)
             withChat(rateLimiter = spy) {
                 getConversations(tok).status shouldBe HttpStatusCode.OK
+            }
+            spy.acquireKeys() shouldBe emptyList()
+            spy.releaseKeys() shouldBe emptyList()
+        } finally {
+            cleanup(sender, recipient)
+        }
+    }
+
+    // ----------------------------------------------------------------------------------
+    // chat-unread-badge — PATCH /chat/{id}/read unaffected by daily cap; no limiter consultation.
+    // ----------------------------------------------------------------------------------
+    "mark-read unaffected by the daily cap; caller at 51/50 still gets 204 with no limiter call" {
+        val (sender, tok) = seedUser()
+        val (recipient, _) = seedUser()
+        val conv = createConv(sender, recipient)
+        try {
+            val limiter = InMemoryRateLimiter()
+            withChat(rateLimiter = limiter) {
+                repeat(50) { postSend(tok, conv, content = "p$it").status shouldBe HttpStatusCode.Created }
+            }
+            withChat(rateLimiter = limiter) {
+                postSend(tok, conv).status shouldBe HttpStatusCode.TooManyRequests
+            }
+            val spy = SpyRateLimiterChat(limiter)
+            withChat(rateLimiter = spy) {
+                patchRead(tok, conv).status shouldBe HttpStatusCode.NoContent
             }
             spy.acquireKeys() shouldBe emptyList()
             spy.releaseKeys() shouldBe emptyList()

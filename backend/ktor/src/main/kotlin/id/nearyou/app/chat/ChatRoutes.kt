@@ -20,6 +20,7 @@ import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
+import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import kotlinx.serialization.json.JsonObject
@@ -40,6 +41,10 @@ import java.util.UUID
  *    clamp, NOT 400). Malformed cursor → 400.
  *  - **GET /api/v1/conversations/{id}** — one active-participant conversation in the list-item shape;
  *    unknown or not-a-participant → bodiless 404 (no existence leak). Not block-filtered.
+ *  - **PATCH /api/v1/chat/{id}/read** — marks the conversation read for the caller (their own
+ *    `last_read_at`). 204 / bodiless 404 (unknown, never joined, or left — one shape, no existence
+ *    leak) / 400 (malformed UUID) / 401. Not rate-limited, not block-checked (chat-unread-badge D2).
+ *    Every list / by-id row carries the caller's `unread_count`.
  *  - **GET /api/v1/chat/{id}/messages** — paginated chat messages, `(created_at, id) DESC`
  *    composite cursor. Active-participant required (403 otherwise). Unknown conv → 404.
  *    Malformed UUID path → 400. Malformed cursor → 400. Default 50, hard cap 100.
@@ -151,6 +156,24 @@ fun Application.chatRoutes(
                         return@get
                     }
                 call.respond(row.toListItemDto())
+            }
+
+            patch("/api/v1/chat/{conversation_id}/read") {
+                val principal =
+                    call.principal<UserPrincipal>() ?: run {
+                        call.respond(HttpStatusCode.Unauthorized)
+                        return@patch
+                    }
+                val conversationId =
+                    parseUuid(call.parameters["conversation_id"]) ?: run {
+                        call.respondInvalidUuid("conversation_id must be a UUID.")
+                        return@patch
+                    }
+                if (service.markRead(viewerId = principal.userId, conversationId = conversationId)) {
+                    call.respond(HttpStatusCode.NoContent)
+                } else {
+                    call.respond(HttpStatusCode.NotFound)
+                }
             }
 
             get("/api/v1/chat/{conversation_id}/messages") {
@@ -553,6 +576,7 @@ private fun ConversationListRow.toListItemDto(): ConversationListItemDto =
                 displayName = partnerDisplayName,
                 isPremium = partnerIsPremium,
             ),
+        unreadCount = unreadCount,
     )
 
 private fun ChatMessageRow.toJson(): JsonObject =

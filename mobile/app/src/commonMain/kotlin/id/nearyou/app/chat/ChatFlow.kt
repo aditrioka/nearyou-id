@@ -26,6 +26,12 @@ interface ChatFlow {
 
     /** Create-or-return a 1:1 conversation with [recipientUserId] (the other-user profile "Kirim pesan" path). */
     suspend fun createOrReturn(recipientUserId: String): CreateConversationOutcome
+
+    /**
+     * Marks [conversationId] read for the viewer (`chat-unread-badge`): `true` on `204`. A failure is logged by
+     * status only and never surfaces in the UI; the thread's next load or partner message retries it.
+     */
+    suspend fun markRead(conversationId: String): Boolean
 }
 
 /**

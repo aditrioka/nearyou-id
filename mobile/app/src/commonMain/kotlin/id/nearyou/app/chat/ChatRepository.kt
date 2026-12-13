@@ -63,6 +63,14 @@ class ChatRepository(
                 }
         }
 
+    override suspend fun markRead(conversationId: String): Boolean {
+        val status = messagesApiClient.markRead(conversationId)
+        if (status == HTTP_NO_CONTENT) return true
+        // 404 (left / unknown) / 5xx / transport (status -1) — logged by status only, no UI.
+        diagnosticLog(status ?: -1)
+        return false
+    }
+
     override suspend fun createOrReturn(recipientUserId: String): CreateConversationOutcome =
         when (val result = conversationsApiClient.createOrReturnConversation(recipientUserId)) {
             is CreateConversationApiResult.Created -> CreateConversationOutcome.Ready(result.body.conversation.id)
@@ -81,4 +89,8 @@ class ChatRepository(
                     }
                 }
         }
+
+    private companion object {
+        const val HTTP_NO_CONTENT: Int = 204
+    }
 }

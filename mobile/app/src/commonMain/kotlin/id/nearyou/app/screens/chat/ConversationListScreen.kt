@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -21,9 +22,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.chat.ConversationsFlow
@@ -39,6 +44,8 @@ import id.nearyou.resources.generated.resources.chat_account_deleted
 import id.nearyou.resources.generated.resources.chat_list_empty
 import id.nearyou.resources.generated.resources.chat_list_loading
 import id.nearyou.resources.generated.resources.chat_list_title
+import id.nearyou.resources.generated.resources.chat_unread_count_a11y
+import id.nearyou.resources.generated.resources.chat_unread_overflow
 import id.nearyou.resources.generated.resources.post_card_handle
 import id.nearyou.resources.generated.resources.timeline_session_redirect
 import org.jetbrains.compose.resources.stringResource
@@ -57,6 +64,12 @@ const val CONVERSATION_LIST_BACK_TAG: String = "conversationListBack"
 /** Test tag on a row's trailing last-message time. */
 const val CONVERSATION_ROW_TIME_TAG: String = "conversationRowTime"
 
+/** Test tag on a row's unread-count badge (present only when the row is unread). */
+const val CONVERSATION_ROW_UNREAD_TAG: String = "conversationRowUnread"
+
+/** Above this the badge reads [chat_unread_overflow] ("99+"); the server caps the count at 100. */
+private const val UNREAD_BADGE_MAX: Int = 99
+
 /**
  * The conversation-list surface ([ConversationListRoute][id.nearyou.app.screens.routing.ConversationListRoute],
  * mockup frame 2) — opened from the Home brand app-bar "Pesan" action and overlaid on the section shell
@@ -66,6 +79,9 @@ const val CONVERSATION_ROW_TIME_TAG: String = "conversationRowTime"
  * tap pushes [ChatThreadRoute][id.nearyou.app.screens.routing.ChatThreadRoute] via the hoisted
  * [onOpenThread] (carrying the row's PII-free partner display fields + the conversation id); the screen
  * holds NO back-stack reference (navigation-free). Every string via `stringResource`.
+ *
+ * `chat-unread-badge` (design D4): a row tap zeroes that row's badge before navigating, and every `ON_RESUME`
+ * after the first re-reads the list silently, so the server's counts replace the local edit.
  */
 @Composable
 fun ConversationListScreen(
@@ -78,6 +94,7 @@ fun ConversationListScreen(
     val viewModel = viewModel { ConversationListViewModel(flow) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onResumed() }
 
     ConversationListContent(
         uiState = uiState,
@@ -86,7 +103,10 @@ fun ConversationListScreen(
         onRefresh = viewModel::reload,
         onRetry = viewModel::reload,
         onBack = onBack,
-        onOpenThread = onOpenThread,
+        onOpenThread = { row ->
+            viewModel.onThreadOpened(row.conversationId)
+            onOpenThread(row)
+        },
     )
 }
 
@@ -156,9 +176,10 @@ private fun ConversationRows(
 /**
  * One frame-2 two-line row (12/16 padding, 16dp gaps): the shared [LetterAvatar] (40dp), the partner display
  * name + [PremiumBadgeIcon] over the `@username`, and the trailing last-message time ([relativeDayTimeLabel]).
- * The list wire carries `last_message_at` but not the message text, so the second line is the handle; the
- * per-conversation unread count waits on #272. Also the share-to-chat picker's row ([ConversationPickerScreen]),
- * so both lists show the same identity treatment. [clock] is the time label's "today".
+ * The list wire carries `last_message_at` but not the message text, so the second line is the handle. An unread
+ * row (`chat-unread-badge`, frame 2) turns the time `primary` + bold and adds the count [Badge] under it. Also the
+ * share-to-chat picker's row ([ConversationPickerScreen]), so both lists show the same identity and badge
+ * treatment. [clock] is the time label's "today".
  */
 @Composable
 internal fun ConversationRowItem(
@@ -205,13 +226,38 @@ internal fun ConversationRowItem(
                 )
             }
         }
-        row.lastMessageAtIso?.let { iso ->
-            Text(
-                text = relativeDayTimeLabel(iso, clock.now()),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag(CONVERSATION_ROW_TIME_TAG),
-            )
+        val unread = row.unreadCount > 0
+        if (row.lastMessageAtIso != null || unread) {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.lastMessageAtIso?.let { iso ->
+                    Text(
+                        text = relativeDayTimeLabel(iso, clock.now()),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (unread) FontWeight.Bold else null,
+                        color = if (unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag(CONVERSATION_ROW_TIME_TAG),
+                    )
+                }
+                if (unread) UnreadBadge(row.unreadCount)
+            }
         }
+    }
+}
+
+/** Frame 2's `.count` pill: the M3 [Badge] in brand primary, announced as "N pesan belum dibaca" (the PostCard
+ *  count idiom: the description replaces the bare number in the spoken label). */
+@Composable
+private fun UnreadBadge(count: Int) {
+    val description = stringResource(Res.string.chat_unread_count_a11y, count)
+    Badge(
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        modifier = Modifier.testTag(CONVERSATION_ROW_UNREAD_TAG).semantics { contentDescription = description },
+    ) {
+        // Frame 2's .count is 11px w700; the M3 Badge's own labelSmall carries the size, the weight is the frame's.
+        Text(
+            text = if (count > UNREAD_BADGE_MAX) stringResource(Res.string.chat_unread_overflow) else count.toString(),
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
