@@ -7,6 +7,7 @@ import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldBeIn
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -79,8 +80,9 @@ class AdminCacheControlTest : StringSpec({
             gated.map { it.key } shouldContainAll
                 listOf("GET /admin/", "POST /admin/logout", "GET /admin/users/{id}", "GET /admin/blocks")
 
-            // GETs also as an HTMX fragment; state-changing verbs go without a CSRF token,
-            // so they stop at the 403 gate and the walk changes no state.
+            // GETs also as an HTMX fragment; state-changing verbs go without a CSRF token, so they
+            // stop at the CSRF 403 (or at a 404 where the handler rejects the placeholder path id
+            // first, e.g. an unknown wordlist slug) and the walk changes no state.
             assertSoftly {
                 for (endpoint in gated) {
                     val htmxVariants = if (endpoint.method == HttpMethod.Get) listOf(false, true) else listOf(false)
@@ -97,7 +99,7 @@ class AdminCacheControlTest : StringSpec({
                             }
                         withClue("${endpoint.key} (htmx=$htmx) answered ${res.status}") {
                             res.cacheControl() shouldBe listOf(AdminAuthProvider.NO_STORE)
-                            if (endpoint.method != HttpMethod.Get) res.status shouldBe HttpStatusCode.Forbidden
+                            if (endpoint.method != HttpMethod.Get) res.status shouldBeIn REJECTED_BEFORE_ANY_WRITE
                         }
                     }
                 }
@@ -192,6 +194,9 @@ private fun String.isCode(): Boolean = trimStart().let { !it.startsWith("//") &&
 
 /** `staticResources`' own transparent child selector (internal to Ktor, so matched by name). */
 private const val STATIC_CONTENT_SELECTOR = "io.ktor.server.http.content.TailcardSelector"
+
+/** How a state-changing route answers the walk's tokenless request: CSRF gate, or path id parse. */
+private val REJECTED_BEFORE_ANY_WRITE = listOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound)
 
 /** Placeholder for every `{param}`: a well-formed id that matches no row. */
 private val PLACEHOLDER_ID: UUID = UUID.fromString("00000000-0000-4000-8000-000000000660")

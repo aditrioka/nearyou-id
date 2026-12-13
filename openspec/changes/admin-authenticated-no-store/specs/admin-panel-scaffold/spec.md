@@ -25,7 +25,7 @@ Some browsers can still restore a page from the back/forward cache despite `no-s
 #### Scenario: Every authenticated admin route answers no-store
 
 - **GIVEN** an authenticated session
-- **WHEN** the client requests every route registered inside the `authenticate(ADMIN_AUTH_NAME)` block: each GET as a full page and as an HTMX fragment (`HX-Request: true`), and each state-changing route without a CSRF token (answered `403` by the CSRF gate)
+- **WHEN** the client requests every route registered inside the `authenticate(ADMIN_AUTH_NAME)` block: each GET as a full page and as an HTMX fragment (`HX-Request: true`), and each state-changing route without a CSRF token (answered `403` by the CSRF gate, or `404` where the handler rejects the placeholder path id first)
 - **THEN** each response SHALL carry exactly one `Cache-Control` header, with the value `no-store`, whatever its status
 
 #### Scenario: A role-gate rejection carries no-store

@@ -11,7 +11,7 @@
 
 ## 2. Tests (`AdminCacheControlTest`; every scenario has one)
 
-- [x] 2.1 "Every authenticated admin route answers no-store": walk `RoutingRoot.getAllRoutes()`. Request each gated route with a valid session (GET as page + HTMX fragment, state-changing verbs without a CSRF token, asserted `403`) and assert exactly `["no-store"]`. Unknown selectors fail the walk.
+- [x] 2.1 "Every authenticated admin route answers no-store": walk `RoutingRoot.getAllRoutes()`. Request each gated route with a valid session (GET as page + HTMX fragment, state-changing verbs without a CSRF token, asserted `403`, or `404` for a path id rejected first) and assert exactly `["no-store"]`. Unknown selectors fail the walk.
 - [x] 2.2 "The logout redirect carries no-store": `POST /admin/logout` with a valid CSRF token gets a 302 to `/admin/login` with `no-store`.
 - [x] 2.3 "Only the reviewed admin routes sit outside the session gate": the ungated set equals `GET /admin`, `GET /admin/login`, `POST /admin/login`, `GET /admin/static/{...}`.
 - [x] 2.4 "The bare redirect and the static assets keep their caching": `GET /admin` and `/admin/static/admin.js` carry no `no-store`.
