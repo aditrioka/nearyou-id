@@ -32,8 +32,9 @@ data class MatchResult(
  *  - **Case-insensitive** — content and keywords are lowercased with `Locale.forLanguageTag("id")`
  *    before comparison so Indonesian text is folded correctly + non-ASCII diacritics are preserved.
  *  - **Word-boundary-aware** — a keyword's match span MUST be flanked on both sides by either
- *    start-of-string / end-of-string OR one of the boundary chars
- *    `whitespace | . , ! ? ; : ( ) [ ] { }`. Adjacent / overlapping matches form a "chain"
+ *    start-of-string / end-of-string OR a boundary: any code point that is not a letter, a digit /
+ *    number or a combining mark (whitespace, punctuation incl. `_ - ' "`, symbols incl. `# @ / *`,
+ *    emoji; #685). Adjacent / overlapping matches form a "chain"
  *    whose outer boundaries are checked once for the whole chain (so `"abcd"` matches both
  *    `"abc"` and `"bcd"` because the chain `[0,3]` has start-of-string + end-of-string;
  *    `"xabcdy"` matches neither).
@@ -50,21 +51,6 @@ data class MatchResult(
  */
 object KeywordMatcher {
     private val ID_LOCALE: Locale = Locale.forLanguageTag("id")
-
-    /**
-     * Boundary characters per `### Requirement: KeywordMatcher is a pure-Kotlin
-     * Aho-Corasick engine in :core:domain` § "Word-boundary-aware". Whitespace
-     * uses `Char.isWhitespace()` at boundary-check time (covers space, tab, CR,
-     * LF, etc.); punctuation set is the explicit list from the spec
-     * (`[.,!?;:()[]{}]`) plus hyphen (`-`) — hyphen is a boundary because
-     * Indonesian uses hyphen to delimit reduplicated compounds like
-     * `"kata-kata"` (= "words"), and the spec scenario "Multiple distinct
-     * matches" expects each `"kata"` in `"kata-kata"` to match as a separate
-     * word. The hyphen addition is consistent with the scenario's intent
-     * even though it is not enumerated in the spec's prose list.
-     */
-    private val BOUNDARY_PUNCTUATION: Set<Char> =
-        setOf('.', ',', '!', '?', ';', ':', '(', ')', '[', ']', '{', '}', '-')
 
     private val EMPTY_RESULT = MatchResult(matchedKeywords = emptyList(), matchCount = 0)
 
@@ -205,15 +191,30 @@ object KeywordMatcher {
         loweredKeywords: List<String>,
         emitted: LinkedHashSet<String>,
     ) {
-        val leftOk = chainStart == 0 || isBoundary(loweredContent[chainStart - 1])
-        val rightOk = chainMaxEnd == loweredContent.length - 1 || isBoundary(loweredContent[chainMaxEnd + 1])
+        val leftOk = chainStart == 0 || isBoundary(Character.codePointBefore(loweredContent, chainStart))
+        val rightOk = chainMaxEnd == loweredContent.length - 1 || isBoundary(Character.codePointAt(loweredContent, chainMaxEnd + 1))
         if (!leftOk || !rightOk) return
         for (m in chainBuffer) {
             emitted.add(loweredKeywords[m.keywordIdx])
         }
     }
 
-    private fun isBoundary(c: Char): Boolean = c.isWhitespace() || c in BOUNDARY_PUNCTUATION
+    /**
+     * `### Requirement: KeywordMatcher is a pure-Kotlin Aho-Corasick engine in :core:domain` §
+     * "Word-boundary-aware" (#685): a word is letters (`L*`), digits / numbers (`N*`) and combining
+     * marks (`M*`); every other code point ends it. Checked per code point, so an emoji outside the
+     * BMP is one boundary rather than two surrogate halves. Digits stay word characters, so `"kata2"`
+     * (reduplication shorthand) and `"500ml"` are single words.
+     */
+    private fun isBoundary(codePoint: Int): Boolean =
+        when (Character.getType(codePoint).toByte()) {
+            Character.UPPERCASE_LETTER, Character.LOWERCASE_LETTER, Character.TITLECASE_LETTER,
+            Character.MODIFIER_LETTER, Character.OTHER_LETTER,
+            Character.DECIMAL_DIGIT_NUMBER, Character.LETTER_NUMBER, Character.OTHER_NUMBER,
+            Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.COMBINING_SPACING_MARK,
+            -> false
+            else -> true
+        }
 
     private data class RawMatch(val startIdx: Int, val endIdx: Int, val keywordIdx: Int)
 }

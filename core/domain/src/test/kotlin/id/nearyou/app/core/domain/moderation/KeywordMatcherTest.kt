@@ -1,5 +1,6 @@
 package id.nearyou.app.core.domain.moderation
 
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 
@@ -13,7 +14,8 @@ import io.kotest.matchers.shouldBe
  *  - long content × many keywords (no quadratic blowup)
  * plus the invisible-character scenarios (#621): zero-width / format / default-ignorable /
  * control characters inside or around a keyword, or inside a keyword entry, a right-to-left
- * override, or a fullwidth form never hide a match.
+ * override, or a fullwidth form never hide a match; and the word-boundary rule (#685): every
+ * code point that is not a letter, digit / number or combining mark ends a word.
  */
 class KeywordMatcherTest : StringSpec({
 
@@ -224,5 +226,44 @@ class KeywordMatcherTest : StringSpec({
         val result = KeywordMatcher.match("text(foo)more[bar]end{baz}", listOf("foo", "bar", "baz"))
         result.matchedKeywords shouldBe listOf("foo", "bar", "baz")
         result.matchCount shouldBe 3
+    }
+
+    // #685: every code point that is not a letter, digit / number or combining mark is a boundary.
+    val kasar = MatchResult(matchedKeywords = listOf("kasar"), matchCount = 1)
+    val none = MatchResult(matchedKeywords = emptyList(), matchCount = 0)
+
+    "A keyword next to quotes, #, @, /, _, emoji or other symbols matches (#685)" {
+        val contents =
+            listOf(
+                "kata \"kasar\" itu", "\u201Ckasar\u201D", "'kasar'", "\u00ABkasar\u00BB",
+                "#kasar", "@kasar", "kasar/bodoh", "lihat contoh.id/berita/kasar", "cari?q=kasar&x=1",
+                "kasar\uD83D\uDE21", "\uD83D\uDE21kasar", "*kasar*", "_kasar_", "~kasar~", "<kasar>",
+                "kasar+", "kasar=", "kasar|", "kasar%", "kasar\$", "kasar\u2026", "kasar\u00BF",
+            )
+        for (content in contents) {
+            withClue(content) { KeywordMatcher.match(content, listOf("kasar")) shouldBe kasar }
+        }
+    }
+
+    "The accepted false-positive side: a handle or username segment that is the keyword matches (#685)" {
+        for (content in listOf("halo @si_kasar", "x_kasar", "kasar_banget", "kasar.id", "https://contoh.id/kasar")) {
+            withClue(content) { KeywordMatcher.match(content, listOf("kasar")) shouldBe kasar }
+        }
+    }
+
+    "Letters, digits and combining marks stay inside the word: no match (#685)" {
+        // Digits are word characters, so the reduplication shorthand "kasar2" and codes like "kasar123" are one
+        // word; a suffix or prefix keeps the keyword inside a longer word; a combining mark belongs to its letter.
+        for (content in listOf("kasar2", "kasar123", "2kasar", "kasarnya", "sikasar", "kasar\u20DD", "kasar\u0E31")) {
+            withClue(content) { KeywordMatcher.match(content, listOf("kasar")) shouldBe none }
+        }
+        // A letter from another script is a letter too.
+        KeywordMatcher.match("kasar\u0434", listOf("kasar")) shouldBe none
+    }
+
+    "Hyphenated reduplication still splits into words (#685 leaves the hyphen a boundary)" {
+        KeywordMatcher.match("kasar-kasar", listOf("kasar")) shouldBe kasar
+        KeywordMatcher.match("kata-kata", listOf("kata", "kata-kata")) shouldBe
+            MatchResult(matchedKeywords = listOf("kata", "kata-kata"), matchCount = 2)
     }
 })
