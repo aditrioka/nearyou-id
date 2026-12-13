@@ -54,7 +54,7 @@ The queue arm's `action_type = 'moderation_queue_resolved'` filter keeps both ou
 - The direct arm `(target_type, target_id)` is served by V16 `admin_actions_target_idx`.
 - The queue arm `(after_state ->> 'user_id') = ?` is a strict-operator clause, so the planner proves it implies the V41 partial predicate `IS NOT NULL`. It is served by `admin_actions_after_user_idx`. The `action_type` / `resolution` conjuncts are rechecks on the bitmap heap scan.
 
-The test plans `MODERATION_ACTIONS_PREDICATE`, the exact production text, with `enable_seqscan` and `enable_indexscan` off (the `UserProfileHistoryTest` technique). Because both arms also filter `action_type`, V16's `admin_actions_type_idx` competes as a bitmap source and can tie on a near-empty table, so the test drops it inside its rolled-back transaction (the #631 precedent). It expects `BitmapOr`, both index names, and no `Seq Scan on admin_actions_log`.
+The test plans `DATA_EXPORT_MODERATION_ACTIONS_PREDICATE`, the exact production text, with `enable_seqscan` and `enable_indexscan` off (the `UserProfileHistoryTest` technique). Because both arms also filter `action_type`, V16's `admin_actions_type_idx` competes as a bitmap source and can tie on a near-empty table, so the test drops it inside its rolled-back transaction (the #631 precedent). It expects `BitmapOr`, both index names, and no `Seq Scan on admin_actions_log`.
 
 ### D6 — Direct arm is an allowlist too (operator decision 2026-12-13, option A)
 

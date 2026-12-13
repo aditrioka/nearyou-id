@@ -92,6 +92,7 @@ data class BlockExportRow(
  * A chat message the user sent OR received — CSV. Peer id is HMAC-hashed. A message an admin
  * redacted carries `content = null` + `redacted = true` for BOTH participants (#659, matching the
  * chat data plane); the redacted text is masked in SQL and never leaves the database here.
+ * A currently shadow-banned peer's messages are withheld from the recipient (data plane rule).
  */
 data class ChatMessageExportRow(
     val conversationId: UUID,
@@ -189,7 +190,8 @@ data class DataExportBundle(
  * admin-audit, CSAM, `rejected_identifiers`, the `users.is_shadow_banned` column itself, and any
  * shadow-ban moderation entry (both moderation-action arms are allowlists — see
  * [gatherModerationActions]). A chat message an admin redacted is exported NULL-masked with a
- * `redacted` marker for both participants (#659).
+ * `redacted` marker for both participants (#659), and a currently shadow-banned peer's messages
+ * are withheld from the recipient, as in the chat data plane.
  */
 @AllowRawPostsRead(
     "data export own-content — the requester's own posts/replies incl. auto-hidden + " +
@@ -417,7 +419,7 @@ class DataExportGatherRepository(
             )
         }
 
-    // Moderation actions APPLIED to the user. Two allowlisted arms (MODERATION_ACTIONS_PREDICATE):
+    // Moderation actions APPLIED to the user. Two allowlisted arms (DATA_EXPORT_MODERATION_ACTIONS_PREDICATE):
     // a direct enforcement action (target_type='user', DIRECT_ENFORCEMENT_ACTIONS) and a
     // report-queue author enforcement keyed to the queue row whose after_state.user_id names the
     // user (#604; the #496 convention, V41 index). shadow_ban_author, user_shadow_(un)banned,
@@ -509,7 +511,7 @@ class DataExportGatherRepository(
             }
         }
 
-    internal companion object {
+    private companion object {
         const val SQL_EMAIL = "SELECT email FROM users WHERE id = ?"
 
         const val SQL_PROFILE =
@@ -631,41 +633,16 @@ class DataExportGatherRepository(
              ORDER BY created_at ASC
             """
 
-        const val QUEUE_RESOLVED_ACTION = "moderation_queue_resolved"
-
-        /** Report-queue author resolutions that reach the export → the direct-action label. */
-        val QUEUE_ENFORCEMENT_LABELS =
-            mapOf(
-                QueueResolution.SUSPEND_AUTHOR_7D.wire to "user_suspended",
-                QueueResolution.BAN_AUTHOR.wire to "user_banned",
-            )
-
-        /** Direct admin actions that are moderation applied to the user (operator decision,
-         *  #604 option A). Allowlist: admin bookkeeping, `csam_takedown`, shadow entries and any
-         *  future audit type stay out until deliberately added here. */
-        val DIRECT_ENFORCEMENT_ACTIONS = listOf("user_warned", "user_suspended", "user_banned", "user_unbanned")
-
-        /** The two moderation-action arms (both bound to the user id). Exposed so the
-         *  index-served test plans exactly this predicate against `admin_actions_log`. */
-        val MODERATION_ACTIONS_PREDICATE =
-            """
-            (target_type = 'user' AND target_id = ?
-                AND action_type IN (${DIRECT_ENFORCEMENT_ACTIONS.joinToString { "'$it'" }}))
-            OR ((after_state ->> 'user_id') = ?
-                AND action_type = '$QUEUE_RESOLVED_ACTION'
-                AND (after_state ->> 'resolution') IN (${QUEUE_ENFORCEMENT_LABELS.keys.joinToString { "'$it'" }}))
-            """.trimIndent()
-
         // Applied-to-user actions. Both arms are allowlists, so shadow entries (direct or
         // queue) can't match; the trailing guard is belt-and-suspenders for the stealth invariant.
         val SQL_MODERATION_ACTIONS =
             """
             SELECT action_type, after_state ->> 'resolution' AS resolution, created_at
               FROM admin_actions_log
-             WHERE ($MODERATION_ACTIONS_PREDICATE)
+             WHERE ($DATA_EXPORT_MODERATION_ACTIONS_PREDICATE)
                AND action_type NOT ILIKE '%shadow%'
              ORDER BY created_at ASC
-            """.trimIndent()
+            """
 
         // Session history — sourced from login_events (login-history-tracking), 90-day window
         // (NOW() in WHERE is fine here: not a partial index). INET columns cast to text so the
@@ -689,3 +666,29 @@ class DataExportGatherRepository(
             """
     }
 }
+
+// Moderation-action allowlists (#604). File-level so only the predicate is visible beyond this
+// file (the index-served test plans it). Declaration order matters: each val reads the ones above.
+private const val QUEUE_RESOLVED_ACTION = "moderation_queue_resolved"
+
+/** Report-queue author resolutions that reach the export → the direct-action label. */
+private val QUEUE_ENFORCEMENT_LABELS =
+    mapOf(
+        QueueResolution.SUSPEND_AUTHOR_7D.wire to "user_suspended",
+        QueueResolution.BAN_AUTHOR.wire to "user_banned",
+    )
+
+/** Direct admin actions that are moderation applied to the user (operator decision,
+ *  #604 option A). Allowlist: admin bookkeeping, `csam_takedown`, shadow entries and any
+ *  future audit type stay out until deliberately added here. */
+private val DIRECT_ENFORCEMENT_ACTIONS = listOf("user_warned", "user_suspended", "user_banned", "user_unbanned")
+
+/** The two moderation-action arms (both bound to the user id). */
+internal val DATA_EXPORT_MODERATION_ACTIONS_PREDICATE =
+    """
+    (target_type = 'user' AND target_id = ?
+        AND action_type IN (${DIRECT_ENFORCEMENT_ACTIONS.joinToString { "'$it'" }}))
+    OR ((after_state ->> 'user_id') = ?
+        AND action_type = '$QUEUE_RESOLVED_ACTION'
+        AND (after_state ->> 'resolution') IN (${QUEUE_ENFORCEMENT_LABELS.keys.joinToString { "'$it'" }}))
+    """.trimIndent()

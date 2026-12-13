@@ -254,7 +254,7 @@ class DataExportArchiveService {
         |  - reports.csv              : laporan yang kamu ajukan (ID target di-hash).
         |  - notifications.csv        : notifikasi yang kamu terima.
         |  - moderation_actions.csv   : tindakan moderasi yang diterapkan ke akun kamu
-        |                               (peringatan, penangguhan, pemblokiran, pemulihan).
+        |                               (peringatan, penangguhan, penonaktifan permanen, pemulihan).
         |                               Hasil banding ada di notifications.csv.
         |  - session_history.csv      : riwayat sesi (90 hari terakhir).
         |  - subscription_history.csv : riwayat langganan Premium.

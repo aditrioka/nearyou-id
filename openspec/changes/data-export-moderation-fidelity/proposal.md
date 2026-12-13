@@ -47,5 +47,5 @@ _None._
 - **Schema**: none. The read reuses V41 `admin_actions_after_user_idx` and V16 `admin_actions_target_idx`.
 - **Wire / mobile / admin**: none. The export is a ZIP produced by the worker. The mobile "Unduh Data Saya" entry only enqueues and reads status (docs/12: no mobile or admin layer is affected).
 - **Pre-#496 queue rows**: queue resolutions logged before V41 carry no `after_state.user_id`, so they don't appear. They are not backfilled because `admin_actions_log` is append-only (V43). All existing data is pre-launch synthetic.
-- **Tests**: new `DataExportModerationFidelityTest` (DB). It drives queue enforcement through the real `ReportResolutionRepository` and chat redaction through the real `ChatRedactionRepository`. It also covers the negative guards, the EXPLAIN index-served assertion and the CSV shape.
+- **Tests**: new `DataExportModerationFidelityTest` (DB). It drives queue enforcement through the real `ReportResolutionRepository` and chat redaction through the real `ChatRedactionRepository`. It also covers the negative guards, the EXPLAIN index-served assertion and the CSV shape. `DataExportWorkerTest` 8.8 now seeds the real queue shape and the direct shadow-ban rows, and its benign row uses the real `user_warned` type.
 - Closes #604. Closes #659.

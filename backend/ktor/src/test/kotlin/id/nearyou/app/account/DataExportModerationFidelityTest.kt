@@ -341,7 +341,7 @@ class DataExportModerationFidelityTest : StringSpec({
                         it.execute("DROP INDEX admin_actions_type_idx")
                     }
                     conn.prepareStatement(
-                        "EXPLAIN SELECT 1 FROM admin_actions_log WHERE ${DataExportGatherRepository.MODERATION_ACTIONS_PREDICATE}",
+                        "EXPLAIN SELECT 1 FROM admin_actions_log WHERE $DATA_EXPORT_MODERATION_ACTIONS_PREDICATE",
                     ).use { ps ->
                         ps.setString(1, user)
                         ps.setString(2, user)

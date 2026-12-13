@@ -51,11 +51,11 @@ The "moderation actions applied to the user" category SHALL be read from `admin_
 
 The queue arm's resolution filter SHALL be an allowlist. `shadow_ban_author`, the content-only resolutions (`keep` / `hide`, which carry no `user_id`), and any resolution not on the list MUST NOT appear.
 
-A queue row SHALL be exported under the label the equivalent direct admin action uses: `suspend_author_7d` → `user_suspended`, `ban_author` → `user_banned`. The export MUST NOT carry `moderation_queue_resolved`, a raw resolution value, or anything else that reveals that a report or the moderation queue triggered the enforcement.
+A queue row SHALL be exported under the label the equivalent direct admin action uses: `suspend_author_7d` → `user_suspended`, `ban_author` → `user_banned`. The moderation-actions file MUST NOT carry `moderation_queue_resolved`, a raw resolution value, or anything else that reveals that a report or the moderation queue triggered the enforcement.
 
-Other audit rows that name the user in `after_state.user_id` are not moderation actions for the export: appeal decisions (`appeal_approved`, `appeal_rejected`) and `deletion_request_expedited` MUST NOT appear. The appeal decision reaches the user through their `appeal_decided` notification in the notifications file.
+Other audit rows that name the user in `after_state.user_id` are not moderation actions for the export: appeal decisions (`appeal_approved`, `appeal_rejected`) and `deletion_request_expedited` MUST NOT appear. The appeal decision reaches the user through their `appeal_decided` notification in the notifications file. A chat redaction (`admin_chat_redaction`) is logged against the message, not the user, and is not a moderation action here either: both participants see it as `redacted = true` in the chat file.
 
-Shadow-ban stealth SHALL hold on every path: no shadow-ban entry appears, whether it is a queue `shadow_ban_author`, a direct `user_shadow_banned`, or the lift of a shadow ban (`user_shadow_unbanned`).
+Shadow-ban stealth SHALL hold on every path: no shadow-ban entry appears, whether it is a queue `shadow_ban_author`, a direct `user_shadow_banned`, or the lift of a shadow ban (`user_shadow_unbanned`). As a backstop, the read SHALL also drop any row whose `action_type` contains `shadow`, so a shadow-ban type added to an allowlist by mistake still stays out.
 
 Each audit row SHALL appear at most once (the two arms are disjoint on `action_type`). Rows are ordered oldest-first. `moderation_actions.csv` SHALL keep exactly the columns `action_type,created_at` (`admin_id` omitted).
 
@@ -109,7 +109,7 @@ The read SHALL be index-served: the direct arm by `admin_actions_target_idx` and
 - **THEN** `moderation_actions.csv` has the header `action_type,created_at`, one data row starting with `user_banned`, and contains neither `moderation_queue` nor `ban_author`
 
 #### Scenario: The moderation-actions read is index-served
-- **WHEN** the production predicate is planned against `admin_actions_log` with sequential and plain index scans disabled
+- **WHEN** the production predicate is planned against `admin_actions_log` with sequential and plain index scans disabled AND the competing `admin_actions_type_idx` dropped inside the rolled-back transaction
 - **THEN** the plan is a `BitmapOr` over `admin_actions_target_idx` and `admin_actions_after_user_idx`, with no `Seq Scan on admin_actions_log`
 
 ### Requirement: Chat export applies the chat data plane redaction and shadow-ban rules
