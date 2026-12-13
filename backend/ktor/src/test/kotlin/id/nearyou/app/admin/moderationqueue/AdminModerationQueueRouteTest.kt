@@ -27,6 +27,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.formUrlEncode
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -71,7 +72,8 @@ class AdminModerationQueueRouteTest : StringSpec({
         targetId: UUID,
         trigger: String,
         status: String = "pending",
-    ): UUID = ReportQueueTestSupport.seedQueueRow(dataSource, targetType, targetId, trigger, status = status)
+        createdAt: Instant? = null,
+    ): UUID = ReportQueueTestSupport.seedQueueRow(dataSource, targetType, targetId, trigger, status = status, createdAt = createdAt)
 
     fun cookie(s: Session) = "${AdminAuthProvider.COOKIE_NAME}=${s.token}"
 
@@ -157,8 +159,31 @@ class AdminModerationQueueRouteTest : StringSpec({
 
     "a malformed cursor falls back to the first page" {
         val s = session()
+        val q = queue("user", user(), "anomaly_detection", createdAt = FAR_FUTURE)
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
-            client.list(s, "?cursor=not-a-cursor").status shouldBe HttpStatusCode.OK
+            val res = client.list(s, "?cursor=not-a-cursor")
+            res.status shouldBe HttpStatusCode.OK
+            res.bodyAsText() shouldContain "id=\"mq-$q\""
+        }
+    }
+
+    "Load older carries the active filters and the cursor; the older page continues without overlap" {
+        val s = session()
+        val rows = (0 until 51).map { i -> queue("user", user(), "anomaly_detection", createdAt = FAR_FUTURE.plusSeconds(i.toLong())) }
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val first = client.list(s, "?status=pending&trigger=anomaly_detection").bodyAsText()
+            val olderUrl =
+                Regex("""class="pagination-older"\s+href="([^"]+)"""").find(first)!!.groupValues[1].replace("&amp;", "&")
+            olderUrl shouldStartWith "/admin/moderation-queue?"
+            olderUrl shouldContain "status=pending"
+            olderUrl shouldContain "trigger=anomaly_detection"
+            olderUrl shouldContain "cursor="
+            val firstPage = rows.filter { first.contains("id=\"mq-$it\"") }
+            firstPage shouldHaveSize 50
+            firstPage.contains(rows.first()) shouldBe false
+            val second = client.list(s, olderUrl.removePrefix("/admin/moderation-queue")).bodyAsText()
+            second shouldContain "id=\"mq-${rows.first()}\""
+            firstPage.none { second.contains("id=\"mq-$it\"") } shouldBe true
         }
     }
 
@@ -333,6 +358,21 @@ class AdminModerationQueueRouteTest : StringSpec({
         audit(q) shouldHaveSize 0
     }
 
+    "keep on a username_flagged row (owned by Username oversight) is rejected in-band; nothing written" {
+        val s = session("owner")
+        val flagged = user()
+        val q = queue("user", flagged, "username_flagged")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val res = client.resolve(s, q, "keep", htmx = true)
+            res.status shouldBe HttpStatusCode.OK
+            val body = res.bodyAsText()
+            body shouldContain "id=\"moderation-queue-table\""
+            body shouldContain "resolved on its own page"
+        }
+        queueState(q).status shouldBe "pending"
+        audit(q) shouldHaveSize 0
+    }
+
     "owner ban_author from this surface bans the author" {
         val s = session("owner")
         val author = user()
@@ -355,6 +395,8 @@ class AdminModerationQueueRouteTest : StringSpec({
             body shouldContain "<html"
             body shouldContain "id=\"moderation-queue-table\""
             body shouldContain "Hide applies only to post or reply targets"
+            // The page renders at the POST URL; the no-JS filter form must still target the listing.
+            body shouldContain "action=\"/admin/moderation-queue\""
         }
         queueState(q).status shouldBe "pending"
         audit(q) shouldHaveSize 0
@@ -402,3 +444,6 @@ private fun card(
     body: String,
     queueId: UUID,
 ): String = body.split("<article").single { it.contains("id=\"mq-$queueId\"") }
+
+/** Newer than any other row in the shared DB, so these rows sort first. */
+private val FAR_FUTURE: Instant = Instant.parse("2098-01-01T00:00:00Z")

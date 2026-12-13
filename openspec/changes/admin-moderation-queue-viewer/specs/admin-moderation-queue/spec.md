@@ -146,6 +146,11 @@ Each card of a `pending` row SHALL render a resolution form posting to `POST /ad
 - **WHEN** the client posts `resolution=ban_author` and `surface=moderation-queue` with `HX-Request: true`
 - **THEN** the response SHALL be the `moderation-queue-table` fragment carrying the ban-tier message AND the row SHALL stay `pending` AND no audit row SHALL be written
 
+#### Scenario: A row owned by another surface is rejected from this surface
+- **GIVEN** an authenticated write-role admin with a valid CSRF token AND a `pending` `username_flagged` row (not listed here, reached by a crafted POST)
+- **WHEN** the client posts `resolution=keep` and `surface=moderation-queue` with `HX-Request: true`
+- **THEN** the response SHALL be the `moderation-queue-table` fragment carrying the owned-elsewhere message AND the row SHALL stay `pending` AND no audit row SHALL be written
+
 #### Scenario: A read_only admin sees the form but cannot resolve
 - **GIVEN** an authenticated `read_only` admin with a valid CSRF token AND a `pending` in-scope row
 - **WHEN** the client posts `resolution=keep` and `surface=moderation-queue`

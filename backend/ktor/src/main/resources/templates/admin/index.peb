@@ -5,10 +5,11 @@
 {% block content %}
 {% import "icons.peb" %}
 {# Operational Dashboard (board frame 3; admin-operational-dashboard spec).
-   Greeting + three quick-link stat cards retained from frame 2
+   Greeting + the three quick-link stat cards retained from frame 2
    (admin-panel-scaffold Req "Scaffold landing renders greeting and live stat
-   cards") + the Moderation queue card (admin-operational-dashboard Req
-   "Moderation-queue quick-link card", placed next to Report queue), plus the operational widgets — posts/signups/reports volume with
+   cards"), with the Moderation queue card placed next to Report queue
+   (admin-operational-dashboard Req "Moderation-queue quick-link card"),
+   then the operational widgets — posts/signups/reports volume with
    per-hour sparklines, top active cities, database size — all read-only
    aggregates (no destructive controls on this page). Widgets whose data
    source does not yet exist (subscription / CSAM / attestation / DAU·MAU /

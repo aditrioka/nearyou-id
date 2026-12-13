@@ -57,6 +57,8 @@ class AdminPanelScaffoldAuthTest : StringSpec({
             body shouldContain "<nav>"
             body shouldContain "data-icon=\"dashboard\""
             body shouldContain "data-icon=\"flag\""
+            // The dashboard card also draws the gavel icon; pin the nav anchor itself.
+            body shouldContain "href=\"/admin/moderation-queue\">"
             body shouldContain "data-icon=\"gavel\""
             body shouldContain "data-icon=\"group\""
             body shouldContain "data-icon=\"block\""

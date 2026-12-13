@@ -1,3 +1,24 @@
+## ADDED Requirements
+
+### Requirement: Queue rows owned by another surface are not resolved here
+
+`POST /admin/moderation-queue/{id}/resolve` SHALL reject, with no write, a pending queue row whose `trigger` is `username_flagged` (resolved only in Username oversight with `accept_flagged_username` / `reject_flagged_username`) or `csam_detected` (the record of an already-enforced CSAM takedown, kept on the CSAM log): the queue row stays `pending`, no target or user is changed, and no `admin_actions_log` row is written. The rejection SHALL be in-band, like the other guard outcomes, with a message naming the owning page. The check SHALL read the trigger under the same `FOR UPDATE` lock as the status, and the trigger set SHALL be the one the `admin-moderation-queue` listing and the dashboard count exclude. When a report's representative queue row has one of these triggers, the report-queue row SHALL render no queue-resolution form, only a pointer to the owning page; the report-decision form is unaffected.
+
+#### Scenario: keep on a username_flagged row is rejected
+- **GIVEN** a write-role session AND a `pending` `username_flagged` queue row on a user
+- **WHEN** the admin POSTs `resolution=keep` to `/admin/moderation-queue/{id}/resolve`
+- **THEN** the response SHALL carry the owned-elsewhere message AND the queue row SHALL stay `pending` AND no `admin_actions_log` row SHALL be written
+
+#### Scenario: An author action on a csam_detected row is rejected
+- **GIVEN** a write-role session AND a `pending` `csam_detected` queue row on a post
+- **WHEN** the admin POSTs `resolution=suspend_author_7d` for it
+- **THEN** the post author SHALL NOT be suspended AND the queue row SHALL stay `pending` AND no `admin_actions_log` row SHALL be written
+
+#### Scenario: The report queue offers no dead-end form
+- **GIVEN** a pending report on a user whose representative `moderation_queue` row is `username_flagged`
+- **WHEN** `GET /admin/reports` is served
+- **THEN** that report's row SHALL render the report-decision form AND SHALL NOT render a queue-resolution form for that queue row AND SHALL render a pointer to Username oversight
+
 ## MODIFIED Requirements
 
 ### Requirement: Content resolutions perform the visibility change

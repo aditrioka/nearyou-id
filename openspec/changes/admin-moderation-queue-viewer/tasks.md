@@ -18,6 +18,7 @@
 - [x] 2.1 `AdminReportResolutionRoute.kt`: when the body carries `surface=moderation-queue`, every outcome re-renders `moderation-queue-table.peb` (HTMX) / 303-redirects to `/admin/moderation-queue?<filters>` on success / re-renders the full page with the message (no-JS); otherwise unchanged.
 - [x] 2.2 `ReportResolutionRepository.kt`: `keep` on `user` / `chat_message` resolves with no enforcement and `after_state = {"resolution":"keep"}`; `hide` there stays `RejectedContentNotApplicable` (message updated to name `hide`).
 - [x] 2.3 `reports-table.peb`: `keep` option label covers both meanings.
+- [x] 2.4 Owned-elsewhere guard (review finding): `resolveQueueItem` rejects `username_flagged` / `csam_detected` rows with no write; `reports-table.peb` renders no queue form for such a representative row, only a pointer; one `OWNED_ELSEWHERE_TRIGGERS` set feeds listing, dashboard count and guard.
 
 ## 3. Dashboard
 
@@ -30,6 +31,7 @@
 - [x] 4.2 Route GET: 200 for owner / admin / moderator / read_only; unauthenticated 302; HTMX fragment has no layout shell; full page has the CSRF hidden field; malformed cursor → first page; `notes` script escaped; filter echo; listing writes no audit row and mutates nothing; bare `POST /admin/moderation-queue` → 404/405.
 - [x] 4.3 Route resolve from this surface: `keep` on an AutoHide post (no-JS 303 to `/admin/moderation-queue`, filters preserved, post visible, one audit row by the acting admin); `hide` on an `area_spam` post (HTMX → this fragment); `keep` on an `anomaly_detection` user (resolved, user unchanged, no notification, audit `after_state` = `{"resolution":"keep"}`); `keep` on a `uu_ite_keyword_match` chat message; `suspend_author_7d` and `shadow_ban_author` from this surface; moderator `ban_author` → in-band tier message on this fragment, row pending, no audit; owner `ban_author` applies; read_only → write-role 403, no write; missing CSRF → 403 + `admin_csrf_violation`; no `surface` field → 303 to `/admin/reports` (unchanged).
 - [x] 4.4 Repository: `keep` on user / chat_message dismiss; `hide` on user still rejected with no write (replaces the old "content resolution on a user target is rejected" test).
+- [x] 4.6 Owned-elsewhere guard: repository rejects `keep` on `username_flagged` and `suspend_author_7d` on `csam_detected` with no write; route rejection rendered on this surface; report queue renders no queue form for a `username_flagged` representative row. Route-level "Load older" keeps filters + cursor with no overlap; the no-JS filter form targets the listing.
 - [x] 4.5 Dashboard: the card counts pending in-scope rows only (excludes resolved, `username_flagged`, `csam_detected`) and links to `?status=pending`; zero-state.
 
 ## 5. Docs + board

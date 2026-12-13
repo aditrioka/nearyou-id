@@ -126,9 +126,14 @@ class ModerationQueueListRepository(
         /**
          * Triggers owned by a dedicated surface (design D3): `username_flagged`
          * resolves only in Username oversight; `csam_detected` records an
-         * already-enforced fixed-policy takedown. A fixed literal, not a filter.
+         * already-enforced fixed-policy takedown. The listing and the dashboard
+         * count exclude them, and the shared resolve endpoint rejects them, all
+         * from this one set.
          */
-        const val EXCLUDED_TRIGGERS_SQL = "('username_flagged', 'csam_detected')"
+        val OWNED_ELSEWHERE_TRIGGERS: Set<String> = setOf("username_flagged", "csam_detected")
+
+        /** [OWNED_ELSEWHERE_TRIGGERS] as a fixed SQL `NOT IN` literal, not a filter. */
+        val EXCLUDED_TRIGGERS_SQL: String = OWNED_ELSEWHERE_TRIGGERS.joinToString(", ", "(", ")") { "'$it'" }
     }
 }
 

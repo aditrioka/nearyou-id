@@ -4,6 +4,7 @@ import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.moderation.BanPrimitives
 import id.nearyou.app.admin.moderation.SuspendEnforcement
 import id.nearyou.app.admin.moderation.UserModerationRepository
+import id.nearyou.app.admin.moderationqueue.ModerationQueueListRepository
 import id.nearyou.app.admin.ratelimit.DestructiveActionRateLimiter
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -129,6 +130,9 @@ class ReportResolutionRepository(
      * resolves with no enforcement and an `after_state` of just the resolution.
      *
      * Guard / rejection outcomes write NOTHING (the queue stays `pending`):
+     *  - a `username_flagged` / `csam_detected` row (owned by Username oversight /
+     *    the CSAM log, admin-moderation-queue design D3) →
+     *    [QueueResolutionOutcome.RejectedOwnedElsewhere];
      *  - `hide` on a non-`{post,reply}` target →
      *    [QueueResolutionOutcome.RejectedContentNotApplicable];
      *  - an author action whose author can't be resolved (hard-deleted target) →
@@ -161,6 +165,10 @@ class ReportResolutionRepository(
                 if (queue.status != STATUS_PENDING) {
                     conn.rollback()
                     return QueueResolutionOutcome.NoOpAlreadyResolved
+                }
+                if (queue.trigger in ModerationQueueListRepository.OWNED_ELSEWHERE_TRIGGERS) {
+                    conn.rollback()
+                    return QueueResolutionOutcome.RejectedOwnedElsewhere
                 }
 
                 // Destructive-action cap (admin-destructive-action-rate-limit):
@@ -323,7 +331,7 @@ class ReportResolutionRepository(
         queueId: UUID,
     ): QueueRow? =
         conn.prepareStatement(
-            "SELECT target_type, target_id, status FROM moderation_queue WHERE id = ? FOR UPDATE",
+            "SELECT target_type, target_id, status, trigger FROM moderation_queue WHERE id = ? FOR UPDATE",
         ).use { ps ->
             ps.setObject(1, queueId)
             ps.executeQuery().use { rs ->
@@ -332,6 +340,7 @@ class ReportResolutionRepository(
                         targetType = rs.getString("target_type"),
                         targetId = rs.getObject("target_id", UUID::class.java),
                         status = rs.getString("status"),
+                        trigger = rs.getString("trigger"),
                     )
                 } else {
                     null
@@ -389,6 +398,7 @@ class ReportResolutionRepository(
         val targetType: String,
         val targetId: UUID,
         val status: String,
+        val trigger: String,
     )
 
     companion object {
@@ -477,6 +487,10 @@ sealed interface QueueResolutionOutcome {
 
     /** No queue row resolves to the id. */
     data object NotFound : QueueResolutionOutcome
+
+    /** A `username_flagged` / `csam_detected` row: it resolves on its own
+     *  surface (Username oversight / CSAM log), never here; no write. */
+    data object RejectedOwnedElsewhere : QueueResolutionOutcome
 
     /** `hide` on a `user`/`chat_message` target (no `is_auto_hidden` column) —
      *  not applicable; no write. (`keep` there dismisses instead.) */

@@ -277,6 +277,26 @@ class AdminReportResolutionRouteTest : StringSpec({
             body shouldContain "name=\"_csrf\""
             body shouldContain "name=\"decision\""
             body shouldContain "name=\"resolution\""
+            // No-JS filter form targets the listing even when rendered at a resolve URL.
+            body shouldContain "action=\"/admin/reports\""
+        }
+    }
+
+    "4.11e a representative username_flagged row renders no queue form, only a pointer to its own page" {
+        val token =
+            run {
+                val admin = seedAdmin()
+                AdminAuthTestSupport.seedSession(dataSource, admin.id)
+            }
+        val flagged = seedUser()
+        val report = seedReport(seedUser(), "user", flagged, reasonNote = "rr-411e")
+        val queue = ReportQueueTestSupport.seedQueueRow(dataSource, "user", flagged, trigger = "username_flagged")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body = client.get("/admin/reports") { header(HttpHeaders.Cookie, cookie(token)) }.bodyAsText()
+            body shouldContain "rr-411e"
+            body shouldContain "action=\"/admin/reports/$report/resolve\""
+            body shouldNotContain "action=\"/admin/moderation-queue/$queue/resolve\""
+            body shouldContain "Queue item resolves on its own page (<a href=\"/admin/username-oversight\">"
         }
     }
 

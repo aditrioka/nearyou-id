@@ -228,6 +228,31 @@ class ReportResolutionRepositoryTest : StringSpec({
         queueAudit(queue) shouldHaveSize 1
     }
 
+    "4.3f keep on a username_flagged row → RejectedOwnedElsewhere, queue stays pending, no audit" {
+        val admin = seedAdmin()
+        val user = seedUser()
+        val queue = seedQueue("user", user, trigger = "username_flagged")
+
+        resolveQueue(queue, QueueResolution.KEEP, admin) shouldBe QueueResolutionOutcome.RejectedOwnedElsewhere
+
+        ReportResolutionTestSupport.loadQueue(dataSource, queue).status shouldBe "pending"
+        queueAudit(queue) shouldHaveSize 0
+    }
+
+    "4.3g suspend on a csam_detected row → RejectedOwnedElsewhere, author untouched, no audit" {
+        val admin = seedAdmin()
+        val author = seedUser()
+        val post = seedPost(author)
+        val queue = seedQueue("post", post, trigger = "csam_detected")
+
+        resolveQueue(queue, QueueResolution.SUSPEND_AUTHOR_7D, admin) shouldBe QueueResolutionOutcome.RejectedOwnedElsewhere
+
+        ReportResolutionTestSupport.loadQueue(dataSource, queue).status shouldBe "pending"
+        ReportResolutionTestSupport.loadUserModeration(dataSource, author) shouldBe
+            ReportResolutionTestSupport.UserModState(isBanned = false, suspendedUntil = null, isShadowBanned = false)
+        queueAudit(queue) shouldHaveSize 0
+    }
+
     // ===================== 4.4 author enforcement ==============================
 
     "4.4a suspend_author_7d suspends the post's author (is_banned + suspended_until) + account_action_applied + audit user_id" {
