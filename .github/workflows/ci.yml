@@ -226,8 +226,9 @@ jobs:
       # comma is NOT a valid separator.
       #
       # `:mobile:app` runs two of its six unit-test variants. Each variant compiles the
-      # whole app and reruns the same tests, so all six cost ~4 min of CPU next to
-      # `:backend:ktor:test`. The two cover every variant difference the tests see:
+      # whole app and reruns the same tests; on #681 the six took ~6 min of the job,
+      # competing for CPU with `:backend:ktor:test`. The two cover every variant
+      # difference the tests see:
       # staging vs non-staging (FirebaseClientConfigTest branches on the flavor),
       # debug vs release (release excludes the Robolectric screen tests and guards that
       # exclude list), and every flavor source set (src/dev, src/staging,
