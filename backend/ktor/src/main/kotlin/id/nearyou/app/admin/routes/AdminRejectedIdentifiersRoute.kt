@@ -5,6 +5,7 @@ import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminCsrfGate
 import id.nearyou.app.admin.auth.AdminPrincipal
 import id.nearyou.app.admin.auth.AdminRoleGate
+import id.nearyou.app.admin.parseAdminDay
 import id.nearyou.app.admin.rejectedidentifiers.ALLOWED_IDENTIFIER_TYPES
 import id.nearyou.app.admin.rejectedidentifiers.ALLOWED_REJECTION_REASONS
 import id.nearyou.app.admin.rejectedidentifiers.AdminRejectedIdentifiersRepository
@@ -25,7 +26,6 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import java.net.URLEncoder
-import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
 
@@ -140,8 +140,8 @@ private suspend fun ApplicationCall.respondRejectedIdentifiersList(
         params["reason"]?.trim()?.take(REASON_MAX)?.takeIf { it in ALLOWED_REJECTION_REASONS }
     val identifierType =
         params["identifier_type"]?.trim()?.take(IDENTIFIER_TYPE_MAX)?.takeIf { it in ALLOWED_IDENTIFIER_TYPES }
-    val from = params["from"]?.trim()?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-    val to = params["to"]?.trim()?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val from = parseAdminDay(params["from"])
+    val to = parseAdminDay(params["to"])
     val cursor = RejectedIdentifiersCursor.decode(params["cursor"])
 
     // Date boundaries interpreted in UTC: `from` inclusive from the start of that

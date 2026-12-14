@@ -5,11 +5,13 @@ import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminCsrfGate
 import id.nearyou.app.admin.auth.AdminPrincipal
 import id.nearyou.app.admin.auth.AdminRoleGate
+import id.nearyou.app.admin.parseAdminDay
 import id.nearyou.app.admin.usernameoversight.FlagResolution
 import id.nearyou.app.admin.usernameoversight.FlagResolveOutcome
 import id.nearyou.app.admin.usernameoversight.FlagRow
 import id.nearyou.app.admin.usernameoversight.FlagsCursor
 import id.nearyou.app.admin.usernameoversight.HistoryCursor
+import id.nearyou.app.admin.usernameoversight.HistoryQuery
 import id.nearyou.app.admin.usernameoversight.HistoryRow
 import id.nearyou.app.admin.usernameoversight.HoldReleaseOutcome
 import id.nearyou.app.admin.usernameoversight.HoldRow
@@ -27,6 +29,7 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import java.net.URLEncoder
+import java.time.ZoneOffset
 import java.util.UUID
 
 /**
@@ -35,11 +38,12 @@ import java.util.UUID
  * INSIDE `authenticate(ADMIN_AUTH_NAME)` so the session middleware gates it.
  *
  *  - `GET` — render the three sections (flagged-candidate queue, read-only
- *    `username_history` viewer with search, 30-day-hold list). Available to ANY
- *    authenticated admin role (matching `adminReportQueue` / `adminReservedUsernames`;
- *    write controls render only for write-capable roles). Lenient `q` /
- *    `flags_cursor` / `history_cursor` parsing (malformed → first page / ignored,
- *    never 4xx/5xx). Dual-mode: HTMX fragment vs full page extending the base layout.
+ *    `username_history` viewer with search + `user` / `from` / `to` filters,
+ *    30-day-hold list). Available to ANY authenticated admin role (matching
+ *    `adminReportQueue` / `adminReservedUsernames`; write controls render only for
+ *    write-capable roles). Lenient `q` / `user` / `from` / `to` / `flags_cursor` /
+ *    `history_cursor` parsing (malformed → first page / ignored, never 4xx/5xx).
+ *    Dual-mode: HTMX fragment vs full page extending the base layout.
  *  - `POST /flags/{queue_id}/resolve` + `POST /holds/{history_id}/release` —
  *    state-changing, so each follows the gate order from [adminReportResolution]:
  *    CSRF FIRST ([AdminCsrfGate.validateCsrf] → 403 + `admin_csrf_violation`), THEN
@@ -158,7 +162,8 @@ private suspend fun ApplicationCall.respondWriteSuccess(
 
 /**
  * Render the oversight page: query the three sections (flagged queue + history with
- * the active `q`/cursors from the query string; holds), then respond with the
+ * the active `q` / `user` / `from` / `to` filters and cursors from the query string;
+ * holds), then respond with the
  * `username-oversight-table.peb` fragment for an `HX-Request` or the full
  * `username-oversight.peb` page otherwise. [message] surfaces an in-band outcome.
  */
@@ -169,36 +174,49 @@ private suspend fun ApplicationCall.respondOversight(
 ) {
     val params = request.queryParameters
     val rawSearch = params["q"]?.trim()?.takeIf { it.isNotEmpty() }?.take(SEARCH_MAX)
+    // user: a single-account lookup (the deletion / data-export / privacy-flip queue
+    // convention). Blank → ignored. UUID-shaped → user_id; otherwise an exact
+    // case-insensitive CURRENT-handle match, capped ABOVE the 60-char column so a
+    // legitimate handle still matches while an over-long value matches nothing.
+    val rawUser = params["user"]?.trim()?.takeIf { it.isNotEmpty() }
+    val userId = rawUser?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+    val username = if (rawUser != null && userId == null) rawUser.take(USER_MAX) else null
+    // from/to: UTC days (admin-actions-log-viewer convention) — `from` inclusive from
+    // 00:00Z, `to` inclusive of the whole day via `< to + 1 day`. Unparseable → ignored.
+    val from = parseAdminDay(params["from"])
+    val to = parseAdminDay(params["to"])
     val flagsCursor = FlagsCursor.decode(params["flags_cursor"])
     val historyCursor = HistoryCursor.decode(params["history_cursor"])
 
     val flagsPage = repo.listPendingFlags(flagsCursor)
-    val historyPage = repo.listHistory(rawSearch, historyCursor)
+    val historyPage =
+        repo.listHistory(
+            HistoryQuery(
+                q = rawSearch,
+                userId = userId,
+                username = username,
+                fromInclusive = from?.atStartOfDay(ZoneOffset.UTC)?.toInstant(),
+                toExclusive = to?.plusDays(1)?.atStartOfDay(ZoneOffset.UTC)?.toInstant(),
+                cursor = historyCursor,
+            ),
+        )
     val holds = repo.listHolds()
 
     val principal = principal<AdminPrincipal>()
     val canWrite = principal?.role in AdminRoleGate.WRITE_ROLES
 
-    // "Older" links preserve the OTHER section's state (search + the other
-    // cursor), so paging one list never resets the other.
-    val flagsOlderUrl =
-        flagsPage.nextCursor?.let { next ->
-            oversightUrl(
-                buildList {
-                    add("flags_cursor" to next.encode())
-                    rawSearch?.let { add("q" to it) }
-                },
-            )
+    // The active history filters, canonical post-parse: echoed into the form +
+    // chips, and carried by BOTH "older" links so paging either list keeps them.
+    // An older link carries only its own cursor: paging one list restarts the other.
+    val activeFilters =
+        buildList {
+            rawSearch?.let { add("q" to it) }
+            (userId?.toString() ?: username)?.let { add("user" to it) }
+            from?.let { add("from" to it.toString()) }
+            to?.let { add("to" to it.toString()) }
         }
-    val historyOlderUrl =
-        historyPage.nextCursor?.let { next ->
-            oversightUrl(
-                buildList {
-                    add("history_cursor" to next.encode())
-                    rawSearch?.let { add("q" to it) }
-                },
-            )
-        }
+    val flagsOlderUrl = flagsPage.nextCursor?.let { oversightUrl(listOf("flags_cursor" to it.encode()) + activeFilters) }
+    val historyOlderUrl = historyPage.nextCursor?.let { oversightUrl(listOf("history_cursor" to it.encode()) + activeFilters) }
 
     val model =
         buildMap<String, Any> {
@@ -209,7 +227,7 @@ private suspend fun ApplicationCall.respondOversight(
             put("holds", holds.map { it.toViewMap() })
             put("hasHolds", holds.isNotEmpty())
             put("canWrite", canWrite)
-            put("search", rawSearch ?: "")
+            put("filters", activeFilters.toMap())
             put("flagResolveCap", id.nearyou.app.admin.ratelimit.UsernameOversightActionRateLimiter.FLAG_RESOLVE_CAP)
             put("holdReleaseCap", id.nearyou.app.admin.ratelimit.UsernameOversightActionRateLimiter.HOLD_RELEASE_CAP)
             flagsOlderUrl?.let { put("flagsOlderUrl", it) }
@@ -285,6 +303,7 @@ private fun HoldRow.toViewMap(): Map<String, Any> {
 private const val HX_REQUEST = "HX-Request"
 private const val FIELD_RESOLUTION = "resolution"
 private const val SEARCH_MAX = 30
+private const val USER_MAX = 100 // above the 60-char username column, never truncated into the matchable range
 
 // English-only informational messages (matching the existing admin templates).
 private const val MSG_INVALID_ID = "Invalid id."

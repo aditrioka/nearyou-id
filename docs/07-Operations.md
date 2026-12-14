@@ -72,7 +72,7 @@ Direct SQL console access is never exposed to admin users — every administrati
   - Every add/edit/remove writes an `admin_actions_log` row with `action_type` in `{'reserved_username_added', 'reserved_username_edited', 'reserved_username_removed'}`
   - Rate limit: 100 add/edit/remove per hour per admin
 - **Premium Username Change Oversight**:
-  - Read-only `username_history` viewer (filter by user, date range; search by old/new username)
+  - Read-only `username_history` viewer (filter by user, date range; search by old/new username) — **SHIPPED** (`admin-premium-username-oversight` + `admin-username-history-filters`): `q` (old/new handle substring), `user` (UUID, or the account's current handle, exact and case-insensitive) and `from`–`to` (UTC days, `to` inclusive), composed with AND, parsed leniently and kept across both "Load older" links
   - Surfaces `moderation_queue` entries with `trigger = 'username_flagged'` (profanity/UU ITE candidate rejections) for admin awareness + anomaly pattern detection
   - Resolution actions write back to `moderation_queue.resolution`: `accept_flagged_username` (override — candidate passes on re-submit) or `reject_flagged_username` (confirms the automated block); rate-limited 10/hour per admin; both write `admin_actions_log`
   - Manual release: force-release an old handle from the 30-day hold before `released_at` (edge case: impersonation complaint against a legitimately released handle); rate-limited 5/hour per admin, audit logged

@@ -101,7 +101,7 @@ class AdminUsernameOversightRouteTest : StringSpec({
             res.status shouldBe HttpStatusCode.OK
             val body = res.bodyAsText()
             body shouldContain "No pending flagged candidates."
-            body shouldContain "No username history matches the current search."
+            body shouldContain "No username history matches the current filters."
             body shouldContain "No handles are currently under hold."
         }
     }
@@ -774,5 +774,408 @@ class AdminUsernameOversightRouteTest : StringSpec({
         }
         UsernameOversightTestSupport.auditCount(dataSource, adminA.id, "username_hold_released") shouldBe 1
         UsernameOversightTestSupport.auditCount(dataSource, adminB.id, "username_hold_released") shouldBe 0
+    }
+
+    // ====================================================================
+    // admin-username-history-filters — `user` + `from`/`to` on the history viewer
+    // (tasks.md §2.1 filtering, §2.2 lenient parsing, §2.3 carry-over). The history
+    // list is GLOBAL, so every assertion targets run-unique handles inside the
+    // history card only (the holds + flagged sections render handles too).
+    // ====================================================================
+
+    suspend fun io.ktor.client.HttpClient.oversight(
+        query: String,
+        token: String,
+    ) = get("/admin/username-oversight?$query") { header(HttpHeaders.Cookie, cookie(token)) }
+
+    fun runTok(): String = UUID.randomUUID().toString().replace("-", "").take(8)
+
+    fun historySection(body: String): String = body.substringAfter("username_history (read-only)").substringBefore("30-day hold")
+
+    fun enc(v: String): String = java.net.URLEncoder.encode(v, Charsets.UTF_8)
+
+    fun olderHref(
+        body: String,
+        cursorParam: String,
+    ): String = Regex("href=\"(/admin/username-oversight\\?$cursorParam=[^\"]+)\"").find(body)!!.groupValues[1].replace("&amp;", "&")
+
+    fun seedHist(
+        userId: UUID,
+        old: String,
+        changedAt: Instant = Instant.now(),
+    ): UUID =
+        UsernameOversightTestSupport.seedHistory(
+            dataSource,
+            userId,
+            oldUsername = old,
+            newUsername = "n_$old",
+            changedAt = changedAt,
+            // released_at = changed_at − 1 s: past for any past changed_at, so such rows stay out of the holds list
+            releasedAt = changedAt.minusSeconds(1),
+        )
+
+    fun historyRowCount(): Int =
+        dataSource.connection.use { c ->
+            c.createStatement().use { st ->
+                st.executeQuery("SELECT COUNT(*) FROM username_history").use { rs ->
+                    rs.next()
+                    rs.getInt(1)
+                }
+            }
+        }
+
+    "F2.1 — user filter by username matches the current handle case-insensitively" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val t = runTok()
+        val a = seedUser(username = "ufa_${t}_kopi")
+        val b = seedUser(username = "ufb_$t")
+        seedHist(a, "ha$t")
+        seedHist(b, "hb$t")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val res = client.oversight("user=UFA_${t}_KOPI", token)
+            res.status shouldBe HttpStatusCode.OK
+            val hist = historySection(res.bodyAsText())
+            hist shouldContain "ha$t"
+            hist shouldNotContain "hb$t"
+        }
+    }
+
+    "F2.1 — user filter by UUID matches user_id" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val t = runTok()
+        val a = seedUser()
+        val b = seedUser()
+        seedHist(a, "ha$t")
+        seedHist(b, "hb$t")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val hist =
+                historySection(client.oversight("user=$a", token).bodyAsText())
+            hist shouldContain "ha$t"
+            hist shouldNotContain "hb$t"
+        }
+    }
+
+    "F2.1 — user filter is an exact match, not a substring" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val t = runTok()
+        val a = seedUser(username = "ufx_${t}_kopi")
+        seedHist(a, "hx$t")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val res = client.oversight("user=ufx_$t", token)
+            res.status shouldBe HttpStatusCode.OK
+            historySection(res.bodyAsText()) shouldNotContain "hx$t"
+        }
+    }
+
+    "F2.1 — a user filter matching no account renders the empty state (200)" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val res = client.oversight("user=no_such_account_${runTok()}", token)
+            res.status shouldBe HttpStatusCode.OK
+            historySection(res.bodyAsText()) shouldContain "No username history matches the current filters."
+        }
+    }
+
+    "F2.1 — from/to bound changed_at by whole UTC days" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val t = runTok()
+        val u = seedUser()
+        seedHist(u, "before$t", Instant.parse("2026-11-30T23:59:59Z"))
+        seedHist(u, "first$t", Instant.parse("2026-12-01T00:00:00Z"))
+        seedHist(u, "last$t", Instant.parse("2026-12-05T23:59:59Z"))
+        seedHist(u, "after$t", Instant.parse("2026-12-06T00:00:00Z"))
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val hist =
+                historySection(
+                    client.oversight("user=$u&from=2026-12-01&to=2026-12-05", token).bodyAsText(),
+                )
+            hist shouldContain "first$t"
+            hist shouldContain "last$t"
+            hist shouldNotContain "before$t"
+            hist shouldNotContain "after$t"
+        }
+    }
+
+    "F2.1 — a single-sided range is open on the other side" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val t = runTok()
+        val u = seedUser()
+        seedHist(u, "nov$t", Instant.parse("2026-11-01T12:00:00Z"))
+        seedHist(u, "dec$t", Instant.parse("2026-12-10T12:00:00Z"))
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val fromOnly =
+                historySection(client.oversight("user=$u&from=2026-12-01", token).bodyAsText())
+            fromOnly shouldContain "dec$t"
+            fromOnly shouldNotContain "nov$t"
+            val toOnly =
+                historySection(client.oversight("user=$u&to=2026-11-30", token).bodyAsText())
+            toOnly shouldContain "nov$t"
+            toOnly shouldNotContain "dec$t"
+        }
+    }
+
+    "F2.1 — filters compose with the old/new handle search" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val t = runTok()
+        val a = seedUser()
+        val b = seedUser()
+        seedHist(a, "kopi${t}a")
+        seedHist(a, "teh$t")
+        seedHist(b, "kopi${t}b")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val hist =
+                historySection(client.oversight("q=kopi$t&user=$a", token).bodyAsText())
+            hist shouldContain "kopi${t}a"
+            hist shouldNotContain "teh$t"
+            hist shouldNotContain "kopi${t}b"
+        }
+    }
+
+    "F2.1 — history filters do not affect the flagged queue or the holds list" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val t = runTok()
+        val a = seedUser()
+        val b = seedUser()
+        UsernameOversightTestSupport.seedQueueRow(dataSource, b, candidate = "flagb$t")
+        UsernameOversightTestSupport.seedHistory(
+            dataSource,
+            b,
+            oldUsername = "heldb$t",
+            newUsername = "n_heldb$t",
+            releasedAt = Instant.now().plusSeconds(10L * 24 * 3600),
+        )
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body = client.oversight("user=$a", token).bodyAsText()
+            body.substringBefore("username_history (read-only)") shouldContain "flagb$t"
+            body.substringAfter("30-day hold") shouldContain "heldb$t"
+            historySection(body) shouldNotContain "heldb$t"
+        }
+    }
+
+    "F2.1 — keyset pagination holds under a user filter (page cap, no overlap)" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val t = runTok()
+        val u = seedUser()
+        val base = Instant.parse("2026-12-02T00:00:00Z")
+        val total = UsernameOversightRepository.PAGE_SIZE + 5
+        repeat(total) { i -> seedHist(u, "k$t%02d".format(i), base.plusSeconds(i.toLong())) }
+        val tokRow = Regex("k$t\\d\\d")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val first = client.oversight("user=$u", token).bodyAsText()
+            val firstRows = tokRow.findAll(historySection(first)).map { it.value }.toSet()
+            firstRows.size shouldBe UsernameOversightRepository.PAGE_SIZE
+            val older = client.get(olderHref(first, "history_cursor")) { header(HttpHeaders.Cookie, cookie(token)) }.bodyAsText()
+            val olderRows = tokRow.findAll(historySection(older)).map { it.value }.toSet()
+            olderRows shouldBe (0 until 5).map { "k$t%02d".format(it) }.toSet()
+            olderRows.intersect(firstRows) shouldBe emptySet()
+        }
+    }
+
+    "F2.1 — a filtered listing writes no audit row + mutates nothing (MODIFIED never-mutates)" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val u = seedUser()
+        val flagId = UsernameOversightTestSupport.seedQueueRow(dataSource, u, candidate = "nomut${runTok()}")
+        seedHist(u, "nomut${runTok()}")
+        val auditBefore = UsernameOversightTestSupport.auditCount(dataSource, admin.id)
+        val rowsBefore = historyRowCount()
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            client.oversight("user=$u&from=2026-12-01&to=2026-12-05", token).status shouldBe HttpStatusCode.OK
+            client.oversight("q=x&user=budi_kopi&from=bad&history_cursor=", token).status shouldBe HttpStatusCode.OK
+        }
+        UsernameOversightTestSupport.auditCount(dataSource, admin.id) shouldBe auditBefore
+        historyRowCount() shouldBe rowsBefore
+        UsernameOversightTestSupport.queueState(dataSource, flagId)!!.status shouldBe "pending"
+    }
+
+    "F2.2 — an unparseable date bound is ignored while the user filter applies" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val t = runTok()
+        val a = seedUser()
+        val b = seedUser()
+        seedHist(a, "ha$t")
+        seedHist(b, "hb$t")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val res = client.oversight("user=$a&from=not-a-date&to=2026-13-45", token)
+            res.status shouldBe HttpStatusCode.OK
+            val hist = historySection(res.bodyAsText())
+            hist shouldContain "ha$t"
+            hist shouldNotContain "hb$t"
+        }
+    }
+
+    "F2.2 — an out-of-range year is ignored, never a 5xx" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val t = runTok()
+        val a = seedUser()
+        seedHist(a, "yr$t")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            // %2B is a literal '+': the ISO extended-year form LocalDate.parse accepts
+            val res = client.oversight("user=$a&from=%2B300000-01-01&to=%2B999999999-12-31", token)
+            res.status shouldBe HttpStatusCode.OK
+            historySection(res.bodyAsText()) shouldContain "yr$t"
+        }
+    }
+
+    "F2.2 — the 9999-12-31 edge is accepted and still lists the row" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val t = runTok()
+        val a = seedUser()
+        seedHist(a, "edge$t")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            // to + 1 day binds 10000-01-01T00:00Z, still inside timestamptz's range
+            val res = client.oversight("user=$a&from=0001-01-01&to=9999-12-31", token)
+            res.status shouldBe HttpStatusCode.OK
+            val body = res.bodyAsText()
+            historySection(body) shouldContain "edge$t"
+            body shouldContain "name=\"to\" value=\"9999-12-31\""
+        }
+    }
+
+    "F2.2 — an inverted range renders the empty state (200)" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val t = runTok()
+        val u = seedUser()
+        seedHist(u, "mid$t", Instant.parse("2026-12-03T12:00:00Z"))
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val res = client.oversight("user=$u&from=2026-12-05&to=2026-12-01", token)
+            res.status shouldBe HttpStatusCode.OK
+            val hist = historySection(res.bodyAsText())
+            hist shouldContain "No username history matches the current filters."
+            hist shouldNotContain "mid$t"
+        }
+    }
+
+    "F2.2 — a blank user value is ignored (unfiltered newest page)" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val t = runTok()
+        val u = seedUser()
+        seedHist(u, "fresh$t", Instant.now().plusSeconds(60)) // newest row → on the unfiltered first page
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val res = client.oversight("user=%20%20", token)
+            res.status shouldBe HttpStatusCode.OK
+            val body = res.bodyAsText()
+            historySection(body) shouldContain "fresh$t"
+            body shouldContain "name=\"user\" value=\"\""
+        }
+    }
+
+    "F2.2 — an over-long or SQL-metacharacter user value is a literal that matches nothing" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val u = seedUser()
+        seedHist(u, "lit${runTok()}")
+        val rowsBefore = historyRowCount()
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            listOf("a".repeat(200), "x' OR '1'='1").forEach { v ->
+                val res = client.oversight("user=${enc(v)}", token)
+                res.status shouldBe HttpStatusCode.OK
+                historySection(res.bodyAsText()) shouldContain "No username history matches the current filters."
+            }
+        }
+        historyRowCount() shouldBe rowsBefore
+    }
+
+    "F2.3 — the form is repopulated with the canonical filter values" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body =
+                client.oversight("user=budi_kopi&from=2026-12-01&to=not-a-date", token).bodyAsText()
+            body shouldContain "name=\"user\" value=\"budi_kopi\""
+            body shouldContain "name=\"from\" value=\"2026-12-01\""
+            body shouldContain "name=\"to\" value=\"\""
+        }
+    }
+
+    "F2.3 — the history older link carries user/from/to" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val t = runTok()
+        val u = seedUser()
+        val base = Instant.parse("2026-12-02T00:00:00Z")
+        repeat(UsernameOversightRepository.PAGE_SIZE + 1) { i -> seedHist(u, "c$t%02d".format(i), base.plusSeconds(i.toLong())) }
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body =
+                client.oversight("user=$u&from=2026-12-01&to=2026-12-05", token).bodyAsText()
+            val href = olderHref(body, "history_cursor")
+            href shouldContain "user=$u"
+            href shouldContain "from=2026-12-01"
+            href shouldContain "to=2026-12-05"
+        }
+    }
+
+    "F2.3 — the flagged-queue older link carries the history filters" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        // One user per flag: moderation_queue is UNIQUE (target_type, target_id, trigger).
+        repeat(UsernameOversightRepository.PAGE_SIZE + 1) {
+            UsernameOversightTestSupport.seedQueueRow(dataSource, seedUser(), candidate = "fq$it")
+        }
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body =
+                client.oversight("q=kopi&user=budi_kopi&from=2026-12-01", token).bodyAsText()
+            val href = olderHref(body, "flags_cursor")
+            href shouldContain "q=kopi"
+            href shouldContain "user=budi_kopi"
+            href shouldContain "from=2026-12-01"
+        }
+    }
+
+    "F2.3 — active filters render as chips under the Filters disclosure" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body =
+                client.oversight("user=budi_kopi&from=2026-12-01", token).bodyAsText()
+            body shouldContain "id=\"filters-toggle\""
+            body shouldContain "<span class=\"pill\">user: budi_kopi</span>"
+            body shouldContain "<span class=\"pill\">from: 2026-12-01</span>"
+        }
+    }
+
+    "F2.3 — the echoed user value and its chip are HTML-escaped" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body = client.oversight("user=%22%3E%3Cb%3Ex", token).bodyAsText()
+            body shouldNotContain "\"><b>x"
+            body shouldContain "<span class=\"pill\">user: &quot;&gt;&lt;b&gt;x</span>"
+        }
+    }
+
+    "F2.3 — an HTMX filter request returns the fragment with the filter applied" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val t = runTok()
+        val a = seedUser()
+        val b = seedUser()
+        seedHist(a, "ha$t")
+        seedHist(b, "hb$t")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val frag =
+                client.get("/admin/username-oversight?user=$a") {
+                    header(HttpHeaders.Cookie, cookie(token))
+                    header("HX-Request", "true")
+                }.bodyAsText()
+            frag shouldContain "id=\"username-oversight\""
+            frag shouldNotContain "<header>"
+            historySection(frag) shouldContain "ha$t"
+            historySection(frag) shouldNotContain "hb$t"
+        }
     }
 })

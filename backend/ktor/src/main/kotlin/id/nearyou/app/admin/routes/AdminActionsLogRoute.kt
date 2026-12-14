@@ -8,6 +8,7 @@ import id.nearyou.app.admin.actionslog.AdminActionsLogRepository
 import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminPrincipal
 import id.nearyou.app.admin.auth.AdminRoleGate
+import id.nearyou.app.admin.parseAdminDay
 import io.ktor.server.application.call
 import io.ktor.server.auth.principal
 import io.ktor.server.pebble.PebbleContent
@@ -56,8 +57,8 @@ fun Route.adminActionsLog(
         val adminId = params["admin_id"]?.trim()?.let { runCatching { UUID.fromString(it) }.getOrNull() }
         val targetType = params["target_type"]?.trim()?.takeIf { it.isNotEmpty() }?.take(TARGET_TYPE_MAX)
         val targetId = params["target_id"]?.trim()?.takeIf { it.isNotEmpty() }?.take(TARGET_ID_MAX)
-        val from = params["from"]?.trim()?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
-        val to = params["to"]?.trim()?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+        val from = parseAdminDay(params["from"])
+        val to = parseAdminDay(params["to"])
         val cursor = ActionLogCursor.decode(params["cursor"])
 
         // Date boundaries are interpreted in UTC: `from` is inclusive from the

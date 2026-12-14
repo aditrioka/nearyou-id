@@ -5,6 +5,7 @@ import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminCsrfGate
 import id.nearyou.app.admin.auth.AdminPrincipal
 import id.nearyou.app.admin.auth.AdminRoleGate
+import id.nearyou.app.admin.parseAdminDay
 import id.nearyou.app.admin.ratelimit.ReferralGrantActionRateLimiter
 import id.nearyou.app.admin.referralgrants.AdminReferralGrantRepository
 import id.nearyou.app.admin.referralgrants.GrantOutcome
@@ -24,7 +25,6 @@ import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import java.net.URLEncoder
-import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
 
@@ -152,8 +152,9 @@ private suspend fun ApplicationCall.respondReferralGrants(
     val activeFilters =
         buildList {
             rawQ?.let { add("q" to it) }
-            params["date_from"]?.trim()?.takeIf { it.isNotEmpty() }?.let { add("date_from" to it) }
-            params["date_to"]?.trim()?.takeIf { it.isNotEmpty() }?.let { add("date_to" to it) }
+            // Echo the parsed day, so an ignored date is neither shown nor carried to the next page.
+            parseAdminDay(params["date_from"])?.let { add("date_from" to it.toString()) }
+            parseAdminDay(params["date_to"])?.let { add("date_to" to it.toString()) }
         }
     val nextUrl =
         page.nextCursor?.let { next ->
@@ -191,10 +192,7 @@ private suspend fun ApplicationCall.respondReferralGrants(
 }
 
 /** Parse a lenient `yyyy-MM-dd` UTC date to the start-of-day Instant; null when malformed. */
-private fun parseUtcDate(raw: String): java.time.Instant? =
-    raw.trim().takeIf { it.isNotEmpty() }?.let {
-        runCatching { LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant() }.getOrNull()
-    }
+private fun parseUtcDate(raw: String): java.time.Instant? = parseAdminDay(raw)?.atStartOfDay(ZoneOffset.UTC)?.toInstant()
 
 private fun ReferralGrantUserContext.toViewMap(): Map<String, Any> =
     buildMap {
