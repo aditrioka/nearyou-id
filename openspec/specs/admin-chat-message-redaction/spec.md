@@ -3,7 +3,6 @@
 ## Purpose
 
 The `admin-chat-message-redaction` capability is the admin write surface for redacting a reported chat message that carries a severe violation (PII leak, doxxing) — the message-level moderation action the report-queue resolution actions cannot perform (they act on the offending user or Hide a post/reply, but not a chat message). It serves `GET /admin/chat-messages/{id}` (a confirmation page rendering the target message plus ±2 surrounding messages as limited-disclosure context, a required reason field, and the Redact action) and an owner/admin-tier, CSRF-gated, destructive-action-rate-limited `POST /admin/chat-messages/{id}/redact` that — in one transaction — idempotently sets `redacted_at`/`redacted_by`/`redaction_reason`, writes a `chat_message_redacted` notification to both active conversation participants, and writes one immutable `admin_actions_log` row. It is reachable as a deep-link from a `chat_message` report row; the chat data plane already NULL-masks redacted content, so this capability is the write half. Phase 3.5 ([`docs/07-Operations.md`](../../../docs/07-Operations.md) § Core Features "Chat Message Redaction"); mirrors the shipped report-resolution write pattern (no new pattern).
-
 ## Requirements
 ### Requirement: Owner/admin GET /admin/chat-messages/{id} renders the redaction confirmation page
 
@@ -152,4 +151,23 @@ A successful redaction SHALL re-render the redaction page fragment (with the mes
 #### Scenario: No-JS success redirects
 - **GIVEN** a non-HX redaction POST that applies
 - **THEN** the response is HTTP 303 with `Location: /admin/chat-messages/<M>`
+
+### Requirement: The redaction page renders a flag-for-review form
+
+The owner/admin redaction page (`GET /admin/chat-messages/{id}`) SHALL render a "Flag for review" plain POST form to `/admin/moderation-queue/flag` (capability `admin-moderation-queue`). The form SHALL carry hidden `target_type=chat_message` and `target_id=<id>`, a required `note` input limited to 500 characters with a hint not to quote the message, and the session CSRF token as a `_csrf` hidden field. The form SHALL render whether or not the message is already redacted. It SHALL sit outside the swappable `#redaction-panel` fragment, so an HTMX redaction swap neither removes it nor needs to re-issue its CSRF token. Rendering the form SHALL write nothing.
+
+#### Scenario: The redaction page offers the flag form
+- **GIVEN** an authenticated `owner` session AND a chat message `<M>`
+- **WHEN** `GET /admin/chat-messages/<M>` is served
+- **THEN** the body SHALL contain a form posting to `/admin/moderation-queue/flag` with hidden `target_type` = `chat_message` and `target_id` = `<M>`, a `note` input and a non-empty `_csrf` hidden field
+
+#### Scenario: A redacted message still offers the flag form
+- **GIVEN** an authenticated `owner` session AND a chat message `<M>` that is already redacted
+- **WHEN** `GET /admin/chat-messages/<M>` is served
+- **THEN** the body SHALL contain the flag form with hidden `target_id` = `<M>`
+
+#### Scenario: The flag form is outside the swapped redaction panel
+- **GIVEN** an authenticated `admin` session with a valid CSRF token AND an unredacted chat message `<M>`
+- **WHEN** the admin redacts `<M>` with `HX-Request: true`
+- **THEN** the returned `#redaction-panel` fragment SHALL NOT contain a form posting to `/admin/moderation-queue/flag` (the page's flag form, outside the panel, stays in place)
 

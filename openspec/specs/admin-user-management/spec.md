@@ -57,7 +57,8 @@ Source (a) SHALL be every `admin_actions_log` row WHERE `(target_type = 'user' A
 The second arm is the `after_state.user_id` convention: an audit row keyed to another object (a `moderation_queue` row, an `appeal`, a `deletion_request`) names the account it affected in `after_state.user_id`. That arm SHALL surface:
 - report-queue author enforcement (`moderation_queue_resolved` with an author resolution);
 - appeal decisions (`appeal_approved`, `appeal_rejected`);
-- hard-delete expedites (`deletion_request_expedited`).
+- hard-delete expedites (`deletion_request_expedited`);
+- moderation-queue flags (`moderation_queue_flagged`, capability `admin-moderation-queue`), naming the account the flagged target belongs to: the post or reply author, the user itself, or the chat message sender. A flag enforces nothing; it appears so an operator reading the profile sees that the account's content was flagged and why (the note is the row's `reason`).
 
 A row matching both arms SHALL appear once. A row that does not target `('user', {id})` SHALL NOT appear when its `after_state` names a different user or names no user. That includes content-only queue resolutions (`keep` / `hide`), which carry no `user_id`.
 
@@ -104,6 +105,12 @@ The `after_state` arm SHALL be served by an index: the partial expression index 
 - **GIVEN** an authenticated session AND user `A` AND one `admin_actions_log` row with `action_type = 'deletion_request_expedited'`, `target_type = 'deletion_request'`, `target_id = <some request id>`, and `after_state.user_id = <A>` AND one row with `target_type = 'user'`, `target_id = <A>`, and `after_state.user_id = <A>` (matching both arms)
 - **WHEN** the client sends `GET /admin/users/<A>`
 - **THEN** the history view SHALL include each of the two rows exactly once
+
+#### Scenario: A flag on the user's post appears in the author's history
+
+- **GIVEN** an authenticated session AND user `A` who authored a post
+- **WHEN** an admin flags the post through `POST /admin/moderation-queue/flag` with a note AND the client then sends `GET /admin/users/<A>`
+- **THEN** the history view SHALL include a `moderation_queue_flagged` row whose reason is the note (the row is keyed `target_type = 'moderation_queue'` but its `after_state.user_id` is `A`)
 
 #### Scenario: A content-only queue resolution does not appear in the author's history
 
@@ -185,4 +192,18 @@ The `GET /admin/users?q=` lookup result (the `admin-user-moderation` lookup surf
 - **GIVEN** an authenticated session AND a user resolvable by the lookup
 - **WHEN** the client sends `GET /admin/users?q=<that-uuid>`
 - **THEN** the rendered result fragment SHALL contain a link whose target is `/admin/users/<that-uuid>`
+
+### Requirement: The profile page renders a flag-for-review control
+
+The profile page SHALL render a "Flag for review" control in its Actions card when the `{id}` resolves to a user. The control SHALL be a plain POST form to `/admin/moderation-queue/flag` (capability `admin-moderation-queue`) carrying hidden `target_type=user` and `target_id=<id>`, a required `note` input limited to 500 characters, and the session CSRF token as a `_csrf` hidden field. It SHALL be rendered for every admin role, like the page's other action controls; the flag route's role gate enforces the tier. Serving the page SHALL still write nothing. A `moderation_queue_flagged` audit row naming the user in `after_state.user_id` SHALL appear in the page's history timeline through the existing `after_state` arm.
+
+#### Scenario: The profile page offers the flag control
+- **GIVEN** an authenticated admin session AND a user `<id>`
+- **WHEN** `GET /admin/users/<id>` is served
+- **THEN** the body SHALL contain a form posting to `/admin/moderation-queue/flag` with hidden `target_type` = `user` and `target_id` = `<id>`, a `note` input and a `_csrf` hidden field
+
+#### Scenario: An unknown user renders no flag control
+- **GIVEN** an authenticated admin session AND a well-formed UUID matching no user
+- **WHEN** `GET /admin/users/<uuid>` is served
+- **THEN** the body SHALL render the inline empty state AND SHALL NOT contain a form posting to `/admin/moderation-queue/flag`
 

@@ -79,15 +79,15 @@
 
 ## 5. Verification
 
-- [ ] 5.1 Local gate after the orchestrator's go, with `--no-daemon`: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test -Dkotest.tags='!network'`.
-- [ ] 5.2 Local admin E2E on slot D (Ktor 8184, PG 54334, Redis 63794, `stg28-*` containers; removed afterwards):
+- [x] 5.1 Local gate after the orchestrator's go, with `--no-daemon`: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test -Dkotest.tags='!network'`.
+- [x] 5.2 Local admin E2E on slot D (Ktor 8184, PG 54334, Redis 63794, `stg28-*` containers; removed afterwards):
   - SEBELUM: `main` has no flag control and `POST /admin/moderation-queue/flag` is unrouted.
   - SESUDAH: the branch flags a synthetic post, reply, user and chat message; the rows appear in the queue; one is resolved.
   - Make SEBELUM/SESUDAH panels with Indonesian bullets in the shared evidence folder. Never commit them.
-- [ ] 5.3 Four-lens review (general / security-and-invariant / OpenSpec-and-code-correctness / test-coverage), one sub-agent at a time.
-- [ ] 5.4 Staging branch deploy and read-only smoke in the orchestrator's staging slot: an unauthenticated `POST /admin/moderation-queue/flag` gets 302; the smoke owner's `GET /admin/moderation-queue` shows the flag card. A synthetic flag write only with operator approval.
+- [x] 5.3 Four-lens review (general / security-and-invariant / OpenSpec-and-code-correctness / test-coverage), one sub-agent at a time.
+- [x] 5.4 Staging branch deploy and read-only smoke in the orchestrator's staging slot: an unauthenticated `POST /admin/moderation-queue/flag` gets 302; the smoke owner's `GET /admin/moderation-queue` shows the flag card. A synthetic flag write only with operator approval.
 
 ## 6. Archive
 
-- [ ] 6.1 `openspec archive admin-flag-for-review`. Validate the touched specs with `--strict` and check that no spec has a `TBD - created by archiving` Purpose.
-- [ ] 6.2 Refresh the Purposes the change makes stale: `admin-moderation-queue` ("viewer … writes nothing") and `admin-post-edit-history` ("strictly read-only … actions stay in the Report Queue").
+- [x] 6.1 `openspec archive admin-flag-for-review`. Validate the touched specs with `--strict` and check that no spec has a `TBD - created by archiving` Purpose.
+- [x] 6.2 Refresh the Purposes the change makes stale: `admin-moderation-queue` ("viewer … writes nothing") and `admin-post-edit-history` ("strictly read-only … actions stay in the Report Queue").
