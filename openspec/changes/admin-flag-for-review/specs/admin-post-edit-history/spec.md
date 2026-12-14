@@ -9,6 +9,11 @@ When the post exists, the edit-history page SHALL render a "Flag for review" pla
 - **WHEN** `GET /admin/posts/<P>/edits` is served
 - **THEN** the body SHALL contain a form posting to `/admin/moderation-queue/flag` with hidden `target_type` = `post` and `target_id` = `<P>`, a `note` input and a `_csrf` hidden field
 
+#### Scenario: The banner names both queues
+- **GIVEN** an authenticated admin session AND a post `<P>`
+- **WHEN** `GET /admin/posts/<P>/edits` is served
+- **THEN** the info banner SHALL name both the Report Queue and the Moderation Queue
+
 #### Scenario: The empty state offers no flag form
 - **GIVEN** an authenticated admin session AND a well-formed UUID matching no post
 - **WHEN** `GET /admin/posts/<uuid>/edits` is served

@@ -26,26 +26,27 @@
 <!-- none -->
 
 ### Modified Capabilities
-- `moderation-queue`: ADDED "admin_flag rows are written only by the admin flag action, as an idempotent upsert that reopens a resolved flag".
+- `moderation-queue`: ADDED "admin_flag rows are written only by the admin flag action, as an idempotent upsert that reopens a resolved flag". MODIFIED "moderation_queue is read only by authenticated admin-panel surfaces": the reader list names the flag route's row lock.
 - `admin-moderation-queue`: ADDED requirements for the flag route (gates and validation), its audit row and side-effect boundary, its rate cap, its response, and the flag card on the listing page.
-- `admin-user-management`: MODIFIED "The profile page surfaces the action controls and the destructive-quota chip": the Actions card gains the flag tile.
-- `admin-post-edit-history`: MODIFIED "The capability adds only a read route; mutation methods are unmapped and nothing is written": the page renders one flag form posting to the moderation-queue route, while the edit-history path itself stays read-only.
-- `admin-chat-message-redaction`: MODIFIED "Owner/admin GET /admin/chat-messages/{id} renders the redaction confirmation page": the page also renders the flag form.
+- `admin-user-management`: ADDED "The profile page renders a flag-for-review control". MODIFIED "The action-history view merges admin_actions_log and username_history, newest-first": the `after_state` arm's list gains `moderation_queue_flagged`.
+- `admin-post-edit-history`: ADDED "The edit-history page renders a flag-for-review form that posts elsewhere"; the edit-history path itself stays read-only.
+- `admin-chat-message-redaction`: ADDED "The redaction page renders a flag-for-review form", outside the swapped redaction panel.
+- `admin-report-queue`: MODIFIED "moderation_queue context attached as a single representative row": the representative row is never an `admin_flag` row, so a flag cannot take the report row's resolve form away from the report-driven row (design D10).
 
 ## Impact
 
 - **Code:**
-  - New `admin/moderationqueue/ModerationQueueFlagRepository.kt` (target lookup, upsert/reopen and audit in one transaction).
+  - New `admin/moderationqueue/ModerationQueueFlagRepository.kt` (target lookup, upsert/reopen and audit in one transaction) and `QueueTargetUser.kt` (the per-type offending-user lookup, now shared with `ReportResolutionRepository`).
   - New `admin/ratelimit/ModerationQueueFlagRateLimiter.kt`.
-  - New `admin/routes/AdminModerationQueueFlagRoute.kt`.
   - `AdminAuditLogger.logModerationQueueFlagged`.
-  - `AdminModerationQueueRoute.kt` (renders the flag card and the in-band message).
+  - `ReportQueueRepository.kt` (the representative-row join skips `admin_flag` rows).
+  - `AdminModerationQueueRoute.kt` (the flag route, next to the viewer whose renderer it reuses).
   - `AdminModule.kt` (wiring).
-- **Templates:** `moderation-queue.peb` (flag card), `user-profile.peb` (flag tile), `post-edits.peb` (flag form, banner wording), `chat-redaction-panel.peb` (flag form).
+- **Templates:** `moderation-queue.peb` (flag card), `user-profile.peb` (flag tile), `post-edits.peb` (flag form, banner wording), `chat-redaction.peb` (flag form, outside the swapped panel).
 - **Schema / migrations / grants:** none. **CSS:** reuses the existing `cardlet` / `action-tile` / `field` / `btn` classes; no vendored-asset re-pin expected.
 - **Docs:**
   - `docs/07-Operations.md` § Core Features (Moderation Queue entry, plus User Management, Post Edit History and Chat Message Redaction mentions).
-  - `docs/05-Implementation.md` § Moderation Queue Schema (writer note).
+  - `docs/05-Implementation.md` § Moderation Queue Schema (writer note) and § Admin Actions Log (the `after_state.user_id` convention wording and writer list).
   - `dev/mockups/nearyou-admin-mockup.html` frames 4c, 6, 8 and 9, and `dev/mockups/README.md`.
 - **Invariants touched:** admin CSRF + role gates (unchanged mechanism); the `admin_actions_log` append-only ledger (INSERT only); admin-module raw table reads (exempt package); Pebble autoescape on the note wherever it is rendered; no user-facing reader of `moderation_queue`.
-- **Out of scope:** flag priority tiers (the row keeps the default priority 5), bulk flagging, and a flag control on the Report Queue card (a reported target already has a queue row).
+- **Out of scope:** flag priority tiers (the row keeps the default priority 5), bulk flagging, and a flag control on the Report Queue card (a report is already triage input; a reported target below the auto-hide threshold, which has no queue row, can be flagged from the Moderation Queue card by id or from its post, profile or chat page).

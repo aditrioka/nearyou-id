@@ -48,6 +48,7 @@ Every entry point posts the same three fields to one route: `target_type`, `targ
 - A `chat_message` target additionally passes `AdminRoleGate.requireOwnerOrAdmin`. The only panel surface that shows chat content (`/admin/chat-messages/{id}`) is owner/admin because it discloses private 1:1 content, so a moderator could only flag a chat message blind.
 - The extra check runs after the target type is parsed, so a moderator flagging a post is unaffected.
 - A flag is non-punitive, which is why the base tier is the write roles and not owner/admin.
+- *Asymmetry with `/resolve`, intended:* a moderator can already resolve a `chat_message` queue row (including suspending its sender) without seeing the message. That acts on a row someone else raised, with its trigger as context. The flag is different: the moderator would supply an arbitrary chat message id, and the in-band "no such target" outcome would turn the route into an existence check for chat message ids. The owner/admin check runs before the repository, so it closes both.
 
 ### D3. Validation happens before the transaction and never reaches a DB CHECK
 
@@ -98,6 +99,9 @@ Concurrency:
 
 - Keying the row to the queue row matches `moderation_queue_resolved`, so the audit-log viewer's target filter shows the flag and its resolution side by side.
 - `after_state.user_id` follows the #496 convention: the merged profile history (`admin-user-management`) already selects `after_state ->> 'user_id' = {id}` through the `admin_actions_after_user_idx` index, so the flag appears in the flagged user's history with no reader change. It renders with the neutral `info` chip.
+- *Convention amendment:* docs/05 defines the key as "the account it affected", and a flag affects no account. This change widens the wording to "the account it affected or, for a flag, the account the flagged target belongs to", adds the flag to the docs/05 writer list, and MODIFIES the `admin-user-management` history requirement's arm list (task 4.2).
+- *Role review (docs/05 requires one before a writer adopts the key):* the flag's `before_state` / `after_state` hold only ids, statuses and the trigger, with no chat text or other role-restricted content. The profile history renders state to every admin role, and that is safe here. No `OWNER_ADMIN_STATE_ACTION_TYPES` entry is needed. The note is the row's `reason`, unmasked like the `admin_chat_redaction` reason; the chat form's hint asks admins not to quote the message.
+- *A content flag's outcome does not reach the history, intended:* a post or reply flag shows in the author's history, but its later `keep` / `hide` resolution carries no `user_id` and does not. The entry still tells an operator reading the profile that the account's content was flagged and why. The outcome lives on the queue row and in the audit-log viewer, whose target filter shows the flag and its resolution together. An author resolution (`suspend_author_7d`, `ban_author`, `shadow_ban_author`) does name the user, so enforcement that follows a flag still reaches the history.
 - The user's data export (`account-data-export`, `DATA_EXPORT_MODERATION_ACTIONS_PREDICATE`) allowlists action types, so `moderation_queue_flagged` stays out by default. A test pins that.
 - The flag is admin bookkeeping and has not yet been acted on; the export must not reveal that a review is pending.
 - The ledger is append-only (V43 triggers + the `admin_app` REVOKE). This change only INSERTs.
@@ -112,17 +116,17 @@ Concurrency:
 
 ### D7. Response: land on the queue
 
-- **Success** (`Flagged` / `Reopened`): `303 Location: /admin/moderation-queue?status=pending&trigger=admin_flag`. The admin sees the row they just created, with its note, and can resolve it in place or leave it for another reviewer.
+- **Success** (`Flagged` / `Reopened`): `303 Location: /admin/moderation-queue?status=pending&trigger=admin_flag`, always, even if a request carries `HX-Request` (the forms never send it). The admin sees the row they just created, with its note, and can resolve it in place or leave it for another reviewer.
 - **In-band outcomes** (`AlreadyPending`, `TargetNotFound`, `RateLimited`): re-render the full Moderation Queue page with those filters and an outcome message (200). A no-op is not an error, matching the resolve endpoint's in-band messages.
 - **Plain forms:** the forms use no `hx-post`. The flag has no destructive consequence that needs `hx-confirm`, and three of the four forms live on pages whose fragments do not include the queue table, so a fragment swap would need per-surface response views for no gain. This matches the user-profile Actions card, whose forms are plain POSTs that navigate away.
 - **400 / 403 bodies:** these stay short plain text, as on the redaction and resolve routes.
 
 ### D8. Templates
 
-- **`moderation-queue.peb`:** a "Flag for review" `cardlet` under the filter bar with a `target_type` select (four values), a `target_id` text input, a `note` text input (required, `maxlength=500`), the `_csrf` hidden field, and a hint naming the chat tier.
+- **`moderation-queue.peb`:** a "Flag for review" `cardlet` under the filter bar with a `target_type` select (four values for owner/admin; the `chat_message` option is omitted for other roles, as `user-profile.peb` omits the ban tile, so a moderator never lands on the bare-text 403), a `target_id` text input, a `note` text input (required, `maxlength=500`), the `_csrf` hidden field, and a hint naming the chat tier.
 - **`user-profile.peb`:** a seventh `action-tile` in the Actions card. It carries hidden `target_type=user` and `target_id=<profile.id>` and a required note. It is rendered for every role, like the other tiles; the gate enforces the tier.
 - **`post-edits.peb`:** a compact form under the info banner (hidden `target_type=post`, `target_id=<postId>`, a note), shown only when the post exists (`found`). The `READ-ONLY` chip stays: the edit-history route is still GET-only and writes nothing; the form posts to the moderation-queue route. The banner wording changes from "content actions stay in the Report Queue" to "content actions stay in the Report Queue and the Moderation Queue; Flag for review puts this post in the queue".
-- **`chat-redaction-panel.peb`:** a "Flag for review" cardlet beside the redaction cardlet (hidden `target_type=chat_message`, `target_id=<messageId>`). It renders even when the message is already redacted: a redacted message can still deserve review of its sender. It is a plain form like the others. The panel is also re-rendered as an HTMX fragment after a redaction, and that render carries no `csrfToken` today, which would leave the plain form's `_csrf` empty. So the fragment model also receives the session CSRF token on every render: a one-line change in `fragmentModel`, using the same derivation `AdminLayout` applies to the full page.
+- **`chat-redaction.peb`:** a "Flag for review" cardlet after the included panel, outside the swappable `#redaction-panel` (hidden `target_type=chat_message`, `target_id=<messageId>`, a note hint not to quote the message). It renders whether or not the message is redacted: a redacted message can still deserve review of its sender. Because it is outside the panel, an HTMX redaction swap leaves it, and its full-page `_csrf` value, in place. No route change is needed.
 
 ### D9. Mockup board
 
@@ -134,13 +138,18 @@ The board has no flag control. This change adds it as shipped ("Sudah ada" after
 
 This follows the `admin-moderation-queue-viewer` precedent of updating the board in the same PR. Look and layout reuse the existing frame idioms (`cardlet`, `action-tile`, `field`, `btn tonal sm`).
 
+### D10. The Report Queue's representative row skips `admin_flag` rows
+
+`GET /admin/reports` attaches one representative `moderation_queue` row per report (`ORDER BY priority ASC, created_at DESC LIMIT 1`), and the report row's resolve form targets that row. Every row has priority 5, so a flag, written after report time (or reopened with `created_at = NOW()`), would win the tie-break. The report row would then resolve the flag while the report-driven `auto_hide_3_reports` row stayed pending. Once the flag was resolved, the form would point at a resolved row and answer "already resolved". No other writer acts after report time, so this could not happen before.
+
+The lateral join therefore adds `AND mqj.trigger <> 'admin_flag'` (a MODIFIED `admin-report-queue` requirement). The flag is triaged on the Moderation Queue, which lists it. The report queue's `trigger` filter is a separate `EXISTS` and is unchanged.
+
 ## Risks / Trade-offs
 
 - **Reopen overwrites the row's previous `notes` and resolution.** Mitigation: both remain in the audit ledger: the previous flag's `reason`, and the `moderation_queue_resolved` row's state plus this flag's `before_state`.
 - **A pending flag's note cannot be amended by re-flagging.** It stays a no-op. Accepted: the second admin can resolve or wait, and amending a note is a separate concern.
 - **A flag on a target that is later hard-deleted** leaves a row with state `gone`, the same as every other trigger. Auto-resolving queue rows on target deletion is tracked in #548.
 - **Rendering flag controls to `read_only`** shows a form they cannot use. Accepted for consistency with the existing Actions card and the queue's resolve form; the gate returns 403 with no write.
-- **CSRF token on the chat panel's HTMX fragment** (D8): the change passes the token into the fragment model. The token is already on the same page (the layout `<meta>` and the redaction form's hidden field), so this adds no exposure.
 
 ## Migration Plan
 

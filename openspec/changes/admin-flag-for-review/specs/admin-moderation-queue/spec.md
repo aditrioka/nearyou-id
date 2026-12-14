@@ -46,10 +46,20 @@ The bare collection `POST /admin/moderation-queue` SHALL remain unrouted.
   - a `note` of 501 characters
 - **THEN** each response SHALL be 400 AND no `moderation_queue` or `admin_actions_log` row SHALL be written
 
+#### Scenario: A 500-character note is accepted
+- **GIVEN** an authenticated write-role session with a valid CSRF token AND an existing user
+- **WHEN** the client flags the user with a `note` of exactly 500 characters
+- **THEN** the response SHALL be 303 AND the row's `notes` SHALL be that note
+
 #### Scenario: A flag on a target that does not exist writes nothing
 - **GIVEN** an authenticated write-role session with a valid CSRF token
 - **WHEN** the client posts `target_type=reply` with a well-formed UUID that matches no `post_replies` row
 - **THEN** the response SHALL render the Moderation Queue page with a "no such target" message AND no `moderation_queue` or `admin_actions_log` row SHALL be written
+
+#### Scenario: An id of another type is not found
+- **GIVEN** an authenticated write-role session with a valid CSRF token AND an existing post `<P>`
+- **WHEN** the client posts `target_type=user` and `target_id=<P>`
+- **THEN** the response SHALL render the "no such target" message AND no row SHALL be written
 
 #### Scenario: Every target type can be flagged
 - **GIVEN** an authenticated `owner` session with a valid CSRF token AND an existing post, reply, user and chat message
@@ -93,6 +103,11 @@ The `account-data-export` moderation-actions allowlist excludes `moderation_queu
 - **WHEN** an admin flags the user again
 - **THEN** the audit row's `before_state` SHALL be `{"status": "resolved", "resolution": "keep"}`
 
+#### Scenario: A chat flag leaves the message and its redaction state unchanged
+- **GIVEN** an unredacted chat message by user `U`
+- **WHEN** an owner flags the message
+- **THEN** the message's `content` and `redacted_at` SHALL be unchanged AND no notification SHALL be inserted for `U`
+
 #### Scenario: A repeat flag on a pending row writes no audit row
 - **GIVEN** a `pending` `admin_flag` row for a post
 - **WHEN** an admin flags the same post again
@@ -124,7 +139,7 @@ The cap SHALL be distinct from the destructive-action budget: flags neither coun
 #### Scenario: The destructive budget does not block a flag
 - **GIVEN** an admin at the 20/hour destructive cap with no flags in the trailing hour
 - **WHEN** the admin flags a target
-- **THEN** the flag SHALL be applied
+- **THEN** the flag SHALL be applied AND the admin's destructive-action count SHALL be unchanged
 
 #### Scenario: Older flags fall out of the window
 - **GIVEN** an admin whose 30 `moderation_queue_flagged` rows are all older than one hour
@@ -133,7 +148,7 @@ The cap SHALL be distinct from the destructive-action budget: flags neither coun
 
 ### Requirement: The flag response lands on the Moderation Queue
 
-A flag that inserts or reopens a row SHALL respond `303` with `Location: /admin/moderation-queue?status=pending&trigger=admin_flag`. An in-band outcome SHALL respond 200 with the full Moderation Queue page, filtered to `status=pending&trigger=admin_flag`, carrying an outcome message. The in-band outcomes are:
+A flag that inserts or reopens a row SHALL respond `303` with `Location: /admin/moderation-queue?status=pending&trigger=admin_flag`, whether or not the request carries `HX-Request`. An in-band outcome SHALL respond 200 with the full Moderation Queue page, filtered to `status=pending&trigger=admin_flag`, carrying an outcome message. The in-band outcomes are:
 - already flagged and pending;
 - no such target;
 - quota exceeded.
@@ -145,6 +160,11 @@ The flag forms SHALL be plain POST forms carrying the session CSRF token as a hi
 - **WHEN** the client flags the user AND follows the redirect
 - **THEN** the first response SHALL be 303 to `/admin/moderation-queue?status=pending&trigger=admin_flag` AND the followed page SHALL list the new `admin_flag` row with its note escaped
 
+#### Scenario: A reopen also redirects
+- **GIVEN** a resolved `admin_flag` row for a user target
+- **WHEN** a write-role admin flags the user again with a valid CSRF token
+- **THEN** the response SHALL be 303 to `/admin/moderation-queue?status=pending&trigger=admin_flag`
+
 #### Scenario: A flagged row is resolved through the existing endpoint
 - **GIVEN** a pending `admin_flag` row for a user target
 - **WHEN** a write-role admin posts `resolution=keep` and `surface=moderation-queue` to `POST /admin/moderation-queue/{id}/resolve`
@@ -153,7 +173,7 @@ The flag forms SHALL be plain POST forms carrying the session CSRF token as a hi
 ### Requirement: The Moderation Queue page renders a flag-for-review form
 
 The full `GET /admin/moderation-queue` page SHALL render a "Flag for review" form posting to `/admin/moderation-queue/flag`. The form SHALL contain:
-- a `target_type` select offering exactly `post`, `reply`, `user` and `chat_message`;
+- a `target_type` select offering exactly `post`, `reply`, `user` and `chat_message` to an `owner` or `admin` session, and `post`, `reply` and `user` to any other role (the chat tier is owner/admin, so a moderator is never offered a value that would 403);
 - a `target_id` text input;
 - a required `note` input limited to 500 characters;
 - the `_csrf` hidden field.
@@ -161,9 +181,14 @@ The full `GET /admin/moderation-queue` page SHALL render a "Flag for review" for
 A hint SHALL state that chat messages need the owner/admin role. Every echoed value SHALL be autoescaped. The HTMX table fragment SHALL NOT include the form.
 
 #### Scenario: The full page carries the flag form
-- **GIVEN** an authenticated admin session
+- **GIVEN** an authenticated `owner` session
 - **WHEN** `GET /admin/moderation-queue` is served without `HX-Request`
 - **THEN** the body SHALL contain a form posting to `/admin/moderation-queue/flag` with a `target_type` select offering `post`, `reply`, `user` and `chat_message`, a `target_id` input, a `note` input and a `_csrf` hidden field
+
+#### Scenario: A moderator is not offered the chat_message type
+- **GIVEN** an authenticated `moderator` session
+- **WHEN** `GET /admin/moderation-queue` is served without `HX-Request`
+- **THEN** the flag form's `target_type` select SHALL offer `post`, `reply` and `user` AND SHALL NOT offer `chat_message`
 
 #### Scenario: The HTMX fragment does not carry the flag form
 - **WHEN** `GET /admin/moderation-queue` is served with `HX-Request: true`
