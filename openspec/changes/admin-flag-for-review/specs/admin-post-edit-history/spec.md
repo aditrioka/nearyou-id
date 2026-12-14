@@ -2,7 +2,7 @@
 
 ### Requirement: The edit-history page renders a flag-for-review form that posts elsewhere
 
-When the post exists, the edit-history page SHALL render a "Flag for review" plain POST form to `/admin/moderation-queue/flag` (capability `admin-moderation-queue`). The form SHALL carry hidden `target_type=post` and `target_id=<post_id>`, a required `note` input limited to 500 characters, and the session CSRF token as a `_csrf` hidden field. The edit-history path itself SHALL stay read-only (its existing requirement is unchanged): the form posts to the moderation-queue route, and serving the page writes nothing. The page's info banner SHALL name both the Report Queue and the Moderation Queue as where content actions happen. When the post does not exist, the empty state SHALL render no flag form.
+When the post exists, the edit-history page SHALL render a "Flag for review" plain POST form to `/admin/moderation-queue/flag` (capability `admin-moderation-queue`). The form SHALL carry hidden `target_type=post` and `target_id=<post_id>`, a required `note` input limited to 500 characters, and the session CSRF token as a `_csrf` hidden field. The page SHALL still perform no in-place mutation: its existing read-only requirement is unchanged, its single control POSTs to the flag endpoint, and serving the page writes nothing. The page's info banner SHALL name both the Report Queue and the Moderation Queue as where content actions happen. When the post does not exist, the empty state SHALL render no flag form.
 
 #### Scenario: An existing post offers the flag form
 - **GIVEN** an authenticated admin session AND a post `<P>`

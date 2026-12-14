@@ -157,4 +157,8 @@ No schema change. Deploy is a code-only rollout; rollback is a revert. Any `admi
 
 ## Open Questions
 
-None blocking. The role tier (D2), reopen semantics (D4), cap (D6) and surfaces (D1/D8) were sent to the orchestrator with these defaults. Any override from the operator will be applied as a proposal amendment before `/opsx:apply`.
+None. The orchestrator accepted the four recommended defaults as hub decisions on 2026-12-14; the operator can still overturn them at merge:
+1. **Role tier (D2):** write roles for every flag, plus owner/admin for `chat_message`.
+2. **Surfaces (D1/D8):** one endpoint, entry points on the Moderation Queue card and on the user profile, post edit-history and chat redaction pages. The edit-history page keeps no in-place mutation; its single control POSTs to the flag endpoint.
+3. **Re-flag (D4):** a pending flag is a no-op; a resolved flag reopens in place.
+4. **Cap (D6):** a separate 30 flags per admin per hour.
