@@ -239,6 +239,9 @@ class KeywordMatcherTest : StringSpec({
                 "#kasar", "@kasar", "kasar/bodoh", "lihat contoh.id/berita/kasar", "cari?q=kasar&x=1",
                 "kasar\uD83D\uDE21", "\uD83D\uDE21kasar", "*kasar*", "_kasar_", "~kasar~", "<kasar>",
                 "kasar+", "kasar=", "kasar|", "kasar%", "kasar\$", "kasar\u2026", "kasar\u00BF",
+                // A combining mark on a symbol belongs to the symbol: NFKC makes the acute accent a space plus
+                // U+0301, and a keycap emoji is "#" + U+FE0F (removed) + U+20E3.
+                "\u00B4kasar", "kasar\u00B4", "#\uFE0F\u20E3kasar", "\u20DDkasar",
             )
         for (content in contents) {
             withClue(content) { KeywordMatcher.match(content, listOf("kasar")) shouldBe kasar }
@@ -257,8 +260,17 @@ class KeywordMatcherTest : StringSpec({
         for (content in listOf("kasar2", "kasar123", "2kasar", "kasarnya", "sikasar", "kasar\u20DD", "kasar\u0E31")) {
             withClue(content) { KeywordMatcher.match(content, listOf("kasar")) shouldBe none }
         }
-        // A letter from another script is a letter too.
-        KeywordMatcher.match("kasar\u0434", listOf("kasar")) shouldBe none
+        // A letter from another script is a letter too, also outside the BMP (U+20000, which a per-Char check
+        // would read as two surrogate boundaries); a mark on a letter before the keyword belongs to that letter;
+        // a symbol that NFKC turns into letters is letters ("kasar™" reads "kasartm").
+        val inWord =
+            listOf(
+                "kasar\u0434", "kasar\uD840\uDC00", "\uD840\uDC00kasar", "x\u20DDkasar", "a\u0301kasar", "\u00E1kasar",
+                "kasar\u2122",
+            )
+        for (content in inWord) {
+            withClue(content) { KeywordMatcher.match(content, listOf("kasar")) shouldBe none }
+        }
     }
 
     "Hyphenated reduplication still splits into words (#685 leaves the hyphen a boundary)" {

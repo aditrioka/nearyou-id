@@ -33,8 +33,9 @@ data class MatchResult(
  *    before comparison so Indonesian text is folded correctly + non-ASCII diacritics are preserved.
  *  - **Word-boundary-aware** — a keyword's match span MUST be flanked on both sides by either
  *    start-of-string / end-of-string OR a boundary: any code point that is not a letter, a digit /
- *    number or a combining mark (whitespace, punctuation incl. `_ - ' "`, symbols incl. `# @ / *`,
- *    emoji; #685). Adjacent / overlapping matches form a "chain"
+ *    number or a combining mark (whitespace, punctuation incl. `_ - ' " # @ / *`, symbols incl.
+ *    emoji; #685), classified in [normalizeForMatch] form; on the left edge a combining mark counts
+ *    as its base character. Adjacent / overlapping matches form a "chain"
  *    whose outer boundaries are checked once for the whole chain (so `"abcd"` matches both
  *    `"abc"` and `"bcd"` because the chain `[0,3]` has start-of-string + end-of-string;
  *    `"xabcdy"` matches neither).
@@ -191,7 +192,7 @@ object KeywordMatcher {
         loweredKeywords: List<String>,
         emitted: LinkedHashSet<String>,
     ) {
-        val leftOk = chainStart == 0 || isBoundary(Character.codePointBefore(loweredContent, chainStart))
+        val leftOk = leftBoundary(loweredContent, chainStart)
         val rightOk = chainMaxEnd == loweredContent.length - 1 || isBoundary(Character.codePointAt(loweredContent, chainMaxEnd + 1))
         if (!leftOk || !rightOk) return
         for (m in chainBuffer) {
@@ -200,11 +201,38 @@ object KeywordMatcher {
     }
 
     /**
+     * Whether the text before [start] ends a word. A combining mark extends the character before it
+     * (UAX #29 rule WB4), so marks are skipped back to their base: a mark on a symbol, such as
+     * `"´kasar"` (NFKC makes it a space plus U+0301) or a keycap emoji (`"#\u20E3kasar"`), still ends the
+     * word, and marks alone back to start-of-string count as start-of-string. The right edge needs no
+     * such walk: a mark right after the keyword's last letter extends that letter and continues the word.
+     */
+    private fun leftBoundary(
+        content: String,
+        start: Int,
+    ): Boolean {
+        var i = start
+        while (i > 0) {
+            val codePoint = Character.codePointBefore(content, i)
+            if (!isMark(codePoint)) return isBoundary(codePoint)
+            i -= Character.charCount(codePoint)
+        }
+        return true
+    }
+
+    private fun isMark(codePoint: Int): Boolean =
+        when (Character.getType(codePoint).toByte()) {
+            Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.COMBINING_SPACING_MARK -> true
+            else -> false
+        }
+
+    /**
      * `### Requirement: KeywordMatcher is a pure-Kotlin Aho-Corasick engine in :core:domain` §
      * "Word-boundary-aware" (#685): a word is letters (`L*`), digits / numbers (`N*`) and combining
-     * marks (`M*`); every other code point ends it. Checked per code point, so an emoji outside the
-     * BMP is one boundary rather than two surrogate halves. Digits stay word characters, so `"kata2"`
-     * (reduplication shorthand) and `"500ml"` are single words.
+     * marks (`M*`); every other code point ends it. Checked per code point, so a letter, digit or mark
+     * outside the BMP (e.g. U+20000) continues the word; a lone surrogate half would read as a
+     * boundary. Digits stay word characters, so `"kata2"` (reduplication shorthand) and `"500ml"` are
+     * single words.
      */
     private fun isBoundary(codePoint: Int): Boolean =
         when (Character.getType(codePoint).toByte()) {
