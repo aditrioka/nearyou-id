@@ -164,5 +164,4 @@ internal fun humanBytes(bytes: Long): String {
 }
 
 /** Signed daily growth for the DB-size trend row, e.g. `+18.0 MB/day`. */
-internal fun growthPerDay(bytesPerDay: Long): String =
-    (if (bytesPerDay < 0) "-" else "+") + humanBytes(abs(bytesPerDay)) + "/day"
+internal fun growthPerDay(bytesPerDay: Long): String = (if (bytesPerDay < 0) "-" else "+") + humanBytes(abs(bytesPerDay)) + "/day"

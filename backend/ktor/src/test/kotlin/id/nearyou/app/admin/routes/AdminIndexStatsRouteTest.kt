@@ -277,15 +277,18 @@ class AdminIndexStatsRouteTest : StringSpec({
         val ok = ProbeResult(ok = true, latencyMs = 3)
         val readiness: suspend () -> List<HealthCheck> = {
             runReadyProbes(
-                postgresProbe = object : PostgresProbe {
-                    override suspend fun probe(timeout: Duration) = ok
-                },
-                redisProbe = object : RedisProbe {
-                    override suspend fun ping(timeout: Duration) = ok
-                },
-                supabaseProbe = object : SupabaseRealtimeProbe {
-                    override suspend fun ping(timeout: Duration) = ProbeResult(ok = false, latencyMs = 1500, error = ProbeError.TIMEOUT)
-                },
+                postgresProbe =
+                    object : PostgresProbe {
+                        override suspend fun probe(timeout: Duration) = ok
+                    },
+                redisProbe =
+                    object : RedisProbe {
+                        override suspend fun ping(timeout: Duration) = ok
+                    },
+                supabaseProbe =
+                    object : SupabaseRealtimeProbe {
+                        override suspend fun ping(timeout: Duration) = ProbeResult(ok = false, latencyMs = 1500, error = ProbeError.TIMEOUT)
+                    },
             )
         }
 
