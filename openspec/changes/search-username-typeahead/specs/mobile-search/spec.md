@@ -7,7 +7,7 @@
 
 ### Requirement: Username suggestions render under the search field as the viewer types
 
-The Cari surface SHALL implement the `docs/03-UX-Design.md` § Search UX username autocomplete over the `premium-search` username-suggestion endpoint (`GET /api/v1/search/usernames?q=<prefix>`), closing issue [#252](https://github.com/aditrioka/nearyou-id/issues/252). While the query yields a username prefix (per the § "A client-side username-prefix guard decides when suggestions are fetched" requirement) and the viewer is not known Free, `SearchViewModel` SHALL fetch suggestions 300 ms after the last keystroke, independently of the 500 ms post search. `SearchScreen` SHALL render up to 5 suggestion rows in a block above the post-result surface, under a label `stringResource(Res.string.search_suggestions_header)` ("Pengguna") and followed by a divider. Each row SHALL be the shared `UserRow` (letter avatar, display name + Premium badge when `is_premium`, `@username` via `post_card_handle`), with the whole row as the tap target and the `user_id` used only as the navigation key (never rendered). A row tap SHALL invoke the hoisted `onOpenProfile(userId)`, which the `appEntryProvider` call site wires to push `ProfileRoute(userId)` onto the root back stack. The block SHALL be visible only while the surface is Loading, Results, EmptyResults or Error (hidden on Idle, PremiumGate, RateLimited, Disabled and SessionRedirect). The block SHALL take at most half of the content height below the top bar; rows that need more scroll inside the block, so the result surface (and its retry or upsell control) always keeps at least half.
+The Cari surface SHALL implement the `docs/03-UX-Design.md` § Search UX username autocomplete over the `premium-search` username-suggestion endpoint (`GET /api/v1/search/usernames?q=<prefix>`), closing issue [#252](https://github.com/aditrioka/nearyou-id/issues/252). While the query yields a username prefix (per the § "A client-side username-prefix guard decides when suggestions are fetched" requirement), the viewer is not known Free and the post search is not showing RateLimited, `SearchViewModel` SHALL fetch suggestions 300 ms after the last keystroke, independently of the 500 ms post search. `SearchScreen` SHALL render up to 5 suggestion rows in a block above the post-result surface, under a label `stringResource(Res.string.search_suggestions_header)` ("Pengguna") and followed by a divider. Each row SHALL be the shared `UserRow` (letter avatar, display name + Premium badge when `is_premium`, `@username` via `post_card_handle`), with the whole row as the tap target and the `user_id` used only as the navigation key (never rendered). A row tap SHALL invoke the hoisted `onOpenProfile(userId)`, which the `appEntryProvider` call site wires to push `ProfileRoute(userId)` onto the root back stack. The block SHALL be visible only while the surface is Loading, Results, EmptyResults or Error (hidden on Idle, PremiumGate, RateLimited, Disabled and SessionRedirect). The block SHALL take at most half of the content height below the top bar; rows that need more scroll inside the block, so the result surface (and its retry or upsell control) always keeps at least half.
 
 #### Scenario: Typing a username prefix shows suggestion rows
 
@@ -55,6 +55,34 @@ The mobile app SHALL ship a composable `SearchScreen` (file: `mobile/app/src/com
 - **GIVEN** `SearchScreen` composed over a test root back stack (or with a recording `onBack` callback) with `SearchRoute` as the current entry
 - **WHEN** the back affordance is activated
 - **THEN** the `SearchRoute` entry is removed from the root back stack (`removeLastOrNull`) / the recording `onBack` fires, and the prior surface becomes current again
+
+### Requirement: SearchApiClient and SearchRepository are Koin singletons behind a testable seam
+
+`SearchApiClient` and `SearchRepository` SHALL be registered in the commonMain Koin `mobileModule`. `SearchRepository` SHALL be bound behind a `SearchFlow` interface (`single<SearchFlow> { get<SearchRepository>() }`) so a `FakeSearchFlow` can drive the screen + ViewModel tests, mirroring the timeline seams. `SearchFlow` SHALL declare `search(query, offset)`, `resolvePostTarget(postId): PostTargetResolution` and `suggestUsernames(prefix): UsernameSuggestOutcome` (per the § "Suggestions are best-effort and never show their own error or loading state" requirement); `SearchRepository` SHALL implement `resolvePostTarget` over the shared `SinglePostApiClient` Koin singleton's `fetchFullPost` through the shared `SinglePostFullResult` → `PostTargetResolution` mapping (the one `NotificationsRepository` also uses), logging only a type tag on `Unavailable` (never the post id, body, or any PII).
+
+The `SearchViewModel` SHALL be scoped to the `SearchRoute` NavEntry (resolved via `viewModel { … }` under the root `NavDisplay`'s `rememberViewModelStoreNavEntryDecorator()` for `SearchRoute`, the pushed-route precedent). It takes the `SearchFlow`, the `ProfileFlow` + `SelfUserIdProvider` self-read seam, the fail-safe `purchaseConfirmed` signal, and the shared `PostDeleteRepository.deletedPostIds` set (a required parameter with no default, so the screen cannot silently drop the wiring). It folds that set into its own held state through a collector rather than `combine`, so a result tap's consumed-once detail target and the filtered results come from one `state.map` pipeline. It holds the query, the in-flight flags, the retained outcome, the retained `nextOffset`, the resolved tier, the resolving card id, the consumed-once pending detail target, and the session-deleted set, and it issues the search via the `SearchFlow` seam (debounced + on submit). It SHALL expose ONE `uiState: StateFlow<SearchScreenUiState>` via `stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), …)` (docs/11 §2.2) whose surface is the pure `searchUiState(...)` projection; the raw `outcome` MAY stay exposed as the white-box test seam (the `GlobalTimelineViewModel` precedent). The query/results state is owned by the ViewModel, NOT composition-scoped `remember`.
+
+#### Scenario: Koin registers the search graph behind the flow interface
+
+- **WHEN** inspecting `mobile/app/src/commonMain/kotlin/id/nearyou/app/di/MobileModule.kt`
+- **THEN** `mobileModule` declares singletons for `SearchApiClient` and `SearchRepository` (the latter over `SearchApiClient` + the shared `SinglePostApiClient`) AND binds `single<SearchFlow> { get<SearchRepository>() }`
+
+#### Scenario: SearchViewModel issues the query through the SearchFlow seam
+
+- **GIVEN** a commonTest `SearchViewModel` over a `FakeSearchFlow`
+- **WHEN** a valid query is submitted and, separately, a load-more is requested
+- **THEN** the ViewModel invokes `SearchFlow.search(query, offset = 0)` for the query and `SearchFlow.search(query, offset = <nextOffset>)` for the load-more, exposing the resulting outcome + retained `nextOffset`
+
+#### Scenario: resolvePostTarget maps the full by-id read
+
+- **GIVEN** a MockEngine-backed `SearchRepository` whose `GET /api/v1/posts/p1` returns `200` with the shipped mixed-case full projection (bare `id`/`authorUsername`/`authorDisplayName`/`content`/`createdAt`/`imageUrl`, snake `city_name`/`liked_by_viewer`/`reply_count`), and separately returns `404 post_not_found`
+- **WHEN** `resolvePostTarget("p1")` runs for each
+- **THEN** the `200` yields `PostTargetResolution.Resolved` carrying those values AND the `404` yields `PostTargetResolution.Unavailable`
+
+#### Scenario: The ViewModel exposes one screen state
+
+- **WHEN** inspecting `SearchViewModel`
+- **THEN** the screen collects a single `uiState: StateFlow<SearchScreenUiState>` (query + surface + resolving card id + pending nav target + username suggestions) AND `isLoading` / `isLoadingMore` / the resolved tier are not public flows
 
 ## ADDED Requirements
 

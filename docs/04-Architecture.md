@@ -172,7 +172,7 @@ Authoritative list — regenerate from `find backend/ktor/src/main/kotlin/id/nea
 - **`moderation`** — V9 reports/moderation; `POST /api/v1/reports` + rate-limit; admin moderation queue is a 31-LOC stub for future admin UI
 - **`notifications`** — V10 in-app notifications; 13-type catalog; read + write paths
 - **`post`** — V4 post creation + spatial queries
-- **`search`** — V13 Premium search FTS; `GET /api/v1/search` + rate-limit
+- **`search`** — V13 Premium search FTS; `GET /api/v1/search` + rate-limit; `GET /api/v1/search/usernames` username typeahead (own rate-limit bucket)
 - **`timeline`** — Nearby / Following / Global timeline endpoints; V11/V12 region polygons
 - **`user`** — user profile, V14 FCM token registration
 - **`admin`** (partial) — `SuspensionUnbanWorker` + `UnbanWorkerRoute` ONLY. **No admin UI, no admin REST surface, no `/admin/*` routes.** Admin schema (RLS, `admin_sessions`, `csrf_token_hash`) IS shipped in migrations and Detekt-enforced, but no admin REST/UI consumes it yet; per `docs/07-Operations.md` § Admin Panel, admin work is deferred to post-MVP.

@@ -23,7 +23,7 @@ _None._
 ### Modified Capabilities
 
 - `premium-search`: adds the username-suggestion endpoint, its query guard, gates, privacy rules, its own hourly rate limit, and the trigram threshold pin.
-- `mobile-search`: the "Username autocomplete is explicitly deferred" requirement becomes the shipped typeahead (RENAMED + MODIFIED); adds the suggestion data seam, debounce/cancel rules, the best-effort state contract, and the row tap → profile.
+- `mobile-search`: the "Username autocomplete is explicitly deferred" requirement becomes the shipped typeahead (RENAMED + MODIFIED); the "SearchScreen renders the Cari surface" requirement gains the suggestion block and `onOpenProfile`, and the "Koin singletons behind a testable seam" requirement gains `suggestUsernames` (both MODIFIED); adds the suggestion data seam, debounce/cancel rules, the best-effort state contract, and the row tap → profile.
 
 ## Impact
 

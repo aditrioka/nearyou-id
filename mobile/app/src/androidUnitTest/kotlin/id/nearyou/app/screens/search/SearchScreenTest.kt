@@ -568,15 +568,17 @@ class SearchScreenTest {
         }
     }
 
-    // The username-autocomplete deferral (#252): typing renders only result cards — no typeahead, no extra fetch.
+    // #252: a username-shaped query with no matching users renders only the result cards — no empty block.
     @Test
-    fun typedQuery_rendersNoTypeahead_andOnlySearches() {
+    fun usernameQuery_withEmptySuggestions_rendersOnlyResultCards() {
         installKoin(SearchOutcome.Results(listOf(fakeSearchHit(postId = "p1"), fakeSearchHit(postId = "p2")), null))
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
-            submitQuery("kopi")
+            typeAndSettle("kopi")
             assertEquals(2, onAllNodesWithTag(SEARCH_RESULT_CARD_TAG).fetchSemanticsNodes().size, "only the hits render")
-            assertTrue(fake.calls.all { it.query == "kopi" }, "every fetch is the search itself: ${fake.calls}")
+            assertEquals(listOf("kopi"), fake.suggestedPrefixes, "one suggestion request, answered empty")
+            onAllNodesWithTag(SEARCH_SUGGESTIONS_TAG).assertCountEquals(0)
+            assertTrue(fake.calls.all { it.query == "kopi" }, "every post fetch is the search itself: ${fake.calls}")
             assertTrue(fake.resolvedIds.isEmpty(), "no other read is issued while typing")
         }
     }
