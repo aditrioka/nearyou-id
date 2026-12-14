@@ -35,8 +35,9 @@ data class MatchResult(
  *    start-of-string / end-of-string OR a boundary: any code point that is not a letter, a digit /
  *    number or a combining mark (whitespace, punctuation incl. `_ - ' " # @ / *`, symbols incl.
  *    emoji; #685), classified in [normalizeForMatch] form; on the left edge a combining mark counts
- *    as its base character, and on the right edge a lone trailing `2` is the reduplication
- *    shorthand (`"kata2"` = `"kata-kata"`). Adjacent / overlapping matches form a "chain"
+ *    as its base character, a keycap emoji (U+20E3 on `0`-`9`, `#` or `*`) ends the word on either
+ *    side, and on the right edge a lone `2` after a letter is the reduplication shorthand
+ *    (`"kata2"` = `"kata-kata"`). Adjacent / overlapping matches form a "chain"
  *    whose outer boundaries are checked once for the whole chain (so `"abcd"` matches both
  *    `"abc"` and `"bcd"` because the chain `[0,3]` has start-of-string + end-of-string;
  *    `"xabcdy"` matches neither).
@@ -207,8 +208,8 @@ object KeywordMatcher {
      * Whether the text before [start] ends a word. A combining mark extends the character before it
      * (UAX #29 rule WB4), so marks are skipped back to their base: a mark on a symbol, such as
      * `"´kasar"` (NFKC makes it a space plus U+0301) or a keycap emoji (`"#\u20E3kasar"`), still ends the
-     * word, and marks alone back to start-of-string count as start-of-string. A keycap mark (U+20E3)
-     * ends the word whatever its base: `"1\u20E3"` is drawn as one emoji, not as the digit 1.
+     * word, and marks alone back to start-of-string count as start-of-string. A keycap (U+20E3 on `0`-`9`,
+     * `#` or `*`) ends the word: `"1\u20E3"` is drawn as one emoji, not as the digit 1.
      */
     private fun leftBoundary(
         content: String,
@@ -217,9 +218,9 @@ object KeywordMatcher {
         var i = start
         while (i > 0) {
             val codePoint = Character.codePointBefore(content, i)
-            if (codePoint == COMBINING_ENCLOSING_KEYCAP) return true
-            if (!isMark(codePoint)) return isBoundary(codePoint)
             i -= Character.charCount(codePoint)
+            if (codePoint == COMBINING_ENCLOSING_KEYCAP && i > 0 && isKeycapBase(Character.codePointBefore(content, i))) return true
+            if (!isMark(codePoint)) return isBoundary(codePoint)
         }
         return true
     }
@@ -228,9 +229,10 @@ object KeywordMatcher {
      * Whether the text after [end] ends a word. No walk is needed here: a mark right after the keyword's
      * last letter extends that letter and continues the word. Two digits end the word although digits
      * are word characters: a keycap emoji's digit base (`"kasar1\u20E3"`), which is drawn inside the
-     * emoji like `"#\u20E3"`, and a lone trailing ASCII `2` followed by a boundary or end-of-string, the
-     * Indonesian reduplication shorthand (`"kasar2"` = `"kasar-kasar"`; operator decision 2026-12-14).
-     * `"kasar22"` and `"kasar123"` stay one word.
+     * emoji like `"#\u20E3"`, and a lone `2` right after a letter and followed by a boundary or
+     * end-of-string, the Indonesian reduplication shorthand (`"kasar2"` = `"kasar-kasar"`; operator
+     * decision 2026-12-14; NFKC makes `²` and a fullwidth `2` the ASCII `2` first). `"kasar22"`,
+     * `"kasar123"` and a number like `"142"` (never `"14"` reduplicated) stay one word.
      */
     private fun rightBoundary(
         content: String,
@@ -241,11 +243,17 @@ object KeywordMatcher {
         val codePoint = Character.codePointAt(content, next)
         if (isBoundary(codePoint)) return true
         val after = next + Character.charCount(codePoint)
-        if (codePoint == '2'.code && (after >= content.length || isBoundary(Character.codePointAt(content, after)))) return true
-        return codePoint in '0'.code..'9'.code &&
+        val reduplication =
+            codePoint == '2'.code &&
+                Character.isLetter(Character.codePointBefore(content, next)) &&
+                (after >= content.length || isBoundary(Character.codePointAt(content, after)))
+        if (reduplication) return true
+        return isKeycapBase(codePoint) &&
             after < content.length &&
             Character.codePointAt(content, after) == COMBINING_ENCLOSING_KEYCAP
     }
+
+    private fun isKeycapBase(codePoint: Int): Boolean = codePoint in '0'.code..'9'.code || codePoint == '#'.code || codePoint == '*'.code
 
     private fun isMark(codePoint: Int): Boolean =
         when (Character.getType(codePoint).toByte()) {

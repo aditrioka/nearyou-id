@@ -5,7 +5,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 
 /**
- * Tests for [KeywordMatcher]. Covers all 11 spec scenarios in
+ * Tests for [KeywordMatcher]. Covers the spec scenarios in
  * `### Requirement: KeywordMatcher is a pure-Kotlin Aho-Corasick engine in :core:domain`
  * (8 round-0 + 3 round-1 additions) plus 4 implementation edge cases:
  *  - keyword equal to entire content
@@ -241,6 +241,7 @@ class KeywordMatcherTest : StringSpec({
                 "kasar+", "kasar=", "kasar|", "kasar%", "kasar\$", "kasar\u2026", "kasar\u00BF",
                 // A combining mark on a symbol belongs to the symbol: NFKC makes the acute accent a space plus
                 // U+0301, and a keycap emoji is "#" + U+FE0F (removed) + U+20E3; a keycap digit is drawn as an emoji.
+                // Marks alone back to start-of-string count as start-of-string ("\u20DDkasar").
                 "\u00B4kasar", "kasar\u00B4", "#\uFE0F\u20E3kasar", "\u20DDkasar",
                 "1\uFE0F\u20E3kasar", "kasar1\uFE0F\u20E3", "kasar1\u20E3 halo",
             )
@@ -267,16 +268,26 @@ class KeywordMatcherTest : StringSpec({
         // would read as two surrogate boundaries); a mark on a letter before the keyword belongs to that letter.
         val inWord =
             listOf(
-                "kasar\u0434", "kasar\uD840\uDC00", "\uD840\uDC00kasar", "x\u20DDkasar", "a\u0301kasar", "\u00E1kasar",
+                "kasar\u0434", "kasar\uD840\uDC00", "\uD840\uDC00kasar", "x\u20DDkasar", "x\u0301kasar", "\u00E1kasar",
             )
-        for (content in inWord) {
+        for (content in inWord + listOf("x\u20E3kasar", "kasarx\u20E3")) {
             withClue(content) { KeywordMatcher.match(content, listOf("kasar")) shouldBe none }
         }
     }
 
     "The reduplication shorthand: a lone trailing 2 ends the word (#685, operator decision 2026-12-14)" {
-        for (content in listOf("kasar2", "ini kasar2 sekali", "kasar2!", "kasar2\uD83D\uDE21", "(kasar2)", "kasar2-kasar2")) {
+        // NFKC makes a superscript or fullwidth 2 the ASCII 2 before the boundary check.
+        val shorthand =
+            listOf(
+                "kasar2", "ini kasar2 sekali", "kasar2!", "kasar2\uD83D\uDE21", "(kasar2)", "kasar2-kasar2",
+                "kasar\u00B2", "kasar\uFF12",
+            )
+        for (content in shorthand) {
             withClue(content) { KeywordMatcher.match(content, listOf("kasar")) shouldBe kasar }
+        }
+        // Only after a letter: a number ending in 2 is one number, not a reduplicated shorter one.
+        for ((content, keyword) in listOf("harga 142 ribu" to "14", "882" to "88", "abc12" to "abc1")) {
+            withClue(content) { KeywordMatcher.match(content, listOf(keyword)) shouldBe none }
         }
         // A list entry that carries the 2 itself still matches the written form.
         KeywordMatcher.match("kasar2", listOf("kasar2")) shouldBe
