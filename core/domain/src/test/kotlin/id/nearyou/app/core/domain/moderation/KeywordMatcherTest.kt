@@ -256,9 +256,11 @@ class KeywordMatcherTest : StringSpec({
     }
 
     "Letters, digits and combining marks stay inside the word: no match (#685)" {
-        // Digits are word characters, so the reduplication shorthand "kasar2" and codes like "kasar123" are one
-        // word; a suffix or prefix keeps the keyword inside a longer word; a combining mark belongs to its letter.
-        for (content in listOf("kasar2", "kasar123", "2kasar", "kasarnya", "sikasar", "kasar\u20DD", "kasar\u0E31")) {
+        // Digits are word characters, so codes like "kasar123" and "kasar22" are one word (only a lone trailing 2 is
+        // the reduplication shorthand); a suffix or prefix keeps the keyword inside a longer word; a combining mark
+        // belongs to its letter.
+        val sameWord = listOf("kasar123", "kasar22", "kasar2x", "2kasar", "kasarnya", "sikasar", "kasar\u20DD", "kasar\u0E31")
+        for (content in sameWord) {
             withClue(content) { KeywordMatcher.match(content, listOf("kasar")) shouldBe none }
         }
         // A letter from another script is a letter too, also outside the BMP (U+20000, which a per-Char check
@@ -270,6 +272,15 @@ class KeywordMatcherTest : StringSpec({
         for (content in inWord) {
             withClue(content) { KeywordMatcher.match(content, listOf("kasar")) shouldBe none }
         }
+    }
+
+    "The reduplication shorthand: a lone trailing 2 ends the word (#685, operator decision 2026-12-14)" {
+        for (content in listOf("kasar2", "ini kasar2 sekali", "kasar2!", "kasar2\uD83D\uDE21", "(kasar2)", "kasar2-kasar2")) {
+            withClue(content) { KeywordMatcher.match(content, listOf("kasar")) shouldBe kasar }
+        }
+        // A list entry that carries the 2 itself still matches the written form.
+        KeywordMatcher.match("kasar2", listOf("kasar2")) shouldBe
+            MatchResult(matchedKeywords = listOf("kasar2"), matchCount = 1)
     }
 
     "Hyphenated reduplication still splits into words (#685 leaves the hyphen a boundary)" {

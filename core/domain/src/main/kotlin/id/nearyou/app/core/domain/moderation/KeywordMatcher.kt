@@ -35,7 +35,8 @@ data class MatchResult(
  *    start-of-string / end-of-string OR a boundary: any code point that is not a letter, a digit /
  *    number or a combining mark (whitespace, punctuation incl. `_ - ' " # @ / *`, symbols incl.
  *    emoji; #685), classified in [normalizeForMatch] form; on the left edge a combining mark counts
- *    as its base character. Adjacent / overlapping matches form a "chain"
+ *    as its base character, and on the right edge a lone trailing `2` is the reduplication
+ *    shorthand (`"kata2"` = `"kata-kata"`). Adjacent / overlapping matches form a "chain"
  *    whose outer boundaries are checked once for the whole chain (so `"abcd"` matches both
  *    `"abc"` and `"bcd"` because the chain `[0,3]` has start-of-string + end-of-string;
  *    `"xabcdy"` matches neither).
@@ -225,8 +226,11 @@ object KeywordMatcher {
 
     /**
      * Whether the text after [end] ends a word. No walk is needed here: a mark right after the keyword's
-     * last letter extends that letter and continues the word. The one exception is a keycap emoji
-     * (`"kasar1\u20E3"`): its digit base is drawn inside the emoji, so it ends the word like `"#\u20E3"`.
+     * last letter extends that letter and continues the word. Two digits end the word although digits
+     * are word characters: a keycap emoji's digit base (`"kasar1\u20E3"`), which is drawn inside the
+     * emoji like `"#\u20E3"`, and a lone trailing ASCII `2` followed by a boundary or end-of-string, the
+     * Indonesian reduplication shorthand (`"kasar2"` = `"kasar-kasar"`; operator decision 2026-12-14).
+     * `"kasar22"` and `"kasar123"` stay one word.
      */
     private fun rightBoundary(
         content: String,
@@ -237,6 +241,7 @@ object KeywordMatcher {
         val codePoint = Character.codePointAt(content, next)
         if (isBoundary(codePoint)) return true
         val after = next + Character.charCount(codePoint)
+        if (codePoint == '2'.code && (after >= content.length || isBoundary(Character.codePointAt(content, after)))) return true
         return codePoint in '0'.code..'9'.code &&
             after < content.length &&
             Character.codePointAt(content, after) == COMBINING_ENCLOSING_KEYCAP
@@ -253,8 +258,8 @@ object KeywordMatcher {
      * "Word-boundary-aware" (#685): a word is letters (`L*`), digits / numbers (`N*`) and combining
      * marks (`M*`); every other code point ends it. Checked per code point, so a letter, digit or mark
      * outside the BMP (e.g. U+20000) continues the word; a lone surrogate half would read as a
-     * boundary. Digits stay word characters, so `"kata2"` (reduplication shorthand) and `"500ml"` are
-     * single words.
+     * boundary. Digits stay word characters, so `"500ml"` and `"kata123"` are single words; the
+     * reduplication shorthand `"kata2"` is [rightBoundary]'s exception.
      */
     private fun isBoundary(codePoint: Int): Boolean =
         when (Character.getType(codePoint).toByte()) {
