@@ -18,21 +18,24 @@
 
 ## 2. Sweeps
 
-- [x] 2.1 `RetentionCleanupRepository`: `deleteOldSoftDeletedPosts` (30 d, pending-report exemption on post + replies), `deleteOldPostEdits` (1 y, pending-report exemption on the post), `findExpiredExportArchives`, `markExportArchiveExpired` (guarded on `status = 'ready'` + same key).
+- [x] 2.1 `RetentionCleanupRepository`: `deleteOldSoftDeletedPosts` (30 d) and `deleteOldPostEdits` (1 y), both held while the post is under moderation (a `pending` report, or a `pending` queue row other than `csam_detected`, on the post or one of its replies); `findExpiredExportArchives`; `markExportArchiveExpired` (guarded on `status = 'ready'` + same key).
 - [x] 2.2 `RetentionCleanupWorker`: takes the `ObjectStore`. Order is the 7 existing sweeps → posts → post_edits → exports. Per-row delete-then-mark, fail-soft WARN without the key. Skipped entirely when the store is unconfigured. 10 counts in the result and the single log line.
 - [x] 2.3 `RetentionCleanupRoutes`: `posts_deleted`, `post_edits_deleted`, `export_archives_deleted` in the response.
 - [x] 2.4 `Application.kt`: pass the shared `objectStore` to the worker.
 - [x] 2.5 `DataExportService.status`: presign TTL `min(24 h, download_expires_at − now)`, no URL under 1 s.
 - [x] 2.6 `R2ObjectStore.delete` KDoc: the retention worker is now the caller (no lifecycle rule).
+- [x] 2.7 Found while: `DataExportWorker` deletes an archive it already stored when the request then fails (presign or the `ready` update throws), best effort; a failed delete logs WARN without the key.
 
 ## 3. Tests
 
-- [x] 3.1 Repository spec, posts purge: >30 d purged with likes/replies/edits; 29 d survives; live 2 y survives; pending post report holds; pending reply report holds; resolved reports don't hold and are kept; open queue row doesn't hold and is kept; chat share keeps its snapshot with `embedded_post_id` NULL; image ledger row left `attached`.
-- [x] 3.2 Repository spec, edits purge: 13 mo purged and 11 mo kept; pending report holds; all-aged-out post has NULL `MAX(edited_at)`; chat `embedded_post_edit_id` NULL with snapshot kept.
+- [x] 3.1 Repository spec, posts purge: >30 d purged with likes/replies/edits; 29 d survives; live 2 y survives; pending post report holds; pending reply report holds; resolved reports don't hold and are kept; a pending queue row on the post or on a reply holds; a pending `csam_detected` row and a resolved row don't hold and are kept; the held post's report still resolves its action user; chat share keeps its snapshot with `embedded_post_id` NULL; image ledger row left `attached`.
+- [x] 3.2 Repository spec, edits purge: 13 mo purged and 11 mo kept; pending report holds; a pending reply report or queue row holds; all-aged-out post has NULL `MAX(edited_at)`; chat `embedded_post_edit_id` NULL with snapshot kept.
 - [x] 3.3 Worker spec with a fake `ObjectStore`: expired archive deleted + row `expired`/key NULL; unexpired untouched; failed delete leaves the row while a sibling succeeds; unconfigured store touches nothing.
 - [x] 3.4 EXPLAIN spec: the posts `deleted_at` predicate is planned through `posts_deleted_at_idx`, and each FK cascade lookup through its V46 index.
-- [x] 3.5 Routes spec: 10 counts in the body; the idempotent re-run returns all zeros; the log line carries all ten counts.
-- [x] 3.6 `DataExportService` spec: ready with 2 h left → TTL ≤ 2 h; persisted `expired` + NULL key → no presign, no URL.
+- [x] 3.5 Routes spec: 10 counts in the body; the idempotent re-run returns all zeros; a failed object delete still responds 200 and leaves its row; the log line carries all ten counts.
+- [x] 3.6 `DataExportService` spec: ready with 2 h left → TTL ≤ 2 h; under 1 s left → no URL; persisted `expired` + NULL key → no presign, no URL.
+- [x] 3.7 `DataExportWorker` spec: upload OK then presign throws → `failed` and the stored archive deleted; a failed put deletes nothing.
+- [x] 3.8 CSAM service spec: a post the purge already removed resolves no affected post; the uploader is still banned and the match archived.
 
 ## 4. Docs
 
@@ -42,7 +45,7 @@
 
 ## 5. Verification
 
-- [ ] 5.1 Local gate `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` with `--no-daemon`, on the orchestrator's go.
+- [x] 5.1 Local gate `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` with `--no-daemon`, on the orchestrator's go.
 - [ ] 5.2 Local E2E slot B (Ktor 8182, PG 54332, Redis 63792): seed old soft-deleted posts, old edits and expired exports. Run `/internal/cleanup` on main and on the branch, and render the SEBELUM/SESUDAH DB-count panels.
 - [ ] 5.3 Staging: branch deploy (V46) and one OIDC `POST /internal/cleanup`. Expect the expired export rows `expired` with no key and their R2 objects gone. Read-only checks after.
 - [ ] 5.4 Four review lenses (migration + UU PDP retention path), at most one sub-agent at a time.

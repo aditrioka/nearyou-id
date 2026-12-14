@@ -6,6 +6,7 @@ import id.nearyou.app.infra.resend.EmailSender
 import id.nearyou.app.infra.resend.SendResult
 import id.nearyou.app.notifications.NotificationEmitter
 import id.nearyou.data.repository.NotificationType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -169,10 +170,13 @@ class DataExportWorker(
         requestId: UUID,
         objectKey: String,
     ) {
-        runCatching { objectStore.delete(objectKey) }
-            .onFailure {
-                logger.warn("event=data_export_orphan_delete_failed request_id={} error_class={}", requestId, it::class.simpleName)
-            }
+        try {
+            objectStore.delete(objectKey)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.warn("event=data_export_orphan_delete_failed request_id={} error_class={}", requestId, e::class.simpleName)
+        }
     }
 
     private suspend fun markFailed(

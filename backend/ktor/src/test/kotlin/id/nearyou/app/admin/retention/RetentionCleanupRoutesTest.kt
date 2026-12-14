@@ -271,6 +271,31 @@ class RetentionCleanupRoutesTest : StringSpec({
         }
     }
 
+    "a failed object delete still responds 200 and leaves that row for the next run" {
+        val token = rcSignedJwt(privKey, pubKey)
+        val t = tag()
+        val u = seedUser(dataSource, t)
+        val badKey = "exports/rc_$t/route-bad.zip"
+        val goodKey = "exports/rc_$t/route-good.zip"
+        val bad = seedExportRequest(dataSource, u, "ready", Instant.now().minus(2, ChronoUnit.HOURS), badKey)
+        val good = seedExportRequest(dataSource, u, "ready", Instant.now().minus(1, ChronoUnit.HOURS), goodKey)
+        val store = FakeObjectStore(failingKeys = setOf(badKey))
+        try {
+            withRoute(customWorker = RetentionCleanupWorker(repository, store)) {
+                val resp =
+                    client.post("/internal/cleanup") {
+                        header(HttpHeaders.Authorization, "Bearer $token")
+                    }
+                resp.status shouldBe HttpStatusCode.OK
+                resp.bodyAsText() shouldContain "\"export_archives_deleted\":${store.deletedKeys.size}"
+            }
+            exportRow(dataSource, bad) shouldBe ("ready" to badKey)
+            exportRow(dataSource, good) shouldBe ("expired" to null)
+        } finally {
+            cleanup(dataSource, listOf(u))
+        }
+    }
+
     "exactly one structured INFO log line with the ten counts + duration" {
         val token = rcSignedJwt(privKey, pubKey)
         worker.execute()

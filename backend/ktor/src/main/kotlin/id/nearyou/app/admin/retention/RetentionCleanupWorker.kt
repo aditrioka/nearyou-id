@@ -37,8 +37,10 @@ data class RetentionCleanupResult(
  *  5. `admin_webauthn_challenges` — expired unconsumed rows (`docs/05` §750).
  *  6. `moderation_queue` — resolved rows past the 1-year window (`docs/06` § Retention).
  *  7. `reports` — actioned/dismissed rows past the 1-year window (`docs/06` § Retention).
- *  8. `posts` — soft-deleted more than 30 days ago, held by a pending report (`docs/06` § Retention).
- *  9. `post_edits` — older than 1 year, held by a pending report (`docs/06` § Retention).
+ *  8. `posts` — soft-deleted more than 30 days ago, held while under moderation: a pending
+ *     report or a pending non-`csam_detected` queue row on the post or one of its replies
+ *     (`docs/06` § Retention).
+ *  9. `post_edits` — older than 1 year, held while the post is under moderation (`docs/06` § Retention).
  * 10. Export archives — the stored object of every `ready` export past its
  *     download window is deleted through [objectStore], then the row becomes
  *     `expired` with no key (`account-data-export` § download window).

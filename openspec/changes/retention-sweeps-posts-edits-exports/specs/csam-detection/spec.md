@@ -64,3 +64,10 @@ It converges on the same end state and returns success.
 - **THEN** the takedown's affected post is P AND P's `deleted_at` still equals T1
 - **AND** exactly one `moderation_queue` row with `trigger = 'csam_detected'` targets P
 - **AND** the `csam_takedown` audit row's `after_state.affected_post_id` is P
+
+#### Scenario: A post the retention purge already removed resolves no affected post
+- **GIVEN** A's post P carried image I AND the `scheduled-retention-cleanup` purge hard-deleted P AND I's `image_uploads` row remains
+- **WHEN** the CSAM takedown runs for image I
+- **THEN** no affected post resolves AND no `csam_detected` queue row is written for P
+- **AND** the uploader A is still banned with the CSAM origin AND the match is archived
+- **AND** the `csam_takedown` audit row's `after_state.affected_post_id` is null

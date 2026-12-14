@@ -10,6 +10,8 @@ import id.nearyou.app.infra.r2.ObjectStore
 import id.nearyou.app.infra.repo.JdbcUserRepository
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -345,6 +347,17 @@ class AccountDataExportRoutesTest : StringSpec({
         val ttl = objectStore.presigns.last { it.first == key }.second
         (ttl > Duration.ZERO) shouldBe true
         (ttl <= 2.hours) shouldBe true
+    }
+
+    "#548 a ready request with under one second left gets no URL" {
+        val u = seedUser()
+        val key = "exports/${u.id}/floor.zip"
+        // Read straight through the service (no app boot) so the read lands inside the window.
+        seedRow(u.id, "ready", downloadExpiresAt = Instant.now().plusMillis(900), r2ObjectKey = key)
+        val view = service.status(u.id).shouldNotBeNull()
+        view.status shouldBe DataExportStatus.READY
+        view.downloadUrl.shouldBeNull()
+        objectStore.presigns.none { it.first == key } shouldBe true
     }
 
     "#548 GET on an archive the retention sweep removed reports expired with no URL" {

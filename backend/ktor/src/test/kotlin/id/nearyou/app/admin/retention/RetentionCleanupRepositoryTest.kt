@@ -1,5 +1,7 @@
 package id.nearyou.app.admin.retention
 
+import id.nearyou.app.admin.reportqueue.ReportQueueQuery
+import id.nearyou.app.admin.reportqueue.ReportQueueRepository
 import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.FakeObjectStore
 import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.chatEmbed
 import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.cleanup
@@ -614,10 +616,18 @@ class RetentionCleanupRepositoryTest : StringSpec({
         val author = seedUser(dataSource, tag())
         val reporter = seedUser(dataSource, tag())
         val post = seedPost(dataSource, author, deletedAt = daysAgo(31))
-        seedReport(dataSource, reporter, status = "pending", reviewedAt = null, targetType = "post", targetId = post)
+        val since = Instant.now().minusSeconds(5)
+        val report = seedReport(dataSource, reporter, status = "pending", reviewedAt = null, targetType = "post", targetId = post)
         try {
             repository.deleteOldSoftDeletedPosts()
             postExists(dataSource, post) shouldBe true
+            // The admin report queue still resolves the action user from the held post.
+            val row =
+                ReportQueueRepository(dataSource)
+                    .query(ReportQueueQuery(targetType = "post", fromInclusive = since))
+                    .rows
+                    .single { it.id == report }
+            row.actionUserId shouldBe author
         } finally {
             cleanup(dataSource, listOf(reporter, author))
         }
@@ -831,7 +841,7 @@ class RetentionCleanupRepositoryTest : StringSpec({
         }
     }
 
-    "an unexpired export, and pending / failed rows, are untouched" {
+    "an unexpired export and a failed row are untouched" {
         val t = tag()
         val u = seedUser(dataSource, t)
         val liveKey = "exports/rc_$t/live.zip"
