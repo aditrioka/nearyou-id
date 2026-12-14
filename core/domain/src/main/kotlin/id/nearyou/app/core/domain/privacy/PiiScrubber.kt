@@ -26,9 +26,10 @@ object PiiScrubber {
     // last ')' on the line (row values nest parens).
     private val pgFailingRow = Regex("""Failing row contains \(.*\)""")
 
-    // pgJDBC `Where:` context line (trigger / PL/pgSQL / `SQL statement "…"` with its literals) —
-    // the whole line; it is debugging context, not the error.
-    private val pgWhere = Regex("""Where: [^\n]*""")
+    // pgJDBC `Where:` context (trigger / PL/pgSQL / `SQL statement "…"` with its literals) — debugging
+    // context, not the error. Postgres separates nested context entries with unindented newlines, so
+    // redact up to the next pgJDBC `  Label: ` line, stack frame or `Caused by:`.
+    private val pgWhere = Regex("""Where: [^\n]*(?:\n(?!  \S[^:\n]*: |\tat |Caused by:)[^\n]*)*""")
 
     // WKT points: "POINT(106.8456 -6.2088)" / "SRID=4326;POINT (…)".
     private val wktPoint = Regex("""(?i)\bPOINT\s*\([^)]*\)""")

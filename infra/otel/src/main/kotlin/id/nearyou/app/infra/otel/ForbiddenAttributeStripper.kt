@@ -28,7 +28,7 @@ import io.opentelemetry.sdk.trace.export.SpanExporter
  * every endpoint; the templated `http.route` stays as the request identifier (issue #522).
  *
  * Two value-bearing surfaces are handled by shape rather than key name:
- *  - Redis spans (`db.system` = `redis`) lose `db.statement` / `db.query.text`. The Lettuce
+ *  - Redis spans (`db.system` or `db.system.name` = `redis`) lose `db.statement` / `db.query.text`. The Lettuce
  *    sanitizer masks ARGV but keeps KEYS verbatim, and user-axis rate-limit keys embed the raw
  *    user UUID (`{scope:rate_like_day}:{user:<uuid>}`). The command stays in the span name
  *    (issue #694). JDBC `db.statement` (parameterized by the sanitizer) is kept.
@@ -57,7 +57,7 @@ internal class ForbiddenAttributeStripper(
     private fun strip(source: SpanData): SpanData {
         val original = source.attributes
         val isRedis = original.get(DB_SYSTEM) == REDIS || original.get(DB_SYSTEM_NAME) == REDIS
-        val drop = if (isRedis) FORBIDDEN_KEYS + REDIS_STATEMENT_KEYS else FORBIDDEN_KEYS
+        val drop = if (isRedis) REDIS_DROP_KEYS else FORBIDDEN_KEYS
         // Name-based detection: `client.port`/`network.peer.port`/`net.peer.port` are
         // LONG-typed in semconv, so a string-typed `get(stringKey)` probe would miss a
         // span whose only forbidden attributes are ports and skip the rebuild.
@@ -69,7 +69,8 @@ internal class ForbiddenAttributeStripper(
         return object : DelegatingSpanData(source) {
             override fun getAttributes(): Attributes = filtered
 
-            override fun getTotalAttributeCount(): Int = if (dropsAttributes) filtered.size() else source.totalAttributeCount
+            // Subtract only what this strip removed, so the SDK's own limit drops stay visible.
+            override fun getTotalAttributeCount(): Int = source.totalAttributeCount - (original.size() - filtered.size())
 
             override fun getEvents(): List<EventData> = events
         }
@@ -87,9 +88,6 @@ internal class ForbiddenAttributeStripper(
         private const val REDIS = "redis"
         private val DB_SYSTEM = AttributeKey.stringKey("db.system")
         private val DB_SYSTEM_NAME = AttributeKey.stringKey("db.system.name")
-
-        /** Statement keys (old + stable DB semconv) dropped on Redis spans only (#694). */
-        private val REDIS_STATEMENT_KEYS = setOf("db.statement", "db.query.text")
 
         /** Exception-event attributes run through [PiiScrubber] on every span (#695). */
         private val SCRUBBED_EVENT_KEYS =
@@ -145,5 +143,8 @@ internal class ForbiddenAttributeStripper(
                 "user_uuid",
                 "user.uuid",
             )
+
+        /** [FORBIDDEN_KEYS] plus the statement keys (old + stable DB semconv), for Redis spans only (#694). */
+        private val REDIS_DROP_KEYS: Set<String> = FORBIDDEN_KEYS + setOf("db.statement", "db.query.text")
     }
 }

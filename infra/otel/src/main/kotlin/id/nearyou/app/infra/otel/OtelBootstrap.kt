@@ -239,7 +239,8 @@ object OtelBootstrap {
 
     /**
      * Defense-in-depth: every exporter is wrapped in [ForbiddenAttributeStripper] so peer-IP and
-     * raw-URL attributes attached by the Ktor instrumentation never reach Grafana Tempo. Shared
+     * raw-URL attributes, Redis `db.statement` and unscrubbed exception-event text never reach
+     * Grafana Tempo. Shared
      * with `UrlQueryNeverExportedTest`; `OtelBootstrapTest` pins that `start()` exports through it.
      */
     internal fun exportProcessor(exporter: SpanExporter): SpanProcessor =

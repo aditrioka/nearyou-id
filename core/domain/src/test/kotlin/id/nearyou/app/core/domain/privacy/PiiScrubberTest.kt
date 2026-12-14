@@ -15,6 +15,8 @@ class PiiScrubberTest : StringSpec({
             "Detail: Key (username)=(budi_01) already exists." to "Detail: Key (username)=([redacted]) already exists.",
             "Detail: Failing row contains (1, halo (dunia), 0101000020E6100000, null)." to
                 "Detail: Failing row contains ([redacted]).",
+            "ERROR: x\n  Where: PL/pgSQL function f() line 3\nSQL statement \"INSERT INTO t VALUES ('budi_01')\"\n  Location: f" to
+                "ERROR: x\n  Where: [redacted]\n  Location: f",
             "ERROR: x\n  Where: SQL statement \"INSERT INTO t VALUES ('budi_01')\"\n  Location: f" to
                 "ERROR: x\n  Where: [redacted]\n  Location: f",
             "geom SRID=4326;POINT(106.8456 -6.2088) bad" to "geom SRID=4326;[redacted] bad",

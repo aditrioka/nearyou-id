@@ -91,6 +91,8 @@ class ForbiddenAttributeStripperTest : StringSpec({
         oldRedis.attributes.get(AttributeKey.stringKey("db.system")) shouldBe "redis"
         oldRedis.name shouldBe "EVALSHA"
         stableRedis.attributes.get(AttributeKey.stringKey("db.query.text")) shouldBe null
+        stableRedis.attributes.get(AttributeKey.stringKey("db.system.name")) shouldBe "redis"
+        stableRedis.name shouldBe "EVALSHA"
         listOf(oldRedis, stableRedis).forEach { it.attributes.toString() shouldNotContain RAW_USER_ID }
         jdbc.attributes.get(AttributeKey.stringKey("db.statement")) shouldBe "SELECT id FROM visible_users WHERE id = ?"
     }
