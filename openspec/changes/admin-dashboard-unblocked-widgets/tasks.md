@@ -1,0 +1,45 @@
+## 1. Health-check widget
+
+- [ ] 1.1 Make `runReadyProbes` in `health/HealthRoutes.kt` `internal`; `/health/ready` behaviour unchanged
+- [ ] 1.2 Add a `readinessCheck: suspend () -> List<HealthCheck>` parameter to `Application.admin(...)` (default `{ emptyList() }`) and thread it to `adminIndex`
+- [ ] 1.3 Bind it in `Application.kt` to `runReadyProbes(postgresProbe, redisProbe, supabaseProbe)` (the same beans `/health/ready` uses)
+- [ ] 1.4 Route model: `healthPresent`, `healthAllOk`, `healthChecks` (name + `ok · N ms` or the error code)
+
+## 2. Active-users + token-reuse aggregates
+
+- [ ] 2.1 `AdminIndexStatsRepository`: DAU / MAU (`COUNT(DISTINCT user_id)` over `refresh_tokens.created_at`, 24 h / 30 d, clock-bound)
+- [ ] 2.2 `AdminIndexStatsRepository`: token-reuse families (`COUNT(DISTINCT family_id)`, `used_at IS NOT NULL AND revoked_at >= ? AND revoked_at > used_at + overlap`, overlap bound from `REFRESH_OVERLAP_SECONDS`)
+- [ ] 2.3 KDoc pointer on `RefreshTokenRepository.revokeFamily` / `revoke` to the dashboard count (design D3)
+
+## 3. Template
+
+- [ ] 3.1 `index.peb`: Active users card first in Activity; Health check card before Database size and Token reuse card after it in System; System section renders when any of its cards does
+- [ ] 3.2 `icons.peb`: add the `person` glyph
+- [ ] 3.3 Update the template header comment (deferred list)
+
+## 4. Tests
+
+- [ ] 4.1 Repository: DAU/MAU distinct-user count (three rotations → 1; 10-day row → MAU only)
+- [ ] 4.2 Repository: rows older than 30 days excluded; zero state
+- [ ] 4.3 Repository: one reuse-revoked three-row family → 1; sign-out-revoked unused token → 0; reuse 25 h ago → 0
+- [ ] 4.4 Template: health ALL GREEN with three rows; DEGRADED shows the error code; omitted when unwired
+- [ ] 4.5 Template: active-users and token-reuse cards render their counts and the proxy caption; deferred-cluster absence list updated (drop DAU/MAU, keep the rest)
+- [ ] 4.6 Route: page is 200 with a failing probe (DEGRADED) and writes no `admin_actions_log` row
+- [ ] 4.7 Route/repository: negative guard, no query against `subscription_events`, `granted_entitlements` or `csam_detection_archive`
+
+## 5. Docs
+
+- [ ] 5.1 `docs/07-Operations.md` § Operational Dashboard: shipped vs deferred status
+- [ ] 5.2 Admin board frame 3 caption: move DAU/MAU, health check and token reuse to shipped
+
+## 6. Verification
+
+- [ ] 6.1 Gate (after the hub's go): `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test -Dkotest.tags='!network' --no-daemon`
+- [ ] 6.2 Local admin E2E (slot C: Ktor 8183, PG 54333, Redis 63793): SEBELUM / SESUDAH panels of `/admin/`, including a DEGRADED health state and a seeded token-reuse family
+- [ ] 6.3 Review lenses per CLAUDE.md (one review sub-agent at a time)
+- [ ] 6.4 Staging read-only smoke of `/admin/` in the hub's staging slot
+
+## 7. Archive
+
+- [ ] 7.1 `/opsx:archive`: sync the delta, update the capability Purpose line (DAU/MAU + health no longer deferred)
+- [ ] 7.2 #303: progress comment listing what shipped and what remains; keep it open; remove `burning-down`
