@@ -5,6 +5,7 @@ import id.nearyou.app.admin.moderation.BanPrimitives
 import id.nearyou.app.admin.moderation.SuspendEnforcement
 import id.nearyou.app.admin.moderation.UserModerationRepository
 import id.nearyou.app.admin.moderationqueue.ModerationQueueListRepository
+import id.nearyou.app.admin.moderationqueue.resolveQueueTargetUser
 import id.nearyou.app.admin.ratelimit.DestructiveActionRateLimiter
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -208,7 +209,7 @@ class ReportResolutionRepository(
                         QueueResolution.SHADOW_BAN_AUTHOR,
                         -> {
                             val authorId =
-                                resolveAuthor(conn, queue.targetType, queue.targetId) ?: run {
+                                resolveQueueTargetUser(conn, queue.targetType, queue.targetId) ?: run {
                                     conn.rollback()
                                     return QueueResolutionOutcome.RejectedAuthorUnresolvable
                                 }
@@ -348,32 +349,6 @@ class ReportResolutionRepository(
             }
         }
 
-    /**
-     * Resolve the offending author from the queue row's target — the SAME
-     * resolution the read viewer uses for the deep-link: `post`→author,
-     * `reply`→author, `user`→self, `chat_message`→sender. Returns null when the
-     * target row has been hard-deleted (no resolvable author) → the caller
-     * rejects with [QueueResolutionOutcome.RejectedAuthorUnresolvable].
-     */
-    private fun resolveAuthor(
-        conn: Connection,
-        targetType: String,
-        targetId: UUID,
-    ): UUID? {
-        val sql =
-            when (targetType) {
-                TARGET_POST -> "SELECT author_id AS uid FROM posts WHERE id = ?"
-                TARGET_REPLY -> "SELECT author_id AS uid FROM post_replies WHERE id = ?"
-                TARGET_USER -> "SELECT id AS uid FROM users WHERE id = ?"
-                TARGET_CHAT_MESSAGE -> "SELECT sender_id AS uid FROM chat_messages WHERE id = ?"
-                else -> return null
-            }
-        return conn.prepareStatement(sql).use { ps ->
-            ps.setObject(1, targetId)
-            ps.executeQuery().use { rs -> if (rs.next()) rs.getObject("uid", UUID::class.java) else null }
-        }
-    }
-
     /** Toggle `is_auto_hidden` on the `post`/`reply` target (the inverse of the
      *  V9-era application-level auto-hide writer in `ReportService`). */
     private fun applyContentVisibility(
@@ -406,8 +381,6 @@ class ReportResolutionRepository(
 
         private const val TARGET_POST = "post"
         private const val TARGET_REPLY = "reply"
-        private const val TARGET_USER = "user"
-        private const val TARGET_CHAT_MESSAGE = "chat_message"
 
         /** Target types that carry an `is_auto_hidden` column (`hide` applies only
          *  to these; `keep` on `user`/`chat_message` is a no-enforcement dismiss). */

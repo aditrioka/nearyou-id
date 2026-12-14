@@ -444,6 +444,40 @@ class AdminAuditLogger(
     }
 
     /**
+     * Audit row for an admin flag (`admin-flag-for-review`): `POST
+     * /admin/moderation-queue/flag` inserting or reopening an `admin_flag`
+     * queue row. Joins the caller's [conn] so it commits with the queue write.
+     * Keyed to the queue row like [logModerationQueueResolved]; the [note] is
+     * the `reason`; [beforeState] is null for an insert and the prior
+     * `{status, resolution}` for a reopen; [afterState] names the target and the
+     * offending user as `user_id`, so the flag surfaces in that user's admin
+     * profile history. Also the ledger for `ModerationQueueFlagRateLimiter`.
+     */
+    fun logModerationQueueFlagged(
+        conn: Connection,
+        adminId: UUID,
+        queueId: UUID,
+        note: String,
+        beforeState: JsonElement?,
+        afterState: JsonElement,
+        ip: String,
+        userAgent: String?,
+    ) {
+        insertWithConnection(
+            conn = conn,
+            actionType = MODERATION_QUEUE_FLAGGED,
+            adminId = adminId,
+            targetType = "moderation_queue",
+            targetId = queueId.toString(),
+            reason = note,
+            beforeState = beforeState,
+            afterState = afterState,
+            ip = ip,
+            userAgent = userAgent,
+        )
+    }
+
+    /**
      * Audit row for an admin-initiated CHAT MESSAGE REDACTION
      * (`admin-chat-message-redaction` capability): `POST /admin/chat-messages/
      * {id}/redact` setting the redaction flags on a `chat_messages` row. Joins
@@ -1225,6 +1259,9 @@ class AdminAuditLogger(
          *  state mask (`OWNER_ADMIN_STATE_ACTION_TYPES` in `AdminActionsLogRoute.kt`), so the
          *  writer and the mask cannot drift apart on a rename. */
         const val ACTION_CHAT_REDACTION = "admin_chat_redaction"
+
+        /** `moderation_queue_flagged` — the flag writer and its rate limiter share it. */
+        const val MODERATION_QUEUE_FLAGGED = "moderation_queue_flagged"
 
         private val log = LoggerFactory.getLogger("id.nearyou.app.admin.auth.AdminAuditLogger")
         private val json = Json { encodeDefaults = false }

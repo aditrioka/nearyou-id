@@ -139,6 +139,24 @@
                 <p class="hint">Restorative; not rate-limited.</p>
             </form>
             {% endif %}
+
+            {# Flag for review (admin-flag-for-review): queues the user as an
+               admin_flag row; enforces nothing. Posts to the moderation-queue
+               route, which lands on the queue. #}
+            <form class="action-flag action-tile"
+                  action="/admin/moderation-queue/flag"
+                  method="POST">
+                <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
+                <input type="hidden" name="target_type" value="user">
+                <input type="hidden" name="target_id" value="{{ profile.id }}">
+                <h4>Flag for review</h4>
+                <label class="field">
+                    <span>Note (required)</span>
+                    <input type="text" name="note" required maxlength="500" placeholder="e.g. possible ban evasion — check">
+                </label>
+                <button type="submit" class="btn tonal sm">{{ icon("flag") }}Flag for review</button>
+                <p class="hint">Adds the user to the Moderation Queue; no enforcement, no notification.</p>
+            </form>
         </div>
     </section>
 

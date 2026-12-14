@@ -3,6 +3,7 @@
 {% block title %}Moderation Queue — NearYouID{% endblock %}
 
 {% block content %}
+{% import "icons.peb" %}
 <h2>Moderation Queue</h2>
 <p class="pg-sub">moderation_queue rows, report or no report (Layer 2–4 flags, login anomaly) · keyset newest-first · username_flagged and csam_detected live on their own pages</p>
 
@@ -51,6 +52,40 @@
         </label>
         <button type="submit" class="btn filled">Filter</button>
     </form>
+</div>
+
+{# Flag for review (admin-flag-for-review) — the only writer of admin_flag rows,
+   for any target type (a reply has no other admin page; support tickets arrive
+   with bare ids). A plain POST, no hx-*: a flag enforces nothing, so there is no
+   confirm step, and success 303s back here filtered to pending admin_flag rows.
+   Outside the swappable table fragment, so its _csrf comes from the full page. #}
+<div class="cardlet flag-for-review">
+    <h4>{{ icon("flag") }}Flag for review</h4>
+    <form class="filters" action="/admin/moderation-queue/flag" method="POST">
+        <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
+        <label class="field">
+            <span>Target type</span>
+            <select name="target_type" aria-label="Target type">
+                {% for t in ['post', 'reply', 'user'] %}
+                <option value="{{ t }}">{{ t }}</option>
+                {% endfor %}
+                {# The chat tier is owner/admin (design D2): other roles are never offered a value that 403s. #}
+                {% if adminRole == "owner" or adminRole == "admin" %}
+                <option value="chat_message">chat_message</option>
+                {% endif %}
+            </select>
+        </label>
+        <label class="field field-wide">
+            <span>Target id</span>
+            <input type="text" name="target_id" required placeholder="uuid" aria-label="Target id">
+        </label>
+        <label class="field field-wide">
+            <span>Note (required)</span>
+            <input type="text" name="note" required maxlength="500" placeholder="why this needs review" aria-label="Note">
+        </label>
+        <button type="submit" class="btn tonal">{{ icon("flag") }}Flag for review</button>
+    </form>
+    <p>Queues the target as <code>admin_flag</code>; nothing is enforced until someone resolves it here. Chat messages need the owner/admin role. Never paste private chat text or personal data into the note.</p>
 </div>
 
 {% include "moderation-queue-table.peb" %}

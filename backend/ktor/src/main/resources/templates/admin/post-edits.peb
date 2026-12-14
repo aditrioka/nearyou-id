@@ -15,11 +15,30 @@
 
 {# Read-only viewer. Versions are composed from the live post + its post_edits
    snapshots, newest-first ("Versi terbaru" on top, "Versi ke-N" descending).
-   Content-moderation actions stay in the Report Queue — there is no action
-   control of any kind on this surface (design Non-Goals). #}
+   Content-moderation actions stay in the Report Queue and the Moderation
+   Queue. The one control here is the Flag for review form, which posts to the
+   moderation-queue route; this route itself stays GET-only. #}
 <div class="banner info">{{ icon("info") }}
     <span>Read-only — versi disusun dari live post + snapshot <code>post_edits</code> (terbaru di atas).
-    Aksi moderasi konten tetap lewat <a href="/admin/reports">Report Queue</a>.</span>
+    Aksi moderasi konten tetap lewat <a href="/admin/reports">Report Queue</a> dan
+    <a href="/admin/moderation-queue">Moderation Queue</a>; "Flag for review" memasukkan post ini ke antrean.</span>
+</div>
+
+{# Flag for review (admin-flag-for-review): posts to the moderation-queue route,
+   so this edit-history path itself stays GET-only and writes nothing. #}
+<div class="cardlet flag-for-review">
+    <h4>{{ icon("flag") }}Flag for review</h4>
+    <form class="filters" action="/admin/moderation-queue/flag" method="POST">
+        <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
+        <input type="hidden" name="target_type" value="post">
+        <input type="hidden" name="target_id" value="{{ postId }}">
+        <label class="field field-wide">
+            <span>Note (required)</span>
+            <input type="text" name="note" required maxlength="500" placeholder="e.g. softened after the report — compare versions" aria-label="Note">
+        </label>
+        <button type="submit" class="btn tonal">{{ icon("flag") }}Flag for review</button>
+    </form>
+    <p>Queues this post as <code>admin_flag</code> in the Moderation Queue; nothing is enforced until someone resolves it.</p>
 </div>
 {% else %}
 <p class="pg-sub">Tautan balik ke <a href="/admin/reports">Report Queue</a>.</p>
