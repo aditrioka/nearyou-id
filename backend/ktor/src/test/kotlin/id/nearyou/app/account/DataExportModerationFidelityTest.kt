@@ -1,6 +1,7 @@
 package id.nearyou.app.account
 
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.TestDb
 import id.nearyou.app.admin.SuspensionUnbanWorker
 import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminAuthTestSupport
@@ -288,14 +289,12 @@ class DataExportModerationFidelityTest : StringSpec({
 
             actionTypes(user) shouldContainExactly listOf("user_suspended", "user_unbanned")
         } finally {
-            dataSource.connection.use { conn ->
-                conn.withAuditLogImmutabilityBypassed {
-                    conn.prepareStatement(
-                        "DELETE FROM admin_actions_log WHERE action_type = 'system_unban_applied' AND target_id = ?",
-                    ).use { ps ->
-                        ps.setString(1, user.toString())
-                        ps.executeUpdate()
-                    }
+            withAuditLogImmutabilityBypassed { conn ->
+                conn.prepareStatement(
+                    "DELETE FROM admin_actions_log WHERE action_type = 'system_unban_applied' AND target_id = ?",
+                ).use { ps ->
+                    ps.setString(1, user.toString())
+                    ps.executeUpdate()
                 }
             }
         }
@@ -379,8 +378,9 @@ class DataExportModerationFidelityTest : StringSpec({
         // admin_actions_type_idx (action_type, created_at) is a competing bitmap source that can
         // tie on a near-empty table and flip between planners (the #631 precedent). Dropping it
         // inside this rolled-back transaction pins the plan to the two indexes the read relies on.
+        // DROP INDEX needs the owner: the migrator, not the suite DB_USER (main_app in CI, #657).
         val plan =
-            dataSource.connection.use { conn ->
+            TestDb.migratorConnection().use { conn ->
                 conn.autoCommit = false
                 try {
                     conn.createStatement().use {

@@ -1,8 +1,8 @@
 package id.nearyou.app.infra.db
 
+import id.nearyou.app.TestDb
 import id.nearyou.app.admin.SuspensionUnbanWorker
 import id.nearyou.app.admin.auth.AdminAppRole
-import id.nearyou.app.admin.auth.AdminAuthTestSupport
 import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.annotation.Tags
@@ -18,12 +18,12 @@ import java.util.UUID
  * Database-dependent smoke test for V43 (`V43__admin_actions_log_immutable.sql`, #546):
  *
  *   - V43 present in `flyway_schema_history` with success; both triggers installed and enabled.
- *   - As the table owner (the main API role's position): INSERT works; UPDATE, DELETE and
- *     TRUNCATE are rejected by the trigger (P0001, "append-only").
+ *   - As the table owner (the migrator, #657): INSERT works; UPDATE, DELETE and TRUNCATE are
+ *     rejected by the trigger (P0001, "append-only").
  *   - Re-applying the whole V43 file is clean (staging branch deploys may re-run it).
  *   - As the scoped `admin_app` role: INSERT works; UPDATE / DELETE / TRUNCATE are refused by the
  *     grants (42501) and the role cannot switch the trigger off via `session_replication_role`.
- *   - The superuser test-cleanup bypass is session-scoped: the trigger is back after the block.
+ *   - The test-cleanup bypass is scoped to its own owner session: other sessions stay guarded.
  *   - No production source issues either bypass (`DISABLE TRIGGER`, `session_replication_role`).
  *
  * Rows the rejection checks read back are committed and removed via the cleanup bypass; the
@@ -32,7 +32,8 @@ import java.util.UUID
 @Tags("database")
 class MigrationV43SmokeTest : StringSpec({
 
-    val dataSource = autoClose(AdminAuthTestSupport.hikari())
+    // The table owner: the migrator, not the suite's DB_USER (main_app in CI).
+    val dataSource = autoClose(TestDb.migratorPool())
 
     val migrationSql =
         MigrationV43SmokeTest::class.java.classLoader
@@ -106,8 +107,8 @@ class MigrationV43SmokeTest : StringSpec({
                 }
             }
         } finally {
-            conn.withAuditLogImmutabilityBypassed {
-                conn.createStatement().use { it.executeUpdate("DELETE FROM admin_actions_log WHERE id = '$id'") }
+            withAuditLogImmutabilityBypassed { owner ->
+                owner.createStatement().use { it.executeUpdate("DELETE FROM admin_actions_log WHERE id = '$id'") }
             }
         }
     }
@@ -165,27 +166,33 @@ class MigrationV43SmokeTest : StringSpec({
         }
     }
 
-    "the superuser cleanup bypass deletes, then the trigger is back on the same session" {
+    "the cleanup bypass deletes on its own owner session, and every other session stays guarded" {
         dataSource.connection.use { conn ->
             val id = insertAuditRow(conn)
             val deleted =
-                conn.withAuditLogImmutabilityBypassed {
-                    conn.createStatement().use { it.executeUpdate("DELETE FROM admin_actions_log WHERE id = '$id'") }
+                withAuditLogImmutabilityBypassed { owner ->
+                    owner.createStatement().use { st ->
+                        st.executeQuery("SELECT current_setting('session_replication_role')").use { rs ->
+                            rs.next()
+                            rs.getString(1) shouldBe "replica"
+                        }
+                        st.executeUpdate("DELETE FROM admin_actions_log WHERE id = '$id'")
+                    }
                 }
             deleted shouldBe 1
             val again = insertAuditRow(conn)
             try {
                 rejected(conn, "DELETE FROM admin_actions_log WHERE id = '$again'").sqlState shouldBe "P0001"
             } finally {
-                conn.withAuditLogImmutabilityBypassed {
-                    conn.createStatement().use { it.executeUpdate("DELETE FROM admin_actions_log WHERE id = '$again'") }
+                withAuditLogImmutabilityBypassed { owner ->
+                    owner.createStatement().use { it.executeUpdate("DELETE FROM admin_actions_log WHERE id = '$again'") }
                 }
             }
         }
     }
 
     // admin-schema § "admin_actions_log is append-only for every database role": application
-    // code never issues either bypass, so the main API role's owner DDL stays unused.
+    // code never issues either bypass (and main_app could not: MigrationV47SmokeTest).
     "no production source disables the audit-log trigger or sets session_replication_role" {
         val srcRoot = java.nio.file.Paths.get("src/main/kotlin")
         java.nio.file.Files.exists(srcRoot) shouldBe true

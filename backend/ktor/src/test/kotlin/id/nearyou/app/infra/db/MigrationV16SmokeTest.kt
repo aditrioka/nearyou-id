@@ -1,5 +1,6 @@
 package id.nearyou.app.infra.db
 
+import id.nearyou.app.TestDb
 import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
@@ -58,9 +59,10 @@ import java.util.UUID
 @Tags("database")
 class MigrationV16SmokeTest : StringSpec({
 
-    val url = System.getenv("DB_URL") ?: "jdbc:postgresql://localhost:5433/nearyou_dev"
-    val user = System.getenv("DB_USER") ?: "postgres"
-    val password = System.getenv("DB_PASSWORD") ?: "postgres"
+    // Schema subject: the migrator (owner), not the suite DB_USER (main_app in CI, #657).
+    val url = TestDb.url
+    val user = TestDb.migratorUser
+    val password = TestDb.migratorPassword
 
     Flyway
         .configure()
@@ -683,8 +685,8 @@ class MigrationV16SmokeTest : StringSpec({
             } catch (e: PSQLException) {
                 e.sqlState shouldBe "23503"
             } finally {
-                conn.withAuditLogImmutabilityBypassed {
-                    conn.prepareStatement("DELETE FROM admin_actions_log WHERE admin_id = ?").use { ps ->
+                withAuditLogImmutabilityBypassed { owner ->
+                    owner.prepareStatement("DELETE FROM admin_actions_log WHERE admin_id = ?").use { ps ->
                         ps.setObject(1, admin)
                         ps.executeUpdate()
                     }

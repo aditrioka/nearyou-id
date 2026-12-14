@@ -1,0 +1,128 @@
+package id.nearyou.app
+
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import id.nearyou.app.config.EnvVarSecretResolver
+import id.nearyou.app.infra.db.DbConfig
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
+import org.slf4j.LoggerFactory
+import ch.qos.logback.classic.Logger as LogbackLogger
+
+/**
+ * Main pool selection (database-role-separation § "The main API pool connects as `main_app`",
+ * #657), against the extracted resolver like [AdminDataSourceConfigTest]: the slot is required
+ * outside local dev/test; dev/test fall back to the migrator `db.*` credentials with a WARN.
+ */
+class MainDataSourceConfigTest : StringSpec({
+
+    val migrator = DbConfig(url = "jdbc:postgresql://localhost:5433/nearyou_dev", user = "postgres", password = "pw")
+    val uri = "postgresql://main_app:s3cret@db.example.test:5432/postgres?sslmode=require"
+
+    fun resolveCapturingWarns(
+        env: String,
+        connectionString: String?,
+    ): Pair<DbConfig, List<String>> {
+        val logger = LoggerFactory.getLogger("id.nearyou.app.Application") as LogbackLogger
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        logger.addAppender(appender)
+        try {
+            val config = resolveMainDbConfig(env, connectionString, maxPoolSize = 7) { size -> migrator.copy(maxPoolSize = size) }
+            return config to appender.list.filter { it.level == Level.WARN }.map { it.formattedMessage }
+        } finally {
+            logger.detachAppender(appender)
+            appender.stop()
+        }
+    }
+
+    "a set connection string connects as main_app in every env, with the configured pool size, no WARN" {
+        for (env in listOf("staging", "production", "test", "dev")) {
+            val (config, warns) = resolveCapturingWarns(env, uri)
+            config.url shouldBe "jdbc:postgresql://db.example.test:5432/postgres?sslmode=require"
+            config.user shouldBe "main_app"
+            config.password shouldBe "s3cret"
+            config.maxPoolSize shouldBe 7
+            warns.none { it.contains("event=main_pool_fallback") } shouldBe true
+        }
+    }
+
+    "unset in local dev/test falls back to the migrator credentials with a WARN" {
+        for (env in listOf("test", "dev", "development")) {
+            for (unset in listOf(null, "", "  ")) {
+                val (config, warns) = resolveCapturingWarns(env, unset)
+                config shouldBe migrator.copy(maxPoolSize = 7)
+                warns.any { it.contains("event=main_pool_fallback") && it.contains("env=$env") } shouldBe true
+            }
+        }
+    }
+
+    "unset fails boot outside local envs (staging, production, unset, a typo), naming the slot and env var" {
+        for (env in listOf("staging", "production", "prod", "")) {
+            val ex =
+                shouldThrow<IllegalStateException> {
+                    resolveMainDbConfig(env, null, maxPoolSize = 7) { error("must not fall back") }
+                }
+            ex.message!! shouldContain "MAIN_APP_DB_CONNECTION_STRING"
+            ex.message!! shouldContain "main-app-db-connection-string"
+        }
+    }
+
+    "a malformed connection string fails without echoing it" {
+        val ex =
+            shouldThrow<IllegalArgumentException> {
+                resolveMainDbConfig("staging", "main_app:s3cret@db.example.test", maxPoolSize = 7) { migrator }
+            }
+        ex.message!! shouldNotContain "s3cret"
+    }
+
+    // Application.module() builds its pool and dispatcher from this one resolver; a booted-app
+    // test would need real credentials, so pin the wiring in source (the admin-pool test's way).
+    "Application.kt builds the main pool from the bare main-app slot, and Flyway only on migrator credentials" {
+        val src = java.io.File("src/main/kotlin/id/nearyou/app/Application.kt").readText()
+        Regex("""resolveMainDbConfig\(\s*ktorEnv\s*=\s*ktorEnv,\s*connectionString\s*=\s*secrets\.resolve\(\s*"main-app-db-connection-string"\s*\),""")
+            .findAll(src).count() shouldBe 1
+        Regex("""DataSourceFactory\.create\(dbConfig\)""").findAll(src).count() shouldBe 1
+        // Every Flyway run goes through runMigrations(migratorDbConfig(...)): never the main pool.
+        Regex("""runMigrations\(""").findAll(src).count() shouldBe 3 // definition + startup switch + migrate entry
+        Regex("""runMigrations\(migratorDbConfig\(""").findAll(src).count() shouldBe 2
+        Regex("""\.dataSource\(\s*dataSource\s*\)""").findAll(src).count() shouldBe 0
+    }
+
+    "the bare main-app slot resolves from MAIN_APP_DB_CONNECTION_STRING" {
+        val seen = mutableListOf<String>()
+        EnvVarSecretResolver(
+            getenv = { name ->
+                seen += name
+                null
+            },
+            getSystemProperty = { null },
+        ).resolve("main-app-db-connection-string")
+        seen shouldBe listOf("MAIN_APP_DB_CONNECTION_STRING")
+    }
+
+    // database-role-separation § "The serving revision holds no owner credentials".
+    "deploy-staging migrates in a Cloud Run Job before the service deploy; the service binds no owner credentials" {
+        val workflow = java.io.File("../../.github/workflows/deploy-staging.yml").readText()
+        val jobDeploy = workflow.indexOf("gcloud run jobs deploy \"\${MIGRATE_JOB}\"")
+        val jobExecute = workflow.indexOf("gcloud run jobs execute \"\${MIGRATE_JOB}\"")
+        val serviceDeploy = workflow.indexOf("gcloud run deploy \"\${SERVICE}\"")
+        (jobDeploy in 0 until jobExecute) shouldBe true
+        (jobExecute in 0 until serviceDeploy) shouldBe true
+
+        val jobStep = workflow.substring(jobDeploy, serviceDeploy)
+        jobStep shouldContain "--args=migrate"
+        jobStep shouldContain "--wait"
+        jobStep shouldContain
+            "--set-secrets=\"DB_URL=staging-db-url:latest,DB_USER=staging-db-user:latest,DB_PASSWORD=staging-db-password:latest\""
+
+        val serviceStep = workflow.substring(serviceDeploy)
+        serviceStep shouldContain "MAIN_APP_DB_CONNECTION_STRING=staging-main-app-db-connection-string:latest"
+        for (owner in listOf("DB_URL=", "DB_USER=", "DB_PASSWORD=", "RUN_FLYWAY_ON_STARTUP")) {
+            Regex("""[",;]$owner""").containsMatchIn(serviceStep) shouldBe false
+        }
+    }
+})

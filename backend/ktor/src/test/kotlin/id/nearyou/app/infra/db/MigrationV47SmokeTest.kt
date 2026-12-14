@@ -1,0 +1,228 @@
+package id.nearyou.app.infra.db
+
+import id.nearyou.app.TestDb
+import id.nearyou.app.admin.SuspensionUnbanWorker
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.core.annotation.Tags
+import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
+import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.shouldBe
+import org.postgresql.util.PSQLException
+import java.sql.Connection
+import java.time.LocalDate
+import java.util.UUID
+
+/**
+ * Database-dependent smoke test for V47 (`V47__main_app_runtime_role.sql`, #657,
+ * database-role-separation). The main API pool connects as `main_app`:
+ *
+ *   - V47 is applied; `main_app` has no elevated attribute and no role membership.
+ *   - Every table the migrator owns in public (extension members aside) is granted DML, except
+ *     admin_actions_log (SELECT + INSERT only) and flyway_schema_history (nothing); views SELECT.
+ *   - As `main_app`: DML on posts works; UPDATE / DELETE / TRUNCATE on the audit log, reading the
+ *     Flyway history, DDL in public, switching the V43 guard off (DISABLE / DROP TRIGGER, replacing
+ *     its function) and `SET session_replication_role` are all refused with 42501.
+ *   - A table the migrator creates after V47 is granted by default privileges.
+ *   - Re-applying the V47 file is clean and keeps the login and the grants.
+ *
+ * Everything `main_app` writes runs in rolled-back transactions; the migrator's probe table and
+ * the re-apply run in rolled-back transactions too (GRANT / ALTER DEFAULT PRIVILEGES are
+ * transactional), so the shared test database keeps no residue.
+ */
+@Tags("database")
+class MigrationV47SmokeTest : StringSpec({
+
+    val migrator = autoClose(TestDb.migratorPool())
+
+    val migrationSql =
+        MigrationV47SmokeTest::class.java.classLoader
+            .getResourceAsStream("db/migration/V47__main_app_runtime_role.sql")!!
+            .bufferedReader()
+            .use { it.readText() }
+
+    beforeSpec {
+        // The project bootstrap does this for local DBs already; repeat so the spec runs alone.
+        TestDb.ensureMainAppLogin()
+    }
+
+    fun <T> rolledBack(
+        conn: Connection,
+        block: (Connection) -> T,
+    ): T {
+        conn.autoCommit = false
+        try {
+            return block(conn)
+        } finally {
+            conn.rollback()
+            conn.autoCommit = true
+        }
+    }
+
+    fun <T> asMainApp(block: (Connection) -> T): T = TestDb.mainAppConnection().use { rolledBack(it, block) }
+
+    fun <T> asMigrator(block: (Connection) -> T): T = migrator.connection.use { rolledBack(it, block) }
+
+    fun Connection.exec(sql: String) = createStatement().use { it.execute(sql) }
+
+    fun Connection.strings(sql: String): List<String> =
+        createStatement().use { st ->
+            st.executeQuery(sql).use { rs -> buildList { while (rs.next()) add(rs.getString(1)) } }
+        }
+
+    // Each refusal runs alone in a fresh rolled-back main_app transaction (a failed statement
+    // aborts the transaction it ran in).
+    fun refusedAsMainApp(sql: String): String =
+        asMainApp { conn -> shouldThrow<PSQLException> { conn.exec(sql) }.sqlState }
+
+    // Owned relations in public, extension members aside: what V47's loop grants on.
+    val ownedRelations =
+        """
+        SELECT c.relname || ':' || c.relkind
+          FROM pg_class c
+         WHERE c.relnamespace = 'public'::regnamespace
+           AND c.relkind IN ('r', 'p', 'v', 'm')
+           AND pg_get_userbyid(c.relowner) = current_user
+           AND NOT EXISTS (SELECT 1 FROM pg_depend d
+                            WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
+        """.trimIndent()
+
+    "V47 is applied; main_app has no elevated attribute and no membership" {
+        asMigrator { conn ->
+            conn.strings("SELECT success::text FROM flyway_schema_history WHERE version = '47'") shouldBe listOf("true")
+            conn.strings(
+                "SELECT concat_ws(',', rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls) " +
+                    "FROM pg_roles WHERE rolname = 'main_app'",
+            ) shouldBe listOf("false,false,false,false,false")
+            conn.strings(
+                "SELECT r.rolname FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid " +
+                    "WHERE m.member = 'main_app'::regrole",
+            ).shouldBeEmpty()
+            conn.strings(
+                "SELECT c.relname FROM pg_class c WHERE c.relowner = 'main_app'::regrole",
+            ).shouldBeEmpty()
+        }
+    }
+
+    "every owned table but the audit log and Flyway history grants DML; views SELECT" {
+        asMigrator { conn ->
+            val relations = conn.strings(ownedRelations)
+            relations.size shouldBeGreaterThan 30
+            val missing =
+                relations.filter { entry ->
+                    val (name, kind) = entry.split(':')
+                    val wanted =
+                        when {
+                            name == "flyway_schema_history" -> return@filter false
+                            name == "admin_actions_log" -> return@filter false
+                            kind == "v" || kind == "m" -> "SELECT"
+                            else -> "SELECT, INSERT, UPDATE, DELETE"
+                        }
+                    conn.strings("SELECT has_table_privilege('main_app', 'public.$name', '$wanted')::text") != listOf("true")
+                }
+            missing.shouldBeEmpty()
+            conn.strings(
+                "SELECT concat_ws(',', has_table_privilege('main_app', 'admin_actions_log', 'SELECT'), " +
+                    "has_table_privilege('main_app', 'admin_actions_log', 'INSERT'), " +
+                    "has_table_privilege('main_app', 'admin_actions_log', 'UPDATE'), " +
+                    "has_table_privilege('main_app', 'admin_actions_log', 'DELETE'), " +
+                    "has_table_privilege('main_app', 'admin_actions_log', 'TRUNCATE'), " +
+                    "has_table_privilege('main_app', 'flyway_schema_history', " +
+                    "'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER'))",
+            ) shouldBe listOf("true,true,false,false,false,false")
+        }
+    }
+
+    "as main_app, SELECT, INSERT, UPDATE and DELETE on posts work" {
+        asMainApp { conn ->
+            conn.strings("SELECT current_user") shouldBe listOf(TestDb.MAIN_APP)
+            val author = UUID.randomUUID()
+            conn.prepareStatement(
+                "INSERT INTO users (id, username, display_name, date_of_birth, invite_code_prefix) VALUES (?, ?, ?, ?, ?)",
+            ).use { ps ->
+                ps.setObject(1, author)
+                ps.setString(2, "v47_${author.toString().take(8)}")
+                ps.setString(3, "V47 smoke")
+                ps.setObject(4, LocalDate.of(1990, 1, 1))
+                ps.setString(5, "v47${author.toString().take(5)}")
+                ps.executeUpdate()
+            }
+            val post = UUID.randomUUID()
+            conn.prepareStatement(
+                """
+                INSERT INTO posts (id, author_id, content, display_location, actual_location)
+                VALUES (?, ?, 'v47 smoke', ST_SetSRID(ST_MakePoint(106.8, -6.2), 4326)::geography,
+                        ST_SetSRID(ST_MakePoint(106.8, -6.2), 4326)::geography)
+                """.trimIndent(),
+            ).use { ps ->
+                ps.setObject(1, post)
+                ps.setObject(2, author)
+                ps.executeUpdate()
+            }
+            conn.exec("UPDATE posts SET content = 'v47 edited' WHERE id = '$post'")
+            conn.strings("SELECT content FROM posts WHERE id = '$post'") shouldBe listOf("v47 edited")
+            conn.prepareStatement("DELETE FROM posts WHERE id = ?").use { ps ->
+                ps.setObject(1, post)
+                ps.executeUpdate() shouldBe 1
+            }
+        }
+    }
+
+    "as main_app, the audit log takes INSERT and SELECT but refuses UPDATE, DELETE and TRUNCATE" {
+        val id = UUID.randomUUID()
+        val insert =
+            "INSERT INTO admin_actions_log (id, admin_id, action_type, reason) " +
+                "VALUES ('$id', '${SuspensionUnbanWorker.SYSTEM_ACTOR_ID}', 'v47_smoke', 'original')"
+        asMainApp { conn ->
+            conn.exec(insert)
+            conn.strings("SELECT reason FROM admin_actions_log WHERE id = '$id'") shouldBe listOf("original")
+        }
+        listOf(
+            "UPDATE admin_actions_log SET reason = 'rewritten' WHERE id = '$id'",
+            "DELETE FROM admin_actions_log WHERE id = '$id'",
+            "TRUNCATE admin_actions_log",
+        ).forEach { sql -> refusedAsMainApp(sql) shouldBe "42501" }
+    }
+
+    "as main_app, the Flyway history, DDL and every V43 guard bypass are refused" {
+        listOf(
+            "SELECT count(*) FROM flyway_schema_history",
+            "CREATE TABLE public.v47_main_app_probe (id INT)",
+            "ALTER TABLE admin_actions_log DISABLE TRIGGER admin_actions_log_immutable",
+            "DROP TRIGGER admin_actions_log_immutable ON admin_actions_log",
+            "CREATE OR REPLACE FUNCTION admin_actions_log_reject_mutation() RETURNS trigger " +
+                "LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'",
+            "SET session_replication_role = replica",
+        ).forEach { sql -> refusedAsMainApp(sql) shouldBe "42501" }
+        asMigrator { conn ->
+            conn.strings(
+                "SELECT tgname || ':' || tgenabled::text FROM pg_trigger " +
+                    "WHERE tgrelid = 'admin_actions_log'::regclass AND NOT tgisinternal",
+            ) shouldContainExactlyInAnyOrder listOf("admin_actions_log_immutable:O", "admin_actions_log_no_truncate:O")
+        }
+    }
+
+    "a table the migrator creates after V47 is granted by default privileges" {
+        asMigrator { conn ->
+            conn.exec("CREATE TABLE public.v47_default_privileges_probe (id INT)")
+            conn.strings(
+                "SELECT has_table_privilege('main_app', 'public.v47_default_privileges_probe', " +
+                    "'SELECT, INSERT, UPDATE, DELETE')::text",
+            ) shouldBe listOf("true")
+        }
+    }
+
+    "re-applying the V47 file is clean and keeps the login and the grants" {
+        asMigrator { conn ->
+            conn.exec(migrationSql)
+            conn.strings("SELECT rolcanlogin::text FROM pg_roles WHERE rolname = 'main_app'") shouldBe listOf("true")
+            conn.strings(
+                "SELECT has_table_privilege('main_app', 'posts', 'SELECT, INSERT, UPDATE, DELETE')::text",
+            ) shouldBe listOf("true")
+            conn.strings(
+                "SELECT has_table_privilege('main_app', 'admin_actions_log', 'UPDATE')::text",
+            ) shouldBe listOf("false")
+        }
+    }
+})

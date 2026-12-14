@@ -645,7 +645,7 @@ class AppealReviewTest : StringSpec({
         try {
             // The notification insert runs AFTER the appeal UPDATE, the unban, and the audit row — failing it
             // proves all three roll back with it.
-            withFailingConstraint(dataSource, "notifications", "zzz_fail_appeal_decided", "type <> 'appeal_decided'") {
+            withFailingConstraint("notifications", "zzz_fail_appeal_decided", "type <> 'appeal_decided'") {
                 val e = shouldThrow<PSQLException> { approveAsOwner(appealId, admin.id) }
                 e.sqlState shouldBe "23514" // the injected zzz_fail_appeal_decided CHECK, not an unrelated failure
                 e.message shouldContain "zzz_fail_appeal_decided"

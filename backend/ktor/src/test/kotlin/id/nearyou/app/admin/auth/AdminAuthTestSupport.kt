@@ -4,6 +4,7 @@ import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import dev.samstevens.totp.code.DefaultCodeGenerator
 import dev.samstevens.totp.code.HashingAlgorithm
+import id.nearyou.app.TestDb
 import id.nearyou.app.admin.AdminStaticAssets
 import id.nearyou.app.admin.admin
 import id.nearyou.app.common.AppJson
@@ -293,8 +294,8 @@ object AdminAuthTestSupport {
                 ps.setObject(1, adminId)
                 ps.executeUpdate()
             }
-            conn.withAuditLogImmutabilityBypassed {
-                conn.prepareStatement("DELETE FROM admin_actions_log WHERE admin_id = ?").use { ps ->
+            withAuditLogImmutabilityBypassed { owner ->
+                owner.prepareStatement("DELETE FROM admin_actions_log WHERE admin_id = ?").use { ps ->
                     ps.setObject(1, adminId)
                     ps.executeUpdate()
                 }
@@ -476,13 +477,13 @@ object AdminAuthTestSupport {
  * report-resolution, username-oversight, appeal-review, and suspension-unban-worker specs.
  */
 inline fun withFailingConstraint(
-    dataSource: DataSource,
     table: String,
     constraintName: String,
     checkExpr: String,
     block: () -> Unit,
 ) {
-    dataSource.connection.use { conn ->
+    // ALTER TABLE needs the owner: the migrator, not the suite DB_USER (main_app in CI, #657).
+    TestDb.migratorConnection().use { conn ->
         conn.createStatement().use { st ->
             st.execute("ALTER TABLE $table ADD CONSTRAINT $constraintName CHECK ($checkExpr) NOT VALID")
         }
@@ -490,7 +491,7 @@ inline fun withFailingConstraint(
     try {
         block()
     } finally {
-        dataSource.connection.use { conn ->
+        TestDb.migratorConnection().use { conn ->
             conn.createStatement().use { st ->
                 st.execute("ALTER TABLE $table DROP CONSTRAINT IF EXISTS $constraintName")
             }

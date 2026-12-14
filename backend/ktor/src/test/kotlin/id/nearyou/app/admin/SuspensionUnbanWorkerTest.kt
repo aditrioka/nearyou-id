@@ -2,6 +2,7 @@ package id.nearyou.app.admin
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.TestDb
 import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import id.nearyou.app.admin.auth.withFailingConstraint
 import io.kotest.assertions.throwables.shouldThrow
@@ -149,15 +150,13 @@ class SuspensionUnbanWorkerTest : StringSpec({
 
     fun cleanupAudit(vararg userIds: UUID) {
         if (userIds.isEmpty()) return
-        dataSource.connection.use { conn ->
-            conn.withAuditLogImmutabilityBypassed {
-                conn.prepareStatement(
-                    "DELETE FROM admin_actions_log WHERE action_type = 'system_unban_applied' AND target_id = ANY(?)",
-                ).use { ps ->
-                    val arr = conn.createArrayOf("text", userIds.map { it.toString() }.toTypedArray())
-                    ps.setArray(1, arr)
-                    ps.executeUpdate()
-                }
+        withAuditLogImmutabilityBypassed { conn ->
+            conn.prepareStatement(
+                "DELETE FROM admin_actions_log WHERE action_type = 'system_unban_applied' AND target_id = ANY(?)",
+            ).use { ps ->
+                val arr = conn.createArrayOf("text", userIds.map { it.toString() }.toTypedArray())
+                ps.setArray(1, arr)
+                ps.executeUpdate()
             }
         }
     }
@@ -312,8 +311,9 @@ class SuspensionUnbanWorkerTest : StringSpec({
                 suspendedUntil = Instant.now().minusSeconds(3600),
             )
         try {
+            // ANALYZE needs the owner: the migrator, not the suite DB_USER (main_app in CI, #657).
             val plan =
-                dataSource.connection.use { conn ->
+                TestDb.migratorConnection().use { conn ->
                     conn.createStatement().use { st ->
                         st.execute("ANALYZE users")
                         st.execute("SET enable_seqscan = off")
@@ -402,7 +402,7 @@ class SuspensionUnbanWorkerTest : StringSpec({
             // rows (NOT VALID skips existing rows, enforces new INSERTs). The worker
             // SQL is a fixed string literal (no app-level injection seam), so the fault
             // must be installed at the DB layer (D7).
-            withFailingConstraint(dataSource, "admin_actions_log", "zzz_fail_audit", "action_type <> 'system_unban_applied'") {
+            withFailingConstraint("admin_actions_log", "zzz_fail_audit", "action_type <> 'system_unban_applied'") {
                 shouldThrow<Exception> { runBlocking { worker.execute() } }
                 // Unban rolled back: user still banned with its original expiry.
                 val row = loadUser(uid)

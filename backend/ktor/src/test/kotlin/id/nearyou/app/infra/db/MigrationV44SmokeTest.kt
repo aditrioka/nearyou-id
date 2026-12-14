@@ -1,6 +1,6 @@
 package id.nearyou.app.infra.db
 
-import id.nearyou.app.admin.auth.AdminAuthTestSupport
+import id.nearyou.app.TestDb
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.ints.shouldBeGreaterThan
@@ -35,7 +35,8 @@ import java.time.OffsetDateTime
 @Tags("database")
 class MigrationV44SmokeTest : StringSpec({
 
-    val dataSource = autoClose(AdminAuthTestSupport.hikari())
+    // Schema subject: the migrator (owner), not the suite DB_USER (main_app in CI, #657).
+    val dataSource = autoClose(TestDb.migratorPool(maxPoolSize = 4))
 
     val migrationSql =
         MigrationV44SmokeTest::class.java.classLoader

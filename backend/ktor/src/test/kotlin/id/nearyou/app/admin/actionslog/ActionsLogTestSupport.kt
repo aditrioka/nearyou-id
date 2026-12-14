@@ -68,12 +68,10 @@ object ActionsLogTestSupport {
         dataSource: DataSource,
         adminId: UUID,
     ) {
-        dataSource.connection.use { conn ->
-            conn.withAuditLogImmutabilityBypassed {
-                conn.prepareStatement("DELETE FROM admin_actions_log WHERE admin_id = ?").use { ps ->
-                    ps.setObject(1, adminId)
-                    ps.executeUpdate()
-                }
+        withAuditLogImmutabilityBypassed { conn ->
+            conn.prepareStatement("DELETE FROM admin_actions_log WHERE admin_id = ?").use { ps ->
+                ps.setObject(1, adminId)
+                ps.executeUpdate()
             }
         }
     }

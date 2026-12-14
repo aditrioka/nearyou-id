@@ -2,6 +2,7 @@ package id.nearyou.app.notifications
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.TestDb
 import id.nearyou.app.auth.configureUserJwt
 import id.nearyou.app.auth.jwt.JwtIssuer
 import id.nearyou.app.auth.jwt.RsaKeyLoader
@@ -632,8 +633,9 @@ class NotificationReadPathTest : StringSpec({
         // partial index as the only index path: the plan then pins that the predicate implies its WHERE.
         val (alice, _) = seedUser()
         try {
+            // DROP INDEX needs the owner: the migrator, not the suite DB_USER (main_app in CI, #657).
             val plan =
-                dataSource.connection.use { conn ->
+                TestDb.migratorConnection().use { conn ->
                     conn.autoCommit = false
                     try {
                         conn.createStatement().use {

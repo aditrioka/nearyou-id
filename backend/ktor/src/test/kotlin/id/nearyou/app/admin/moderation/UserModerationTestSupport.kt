@@ -288,9 +288,9 @@ object UserModerationTestSupport {
     ) {
         if (userIds.isEmpty()) return
         dataSource.connection.use { conn ->
-            conn.withAuditLogImmutabilityBypassed {
-                conn.prepareStatement("DELETE FROM admin_actions_log WHERE target_id = ANY(?)").use { ps ->
-                    ps.setArray(1, conn.createArrayOf("text", userIds.map { it.toString() }.toTypedArray()))
+            withAuditLogImmutabilityBypassed { owner ->
+                owner.prepareStatement("DELETE FROM admin_actions_log WHERE target_id = ANY(?)").use { ps ->
+                    ps.setArray(1, owner.createArrayOf("text", userIds.map { it.toString() }.toTypedArray()))
                     ps.executeUpdate()
                 }
             }

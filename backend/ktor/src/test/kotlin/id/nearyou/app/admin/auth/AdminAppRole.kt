@@ -2,6 +2,7 @@ package id.nearyou.app.admin.auth
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.TestDb
 import java.io.File
 import java.sql.Connection
 import java.util.concurrent.atomic.AtomicLong
@@ -33,20 +34,19 @@ object AdminAppRole {
             "AdminAppRole only provisions a local test database (DB_URL host must be localhost)"
         }
         val quotedPassword = "'" + testPassword.replace("'", "''") + "'"
-        AdminAuthTestSupport.hikari().use { superuser ->
-            superuser.connection.use { conn ->
-                conn.createStatement().use { st ->
-                    st.execute(
-                        """
-                        DO ${'$'}${'$'} BEGIN
-                            CREATE ROLE $ROLE LOGIN PASSWORD $quotedPassword;
-                        EXCEPTION WHEN duplicate_object OR unique_violation THEN
-                            ALTER ROLE $ROLE WITH LOGIN PASSWORD $quotedPassword;
-                        END ${'$'}${'$'}
-                        """.trimIndent(),
-                    )
-                    st.execute(grantsSql())
-                }
+        // Role DDL and GRANTs need the owner: provision on a migrator connection (#657).
+        TestDb.migratorConnection().use { conn ->
+            conn.createStatement().use { st ->
+                st.execute(
+                    """
+                    DO ${'$'}${'$'} BEGIN
+                        CREATE ROLE $ROLE LOGIN PASSWORD $quotedPassword;
+                    EXCEPTION WHEN duplicate_object OR unique_violation THEN
+                        ALTER ROLE $ROLE WITH LOGIN PASSWORD $quotedPassword;
+                    END ${'$'}${'$'}
+                    """.trimIndent(),
+                )
+                st.execute(grantsSql())
             }
         }
         val pool =
@@ -76,16 +76,18 @@ object AdminAppRole {
 }
 
 /**
- * Test-cleanup escape hatch for the V43 `admin_actions_log` immutability trigger: run [block]
- * with `session_replication_role = replica`, which skips ordinary triggers for THIS session
- * only. Superuser-only (the test database's `postgres` role) — no application role can set it.
- * Restored in `finally` so the pooled connection never leaks the bypass to a later test.
+ * Test-cleanup escape hatch for the V43 `admin_actions_log` immutability trigger: run [block] on
+ * a fresh migrator (owner) connection with `session_replication_role = replica`, which skips
+ * ordinary triggers for that session only. Neither `main_app` nor `admin_app` may set it or
+ * DELETE from the log (#657), so the bypass never runs on a suite's own connection. Restored in
+ * `finally` before the connection closes.
  */
-fun <T> Connection.withAuditLogImmutabilityBypassed(block: () -> T): T {
-    createStatement().use { it.execute("SET session_replication_role = replica") }
-    try {
-        return block()
-    } finally {
-        createStatement().use { it.execute("SET session_replication_role = DEFAULT") }
+fun <T> withAuditLogImmutabilityBypassed(block: (owner: Connection) -> T): T =
+    TestDb.migratorConnection().use { owner ->
+        owner.createStatement().use { it.execute("SET session_replication_role = replica") }
+        try {
+            block(owner)
+        } finally {
+            owner.createStatement().use { it.execute("SET session_replication_role = DEFAULT") }
+        }
     }
-}

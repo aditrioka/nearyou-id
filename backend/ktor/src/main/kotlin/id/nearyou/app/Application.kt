@@ -1,5 +1,6 @@
 package id.nearyou.app
 
+import com.typesafe.config.ConfigFactory
 import id.nearyou.app.account.AccountDeletionRepository
 import id.nearyou.app.account.AccountDeletionService
 import id.nearyou.app.account.AccountHardDeleteWorker
@@ -276,6 +277,7 @@ import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.application.install
+import io.ktor.server.config.HoconApplicationConfig
 import io.ktor.server.netty.EngineMain
 import io.ktor.server.plugins.callid.CallId
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
@@ -291,7 +293,16 @@ import java.util.Base64
 import java.util.UUID
 import javax.sql.DataSource
 
+/**
+ * `migrate` (the pre-deploy Cloud Run Job, #657): apply Flyway on the migrator credentials from
+ * `application.conf` (`db.*` ← DB_URL/DB_USER/DB_PASSWORD) and exit without serving; a failure
+ * throws, so the JVM exits non-zero and the deploy stops. Anything else starts the server.
+ */
 fun main(args: Array<String>) {
+    if (args.singleOrNull() == "migrate") {
+        runMigrations(migratorDbConfig(HoconApplicationConfig(ConfigFactory.load())))
+        return
+    }
     EngineMain.main(args)
 }
 
@@ -377,13 +388,25 @@ fun Application.module() {
     // 64 KiB default request-body cap + path overrides (#545) — 413 before auth/receive.
     installRequestBodyLimit()
 
+    // The main API pool connects as `main_app`, a role that owns nothing (#657,
+    // database-role-separation): no DDL, no `session_replication_role`, no UPDATE/DELETE on
+    // admin_actions_log. `db.*` (DB_URL/DB_USER/DB_PASSWORD) are the migrator (table owner)
+    // credentials: deployed revisions run Flyway in the pre-deploy `migrate` job and don't
+    // hold them; local dev/test fall back to them for the pool when the slot is unset.
+    val secrets: SecretResolver = EnvVarSecretResolver()
+    val ktorEnv = environment.config.propertyOrNull("ktor.environment")?.getString() ?: "production"
     val dbConfig =
-        DbConfig(
-            url = environment.config.property("db.url").getString(),
-            user = environment.config.property("db.user").getString(),
-            password = environment.config.property("db.password").getString(),
+        resolveMainDbConfig(
+            ktorEnv = ktorEnv,
+            connectionString = secrets.resolve("main-app-db-connection-string"),
             maxPoolSize = environment.config.propertyOrNull("db.maxPoolSize")?.getString()?.toInt() ?: 10,
+            migratorConfig = { maxPoolSize -> migratorDbConfig(environment.config, maxPoolSize) },
         )
+    // Local verification switch only (verify-loop): migrate on the migrator credentials before the
+    // pools serve. Never on the main pool, which is `main_app` and cannot run DDL.
+    if (System.getenv("RUN_FLYWAY_ON_STARTUP") == "true") {
+        runMigrations(migratorDbConfig(environment.config))
+    }
     // JDBC OTel instrumentation: every PreparedStatement gets a span with
     // `db.system="postgresql"` and parameterized `db.statement` (raw values
     // stripped to `?` placeholders via the statement-sanitizer flag). The
@@ -395,39 +418,6 @@ fun Application.module() {
     // coroutines instead of starving Dispatchers.IO threads on pool waits.
     val dbDispatchers = DbDispatchers(dbConfig.maxPoolSize)
 
-    // Staging-simplified bootstrap: Ktor runs Flyway migrations at startup on the same
-    // data source the app will serve requests against. The `RUN_FLYWAY_ON_STARTUP` env
-    // var gates it — Cloud Run staging sets it `true`; tests use their own
-    // KotestProjectConfig.beforeProject() to avoid a double migration; prod later
-    // splits this into a dedicated Cloud Run Job (`nearyou-migrate`) per the
-    // docs/04-Architecture.md deployment plan.
-    if (System.getenv("RUN_FLYWAY_ON_STARTUP") == "true") {
-        val flyway =
-            Flyway
-                .configure()
-                .dataSource(dataSource)
-                .locations("classpath:db/migration")
-                .load()
-        // Validate-first: checksum drift on an applied migration is a
-        // checksum-immutability violation (CLAUDE.md invariant) that MUST surface
-        // loudly — the previous unconditional repair() before every migrate()
-        // silently realigned checksums and would have deployed edited history.
-        // repair() now runs ONLY on the failed/drifted path, logged at ERROR,
-        // preserving the original intent (retry a previously-FAILED migration
-        // on staging after its SQL is fixed).
-        try {
-            flyway.migrate()
-        } catch (e: FlywayValidateException) {
-            org.slf4j.LoggerFactory.getLogger("id.nearyou.app.Application").error(
-                "event=flyway_validate_failed action=repair_and_retry message={}",
-                e.message,
-            )
-            flyway.repair()
-            flyway.migrate()
-        }
-    }
-
-    val secrets: SecretResolver = EnvVarSecretResolver()
     val rsaPem =
         environment.config.propertyOrNull("auth.rsaPrivateKey")?.getString()
             ?.takeIf { it.isNotBlank() }
@@ -520,9 +510,8 @@ fun Application.module() {
     // worker (/internal/data-export-worker). R2 (object storage) + Resend (email) are
     // vendor-neutral substrates behind interfaces; an un-provisioned slot fails soft to the
     // NoOp binding (boot never fails; the worker maps the unconfigured outcome to `failed`).
-    // ktorEnv is declared here (the earliest secret-slot-deriving consumer) and reused
-    // throughout the file below (moderation pipeline, FCM, chat-realtime, image delivery).
-    val ktorEnv = environment.config.propertyOrNull("ktor.environment")?.getString() ?: "production"
+    // ktorEnv (declared with the main pool above) is reused throughout the file below
+    // (moderation pipeline, FCM, chat-realtime, image delivery).
     val objectStore: ObjectStore = objectStore(R2Config.fromSecrets(secrets::resolve))
     val emailSender: EmailSender = emailSender(ResendConfig.fromSecrets(secrets::resolve, ktorEnv))
     // Graceful-stop: release the R2 S3 client's HTTP engine + the Resend Ktor client's
@@ -572,8 +561,7 @@ fun Application.module() {
 
     val contentLengthGuard: ContentLengthGuard = installContentLengthGuard()
 
-    // ktorEnv is declared earlier (alongside the account-data-export substrate wiring, the
-    // earliest secret-slot-deriving consumer) and reused by the moderation-pipeline
+    // ktorEnv is declared earlier (with the main pool) and reused by the moderation-pipeline
     // scaffolding directly below and the FCM init / chat-realtime wiring further down.
 
     // redisUrl is consumed by the moderation pipeline (Redis cache) AND further down
@@ -1609,7 +1597,69 @@ internal fun resolveAdminDataSource(
     return mainDataSource
 }
 
-/** Local environments: may boot without the OIDC caller allowlist (deny-all + WARN) or the admin_app pool. */
+/**
+ * The main API pool's config (#657): the `main_app` connection string when set. Unset fails boot in
+ * every environment except local dev/test (unset env = production, a typo fails too), which fall back
+ * to the migrator credentials ([migratorConfig]) with a WARN. Same rule as [resolveAdminDataSource];
+ * returns a [DbConfig] because the JDBC dispatcher is sized from it.
+ */
+internal fun resolveMainDbConfig(
+    ktorEnv: String,
+    connectionString: String?,
+    maxPoolSize: Int,
+    migratorConfig: (maxPoolSize: Int) -> DbConfig,
+): DbConfig {
+    if (!connectionString.isNullOrBlank()) return DbConfig.fromPostgresUri(connectionString, maxPoolSize)
+    check(ktorEnv in LOCAL_KTOR_ENVIRONMENTS) {
+        "Missing required secret '${secretKey(ktorEnv, "main-app-db-connection-string")}' " +
+            "(set MAIN_APP_DB_CONNECTION_STRING) in $ktorEnv: the main API must run as the main_app role"
+    }
+    org.slf4j.LoggerFactory.getLogger("id.nearyou.app.Application").warn(
+        "event=main_pool_fallback env={} reason=main_app_connection_string_unset",
+        ktorEnv,
+    )
+    return migratorConfig(maxPoolSize)
+}
+
+/** The migrator (table owner) credentials: `db.*` in application.conf ← DB_URL / DB_USER / DB_PASSWORD. */
+internal fun migratorDbConfig(
+    config: io.ktor.server.config.ApplicationConfig,
+    maxPoolSize: Int = 1,
+): DbConfig =
+    DbConfig(
+        url = config.property("db.url").getString(),
+        user = config.property("db.user").getString(),
+        password = config.property("db.password").getString(),
+        maxPoolSize = maxPoolSize,
+    )
+
+/**
+ * Apply `classpath:db/migration` as the migrator, on Flyway's own driver connections (no pool to
+ * close, no Hikari socket timeout on a long migration). Validate-first: checksum drift on an applied
+ * migration is a checksum-immutability violation that MUST surface loudly, so repair() runs ONLY on
+ * the failed/drifted path, logged at ERROR, to retry a previously-FAILED migration after its SQL is
+ * fixed. Never repair blind against staging history (it diverges, #350).
+ */
+internal fun runMigrations(config: DbConfig) {
+    val flyway =
+        Flyway
+            .configure()
+            .dataSource(config.url, config.user, config.password)
+            .locations("classpath:db/migration")
+            .load()
+    try {
+        flyway.migrate()
+    } catch (e: FlywayValidateException) {
+        org.slf4j.LoggerFactory.getLogger("id.nearyou.app.Application").error(
+            "event=flyway_validate_failed action=repair_and_retry message={}",
+            e.message,
+        )
+        flyway.repair()
+        flyway.migrate()
+    }
+}
+
+/** Local environments: may boot without the OIDC caller allowlist (deny-all + WARN), the admin_app pool or the main_app slot. */
 private val LOCAL_KTOR_ENVIRONMENTS = setOf("test", "dev", "development")
 
 private fun csvConfigSet(

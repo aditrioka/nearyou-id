@@ -241,10 +241,15 @@ jobs:
           ./gradlew test :mobile:app:testStagingDebugUnitTest :mobile:app:testDevReleaseUnitTest
           :mobile:app:compileProductionReleaseKotlinAndroid
           -x :mobile:app:test -Dkotest.tags='!network'
+        # The suites connect as main_app, the runtime role (V47, #657), so main-module code
+        # under test runs with its privileges: a missing grant fails here, not on staging. The
+        # bootstrap migrates as DB_MIGRATOR_USER (the owner) and gives main_app its login;
+        # owner-subject suites (migration smoke tests, realtime RLS, test-only DDL) use it too.
         env:
           DB_URL: jdbc:postgresql://localhost:5433/nearyou_dev
-          DB_USER: postgres
+          DB_USER: main_app
           DB_PASSWORD: postgres
+          DB_MIGRATOR_USER: postgres
           REDIS_URL: redis://localhost:6379
       # Flaky-test diagnostics (#287): when `test` fails, capture the Gradle test
       # report + JUnit XML so the next 1/1403 `:backend:ktor:test` flake names

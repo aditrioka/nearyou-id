@@ -6,7 +6,8 @@ group = "id.nearyou.app"
 version = "1.0.0"
 
 application {
-    mainClass.set("io.ktor.server.netty.EngineMain")
+    // Delegates to EngineMain; `migrate` runs Flyway and exits instead (the pre-deploy job, #657).
+    mainClass.set("id.nearyou.app.ApplicationKt")
 
     val isDevelopment: Boolean = project.ext.has("development")
     applicationDefaultJvmArgs = listOf("-Dio.ktor.development=$isDevelopment")
