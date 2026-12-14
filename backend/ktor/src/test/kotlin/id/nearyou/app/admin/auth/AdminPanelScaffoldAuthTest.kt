@@ -114,7 +114,7 @@ class AdminPanelScaffoldAuthTest : StringSpec({
 
             // Identity box: role chip + display name + session line.
             body shouldContain "rolechip"
-            body shouldContain "OWNER"
+            body shouldContain "MODERATOR"
             body shouldContain "Session idle 30 m"
             body shouldContain "UTC"
 

@@ -126,6 +126,7 @@ class AdminAccountRepositoryConcurrencyTest : StringSpec({
         repeat(RUNS) { run ->
             val p = AdminAccountTestSupport.seedPending(ds).also { seeded += it.admin.id }
             val hash = EnrollmentTokens.hashOf(p.token)!!
+
             fun complete(n: Int) =
                 repo.completeEnrollment(
                     accountId = p.admin.id,

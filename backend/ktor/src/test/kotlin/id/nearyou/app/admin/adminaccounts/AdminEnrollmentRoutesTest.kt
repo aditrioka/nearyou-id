@@ -317,7 +317,7 @@ class AdminEnrollmentRoutesTest : StringSpec({
                 val token = AdminAccountTestSupport.ENROLL_LINK.find(created).shouldNotBeNull().groupValues[1]
                 secrets += listOf(token, HashUtil.sha256Hex(token))
                 val f = form(client.get("/admin/enroll/$token").bodyAsText())
-                secrets += f.secret
+                secrets += listOf(f.secret, f.sealed)
                 client.submit(token, password, sealed = f.sealed, code = AdminAuthTestSupport.currentTotpCode(f.secretBytes))
                     .status shouldBe HttpStatusCode.SeeOther
             }

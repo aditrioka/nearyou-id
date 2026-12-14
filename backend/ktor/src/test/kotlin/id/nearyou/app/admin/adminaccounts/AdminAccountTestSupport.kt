@@ -189,7 +189,12 @@ object AdminAccountTestSupport {
 
     fun adminCount(ds: DataSource): Int =
         ds.connection.use { conn ->
-            conn.createStatement().use { st -> st.executeQuery("SELECT COUNT(*) FROM admin_users").use { rs -> rs.next(); rs.getInt(1) } }
+            conn.createStatement().use { st ->
+                st.executeQuery("SELECT COUNT(*) FROM admin_users").use { rs ->
+                    rs.next()
+                    rs.getInt(1)
+                }
+            }
         }
 
     fun revokedAt(

@@ -120,7 +120,8 @@ class AdminEnrollmentRoutes(
 
     /** True (and a 429 sent) when this client IP has used its enrollment budget. */
     private suspend fun RoutingContext.throttled(): Boolean {
-        val key = "{scope:rate_admin_enroll}:{ip:${rateLimitIpHash(call.clientIp)}}"
+        val hashedIp = rateLimitIpHash(call.clientIp)
+        val key = "{scope:rate_admin_enroll}:{ip:$hashedIp}"
         val outcome = rateLimiter.tryAcquireByKey(key, IP_CAP, WINDOW)
         if (outcome !is RateLimiter.Outcome.RateLimited) return false
         respondThrottled(outcome.retryAfterSeconds)
