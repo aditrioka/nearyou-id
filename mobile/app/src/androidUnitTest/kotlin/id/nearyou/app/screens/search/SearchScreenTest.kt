@@ -7,10 +7,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
@@ -666,6 +668,23 @@ class SearchScreenTest {
             typeAndSettle("adi")
             onNodeWithText(EMPTY_RESULTS_ADI).assertExists()
             onAllNodesWithTag(SEARCH_SUGGESTION_ROW_TAG).assertCountEquals(1)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h480dp")
+    fun tallSuggestionBlock_isCappedAtHalfTheHeight_soTheRetryStaysReachable() {
+        installKoin(firstOutcome = SearchOutcome.NetworkError)
+        fake.suggestOutcome =
+            UsernameSuggestOutcome.Suggestions((1..5).map { fakeSuggestion(userId = "id-$it", username = "adi_$it") })
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            typeAndSettle("adi")
+            val block = onNodeWithTag(SEARCH_SUGGESTIONS_TAG).fetchSemanticsNode().size.height
+            val root = onRoot().fetchSemanticsNode().size.height
+            assertTrue(block <= root / 2, "block $block px must not exceed half of $root px")
+            onAllNodesWithTag(SEARCH_SUGGESTION_ROW_TAG).assertCountEquals(5)
+            onNodeWithTag(SEARCH_RETRY_TAG).assertIsDisplayed()
         }
     }
 

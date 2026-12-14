@@ -814,13 +814,66 @@ class SearchViewModelTest {
 
     @Test
     fun knownFreeViewer_issuesNoSuggestionRequest() {
-        val fake = FakeSearchFlow()
+        val fake = FakeSearchFlow(SearchOutcome.PremiumGate)
         val vm = searchVm(fake, profile = freeProfile())
         vm.onQueryChange("adi")
         scheduler.advanceUntilIdle()
 
         assertEquals(emptyList(), fake.suggestedPrefixes)
         assertEquals(emptyList(), vm.uiState.value.suggestions)
+    }
+
+    @Test
+    fun knownFreeViewer_getsSuggestions_onceThePostSearchProvesPremium() {
+        // e.g. premium_billing_retry: the profile read says Free, the server still admits the search.
+        val fake = FakeSearchFlow(SearchOutcome.Results(listOf(fakeSearchHit()), null))
+        fake.suggestOutcome = suggestions("adi_a")
+        val vm = searchVm(fake, profile = freeProfile())
+        vm.onQueryChange("adi")
+        scheduler.advanceUntilIdle()
+
+        assertEquals(listOf("adi"), fake.suggestedPrefixes, "fetched once, without another keystroke")
+        assertEquals(listOf("adi_a"), vm.suggestionNames())
+    }
+
+    @Test
+    fun rateLimitedPostSearch_pausesSuggestions_untilAResultsAnswer() {
+        val fake = FakeSearchFlow(SearchOutcome.RateLimited(retryAfterSeconds = 60))
+        fake.suggestOutcome = suggestions("adi_a")
+        val vm = searchVm(fake)
+        vm.onQueryChange("kopi")
+        scheduler.advanceUntilIdle()
+        fake.suggestedPrefixes.clear()
+
+        vm.onQueryChange("adi")
+        scheduler.advanceUntilIdle()
+        assertEquals(emptyList(), fake.suggestedPrefixes, "no slot spent on a block the rate limit hides")
+        assertEquals(emptyList(), vm.uiState.value.suggestions)
+
+        fake.firstOutcome = SearchOutcome.Results(listOf(fakeSearchHit()), null)
+        vm.retry()
+        scheduler.advanceUntilIdle()
+        assertEquals(listOf("adi"), fake.suggestedPrefixes, "the lifted limit fetches them once")
+        assertEquals(listOf("adi_a"), vm.suggestionNames())
+    }
+
+    @Test
+    fun confirmedPurchase_fetchesSuggestionsForTheCurrentQuery() {
+        val fake = FakeSearchFlow(SearchOutcome.PremiumGate)
+        fake.suggestOutcome = UsernameSuggestOutcome.Unavailable
+        val confirmed = MutableStateFlow(false)
+        val vm = searchVm(fake, confirmed, selfId = null)
+        vm.onQueryChange("adi")
+        scheduler.advanceUntilIdle()
+        assertEquals(listOf("adi"), fake.suggestedPrefixes)
+
+        fake.firstOutcome = SearchOutcome.Results(listOf(fakeSearchHit()), null)
+        fake.suggestOutcome = suggestions("adi_a")
+        confirmed.value = true
+        scheduler.advanceUntilIdle()
+
+        assertEquals(listOf("adi", "adi"), fake.suggestedPrefixes, "one fetch after the purchase")
+        assertEquals(listOf("adi_a"), vm.suggestionNames())
     }
 
     @Test

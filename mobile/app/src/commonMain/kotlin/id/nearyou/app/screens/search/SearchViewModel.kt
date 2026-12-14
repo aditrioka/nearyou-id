@@ -56,10 +56,11 @@ import kotlin.coroutines.cancellation.CancellationException
  * superseded.
  *
  * **Username suggestions (#252).** Independently of the post search, every keystroke cancels [suggestJob]
- * first, then — when [SearchQueryGuard.usernamePrefix] yields a prefix and the viewer is not known Free —
- * fetches suggestions [SUGGEST_DEBOUNCE_MILLIS] later. The committed list stays until an answer replaces
- * it; no prefix clears it at once. Best-effort: `Unavailable` and an empty answer both mean no block.
- * Submit / retry / load-more / a result tap never touch it.
+ * first, then — when [SearchQueryGuard.usernamePrefix] yields a prefix, the viewer is not known Free and
+ * the post search is not rate limited — fetches suggestions [SUGGEST_DEBOUNCE_MILLIS] later. The committed
+ * list stays until an answer replaces it; no prefix clears it at once. Best-effort: `Unavailable` and an
+ * empty answer both mean no block. Submit / retry / load-more / a result tap never touch it, except that a
+ * first-page `Results` after a gate-skipped keystroke, or a confirmed purchase, fetches for the current query.
  */
 class SearchViewModel(
     private val flow: SearchFlow,
@@ -105,6 +106,10 @@ class SearchViewModel(
     private var resolveJob: Job? = null
     private var suggestJob: Job? = null
 
+    // Suggestions skipped for a gate (viewer known Free, or the post search rate limited) rather than for a
+    // non-username query: a later first-page `Results` clears that gate and fetches them, no keystroke needed.
+    private var suggestionsDeferred = false
+
     init {
         resolvePremiumOnEntry()
         viewModelScope.launch { deletedPostIds.collect { ids -> state.update { it.copy(deleted = ids) } } }
@@ -113,6 +118,8 @@ class SearchViewModel(
             // A confirmed purchase lifts an on-entry gate (no request) and re-runs a 403-gated query once.
             state.update { it.copy(viewerPremium = true) }
             if (state.value.outcome == SearchOutcome.PremiumGate) retry()
+            // Any earlier suggestion answer was a 403 (Unavailable): fetch for the current query now.
+            scheduleSuggestions(state.value.query)
         }
     }
 
@@ -156,13 +163,16 @@ class SearchViewModel(
     }
 
     /**
-     * Cancel the in-flight suggestion fetch FIRST, then either clear the list (no prefix / known Free) or
-     * schedule a debounced fetch that commits only if still active — a stale answer can never land.
+     * Cancel the in-flight suggestion fetch FIRST, then either clear the list (no prefix / known Free / the
+     * post search rate limited, where the block is hidden anyway) or schedule a debounced fetch that commits
+     * only if still active — a stale answer can never land.
      */
     private fun scheduleSuggestions(query: String) {
         suggestJob?.cancel()
         val prefix = SearchQueryGuard.usernamePrefix(query)
-        if (prefix == null || state.value.viewerPremium == false) {
+        val gated = state.value.viewerPremium == false || state.value.outcome is SearchOutcome.RateLimited
+        suggestionsDeferred = prefix != null && gated
+        if (prefix == null || gated) {
             state.update { it.copy(suggestions = emptyList()) }
             return
         }
@@ -231,6 +241,7 @@ class SearchViewModel(
                 state.update {
                     it.copy(outcome = result, isLoading = false, viewerPremium = if (provesPremium) true else it.viewerPremium)
                 }
+                if (suggestionsDeferred && result is SearchOutcome.Results) scheduleSuggestions(query)
             }
     }
 

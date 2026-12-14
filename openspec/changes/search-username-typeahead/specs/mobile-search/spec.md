@@ -7,7 +7,7 @@
 
 ### Requirement: Username suggestions render under the search field as the viewer types
 
-The Cari surface SHALL implement the `docs/03-UX-Design.md` § Search UX username autocomplete over the `premium-search` username-suggestion endpoint (`GET /api/v1/search/usernames?q=<prefix>`), closing issue [#252](https://github.com/aditrioka/nearyou-id/issues/252). While the query yields a username prefix (per the § "A client-side username-prefix guard decides when suggestions are fetched" requirement) and the viewer is not known Free, `SearchViewModel` SHALL fetch suggestions 300 ms after the last keystroke, independently of the 500 ms post search. `SearchScreen` SHALL render up to 5 suggestion rows in a block above the post-result surface, under a label `stringResource(Res.string.search_suggestions_header)` ("Pengguna") and followed by a divider. Each row SHALL be the shared `UserRow` (letter avatar, display name + Premium badge when `is_premium`, `@username` via `post_card_handle`), with the whole row as the tap target and the `user_id` used only as the navigation key (never rendered). A row tap SHALL invoke the hoisted `onOpenProfile(userId)`, which the `appEntryProvider` call site wires to push `ProfileRoute(userId)` onto the root back stack. The block SHALL be visible only while the surface is Loading, Results, EmptyResults or Error (hidden on Idle, PremiumGate, RateLimited, Disabled and SessionRedirect).
+The Cari surface SHALL implement the `docs/03-UX-Design.md` § Search UX username autocomplete over the `premium-search` username-suggestion endpoint (`GET /api/v1/search/usernames?q=<prefix>`), closing issue [#252](https://github.com/aditrioka/nearyou-id/issues/252). While the query yields a username prefix (per the § "A client-side username-prefix guard decides when suggestions are fetched" requirement) and the viewer is not known Free, `SearchViewModel` SHALL fetch suggestions 300 ms after the last keystroke, independently of the 500 ms post search. `SearchScreen` SHALL render up to 5 suggestion rows in a block above the post-result surface, under a label `stringResource(Res.string.search_suggestions_header)` ("Pengguna") and followed by a divider. Each row SHALL be the shared `UserRow` (letter avatar, display name + Premium badge when `is_premium`, `@username` via `post_card_handle`), with the whole row as the tap target and the `user_id` used only as the navigation key (never rendered). A row tap SHALL invoke the hoisted `onOpenProfile(userId)`, which the `appEntryProvider` call site wires to push `ProfileRoute(userId)` onto the root back stack. The block SHALL be visible only while the surface is Loading, Results, EmptyResults or Error (hidden on Idle, PremiumGate, RateLimited, Disabled and SessionRedirect). The block SHALL take at most half of the content height below the top bar; rows that need more scroll inside the block, so the result surface (and its retry or upsell control) always keeps at least half.
 
 #### Scenario: Typing a username prefix shows suggestion rows
 
@@ -24,6 +24,12 @@ The Cari surface SHALL implement the `docs/03-UX-Design.md` § Search UX usernam
 
 - **WHEN** the suggestion list is non-empty AND the surface is PremiumGate, RateLimited, Disabled or SessionRedirect
 - **THEN** no suggestion block renders
+
+#### Scenario: A tall block leaves the result surface reachable
+
+- **GIVEN** five suggestion rows whose natural height exceeds half of the content area
+- **WHEN** the post search fails with a network error
+- **THEN** the suggestion block is at most half the content height AND the retry control renders
 
 #### Scenario: Suggestions render beside an empty post result
 
@@ -54,7 +60,7 @@ The mobile app SHALL ship a composable `SearchScreen` (file: `mobile/app/src/com
 
 ### Requirement: A client-side username-prefix guard decides when suggestions are fetched
 
-`SearchQueryGuard.usernamePrefix(query): String?` SHALL trim the query, drop one leading `@`, lowercase it, and return it only when it matches `^[a-z0-9_.]{2,60}$` (the server's guard minus NFKC, which stays server-side and authoritative); otherwise `null`. The ViewModel SHALL send the returned prefix, never the raw query. A `null` prefix, or a viewer known Free on entry, SHALL issue no suggestion request and clear the list.
+`SearchQueryGuard.usernamePrefix(query): String?` SHALL trim the query, drop one leading `@`, lowercase it, and return it only when it matches `^[a-z0-9_.]{2,60}$` (the server's guard minus NFKC, which stays server-side and authoritative); otherwise `null`. The ViewModel SHALL send the returned prefix, never the raw query. A `null` prefix, a viewer known Free, or a post search currently showing RateLimited (where the block is hidden) SHALL issue no suggestion request and clear the list.
 
 #### Scenario: Prefix normalization
 
@@ -70,12 +76,18 @@ The mobile app SHALL ship a composable `SearchScreen` (file: `mobile/app/src/com
 #### Scenario: A known-Free viewer issues no suggestion request
 
 - **GIVEN** the on-entry self read says Free
-- **WHEN** the viewer types `adi`
+- **WHEN** the viewer types `adi` AND the post search answers PremiumGate
 - **THEN** `suggestUsernames` is never called
+
+#### Scenario: A rate-limited post search pauses suggestions
+
+- **GIVEN** the post search shows RateLimited
+- **WHEN** the viewer types another username-shaped query AND the post search answers RateLimited again
+- **THEN** `suggestUsernames` is never called AND the suggestion list is empty
 
 ### Requirement: Suggestion fetches are debounced, cancel stale requests, and keep the previous list until replaced
 
-Every `onQueryChange` SHALL cancel the in-flight suggestion job before deciding anything, so an answer for an older query can never be committed after a newer keystroke (the job commits only after `ensureActive()`). Until the next answer lands, the previously committed list SHALL stay visible; a query that yields no prefix (including the clear affordance) SHALL clear it immediately. `onSubmit`, `retry`, `loadMore` and a result tap SHALL NOT issue or cancel a suggestion request.
+Every `onQueryChange` SHALL cancel the in-flight suggestion job before deciding anything, so an answer for an older query can never be committed after a newer keystroke (the job commits only after `ensureActive()`). Until the next answer lands, the previously committed list SHALL stay visible; a query that yields no prefix (including the clear affordance) SHALL clear it immediately. `onSubmit`, `retry`, `loadMore` and a result tap SHALL NOT issue or cancel a suggestion request, with two exceptions that fetch for the current query: a first-page post search that commits `Results` after the current query's suggestions were skipped for a gate (viewer known Free, or the post search rate limited), and a confirmed Premium purchase (the earlier suggestion answers were `403`).
 
 #### Scenario: Rapid typing issues one request
 
@@ -92,6 +104,18 @@ Every `onQueryChange` SHALL cancel the in-flight suggestion job before deciding 
 
 - **WHEN** suggestions for `adi` are shown AND the viewer types `adin`
 - **THEN** the `adi` rows stay visible during the debounce and until the `adin` answer replaces them
+
+#### Scenario: Suggestions follow once the post search clears a gate
+
+- **GIVEN** the on-entry self read says Free (the server still admits the viewer, e.g. `premium_billing_retry`)
+- **WHEN** the viewer types `adi` AND the post search answers `Results`
+- **THEN** exactly one `suggestUsernames("adi")` call is issued without another keystroke
+
+#### Scenario: A confirmed purchase fetches suggestions for the current query
+
+- **GIVEN** the viewer typed `adi` and the suggestion answer was `Unavailable` (`403`)
+- **WHEN** the Premium purchase is confirmed
+- **THEN** `suggestUsernames("adi")` is called again AND its rows render
 
 #### Scenario: Clearing the field clears the suggestions
 

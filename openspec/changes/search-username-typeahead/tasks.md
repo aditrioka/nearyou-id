@@ -26,10 +26,10 @@
 
 ## 4. Mobile UI (design D6–D7)
 
-- [x] 4.1 `SearchViewModel`: `suggestJob` (cancel-first, 300 ms debounce, `ensureActive` commit, keep previous list), skip when known Free or no prefix; untouched by submit/retry/loadMore/tap
+- [x] 4.1 `SearchViewModel`: `suggestJob` (cancel-first, 300 ms debounce, `ensureActive` commit, keep previous list), skip when known Free, rate limited or no prefix; untouched by submit/retry/loadMore/tap except a first-page `Results` after a gate-skipped keystroke and a confirmed purchase (both fetch for the current query)
 - [x] 4.2 `SearchUiState`: `UsernameSuggestion` projection + `SearchScreenUiState.suggestions` via the pure `visibleSuggestions(surface, suggestions)`
 - [x] 4.3 Extract `ui/components/UserRow.kt` from `FollowListRow` (trailing slot); `FollowListScreen` uses it
-- [x] 4.4 `SearchScreen`: suggestion block (label, rows, divider, `animateContentSize`) above the surface; `onOpenProfile`; test tags; string `search_suggestions_header` ("Pengguna") in `:shared:resources`
+- [x] 4.4 `SearchScreen`: suggestion block (label, rows, divider, `animateContentSize`) above the surface, capped at half the content height with the rows scrolling inside; `onOpenProfile`; test tags; string `search_suggestions_header` ("Pengguna") in `:shared:resources`
 - [x] 4.5 `AppEntryProvider`: `onOpenProfile = { backStack.add(ProfileRoute(it)) }`
 - [x] 4.6 `mobile-ui-foundation` checklist pass (tokens, strings, a11y, ≥ 48 dp rows, light + dark)
 
@@ -37,9 +37,9 @@
 
 - [x] 5.1 `SearchApiClientTest` / `SearchRepositoryTest`: request shape + wire parse; every non-200 + transport → `Unavailable`
 - [x] 5.2 `SearchQueryGuardTest`: `usernamePrefix` cases
-- [x] 5.3 `SearchViewModelTest`: one request after rapid typing; stale answer discarded; previous list kept until replaced; clear empties; non-username query → no request; known Free → no request; submit/loadMore issue no suggestion call
+- [x] 5.3 `SearchViewModelTest`: one request after rapid typing; stale answer discarded; previous list kept until replaced; clear empties; non-username query → no request; known Free → no request; known Free then `Results` → one request; rate limited → no request until `Results`; confirmed purchase → one request; submit/loadMore issue no suggestion call
 - [x] 5.4 `SearchUiStateTest`: `visibleSuggestions` per surface
-- [x] 5.5 `SearchScreenTest`: rows render (name, handle, no id), tap → `onOpenProfile(userId)`, hidden on gate/disabled, shown beside empty results, `Unavailable` renders no block
+- [x] 5.5 `SearchScreenTest`: rows render (name, handle, no id), tap → `onOpenProfile(userId)`, hidden on gate/disabled, shown beside empty results, `Unavailable` renders no block, five rows on a short screen stay within half the height with the retry displayed
 - [x] 5.6 `SearchFlowIosTest`: `Suggestions` + `Unavailable` from the fake
 - [x] 5.7 `FollowListScreenTest` still green after the `UserRow` extraction
 

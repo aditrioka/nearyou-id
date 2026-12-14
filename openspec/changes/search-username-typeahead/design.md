@@ -83,15 +83,15 @@ A typeahead fires once per typing pause; ~5 requests per searched name × 60 sea
 
 ### D6 — ViewModel: own debounce and job, previous list kept until replaced
 
-- `onQueryChange` cancels `suggestJob` first. If the query yields a prefix and the viewer is not known Free, it launches `delay(300)` → `flow.suggestUsernames(prefix)` → `ensureActive()` → commit. Otherwise it clears the list.
+- `onQueryChange` cancels `suggestJob` first. If the query yields a prefix, the viewer is not known Free and the post search is not rate limited, it launches `delay(300)` → `flow.suggestUsernames(prefix)` → `ensureActive()` → commit. Otherwise it clears the list (a rate-limited surface hides the block, so spending the 300/h bucket there buys nothing).
 - 300 ms (vs the post search's 500 ms) so names show while the viewer is still composing; each keystroke cancels the previous job, so a stale answer never lands after a newer query.
 - Between a keystroke and the next answer the previous list stays on screen (no flicker); a tap on it still opens a real profile.
-- `onSubmit`, `retry`, `loadMore` and result taps do not touch suggestions.
+- `onSubmit`, `retry`, `loadMore` and result taps do not touch suggestions, with two exceptions (from the general review). The on-entry tier reads `premium_active` only, while the server also admits `premium_billing_retry`. So when a keystroke skipped suggestions for a gate and the post search then answers `Results`, the VM fetches them for the current query. A confirmed purchase does the same, since the earlier answers were `403`. Neither waits for another keystroke.
 - State stays inside the one `VmState` → `uiState` pipeline (docs/11 §2.2): `SearchScreenUiState.suggestions` is projected by the pure `visibleSuggestions(surface, suggestions)`, shown only when the surface is Loading / Results / EmptyResults / Error.
 
 ### D7 — Rendering
 
-A block above the surface in a `Column`: a "Pengguna" label (`labelLarge`, `onSurfaceVariant`), up to 5 `UserRow`s, an `HorizontalDivider`, then the surface `Box` with `weight(1f)`. `UserRow` is extracted from the private `FollowListRow` into `ui/components/UserRow.kt` (avatar 44 dp, display name `titleSmall` Medium + `PremiumBadgeIcon`, `@username` via `post_card_handle`, a `trailing` slot the follow list fills with its `FollowToggle`). Rows are ≥ 48 dp, the whole row is the click target, and the `userId` is the navigation key only — never rendered. `animateContentSize()` smooths row-count changes.
+A block above the surface in a `Column`: a "Pengguna" label (`labelLarge`, `onSurfaceVariant`), up to 5 `UserRow`s, an `HorizontalDivider`, then the surface `Box` with `weight(1f)`. `UserRow` is extracted from the private `FollowListRow` into `ui/components/UserRow.kt` (avatar 44 dp, display name `titleSmall` Medium + `PremiumBadgeIcon`, `@username` via `post_card_handle`, a `trailing` slot the follow list fills with its `FollowToggle`). Rows are ≥ 48 dp, the whole row is the click target, and the `userId` is the navigation key only — never rendered. `animateContentSize()` smooths row-count changes. The block is capped at half the content height (`BoxWithConstraints` + `heightIn(max = maxHeight / 2)`), and the rows scroll inside it above a pinned divider, so at a large font scale or on a short screen the surface below (and its retry or upsell control) keeps at least half.
 
 `SearchScreen` gains a hoisted `onOpenProfile(userId)`; `AppEntryProvider` pushes `ProfileRoute(userId)` (the follow-list precedent). The screen stays navigation-free.
 

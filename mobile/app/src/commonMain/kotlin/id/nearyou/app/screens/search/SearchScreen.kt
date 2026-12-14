@@ -3,17 +3,21 @@ package id.nearyou.app.screens.search
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -165,28 +169,37 @@ fun SearchScreen(
             )
         },
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            UsernameSuggestions(suggestions = uiState.suggestions, onOpenProfile = onOpenProfile)
-            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                when (val state = uiState.surface) {
-                    SearchUiState.Idle -> CenteredMessage(stringResource(Res.string.search_idle_prompt))
-                    SearchUiState.Loading -> LoadingState()
-                    is SearchUiState.Results ->
-                        ResultsState(
-                            state = state,
-                            resolvingPostId = uiState.resolvingPostId,
-                            onResultTap = viewModel::onResultTap,
-                            onLoadMore = viewModel::loadMore,
-                        )
-                    is SearchUiState.EmptyResults ->
-                        CenteredMessage(stringResource(Res.string.search_empty_results, state.query))
-                    SearchUiState.Error -> ErrorState(onRetry = viewModel::retry)
-                    SearchUiState.PremiumGate -> PremiumGateState(onActivatePremium = onActivatePremium, onRetry = viewModel::retry)
-                    is SearchUiState.RateLimited ->
-                        RateLimitedState(retryAfterSeconds = state.retryAfterSeconds, onRetry = viewModel::retry)
-                    SearchUiState.Disabled -> CenteredMessage(stringResource(Res.string.search_disabled))
-                    SearchUiState.SessionRedirect ->
-                        CenteredMessage(stringResource(Res.string.timeline_session_redirect))
+        // The suggestion block never takes more than half the content height (its rows scroll inside it),
+        // so the result surface and its retry / upsell controls stay reachable at any font scale.
+        BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding)) {
+            val suggestionsMaxHeight = maxHeight / 2
+            Column(modifier = Modifier.fillMaxSize()) {
+                UsernameSuggestions(
+                    suggestions = uiState.suggestions,
+                    onOpenProfile = onOpenProfile,
+                    modifier = Modifier.heightIn(max = suggestionsMaxHeight),
+                )
+                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    when (val state = uiState.surface) {
+                        SearchUiState.Idle -> CenteredMessage(stringResource(Res.string.search_idle_prompt))
+                        SearchUiState.Loading -> LoadingState()
+                        is SearchUiState.Results ->
+                            ResultsState(
+                                state = state,
+                                resolvingPostId = uiState.resolvingPostId,
+                                onResultTap = viewModel::onResultTap,
+                                onLoadMore = viewModel::loadMore,
+                            )
+                        is SearchUiState.EmptyResults ->
+                            CenteredMessage(stringResource(Res.string.search_empty_results, state.query))
+                        SearchUiState.Error -> ErrorState(onRetry = viewModel::retry)
+                        SearchUiState.PremiumGate -> PremiumGateState(onActivatePremium = onActivatePremium, onRetry = viewModel::retry)
+                        is SearchUiState.RateLimited ->
+                            RateLimitedState(retryAfterSeconds = state.retryAfterSeconds, onRetry = viewModel::retry)
+                        SearchUiState.Disabled -> CenteredMessage(stringResource(Res.string.search_disabled))
+                        SearchUiState.SessionRedirect ->
+                            CenteredMessage(stringResource(Res.string.timeline_session_redirect))
+                    }
                 }
             }
         }
@@ -202,29 +215,32 @@ fun SearchScreen(
 private fun UsernameSuggestions(
     suggestions: List<UsernameSuggestion>,
     onOpenProfile: (userId: String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    Column(modifier = Modifier.fillMaxWidth().animateContentSize()) {
+    Column(modifier = modifier.fillMaxWidth().animateContentSize()) {
         if (suggestions.isNotEmpty()) {
             Column(modifier = Modifier.testTag(SEARCH_SUGGESTIONS_TAG)) {
-                Text(
-                    text = stringResource(Res.string.search_suggestions_header),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp).semantics { heading() },
-                )
-                suggestions.forEach { user ->
-                    key(user.userId) {
-                        UserRow(
-                            displayName = user.displayName,
-                            username = user.username,
-                            isPremium = user.isPremium,
-                            onClick = {
-                                keyboard?.hide()
-                                onOpenProfile(user.userId)
-                            },
-                            modifier = Modifier.testTag(SEARCH_SUGGESTION_ROW_TAG),
-                        )
+                Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = stringResource(Res.string.search_suggestions_header),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp).semantics { heading() },
+                    )
+                    suggestions.forEach { user ->
+                        key(user.userId) {
+                            UserRow(
+                                displayName = user.displayName,
+                                username = user.username,
+                                isPremium = user.isPremium,
+                                onClick = {
+                                    keyboard?.hide()
+                                    onOpenProfile(user.userId)
+                                },
+                                modifier = Modifier.testTag(SEARCH_SUGGESTION_ROW_TAG),
+                            )
+                        }
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

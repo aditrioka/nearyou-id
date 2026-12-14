@@ -19,7 +19,8 @@ import kotlinx.coroutines.awaitCancellation
  * [suggestGates]`[prefix]` when one is set, then returns [suggestOutcomes]`[prefix]` or [suggestOutcome].
  */
 class FakeSearchFlow(
-    private val firstOutcome: SearchOutcome = SearchOutcome.Results(emptyList(), null),
+    // A var so a test can change the server's answer mid-test (e.g. a rate limit that lifts).
+    var firstOutcome: SearchOutcome = SearchOutcome.Results(emptyList(), null),
     private val loadMoreOutcome: SearchOutcome? = null,
     private val suspendForever: Boolean = false,
 ) : SearchFlow {
