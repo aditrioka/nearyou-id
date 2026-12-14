@@ -201,6 +201,8 @@ Many commands here mutate local/shared state — touch only what you own:
   - Re-scan every output frame for scrim-without-mask. Other dialogs (e.g. location) also raise a scrim, so eyeball those hits.
   - `uiautomator` exposes Compose `Text` nodes by `text=`, so tap by bounds-center. Its `enabled=` reflects the text node, not the button.
 
+- **A scripted tap or screen recording lands on Home instead of the screen you navigated to (dev flavor, no location fix):** on every cold start or return to Home, the Nearby tab raises the "Aktifkan lokasi kamu" rationale dialog, and the next blind `input tap` only dismisses its scrim. Before typing or recording, run `uiautomator dump` and confirm the target screen's nodes (e.g. `text="Cari postingan"`). If the dialog is up, tap its `Batal` bounds first, then re-check (#705).
+
 ---
 
 Finish a verification run with something new learned → **edit this file** before you summarize. That's the difference between a verification skill and a one-off.
