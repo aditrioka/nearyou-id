@@ -366,22 +366,162 @@ class ReportQueueRouteTest : StringSpec({
         ReportQueueTestSupport.totalQueueCount(dataSource) shouldBe queueBefore
     }
 
-    "5.14 — the deferred has_edit_history prioritization filter is ignored (200, parameter has no effect)" {
-        // The in-row resolution controls + the `/{id}/resolve` write-back routes
-        // shipped in `admin-report-queue-resolution-actions` (inverting this
-        // viewer's original "strictly read-only / no resolution control" guard);
-        // their coverage now lives in AdminReportResolutionRouteTest /
-        // ReportResolutionRepositoryTest. What THIS capability still owns here is
-        // the remaining deferral: the "post has edit history" prioritization
-        // filter (`admin-report-queue-has-edit-history-filter`).
+    /** A post by [author]; with [edited], it also gets one `post_edits` snapshot. */
+    fun post(
+        author: UUID,
+        edited: Boolean,
+    ): UUID =
+        ReportQueueTestSupport.seedPost(dataSource, author).also {
+            if (edited) ReportQueueTestSupport.seedPostEdit(dataSource, it)
+        }
+
+    "5.14a — has_edit_history=true keeps only reports on edited posts; reply / user / chat_message targets drop out" {
         val token = authToken()
         val reporter = user()
-        ReportQueueTestSupport.seedReport(dataSource, reporter, "user", user(), base, status = "pending", reasonNote = "rq514")
+        val author = user()
+        val edited = post(author, edited = true)
+        val plain = post(author, edited = false)
+        ReportQueueTestSupport.seedReport(dataSource, reporter, "post", edited, base.plusSeconds(5), reasonNote = "eh-a-edited")
+        ReportQueueTestSupport.seedReport(dataSource, reporter, "post", plain, base.plusSeconds(4), reasonNote = "eh-a-plain")
+        // A reply ON the edited post is still not a post target.
+        val reply = ReportQueueTestSupport.seedReply(dataSource, edited, author)
+        ReportQueueTestSupport.seedReport(dataSource, reporter, "reply", reply, base.plusSeconds(3), reasonNote = "eh-a-reply")
+        ReportQueueTestSupport.seedReport(dataSource, reporter, "user", author, base.plusSeconds(2), reasonNote = "eh-a-user")
+        val msg = ReportQueueTestSupport.seedChatMessage(dataSource, author)
+        ReportQueueTestSupport.seedReport(dataSource, reporter, "chat_message", msg, base.plusSeconds(1), reasonNote = "eh-a-chat")
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
-            val withParam =
-                client.get("/admin/reports?has_edit_history=true") { header(HttpHeaders.Cookie, cookie(token)) }
-            withParam.status shouldBe HttpStatusCode.OK
-            withParam.bodyAsText() shouldContain "rq514"
+            val res = client.get("/admin/reports?has_edit_history=true") { header(HttpHeaders.Cookie, cookie(token)) }
+            res.status shouldBe HttpStatusCode.OK
+            val body = res.bodyAsText()
+            body shouldContain "eh-a-edited"
+            body shouldNotContain "eh-a-plain"
+            body shouldNotContain "eh-a-reply"
+            body shouldNotContain "eh-a-user"
+            body shouldNotContain "eh-a-chat"
+        }
+    }
+
+    "5.14b — absent, false, or any non-true has_edit_history applies no filter (200)" {
+        val token = authToken()
+        val reporter = user()
+        val author = user()
+        val edited = post(author, edited = true)
+        val plain = post(author, edited = false)
+        ReportQueueTestSupport.seedReport(dataSource, reporter, "post", edited, base.plusSeconds(2), reasonNote = "eh-b-edited")
+        ReportQueueTestSupport.seedReport(dataSource, reporter, "post", plain, base.plusSeconds(1), reasonNote = "eh-b-plain")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val offQueries =
+                listOf("", "?has_edit_history=false", "?has_edit_history=1", "?has_edit_history=yes%27--", "?has_edit_history=")
+            offQueries.forEach { qs ->
+                val res = client.get("/admin/reports$qs") { header(HttpHeaders.Cookie, cookie(token)) }
+                res.status shouldBe HttpStatusCode.OK
+                val body = res.bodyAsText()
+                body shouldContain "eh-b-edited"
+                body shouldContain "eh-b-plain"
+            }
+            // case-insensitive + trimmed "true" is on
+            val upper = client.get("/admin/reports?has_edit_history=%20TRUE%20") { header(HttpHeaders.Cookie, cookie(token)) }.bodyAsText()
+            upper shouldContain "eh-b-edited"
+            upper shouldNotContain "eh-b-plain"
+        }
+    }
+
+    "5.14c — has_edit_history composes with status by AND" {
+        val token = authToken()
+        val reporter = user()
+        val author = user()
+        ReportQueueTestSupport.seedReport(
+            dataSource,
+            reporter,
+            "post",
+            post(author, edited = true),
+            base.plusSeconds(3),
+            status = "pending",
+            reasonNote = "eh-c-edited-pending",
+        )
+        ReportQueueTestSupport.seedReport(
+            dataSource,
+            reporter,
+            "post",
+            post(author, edited = true),
+            base.plusSeconds(2),
+            status = "dismissed",
+            reasonNote = "eh-c-edited-dismissed",
+        )
+        ReportQueueTestSupport.seedReport(
+            dataSource,
+            reporter,
+            "post",
+            post(author, edited = false),
+            base.plusSeconds(1),
+            status = "pending",
+            reasonNote = "eh-c-plain-pending",
+        )
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body =
+                client.get("/admin/reports?status=pending&has_edit_history=true") {
+                    header(HttpHeaders.Cookie, cookie(token))
+                }.bodyAsText()
+            body shouldContain "eh-c-edited-pending"
+            body shouldNotContain "eh-c-edited-dismissed"
+            body shouldNotContain "eh-c-plain-pending"
+        }
+    }
+
+    "5.14d — the older link carries has_edit_history=true; page 2 stays filtered with no overlap" {
+        val token = authToken()
+        val reporter = user()
+        val author = user()
+        // 51 reports on edited posts (one more than a page) interleaved with unedited-post
+        // reports, all inside one far-future UTC day so the date filter isolates them.
+        val day = Instant.parse("2091-05-10T00:00:00Z")
+        repeat(51) { i ->
+            val at = day.plusSeconds(i * 2L + 1)
+            val edited = post(author, edited = true)
+            ReportQueueTestSupport.seedReport(dataSource, reporter, "post", edited, at, reasonNote = "ehd-%02d".format(i))
+            if (i % 10 == 0) {
+                ReportQueueTestSupport.seedReport(
+                    dataSource,
+                    reporter,
+                    "post",
+                    post(author, edited = false),
+                    at.minusSeconds(1),
+                    reasonNote = "ehd-plain-$i",
+                )
+            }
+        }
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val page1 =
+                client.get("/admin/reports?from=2091-05-10&to=2091-05-10&has_edit_history=true") {
+                    header(HttpHeaders.Cookie, cookie(token))
+                }.bodyAsText()
+            page1 shouldContain "ehd-50"
+            page1 shouldContain "ehd-01"
+            page1 shouldNotContain "ehd-00"
+            page1 shouldNotContain "ehd-plain"
+            // the checkbox renders checked while the filter is on
+            page1 shouldContain """name="has_edit_history" value="true" checked>"""
+
+            val olderUrl =
+                Regex("class=\"pagination-older\"\\s+href=\"([^\"]+)\"")
+                    .find(page1)!!
+                    .groupValues[1]
+                    .replace("&amp;", "&")
+            olderUrl shouldContain "has_edit_history=true"
+            val page2 = client.get(olderUrl) { header(HttpHeaders.Cookie, cookie(token)) }.bodyAsText()
+            page2 shouldContain "ehd-00"
+            page2 shouldNotContain "ehd-01"
+            page2 shouldNotContain "ehd-plain"
+            page2 shouldNotContain "pagination-older"
+        }
+    }
+
+    "5.14e — the has_edit_history checkbox renders unchecked when the filter is off" {
+        val token = authToken()
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body = client.get("/admin/reports") { header(HttpHeaders.Cookie, cookie(token)) }.bodyAsText()
+            body shouldContain """name="has_edit_history" value="true">"""
+            body shouldNotContain """name="has_edit_history" value="true" checked"""
         }
     }
 

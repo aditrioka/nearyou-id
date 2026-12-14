@@ -510,8 +510,8 @@
         <div class="field"><label>Trigger</label><div class="ctl sel"><span class="ph">any</span></div></div>
         <div class="field"><label>From</label><div class="ctl"><span class="ms">calendar_today</span>2026-06-01</div></div>
         <div class="field"><label>To</label><div class="ctl"><span class="ms">calendar_today</span><span class="ph">yyyy-mm-dd</span></div></div>
-        <div class="field"><label>Has edit history <span class="tag usulan" style="margin:0 0 0 4px;padding:1px 6px;">USULAN #191</span></label>
-          <div class="ctl" style="min-width:90px;"><span class="ms">history</span>only edited</div></div>
+        <div class="field"><label>Has edit history</label>
+          <div class="ctl" style="min-width:90px;"><span class="ms">check_box_outline_blank</span>only edited</div></div>
         <div class="btn filled"><span class="ms">filter_alt</span>Filter</div>
       </div>
       <div class="banner warn"><span class="ms">warning</span>
@@ -594,15 +594,16 @@
     kutipan note, meta (reporter / author / queue), lalu bar aksi dengan dua zona terpisah —
     decision report (bookkeeping) vs queue enforcement (destruktif, hx-confirm, ban tier owner/admin).
     Field &amp; aksi tetap mirror <code>reports.peb</code> + <code>reports-table.peb</code>: filter
-    komposabel (status, target_type, reason_category, trigger, from–to) via hx-get swap fragment
+    komposabel (status, target_type, reason_category, trigger, from–to, checkbox “has edit history”) via hx-get swap fragment
     (no-JS fallback GET), filter terbawa hidden inputs saat resolve, keyset “Load older”, deep-link
     author → <code>/admin/users?q=…</code>. Filter sebagai select = target styling; kontrak
     backend tetap toleran nilai di luar enum (bound literal → zero rows), no-JS input bebas tetap sah. Satu baris <code>admin_actions_log</code> per aksi;
-    re-resolusi idempoten. Filter “has edit history” = usulan
-    <a href="https://github.com/aditrioka/nearyou-id/issues/191">#191</a>. Spec:
+    re-resolusi idempoten. Filter “has edit history” (<code>has_edit_history=true</code>) hanya
+    menyisakan laporan atas post yang punya baris <code>post_edits</code>
+    (<a href="https://github.com/aditrioka/nearyou-id/issues/191">#191</a>). Spec:
     <code>admin-report-queue</code>. <i>Catatan template: layout kartu = loop elemen non-tabel di
     fragment yang sama — perubahan markup murni, kontrak route/field tidak berubah.</i></p>
-    <span class="tag ada">Sudah ada</span><span class="tag usulan">+ filter edit-history (Usulan)</span>
+    <span class="tag ada">Sudah ada</span>
   </div>
 </div>
 
@@ -1019,7 +1020,7 @@ after:  { is_banned: true,
     “Versi terbaru” di atas, lalu snapshot <code>post_edits</code> newest-first “Versi ke-N” dengan
     kolom author; chip netral “lokasi berubah” saja — koordinat tidak pernah dirender. Keyset “Load
     older” (live version hanya di halaman pertama). Dicapai dari kartu Report Queue, bukan dari nav;
-    tanpa kontrol aksi apa pun. Filter “post has edit history” di Report Queue tetap usulan (#191).</p>
+    tanpa kontrol aksi apa pun. Report Queue punya filter “has edit history” untuk menyaring laporan atas post yang pernah diedit (#191).</p>
     <span class="tag ada">Sudah ada</span>
   </div>
 </div>

@@ -29,8 +29,8 @@ import java.util.UUID
  * Route-level integration tests for `adminReportResolution` — the HTTP auth /
  * CSRF / role gate + gate ORDER, the malformed + out-of-scope input handling,
  * the in-row resolution controls + escaping, the no-JS 303 / HTMX-fragment
- * dual-mode, the filter-preserving redirect, and the GET-listing-unchanged +
- * 405 + deferred-filter guards (`admin-report-queue-resolution-actions`,
+ * dual-mode, the filter-preserving redirect (edit-history filter included), and
+ * the GET-listing-unchanged + 405 guards (`admin-report-queue-resolution-actions`,
  * tasks.md Section 4: 4.1 (HTTP half), 4.7, 4.9 (malformed/out-of-scope), 4.11,
  * 4.12, 4.13). The repository-internal transaction semantics (enforcement,
  * atomicity, idempotency, no-cascade) are covered by
@@ -406,16 +406,116 @@ class AdminReportResolutionRouteTest : StringSpec({
         }
     }
 
-    // ============================ 4.13 deferred edit-history filter =============
+    // ============================ 4.13 edit-history filter round-trip ==========
 
-    "4.13 GET /admin/reports?has_edit_history=true → 200, parameter ignored" {
+    "4.13a a no-JS resolution 303-redirects back with has_edit_history=true kept" {
         val admin = seedAdmin()
         val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
-        seedReport(seedUser(), "user", seedUser(), reasonNote = "rr-413")
+        val author = seedUser()
+        val post = seedPost(author).also { ReportQueueTestSupport.seedPostEdit(dataSource, it) }
+        val report = seedReport(seedUser(), "post", post)
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
-            val res = client.get("/admin/reports?has_edit_history=true") { header(HttpHeaders.Cookie, cookie(token)) }
+            val res =
+                client.post("/admin/reports/$report/resolve") {
+                    header(HttpHeaders.Cookie, cookie(token))
+                    contentType(ContentType.Application.FormUrlEncoded)
+                    setBody(
+                        formBody(
+                            "_csrf" to AdminAuthTestSupport.csrfFor(token),
+                            "decision" to "actioned",
+                            "has_edit_history" to "true",
+                        ),
+                    )
+                }
+            res.status shouldBe HttpStatusCode.SeeOther
+            res.headers[HttpHeaders.Location] shouldBe "/admin/reports?has_edit_history=true"
+        }
+    }
+
+    "4.13b an HTMX resolution re-renders only edited-post reports while has_edit_history=true" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val reporter = seedUser()
+        val author = seedUser()
+        val edited = seedPost(author).also { ReportQueueTestSupport.seedPostEdit(dataSource, it) }
+        seedReport(reporter, "post", edited, reasonNote = "rr-413-edited")
+        val queueId = seedQueue("post", edited)
+        seedReport(reporter, "post", seedPost(author), reasonNote = "rr-413-plain")
+        val toResolve = seedReport(reporter, "user", seedUser(), reasonNote = "rr-413-user")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val res =
+                client.post("/admin/reports/$toResolve/resolve") {
+                    header(HttpHeaders.Cookie, cookie(token))
+                    header("HX-Request", "true")
+                    contentType(ContentType.Application.FormUrlEncoded)
+                    setBody(
+                        formBody(
+                            "_csrf" to AdminAuthTestSupport.csrfFor(token),
+                            "decision" to "dismissed",
+                            "has_edit_history" to "true",
+                        ),
+                    )
+                }
             res.status shouldBe HttpStatusCode.OK
-            res.bodyAsText() shouldContain "rr-413"
+            val body = res.bodyAsText()
+            body shouldContain "rr-413-edited"
+            body shouldNotContain "rr-413-plain"
+            body shouldNotContain "rr-413-user"
+            // both in-row forms of the re-rendered card keep carrying the filter
+            val reportForm = Regex("""action="/admin/reports/[^"]+/resolve"[\s\S]*?</form>""").find(body)!!.value
+            reportForm shouldContain """name="has_edit_history" value="true""""
+            val queueForm = Regex("""action="/admin/moderation-queue/$queueId/resolve"[\s\S]*?</form>""").find(body)!!.value
+            queueForm shouldContain """name="has_edit_history" value="true""""
+        }
+        ReportResolutionTestSupport.loadReport(dataSource, toResolve).status shouldBe "dismissed"
+    }
+
+    "4.13c both resolution re-renders (HTMX success, in-band outcome) keep Load older with the active filters" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val reporter = seedUser()
+        // 51 reports in one far-future day: one more than a page.
+        val day = Instant.parse("2092-03-10T00:00:00Z")
+        val reports =
+            List(51) { i ->
+                ReportQueueTestSupport.seedReport(dataSource, reporter, "user", UUID.randomUUID(), day.plusSeconds(i.toLong()))
+            }
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body =
+                client.post("/admin/reports/${reports.last()}/resolve") {
+                    header(HttpHeaders.Cookie, cookie(token))
+                    header("HX-Request", "true")
+                    contentType(ContentType.Application.FormUrlEncoded)
+                    setBody(
+                        formBody(
+                            "_csrf" to AdminAuthTestSupport.csrfFor(token),
+                            "decision" to "dismissed",
+                            "from" to "2092-03-10",
+                            "to" to "2092-03-10",
+                        ),
+                    )
+                }.bodyAsText()
+            body shouldContain "pagination-older"
+            body shouldContain "/admin/reports?from=2092-03-10&amp;to=2092-03-10&amp;cursor="
+
+            // In-band outcome (unknown report id → not-found message), no-JS full page.
+            val outcome =
+                client.post("/admin/reports/${UUID.randomUUID()}/resolve") {
+                    header(HttpHeaders.Cookie, cookie(token))
+                    contentType(ContentType.Application.FormUrlEncoded)
+                    setBody(
+                        formBody(
+                            "_csrf" to AdminAuthTestSupport.csrfFor(token),
+                            "decision" to "dismissed",
+                            "from" to "2092-03-10",
+                            "to" to "2092-03-10",
+                        ),
+                    )
+                }
+            outcome.status shouldBe HttpStatusCode.OK
+            val outcomeBody = outcome.bodyAsText()
+            outcomeBody shouldContain "outcome-message"
+            outcomeBody shouldContain "/admin/reports?from=2092-03-10&amp;to=2092-03-10&amp;cursor="
         }
     }
 })

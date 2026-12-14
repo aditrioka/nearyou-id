@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The read-only admin Report Queue (`GET /admin/reports`) — the moderator triage surface that surfaces the `reports` / `moderation_queue` backlog and closes the moderation loop: a report comes in, the auto-hide-at-3-reporters trigger enqueues `moderation_queue`, the moderator opens the queue, and clicks through to the already-shipped `/admin/users` suspend/unban controls. It renders a session-gated (any valid admin session, not role-restricted), keyset-paginated, newest-first table over `reports` with optional `moderation_queue` context (a single representative row via `LEFT JOIN LATERAL`), composable parameterized filters (`status` / `target_type` / `reason_category` / `trigger` / `from`–`to` date range, lenient on malformed input), full HTML-escaping, and HTMX partial-swap with a plain-`GET` fallback — deep-linking each reported target's offending user to the user-moderation action surface. The `GET /admin/reports` listing remains read-only (writes no `admin_actions_log` row, mutates no table); state mutations are confined to the dedicated `/{id}/resolve` POST sub-routes. The in-queue resolution write-back now ships (capability `admin-report-queue-resolution-actions`): `POST /admin/reports/{id}/resolve` transitions a report's bookkeeping status (`actioned`/`dismissed`), and `POST /admin/moderation-queue/{id}/resolve` performs the named enforcement atomically — content un-hide/hide (`is_auto_hidden` on `post`/`reply`), 7-day suspend (reusing the shipped suspend path), permanent ban (owner/admin tier only), and shadow-ban (`is_shadow_banned`, with no user-facing notification as the stealth invariant) — CSRF + write-role-gated, idempotent, each writing exactly one immutable `admin_actions_log` row whose `after_state` records the enforcement effect. Only the "post has edit history" prioritization filter remains deferred (`admin-report-queue-has-edit-history-filter`). It is the moderation loop's read surface plus its in-panel write-back, mirroring how `admin-actions-log-viewer` (read) preceded `admin-user-moderation` (write).
+The read-only admin Report Queue (`GET /admin/reports`) — the moderator triage surface that surfaces the `reports` / `moderation_queue` backlog and closes the moderation loop: a report comes in, the auto-hide-at-3-reporters trigger enqueues `moderation_queue`, the moderator opens the queue, and clicks through to the already-shipped `/admin/users` suspend/unban controls. It renders a session-gated (any valid admin session, not role-restricted), keyset-paginated, newest-first table over `reports` with optional `moderation_queue` context (a single representative row via `LEFT JOIN LATERAL`), composable parameterized filters (`status` / `target_type` / `reason_category` / `trigger` / `from`–`to` date range / `has_edit_history`, lenient on malformed input), full HTML-escaping, and HTMX partial-swap with a plain-`GET` fallback — deep-linking each reported target's offending user to the user-moderation action surface. The `GET /admin/reports` listing remains read-only (writes no `admin_actions_log` row, mutates no table); state mutations are confined to the dedicated `/{id}/resolve` POST sub-routes. The in-queue resolution write-back now ships (capability `admin-report-queue-resolution-actions`): `POST /admin/reports/{id}/resolve` transitions a report's bookkeeping status (`actioned`/`dismissed`), and `POST /admin/moderation-queue/{id}/resolve` performs the named enforcement atomically — content un-hide/hide (`is_auto_hidden` on `post`/`reply`), 7-day suspend (reusing the shipped suspend path), permanent ban (owner/admin tier only), and shadow-ban (`is_shadow_banned`, with no user-facing notification as the stealth invariant) — CSRF + write-role-gated, idempotent, each writing exactly one immutable `admin_actions_log` row whose `after_state` records the enforcement effect. The "post has edit history" prioritization filter (`has_edit_history=true`, an index-served `EXISTS` over `post_edits`) ships too (`admin-report-queue-has-edit-history-filter`, #191), so no part of the queue remains deferred. It is the moderation loop's read surface plus its in-panel write-back, mirroring how `admin-actions-log-viewer` (read) preceded `admin-user-moderation` (write).
 ## Requirements
 ### Requirement: Authenticated GET /admin/reports renders the report-queue table
 
@@ -205,14 +205,6 @@ The system SHALL return only the swappable result-fragment element (no full-page
 - **GIVEN** an authenticated admin session
 - **WHEN** the client sends `GET /admin/reports` with NO `HX-Request` header
 - **THEN** the response body SHALL contain the full-page document extending the base layout (header, nav, footer)
-
-### Requirement: The post-edit-history prioritization filter is deferred
-
-This capability SHALL continue to defer the "post has edit history" prioritization filter to the separate change `admin-report-queue-has-edit-history-filter`. The `GET /admin/reports` listing SHALL ignore a `has_edit_history` parameter (no edit-history filtering applied) and respond 200. The report-resolution write-back that was previously bundled into this deferral is NO LONGER deferred — it ships in this change (see the resolution requirements added by `admin-report-queue-resolution-actions`), so this requirement now governs only the edit-history filter.
-
-#### Scenario: The edit-history prioritization filter is absent
-- **WHEN** `GET /admin/reports?has_edit_history=true` is served
-- **THEN** the parameter SHALL be ignored (no edit-history filtering is applied) AND the response SHALL be 200
 
 ### Requirement: The GET /admin/reports listing never mutates state
 
@@ -511,4 +503,50 @@ For a report row whose `target_type = 'chat_message'`, the system SHALL render �
 - **GIVEN** a pending report on a user whose representative `moderation_queue` row is `username_flagged`
 - **WHEN** `GET /admin/reports` is served
 - **THEN** that report's row SHALL render the report-decision form AND SHALL NOT render a queue-resolution form for that queue row AND SHALL render a pointer to Username oversight
+
+### Requirement: Reports can be filtered to posts with edit history
+
+The system SHALL accept an optional `has_edit_history` query parameter on `GET /admin/reports`. When its value is `true` (surrounding whitespace ignored, case-insensitive), the listing SHALL include only reports whose `target_type` is `post` AND whose `target_id` has at least one `post_edits` row. This SHALL be an `EXISTS` predicate over `post_edits` keyed on `post_id`, not a join, so a report never repeats once per edit. Reports on `reply`, `user` and `chat_message` targets SHALL be excluded while the filter is on. Any other value, or the parameter's absence, SHALL apply no edit-history filtering and SHALL respond 200, never an error. The filter SHALL compose with `status`, `target_type`, `reason_category`, `trigger` and `from`–`to` by logical AND. It SHALL NOT change the `created_at DESC, id DESC` keyset order. While it is on, the "older" pagination control, the in-row resolution forms' hidden filter inputs and the no-JS post-resolution redirect SHALL all carry `has_edit_history=true`. The filter form SHALL render a "Has edit history" checkbox (`name="has_edit_history"`, `value="true"`), checked while the filter is active. The predicate SHALL be served by a `post_id`-leading `post_edits` index, never a sequential scan of `post_edits`.
+
+#### Scenario: The filter keeps only reports on edited posts
+- **GIVEN** an authenticated session AND a report on a post that has a `post_edits` row AND a report on a post that has none
+- **WHEN** `GET /admin/reports?has_edit_history=true` is served
+- **THEN** the response status SHALL be 200 AND only the report on the edited post SHALL be rendered
+
+#### Scenario: Non-post targets are excluded while the filter is on
+- **GIVEN** an authenticated session AND reports on a `reply`, a `user` and a `chat_message` target, alongside a report on an edited post
+- **WHEN** `GET /admin/reports?has_edit_history=true` is served
+- **THEN** only the report on the edited post SHALL be rendered
+
+#### Scenario: The filter is off when the parameter is absent or not true
+- **GIVEN** an authenticated session AND a report on an edited post AND a report on an unedited post
+- **WHEN** `GET /admin/reports` is served, or `GET /admin/reports?has_edit_history=<value>` with a value other than `true`
+- **THEN** the response status SHALL be 200 AND both reports SHALL be rendered
+
+#### Scenario: The filter composes with another filter by AND
+- **GIVEN** an authenticated session AND a `pending` and a `dismissed` report on edited posts, AND a `pending` report on an unedited post
+- **WHEN** `GET /admin/reports?status=pending&has_edit_history=true` is served
+- **THEN** only the `pending` report on the edited post SHALL be rendered
+
+#### Scenario: The filter survives keyset pagination
+- **GIVEN** an authenticated session AND more than one page of reports on edited posts, plus reports on unedited posts in the same date range
+- **WHEN** the client loads `GET /admin/reports?has_edit_history=true` and follows the "older" control
+- **THEN** the "older" URL SHALL carry `has_edit_history=true` AND every second-page row SHALL be a report on an edited post, strictly older than the first page's last row, with no first-page row repeated
+
+#### Scenario: The filter survives a resolution round-trip
+- **GIVEN** a write-role admin viewing the queue with `has_edit_history=true`
+- **WHEN** they resolve a report without JavaScript
+- **THEN** the 303 `Location` SHALL carry `has_edit_history=true`
+- **AND WHEN** they resolve a report through HTMX with `has_edit_history=true` in the form body
+- **THEN** the re-rendered fragment SHALL list only reports on edited posts
+
+#### Scenario: The checkbox reflects the active filter
+- **WHEN** `GET /admin/reports?has_edit_history=true` is served as a full page
+- **THEN** the filter form SHALL contain the `has_edit_history` checkbox in its checked state
+- **AND WHEN** `GET /admin/reports` is served with no such parameter
+- **THEN** the checkbox SHALL be rendered unchecked
+
+#### Scenario: The predicate is index-served
+- **WHEN** the edit-history predicate is planned alone against one outer report row with sequential scans disabled
+- **THEN** the plan SHALL use a `post_id`-leading `post_edits` index AND SHALL NOT contain a sequential scan on `post_edits`
 

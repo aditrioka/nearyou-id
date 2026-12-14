@@ -14,7 +14,9 @@
    tolerant contract (board frame 4); their option lists are grounded in the
    shipped placeholders' enums. reason_category and trigger stay free-text
    (the board draws them as selects too, but no template-grounded enum list
-   exists for them — hardcoding one would drift from the schema CHECKs). #}
+   exists for them — hardcoding one would drift from the schema CHECKs).
+   has_edit_history is a checkbox (value "true"); it rides the same filter
+   echo as the rest, so chips, "Load older" and the resolution forms keep it. #}
 <div class="filterbar">
     <input type="checkbox" id="filters-toggle" class="filters-toggle" aria-label="Toggle filters">
     <label for="filters-toggle" class="btn tonal sm filters-label">Filters</label>
@@ -61,6 +63,12 @@
         <label class="field">
             <span>To</span>
             <input type="date" name="to" value="{{ filters.to | default('') }}">
+        </label>
+        {# "post has edit history" filter (board frame 4): only `true` turns it on;
+           an unchecked box submits nothing, so the filter is off. #}
+        <label class="field">
+            <span>Has edit history</span>
+            <span class="ctl check"><input type="checkbox" name="has_edit_history" value="true"{% if filters.has_edit_history == 'true' %} checked{% endif %}>only edited</span>
         </label>
         <button type="submit" class="btn filled">Filter</button>
     </form>
