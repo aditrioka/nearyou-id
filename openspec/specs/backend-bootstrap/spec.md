@@ -10,9 +10,16 @@ See `docs/04-Architecture.md § Health Check Endpoints` for the ultimate `/healt
 
 The Ktor `Application` module in `:backend:ktor` SHALL install the following plugins at startup: `ContentNegotiation` (with kotlinx.serialization JSON), `StatusPages`, `CallLogging`, and Koin DI.
 
+The `CallLogging` per-request line SHALL name the request by its matched route template (e.g. `/api/v1/users/{user_id}`), with the status, method and duration. It MUST NOT carry the raw request path, the query string or a redirect `Location`: path parameters carry raw user UUIDs, and queries carry search terms and Nearby coordinates. A request that matched no route is logged by its path without the query string, with UUID-shaped segments masked. This is the log-side twin of the raw-URL span rule in [`observability-otel-foundation/spec.md`](/openspec/specs/observability-otel-foundation/spec.md) § "Forbidden span attributes" (added by issue #522).
+
 #### Scenario: Plugins installed
 - **WHEN** the Ktor server starts via `./gradlew :backend:ktor:run`
 - **THEN** the startup log shows installation of `ContentNegotiation`, `StatusPages`, `CallLogging`, and Koin (no exception)
+
+#### Scenario: Request log line carries the route template only
+- **GIVEN** requests `GET /api/v1/search?q=<sentinel>`, `GET /api/v1/timeline/nearby?lat=<lat>&lng=<lng>`, `GET /api/v1/users/<uuid>`, an unrouted `GET /api/v1/users/<uuid>/unrouted?q=<sentinel>`, and a route that redirects to a URL whose query carries `<sentinel>`
+- **WHEN** `CallLogging` writes the per-request lines
+- **THEN** the lines name `/api/v1/search`, `/api/v1/timeline/nearby`, `/api/v1/users/{user_id}`, `/api/v1/users/{uuid}/unrouted` and the redirecting route, AND no line contains `<sentinel>`, `<uuid>`, `<lat>` or `<lng>`
 
 #### Scenario: JSON content negotiation works
 - **WHEN** a route returns a `@Serializable` Kotlin data class

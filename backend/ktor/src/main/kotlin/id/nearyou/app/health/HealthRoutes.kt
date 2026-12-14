@@ -168,7 +168,7 @@ private fun ProbeResult.toCheck(name: String): HealthCheck = HealthCheck(name = 
 private suspend fun io.ktor.server.routing.RoutingContext.checkRateLimit(rateLimiter: RateLimiter): Boolean {
     if (isProbeUserAgent(call)) return true
     // Hashed via rateLimitIpHash (IPv6 → its /64) so the raw IP never reaches the Lettuce
-    // EVALSHA span's db.statement attribute (Tempo) or the rate-limit
+    // EVALSHA span's db.statement attribute (also dropped at export, #694) or the rate-limit
     // log's `key=` field (Cloud Logging) — per
     // `observability-otel-foundation` spec § "No raw client IP appears in
     // Lua key on EVALSHA span". Hoisted out of the literal so the

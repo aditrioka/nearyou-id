@@ -14,8 +14,8 @@ import java.security.MessageDigest
  *
  * **Direct embedding of the raw client IP in IP-axis rate-limit Lua keys is
  * forbidden** by `observability-otel-foundation/spec.md` § "Forbidden span
- * attributes" — raw IP literals leak via the Lettuce `EVALSHA` span's
- * `db.statement` attribute (Tempo) AND the `key=` field of structured logs
+ * attributes" — raw IP literals reach the Lettuce `EVALSHA` span's
+ * `db.statement` (dropped at export since #694) AND the `key=` field of structured logs
  * mandated by `rate-limit-infrastructure/spec.md`. Every IP-axis call site
  * MUST go through this helper, by way of backend `rateLimitIpHash`, which
  * buckets IPv6 by /64 first (#620). An IP-axis limiter key never passes a
