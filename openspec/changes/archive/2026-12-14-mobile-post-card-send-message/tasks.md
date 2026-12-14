@@ -40,5 +40,5 @@
 
 ## 6. Verification
 
-- [ ] 6.1 Gate: `./gradlew ktlintCheck :mobile:app:ktlintCheck detekt :mobile:app:testStagingDebugUnitTest :mobile:app:testDevReleaseUnitTest` plus `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64`
-- [ ] 6.2 Manual verify (verify-loop, local Ktor slot A): card send → thread with preview → send with text → bubble with card; ✕ path; light + dark SEBELUM/SESUDAH evidence
+- [x] 6.1 Gate: `./gradlew ktlintCheck :mobile:app:ktlintCheck detekt :mobile:app:testStagingDebugUnitTest :mobile:app:testDevReleaseUnitTest` plus `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64`
+- [x] 6.2 Manual verify (verify-loop, local Ktor slot A): card send → thread with preview → send with text → bubble with card; ✕ path; light + dark SEBELUM/SESUDAH evidence
