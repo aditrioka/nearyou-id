@@ -117,7 +117,7 @@ Concurrency:
 ### D7. Response: land on the queue
 
 - **Success** (`Flagged` / `Reopened`): `303 Location: /admin/moderation-queue?status=pending&trigger=admin_flag`, always, even if a request carries `HX-Request` (the forms never send it). The admin sees the row they just created, with its note, and can resolve it in place or leave it for another reviewer.
-- **In-band outcomes** (`AlreadyPending`, `TargetNotFound`, `RateLimited`): re-render the full Moderation Queue page with those filters and an outcome message (200). A no-op is not an error, matching the resolve endpoint's in-band messages.
+- **In-band outcomes** (`AlreadyPending`, `TargetNotFound`, `RateLimited`): re-render the full Moderation Queue page with those filters and an outcome message (200), also under `HX-Request`: the forms sit on four pages, so a table fragment would land nowhere. A no-op is not an error, matching the resolve endpoint's in-band messages.
 - **Plain forms:** the forms use no `hx-post`. The flag has no destructive consequence that needs `hx-confirm`, and three of the four forms live on pages whose fragments do not include the queue table, so a fragment swap would need per-surface response views for no gain. This matches the user-profile Actions card, whose forms are plain POSTs that navigate away.
 - **400 / 403 bodies:** these stay short plain text, as on the redaction and resolve routes.
 
@@ -142,7 +142,7 @@ This follows the `admin-moderation-queue-viewer` precedent of updating the board
 
 `GET /admin/reports` attaches one representative `moderation_queue` row per report (`ORDER BY priority ASC, created_at DESC LIMIT 1`), and the report row's resolve form targets that row. Every row has priority 5, so a flag, written after report time (or reopened with `created_at = NOW()`), would win the tie-break. The report row would then resolve the flag while the report-driven `auto_hide_3_reports` row stayed pending. Once the flag was resolved, the form would point at a resolved row and answer "already resolved". No other writer acts after report time, so this could not happen before.
 
-The lateral join therefore adds `AND mqj.trigger <> 'admin_flag'` (a MODIFIED `admin-report-queue` requirement). The flag is triaged on the Moderation Queue, which lists it. The report queue's `trigger` filter is a separate `EXISTS` and is unchanged.
+The lateral join therefore adds `AND mqj.trigger <> 'admin_flag'` (a MODIFIED `admin-report-queue` requirement). The flag is triaged on the Moderation Queue, which lists it. The report queue's `trigger` filter is a separate `EXISTS` and is unchanged on purpose: it answers "reports whose target has a queue row with this trigger", so `trigger=admin_flag` still finds reported targets an admin also flagged, even though their card shows the report-driven row.
 
 ## Risks / Trade-offs
 

@@ -66,7 +66,8 @@ class ModerationQueueFlagRepositoryTest : StringSpec({
         note: String = "looks off",
     ): FlagOutcome = repo.flag(type, id, note, adminId, "203.0.113.7", "kotest")
 
-    fun flagAudits(queueId: UUID) = UserModerationTestSupport.auditRowsForTarget(dataSource, queueId, AdminAuditLogger.MODERATION_QUEUE_FLAGGED)
+    fun flagAudits(queueId: UUID) =
+        UserModerationTestSupport.auditRowsForTarget(dataSource, queueId, AdminAuditLogger.MODERATION_QUEUE_FLAGGED)
 
     fun afterState(queueId: UUID) = Json.parseToJsonElement(flagAudits(queueId).single().afterStateJson!!).jsonObject
 
@@ -242,7 +243,9 @@ class ModerationQueueFlagRepositoryTest : StringSpec({
 
     "at 30 flags in the trailing hour the 31st is RateLimited with no row and no audit row; 29 still flags" {
         val adminId = admin()
-        repeat(ModerationQueueFlagRateLimiter.MODERATION_QUEUE_FLAG_CAP - 1) { insertAudit(dataSource, adminId, "moderation_queue_flagged") }
+        repeat(ModerationQueueFlagRateLimiter.MODERATION_QUEUE_FLAG_CAP - 1) {
+            insertAudit(dataSource, adminId, "moderation_queue_flagged")
+        }
         val first = post(user())
         flag(FlagTargetType.POST, first, adminId).shouldBeInstanceOf<FlagOutcome.Flagged>() // the 30th
 
@@ -276,6 +279,8 @@ class ModerationQueueFlagRepositoryTest : StringSpec({
         val replyId = ReportQueueTestSupport.seedReply(dataSource, postId, author).also { seeded += it }
         val messageId = ReportQueueTestSupport.seedChatMessage(dataSource, author).also { seeded += it }
         val content = ReportQueueTestSupport.chatMessageContent(dataSource, messageId)
+        val postContent = textColumn(dataSource, "posts", postId)
+        val replyContent = textColumn(dataSource, "post_replies", replyId)
         val redactedAt = chatRedactedAt(dataSource, messageId)
         val userBefore = ReportResolutionTestSupport.loadUserModeration(dataSource, author)
 
@@ -287,6 +292,8 @@ class ModerationQueueFlagRepositoryTest : StringSpec({
         ReportResolutionTestSupport.loadAutoHidden(dataSource, "post", postId) shouldBe false
         ReportResolutionTestSupport.loadAutoHidden(dataSource, "reply", replyId) shouldBe false
         ReportQueueTestSupport.chatMessageContent(dataSource, messageId) shouldBe content
+        textColumn(dataSource, "posts", postId) shouldBe postContent
+        textColumn(dataSource, "post_replies", replyId) shouldBe replyContent
         chatRedactedAt(dataSource, messageId) shouldBe redactedAt
         ReportResolutionTestSupport.loadUserModeration(dataSource, author) shouldBe userBefore
         UserModerationTestSupport.notificationsForUser(dataSource, author).shouldBeEmpty()
@@ -294,9 +301,12 @@ class ModerationQueueFlagRepositoryTest : StringSpec({
 
     "the flag repository is the only main-source SQL that writes an admin_flag row" {
         val writesQueue = Regex("""(INSERT\s+INTO|UPDATE)\s+moderation_queue""", RegexOption.IGNORE_CASE)
+        // Every module's main sources: this one plus the trigger-specific queue writers in infra/ and core/.
         val writers =
-            File("src/main/kotlin").walkTopDown()
-                .filter { it.isFile && it.extension == "kt" }
+            listOf(File("src/main/kotlin"), File("../../infra"), File("../../core"))
+                .onEach { check(it.isDirectory) { "scan root ${it.path} missing" } }
+                .flatMap { it.absoluteFile.walkTopDown() }
+                .filter { it.isFile && it.extension == "kt" && MAIN_SOURCE.containsMatchIn(it.invariantSeparatorsPath) }
                 .filter { f -> f.readText().let { it.contains("admin_flag") && writesQueue.containsMatchIn(it) } }
                 .map { it.name }
                 .toList()
@@ -390,6 +400,22 @@ private fun insertAudit(
         }
     }
 }
+
+/** The `content` of one row of [table] (`posts` / `post_replies`). */
+private fun textColumn(
+    dataSource: DataSource,
+    table: String,
+    id: UUID,
+): String? =
+    dataSource.connection.use { conn ->
+        conn.prepareStatement("SELECT content FROM $table WHERE id = ?").use { ps ->
+            ps.setObject(1, id)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+        }
+    }
+
+/** `src/main`, `src/commonMain`, `src/jvmMain`, … (never a test or build dir). */
+private val MAIN_SOURCE = Regex("/src/[A-Za-z]*[mM]ain/")
 
 private fun chatRedactedAt(
     dataSource: DataSource,

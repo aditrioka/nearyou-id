@@ -148,7 +148,7 @@ The cap SHALL be distinct from the destructive-action budget: flags neither coun
 
 ### Requirement: The flag response lands on the Moderation Queue
 
-A flag that inserts or reopens a row SHALL respond `303` with `Location: /admin/moderation-queue?status=pending&trigger=admin_flag`, whether or not the request carries `HX-Request`. An in-band outcome SHALL respond 200 with the full Moderation Queue page, filtered to `status=pending&trigger=admin_flag`, carrying an outcome message. The in-band outcomes are:
+A flag that inserts or reopens a row SHALL respond `303` with `Location: /admin/moderation-queue?status=pending&trigger=admin_flag`, whether or not the request carries `HX-Request`. An in-band outcome SHALL respond 200 with the full Moderation Queue page (also when the request carries `HX-Request`), filtered to `status=pending&trigger=admin_flag`, carrying an outcome message. The in-band outcomes are:
 - already flagged and pending;
 - no such target;
 - quota exceeded.
@@ -164,6 +164,11 @@ The flag forms SHALL be plain POST forms carrying the session CSRF token as a hi
 - **GIVEN** a resolved `admin_flag` row for a user target
 - **WHEN** a write-role admin flags the user again with a valid CSRF token
 - **THEN** the response SHALL be 303 to `/admin/moderation-queue?status=pending&trigger=admin_flag`
+
+#### Scenario: An in-band outcome is the full page even under HX-Request
+- **GIVEN** a pending `admin_flag` row for a user target
+- **WHEN** a write-role admin flags the user again with a valid CSRF token AND the header `HX-Request: true`
+- **THEN** the response SHALL be 200 with the full Moderation Queue page (not the table fragment) carrying the already-pending message
 
 #### Scenario: A flagged row is resolved through the existing endpoint
 - **GIVEN** a pending `admin_flag` row for a user target

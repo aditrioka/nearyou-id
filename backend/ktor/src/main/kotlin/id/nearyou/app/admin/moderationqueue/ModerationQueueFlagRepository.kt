@@ -48,7 +48,6 @@ class ModerationQueueFlagRepository(
             }
         }
 
-    @Suppress("LongParameterList")
     private fun flagInTx(
         conn: Connection,
         targetType: FlagTargetType,

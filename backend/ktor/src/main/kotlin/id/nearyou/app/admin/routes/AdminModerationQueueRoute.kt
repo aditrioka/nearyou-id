@@ -117,7 +117,7 @@ fun Route.adminModerationQueueFlag(
             call.response.headers.append(HttpHeaders.Location, FLAGGED_LISTING.url())
             call.respond(HttpStatusCode.SeeOther)
         } else {
-            call.renderModerationQueue(listRepo, layout, FLAGGED_LISTING, cursor = null, message = message)
+            call.renderModerationQueue(listRepo, layout, FLAGGED_LISTING, cursor = null, message = message, fullPage = true)
         }
     }
 }
@@ -148,9 +148,11 @@ private suspend fun ApplicationCall.renderModerationQueue(
     filters: ModerationQueueFilters,
     cursor: ActionLogCursor?,
     message: String?,
+    // The flag forms live on four pages, so a flag outcome always answers with the whole queue page.
+    fullPage: Boolean = false,
 ) {
     val page = repo.query(filters.toQuery(cursor))
-    val isHtmx = request.headers[HX_REQUEST_HEADER] == "true"
+    val isHtmx = !fullPage && request.headers[HX_REQUEST_HEADER] == "true"
     val model =
         buildMap<String, Any> {
             put("rows", page.rows.map { it.toViewMap() })

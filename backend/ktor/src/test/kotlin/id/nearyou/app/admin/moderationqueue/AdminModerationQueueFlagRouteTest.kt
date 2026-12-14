@@ -213,6 +213,7 @@ class AdminModerationQueueFlagRouteTest : StringSpec({
             client.flag(s, "user", u.toString(), note = note).status shouldBe HttpStatusCode.SeeOther
         }
         flagAudits(s.adminId).single().reason shouldBe note
+        flagNotes(dataSource, u) shouldBe note
     }
 
     "not found, a mistyped id, already pending and quota render the queue page with a message and no audit row" {
@@ -243,7 +244,7 @@ class AdminModerationQueueFlagRouteTest : StringSpec({
         flagAudits(s.adminId) shouldHaveSize 30
     }
 
-    "a reopen answers 303, and a success carrying HX-Request still answers 303" {
+    "a reopen answers 303; with HX-Request a success still answers 303 and an in-band outcome the full page" {
         val s = session("moderator")
         val u = user()
         ReportQueueTestSupport.seedQueueRow(dataSource, "user", u, "admin_flag", status = "resolved")
@@ -252,6 +253,13 @@ class AdminModerationQueueFlagRouteTest : StringSpec({
             client.flag(s, "post", post().toString(), htmx = true).let {
                 it.status shouldBe HttpStatusCode.SeeOther
                 it.headers[HttpHeaders.Location] shouldBe "/admin/moderation-queue?status=pending&trigger=admin_flag"
+            }
+            // An in-band outcome is the whole queue page even when HX-Request is sent.
+            client.flag(s, "user", u.toString(), htmx = true).let {
+                it.status shouldBe HttpStatusCode.OK
+                val body = it.bodyAsText()
+                body shouldContain "This target is already flagged and pending review. No change made."
+                body shouldContain "<html"
             }
         }
         flagRow("user", u)!!.second shouldBe "pending"
@@ -381,7 +389,14 @@ class AdminModerationQueueFlagRouteTest : StringSpec({
         val flagOnly = post()
         ReportQueueTestSupport.seedReport(dataSource, user(), "post", both, FAR_FUTURE)
         ReportQueueTestSupport.seedReport(dataSource, user(), "post", flagOnly, FAR_FUTURE.plusSeconds(1))
-        val autoHide = ReportQueueTestSupport.seedQueueRow(dataSource, "post", both, "auto_hide_3_reports", createdAt = Instant.now().minusSeconds(60))
+        val autoHide =
+            ReportQueueTestSupport.seedQueueRow(
+                dataSource,
+                "post",
+                both,
+                "auto_hide_3_reports",
+                createdAt = Instant.now().minusSeconds(60),
+            )
         val newerFlag = ReportQueueTestSupport.seedQueueRow(dataSource, "post", both, "admin_flag")
         val onlyFlag = ReportQueueTestSupport.seedQueueRow(dataSource, "post", flagOnly, "admin_flag")
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
@@ -417,6 +432,18 @@ private const val FLAG_ACTION = "action=\"/admin/moderation-queue/flag\""
 private val FAR_FUTURE: Instant = Instant.parse("2098-01-01T00:00:00Z")
 
 /** The flag form's markup (from its `<form` to `</form>`). */
+/** The `notes` of the admin_flag row on [targetId]. */
+private fun flagNotes(
+    dataSource: javax.sql.DataSource,
+    targetId: UUID,
+): String? =
+    dataSource.connection.use { conn ->
+        conn.prepareStatement("SELECT notes FROM moderation_queue WHERE target_id = ? AND trigger = 'admin_flag'").use { ps ->
+            ps.setObject(1, targetId)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+        }
+    }
+
 private fun flagForm(body: String): String {
     val at = body.indexOf(FLAG_ACTION)
     check(at >= 0) { "no flag form" }

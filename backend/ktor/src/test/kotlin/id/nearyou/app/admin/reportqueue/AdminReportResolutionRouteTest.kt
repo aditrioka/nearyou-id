@@ -70,7 +70,7 @@ class AdminReportResolutionRouteTest : StringSpec({
     fun seedQueue(
         targetType: String,
         targetId: UUID,
-    ): UUID = ReportQueueTestSupport.seedQueueRow(dataSource, targetType, targetId, trigger = "admin_flag")
+    ): UUID = ReportQueueTestSupport.seedQueueRow(dataSource, targetType, targetId, trigger = "auto_hide_3_reports")
 
     fun seedReport(
         reporterId: UUID,

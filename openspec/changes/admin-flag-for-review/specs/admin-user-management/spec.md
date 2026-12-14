@@ -25,7 +25,7 @@ Source (a) SHALL be every `admin_actions_log` row WHERE `(target_type = 'user' A
 The second arm is the `after_state.user_id` convention: an audit row keyed to another object (a `moderation_queue` row, an `appeal`, a `deletion_request`) names the account it affected in `after_state.user_id`. That arm SHALL surface:
 - report-queue author enforcement (`moderation_queue_resolved` with an author resolution);
 - appeal decisions (`appeal_approved`, `appeal_rejected`);
-- hard-delete expedites (`deletion_request_expedited`).
+- hard-delete expedites (`deletion_request_expedited`);
 - moderation-queue flags (`moderation_queue_flagged`, capability `admin-moderation-queue`), naming the account the flagged target belongs to: the post or reply author, the user itself, or the chat message sender. A flag enforces nothing; it appears so an operator reading the profile sees that the account's content was flagged and why (the note is the row's `reason`).
 
 A row matching both arms SHALL appear once. A row that does not target `('user', {id})` SHALL NOT appear when its `after_state` names a different user or names no user. That includes content-only queue resolutions (`keep` / `hide`), which carry no `user_id`.
