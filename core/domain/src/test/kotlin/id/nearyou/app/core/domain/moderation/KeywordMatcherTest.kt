@@ -287,8 +287,14 @@ class KeywordMatcherTest : StringSpec({
         // NFKC makes a superscript or fullwidth 2 the ASCII 2 before the boundary check.
         val shorthand =
             listOf(
-                "kasar2", "ini kasar2 sekali", "kasar2!", "kasar2\uD83D\uDE21", "(kasar2)", "kasar2-kasar2",
-                "kasar\u00B2", "kasar\uFF12",
+                "kasar2",
+                "ini kasar2 sekali",
+                "kasar2!",
+                "kasar2\uD83D\uDE21",
+                "(kasar2)",
+                "kasar2-kasar2",
+                "kasar\u00B2",
+                "kasar\uFF12",
             )
         for (content in shorthand) {
             withClue(content) { KeywordMatcher.match(content, listOf("kasar")) shouldBe kasar }
