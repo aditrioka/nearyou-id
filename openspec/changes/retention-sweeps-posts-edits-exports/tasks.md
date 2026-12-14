@@ -6,7 +6,7 @@
   - Scheduler job `nearyou-retention-cleanup-staging` is ENABLED and ran 2026-12-13.
   - Staging has no soft-deleted post older than 30 d and no `post_edits` row older than 1 y.
 - [x] 0.3 Operator decisions (2026-12-14, relayed by the orchestrator; design.md § Operator decisions):
-  - A, "Simpan kalau ada laporan pending (Recommended)": the exemption is keyed on pending reports (post + its replies), never on open queue rows.
+  - A2, "Ya, pakai A2 (Recommended)", superseding A ("Simpan kalau ada laporan pending"): hold while a pending report or a pending non-`csam_detected` queue row targets the post or one of its replies; no age bound; same hold for `post_edits`. Supersedes the 2026-12-05 amendment's premise (#624 closed 2026-12-13).
   - B, "Tunda, catat di #381 (Recommended)": images are deferred to #381.
   - C, "Oke, biarkan hilang (Recommended)": badge and history ageing out is accepted.
   - Migration version V46 assigned by the orchestrator.

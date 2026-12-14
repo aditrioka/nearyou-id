@@ -62,7 +62,7 @@ Read-only staging state, 2026-12-14:
 
 The orchestrator relayed three retention / UU PDP choices to the operator. The operator picked the recommended option each time:
 
-- **A, the exemption key:** "Simpan kalau ada laporan pending (Recommended)". A pending report on the post or on any of its replies holds the post for the posts sweep and its history for the `post_edits` sweep. That option also said open `moderation_queue` rows hold nothing. The security review then found that #624 had made those rows resolvable (D2), so the recommendation was revised to A2, which also holds pending non-`csam_detected` queue rows. A2 is implemented and has gone back to the operator for re-confirmation.
+- **A2, the exemption key:** "Ya, pakai A2 (Recommended)". This supersedes the earlier A ("Simpan kalau ada laporan pending (Recommended)"), which held only on pending reports. The post is held while a pending report, or a pending `moderation_queue` row other than `csam_detected`, targets the post or one of its replies. There is no age bound, and the `post_edits` sweep uses the same hold. A2 also supersedes the premise of the 2026-12-05 #548 amendment, that report-less queue rows never surface in admin: #624 closed that gap on 2026-12-13 (D2).
 - **B, images:** "Tunda, catat di #381 (Recommended)". Reaping a purged post's image is deferred to the image-upload change, as the explicit requirement "The soft-deleted post purge does not reap attached images", noted on #381.
 - **C, badge and history ageing:** "Oke, biarkan hilang (Recommended)". The edited badge and the version history disappear with the 1-year sweep, pinned by the scenario "A post whose edits all aged out reads as unedited" (Risks).
 
