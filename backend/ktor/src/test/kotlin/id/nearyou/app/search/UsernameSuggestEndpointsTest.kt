@@ -21,6 +21,7 @@ import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.longs.shouldBeBetween
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.HttpResponse
@@ -252,6 +253,16 @@ class UsernameSuggestEndpointsTest : StringSpec({
         }
     }
 
+    "a prefix match outranks a non-prefix match with a higher similarity" {
+        val p = base()
+        val (_, tok) = viewer()
+        seedUser("${p}0123456789") // prefix, similarity ~0.33
+        seedUser("x$p") // not a prefix, similarity ~0.50: similarity alone would rank it first
+        withService { _ ->
+            usernames(suggest(tok, p).bodyAsText()) shouldBe listOf("${p}0123456789", "x$p")
+        }
+    }
+
     "a fuzzy match is returned via pg_trgm" {
         val p = base()
         val (_, tok) = viewer()
@@ -408,6 +419,17 @@ class UsernameSuggestEndpointsTest : StringSpec({
         }
     }
 
+    "gate order: the guard runs before the kill switch, the kill switch before Premium" {
+        val (_, freeTok) = viewer(status = "free")
+        val (_, premiumTok) = viewer()
+        withService { _ -> suggest(freeTok, "a").status shouldBe HttpStatusCode.BadRequest }
+        withService(searchEnabled = false) { h ->
+            suggest(premiumTok, "a").status shouldBe HttpStatusCode.BadRequest
+            suggest(freeTok, "abc").status shouldBe HttpStatusCode.ServiceUnavailable
+            h.repo.calls.get() shouldBe 0
+        }
+    }
+
     "premium_billing_retry is admitted" {
         val (_, tok) = viewer(status = "premium_billing_retry")
         withService { _ -> suggest(tok, "abc").status shouldBe HttpStatusCode.OK }
@@ -421,13 +443,32 @@ class UsernameSuggestEndpointsTest : StringSpec({
         val limiter = SearchRateLimiter.usernameSuggest()
         limiter.cap shouldBe 300
         limiter.window shouldBe Duration.ofHours(1)
+
+        // The key the factory actually hands the backing (Redis) limiter, not just the helper's output.
+        val keys = mutableListOf<String>()
+        val backing = InMemoryRateLimiter()
+        val recording =
+            object : RateLimiter by backing {
+                override fun tryAcquire(
+                    userId: UUID,
+                    key: String,
+                    capacity: Int,
+                    ttl: Duration,
+                ): RateLimiter.Outcome {
+                    keys += key
+                    return backing.tryAcquire(userId, key, capacity, ttl)
+                }
+            }
+        SearchRateLimiter.usernameSuggest(recording).tryAcquire(u)
+        keys shouldBe listOf("{scope:rate_search_suggest}:{user:12345678-1234-1234-1234-123456789012}")
     }
 
     "the 301st request in an hour returns 429 with Retry-After" {
         val (v, tok) = viewer()
         withService { h ->
             suggest(tok, "abc").status shouldBe HttpStatusCode.OK // slot 1 over HTTP
-            repeat(299) { h.suggestLimiter.tryAcquire(v) } // slots 2..300
+            repeat(298) { h.suggestLimiter.tryAcquire(v) } // slots 2..299
+            h.suggestLimiter.tryAcquire(v).shouldBeInstanceOf<SearchRateLimiter.Outcome.Allowed>() // slot 300
             val r = suggest(tok, "abc")
             r.status shouldBe HttpStatusCode.TooManyRequests
             error(r.bodyAsText()) shouldBe "rate_limited"
@@ -476,6 +517,16 @@ class UsernameSuggestEndpointsTest : StringSpec({
                 }
             }
             JdbcSearchRepository(strict).suggestUsernames(v, "${p}ioak").map { it.username } shouldContain "${p}ioka"
+            // Same single pooled connection afterwards: the pin was transaction-scoped (SET LOCAL), so the
+            // post search sharing the pool never inherits 0.3.
+            strict.connection.use { conn ->
+                conn.createStatement().use { st ->
+                    st.executeQuery("SHOW pg_trgm.similarity_threshold").use { rs ->
+                        rs.next()
+                        rs.getString(1) shouldBe "0.9"
+                    }
+                }
+            }
         } finally {
             strict.close()
         }

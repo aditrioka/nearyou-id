@@ -728,8 +728,8 @@ class SearchViewModelTest {
     fun rapidTyping_issuesOneSuggestionRequest_withTheNormalisedPrefix() {
         val fake = FakeSearchFlow()
         val vm = searchVm(fake)
-        vm.onQueryChange("a")
-        vm.onQueryChange("@A")
+        vm.onQueryChange("@Ad")
+        scheduler.advanceTimeBy(200) // the "ad" debounce is pending, not fired
         vm.onQueryChange("@AdI")
         scheduler.advanceTimeBy(299)
         assertEquals(emptyList(), fake.suggestedPrefixes, "nothing before the 300 ms window")
@@ -752,6 +752,8 @@ class SearchViewModelTest {
 
         vm.onQueryChange("adz")
         gate.complete(Unit)
+        scheduler.runCurrent()
+        assertEquals(emptyList(), vm.suggestionNames(), "the cancelled ad answer never commits")
         scheduler.advanceUntilIdle()
 
         assertEquals(listOf("ad", "adz"), fake.suggestedPrefixes)
