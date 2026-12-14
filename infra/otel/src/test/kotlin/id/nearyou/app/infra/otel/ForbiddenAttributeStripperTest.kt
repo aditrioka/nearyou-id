@@ -4,6 +4,8 @@ import id.nearyou.app.infra.otel.testing.SpanRecorder
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.opentelemetry.api.common.AttributeKey
 import io.opentelemetry.sdk.common.CompletableResultCode
 import io.opentelemetry.sdk.trace.data.SpanData
@@ -63,6 +65,67 @@ class ForbiddenAttributeStripperTest : StringSpec({
         (ForbiddenAttributeStripper.FORBIDDEN_KEYS.contains("server.port")) shouldBe false
     }
 
+    "drops db.statement / db.query.text on Redis spans only (issue #694)" {
+        val (otel, recorder) = SpanRecorder.newPipeline()
+        val tracer = otel.getTracer("stripper-test")
+        val luaCall = "EVALSHA 0123abcd 1 {scope:rate_like_day}:{user:$RAW_USER_ID} ? ?"
+        tracer.spanBuilder("EVALSHA").startSpan().apply {
+            setAttribute("db.system", "redis")
+            setAttribute("db.statement", luaCall)
+        }.end()
+        tracer.spanBuilder("EVALSHA").startSpan().apply {
+            setAttribute("db.system.name", "redis")
+            setAttribute("db.query.text", luaCall)
+        }.end()
+        tracer.spanBuilder("SELECT").startSpan().apply {
+            setAttribute("db.system", "postgresql")
+            setAttribute("db.statement", "SELECT id FROM visible_users WHERE id = ?")
+        }.end()
+        val recorded = recorder.recordedSpans()
+        // Pre-strip: the instrumentation-shaped statement carries the raw user UUID.
+        recorded.take(2).forEach { it.attributes.toString() shouldContain RAW_USER_ID }
+
+        val (oldRedis, stableRedis, jdbc) = exportThroughStripper(recorded)
+
+        oldRedis.attributes.get(AttributeKey.stringKey("db.statement")) shouldBe null
+        oldRedis.attributes.get(AttributeKey.stringKey("db.system")) shouldBe "redis"
+        oldRedis.name shouldBe "EVALSHA"
+        stableRedis.attributes.get(AttributeKey.stringKey("db.query.text")) shouldBe null
+        listOf(oldRedis, stableRedis).forEach { it.attributes.toString() shouldNotContain RAW_USER_ID }
+        jdbc.attributes.get(AttributeKey.stringKey("db.statement")) shouldBe "SELECT id FROM visible_users WHERE id = ?"
+    }
+
+    "scrubs pgJDBC server-error detail from exception events (issue #695)" {
+        val (otel, recorder) = SpanRecorder.newPipeline()
+        val pgError =
+            "ERROR: duplicate key value violates unique constraint \"reports_reporter_target_uq\"\n" +
+                "  Detail: Key (reporter_id, target_type, target_id)=($RAW_USER_ID, post, $RAW_POST_ID) already exists.\n" +
+                "  Where: SQL statement \"INSERT INTO reports VALUES ('$RAW_USER_ID')\""
+        otel.getTracer("stripper-test").spanBuilder("INSERT").startSpan().apply {
+            setAttribute("db.system", "postgresql")
+            recordException(IllegalStateException(pgError))
+        }.end()
+        val recorded = recorder.recordedSpans().single()
+        // Pre-strip: the exception event carries both raw UUIDs (`exception.message` + `.stacktrace`).
+        recorded.events.single().attributes.toString().let {
+            it shouldContain RAW_USER_ID
+            it shouldContain RAW_POST_ID
+        }
+
+        val event = exportThroughStripper(listOf(recorded)).single().events.single()
+
+        event.name shouldBe "exception"
+        val message = event.attributes.get(AttributeKey.stringKey("exception.message")).orEmpty()
+        message shouldContain "duplicate key value violates unique constraint"
+        message shouldContain "Key (reporter_id, target_type, target_id)=([redacted])"
+        message shouldContain "Where: [redacted]"
+        event.attributes.get(AttributeKey.stringKey("exception.type")) shouldBe "java.lang.IllegalStateException"
+        event.attributes.toString().let {
+            it shouldNotContain RAW_USER_ID
+            it shouldNotContain RAW_POST_ID
+        }
+    }
+
     "strips a span whose ONLY forbidden attributes are long-typed port keys" {
         // The pre-fix fast path probed string-typed keys only — a span carrying just
         // `client.port` (LONG in semconv) skipped the rebuild and leaked the port.
@@ -71,24 +134,28 @@ class ForbiddenAttributeStripperTest : StringSpec({
         span.setAttribute("client.port", 443L)
         span.setAttribute("http.route", "/api/v1/x")
         span.end()
-        val source = recorder.recordedSpans().single()
-
-        val captured = mutableListOf<SpanData>()
-        val delegate =
-            object : SpanExporter {
-                override fun export(spans: MutableCollection<SpanData>): CompletableResultCode {
-                    captured.addAll(spans)
-                    return CompletableResultCode.ofSuccess()
-                }
-
-                override fun flush(): CompletableResultCode = CompletableResultCode.ofSuccess()
-
-                override fun shutdown(): CompletableResultCode = CompletableResultCode.ofSuccess()
-            }
-        ForbiddenAttributeStripper(delegate).export(listOf(source))
-
-        val exported = captured.single()
+        val exported = exportThroughStripper(recorder.recordedSpans()).single()
         exported.attributes.get(AttributeKey.longKey("client.port")) shouldBe null
         exported.attributes.get(AttributeKey.stringKey("http.route")) shouldBe "/api/v1/x"
     }
 })
+
+private const val RAW_USER_ID = "0b5e1a2c-0000-4000-8000-0000000006a4"
+private const val RAW_POST_ID = "0b5e1a2c-0000-4000-8000-0000000006a5"
+
+private fun exportThroughStripper(spans: List<SpanData>): List<SpanData> {
+    val captured = mutableListOf<SpanData>()
+    val delegate =
+        object : SpanExporter {
+            override fun export(spans: MutableCollection<SpanData>): CompletableResultCode {
+                captured.addAll(spans)
+                return CompletableResultCode.ofSuccess()
+            }
+
+            override fun flush(): CompletableResultCode = CompletableResultCode.ofSuccess()
+
+            override fun shutdown(): CompletableResultCode = CompletableResultCode.ofSuccess()
+        }
+    ForbiddenAttributeStripper(delegate).export(spans)
+    return captured
+}

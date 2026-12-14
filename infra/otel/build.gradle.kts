@@ -46,6 +46,8 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.slf4j.api)
+    // PiiScrubber (shared with :infra:sentry-jvm) scrubs exported exception events (#695).
+    implementation(projects.core.domain)
 
     testImplementation(libs.kotest.runnerJunit5)
     testImplementation(libs.kotest.assertionsCore)

@@ -1,9 +1,11 @@
 package id.nearyou.app.infra.otel
 
+import id.nearyou.app.core.domain.privacy.PiiScrubber
 import io.opentelemetry.api.common.AttributeKey
 import io.opentelemetry.api.common.Attributes
 import io.opentelemetry.sdk.common.CompletableResultCode
 import io.opentelemetry.sdk.trace.data.DelegatingSpanData
+import io.opentelemetry.sdk.trace.data.EventData
 import io.opentelemetry.sdk.trace.data.SpanData
 import io.opentelemetry.sdk.trace.export.SpanExporter
 
@@ -25,6 +27,15 @@ import io.opentelemetry.sdk.trace.export.SpanExporter
  * `/api/v1/search?q=…`) on server spans, `url.full` on client spans. Those are stripped too, for
  * every endpoint; the templated `http.route` stays as the request identifier (issue #522).
  *
+ * Two value-bearing surfaces are handled by shape rather than key name:
+ *  - Redis spans (`db.system` = `redis`) lose `db.statement` / `db.query.text`. The Lettuce
+ *    sanitizer masks ARGV but keeps KEYS verbatim, and user-axis rate-limit keys embed the raw
+ *    user UUID (`{scope:rate_like_day}:{user:<uuid>}`). The command stays in the span name
+ *    (issue #694). JDBC `db.statement` (parameterized by the sanitizer) is kept.
+ *  - Span events' `exception.message` / `exception.stacktrace` pass through [PiiScrubber] (the
+ *    one Sentry uses): a JDBC span records the pgJDBC exception verbatim, whose `Detail:` /
+ *    `Where:` lines echo row values such as `Key (reporter_id, …)=(<uuid>, …)` (issue #695).
+ *
  * The strip is applied at export time (defense in depth: regardless of which
  * instrumentation set the attribute, it never reaches Tempo). The internal
  * `Span.current()` API still observes the attribute on the live span, but
@@ -45,39 +56,45 @@ internal class ForbiddenAttributeStripper(
 
     private fun strip(source: SpanData): SpanData {
         val original = source.attributes
+        val isRedis = original.get(DB_SYSTEM) == REDIS || original.get(DB_SYSTEM_NAME) == REDIS
+        val drop = if (isRedis) FORBIDDEN_KEYS + REDIS_STATEMENT_KEYS else FORBIDDEN_KEYS
         // Name-based detection: `client.port`/`network.peer.port`/`net.peer.port` are
         // LONG-typed in semconv, so a string-typed `get(stringKey)` probe would miss a
         // span whose only forbidden attributes are ports and skip the rebuild.
-        if (original.asMap().keys.none { it.key in FORBIDDEN_KEYS }) {
-            return source
-        }
-        val builder = Attributes.builder()
-        original.forEach { key, value ->
-            if (key.key !in FORBIDDEN_KEYS) {
-                copyAttribute(builder, key, value)
-            }
-        }
-        val filtered = builder.build()
+        val dropsAttributes = original.asMap().keys.any { it.key in drop }
+        val scrubsEvents = source.events.any { event -> SCRUBBED_EVENT_KEYS.any { event.attributes.get(it) != null } }
+        if (!dropsAttributes && !scrubsEvents) return source
+        val filtered = if (dropsAttributes) original.toBuilder().removeIf { it.key in drop }.build() else original
+        val events = if (scrubsEvents) source.events.map(::scrub) else source.events
         return object : DelegatingSpanData(source) {
             override fun getAttributes(): Attributes = filtered
 
-            override fun getTotalAttributeCount(): Int = filtered.size()
+            override fun getTotalAttributeCount(): Int = if (dropsAttributes) filtered.size() else source.totalAttributeCount
+
+            override fun getEvents(): List<EventData> = events
         }
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun copyAttribute(
-        builder: io.opentelemetry.api.common.AttributesBuilder,
-        key: AttributeKey<*>,
-        value: Any,
-    ) {
-        // OTel API erases the type parameter at runtime; the only safe form is
-        // a key-typed put with the unchecked cast. The original `Attributes`
-        // got it right by construction, so the cast preserves correctness.
-        builder.put(key as AttributeKey<Any>, value)
+    private fun scrub(event: EventData): EventData {
+        val attributes = event.attributes
+        if (SCRUBBED_EVENT_KEYS.none { attributes.get(it) != null }) return event
+        val builder = attributes.toBuilder()
+        SCRUBBED_EVENT_KEYS.forEach { key -> attributes.get(key)?.let { builder.put(key, PiiScrubber.scrub(it)) } }
+        return EventData.create(event.epochNanos, event.name, builder.build(), event.totalAttributeCount)
     }
 
     companion object {
+        private const val REDIS = "redis"
+        private val DB_SYSTEM = AttributeKey.stringKey("db.system")
+        private val DB_SYSTEM_NAME = AttributeKey.stringKey("db.system.name")
+
+        /** Statement keys (old + stable DB semconv) dropped on Redis spans only (#694). */
+        private val REDIS_STATEMENT_KEYS = setOf("db.statement", "db.query.text")
+
+        /** Exception-event attributes run through [PiiScrubber] on every span (#695). */
+        private val SCRUBBED_EVENT_KEYS =
+            listOf(AttributeKey.stringKey("exception.message"), AttributeKey.stringKey("exception.stacktrace"))
+
         /**
          * Forbidden attribute keys per the spec § "Forbidden span attributes".
          * These are OTel HTTP / network semconv keys the Ktor server (and
