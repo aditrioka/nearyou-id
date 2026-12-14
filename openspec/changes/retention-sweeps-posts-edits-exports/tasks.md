@@ -28,14 +28,14 @@
 
 ## 3. Tests
 
-- [x] 3.1 Repository spec, posts purge: >30 d purged with likes/replies/edits; 29 d survives; live 2 y survives; pending post report holds; pending reply report holds; resolved reports don't hold and are kept; a pending queue row on the post or on a reply holds; a pending `csam_detected` row and a resolved row don't hold and are kept; the held post's report still resolves its action user; chat share keeps its snapshot with `embedded_post_id` NULL; image ledger row left `attached`.
-- [x] 3.2 Repository spec, edits purge: 13 mo purged and 11 mo kept; pending report holds; a pending reply report or queue row holds; all-aged-out post has NULL `MAX(edited_at)`; chat `embedded_post_edit_id` NULL with snapshot kept.
-- [x] 3.3 Worker spec with a fake `ObjectStore`: expired archive deleted + row `expired`/key NULL; unexpired untouched; failed delete leaves the row while a sibling succeeds; unconfigured store touches nothing.
+- [x] 3.1 Repository spec, posts purge (seeds 1 h either side of the window): >30 d purged with likes/replies/edits and its notification kept; inside 30 d survives; live 2 y survives; pending post report holds; pending report on a deleted reply holds that post only (a sibling is purged); resolved reports don't hold and are kept; a pending queue row on the post or on a reply holds; a pending `csam_detected` row (post or reply) and a resolved row don't hold and are kept; the held post's report still resolves its action user; chat share keeps its snapshot with `embedded_post_id` NULL; image ledger row left `attached`.
+- [x] 3.2 Repository spec, edits purge: 367 d purged and 363 d kept; purged from a soft-deleted post that stays; pending report holds; a pending reply report or queue row holds; `csam_detected` and resolved rows don't hold; all-aged-out post has NULL `MAX(edited_at)`; chat `embedded_post_edit_id` NULL with snapshot kept.
+- [x] 3.3 Worker spec with a fake `ObjectStore`: expired archive deleted + row `expired`/key NULL; unexpired, and `failed`/`processing`/`expired` rows past the deadline with a key, untouched; the expire mark needs `ready` + the same key; failed delete leaves the row while a sibling succeeds; unconfigured store touches nothing.
 - [x] 3.4 EXPLAIN spec: the posts `deleted_at` predicate is planned through `posts_deleted_at_idx`, and each FK cascade lookup through its V46 index.
-- [x] 3.5 Routes spec: 10 counts in the body; the idempotent re-run returns all zeros; a failed object delete still responds 200 and leaves its row; the log line carries all ten counts.
-- [x] 3.6 `DataExportService` spec: ready with 2 h left → TTL ≤ 2 h; under 1 s left → no URL; persisted `expired` + NULL key → no presign, no URL.
-- [x] 3.7 `DataExportWorker` spec: upload OK then presign throws → `failed` and the stored archive deleted; a failed put deletes nothing.
-- [x] 3.8 CSAM service spec: a post the purge already removed resolves no affected post; the uploader is still banned and the match archived.
+- [x] 3.5 Routes spec: 10 counts in the body; the idempotent re-run returns all zeros; a failed object delete still responds 200, leaves its row and logs WARN without the key; the call order is the nine database sweeps, then find → delete → mark; the log line carries all ten counts.
+- [x] 3.6 `DataExportService` spec: ready with 2 h left → TTL ≤ 2 h; 30 h left → TTL 24 h; under 1 s left → no URL; persisted `expired` + NULL key → no presign, no URL.
+- [x] 3.7 `DataExportWorker` spec: upload OK then the presign or the `ready` update throws → `failed` and the stored archive deleted; a delete that throws too still leaves `failed` and a key-free WARN; a failed put deletes nothing.
+- [x] 3.8 CSAM service spec: a post the purge already removed resolves no affected post; the uploader is still banned with the CSAM origin and the match archived.
 
 ## 4. Docs
 

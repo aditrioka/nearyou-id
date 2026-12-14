@@ -109,16 +109,19 @@ object RetentionCleanupTestSupport {
         userId: UUID,
         createdAt: Instant,
         type: String = "post_liked",
+        targetId: UUID? = null,
     ): UUID {
         val id = UUID.randomUUID()
         dataSource.connection.use { conn ->
             conn.prepareStatement(
-                "INSERT INTO notifications (id, user_id, type, created_at) VALUES (?, ?, ?, ?)",
+                "INSERT INTO notifications (id, user_id, type, created_at, target_type, target_id) VALUES (?, ?, ?, ?, ?, ?)",
             ).use { ps ->
                 ps.setObject(1, id)
                 ps.setObject(2, userId)
                 ps.setString(3, type)
                 ps.setTimestamp(4, Timestamp.from(createdAt))
+                ps.setString(5, targetId?.let { "post" })
+                ps.setObject(6, targetId)
                 ps.executeUpdate()
             }
         }
@@ -304,13 +307,17 @@ object RetentionCleanupTestSupport {
         dataSource: DataSource,
         postId: UUID,
         authorId: UUID,
+        deletedAt: Instant? = null,
     ): UUID {
         val id = UUID.randomUUID()
         dataSource.connection.use { conn ->
-            conn.prepareStatement("INSERT INTO post_replies (id, post_id, author_id, content) VALUES (?, ?, ?, 'rc reply')").use { ps ->
+            conn.prepareStatement(
+                "INSERT INTO post_replies (id, post_id, author_id, content, deleted_at) VALUES (?, ?, ?, 'rc reply', ?)",
+            ).use { ps ->
                 ps.setObject(1, id)
                 ps.setObject(2, postId)
                 ps.setObject(3, authorId)
+                ps.setTimestamp(4, deletedAt?.let { Timestamp.from(it) })
                 ps.executeUpdate()
             }
         }
@@ -529,11 +536,13 @@ object RetentionCleanupTestSupport {
 
     /**
      * Records every delete; a key in [failingKeys] throws instead (the per-row failure path).
-     * [configured] = false mimics the unconfigured `NoOpObjectStore`.
+     * [configured] = false mimics the unconfigured `NoOpObjectStore`. [journal], when given,
+     * gets `delete` appended per attempt (the worker call-order test).
      */
     class FakeObjectStore(
         private val configured: Boolean = true,
         private val failingKeys: Set<String> = emptySet(),
+        private val journal: MutableList<String>? = null,
     ) : ObjectStore {
         val deletedKeys = mutableListOf<String>()
 
@@ -551,6 +560,7 @@ object RetentionCleanupTestSupport {
         ): String = "https://fake.r2.example/$key"
 
         override suspend fun delete(key: String) {
+            journal?.add("delete")
             check(key !in failingKeys) { "simulated object-store delete failure" }
             deletedKeys += key
         }

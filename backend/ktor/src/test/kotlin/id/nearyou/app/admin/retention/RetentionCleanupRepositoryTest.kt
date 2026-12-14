@@ -580,28 +580,36 @@ class RetentionCleanupRepositoryTest : StringSpec({
 
     fun daysAgo(days: Long): Instant = Instant.now().minus(days, ChronoUnit.DAYS)
 
+    // An hour either side of the 30-day purge window (the exact fencepost moves with NOW()).
+    fun pastPostWindow(): Instant = daysAgo(30).minus(1, ChronoUnit.HOURS)
+
+    fun insidePostWindow(): Instant = daysAgo(30).plus(1, ChronoUnit.HOURS)
+
     "a post soft-deleted over 30 days ago is purged with its likes, replies and edits" {
         val t = tag()
         val author = seedUser(dataSource, t)
         val other = seedUser(dataSource, tag())
-        val post = seedPost(dataSource, author, deletedAt = daysAgo(31))
+        val post = seedPost(dataSource, author, deletedAt = pastPostWindow())
         seedLike(dataSource, post, other)
         val reply = seedReply(dataSource, post, other)
         val edit = seedPostEdit(dataSource, post, author, editedAt = daysAgo(40))
+        val notification = seedNotification(dataSource, author, createdAt = Instant.now(), targetId = post)
         try {
             repository.deleteOldSoftDeletedPosts() shouldBeGreaterThanOrEqual 1
             postExists(dataSource, post) shouldBe false
             likeExists(dataSource, post) shouldBe false
             replyExists(dataSource, reply) shouldBe false
             postEditExists(dataSource, edit) shouldBe false
+            // The notification keeps its dangling target_id under its own 90-day window.
+            notificationExists(dataSource, notification) shouldBe true
         } finally {
             cleanup(dataSource, listOf(author, other))
         }
     }
 
-    "a post soft-deleted within 30 days survives, and a two-year-old live post is never purged" {
+    "a post soft-deleted just inside 30 days survives, and a two-year-old live post is never purged" {
         val u = seedUser(dataSource, tag())
-        val recent = seedPost(dataSource, u, deletedAt = daysAgo(29))
+        val recent = seedPost(dataSource, u, deletedAt = insidePostWindow())
         val live = seedPost(dataSource, u, deletedAt = null, createdAt = daysAgo(730))
         try {
             repository.deleteOldSoftDeletedPosts()
@@ -615,7 +623,7 @@ class RetentionCleanupRepositoryTest : StringSpec({
     "a pending report on the post holds it past 30 days" {
         val author = seedUser(dataSource, tag())
         val reporter = seedUser(dataSource, tag())
-        val post = seedPost(dataSource, author, deletedAt = daysAgo(31))
+        val post = seedPost(dataSource, author, deletedAt = pastPostWindow())
         val since = Instant.now().minusSeconds(5)
         val report = seedReport(dataSource, reporter, status = "pending", reviewedAt = null, targetType = "post", targetId = post)
         try {
@@ -633,17 +641,20 @@ class RetentionCleanupRepositoryTest : StringSpec({
         }
     }
 
-    "a pending report on one of its replies holds the post (and the reply)" {
+    "a pending report on one of its replies holds that post only, even when the reply is deleted" {
         val author = seedUser(dataSource, tag())
         val replier = seedUser(dataSource, tag())
         val reporter = seedUser(dataSource, tag())
-        val post = seedPost(dataSource, author, deletedAt = daysAgo(31))
-        val reply = seedReply(dataSource, post, replier)
+        val post = seedPost(dataSource, author, deletedAt = pastPostWindow())
+        // The replier deleted the reported reply; the report still holds the post.
+        val reply = seedReply(dataSource, post, replier, deletedAt = daysAgo(2))
         seedReport(dataSource, reporter, status = "pending", reviewedAt = null, targetType = "reply", targetId = reply)
+        val sibling = seedPost(dataSource, author, deletedAt = pastPostWindow())
         try {
-            repository.deleteOldSoftDeletedPosts()
+            repository.deleteOldSoftDeletedPosts() shouldBeGreaterThanOrEqual 1
             postExists(dataSource, post) shouldBe true
             replyExists(dataSource, reply) shouldBe true
+            postExists(dataSource, sibling) shouldBe false
         } finally {
             cleanup(dataSource, listOf(reporter, replier, author))
         }
@@ -653,7 +664,7 @@ class RetentionCleanupRepositoryTest : StringSpec({
         val author = seedUser(dataSource, tag())
         val reporterA = seedUser(dataSource, tag())
         val reporterB = seedUser(dataSource, tag())
-        val post = seedPost(dataSource, author, deletedAt = daysAgo(31))
+        val post = seedPost(dataSource, author, deletedAt = pastPostWindow())
         val actioned = seedReport(dataSource, reporterA, status = "actioned", reviewedAt = daysAgo(1), targetId = post)
         val dismissed = seedReport(dataSource, reporterB, status = "dismissed", reviewedAt = daysAgo(1), targetId = post)
         try {
@@ -669,8 +680,8 @@ class RetentionCleanupRepositoryTest : StringSpec({
     "a pending moderation_queue row on the post, or on one of its replies, holds it" {
         val author = seedUser(dataSource, tag())
         val replier = seedUser(dataSource, tag())
-        val flagged = seedPost(dataSource, author, deletedAt = daysAgo(31))
-        val withFlaggedReply = seedPost(dataSource, author, deletedAt = daysAgo(31))
+        val flagged = seedPost(dataSource, author, deletedAt = pastPostWindow())
+        val withFlaggedReply = seedPost(dataSource, author, deletedAt = pastPostWindow())
         val reply = seedReply(dataSource, withFlaggedReply, replier)
         val onPost = seedModerationQueueRow(dataSource, status = "pending", resolvedAt = null, targetId = flagged)
         val onReply =
@@ -693,26 +704,38 @@ class RetentionCleanupRepositoryTest : StringSpec({
         }
     }
 
-    "a pending csam_detected row and a resolved queue row do not hold the post, and both rows are kept" {
+    "a pending csam_detected row (on the post or a reply) and a resolved queue row do not hold the post, and the rows are kept" {
         val author = seedUser(dataSource, tag())
-        val post = seedPost(dataSource, author, deletedAt = daysAgo(31))
+        val replier = seedUser(dataSource, tag())
+        val post = seedPost(dataSource, author, deletedAt = pastPostWindow())
+        val reply = seedReply(dataSource, post, replier)
         val csam = seedModerationQueueRow(dataSource, status = "pending", resolvedAt = null, targetId = post, trigger = "csam_detected")
+        val csamOnReply =
+            seedModerationQueueRow(
+                dataSource,
+                status = "pending",
+                resolvedAt = null,
+                targetId = reply,
+                targetType = "reply",
+                trigger = "csam_detected",
+            )
         val resolved = seedModerationQueueRow(dataSource, status = "resolved", resolvedAt = daysAgo(1), targetId = post)
         try {
             repository.deleteOldSoftDeletedPosts() shouldBeGreaterThanOrEqual 1
             postExists(dataSource, post) shouldBe false
             moderationQueueRowExists(dataSource, csam) shouldBe true
+            moderationQueueRowExists(dataSource, csamOnReply) shouldBe true
             moderationQueueRowExists(dataSource, resolved) shouldBe true
         } finally {
-            deleteRows(dataSource, "moderation_queue", listOf(csam, resolved))
-            cleanup(dataSource, listOf(author))
+            deleteRows(dataSource, "moderation_queue", listOf(csam, csamOnReply, resolved))
+            cleanup(dataSource, listOf(replier, author))
         }
     }
 
     "a chat share of the purged post keeps its snapshot with embedded_post_id set NULL" {
         val author = seedUser(dataSource, tag())
         val sender = seedUser(dataSource, tag())
-        val post = seedPost(dataSource, author, deletedAt = daysAgo(31))
+        val post = seedPost(dataSource, author, deletedAt = pastPostWindow())
         val message = seedChatEmbed(dataSource, sender, post)
         try {
             val snapshotBefore = chatEmbed(dataSource, message).shouldNotBeNull().snapshotJson.shouldNotBeNull()
@@ -732,7 +755,7 @@ class RetentionCleanupRepositoryTest : StringSpec({
         val author = seedUser(dataSource, t)
         val imageId = "rc_img_$t"
         seedImageUpload(dataSource, imageId, author)
-        val post = seedPost(dataSource, author, deletedAt = daysAgo(31), imageId = imageId)
+        val post = seedPost(dataSource, author, deletedAt = pastPostWindow(), imageId = imageId)
         try {
             repository.deleteOldSoftDeletedPosts() shouldBeGreaterThanOrEqual 1
             postExists(dataSource, post) shouldBe false
@@ -744,11 +767,11 @@ class RetentionCleanupRepositoryTest : StringSpec({
 
     // ----- Post-edit-history purge (spec: Scheduled post-edit-history purge, #548) -----
 
-    "an edit older than one year is purged and a newer edit of the same post survives" {
+    "an edit just past one year is purged and one just inside it survives" {
         val u = seedUser(dataSource, tag())
         val post = seedPost(dataSource, u, deletedAt = null)
-        val old = seedPostEdit(dataSource, post, u, editedAt = daysAgo(395))
-        val recent = seedPostEdit(dataSource, post, u, editedAt = daysAgo(335))
+        val old = seedPostEdit(dataSource, post, u, editedAt = daysAgo(367))
+        val recent = seedPostEdit(dataSource, post, u, editedAt = daysAgo(363))
         try {
             repository.deleteOldPostEdits() shouldBeGreaterThanOrEqual 1
             postEditExists(dataSource, old) shouldBe false
@@ -762,7 +785,7 @@ class RetentionCleanupRepositoryTest : StringSpec({
         val u = seedUser(dataSource, tag())
         val reporter = seedUser(dataSource, tag())
         val post = seedPost(dataSource, u, deletedAt = null)
-        val old = seedPostEdit(dataSource, post, u, editedAt = daysAgo(395))
+        val old = seedPostEdit(dataSource, post, u, editedAt = daysAgo(367))
         seedReport(dataSource, reporter, status = "pending", reviewedAt = null, targetId = post)
         try {
             repository.deleteOldPostEdits()
@@ -778,10 +801,10 @@ class RetentionCleanupRepositoryTest : StringSpec({
         val reporter = seedUser(dataSource, tag())
         val reportedReplyPost = seedPost(dataSource, u, deletedAt = null)
         val reply = seedReply(dataSource, reportedReplyPost, replier)
-        val editA = seedPostEdit(dataSource, reportedReplyPost, u, editedAt = daysAgo(395))
+        val editA = seedPostEdit(dataSource, reportedReplyPost, u, editedAt = daysAgo(367))
         seedReport(dataSource, reporter, status = "pending", reviewedAt = null, targetType = "reply", targetId = reply)
         val flaggedPost = seedPost(dataSource, u, deletedAt = null)
-        val editB = seedPostEdit(dataSource, flaggedPost, u, editedAt = daysAgo(395))
+        val editB = seedPostEdit(dataSource, flaggedPost, u, editedAt = daysAgo(367))
         val flag = seedModerationQueueRow(dataSource, status = "pending", resolvedAt = null, targetId = flaggedPost)
         try {
             repository.deleteOldPostEdits()
@@ -793,10 +816,38 @@ class RetentionCleanupRepositoryTest : StringSpec({
         }
     }
 
+    "an edit past one year is purged from a soft-deleted post that is not yet purged itself" {
+        val u = seedUser(dataSource, tag())
+        val post = seedPost(dataSource, u, deletedAt = daysAgo(10))
+        val old = seedPostEdit(dataSource, post, u, editedAt = daysAgo(367))
+        try {
+            repository.deleteOldPostEdits() shouldBeGreaterThanOrEqual 1
+            postEditExists(dataSource, old) shouldBe false
+            postExists(dataSource, post) shouldBe true
+        } finally {
+            cleanup(dataSource, listOf(u))
+        }
+    }
+
+    "a pending csam_detected row and a resolved queue row do not hold the edit history" {
+        val u = seedUser(dataSource, tag())
+        val post = seedPost(dataSource, u, deletedAt = null)
+        val old = seedPostEdit(dataSource, post, u, editedAt = daysAgo(367))
+        val csam = seedModerationQueueRow(dataSource, status = "pending", resolvedAt = null, targetId = post, trigger = "csam_detected")
+        val resolved = seedModerationQueueRow(dataSource, status = "resolved", resolvedAt = daysAgo(1), targetId = post)
+        try {
+            repository.deleteOldPostEdits() shouldBeGreaterThanOrEqual 1
+            postEditExists(dataSource, old) shouldBe false
+        } finally {
+            deleteRows(dataSource, "moderation_queue", listOf(csam, resolved))
+            cleanup(dataSource, listOf(u))
+        }
+    }
+
     "a post whose only edit aged out reads as unedited" {
         val u = seedUser(dataSource, tag())
         val post = seedPost(dataSource, u, deletedAt = null)
-        seedPostEdit(dataSource, post, u, editedAt = daysAgo(395))
+        seedPostEdit(dataSource, post, u, editedAt = daysAgo(367))
         try {
             maxEditedAt(dataSource, post).shouldNotBeNull()
             repository.deleteOldPostEdits() shouldBeGreaterThanOrEqual 1
@@ -810,7 +861,7 @@ class RetentionCleanupRepositoryTest : StringSpec({
         val u = seedUser(dataSource, tag())
         val sender = seedUser(dataSource, tag())
         val post = seedPost(dataSource, u, deletedAt = null)
-        val edit = seedPostEdit(dataSource, post, u, editedAt = daysAgo(395))
+        val edit = seedPostEdit(dataSource, post, u, editedAt = daysAgo(367))
         val message = seedChatEmbed(dataSource, sender, post, postEditId = edit)
         try {
             val snapshotBefore = chatEmbed(dataSource, message).shouldNotBeNull().snapshotJson.shouldNotBeNull()
@@ -841,18 +892,48 @@ class RetentionCleanupRepositoryTest : StringSpec({
         }
     }
 
-    "an unexpired export and a failed row are untouched" {
+    "an unexpired ready export, and failed / processing / expired rows past the deadline with a key, are untouched" {
         val t = tag()
         val u = seedUser(dataSource, t)
+        val past = Instant.now().minus(1, ChronoUnit.HOURS)
         val liveKey = "exports/rc_$t/live.zip"
+        val failedKey = "exports/rc_$t/failed.zip"
+        val processingKey = "exports/rc_$t/processing.zip"
+        val expiredKey = "exports/rc_$t/expired-kept.zip"
         val live = seedExportRequest(dataSource, u, "ready", Instant.now().plus(1, ChronoUnit.HOURS), liveKey)
-        val failed = seedExportRequest(dataSource, u, "failed", null, null)
+        val failed = seedExportRequest(dataSource, u, "failed", past, failedKey)
+        val processing = seedExportRequest(dataSource, u, "processing", past, processingKey)
+        val expired = seedExportRequest(dataSource, u, "expired", past, expiredKey)
         val store = FakeObjectStore()
         try {
             RetentionCleanupWorker(repository, store).execute()
             store.deletedKeys shouldNotContain liveKey
+            store.deletedKeys shouldNotContain failedKey
+            store.deletedKeys shouldNotContain processingKey
+            store.deletedKeys shouldNotContain expiredKey
             exportRow(dataSource, live) shouldBe ("ready" to liveKey)
-            exportRow(dataSource, failed) shouldBe ("failed" to null)
+            exportRow(dataSource, failed) shouldBe ("failed" to failedKey)
+            exportRow(dataSource, processing) shouldBe ("processing" to processingKey)
+            exportRow(dataSource, expired) shouldBe ("expired" to expiredKey)
+        } finally {
+            cleanup(dataSource, listOf(u))
+        }
+    }
+
+    "the expire mark only applies to a ready row that still holds the same key" {
+        val t = tag()
+        val u = seedUser(dataSource, t)
+        val past = Instant.now().minus(1, ChronoUnit.HOURS)
+        val key = "exports/rc_$t/guard.zip"
+        val ready = seedExportRequest(dataSource, u, "ready", past, key)
+        val failed = seedExportRequest(dataSource, u, "failed", past, key)
+        try {
+            repository.markExportArchiveExpired(ExpiredExportArchive(ready, "exports/rc_$t/other.zip")) shouldBe false
+            exportRow(dataSource, ready) shouldBe ("ready" to key)
+            repository.markExportArchiveExpired(ExpiredExportArchive(failed, key)) shouldBe false
+            exportRow(dataSource, failed) shouldBe ("failed" to key)
+            repository.markExportArchiveExpired(ExpiredExportArchive(ready, key)) shouldBe true
+            exportRow(dataSource, ready) shouldBe ("expired" to null)
         } finally {
             cleanup(dataSource, listOf(u))
         }

@@ -349,6 +349,14 @@ class AccountDataExportRoutesTest : StringSpec({
         (ttl <= 2.hours) shouldBe true
     }
 
+    "#548 the presign TTL never exceeds 24 hours" {
+        val u = seedUser()
+        val key = "exports/${u.id}/cap.zip"
+        seedRow(u.id, "ready", downloadExpiresAt = Instant.now().plus(30, ChronoUnit.HOURS), r2ObjectKey = key)
+        service.status(u.id).shouldNotBeNull().downloadUrl.shouldNotBeNull()
+        objectStore.presigns.last { it.first == key }.second shouldBe 24.hours
+    }
+
     "#548 a ready request with under one second left gets no URL" {
         val u = seedUser()
         val key = "exports/${u.id}/floor.zip"

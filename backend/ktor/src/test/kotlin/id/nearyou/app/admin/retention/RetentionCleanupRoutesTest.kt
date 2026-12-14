@@ -72,6 +72,7 @@ import java.security.interfaces.RSAPublicKey
 import java.sql.SQLTimeoutException
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.UUID
 import ch.qos.logback.classic.Logger as LogbackLogger
 import java.util.Date as UtilDate
 
@@ -271,7 +272,7 @@ class RetentionCleanupRoutesTest : StringSpec({
         }
     }
 
-    "a failed object delete still responds 200 and leaves that row for the next run" {
+    "a failed object delete still responds 200, leaves that row for the next run, and logs WARN without the key" {
         val token = rcSignedJwt(privKey, pubKey)
         val t = tag()
         val u = seedUser(dataSource, t)
@@ -281,13 +282,24 @@ class RetentionCleanupRoutesTest : StringSpec({
         val good = seedExportRequest(dataSource, u, "ready", Instant.now().minus(1, ChronoUnit.HOURS), goodKey)
         val store = FakeObjectStore(failingKeys = setOf(badKey))
         try {
-            withRoute(customWorker = RetentionCleanupWorker(repository, store)) {
-                val resp =
-                    client.post("/internal/cleanup") {
-                        header(HttpHeaders.Authorization, "Bearer $token")
-                    }
-                resp.status shouldBe HttpStatusCode.OK
-                resp.bodyAsText() shouldContain "\"export_archives_deleted\":${store.deletedKeys.size}"
+            withLogCapture("id.nearyou.app.admin.retention.RetentionCleanupWorker") { appender ->
+                withRoute(customWorker = RetentionCleanupWorker(repository, store)) {
+                    val resp =
+                        client.post("/internal/cleanup") {
+                            header(HttpHeaders.Authorization, "Bearer $token")
+                        }
+                    resp.status shouldBe HttpStatusCode.OK
+                    resp.bodyAsText() shouldContain "\"export_archives_deleted\":${store.deletedKeys.size}"
+                }
+                val warns =
+                    appender.list.filter { it.level == Level.WARN }
+                        .map { it.formattedMessage }
+                        .filter { it.contains("event=retention_export_archive_delete_failed") }
+                warns.size shouldBe 1
+                appender.list.map { it.formattedMessage }.forEach { msg ->
+                    msg shouldNotContain badKey
+                    msg shouldNotContain "exports/"
+                }
             }
             exportRow(dataSource, bad) shouldBe ("ready" to badKey)
             exportRow(dataSource, good) shouldBe ("expired" to null)
@@ -371,6 +383,62 @@ class RetentionCleanupRoutesTest : StringSpec({
                 }
             resp.status shouldNotBe HttpStatusCode.Unauthorized
         }
+    }
+
+    "the database sweeps run in order, all before the export-archive removal" {
+        val calls = mutableListOf<String>()
+        val archive = ExpiredExportArchive(UUID.randomUUID(), "exports/rc-order/a.zip")
+        val recording =
+            object : RetentionCleanupRepository {
+                private fun record(name: String): Int {
+                    calls += name
+                    return 0
+                }
+
+                override suspend fun deleteExpiredAndStaleRefreshTokens(): Int = record("refresh_tokens")
+
+                override suspend fun purgeOldNotifications(): Int = record("notifications")
+
+                override suspend fun deleteStaleFcmTokens(): Int = record("fcm_tokens")
+
+                override suspend fun deleteOldLoginEvents(): Int = record("login_events")
+
+                override suspend fun deleteExpiredWebauthnChallenges(): Int = record("webauthn_challenges")
+
+                override suspend fun deleteOldResolvedModerationQueueRows(): Int = record("moderation_queue")
+
+                override suspend fun deleteOldResolvedReports(): Int = record("reports")
+
+                override suspend fun deleteOldSoftDeletedPosts(): Int = record("posts")
+
+                override suspend fun deleteOldPostEdits(): Int = record("post_edits")
+
+                override suspend fun findExpiredExportArchives(): List<ExpiredExportArchive> {
+                    record("find_exports")
+                    return listOf(archive)
+                }
+
+                override suspend fun markExportArchiveExpired(archive: ExpiredExportArchive): Boolean {
+                    record("mark_expired")
+                    return true
+                }
+            }
+        RetentionCleanupWorker(recording, FakeObjectStore(journal = calls)).execute().exportArchivesDeleted shouldBe 1
+        calls shouldBe
+            listOf(
+                "refresh_tokens",
+                "notifications",
+                "fcm_tokens",
+                "login_events",
+                "webauthn_challenges",
+                "moderation_queue",
+                "reports",
+                "posts",
+                "post_edits",
+                "find_exports",
+                "delete",
+                "mark_expired",
+            )
     }
 
     "sanitized 500 on DataSource failure" {

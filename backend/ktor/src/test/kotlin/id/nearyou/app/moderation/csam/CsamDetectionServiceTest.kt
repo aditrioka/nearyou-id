@@ -562,6 +562,7 @@ class CsamDetectionServiceTest : StringSpec({
 
         result.uploaderResolved shouldBe true
         result.newlyBanned shouldBe true
+        UserModerationTestSupport.loadAction(dataSource, uploader).banOrigin shouldBe "csam"
         result.affectedPostId.shouldBeNull()
         moderationQueueCount(purgedPost) shouldBe 0
         archiveCount(hash) shouldBe 1
