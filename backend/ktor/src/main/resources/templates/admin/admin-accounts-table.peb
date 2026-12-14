@@ -1,0 +1,78 @@
+{# Swappable admin-accounts fragment: rendered standalone for HTMX requests and
+   {% include %}d by admin-accounts.peb. Every value is Pebble-autoescaped (no
+   `raw`): display names and emails are owner-supplied text. No secret column is
+   in the model; the one-time link appears only in the create / re-issue response.
+   CSRF: the full-page render carries `csrfToken` for the in-row `_csrf` fields;
+   the HTMX render relies on the layout's X-CSRF-Token header hook. #}
+{% import "icons.peb" %}
+<div id="admin-accounts-table">
+{% if message is not null %}
+    <p class="outcome-message">{{ message }}</p>
+{% endif %}
+{% if link is not null %}
+    <div class="banner ok" role="status">{{ icon("key") }}
+        <span><b>Enrollment link for {{ link.email }} — shown once.</b> Send it over a private channel. It works once
+        and expires {{ link.expiresAt }} UTC.<br><span class="code" data-testid="enrollment-link">{{ link.url }}</span></span>
+    </div>
+{% endif %}
+<p class="quota">{{ icon("speed") }}Account quota: <b>{{ quotaUsed }}/{{ quotaCap }}</b> this hour</p>
+<div class="tbl-wrap">
+<table class="tbl">
+    <thead>
+        <tr><th>Admin</th><th>Role</th><th>Status</th><th>Created (UTC)</th><th>Last sign-in (UTC)</th><th>Sessions</th><th>Actions</th></tr>
+    </thead>
+    <tbody>
+    {% for row in rows %}
+        <tr>
+            <td><b>{{ row.displayName }}</b><span class="sub">{{ row.email }}</span></td>
+            <td><span class="rolechip {{ row.role }}">{{ row.role | upper }}</span></td>
+            <td><span class="st {{ row.statusClass }}">{{ row.status }}</span></td>
+            <td>{{ row.createdAt }}</td>
+            <td>{{ row.lastSignInAt }}</td>
+            <td>{{ row.liveSessions }}</td>
+            <td>
+            {% if row.isLastOwner %}
+                <span class="sub">Last active owner — cannot be removed</span>
+            {% elseif not row.isActive %}
+                <form action="{{ row.reactivateAction }}" method="POST"
+                      hx-post="{{ row.reactivateAction }}" hx-target="#admin-accounts-table" hx-swap="outerHTML"
+                      hx-confirm="Reactivate {{ row.email }}? Old sessions stay revoked; they sign in again.">
+                    <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
+                    <button type="submit" class="btn tonal sm">Reactivate</button>
+                </form>
+            {% else %}
+                <div class="row-actions">
+                <form class="row-actions" action="{{ row.roleAction }}" method="POST"
+                      hx-post="{{ row.roleAction }}" hx-target="#admin-accounts-table" hx-swap="outerHTML"
+                      hx-confirm="Change the role of {{ row.email }}? Their sessions are revoked.">
+                    <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
+                    <select name="role" aria-label="New role for {{ row.email }}">
+                    {% for r in roles %}<option value="{{ r }}"{% if r == row.role %} selected{% endif %}>{{ r }}</option>{% endfor %}
+                    </select>
+                    <button type="submit" class="btn tonal sm">Change role</button>
+                </form>
+                {% if row.canReissue %}
+                <form action="{{ row.reissueAction }}" method="POST"
+                      hx-post="{{ row.reissueAction }}" hx-target="#admin-accounts-table" hx-swap="outerHTML"
+                      hx-confirm="Issue a new enrollment link for {{ row.email }}? The previous link stops working.">
+                    <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
+                    <button type="submit" class="btn tonal sm">Re-issue link</button>
+                </form>
+                {% endif %}
+                <form action="{{ row.deactivateAction }}" method="POST"
+                      hx-post="{{ row.deactivateAction }}" hx-target="#admin-accounts-table" hx-swap="outerHTML"
+                      hx-confirm="Deactivate {{ row.email }}? Their sessions are revoked at once.">
+                    <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
+                    <button type="submit" class="btn dangert sm">Deactivate</button>
+                </form>
+                </div>
+            {% endif %}
+            </td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+<p class="hint">Deactivate and role change revoke the account's live sessions at once (role change = session rotation).
+Every action asks for confirmation and writes one audit row.</p>
+</div>

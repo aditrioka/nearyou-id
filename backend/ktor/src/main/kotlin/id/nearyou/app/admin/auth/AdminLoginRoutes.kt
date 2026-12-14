@@ -81,7 +81,9 @@ class AdminLoginRoutes(
             call.respondRedirect("/admin/", permanent = false)
             return
         }
-        call.respond(PebbleContent("login.peb", model = emptyMap<String, Any>()))
+        // admin-account-management: a completed enrollment lands here with ?enrolled=1.
+        val enrolled = call.request.queryParameters["enrolled"] == "1"
+        call.respond(PebbleContent("login.peb", model = mapOf<String, Any>("enrolled" to enrolled)))
     }
 
     private suspend fun io.ktor.server.routing.RoutingContext.handlePost() {

@@ -2,8 +2,14 @@
 
 Generates the SQL `INSERT` for a new `admin_users` row for the
 `admin-login-argon2-totp` flow (Admin #3). There is **no admin self-signup
-endpoint** by design — the first admin (and any later manually-provisioned
-admin) is created out-of-band with this tool.
+endpoint** by design — the first owner is created out-of-band with this tool.
+
+Later admins are created by an owner in the panel (`/admin/admin-accounts`,
+`admin-account-management`): the owner gets a single-use enrollment link and
+the new admin sets their own password and TOTP, so nobody else ever sees
+either. Use this script for the first owner and for recovery (for example when
+no owner can sign in). In production the panel's create and re-issue stay off
+until WebAuthn enrollment ships (#707).
 
 ## What it produces
 

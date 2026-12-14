@@ -1,0 +1,47 @@
+{% extends "layout.peb" %}
+
+{% block title %}Admin accounts — NearYouID{% endblock %}
+
+{% block content %}
+{% import "icons.peb" %}
+{# admin-account-management (mockup frame 24): owner-only. The create form lives
+   OUTSIDE the swapped #admin-accounts-table so it persists across HTMX swaps.
+   The `_csrf` hidden field populates on this full-page render; under HTMX the
+   layout's configRequest hook adds the X-CSRF-Token header. #}
+<h2>Admin accounts</h2>
+<p class="pg-sub">admin_users — accounts are deactivated, never deleted · {{ quotaCap }} account actions/hour/owner</p>
+
+<div class="cardlet">
+    <h4>{{ icon("key") }}Add admin</h4>
+    {% if enrollmentAllowed %}
+    <form class="filters"
+          action="/admin/admin-accounts"
+          method="POST"
+          hx-post="/admin/admin-accounts"
+          hx-target="#admin-accounts-table"
+          hx-swap="outerHTML">
+        <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
+        <label class="field">
+            <span>Email</span>
+            <input type="email" name="email" maxlength="320" placeholder="name@nearyou.id" required>
+        </label>
+        <label class="field">
+            <span>Display name</span>
+            <input type="text" name="display_name" maxlength="100" placeholder="Shown in the panel" required>
+        </label>
+        <label class="field">
+            <span>Role</span>
+            <select name="role">
+            {% for r in roles %}<option value="{{ r }}"{% if r == "moderator" %} selected{% endif %}>{{ r }}</option>{% endfor %}
+            </select>
+        </label>
+        <button type="submit" class="btn filled">{{ icon("key") }}Create + issue link</button>
+    </form>
+    <p class="note">The new admin sets their own password and TOTP from the link (24 h, single use). You never see either.</p>
+    {% else %}
+    <p class="note">{{ guardMessage }}</p>
+    {% endif %}
+</div>
+
+{% include "admin-accounts-table.peb" %}
+{% endblock %}

@@ -805,7 +805,9 @@ CREATE INDEX admin_webauthn_challenges_admin_idx ON admin_webauthn_challenges(ad
 CREATE INDEX admin_webauthn_challenges_cleanup_idx ON admin_webauthn_challenges(expires_at) WHERE consumed_at IS NULL;
 ```
 
-Solo admin period: Oka's row with `webauthn_enrolled = FALSE` (TOTP required). Before the second admin onboards, Oka's row MUST have `webauthn_enrolled = TRUE` plus at least one `admin_webauthn_credentials` row. Session timeout 30 min idle (via `last_active_at`).
+Solo admin period: Oka's row with `webauthn_enrolled = FALSE` (TOTP required). Before the second admin onboards in production, Oka's row MUST have `webauthn_enrolled = TRUE` plus at least one `admin_webauthn_credentials` row. Session timeout 30 min idle (via `last_active_at`).
+
+**Panel-created admins (V48, `admin-account-management`).** V48 adds `enrollment_token_hash TEXT` and `enrollment_expires_at TIMESTAMPTZ` to `admin_users`: both NULL or both set (`admin_users_enrollment_pair_check`), with a partial unique index on the hash. An owner creates an account from `/admin/admin-accounts`. The row starts with no usable credential (`totp_secret_encrypted` NULL, the password hash of a discarded random secret) and a single-use enrollment link valid for 24 h; only the SHA-256 hex of its 256-bit token is stored. The new admin opens `/admin/enroll/<token>` and sets their own password and TOTP; one conditional UPDATE consumes the link. Deactivation and role change revoke every live `admin_sessions` row of the account in the same transaction. Accounts are never hard-deleted, and the last sign-in-capable owner (active, `role = 'owner'`, TOTP enrolled) cannot be deactivated or demoted. Panel create and re-issue are refused outside `test` / `dev` / `development` / `staging` until WebAuthn enrollment ships (#707), so the production rule above holds. The bootstrap script remains the way to create the first owner.
 
 ### Admin Session Cookie + WebAuthn
 
@@ -1521,6 +1523,8 @@ Hash tag `{scope:<value>}` ensures same-scope keys land on the same Redis slot (
 > | Per client IP | `{scope:rate_admin_login}:{ip:<hashed-ip>}` | 10 | 15 min (sliding) |
 > | Per submitted email | `{scope:rate_admin_login}:{email:<sha256-base64url>}` | 5 | 15 min (sliding) |
 > | Sustained per-email lockout | `{scope:rate_admin_login_lockout}:{email:<sha256-base64url>}` | 20 | 24 h (rolling, not a `_day` quota) |
+>
+> **Admin enrollment link** (`admin-account-management`): `GET` and `POST /admin/enroll/{token}` take a slot from `{scope:rate_admin_enroll}:{ip:<hashed-ip>}` — 10 per 15 min (sliding) — before any token lookup; the new password's Argon2id hash runs inside the same 2-permit concurrency gate.
 >
 > **The IP tier is only as strong as the origin-secret check (#530).** `ClientIpExtractor` trusts `CF-Connecting-IP` only when our Cloudflare zone's `X-Origin-Verify` header matches the `cloudflare-origin-secret` slot (§ Client IP Extraction). While that slot is unset, a client that bypasses Cloudflare can still pick its own `CF-Connecting-IP`, and an attacker with many real addresses gets a bucket per IPv4 address or IPv6 /64 either way. This applies to every IP-axis row in this section. The email tiers and the gate are the bounds that always hold. Ops break-glass: `docs/07-Operations.md` § Security.
 

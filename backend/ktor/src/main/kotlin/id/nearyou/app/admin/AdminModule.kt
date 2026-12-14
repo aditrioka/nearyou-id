@@ -34,6 +34,7 @@ import id.nearyou.app.admin.ratelimit.PrivacyFlipResolveRateLimiter
 import id.nearyou.app.admin.ratelimit.ReferralGrantActionRateLimiter
 import id.nearyou.app.admin.ratelimit.RejectedIdentifierClearRateLimiter
 import id.nearyou.app.admin.ratelimit.ReservedUsernameActionRateLimiter
+import id.nearyou.app.admin.ratelimit.AdminAccountActionRateLimiter
 import id.nearyou.app.admin.ratelimit.UsernameOversightActionRateLimiter
 import id.nearyou.app.admin.referralgrants.AdminReferralGrantRepository
 import id.nearyou.app.admin.rejectedidentifiers.AdminRejectedIdentifiersRepository
@@ -60,6 +61,9 @@ import id.nearyou.app.admin.routes.adminRejectedIdentifiers
 import id.nearyou.app.admin.routes.adminReportQueue
 import id.nearyou.app.admin.routes.adminReportResolution
 import id.nearyou.app.admin.routes.adminReservedUsernames
+import id.nearyou.app.admin.routes.adminAccounts
+import id.nearyou.app.admin.adminaccounts.AdminAccountRepository
+import id.nearyou.app.admin.auth.AdminEnrollmentRoutes
 import id.nearyou.app.admin.routes.adminSubscriptionGrace
 import id.nearyou.app.admin.routes.adminUserModeration
 import id.nearyou.app.admin.routes.adminUsernameOversight
@@ -276,6 +280,17 @@ fun Application.admin(
             credentialGate = loginCredentialGate,
         )
     val logoutRoute = AdminLogoutRoute(sessionRepository, auditLogger)
+    // admin-account-management: owner-only account writes + the enrollment link.
+    // The enrollment POST hashes inside the SAME credential gate as the login.
+    val adminAccountActionRateLimiter = AdminAccountActionRateLimiter(dataSource)
+    val adminAccountRepository = AdminAccountRepository(dataSource, auditLogger, adminAccountActionRateLimiter)
+    val enrollmentRoutes =
+        AdminEnrollmentRoutes(
+            repo = adminAccountRepository,
+            aesKeyProvider = aesKeyProvider,
+            rateLimiter = loginRateLimiter,
+            credentialGate = loginCredentialGate,
+        )
     // ONE idle-timeout value feeds BOTH the auth provider (enforcement) and
     // the layout's identity-box session line (display) — they must never
     // drift, or the rendered deadline lies about the real cutoff.
@@ -344,6 +359,11 @@ fun Application.admin(
             // The POST endpoint is CSRF-exempt per design.md D7.
             loginRoutes.install(this)
 
+            // /admin/enroll/{token} (GET + POST) — outside the authenticate block and
+            // CSRF-exempt like login: the single-use path token is the capability.
+            // Sets its own Cache-Control: no-store (admin-account-management D5).
+            enrollmentRoutes.install(this)
+
             // Static assets served from the classpath. Public path-traversal-
             // resistant (Ktor's staticResources uses getResource() which
             // does not resolve `..` segments). Inner path /static + outer
@@ -400,6 +420,14 @@ fun Application.admin(
                 adminChatRedaction(chatRedactionRepository, auditLogger, layout)
                 adminFeatureFlags(featureFlagService, auditLogger, layout)
                 adminWordlistEditor(wordlistEditorService, auditLogger, layout)
+                adminAccounts(
+                    adminAccountRepository,
+                    adminAccountActionRateLimiter,
+                    auditLogger,
+                    layout,
+                    environmentName,
+                    sessionIdleTimeout,
+                )
                 adminReservedUsernames(
                     reservedUsernamesRepository,
                     reservedUsernameActionRateLimiter,
