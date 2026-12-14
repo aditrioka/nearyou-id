@@ -7,7 +7,7 @@ import io.kotest.matchers.shouldBe
 /**
  * Tests for [KeywordMatcher]. Covers the spec scenarios in
  * `### Requirement: KeywordMatcher is a pure-Kotlin Aho-Corasick engine in :core:domain`
- * (8 round-0 + 3 round-1 additions) plus 4 implementation edge cases:
+ * plus 4 implementation edge cases:
  *  - keyword equal to entire content
  *  - overlapping Aho-Corasick suffix-link emission
  *  - Indonesian non-ASCII content lowercased
@@ -242,7 +242,7 @@ class KeywordMatcherTest : StringSpec({
                 // A combining mark on a symbol belongs to the symbol: NFKC makes the acute accent a space plus
                 // U+0301, and a keycap emoji is "#" + U+FE0F (removed) + U+20E3; a keycap digit is drawn as an emoji.
                 // Marks alone back to start-of-string count as start-of-string ("\u20DDkasar").
-                "\u00B4kasar", "kasar\u00B4", "#\uFE0F\u20E3kasar", "\u20DDkasar",
+                "\u00B4kasar", "kasar\u00B4", "#\uFE0F\u20E3kasar", "\u20DDkasar", "\u20E3kasar", "\u0903kasar",
                 "1\uFE0F\u20E3kasar", "kasar1\uFE0F\u20E3", "kasar1\u20E3 halo",
             )
         for (content in contents) {
@@ -260,7 +260,11 @@ class KeywordMatcherTest : StringSpec({
         // Digits are word characters, so codes like "kasar123" and "kasar22" are one word (only a lone trailing 2 is
         // the reduplication shorthand); a suffix or prefix keeps the keyword inside a longer word; a combining mark
         // belongs to its letter.
-        val sameWord = listOf("kasar123", "kasar22", "kasar2x", "2kasar", "kasarnya", "sikasar", "kasar\u20DD", "kasar\u0E31")
+        val sameWord =
+            listOf(
+                "kasar123", "kasar22", "kasar2x", "2kasar", "kasar1", "ini kasar3 sekali", "kasarnya", "sikasar",
+                "kasar\u20DD", "kasar\u0E31", "kasar\u0903",
+            )
         for (content in sameWord) {
             withClue(content) { KeywordMatcher.match(content, listOf("kasar")) shouldBe none }
         }
@@ -269,6 +273,10 @@ class KeywordMatcherTest : StringSpec({
         val inWord =
             listOf(
                 "kasar\u0434", "kasar\uD840\uDC00", "\uD840\uDC00kasar", "x\u20DDkasar", "x\u0301kasar", "\u00E1kasar",
+                // Other letter and number classes (an iteration mark, an ideographic zero, a Tamil numeral), a mark
+                // outside the BMP, and a digit with a mark that is not a keycap.
+                "kasar\u3005", "kasar\u3007", "kasar\u0BF0", "x\uD834\uDD65kasar", "1\u20DDkasar", "kasar1\u0301",
+                "kasar2\uD840\uDC00",
             )
         for (content in inWord + listOf("x\u20E3kasar", "kasarx\u20E3")) {
             withClue(content) { KeywordMatcher.match(content, listOf("kasar")) shouldBe none }
@@ -292,6 +300,19 @@ class KeywordMatcherTest : StringSpec({
         // A list entry that carries the 2 itself still matches the written form.
         KeywordMatcher.match("kasar2", listOf("kasar2")) shouldBe
             MatchResult(matchedKeywords = listOf("kasar2"), matchCount = 1)
+        // The letter before the 2 may lie outside the BMP.
+        KeywordMatcher.match("\uD840\uDC002", listOf("\uD840\uDC00")) shouldBe
+            MatchResult(matchedKeywords = listOf("\uD840\uDC00"), matchCount = 1)
+    }
+
+    "Display order keeps a keycap or combining mark on its base (#685)" {
+        // Under a right-to-left override "rasak1\u20E3" is drawn as "1\u20E3kasar": the run is reversed by grapheme
+        // cluster, so the keycap stays on its digit and ends the word; the reduplication 2 reads the same way.
+        for (content in listOf("\u202Erasak1\uFE0F\u20E3\u202C", "\u202E2rasak\u202C")) {
+            withClue(content) { KeywordMatcher.match(content, listOf("kasar")) shouldBe kasar }
+        }
+        // A mark drawn on the letter after the keyword still continues the word.
+        KeywordMatcher.match("\u202Ex\u0301rasak\u202C", listOf("kasar")) shouldBe none
     }
 
     "Hyphenated reduplication still splits into words (#685 leaves the hyphen a boundary)" {

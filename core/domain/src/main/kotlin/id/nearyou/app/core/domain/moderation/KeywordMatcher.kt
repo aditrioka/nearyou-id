@@ -1,6 +1,7 @@
 package id.nearyou.app.core.domain.moderation
 
 import java.text.Bidi
+import java.text.BreakIterator
 import java.text.Normalizer
 import java.util.Locale
 
@@ -112,7 +113,11 @@ object KeywordMatcher {
     /** Explicit bidi embeddings, overrides and isolates (LRE..RLO, LRI..PDI). */
     private fun isBidiControl(c: Char): Boolean = c in '\u202A'..'\u202E' || c in '\u2066'..'\u2069'
 
-    /** [text] in display order per the Unicode Bidirectional Algorithm: runs reordered, right-to-left runs reversed. */
+    /**
+     * [text] in display order per the Unicode Bidirectional Algorithm: runs reordered, right-to-left runs
+     * reversed by user-perceived character (extended grapheme cluster), so a combining mark, a keycap or an
+     * emoji sequence stays on its base the way it is drawn (#685; reversing UTF-16 units put the mark first).
+     */
     private fun displayOrder(text: String): String {
         val bidi = Bidi(text, Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT)
         if (bidi.isLeftToRight) return text
@@ -120,11 +125,25 @@ object KeywordMatcher {
         val levels = ByteArray(runCount) { bidi.getRunLevel(it).toByte() }
         val runs =
             Array<Any>(runCount) {
-                val run = StringBuilder(text.substring(bidi.getRunStart(it), bidi.getRunLimit(it)))
-                if (bidi.getRunLevel(it) % 2 == 1) run.reverse() else run
+                val run = text.substring(bidi.getRunStart(it), bidi.getRunLimit(it))
+                if (bidi.getRunLevel(it) % 2 == 1) reverseGraphemes(run) else run
             }
         Bidi.reorderVisually(levels, 0, runs, 0, runCount)
         return runs.joinToString("")
+    }
+
+    private fun reverseGraphemes(run: String): String {
+        val clusters = BreakIterator.getCharacterInstance()
+        clusters.setText(run)
+        val reversed = StringBuilder(run.length)
+        var end = clusters.last()
+        var start = clusters.previous()
+        while (start != BreakIterator.DONE) {
+            reversed.append(run, start, end)
+            end = start
+            start = clusters.previous()
+        }
+        return reversed.toString()
     }
 
     private fun collectRawMatches(
