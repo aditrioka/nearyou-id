@@ -127,7 +127,8 @@ class ModerationQueueFlagRepositoryTest : StringSpec({
             ReportQueueTestSupport.seedQueueRow(dataSource, "post", postId, "admin_flag", status = "resolved", createdAt = oldCreatedAt)
         ReportQueueTestSupport.exec(
             dataSource,
-            "UPDATE moderation_queue SET resolution = 'keep', resolved_at = NOW(), notes = 'old' WHERE id = ?",
+            "UPDATE moderation_queue SET resolution = 'keep', resolved_by = ?, resolved_at = NOW(), notes = 'old' WHERE id = ?",
+            adminId,
             queueId,
         )
 
@@ -185,7 +186,9 @@ class ModerationQueueFlagRepositoryTest : StringSpec({
             try {
                 // The flag's INSERT blocks on the unique index until `other` commits.
                 val pending = pool.submit<FlagOutcome> { flag(FlagTargetType.POST, postId, adminId) }
-                Thread.sleep(300)
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+                while (!hasLockWaiter(dataSource) && System.nanoTime() < deadline) Thread.sleep(20)
+                hasLockWaiter(dataSource) shouldBe true // the flag really is blocked before `other` commits
                 other.commit()
                 pending.get(30, TimeUnit.SECONDS) shouldBe FlagOutcome.AlreadyPending
             } finally {
@@ -235,9 +238,13 @@ class ModerationQueueFlagRepositoryTest : StringSpec({
             Triple(FlagTargetType.USER, flaggedUser, flaggedUser),
             Triple(FlagTargetType.CHAT_MESSAGE, messageId, sender),
         ).forEach { (type, id, expected) ->
-            val queueId = flag(type, id, adminId).shouldBeInstanceOf<FlagOutcome.Flagged>().queueId
+            val queueId = flag(type, id, adminId, note = "note for ${type.wire}").shouldBeInstanceOf<FlagOutcome.Flagged>().queueId
             afterState(queueId)["user_id"]!!.jsonPrimitive.content shouldBe expected.toString()
             afterState(queueId)["target_type"]!!.jsonPrimitive.content shouldBe type.wire
+            val audit = flagAudits(queueId).single()
+            audit.reason shouldBe "note for ${type.wire}"
+            val before = audit.beforeStateJson
+            (before == null || Json.parseToJsonElement(before) == JsonNull) shouldBe true
         }
     }
 
@@ -411,6 +418,17 @@ private fun textColumn(
         conn.prepareStatement("SELECT content FROM $table WHERE id = ?").use { ps ->
             ps.setObject(1, id)
             ps.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+        }
+    }
+
+/** True while some lock request is waiting (the blocked flag INSERT waits on the other transaction). */
+private fun hasLockWaiter(dataSource: DataSource): Boolean =
+    dataSource.connection.use { conn ->
+        conn.createStatement().use { st ->
+            st.executeQuery("SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted)").use { rs ->
+                rs.next()
+                rs.getBoolean(1)
+            }
         }
     }
 

@@ -76,7 +76,7 @@ class AdminModerationQueueFlagRouteTest : StringSpec({
         s: Session,
         targetType: String,
         targetId: String,
-        note: String = "needs a look",
+        note: String? = "needs a look",
         csrf: Boolean = true,
         htmx: Boolean = false,
     ): HttpResponse =
@@ -84,7 +84,8 @@ class AdminModerationQueueFlagRouteTest : StringSpec({
             header(HttpHeaders.Cookie, cookie(s))
             contentType(ContentType.Application.FormUrlEncoded)
             if (htmx) header("HX-Request", "true")
-            val fields = mutableListOf("target_type" to targetType, "target_id" to targetId, "note" to note)
+            val fields = mutableListOf("target_type" to targetType, "target_id" to targetId)
+            if (note != null) fields += "note" to note
             if (csrf) fields += "_csrf" to AdminAuthTestSupport.csrfFor(s.token)
             setBody(fields.formUrlEncode())
         }
@@ -197,6 +198,7 @@ class AdminModerationQueueFlagRouteTest : StringSpec({
                 Triple("post", p.toString(), "   "),
                 Triple("post", p.toString(), "​​​"),
                 Triple("post", p.toString(), "a".repeat(501)),
+                Triple("post", p.toString(), null),
             ).forEach { (type, id, note) ->
                 client.flag(s, type, id, note = note).status shouldBe HttpStatusCode.BadRequest
             }
@@ -431,7 +433,6 @@ private const val FLAG_ACTION = "action=\"/admin/moderation-queue/flag\""
 /** Newer than any other row in the shared DB, so these reports sort first. */
 private val FAR_FUTURE: Instant = Instant.parse("2098-01-01T00:00:00Z")
 
-/** The flag form's markup (from its `<form` to `</form>`). */
 /** The `notes` of the admin_flag row on [targetId]. */
 private fun flagNotes(
     dataSource: javax.sql.DataSource,
@@ -444,6 +445,7 @@ private fun flagNotes(
         }
     }
 
+/** The flag form's markup (from its `<form` to `</form>`). */
 private fun flagForm(body: String): String {
     val at = body.indexOf(FLAG_ACTION)
     check(at >= 0) { "no flag form" }

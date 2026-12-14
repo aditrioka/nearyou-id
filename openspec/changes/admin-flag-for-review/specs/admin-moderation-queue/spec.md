@@ -9,7 +9,7 @@ The system SHALL serve `POST /admin/moderation-queue/flag` as an authenticated r
 3. **Input validation**, on the CSRF-consumed form body read exactly once:
    - `target_type` SHALL map onto the server-side allowlist `post`, `reply`, `user`, `chat_message`. Any other value SHALL return 400.
    - `target_id` SHALL parse as a UUID. A malformed value SHALL return 400.
-   - `note` SHALL be trimmed. It SHALL return 400 when it is blank, missing, or has no visible character (`visibleText`). It SHALL return 400 when it is longer than 500 characters.
+   - `note` SHALL be trimmed. It SHALL return 400 when it is blank, missing, or has no visible character (`visibleText`). It SHALL return 400 when it is longer than 500 characters, counted in UTF-16 code units (the unit the form's `maxlength` counts, so client and server agree).
    No out-of-allowlist value SHALL reach a database CHECK as a 5xx, and every value SHALL be bound as a JDBC parameter, never interpolated into SQL.
 4. **Chat tier.** When `target_type = 'chat_message'`, `AdminRoleGate.requireOwnerOrAdmin` SHALL also pass. A `moderator` session SHALL receive 403 and nothing SHALL be written.
 5. **Repository transaction.** It applies the `moderation-queue` admin_flag upsert, the rate cap and the audit row.
