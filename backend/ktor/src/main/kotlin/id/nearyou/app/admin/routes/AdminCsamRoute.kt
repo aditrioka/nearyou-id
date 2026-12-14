@@ -5,6 +5,7 @@ import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminCsrfGate
 import id.nearyou.app.admin.auth.AdminPrincipal
 import id.nearyou.app.admin.auth.AdminRoleGate
+import id.nearyou.app.admin.parseAdminDay
 import id.nearyou.app.admin.ratelimit.CsamKominfoReportRateLimiter
 import id.nearyou.app.admin.ratelimit.CsamMetadataDecryptRateLimiter
 import id.nearyou.app.admin.ratelimit.DestructiveActionRateLimiter
@@ -33,7 +34,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.slf4j.LoggerFactory
 import java.net.URLEncoder
-import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
 
@@ -208,8 +208,8 @@ private suspend fun ApplicationCall.respondCsamLog(
     // Date boundaries are interpreted in UTC: `from` is inclusive from the start of that
     // UTC day; `to` is inclusive of the whole UTC day via an exclusive `< to + 1 day`
     // upper bound (mirrors AdminActionsLogRoute).
-    val from = params["from"]?.trim()?.takeIf { it.isNotEmpty() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-    val to = params["to"]?.trim()?.takeIf { it.isNotEmpty() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val from = parseAdminDay(params["from"])
+    val to = parseAdminDay(params["to"])
     val fromInclusive = from?.atStartOfDay(ZoneOffset.UTC)?.toInstant()
     val toExclusive = to?.plusDays(1)?.atStartOfDay(ZoneOffset.UTC)?.toInstant()
     val cursor = CsamArchiveCursor.decode(params["cursor"])

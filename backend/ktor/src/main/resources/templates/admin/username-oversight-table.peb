@@ -12,7 +12,7 @@
         Shows the candidate (from notes, in full — frame-22 masking is a deferred
         cosmetic) + a user deep-link + (for write roles) Accept (override) / Reject.
         The frame-22 "Hit" column is OMITTED (the flag row does not persist it).
-     2. username_history viewer — read-only, searchable old/new handle. NO
+     2. username_history viewer — read-only; old/new search + user + date filters. NO
         username-edit control (usernames change only via the user-facing PATCH).
      3. 30-day hold — handles still held (released_at > NOW()) + (for write roles)
         "Release now".
@@ -101,7 +101,14 @@
 {# ---- 2. username_history viewer (read-only) ------------------------------- #}
 <div class="cardlet">
     <h4>username_history (read-only)</h4>
+    {# Filters (docs/07: by user, date range, old/new search) compose with AND.
+       Values echo the canonical post-parse filters, so an ignored malformed date
+       renders empty. method=GET keeps the no-JS path; the .filters-toggle checkbox
+       is the frame-4b "Filters" disclosure, with chips for the active filters. #}
     <div class="filterbar">
+        <input type="checkbox" id="filters-toggle" class="filters-toggle" aria-label="Toggle filters">
+        <label for="filters-toggle" class="btn tonal sm filters-label">Filters</label>
+        <span class="filters-chips">{% for f in filters %}<span class="pill">{{ f.key }}: {{ f.value }}</span>{% endfor %}</span>
         <form class="filters"
               hx-get="/admin/username-oversight"
               hx-target="#username-oversight"
@@ -110,9 +117,21 @@
               method="GET">
             <label class="field">
                 <span>Search old / new username</span>
-                <input type="search" name="q" value="{{ search | default('') }}" placeholder="substring">
+                <input type="search" name="q" value="{{ filters.q | default('') }}" placeholder="substring">
             </label>
-            <button type="submit" class="btn filled sm">Search</button>
+            <label class="field">
+                <span>User</span>
+                <input type="text" name="user" value="{{ filters.user | default('') }}" placeholder="username / uuid">
+            </label>
+            <label class="field">
+                <span>From (UTC)</span>
+                <input type="date" name="from" value="{{ filters.from | default('') }}">
+            </label>
+            <label class="field">
+                <span>To (UTC)</span>
+                <input type="date" name="to" value="{{ filters.to | default('') }}">
+            </label>
+            <button type="submit" class="btn filled sm">Filter</button>
         </form>
     </div>
 {% if hasHistory %}
@@ -147,7 +166,7 @@
     </div>
     {% endif %}
 {% else %}
-    <p class="empty-state">No username history matches the current search.</p>
+    <p class="empty-state">No username history matches the current filters.</p>
 {% endif %}
 </div>
 

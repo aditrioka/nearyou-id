@@ -1794,7 +1794,11 @@ after:  { is_banned: true,
           <div class="filters" style="margin-top:8px;">
             <div class="field"><label>Search old / new username</label>
               <div class="ctl" style="min-width:200px;"><span class="ms">search</span>kopibudi</div></div>
-            <div class="btn filled sm" style="height:34px;">Search</div></div>
+            <div class="field"><label>User</label>
+              <div class="ctl" style="min-width:140px;"><span class="ph">username / uuid</span></div></div>
+            <div class="field"><label>From (UTC)</label><div class="ctl"><span class="ms">calendar_today</span>2026-04-01</div></div>
+            <div class="field"><label>To (UTC)</label><div class="ctl"><span class="ms">calendar_today</span><span class="ph">yyyy-mm-dd</span></div></div>
+            <div class="btn filled sm" style="height:34px;">Filter</div></div>
           <table class="tbl" style="margin-top:10px;">
             <thead><tr><th>Changed (UTC)</th><th>Old → New</th><th>User</th></tr></thead>
             <tbody><tr><td>2026-04-02 10:11</td><td><span class="code">kopibudi</span> → <span class="code">budi_kopi</span></td>
@@ -1814,7 +1818,9 @@ after:  { is_banned: true,
   <div class="cap">
     <h3>22 · Premium Username Change Oversight <span class="path">— GET /admin/username-oversight</span></h3>
     <p>docs/07 § Premium Username Change Oversight + docs/08 Phase 3.5 #24: viewer
-    <code>username_history</code> (read-only; TIDAK ada edit username langsung di panel), antrean
+    <code>username_history</code> (read-only; TIDAK ada edit username langsung di panel; cari
+    handle lama/baru + filter <code>user</code> = username saat ini atau uuid + rentang tanggal
+    <code>from</code>/<code>to</code> per hari UTC, tetap terbawa di "Load older"), antrean
     kandidat <code>username_flagged</code> dengan resolusi
     <code>accept_flagged_username</code>/<code>reject_flagged_username</code> (10/jam/admin), dan
     release manual handle dari hold 30 hari (5/jam/admin). Semua tulis

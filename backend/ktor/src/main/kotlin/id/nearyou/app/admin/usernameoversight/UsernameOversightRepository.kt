@@ -96,14 +96,23 @@ class UsernameOversightRepository(
 
     /**
      * One keyset-paginated page of `username_history` rows, newest-first over
-     * `(changed_at DESC, id DESC)`, optionally filtered by a case-insensitive
-     * substring [q] matching `LOWER(old_username)` (V3 `username_history_old_lower_idx`)
-     * OR `LOWER(new_username)`. `LEFT JOIN users` resolves the owning user.
+     * `(changed_at DESC, id DESC)`, narrowed by the AND-ed filters in [query]:
+     *  - `q`: case-insensitive substring of `LOWER(old_username)` (V3
+     *    `username_history_old_lower_idx`) OR `LOWER(new_username)`;
+     *  - `userId` / `username`: one account — by id, or by its CURRENT handle
+     *    (exact, case-insensitive; the deletion / data-export queue predicate on the
+     *    joined alias, which also reduces the LEFT JOIN to an inner join);
+     *  - `fromInclusive` / `toExclusive`: a `changed_at` range.
+     * `LEFT JOIN users` resolves the owning user. Every value is a bound parameter.
+     *
+     * ponytail: the date-only range has no index — it filters the same scan + top-N
+     * sort the unfiltered list runs. Fine while renames stay ≤1 per premium user per
+     * 30 days; add a `(changed_at DESC, id DESC)` index (the V17 actions-log
+     * precedent) if `username_history` reaches the hundreds of thousands of rows.
      */
-    fun listHistory(
-        q: String?,
-        cursor: HistoryCursor?,
-    ): HistoryPage {
+    fun listHistory(query: HistoryQuery): HistoryPage {
+        val q = query.q
+        val cursor = query.cursor
         val sql =
             buildString {
                 append(
@@ -112,6 +121,10 @@ class UsernameOversightRepository(
                         "LEFT JOIN users u ON u.id = h.user_id WHERE TRUE",
                 )
                 if (q != null) append(" AND (LOWER(h.old_username) LIKE ? ESCAPE '\\' OR LOWER(h.new_username) LIKE ? ESCAPE '\\')")
+                if (query.userId != null) append(" AND h.user_id = ?")
+                if (query.username != null) append(" AND LOWER(u.username) = LOWER(?)")
+                if (query.fromInclusive != null) append(" AND h.changed_at >= ?")
+                if (query.toExclusive != null) append(" AND h.changed_at < ?")
                 if (cursor != null) append(" AND (h.changed_at, h.id) < (?, ?)")
                 append(" ORDER BY h.changed_at DESC, h.id DESC LIMIT ?")
             }
@@ -124,6 +137,10 @@ class UsernameOversightRepository(
                     ps.setString(i++, like)
                     ps.setString(i++, like)
                 }
+                query.userId?.let { ps.setObject(i++, it) }
+                query.username?.let { ps.setString(i++, it) }
+                query.fromInclusive?.let { ps.setTimestamp(i++, java.sql.Timestamp.from(it)) }
+                query.toExclusive?.let { ps.setTimestamp(i++, java.sql.Timestamp.from(it)) }
                 if (cursor != null) {
                     ps.setObject(i++, java.sql.Timestamp.from(cursor.changedAt))
                     ps.setObject(i++, cursor.id)
@@ -336,6 +353,20 @@ data class HoldRow(
 data class FlagsPage(
     val rows: List<FlagRow>,
     val nextCursor: FlagsCursor?,
+)
+
+/**
+ * The history viewer's AND-ed filters + keyset cursor. The route parses the query
+ * string into this (lenient: a malformed value is simply null); `userId` and
+ * `username` are mutually exclusive — the single `user` param becomes exactly one.
+ */
+data class HistoryQuery(
+    val q: String? = null,
+    val userId: UUID? = null,
+    val username: String? = null,
+    val fromInclusive: Instant? = null,
+    val toExclusive: Instant? = null,
+    val cursor: HistoryCursor? = null,
 )
 
 /** One page of history rows + the cursor for the next-older page (null = last). */

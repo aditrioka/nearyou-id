@@ -1,6 +1,7 @@
 package id.nearyou.app.admin.routes
 
 import id.nearyou.app.admin.actionslog.ActionLogCursor
+import id.nearyou.app.admin.parseAdminDay
 import id.nearyou.app.admin.reportqueue.ReportQueueQuery
 import id.nearyou.app.admin.reportqueue.ReportQueueRepository
 import id.nearyou.app.admin.reportqueue.toViewMap
@@ -137,8 +138,8 @@ internal fun parseReportFilters(get: (String) -> String?): ReportFilters {
     // Only an explicit `true` turns the edit-history filter on (the checkbox's value);
     // any other value is "off", so an odd value never silently narrows the queue.
     val hasEditHistory = get("has_edit_history")?.trim().equals("true", ignoreCase = true)
-    val from = get("from")?.trim()?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
-    val to = get("to")?.trim()?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+    val from = parseAdminDay(get("from"))
+    val to = parseAdminDay(get("to"))
 
     val echo =
         buildList {
