@@ -8,8 +8,11 @@ import id.nearyou.app.admin.ratelimit.AdminAccountActionRateLimiter
 import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
@@ -104,22 +107,65 @@ class AdminAccountRepositoryConcurrencyTest : StringSpec({
         }
     }
 
-    "an actor demoted after the route gate cannot write" {
-        val o1 = owner()
+    /** Every owner write by [actorId] is refused under the lock and changes nothing. */
+    fun assertCannotWrite(actorId: UUID) {
         val target = AdminAuthTestSupport.seedAdmin(ds, role = "moderator").id.also { seeded += it }
+        val gone = AdminAuthTestSupport.seedAdmin(ds, role = "moderator", isActive = false).id.also { seeded += it }
+        val email = "stale+${UUID.randomUUID().toString().take(8)}@nearyou.id"
+        repo.create(email, "Stale", "moderator", "placeholder", EnrollmentTokens.mint().hash, actor(actorId)) shouldBe
+            CreateOutcome.ActorNotOwner
+        repo.deactivate(target, actor(actorId)) shouldBe MutationOutcome.ActorNotOwner
+        repo.reactivate(gone, actor(actorId)) shouldBe MutationOutcome.ActorNotOwner
+        repo.changeRole(target, "read_only", actor(actorId)) shouldBe MutationOutcome.ActorNotOwner
+        repo.reissueEnrollment(target, EnrollmentTokens.mint().hash, actor(actorId)) shouldBe ReissueOutcome.ActorNotOwner
+        AdminAccountTestSupport.idByEmail(ds, email).shouldBeNull()
+        with(AdminAccountTestSupport.account(ds, target)!!) {
+            isActive shouldBe true
+            role shouldBe "moderator"
+        }
+        AdminAccountTestSupport.account(ds, gone)!!.isActive shouldBe false
+        AdminAccountTestSupport.accountActionCount(ds, actorId) shouldBe 0
+    }
+
+    fun setOwnerColumn(
+        id: UUID,
+        assignment: String,
+    ) {
         ds.connection.use { conn ->
-            conn.prepareStatement("UPDATE admin_users SET role = 'admin' WHERE id = ?").use { ps ->
-                ps.setObject(1, o1)
+            conn.prepareStatement("UPDATE admin_users SET $assignment WHERE id = ?").use { ps ->
+                ps.setObject(1, id)
                 ps.executeUpdate()
             }
         }
-        repo.deactivate(target, actor(o1)) shouldBe MutationOutcome.ActorNotOwner
-        repo.changeRole(target, "read_only", actor(o1)) shouldBe MutationOutcome.ActorNotOwner
-        repo.reissueEnrollment(target, EnrollmentTokens.mint().hash, actor(o1)) shouldBe ReissueOutcome.ActorNotOwner
-        val row = AdminAccountTestSupport.account(ds, target)!!
-        row.isActive shouldBe true
-        row.role shouldBe "moderator"
-        AdminAccountTestSupport.accountActionCount(ds, o1) shouldBe 0
+    }
+
+    "an actor demoted after the route gate cannot write" {
+        val o1 = owner()
+        setOwnerColumn(o1, "role = 'admin'")
+        assertCannotWrite(o1)
+    }
+
+    "an actor deactivated after the route gate cannot write" {
+        val o1 = owner()
+        setOwnerColumn(o1, "is_active = FALSE")
+        assertCannotWrite(o1)
+    }
+
+    "an expired link cannot be completed even after the route's own check passed" {
+        // The route checks the link before the credential-gate wait and the Argon2id hash;
+        // only the UPDATE's `enrollment_expires_at > NOW()` closes that window.
+        val p = AdminAccountTestSupport.seedPending(ds, expiresIn = Duration.ofMinutes(-1)).also { seeded += it.admin.id }
+        repo.completeEnrollment(
+            accountId = p.admin.id,
+            tokenHash = EnrollmentTokens.hashOf(p.token)!!,
+            passwordHash = "placeholder-hash",
+            totpSecretEncrypted = ByteArray(48),
+            email = p.admin.email,
+            ip = "127.0.0.1",
+            userAgent = "race-test",
+        ) shouldBe false
+        AdminAccountTestSupport.account(ds, p.admin.id)!!.totpSecretEncrypted.shouldBeNull()
+        AdminAccountTestSupport.auditRowsFor(ds, p.admin.id).shouldBeEmpty()
     }
 
     "two concurrent completions consume the link once" {
@@ -146,4 +192,6 @@ class AdminAccountRepositoryConcurrencyTest : StringSpec({
     }
 })
 
+// Each run writes one audit row for the winner; past 10 runs the 10/h account-action cap
+// would refuse the race as RateLimited, so keep RUNS at or below 10.
 private const val RUNS = 5

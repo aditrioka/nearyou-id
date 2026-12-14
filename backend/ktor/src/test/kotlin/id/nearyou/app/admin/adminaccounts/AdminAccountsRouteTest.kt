@@ -9,6 +9,7 @@ import id.nearyou.app.admin.auth.AdminAuthProvider
 import id.nearyou.app.admin.auth.AdminAuthTestSupport
 import id.nearyou.app.admin.auth.AdminLoginRoutes
 import id.nearyou.app.admin.auth.HashUtil
+import id.nearyou.app.admin.auth.PasswordHasher
 import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
@@ -20,6 +21,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.string.shouldStartWith
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -97,8 +99,9 @@ class AdminAccountsRouteTest : StringSpec({
         csrf: Boolean = true,
         clientIp: String? = null,
         userAgent: String? = null,
+        base: String = "",
     ): HttpResponse =
-        post(path) {
+        post("$base$path") {
             header(HttpHeaders.Cookie, "${AdminAuthProvider.COOKIE_NAME}=$token")
             if (htmx) header("HX-Request", "true")
             clientIp?.let { header("CF-Connecting-IP", it) }
@@ -186,13 +189,49 @@ class AdminAccountsRouteTest : StringSpec({
         }
     }
 
-    "an expired link shows as expired and offers re-issue" {
+    "an expired or voided link shows as expired and offers re-issue" {
         val (_, token) = ownerSession()
         val stale = pending(expiresIn = Duration.ofHours(-1))
+        // A pending account deactivated (link voided) and reactivated has no link at all.
+        val voided = pending()
+        ds.connection.use { conn ->
+            conn.prepareStatement("UPDATE admin_users SET enrollment_token_hash = NULL, enrollment_expires_at = NULL WHERE id = ?").use {
+                it.setObject(1, voided.admin.id)
+                it.executeUpdate()
+            }
+        }
         AdminAuthTestSupport.withAdminApp(ds) { client ->
-            val row = rowOf(client.page(token).bodyAsText(), stale.admin.email)
-            row shouldContain ">Enrollment link expired<"
-            row shouldContain "$PATH/${stale.admin.id}/reissue-enrollment"
+            val body = client.page(token).bodyAsText()
+            for (p in listOf(stale, voided)) {
+                withClue(p.admin.email) {
+                    val row = rowOf(body, p.admin.email)
+                    row shouldContain ">Enrollment link expired<"
+                    row shouldContain "$PATH/${p.admin.id}/reissue-enrollment"
+                }
+            }
+        }
+    }
+
+    "a non-last owner's row has its controls; a deactivated row offers Reactivate only" {
+        val (o1, token) = ownerSession()
+        val o2 = seed(role = "owner")
+        val gone = seed(isActive = false)
+        withOnlyOwners(ds, setOf(o1.id, o2.id)) {
+            AdminAuthTestSupport.withAdminApp(ds) { client ->
+                val body = client.page(token).bodyAsText()
+                for (o in listOf(o1, o2)) {
+                    withClue(o.email) {
+                        val row = rowOf(body, o.email)
+                        row shouldContain "$PATH/${o.id}/deactivate"
+                        row shouldContain "$PATH/${o.id}/role"
+                        row shouldNotContain "Last active owner"
+                    }
+                }
+                val row = rowOf(body, gone.email)
+                row shouldContain "$PATH/${gone.id}/reactivate"
+                row shouldNotContain "/deactivate"
+                row shouldNotContain "/role"
+            }
         }
     }
 
@@ -327,7 +366,11 @@ class AdminAccountsRouteTest : StringSpec({
             row.role shouldBe "moderator"
             row.isActive shouldBe true
             row.totpSecretEncrypted.shouldBeNull()
+            // D1 placeholder: a well-formed Argon2id hash that no password matches.
+            row.passwordHash shouldStartWith "\$argon2id\$"
+            PasswordHasher.verify("a long passphrase", row.passwordHash) shouldBe false
             row.enrollmentTokenHash shouldBe HashUtil.sha256Hex(link)
+            body shouldContain "http://localhost:80/admin/enroll/$link"
             Duration.between(Instant.now(), row.enrollmentExpiresAt).toMinutes() shouldBeInRange 1435L..1440L
 
             client.page(token).bodyAsText() shouldNotContain link
@@ -638,15 +681,52 @@ class AdminAccountsRouteTest : StringSpec({
 
     // ---- Quota -----------------------------------------------------------------------
 
-    "the eleventh account action in an hour is refused" {
+    "the eleventh account action in an hour is refused, whichever action it is" {
         val (owner, token) = ownerSession()
         val mod = seed()
+        val gone = seed(isActive = false)
+        val waiting = pending()
+        val email = uniqueEmail("over.quota")
         AdminAccountTestSupport.insertAuditRows(ds, owner.id, "admin_account_deactivated", 10)
         AdminAuthTestSupport.withAdminApp(ds) { client ->
-            client.form("$PATH/${mod.id}/deactivate", token).bodyAsText() shouldContain "quota used up"
+            listOf(
+                client.form(PATH, token, create(email)),
+                client.form("$PATH/${waiting.admin.id}/reissue-enrollment", token),
+                client.form("$PATH/${mod.id}/deactivate", token),
+                client.form("$PATH/${gone.id}/reactivate", token),
+                client.form("$PATH/${mod.id}/role", token, listOf("role" to "read_only")),
+            ).forEachIndexed { i, res -> withClue("action $i") { res.bodyAsText() shouldContain "quota used up" } }
         }
-        AdminAccountTestSupport.account(ds, mod.id)!!.isActive shouldBe true
+        AdminAccountTestSupport.idByEmail(ds, email.lowercase()).shouldBeNull()
+        AdminAccountTestSupport.account(ds, waiting.admin.id)!!.enrollmentTokenHash shouldBe HashUtil.sha256Hex(waiting.token)
+        with(AdminAccountTestSupport.account(ds, mod.id)!!) {
+            isActive shouldBe true
+            role shouldBe "moderator"
+        }
+        AdminAccountTestSupport.account(ds, gone.id)!!.isActive shouldBe false
         accountActions(owner.id) shouldBe 10
+    }
+
+    "the tenth account action in an hour applies and fills the quota chip" {
+        val (owner, token) = ownerSession()
+        val mod = seed()
+        AdminAccountTestSupport.insertAuditRows(ds, owner.id, "admin_account_role_changed", 9)
+        AdminAuthTestSupport.withAdminApp(ds) { client ->
+            client.form("$PATH/${mod.id}/deactivate", token).status shouldBe HttpStatusCode.OK
+            client.page(token).bodyAsText() shouldContain "<b>10/10</b>"
+        }
+        AdminAccountTestSupport.account(ds, mod.id)!!.isActive shouldBe false
+    }
+
+    "enrollments and actions older than an hour do not count toward the cap" {
+        val (owner, token) = ownerSession()
+        val mod = seed()
+        AdminAccountTestSupport.insertAuditRows(ds, owner.id, "admin_account_enrolled", 10)
+        AdminAccountTestSupport.insertAuditRows(ds, owner.id, "admin_account_deactivated", 10, ageMinutes = 61)
+        AdminAuthTestSupport.withAdminApp(ds) { client ->
+            client.form("$PATH/${mod.id}/deactivate", token).bodyAsText() shouldNotContain "quota used up"
+        }
+        AdminAccountTestSupport.account(ds, mod.id)!!.isActive shouldBe false
     }
 
     "the destructive-action budget is independent" {
@@ -657,6 +737,17 @@ class AdminAccountsRouteTest : StringSpec({
             client.form("$PATH/${mod.id}/role", token, listOf("role" to "read_only")).status shouldBe HttpStatusCode.OK
         }
         AdminAccountTestSupport.account(ds, mod.id)!!.role shouldBe "read_only"
+    }
+
+    "the enrollment link is https on a public host" {
+        val (_, token) = ownerSession()
+        val email = uniqueEmail("public.host")
+        AdminAuthTestSupport.withAdminApp(ds) { client ->
+            val body = client.form(PATH, token, create(email), base = "https://admin-staging.nearyou.id").bodyAsText()
+            track(email.lowercase())
+            val link = ENROLL_LINK.find(body).shouldNotBeNull().groupValues[1]
+            body shouldContain "https://admin-staging.nearyou.id/admin/enroll/$link"
+        }
     }
 
     // ---- Production guard ------------------------------------------------------------

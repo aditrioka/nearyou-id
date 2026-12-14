@@ -19,10 +19,12 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
+import io.ktor.client.request.head
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -90,6 +92,16 @@ class AdminEnrollmentRoutesTest : StringSpec({
             )
         }
 
+    fun csrfViolations(): Int =
+        ds.connection.use { conn ->
+            conn.createStatement().use { st ->
+                st.executeQuery("SELECT COUNT(*) FROM admin_actions_log WHERE action_type = 'admin_csrf_violation'").use { rs ->
+                    rs.next()
+                    rs.getInt(1)
+                }
+            }
+        }
+
     fun unchanged(p: AdminAccountTestSupport.Pending) {
         val row = AdminAccountTestSupport.account(ds, p.admin.id)!!
         row.totpSecretEncrypted.shouldBeNull()
@@ -123,11 +135,13 @@ class AdminEnrollmentRoutesTest : StringSpec({
     "completing enrollment stores the credentials, consumes the link, audits once without a secret, and needs no CSRF token" {
         val p = pending()
         val password = "a long passphrase"
+        val csrfViolationsBefore = csrfViolations()
         AdminAuthTestSupport.withAdminApp(ds) { client ->
             val f = form(client.get("/admin/enroll/${p.token}").bodyAsText())
             val res = client.submit(p.token, password, sealed = f.sealed, code = AdminAuthTestSupport.currentTotpCode(f.secretBytes))
             res.status shouldBe HttpStatusCode.SeeOther
             res.headers[HttpHeaders.Location] shouldBe "/admin/login?enrolled=1"
+            res.headers.getAll(HttpHeaders.CacheControl) shouldBe listOf(AdminAuthProvider.NO_STORE)
 
             val row = AdminAccountTestSupport.account(ds, p.admin.id)!!
             AesGcmCipher.decrypt(
@@ -148,7 +162,8 @@ class AdminEnrollmentRoutesTest : StringSpec({
                     allColumns shouldNotContain secret
                 }
             }
-            AdminAuthTestSupport.latestAuditRows(ds, p.admin.id).none { it.actionType == "admin_csrf_violation" } shouldBe true
+            // No CSRF token was sent and the CSRF gate logged nothing, whoever it would attribute it to.
+            csrfViolations() shouldBe csrfViolationsBefore
 
             val login =
                 client.post("/admin/login") {
@@ -216,6 +231,7 @@ class AdminEnrollmentRoutesTest : StringSpec({
                 )
             for (res in attempts) {
                 res.status shouldBe HttpStatusCode.OK
+                res.headers.getAll(HttpHeaders.CacheControl) shouldBe listOf(AdminAuthProvider.NO_STORE)
                 val body = res.bodyAsText()
                 body shouldContain "Password or code is not valid"
                 form(body).secret shouldBe f.secret
@@ -237,7 +253,10 @@ class AdminEnrollmentRoutesTest : StringSpec({
                 withClue(sealed) {
                     val res = client.submit(p.token, "a long passphrase", sealed = sealed, code = code)
                     res.status shouldBe HttpStatusCode.OK
-                    res.bodyAsText() shouldContain "Password or code is not valid"
+                    val body = res.bodyAsText()
+                    body shouldContain "Password or code is not valid"
+                    // An unreadable secret field cannot be re-shown: a fresh secret replaces it.
+                    form(body).secret shouldNotBe f.secret
                 }
             }
             // The foreign secret's own code does not help either.
@@ -255,10 +274,12 @@ class AdminEnrollmentRoutesTest : StringSpec({
     "the eleventh enrollment request in 15 minutes is throttled without revealing the token's validity" {
         val p = pending()
         AdminAuthTestSupport.withAdminApp(ds, loginRateLimiter = InMemoryRateLimiter()) { client ->
-            repeat(AdminEnrollmentRoutes.IP_CAP) { client.get("/admin/enroll/${p.token}").status shouldBe HttpStatusCode.OK }
+            // The spec's cap: 10 requests per IP per 15 minutes, GET and POST alike.
+            repeat(10) { client.get("/admin/enroll/${p.token}").status shouldBe HttpStatusCode.OK }
             val valid = client.get("/admin/enroll/${p.token}")
             val unknown = client.get("/admin/enroll/${"B".repeat(43)}")
-            for (res in listOf(valid, unknown)) {
+            val posted = client.submit(p.token, "a long passphrase", sealed = "", code = "000000")
+            for (res in listOf(valid, unknown, posted)) {
                 res.status shouldBe HttpStatusCode.TooManyRequests
                 res.headers[HttpHeaders.RetryAfter].shouldNotBeNull()
                 res.headers.getAll(HttpHeaders.CacheControl) shouldBe listOf(AdminAuthProvider.NO_STORE)
@@ -276,7 +297,7 @@ class AdminEnrollmentRoutesTest : StringSpec({
             val res =
                 client.submit(p.token, "a long passphrase", sealed = f.sealed, code = AdminAuthTestSupport.currentTotpCode(f.secretBytes))
             res.status shouldBe HttpStatusCode.TooManyRequests
-            res.headers[HttpHeaders.RetryAfter] shouldBe AdminLoginRoutes.SHED_RETRY_AFTER_SECONDS.toString()
+            res.headers[HttpHeaders.RetryAfter] shouldBe "60"
         }
         unchanged(p)
     }
@@ -304,7 +325,7 @@ class AdminEnrollmentRoutesTest : StringSpec({
         rootLogger.addAppender(appender)
         val secrets = mutableListOf(password)
         try {
-            AdminAuthTestSupport.withAdminApp(ds) { client ->
+            AdminAuthTestSupport.withAdminApp(ds, callLogging = true) { client ->
                 val created =
                     client.post("/admin/admin-accounts") {
                         header(HttpHeaders.Cookie, "${AdminAuthProvider.COOKIE_NAME}=$ownerToken")
@@ -326,12 +347,17 @@ class AdminEnrollmentRoutesTest : StringSpec({
                 secrets += listOf(f.secret, f.sealed)
                 client.submit(token, password, sealed = f.sealed, code = AdminAuthTestSupport.currentTotpCode(f.secretBytes))
                     .status shouldBe HttpStatusCode.SeeOther
+                // A link unfurler's HEAD matches no route: the fallback path must mask the token too.
+                client.head("/admin/enroll/$token")
             }
         } finally {
             rootLogger.detachAppender(appender)
             appLogger.level = previous
         }
         val lines = appender.list.map { it.formattedMessage + (it.throwableProxy?.message ?: "") }
+        // Positive control: the request log line for the real enrollment route was captured.
+        lines.any { "GET /admin/enroll/{token} in " in it } shouldBe true
+        lines.any { "HEAD /admin/enroll/{opaque} in " in it } shouldBe true
         secrets.size shouldBe 5
         for (secret in secrets) {
             withClue("a log line carries a secret") { lines.none { secret in it } shouldBe true }
