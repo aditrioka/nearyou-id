@@ -389,7 +389,7 @@ fun Application.module() {
     installRequestBodyLimit()
 
     // The main API pool connects as `main_app`, a role that owns nothing (#657,
-    // database-role-separation): no DDL, no `session_replication_role`, no UPDATE/DELETE on
+    // database-role-separation): no DDL, no replication-role bypass, no UPDATE/DELETE on
     // admin_actions_log. `db.*` (DB_URL/DB_USER/DB_PASSWORD) are the migrator (table owner)
     // credentials: deployed revisions run Flyway in the pre-deploy `migrate` job and don't
     // hold them; local dev/test fall back to them for the pool when the slot is unset.
@@ -405,6 +405,9 @@ fun Application.module() {
     // Local verification switch only (verify-loop): migrate on the migrator credentials before the
     // pools serve. Never on the main pool, which is `main_app` and cannot run DDL.
     if (System.getenv("RUN_FLYWAY_ON_STARTUP") == "true") {
+        check(ktorEnv in LOCAL_KTOR_ENVIRONMENTS) {
+            "RUN_FLYWAY_ON_STARTUP is a local switch; $ktorEnv migrates in the pre-deploy migrate job"
+        }
         runMigrations(migratorDbConfig(environment.config))
     }
     // JDBC OTel instrumentation: every PreparedStatement gets a span with
@@ -1609,7 +1612,15 @@ internal fun resolveMainDbConfig(
     maxPoolSize: Int,
     migratorConfig: (maxPoolSize: Int) -> DbConfig,
 ): DbConfig {
-    if (!connectionString.isNullOrBlank()) return DbConfig.fromPostgresUri(connectionString, maxPoolSize)
+    if (!connectionString.isNullOrBlank()) {
+        val config = DbConfig.fromPostgresUri(connectionString, maxPoolSize)
+        // A deployed slot pointed at the owner would silently undo the split.
+        check(ktorEnv in LOCAL_KTOR_ENVIRONMENTS || config.user == "main_app") {
+            "'${secretKey(ktorEnv, "main-app-db-connection-string")}' connects as '${config.user}' in $ktorEnv; " +
+                "the main API must run as the main_app role"
+        }
+        return config
+    }
     check(ktorEnv in LOCAL_KTOR_ENVIRONMENTS) {
         "Missing required secret '${secretKey(ktorEnv, "main-app-db-connection-string")}' " +
             "(set MAIN_APP_DB_CONNECTION_STRING) in $ktorEnv: the main API must run as the main_app role"

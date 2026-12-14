@@ -9,6 +9,7 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import org.postgresql.util.PSQLException
 import java.sql.Connection
 import java.time.LocalDate
@@ -73,13 +74,12 @@ class MigrationV47SmokeTest : StringSpec({
 
     // Each refusal runs alone in a fresh rolled-back main_app transaction (a failed statement
     // aborts the transaction it ran in).
-    fun refusedAsMainApp(sql: String): String =
-        asMainApp { conn -> shouldThrow<PSQLException> { conn.exec(sql) }.sqlState }
+    fun refusedAsMainApp(sql: String): String = asMainApp { conn -> shouldThrow<PSQLException> { conn.exec(sql) }.sqlState }
 
     // Owned relations in public, extension members aside: what V47's loop grants on.
     val ownedRelations =
         """
-        SELECT c.relname || ':' || c.relkind
+        SELECT c.relname || ':' || c.relkind::text
           FROM pg_class c
          WHERE c.relnamespace = 'public'::regnamespace
            AND c.relkind IN ('r', 'p', 'v', 'm')
@@ -94,7 +94,7 @@ class MigrationV47SmokeTest : StringSpec({
             conn.strings(
                 "SELECT concat_ws(',', rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls) " +
                     "FROM pg_roles WHERE rolname = 'main_app'",
-            ) shouldBe listOf("false,false,false,false,false")
+            ) shouldBe listOf("f,f,f,f,f")
             conn.strings(
                 "SELECT r.rolname FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid " +
                     "WHERE m.member = 'main_app'::regrole",
@@ -102,6 +102,23 @@ class MigrationV47SmokeTest : StringSpec({
             conn.strings(
                 "SELECT c.relname FROM pg_class c WHERE c.relowner = 'main_app'::regrole",
             ).shouldBeEmpty()
+            // No CREATE anywhere: not on a schema (extensions, private, public …), not on the database.
+            conn.strings(
+                "SELECT n.nspname FROM pg_namespace n WHERE has_schema_privilege('main_app', n.oid, 'CREATE')",
+            ).shouldBeEmpty()
+            conn.strings(
+                "SELECT has_database_privilege('main_app', current_database(), 'CREATE')::text",
+            ) shouldBe listOf("false")
+        }
+    }
+
+    "V47 refuses an existing main_app that is elevated or a member of another role" {
+        for (elevate in listOf("ALTER ROLE main_app CREATEDB", "GRANT pg_read_all_data TO main_app")) {
+            asMigrator { conn ->
+                conn.exec(elevate)
+                val ex = shouldThrow<PSQLException> { conn.exec(migrationSql) }
+                ex.message!! shouldContain "main_app has an elevated attribute or a role membership"
+            }
         }
     }
 
@@ -130,7 +147,7 @@ class MigrationV47SmokeTest : StringSpec({
                     "has_table_privilege('main_app', 'admin_actions_log', 'TRUNCATE'), " +
                     "has_table_privilege('main_app', 'flyway_schema_history', " +
                     "'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER'))",
-            ) shouldBe listOf("true,true,false,false,false,false")
+            ) shouldBe listOf("t,t,f,f,f,f")
         }
     }
 

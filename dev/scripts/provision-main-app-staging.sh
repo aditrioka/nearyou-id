@@ -16,8 +16,8 @@
 #   3. Grants the Cloud Run runtime SA secretAccessor on both slots.
 #   4. Runs a one-shot Cloud Run Job (postgres:16-alpine) as the migrator (`postgres`, the
 #      staging-db-* slots) that CREATEs `main_app` LOGIN with the slot's password, or ALTERs an
-#      existing one (e.g. created NOLOGIN by V47) to LOGIN with it. psql runs with
-#      SHOW_CONTEXT=never, so no error echoes the statement.
+#      existing one (e.g. created NOLOGIN by V47) to LOGIN with it. A failure re-raises with
+#      its SQLSTATE only, and psql runs with SHOW_CONTEXT=never, so no error echoes the statement.
 #
 # WHAT it does NOT do: grants (V47 owns them), touch admin_app, or deploy. Order versus the V47
 # migrate job does not matter: both create the role only when absent.
@@ -74,6 +74,13 @@ MIGRATOR_DSN="postgresql://${DB_USER}@${HOST_PORT_DB}?sslmode=require"
 
 # 2. Connection-string slot: composed in a pipe so the password never lands in a variable,
 #    argv or a file. A new version every run keeps it in sync after a password rotation.
+#    A failed read inside that pipe would still store a broken version, so read once first
+#    (only its length leaves the pipe).
+PASSWORD_LENGTH="$(gcloud secrets versions access latest --secret="$PASSWORD_SLOT" --project="$PROJECT" | tr -d '\n' | wc -c | tr -d ' ')"
+if [[ "$PASSWORD_LENGTH" -lt 32 ]]; then
+    echo "ERROR: $PASSWORD_SLOT is unreadable or shorter than 32 characters" >&2
+    exit 2
+fi
 compose_connection_string() {
     printf 'postgresql://main_app:'
     gcloud secrets versions access latest --secret="$PASSWORD_SLOT" --project="$PROJECT" | tr -d '\n'
@@ -109,11 +116,17 @@ BEGIN
   IF length(pw) < 32 THEN
     RAISE EXCEPTION 'main_app password from the slot is too short';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'main_app') THEN
-    EXECUTE format('CREATE ROLE main_app LOGIN PASSWORD %L', pw);
-  ELSE
-    EXECUTE format('ALTER ROLE main_app WITH LOGIN PASSWORD %L', pw);
-  END IF;
+  BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'main_app') THEN
+      EXECUTE format('CREATE ROLE main_app LOGIN PASSWORD %L', pw);
+    ELSE
+      EXECUTE format('ALTER ROLE main_app WITH LOGIN PASSWORD %L', pw);
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    -- The failed statement carries the password: re-raise with the SQLSTATE only, so neither
+    -- the client nor the server log gets its text.
+    RAISE EXCEPTION 'main_app login provisioning failed (SQLSTATE %)', SQLSTATE;
+  END;
 END
 $do$;
 SELECT 'main_app login provisioned' AS status,

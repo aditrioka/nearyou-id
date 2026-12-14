@@ -25,7 +25,8 @@
 -- (dev/scripts/provision-main-app-staging.sh, from Secret Manager; the test bootstrap locally), so no
 -- credential is in this file. Role attributes are left at CREATE ROLE's defaults (no SUPERUSER,
 -- CREATEDB, CREATEROLE, REPLICATION, BYPASSRLS); ALTER ROLE … NOSUPERUSER would fail on Supabase,
--- where only a superuser may name that attribute. `main_app` owns nothing, has no CREATE on public
+-- where only a superuser may name that attribute, so an existing `main_app` that carries one of
+-- them, or is a member of any role, fails this migration instead. `main_app` owns nothing, has no CREATE on public
 -- (PUBLIC holds USAGE only there) and is no member of supabase_privileged_role, so it cannot run DDL
 -- on app objects or set session_replication_role.
 --
@@ -41,6 +42,15 @@ BEGIN
     EXCEPTION WHEN duplicate_object OR unique_violation THEN
         NULL; -- exists already (provisioned first, a re-run, or another database in the cluster)
     END;
+
+    -- An existing main_app must be the plain role this split relies on: refuse one that was
+    -- elevated or made a member of another role, rather than grant on top of it.
+    IF EXISTS (SELECT 1 FROM pg_roles
+                WHERE rolname = 'main_app'
+                  AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))
+       OR EXISTS (SELECT 1 FROM pg_auth_members WHERE member = 'main_app'::regrole) THEN
+        RAISE EXCEPTION 'main_app has an elevated attribute or a role membership; fix the role, then re-run V47';
+    END IF;
 
     GRANT USAGE ON SCHEMA public TO main_app;
 

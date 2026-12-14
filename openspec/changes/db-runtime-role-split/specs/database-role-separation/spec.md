@@ -2,7 +2,7 @@
 
 ### Requirement: Migration V47 creates the `main_app` runtime role and its privileges
 
-Migration `V47__main_app_runtime_role.sql` SHALL create the role `main_app` with `NOLOGIN` when no role of that name exists. It SHALL NOT set a password. It SHALL NOT grant `SUPERUSER`, `CREATEDB`, `CREATEROLE`, `REPLICATION` or `BYPASSRLS`, or membership in any role. LOGIN and the password are set out of band by the provisioning script.
+Migration `V47__main_app_runtime_role.sql` SHALL create the role `main_app` with `NOLOGIN` when no role of that name exists. It SHALL NOT set a password. It SHALL NOT grant `SUPERUSER`, `CREATEDB`, `CREATEROLE`, `REPLICATION` or `BYPASSRLS`, or membership in any role. When `main_app` already exists with one of those attributes or with a membership in any role, V47 SHALL fail with an error that names `main_app`, before it grants anything. LOGIN and the password are set out of band by the provisioning script.
 
 V47 SHALL grant `main_app`, for objects in schema `public` that the migrating role owns and that are not extension members:
 
@@ -47,6 +47,11 @@ V47 SHALL grant `main_app` nothing outside schema `public`. It SHALL be re-runna
 - **THEN** `rolsuper`, `rolcreatedb`, `rolcreaterole`, `rolreplication` and `rolbypassrls` SHALL all be false
 - **AND** `main_app` SHALL be a member of no role
 
+#### Scenario: An elevated main_app is refused
+- **GIVEN** `main_app` exists with `CREATEDB`, or as a member of `pg_read_all_data`
+- **WHEN** the V47 file is executed
+- **THEN** it SHALL fail with an error naming `main_app`
+
 #### Scenario: Re-applying V47 is clean
 - **GIVEN** V47 already applied and `main_app` already existing with LOGIN
 - **WHEN** the V47 file is executed again
@@ -56,12 +61,17 @@ V47 SHALL grant `main_app` nothing outside schema `public`. It SHALL be re-runna
 
 ### Requirement: `main_app` cannot change the schema or bypass the audit-log guard
 
-`main_app` SHALL own no object. It SHALL hold no `CREATE` on schema `public`, and it SHALL NOT be a member of Supabase's `supabase_privileged_role`. As a result it cannot run DDL on app objects and cannot set `session_replication_role`.
+`main_app` SHALL own no object. It SHALL hold no `CREATE` on any schema (`public`, `extensions`, `private` or any other) or on the database, and it SHALL NOT be a member of Supabase's `supabase_privileged_role`. As a result it cannot run DDL on app objects and cannot set `session_replication_role`.
 
 #### Scenario: DDL is refused
 - **WHEN** `main_app` runs `CREATE TABLE` in `public`, `ALTER TABLE admin_actions_log DISABLE TRIGGER admin_actions_log_immutable`, `DROP TRIGGER admin_actions_log_immutable ON admin_actions_log`, or `CREATE OR REPLACE FUNCTION admin_actions_log_reject_mutation() …`
 - **THEN** each statement SHALL fail with SQLSTATE `42501`
 - **AND** both V43 triggers SHALL remain installed and enabled
+
+#### Scenario: No CREATE anywhere
+- **WHEN** the catalog is checked after V47
+- **THEN** `has_schema_privilege('main_app', <schema>, 'CREATE')` SHALL be false for every schema
+- **AND** `has_database_privilege('main_app', current_database(), 'CREATE')` SHALL be false
 
 #### Scenario: The replica-mode bypass is refused
 - **WHEN** `main_app` runs `SET session_replication_role = replica`
@@ -75,6 +85,7 @@ V47 SHALL grant `main_app` nothing outside schema `public`. It SHALL be re-runna
 - The value is a libpq URI. It SHALL be parsed by `DbConfig.fromPostgresUri` with the pool size from `db.maxPoolSize`, and parse errors SHALL NOT echo the value.
 - When the secret is unset or blank, boot SHALL fail unless `ktor.environment` is one of the local environments `test`, `dev` or `development`. The error SHALL name the slot. An unset environment counts as production, and a typo also fails.
 - In a local environment the pool SHALL fall back to `db.url` / `db.user` / `db.password` and log `event=main_pool_fallback` at WARN.
+- Outside a local environment, a connection string whose user is not `main_app` SHALL fail boot. The error SHALL name the slot and that user and SHALL NOT echo the password.
 
 The admin module keeps its own `admin_app` pool, unchanged.
 
@@ -86,6 +97,12 @@ The admin module keeps its own `admin_app` pool, unchanged.
 - **GIVEN** `ktor.environment` is `staging`, or `production`, or unset, or `prod`
 - **WHEN** the main-app connection string is unset or blank
 - **THEN** boot SHALL fail with an error naming `main-app-db-connection-string`
+
+#### Scenario: A deployed slot for another role is refused
+- **GIVEN** `ktor.environment` is `staging`, or `production`, or unset, or `prod`
+- **WHEN** the main-app connection string connects as `postgres`
+- **THEN** boot SHALL fail with an error naming `main-app-db-connection-string` and `postgres`
+- **AND** the error SHALL NOT contain the password
 
 #### Scenario: Local environments fall back
 - **GIVEN** `ktor.environment` is `test`, `dev` or `development`
@@ -104,12 +121,13 @@ The application entry point SHALL accept a single `migrate` argument. With it, t
 
 Without the argument it SHALL start the server exactly as before.
 
-`RUN_FLYWAY_ON_STARTUP=true` SHALL remain a local verification switch. It runs the same migration routine with the migrator credentials before the pools are used, never on the main pool.
+`RUN_FLYWAY_ON_STARTUP=true` SHALL remain a local verification switch. It runs the same migration routine with the migrator credentials before the pools are used, never on the main pool. Outside a local environment it SHALL fail boot before migrating.
 
 The staging deploy SHALL:
 
 1. run the built image as a Cloud Run Job with the `migrate` argument and only the migrator slots bound, and wait for it;
-2. deploy the service only after the job succeeds.
+2. deploy the service only after the job succeeds;
+3. on a failed job, point at the job's executions in Cloud Logging and SHALL NOT copy the job's log lines into the Actions log, which is public.
 
 The service SHALL bind `MAIN_APP_DB_CONNECTION_STRING` and SHALL NOT bind `DB_URL`, `DB_USER`, `DB_PASSWORD` or `RUN_FLYWAY_ON_STARTUP`.
 
@@ -118,6 +136,11 @@ The service SHALL bind `MAIN_APP_DB_CONNECTION_STRING` and SHALL NOT bind `DB_UR
 - **WHEN** the application is started with the single argument `migrate`
 - **THEN** the pending migrations SHALL be applied
 - **AND** the process SHALL exit with status 0 without binding the HTTP port
+
+#### Scenario: The startup switch is refused outside local environments
+- **GIVEN** `ktor.environment` is not `test`, `dev` or `development`
+- **WHEN** the service boots with `RUN_FLYWAY_ON_STARTUP=true`
+- **THEN** boot SHALL fail before any migration runs
 
 #### Scenario: A failed migration fails the job
 - **WHEN** the migrate run cannot apply a migration

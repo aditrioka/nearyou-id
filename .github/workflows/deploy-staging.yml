@@ -96,9 +96,8 @@ jobs:
             --cpu=1 \
             --quiet
           if ! gcloud run jobs execute "${MIGRATE_JOB}" --region="${{ secrets.GCP_REGION }}" --wait --quiet; then
-            echo "::error::migration job ${MIGRATE_JOB} failed; the service was not deployed"
-            gcloud logging read "resource.type=cloud_run_job AND resource.labels.job_name=${MIGRATE_JOB}" \
-              --limit=50 --freshness=15m --format='value(textPayload)' || true
+            # Job logs stay in Cloud Logging: this repo's Actions logs are public.
+            echo "::error::migration job ${MIGRATE_JOB} failed; the service was not deployed. Logs: Cloud Run > Jobs > ${MIGRATE_JOB} > Executions"
             exit 1
           fi
 

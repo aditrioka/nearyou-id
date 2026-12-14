@@ -71,6 +71,21 @@ class MainDataSourceConfigTest : StringSpec({
         }
     }
 
+    "outside local envs a connection string for any role but main_app fails boot without echoing the password" {
+        val owner = "postgresql://postgres:s3cret@db.example.test:5432/postgres?sslmode=require"
+        for (env in listOf("staging", "production", "prod", "")) {
+            val ex =
+                shouldThrow<IllegalStateException> {
+                    resolveMainDbConfig(env, owner, maxPoolSize = 7) { error("must not fall back") }
+                }
+            ex.message!! shouldContain "'postgres'"
+            ex.message!! shouldContain "main-app-db-connection-string"
+            ex.message!! shouldNotContain "s3cret"
+        }
+        // Local dev/test may point the slot at any role (verify-loop against a local DB).
+        resolveMainDbConfig("test", owner, maxPoolSize = 7) { error("must not fall back") }.user shouldBe "postgres"
+    }
+
     "a malformed connection string fails without echoing it" {
         val ex =
             shouldThrow<IllegalArgumentException> {
@@ -83,13 +98,20 @@ class MainDataSourceConfigTest : StringSpec({
     // test would need real credentials, so pin the wiring in source (the admin-pool test's way).
     "Application.kt builds the main pool from the bare main-app slot, and Flyway only on migrator credentials" {
         val src = java.io.File("src/main/kotlin/id/nearyou/app/Application.kt").readText()
-        Regex("""resolveMainDbConfig\(\s*ktorEnv\s*=\s*ktorEnv,\s*connectionString\s*=\s*secrets\.resolve\(\s*"main-app-db-connection-string"\s*\),""")
-            .findAll(src).count() shouldBe 1
+        Regex(
+            """resolveMainDbConfig\(\s*ktorEnv\s*=\s*ktorEnv,\s*""" +
+                """connectionString\s*=\s*secrets\.resolve\(\s*"main-app-db-connection-string"\s*\),""",
+        ).findAll(src).count() shouldBe 1
         Regex("""DataSourceFactory\.create\(dbConfig\)""").findAll(src).count() shouldBe 1
         // Every Flyway run goes through runMigrations(migratorDbConfig(...)): never the main pool.
         Regex("""runMigrations\(""").findAll(src).count() shouldBe 3 // definition + startup switch + migrate entry
         Regex("""runMigrations\(migratorDbConfig\(""").findAll(src).count() shouldBe 2
         Regex("""\.dataSource\(\s*dataSource\s*\)""").findAll(src).count() shouldBe 0
+        // The startup switch refuses deployed envs before it migrates.
+        Regex(
+            """getenv\("RUN_FLYWAY_ON_STARTUP"\) == "true"\) \{\s*check\(ktorEnv in LOCAL_KTOR_ENVIRONMENTS\)""" +
+                """[^}]*}\s*runMigrations\(migratorDbConfig\(""",
+        ).findAll(src).count() shouldBe 1
     }
 
     "the bare main-app slot resolves from MAIN_APP_DB_CONNECTION_STRING" {

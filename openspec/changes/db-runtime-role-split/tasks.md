@@ -38,7 +38,7 @@
 ## 3. Deploy + provisioning
 
 - [x] 3.1 `deploy-staging.yml`:
-  - a migrate job step (`gcloud run jobs deploy … --args=migrate` with the `staging-db-*` secrets, then `execute --wait`, logs on failure) before the service deploy;
+  - a migrate job step (`gcloud run jobs deploy … --args=migrate` with the `staging-db-*` secrets, then `execute --wait`, a pointer to the job's logs on failure) before the service deploy;
   - the service binds `MAIN_APP_DB_CONNECTION_STRING` and drops `DB_*` / `RUN_FLYWAY_ON_STARTUP`;
   - update the `max-instances` comment.
 - [x] 3.2 Add a deploy-workflow pin test for the order and the secret sets.
@@ -51,7 +51,15 @@
 - [x] 4.2 `withAuditLogImmutabilityBypassed` opens its own migrator connection. Update every call site.
 - [x] 4.3 Move owner-subject suites to migrator connections: migration smoke tests, realtime RLS, `AdminAppRole` provisioning, and DDL/EXPLAIN checks.
 - [x] 4.4 `ci.yml` test job: `DB_USER=main_app`, `DB_MIGRATOR_USER=postgres`.
-- [ ] 4.5 Run the backend suites as `main_app` on a throwaway Postgres and fix every failure. Fix a missing privilege in V47, never by moving an app-code suite to the migrator.
+- [x] 4.5 Run the backend suites as `main_app` on a throwaway Postgres and fix every failure. Fix a missing privilege in V47, never by moving an app-code suite to the migrator.
+  - Slot D, 3243 tests: 3 failures, all in this change's own tests (two V47 smoke query bugs, one comment that the V43 source scan flagged). No app suite needed the owner or a V47 grant.
+- [x] 4.6 Security-lens hardening:
+  - the migrate step prints no job log lines into the public Actions log;
+  - the provisioning script reads the password slot before it composes the connection string, and re-raises a failed CREATE/ALTER ROLE with its SQLSTATE only;
+  - `RUN_FLYWAY_ON_STARTUP` fails boot outside local envs;
+  - outside local envs a main-app slot for any user but `main_app` fails boot;
+  - V47 refuses an existing `main_app` that is elevated or a member of any role, and the smoke checks there is no CREATE on any schema or the database;
+  - docs/05: `SECURITY DEFINER` functions go in `private`.
 
 ## 5. Docs
 
