@@ -27,18 +27,18 @@
 
 ## 4. Tests
 
-- [ ] 4.1 Repository: DAU/MAU distinct-user count (three rotations → 1; 10-day row → MAU only)
-- [ ] 4.2 Repository: rows older than 30 days excluded; zero state
-- [ ] 4.3 Repository: one reuse-revoked three-row family → 1; sign-out-revoked unused token → 0; reuse 25 h ago → 0
-- [ ] 4.4 Template: health ALL GREEN with three rows; DEGRADED shows the error code; omitted when unwired
-- [ ] 4.5 Template: active-users and token-reuse cards render their counts and the proxy caption; deferred-cluster absence list updated (drop DAU/MAU, keep the rest)
-- [ ] 4.6 Route: page is 200 with a failing probe (DEGRADED) and writes no `admin_actions_log` row
-- [ ] 4.7 Route/repository: negative guard, no query against `granted_entitlements` or `csam_detection_archive`
-- [ ] 4.8 Repository: Premium split (paid / referral / latest-wins / billing retry / no-event / free / soft-deleted), asserted as deltas
-- [ ] 4.9 Repository: growth averages the 7-day window; null with one reading in the window
-- [ ] 4.10 Retention: same-day re-run keeps one snapshot row; a failed snapshot does not stop the export step; call order puts the snapshot between the sweeps and the exports
-- [ ] 4.11 Template + format: Premium card, "No billing event" row only when present, growth row only when present, `growthPerDay` signs
-- [ ] 4.12 Route over `admin_app`: Premium card and growth row render (proves the grant line)
+- [x] 4.1 Repository: DAU/MAU distinct-user count (three rotations → 1; 10-day row → MAU only)
+- [x] 4.2 Repository: rows older than 30 days excluded; zero state
+- [x] 4.3 Repository: one reuse-revoked three-row family → 1; sign-out-revoked unused token → 0; reuse 25 h ago → 0
+- [x] 4.4 Template: health ALL GREEN with three rows; DEGRADED shows the error code; omitted when unwired
+- [x] 4.5 Template: active-users and token-reuse cards render their counts and the proxy caption; deferred-cluster absence list updated (drop DAU/MAU, keep the rest)
+- [x] 4.6 Route: page is 200 with a failing probe (DEGRADED) and writes no `admin_actions_log` row
+- [x] 4.7 Route/repository: negative guard, no query against `granted_entitlements` or `csam_detection_archive`
+- [x] 4.8 Repository: Premium split (paid / referral / latest-wins / billing retry / no-event / free / soft-deleted), asserted as deltas
+- [x] 4.9 Repository: growth averages the 7-day window; null with one reading in the window
+- [x] 4.10 Retention: same-day re-run keeps one snapshot row; a failed snapshot does not stop the export step; call order puts the snapshot between the sweeps and the exports
+- [x] 4.11 Template + format: Premium card, "No billing event" row only when present, growth row only when present, `growthPerDay` signs
+- [x] 4.12 Route over `admin_app`: Premium card and growth row render (proves the grant line)
 
 ## 5. Docs
 
@@ -48,8 +48,8 @@
 
 ## 6. Verification
 
-- [ ] 6.1 Gate (after the hub's go): `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test -Dkotest.tags='!network' --no-daemon`
-- [ ] 6.2 Local admin E2E (slot C: Ktor 8183, PG 54333, Redis 63793): SEBELUM / SESUDAH panels of `/admin/`, including a DEGRADED health state and a seeded token-reuse family
+- [x] 6.1 Gate (after the hub's go): `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test -Dkotest.tags='!network' --no-daemon`
+- [x] 6.2 Local admin E2E (slot C: Ktor 8183, PG 54333, Redis 63793): SEBELUM / SESUDAH panels of `/admin/`, including a DEGRADED health state and a seeded token-reuse family
 - [ ] 6.3 Review lenses per CLAUDE.md (one review sub-agent at a time)
 - [ ] 6.4 Staging read-only smoke of `/admin/` in the hub's staging slot
 - [ ] 6.5 Operator (via hub): re-run `dev/scripts/provision-admin-app-staging.sh` after the V49 deploy, then confirm the growth row appears once two daily readings exist
