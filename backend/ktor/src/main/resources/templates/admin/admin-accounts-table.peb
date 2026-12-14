@@ -12,7 +12,7 @@
 {% if link is not null %}
     <div class="banner ok" role="status">{{ icon("key") }}
         <span><b>Enrollment link for {{ link.email }} — shown once.</b> Send it over a private channel. It works once
-        and expires {{ link.expiresAt }} UTC.<br><span class="code" data-testid="enrollment-link">{{ link.url }}</span></span>
+        and expires {{ link.expiresAt }}.<br><span class="code" data-testid="enrollment-link">{{ link.url }}</span></span>
     </div>
 {% endif %}
 <p class="quota">{{ icon("speed") }}Account quota: <b>{{ quotaUsed }}/{{ quotaCap }}</b> this hour</p>
@@ -41,7 +41,7 @@
                     <button type="submit" class="btn tonal sm">Reactivate</button>
                 </form>
             {% else %}
-                <div class="row-actions">
+                <div class="row-actions wrap">
                 <form class="row-actions" action="{{ row.roleAction }}" method="POST"
                       hx-post="{{ row.roleAction }}" hx-target="#admin-accounts-table" hx-swap="outerHTML"
                       hx-confirm="Change the role of {{ row.email }}? Their sessions are revoked.">

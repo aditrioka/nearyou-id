@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * `admin-account-management` races at the repository level (design D7): the sorted
- * `ORDER BY id … FOR UPDATE` lock serializes concurrent removals without a deadlock, and
+ * `ORDER BY id … FOR NO KEY UPDATE` lock serializes concurrent removals without a deadlock, and
  * the loser gets an in-band outcome, never an exception. Each race releases both calls
  * through a barrier and repeats [RUNS] times. Inside [withOnlyOwners] because the
  * last-owner guard counts owners database-wide.

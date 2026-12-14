@@ -107,7 +107,10 @@ class AdminEnrollmentRoutesTest : StringSpec({
             body shouldContain p.admin.email
             val secret = form(body).secret
             secret.length shouldBe 32
-            val account = java.net.URLEncoder.encode(p.admin.email, Charsets.UTF_8)
+            // The seeded email is `oka+<8 hex>@nearyou.id`: `+` and `@` must be percent-encoded
+            // in the label, and the issuer/account colon stays literal.
+            p.admin.email shouldContain "+"
+            val account = p.admin.email.replace("+", "%2B").replace("@", "%40")
             // Pebble autoescapes `&` in the displayed URI.
             body shouldContain
                 "otpauth://totp/NearYou%20Admin:$account?secret=$secret&amp;issuer=NearYou%20Admin" +

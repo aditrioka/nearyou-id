@@ -1,5 +1,6 @@
 package id.nearyou.app.admin.routes
 
+import id.nearyou.app.LOCAL_KTOR_ENVIRONMENTS
 import id.nearyou.app.admin.ADMIN_TS_FORMAT
 import id.nearyou.app.admin.adminaccounts.Actor
 import id.nearyou.app.admin.adminaccounts.AdminAccountRepository
@@ -78,10 +79,7 @@ fun Route.adminAccounts(
             return@post call.respond(HttpStatusCode.BadRequest, MSG_INVALID_CREATE)
         }
         val minted = EnrollmentTokens.mint()
-        // Argon2id of a random secret nobody keeps: a well-formed PHC string (so a
-        // login verify returns false instead of throwing) that no password matches.
-        val placeholderHash = PasswordHasher.hash(AdminLoginRoutes.generateOpaqueToken())
-        when (val outcome = repo.create(email, displayName, role, placeholderHash, minted.hash, actor)) {
+        when (val outcome = repo.create(email, displayName, role, PLACEHOLDER_PASSWORD_HASH, minted.hash, actor)) {
             is CreateOutcome.Created ->
                 view.respond(call, MSG_CREATED, OneTimeLink(call.enrollmentUrl(minted.token), email, outcome.expiresAt))
             CreateOutcome.DuplicateEmail -> view.respond(call, MSG_DUPLICATE_EMAIL)
@@ -133,7 +131,15 @@ fun Route.adminAccounts(
 
 /** Environments where an admin may be created (design D10): an allowlist, so the
  *  config default `production` — or a misnamed environment — stays guarded. */
-private val ENROLLMENT_ENVIRONMENTS = setOf("test", "dev", "development", "staging")
+private val ENROLLMENT_ENVIRONMENTS = LOCAL_KTOR_ENVIRONMENTS + "staging"
+
+/**
+ * Argon2id of a random secret nobody keeps: a well-formed PHC string (so a login
+ * verify returns false instead of throwing) that no password matches. Hashed once
+ * per process, so a create request does no 19 MiB Argon2id work outside the login
+ * credential gate.
+ */
+private val PLACEHOLDER_PASSWORD_HASH: String by lazy { PasswordHasher.hash(AdminLoginRoutes.generateOpaqueToken()) }
 
 /** CSRF → owner gate; the acting owner with the request's audit context, or null
  *  once a 403 has been sent. */

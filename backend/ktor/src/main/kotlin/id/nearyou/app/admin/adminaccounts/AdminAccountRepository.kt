@@ -25,12 +25,16 @@ import javax.sql.DataSource
  * committing — or rolls back leaving nothing. Nothing here ever DELETEs an
  * `admin_users` row.
  *
- * Every write locks, in one `ORDER BY id … FOR UPDATE` statement, the target, the
- * acting owner and every sign-in-capable owner (active, role `owner`, TOTP
- * enrolled — design D7). Rows are locked in sorted id order, so every transaction
- * takes its locks in the same global order: two owners demoting each other
- * serialize instead of deadlocking, and the second re-reads the committed rows,
- * sees one owner, and gets the in-band last-owner refusal. A pending (unenrolled)
+ * Every write locks, in one `ORDER BY id … FOR NO KEY UPDATE` statement, the
+ * target, the acting owner and every sign-in-capable owner (active, role `owner`,
+ * TOTP enrolled — design D7). Rows are locked in sorted id order, so every
+ * transaction takes its locks in the same global order and concurrent writes
+ * serialize instead of deadlocking. The waiting one re-reads the committed rows:
+ * when two last owners step down together the second sees one owner and gets the
+ * in-band last-owner refusal; when two owners demote each other the second fails
+ * the actor re-check (403). `NO KEY UPDATE` still conflicts with itself but not
+ * with the `KEY SHARE` lock a foreign-key insert takes, so a concurrent login
+ * session or audit row for a locked owner does not wait on it. A pending (unenrolled)
  * owner cannot sign in, so it never counts toward the last-owner guard. The acting
  * owner is re-checked under the lock, so a request already past the route's role
  * gate cannot act after its owner was demoted or deactivated.
@@ -339,7 +343,11 @@ class AdminAccountRepository(
             if (outcome is MutationOutcome.Applied) Commit(outcome) else outcome
         }
 
-    /** Marks a transaction result to commit; any other return value rolls back. */
+    /**
+     * Marks a transaction result to commit; any other return value rolls back. A
+     * success outcome returned WITHOUT this wrapper is silently rolled back while
+     * the caller still sees success, so every write path ends in `Commit(...)`.
+     */
     private class Commit<T>(val value: T)
 
     /**
@@ -378,7 +386,7 @@ class AdminAccountRepository(
               FROM admin_users
              WHERE id = ? OR id = ? OR (role = 'owner' AND is_active AND totp_secret_encrypted IS NOT NULL)
              ORDER BY id
-               FOR UPDATE
+               FOR NO KEY UPDATE
             """.trimIndent(),
         ).use { ps ->
             ps.setObject(1, targetId)

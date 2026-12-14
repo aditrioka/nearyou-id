@@ -320,6 +320,8 @@ class AdminAccountsRouteTest : StringSpec({
             val body = res.bodyAsText()
             val id = track(email.lowercase())
             val link = ENROLL_LINK.find(body).shouldNotBeNull().groupValues[1]
+            // The shared admin timestamp format already ends in " UTC".
+            body shouldNotContain "UTC UTC"
             val row = AdminAccountTestSupport.account(ds, id)!!
             row.email shouldBe email.lowercase()
             row.role shouldBe "moderator"

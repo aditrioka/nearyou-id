@@ -5,6 +5,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
@@ -48,6 +49,31 @@ class SentryErrorCaptureTest : StringSpec({
             event.exceptionTypes shouldContain "IllegalStateException"
             event.exceptionValues shouldContain "synthetic server fault"
             event.hasUser shouldBe false
+        }
+    }
+
+    "a 500 on a parameterized route logs the route template, never the path parameter" {
+        // The admin enrollment token travels in the path (/admin/enroll/{token}); an unhandled
+        // error there (DB down, key provider failure) must not write the live token to the log.
+        val token = "BC116fMTNsAs3SrGotvgxaaqJc88EoZcnLE_6hR0Bow"
+        SentryEventRecorder.start(env = "test").use { recorder ->
+            testApplication {
+                application {
+                    install(ContentNegotiation) { json(AppJson) }
+                    install(CallId) {
+                        retrieveFromHeader(HttpHeaders.XRequestId)
+                        replyToHeader(HttpHeaders.XRequestId)
+                    }
+                    installCallLogging()
+                    installAppStatusPages()
+                    routing { get("/probe/enroll/{token}") { error("synthetic server fault") } }
+                }
+                client.get("/probe/enroll/$token") { header(HttpHeaders.XRequestId, "tpl-456") }
+                    .status shouldBe HttpStatusCode.InternalServerError
+            }
+            val event = recorder.events.single { it.tags["call_id"] == "tpl-456" }
+            event.message shouldBe "event=unhandled_exception method=GET path=/probe/enroll/{token}"
+            event.message shouldNotContain token
         }
     }
 })

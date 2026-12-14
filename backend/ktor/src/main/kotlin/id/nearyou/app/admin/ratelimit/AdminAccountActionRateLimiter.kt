@@ -12,8 +12,9 @@ import javax.sql.DataSource
  *
  * Another instantiation of the audit-log-COUNT soft-cap pattern from
  * [DestructiveActionRateLimiter] (same shape as [ReservedUsernameActionRateLimiter]):
- * `admin_actions_log` is the ledger, the count runs on the mutation's connection,
- * and the same ±1 soft-cap tolerance applies (no `FOR UPDATE` on the ledger).
+ * `admin_actions_log` is the ledger and the count runs on the mutation's connection.
+ * The cap is exact: every caller counts after locking the acting owner's row
+ * (`AdminAccountRepository`), so one owner's concurrent actions count in turn.
  * Independent of the 20/h destructive budget. `admin_account_enrolled` (written by
  * the NEW admin when they complete enrollment) is not counted.
  */

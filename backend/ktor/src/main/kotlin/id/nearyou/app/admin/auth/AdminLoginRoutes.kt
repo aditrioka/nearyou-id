@@ -178,9 +178,9 @@ class AdminLoginRoutes(
             return renderError()
         }
 
-        // totp_secret_missing path: defensive; the bootstrap procedure
-        // produces a non-null totp_secret_encrypted, so this would only
-        // fire on a partially-provisioned admin row.
+        // totp_secret_missing path: a panel-created account that has not
+        // completed its enrollment link (admin-account-management) has no TOTP
+        // secret yet, so it lands here until it enrolls.
         if (admin.totpSecretEncrypted == null) {
             PasswordHasher.verifyAgainstSentinel(password)
             TotpVerifier.verifyAgainstSentinel(totp)
