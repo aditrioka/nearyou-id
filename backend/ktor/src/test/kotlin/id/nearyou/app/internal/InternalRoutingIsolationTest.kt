@@ -22,6 +22,7 @@ import id.nearyou.app.core.domain.oidc.VerifiedClaims
 import id.nearyou.app.image.JdbcOrphanImageCleanupRepository
 import id.nearyou.app.image.OrphanImageCleanupWorker
 import id.nearyou.app.image.orphanImageCleanupRoutes
+import id.nearyou.app.infra.r2.NoOpObjectStore
 import id.nearyou.app.infra.revenuecatapi.NoOpReferralEntitlementGranter
 import id.nearyou.app.notifications.NoopNotificationDispatcher
 import id.nearyou.app.notifications.NotificationEmitter
@@ -107,7 +108,7 @@ class InternalRoutingIsolationTest : StringSpec({
                         NeverCalledVerifier,
                     )
                     retentionCleanupRoutes(
-                        RetentionCleanupWorker(JdbcRetentionCleanupRepository(UnusedDataSource)),
+                        RetentionCleanupWorker(JdbcRetentionCleanupRepository(UnusedDataSource), NoOpObjectStore),
                         NeverCalledVerifier,
                     )
                     orphanImageCleanupRoutes(

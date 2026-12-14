@@ -2,6 +2,8 @@ package id.nearyou.app.admin.retention
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.infra.r2.ObjectStore
+import kotlinx.coroutines.awaitCancellation
 import java.sql.Date
 import java.sql.Timestamp
 import java.sql.Types
@@ -9,6 +11,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 import javax.sql.DataSource
+import kotlin.time.Duration
 
 /**
  * Seeding + cleanup helpers for the `scheduled-retention-cleanup` DB-tagged
@@ -107,16 +110,19 @@ object RetentionCleanupTestSupport {
         userId: UUID,
         createdAt: Instant,
         type: String = "post_liked",
+        targetId: UUID? = null,
     ): UUID {
         val id = UUID.randomUUID()
         dataSource.connection.use { conn ->
             conn.prepareStatement(
-                "INSERT INTO notifications (id, user_id, type, created_at) VALUES (?, ?, ?, ?)",
+                "INSERT INTO notifications (id, user_id, type, created_at, target_type, target_id) VALUES (?, ?, ?, ?, ?, ?)",
             ).use { ps ->
                 ps.setObject(1, id)
                 ps.setObject(2, userId)
                 ps.setString(3, type)
                 ps.setTimestamp(4, Timestamp.from(createdAt))
+                ps.setString(5, targetId?.let { "post" })
+                ps.setObject(6, targetId)
                 ps.executeUpdate()
             }
         }
@@ -204,21 +210,26 @@ object RetentionCleanupTestSupport {
         status: String,
         resolvedAt: Instant?,
         createdAt: Instant = Instant.now(),
+        targetId: UUID = UUID.randomUUID(),
+        targetType: String = "post",
+        trigger: String = "admin_flag",
     ): UUID {
         val id = UUID.randomUUID()
         dataSource.connection.use { conn ->
             conn.prepareStatement(
                 """
                 INSERT INTO moderation_queue (id, target_type, target_id, trigger, status, resolution, created_at, resolved_at)
-                VALUES (?, 'post', ?, 'admin_flag', ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """.trimIndent(),
             ).use { ps ->
                 ps.setObject(1, id)
-                ps.setObject(2, UUID.randomUUID())
-                ps.setString(3, status)
-                ps.setString(4, if (status == "resolved") "keep" else null)
-                ps.setTimestamp(5, Timestamp.from(createdAt))
-                if (resolvedAt != null) ps.setTimestamp(6, Timestamp.from(resolvedAt)) else ps.setNull(6, Types.TIMESTAMP)
+                ps.setString(2, targetType)
+                ps.setObject(3, targetId)
+                ps.setString(4, trigger)
+                ps.setString(5, status)
+                ps.setString(6, if (status == "resolved") "keep" else null)
+                ps.setTimestamp(7, Timestamp.from(createdAt))
+                if (resolvedAt != null) ps.setTimestamp(8, Timestamp.from(resolvedAt)) else ps.setNull(8, Types.TIMESTAMP)
                 ps.executeUpdate()
             }
         }
@@ -232,25 +243,331 @@ object RetentionCleanupTestSupport {
         status: String,
         reviewedAt: Instant?,
         createdAt: Instant = Instant.now(),
+        targetType: String = "post",
+        targetId: UUID = UUID.randomUUID(),
     ): UUID {
         val id = UUID.randomUUID()
         dataSource.connection.use { conn ->
             conn.prepareStatement(
                 """
                 INSERT INTO reports (id, reporter_id, target_type, target_id, reason_category, status, created_at, reviewed_at)
-                VALUES (?, ?, 'post', ?, 'spam', ?, ?, ?)
+                VALUES (?, ?, ?, ?, 'spam', ?, ?, ?)
                 """.trimIndent(),
             ).use { ps ->
                 ps.setObject(1, id)
                 ps.setObject(2, reporterId)
-                ps.setObject(3, UUID.randomUUID())
-                ps.setString(4, status)
-                ps.setTimestamp(5, Timestamp.from(createdAt))
-                if (reviewedAt != null) ps.setTimestamp(6, Timestamp.from(reviewedAt)) else ps.setNull(6, Types.TIMESTAMP)
+                ps.setString(3, targetType)
+                ps.setObject(4, targetId)
+                ps.setString(5, status)
+                ps.setTimestamp(6, Timestamp.from(createdAt))
+                if (reviewedAt != null) ps.setTimestamp(7, Timestamp.from(reviewedAt)) else ps.setNull(7, Types.TIMESTAMP)
                 ps.executeUpdate()
             }
         }
         return id
+    }
+
+    // ----- posts / post_edits / chat / image / export seeds (#548 sweeps) -----
+
+    /**
+     * Seed a `posts` row at deep-ocean coords `(-10.5, 105.0)` (no kabupaten polygon, far from
+     * the timeline suites' Jakarta point). [deletedAt] NULL = live. Live rows are removed by
+     * [cleanup] in the test's own `finally`, so the location-agnostic Global timeline suite never
+     * sees them.
+     */
+    fun seedPost(
+        dataSource: DataSource,
+        authorId: UUID,
+        deletedAt: Instant?,
+        createdAt: Instant = Instant.now(),
+        imageId: String? = null,
+    ): UUID {
+        val id = UUID.randomUUID()
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(
+                """
+                INSERT INTO posts (id, author_id, content, display_location, actual_location, image_id, created_at, deleted_at)
+                VALUES (?, ?, 'rc post',
+                  ST_SetSRID(ST_MakePoint(105.0, -10.5), 4326)::geography,
+                  ST_SetSRID(ST_MakePoint(105.0, -10.5), 4326)::geography,
+                  ?, ?, ?)
+                """.trimIndent(),
+            ).use { ps ->
+                ps.setObject(1, id)
+                ps.setObject(2, authorId)
+                if (imageId != null) ps.setString(3, imageId) else ps.setNull(3, Types.VARCHAR)
+                ps.setTimestamp(4, Timestamp.from(createdAt))
+                if (deletedAt != null) ps.setTimestamp(5, Timestamp.from(deletedAt)) else ps.setNull(5, Types.TIMESTAMP)
+                ps.executeUpdate()
+            }
+        }
+        return id
+    }
+
+    fun seedReply(
+        dataSource: DataSource,
+        postId: UUID,
+        authorId: UUID,
+        deletedAt: Instant? = null,
+    ): UUID {
+        val id = UUID.randomUUID()
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(
+                "INSERT INTO post_replies (id, post_id, author_id, content, deleted_at) VALUES (?, ?, ?, 'rc reply', ?)",
+            ).use { ps ->
+                ps.setObject(1, id)
+                ps.setObject(2, postId)
+                ps.setObject(3, authorId)
+                ps.setTimestamp(4, deletedAt?.let { Timestamp.from(it) })
+                ps.executeUpdate()
+            }
+        }
+        return id
+    }
+
+    fun seedLike(
+        dataSource: DataSource,
+        postId: UUID,
+        userId: UUID,
+    ) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("INSERT INTO post_likes (post_id, user_id) VALUES (?, ?)").use { ps ->
+                ps.setObject(1, postId)
+                ps.setObject(2, userId)
+                ps.executeUpdate()
+            }
+        }
+    }
+
+    /** Seed a `post_edits` (pre-edit snapshot) row at an explicit [editedAt]. */
+    fun seedPostEdit(
+        dataSource: DataSource,
+        postId: UUID,
+        editedBy: UUID,
+        editedAt: Instant,
+    ): UUID {
+        val id = UUID.randomUUID()
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(
+                """
+                INSERT INTO post_edits (id, post_id, content_snapshot, location_snapshot, edited_at, edited_by)
+                VALUES (?, ?, 'rc before', ST_SetSRID(ST_MakePoint(105.0, -10.5), 4326)::geography, ?, ?)
+                """.trimIndent(),
+            ).use { ps ->
+                ps.setObject(1, id)
+                ps.setObject(2, postId)
+                ps.setTimestamp(3, Timestamp.from(editedAt))
+                ps.setObject(4, editedBy)
+                ps.executeUpdate()
+            }
+        }
+        return id
+    }
+
+    private const val CHAT_SNAPSHOT_JSON =
+        """{"authorUsername":"rc","authorDisplayName":"RC","content":"rc post","cityName":null,""" +
+            """"createdAt":"2026-01-01T00:00:00Z","editedAt":null}"""
+
+    /** Seed a conversation (created by [senderId]) holding one message that embeds a post share. */
+    fun seedChatEmbed(
+        dataSource: DataSource,
+        senderId: UUID,
+        postId: UUID,
+        postEditId: UUID? = null,
+    ): UUID {
+        val conversationId = UUID.randomUUID()
+        val id = UUID.randomUUID()
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("INSERT INTO conversations (id, created_by) VALUES (?, ?)").use { ps ->
+                ps.setObject(1, conversationId)
+                ps.setObject(2, senderId)
+                ps.executeUpdate()
+            }
+            conn.prepareStatement(
+                """
+                INSERT INTO chat_messages (id, conversation_id, sender_id, embedded_post_id, embedded_post_edit_id, embedded_post_snapshot)
+                VALUES (?, ?, ?, ?, ?, ?::jsonb)
+                """.trimIndent(),
+            ).use { ps ->
+                ps.setObject(1, id)
+                ps.setObject(2, conversationId)
+                ps.setObject(3, senderId)
+                ps.setObject(4, postId)
+                if (postEditId != null) ps.setObject(5, postEditId) else ps.setNull(5, Types.OTHER)
+                ps.setString(6, CHAT_SNAPSHOT_JSON)
+                ps.executeUpdate()
+            }
+        }
+        return id
+    }
+
+    /** The embed columns of one chat message: (embedded_post_id, embedded_post_edit_id, snapshot JSON). */
+    data class ChatEmbed(
+        val postId: UUID?,
+        val postEditId: UUID?,
+        val snapshotJson: String?,
+    )
+
+    fun chatEmbed(
+        dataSource: DataSource,
+        messageId: UUID,
+    ): ChatEmbed? =
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(
+                "SELECT embedded_post_id, embedded_post_edit_id, embedded_post_snapshot::text FROM chat_messages WHERE id = ?",
+            ).use { ps ->
+                ps.setObject(1, messageId)
+                ps.executeQuery().use { rs ->
+                    if (!rs.next()) {
+                        null
+                    } else {
+                        ChatEmbed(
+                            postId = rs.getObject(1, UUID::class.java),
+                            postEditId = rs.getObject(2, UUID::class.java),
+                            snapshotJson = rs.getString(3),
+                        )
+                    }
+                }
+            }
+        }
+
+    fun seedImageUpload(
+        dataSource: DataSource,
+        cfImageId: String,
+        uploaderId: UUID,
+    ) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(
+                "INSERT INTO image_uploads (cf_image_id, uploader_user_id, status) VALUES (?, ?, 'attached')",
+            ).use { ps ->
+                ps.setString(1, cfImageId)
+                ps.setObject(2, uploaderId)
+                ps.executeUpdate()
+            }
+        }
+    }
+
+    fun imageUploadStatus(
+        dataSource: DataSource,
+        cfImageId: String,
+    ): String? =
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("SELECT status FROM image_uploads WHERE cf_image_id = ?").use { ps ->
+                ps.setString(1, cfImageId)
+                ps.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+            }
+        }
+
+    /** Seed a `data_export_requests` row with an explicit status, deadline and object key. */
+    fun seedExportRequest(
+        dataSource: DataSource,
+        userId: UUID,
+        status: String,
+        downloadExpiresAt: Instant?,
+        objectKey: String?,
+    ): UUID {
+        val id = UUID.randomUUID()
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(
+                """
+                INSERT INTO data_export_requests (id, user_id, status, download_expires_at, r2_object_key)
+                VALUES (?, ?, ?, ?, ?)
+                """.trimIndent(),
+            ).use { ps ->
+                ps.setObject(1, id)
+                ps.setObject(2, userId)
+                ps.setString(3, status)
+                if (downloadExpiresAt != null) ps.setTimestamp(4, Timestamp.from(downloadExpiresAt)) else ps.setNull(4, Types.TIMESTAMP)
+                if (objectKey != null) ps.setString(5, objectKey) else ps.setNull(5, Types.VARCHAR)
+                ps.executeUpdate()
+            }
+        }
+        return id
+    }
+
+    /** (status, r2_object_key) of one export request. */
+    fun exportRow(
+        dataSource: DataSource,
+        id: UUID,
+    ): Pair<String, String?> =
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("SELECT status, r2_object_key FROM data_export_requests WHERE id = ?").use { ps ->
+                ps.setObject(1, id)
+                ps.executeQuery().use { rs ->
+                    check(rs.next()) { "no export row $id" }
+                    rs.getString(1) to rs.getString(2)
+                }
+            }
+        }
+
+    /** The edited-indicator source (`POST_EDITED_AT_SQL`): NULL once a post has no edit rows. */
+    fun maxEditedAt(
+        dataSource: DataSource,
+        postId: UUID,
+    ): Instant? =
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = ?").use { ps ->
+                ps.setObject(1, postId)
+                ps.executeQuery().use { rs ->
+                    rs.next()
+                    rs.getTimestamp(1)?.toInstant()
+                }
+            }
+        }
+
+    fun postExists(
+        dataSource: DataSource,
+        id: UUID,
+    ): Boolean = rowExists(dataSource, "SELECT 1 FROM posts WHERE id = ?", id)
+
+    fun replyExists(
+        dataSource: DataSource,
+        id: UUID,
+    ): Boolean = rowExists(dataSource, "SELECT 1 FROM post_replies WHERE id = ?", id)
+
+    fun likeExists(
+        dataSource: DataSource,
+        postId: UUID,
+    ): Boolean = rowExists(dataSource, "SELECT 1 FROM post_likes WHERE post_id = ?", postId)
+
+    fun postEditExists(
+        dataSource: DataSource,
+        id: UUID,
+    ): Boolean = rowExists(dataSource, "SELECT 1 FROM post_edits WHERE id = ?", id)
+
+    /**
+     * Records every delete; a key in [failingKeys] throws instead (the per-row failure path).
+     * [configured] = false mimics the unconfigured `NoOpObjectStore`. [journal], when given,
+     * gets `delete` appended per attempt (the worker call-order test). A key in
+     * [hangingKeys] never returns (the delete-timeout path).
+     */
+    class FakeObjectStore(
+        private val configured: Boolean = true,
+        private val failingKeys: Set<String> = emptySet(),
+        private val journal: MutableList<String>? = null,
+        private val hangingKeys: Set<String> = emptySet(),
+    ) : ObjectStore {
+        val deletedKeys = mutableListOf<String>()
+
+        override fun isConfigured(): Boolean = configured
+
+        override suspend fun put(
+            key: String,
+            bytes: ByteArray,
+            contentType: String,
+        ) = Unit
+
+        override suspend fun presignedGetUrl(
+            key: String,
+            ttl: Duration,
+        ): String = "https://fake.r2.example/$key"
+
+        override suspend fun delete(key: String) {
+            journal?.add("delete")
+            if (key in hangingKeys) awaitCancellation()
+            check(key !in failingKeys) { "simulated object-store delete failure" }
+            deletedKeys += key
+        }
     }
 
     fun refreshTokenExists(
@@ -335,6 +652,22 @@ object RetentionCleanupTestSupport {
         if (userIds.isEmpty()) return
         dataSource.connection.use { conn ->
             val arr = conn.createArrayOf("uuid", userIds.toTypedArray())
+            // Content rows first: posts.author_id and post_edits.edited_by are RESTRICT. Deleting
+            // a post cascades its likes / replies / edits; chat messages go with their conversation.
+            listOf(
+                "DELETE FROM chat_messages WHERE sender_id = ANY(?)",
+                "DELETE FROM conversations WHERE created_by = ANY(?)",
+                "DELETE FROM post_replies WHERE author_id = ANY(?)",
+                "DELETE FROM post_edits WHERE edited_by = ANY(?)",
+                "DELETE FROM posts WHERE author_id = ANY(?)",
+                "DELETE FROM image_uploads WHERE uploader_user_id = ANY(?)",
+                "DELETE FROM data_export_requests WHERE user_id = ANY(?)",
+            ).forEach { sql ->
+                conn.prepareStatement(sql).use { ps ->
+                    ps.setArray(1, arr)
+                    ps.executeUpdate()
+                }
+            }
             conn.prepareStatement("DELETE FROM refresh_tokens WHERE user_id = ANY(?)").use { ps ->
                 ps.setArray(1, arr)
                 ps.executeUpdate()

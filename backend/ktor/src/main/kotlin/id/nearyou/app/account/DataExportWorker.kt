@@ -6,6 +6,7 @@ import id.nearyou.app.infra.resend.EmailSender
 import id.nearyou.app.infra.resend.SendResult
 import id.nearyou.app.notifications.NotificationEmitter
 import id.nearyou.data.repository.NotificationType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -127,12 +128,15 @@ class DataExportWorker(
         val claim = requests.claimPending(requestId) ?: return DataExportProcessOutcome.SKIPPED
 
         // --- gather + serialize + upload: failure here → soft `failed` --------
+        var uploadedKey: String? = null
         val readyState =
             try {
                 val generatedAt = Instant.now()
                 val bundle = gather.gather(claim.userId)
                 val archive = archiveService.serialize(bundle, generatedAt)
                 val objectKey = "exports/${claim.userId}/$requestId.zip"
+                // Set before the upload: a put that errors may still have stored the object.
+                uploadedKey = objectKey
                 objectStore.put(objectKey, archive.bytes, archive.contentType)
                 val signedUrl = objectStore.presignedGetUrl(objectKey, 24.hours)
                 val expiresAt = requests.setReady(requestId, objectKey)
@@ -141,6 +145,10 @@ class DataExportWorker(
                 markFailed(requestId, "object_store_unconfigured", e)
                 return DataExportProcessOutcome.FAILED
             } catch (e: Exception) {
+                // A `failed` row never reaches the retention sweep, so an archive uploaded
+                // (or possibly uploaded) before the failure would stay in storage for good:
+                // delete it now (#548). Deleting a key that never landed is a no-op.
+                uploadedKey?.let { discardOrphanedArchive(requestId, it) }
                 markFailed(requestId, "gather_or_upload_failed", e)
                 return DataExportProcessOutcome.FAILED
             }
@@ -157,6 +165,20 @@ class DataExportWorker(
             claim.userId,
         )
         return DataExportProcessOutcome.READY
+    }
+
+    /** Best-effort delete of an archive whose request is about to be marked `failed`. */
+    private suspend fun discardOrphanedArchive(
+        requestId: UUID,
+        objectKey: String,
+    ) {
+        try {
+            objectStore.delete(objectKey)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.warn("event=data_export_orphan_delete_failed request_id={} error_class={}", requestId, e::class.simpleName)
+        }
     }
 
     private suspend fun markFailed(

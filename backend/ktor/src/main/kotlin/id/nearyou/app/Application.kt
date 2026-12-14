@@ -509,10 +509,6 @@ fun Application.module() {
     val accountDeletionRepository = AccountDeletionRepository(dataSource, dbDispatchers.db)
     val accountDeletionService = AccountDeletionService(accountDeletionRepository)
     val accountHardDeleteWorker = AccountHardDeleteWorker(dataSource, dbDispatchers.db)
-    // scheduled-retention-cleanup: daily Cloud-Scheduler worker (→ /internal/cleanup)
-    // running the three retention sweeps (refresh_tokens / notifications / user_fcm_tokens).
-    val retentionCleanupRepository = JdbcRetentionCleanupRepository(dataSource, dbDispatchers.db)
-    val retentionCleanupWorker = RetentionCleanupWorker(retentionCleanupRepository)
 
     // auth-login-anomaly-detection: periodic Cloud-Scheduler worker (→ /internal/login-anomaly-check)
     // flagging per-user login-source spread (> 5 distinct /24 subnets in 1h over login_events)
@@ -543,6 +539,10 @@ fun Application.module() {
     val dataExportGatherRepository = DataExportGatherRepository(dataSource, peerIdHasher, dbDispatchers.db)
     val dataExportArchiveService = DataExportArchiveService()
     val dataExportService = DataExportService(dataExportRequestRepository, objectStore)
+    // scheduled-retention-cleanup: the /internal/cleanup sweeps. Takes the export ObjectStore
+    // because it also removes expired export archives (#548); built after objectStore.
+    val retentionCleanupRepository = JdbcRetentionCleanupRepository(dataSource, dbDispatchers.db)
+    val retentionCleanupWorker = RetentionCleanupWorker(retentionCleanupRepository, objectStore)
 
     val reservedUsernames: ReservedUsernameRepository = JdbcReservedUsernameRepository(dataSource)
     // Real username_history binding (premium-username-customization) — shared by

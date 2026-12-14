@@ -535,6 +535,41 @@ class CsamDetectionServiceTest : StringSpec({
         audit.afterState.shouldNotBeNull() shouldContain "\"affected_post_id\": \"$affectedPost\""
     }
 
+    "#548 an image post the retention purge already removed resolves no affected post; the uploader is still banned" {
+        val uploader = seedUser()
+        val cfImageId = "$runTag-img-purged"
+        seedImageUpload(cfImageId, uploader)
+        val purgedPost = seedPost(uploader, imageId = cfImageId)
+        val hash = "$runTag-hash-purged"
+        // The soft-deleted post purge hard-deleted the row; the image_uploads ledger row stays.
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("DELETE FROM posts WHERE id = ?").use { ps ->
+                ps.setObject(1, purgedPost)
+                ps.executeUpdate()
+            }
+        }
+
+        val result =
+            service.handleDetection(
+                input(
+                    cfImageId,
+                    hash,
+                    CsamDetectionService.Source.CF_WORKER,
+                    SuspensionUnbanWorker.SYSTEM_ACTOR_ID,
+                    cfMatchId = "$runTag-cf-purged",
+                ),
+            )
+
+        result.uploaderResolved shouldBe true
+        result.newlyBanned shouldBe true
+        UserModerationTestSupport.loadAction(dataSource, uploader).banOrigin shouldBe "csam"
+        result.affectedPostId.shouldBeNull()
+        moderationQueueCount(purgedPost) shouldBe 0
+        archiveCount(hash) shouldBe 1
+        val audit = csamAuditRows(uploader).single()
+        audit.afterState.shouldNotBeNull() shouldContain "\"affected_post_id\": null"
+    }
+
     "7.7 ledger-miss — cfImageId absent from image_uploads → archive only, no throw, uploaderResolved=false" {
         val cfImageId = "$runTag-img-77-absent" // no image_uploads row seeded
         val hash = "$runTag-hash-77"

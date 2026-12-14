@@ -10,6 +10,8 @@ import id.nearyou.app.infra.r2.ObjectStore
 import id.nearyou.app.infra.repo.JdbcUserRepository
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -33,6 +35,7 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 
 private fun hikari(): HikariDataSource {
     val config =
@@ -46,8 +49,13 @@ private fun hikari(): HikariDataSource {
     return HikariDataSource(config)
 }
 
-/** Deterministic ObjectStore so the GET ready-path presigns a known URL with no R2. */
+/**
+ * Deterministic ObjectStore so the GET ready-path presigns a known URL with no R2. Records
+ * every presign's key + TTL so the window clamp is assertable.
+ */
 private class FakeObjectStore(private val configured: Boolean = true) : ObjectStore {
+    val presigns = java.util.concurrent.CopyOnWriteArrayList<Pair<String, Duration>>()
+
     override fun isConfigured(): Boolean = configured
 
     override suspend fun put(
@@ -59,7 +67,10 @@ private class FakeObjectStore(private val configured: Boolean = true) : ObjectSt
     override suspend fun presignedGetUrl(
         key: String,
         ttl: Duration,
-    ): String = "https://fake.r2.example/$key?sig=test"
+    ): String {
+        presigns += key to ttl
+        return "https://fake.r2.example/$key?sig=test"
+    }
 
     override suspend fun delete(key: String) = Unit
 }
@@ -72,6 +83,8 @@ private class FakeObjectStore(private val configured: Boolean = true) : ObjectSt
  *  - 8.3 GET /api/v1/account/export — pending; ready + downloadExpiresAt + downloadUrl;
  *    no-export ("none"); no cross-user leak of state/key/URL.
  *  - 8.10 GET on a past-deadline ready row reports "expired" with no fresh durable URL.
+ *  - #548 the presigned URL never outlives the 24-hour window; an archive the retention
+ *    sweep removed (persisted `expired`, NULL key) reads as expired with no URL.
  */
 @Tags("database")
 class AccountDataExportRoutesTest : StringSpec({
@@ -80,7 +93,8 @@ class AccountDataExportRoutesTest : StringSpec({
     val keys = RsaKeyLoader(TestKeys.freshEncodedPemPrivateKey(), kid = "test-data-export")
     val jwtIssuer = JwtIssuer(keys)
     val users = JdbcUserRepository(dataSource)
-    val service = DataExportService(DataExportRequestRepository(dataSource), FakeObjectStore())
+    val objectStore = FakeObjectStore()
+    val service = DataExportService(DataExportRequestRepository(dataSource), objectStore)
 
     val seeded = mutableListOf<UUID>()
 
@@ -316,5 +330,53 @@ class AccountDataExportRoutesTest : StringSpec({
             // Past the deadline the service derives EXPIRED → it does NOT re-presign a fresh URL.
             (Json.parseToJsonElement(body).jsonObject["downloadUrl"] == null) shouldBe true
         }
+    }
+
+    // ---- #548 window clamp + removed archive -----------------------------
+
+    "#548 GET presigns a URL that never outlives the download window" {
+        val u = seedUser()
+        val key = "exports/${u.id}/clamp.zip"
+        seedRow(u.id, "ready", downloadExpiresAt = Instant.now().plus(2, ChronoUnit.HOURS), r2ObjectKey = key)
+        withApp {
+            val (status, body) = getExport(u.token)
+            status shouldBe HttpStatusCode.OK
+            field(body, "status") shouldBe "ready"
+            field(body, "downloadUrl") shouldBe "https://fake.r2.example/$key?sig=test"
+        }
+        val ttl = objectStore.presigns.last { it.first == key }.second
+        (ttl > Duration.ZERO) shouldBe true
+        (ttl <= 2.hours) shouldBe true
+    }
+
+    "#548 the presign TTL never exceeds 24 hours" {
+        val u = seedUser()
+        val key = "exports/${u.id}/cap.zip"
+        seedRow(u.id, "ready", downloadExpiresAt = Instant.now().plus(30, ChronoUnit.HOURS), r2ObjectKey = key)
+        service.status(u.id).shouldNotBeNull().downloadUrl.shouldNotBeNull()
+        objectStore.presigns.last { it.first == key }.second shouldBe 24.hours
+    }
+
+    "#548 a ready request with under one second left gets no URL" {
+        val u = seedUser()
+        val key = "exports/${u.id}/floor.zip"
+        // Read straight through the service (no app boot) so the read lands inside the window.
+        seedRow(u.id, "ready", downloadExpiresAt = Instant.now().plusMillis(900), r2ObjectKey = key)
+        val view = service.status(u.id).shouldNotBeNull()
+        view.status shouldBe DataExportStatus.READY
+        view.downloadUrl.shouldBeNull()
+        objectStore.presigns.none { it.first == key } shouldBe true
+    }
+
+    "#548 GET on an archive the retention sweep removed reports expired with no URL" {
+        val u = seedUser()
+        seedRow(u.id, "expired", downloadExpiresAt = Instant.now().minus(1, ChronoUnit.DAYS), r2ObjectKey = null)
+        withApp {
+            val (status, body) = getExport(u.token)
+            status shouldBe HttpStatusCode.OK
+            field(body, "status") shouldBe "expired"
+            (Json.parseToJsonElement(body).jsonObject["downloadUrl"] == null) shouldBe true
+        }
+        objectStore.presigns.none { it.first.contains(u.id.toString()) } shouldBe true
     }
 })

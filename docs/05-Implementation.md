@@ -376,7 +376,7 @@ UPDATE posts SET deleted_at = NOW()
  WHERE id = :post_id AND author_id = :caller AND deleted_at IS NULL;
 ```
 
-The route answers `204` whatever the row count (another user's post, an already-deleted post and an unknown id are silent no-ops — anti-enumeration, the own-reply DELETE precedent); the `deleted_at IS NULL` guard keeps the first timestamp on a repeat. No rate limit, no `admin_actions_log` row. The row, its `post_edits`, `reports` and `moderation_queue` rows stay for admin moderation until the retention sweep; every user-facing read already excludes it through `visible_posts` / `deleted_at IS NULL`.
+The route answers `204` whatever the row count (another user's post, an already-deleted post and an unknown id are silent no-ops — anti-enumeration, the own-reply DELETE precedent); the `deleted_at IS NULL` guard keeps the first timestamp on a repeat. No rate limit, no `admin_actions_log` row. The row, its `post_edits`, `reports` and `moderation_queue` rows stay for admin moderation until the `/internal/cleanup` retention sweep hard-deletes the post 30 days after `deleted_at` (its likes, replies and `post_edits` cascade; `reports` / `moderation_queue` rows keep their own 1-year clock; a **pending** report, or a pending moderation-queue row other than `csam_detected`, on the post or one of its replies holds it); every user-facing read already excludes it through `visible_posts` / `deleted_at IS NULL`.
 
 **`image_uploads` ownership ledger** (V26, `premium-image-upload-pipeline`): one row per image stored in Cloudflare Images — `cf_image_id TEXT PRIMARY KEY`, `uploader_user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE`, `created_at`, `safe_search_adult|violence|racy TEXT` (the Vision `Likelihood` enum name), `status TEXT CHECK (status IN ('uploaded','attached'))`. Binds each Cloudflare image to its uploader so `POST /api/v1/posts` can authorize the `image_id` attach (the otherwise-free-text `posts.image_id`); also the linkage point for the deferred CSAM subsystem, and the ledger the `orphan-image-cleanup` daily sweep (`POST /internal/cleanup-orphan-images`) scans — `status = 'uploaded'` rows older than 24h are deleted from Cloudflare Images together with their ledger rows. Daily quota/throttle live in Redis (rate-limit infra), not a count on this table. Indexed `(uploader_user_id, created_at DESC)`.
 
@@ -438,7 +438,7 @@ CREATE UNIQUE INDEX post_edits_temporal_idx ON post_edits(post_id, edited_at);
 CREATE INDEX post_edits_post_id_idx ON post_edits(post_id, edited_at DESC);
 ```
 
-Append-only: each edit inserts a new row with the **before-edit** snapshot, ordered by `edited_at DESC`. Retention until parent post hard-delete (cascade). Version label = `ROW_NUMBER() OVER (PARTITION BY post_id ORDER BY edited_at)` rendered as "Versi ke-N".
+Append-only: each edit inserts a new row with the **before-edit** snapshot, ordered by `edited_at DESC`. Retention: 1 year after `edited_at` (the `/internal/cleanup` sweep; held while the post is under moderation, as for the post purge), or sooner when the parent post is hard-deleted (cascade). Version label = `ROW_NUMBER() OVER (PARTITION BY post_id ORDER BY edited_at)` rendered as "Versi ke-N".
 
 ### Transactional Atomicity (mandatory)
 
@@ -739,9 +739,9 @@ CREATE INDEX data_export_requests_user_recent_idx
     ON data_export_requests(user_id, requested_at DESC);
 ```
 
-- **Status state machine**: `pending` → `processing` (worker claims via an optimistic `UPDATE … WHERE status='pending'` affected-rows guard, so concurrent worker invocations never double-process) → `ready` (archive uploaded, 24h signed URL issued, `data_export_ready` notification emitted, best-effort Resend email sent) → `expired` (derived once `download_expires_at` passes) | `failed` (gather/upload error after retries; `attempt_count++`).
+- **Status state machine**: `pending` → `processing` (worker claims via an optimistic `UPDATE … WHERE status='pending'` affected-rows guard, so concurrent worker invocations never double-process) → `ready` (archive uploaded, 24h signed URL issued, `data_export_ready` notification emitted, best-effort Resend email sent) → `expired` (derived on read once `download_expires_at` passes; persisted, with `r2_object_key` nulled, when the `/internal/cleanup` retention sweep deletes the archive object) | `failed` (gather/upload error after retries; `attempt_count++`).
 - **Structural idempotency**: `data_export_requests_one_active_idx` permits only one `pending|processing` row per user — a second enqueue raises a unique-violation the route maps to "return the existing request". A `ready`/`expired`/`failed` row does NOT block a fresh request.
-- **Delivery**: the in-app `data_export_ready` notification is the **durable** channel; the Resend email is best-effort and a send failure on an already-`ready` export does NOT revert it. Signed-URL TTL 24h; an R2 object-lifecycle rule deletes the export object after the window.
+- **Delivery**: the in-app `data_export_ready` notification is the **durable** channel; the Resend email is best-effort and a send failure on an already-`ready` export does NOT revert it. Signed-URL TTL 24h, and a re-read presigns only the time left in that window; the `/internal/cleanup` retention sweep deletes the export object after the window (no R2 lifecycle rule is relied on).
 - Both partial-index `WHERE` clauses filter on `status` only — `NOW()`-free (the partial-index invariant).
 
 ---

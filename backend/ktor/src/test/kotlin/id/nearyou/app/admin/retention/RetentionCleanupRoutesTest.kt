@@ -10,18 +10,25 @@ import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.FakeObjectStore
 import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.cleanup
 import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.deleteRows
+import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.exportRow
 import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.fcmTokenExists
 import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.hikari
 import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.moderationQueueRowExists
 import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.notificationExists
+import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.postEditExists
+import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.postExists
 import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.refreshTokenExists
 import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.reportExists
+import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.seedExportRequest
 import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.seedFcmToken
 import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.seedLoginEvent
 import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.seedModerationQueueRow
 import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.seedNotification
+import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.seedPost
+import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.seedPostEdit
 import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.seedRefreshToken
 import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.seedReport
 import id.nearyou.app.admin.retention.RetentionCleanupTestSupport.seedUser
@@ -65,6 +72,7 @@ import java.security.interfaces.RSAPublicKey
 import java.sql.SQLTimeoutException
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.UUID
 import ch.qos.logback.classic.Logger as LogbackLogger
 import java.util.Date as UtilDate
 
@@ -104,7 +112,7 @@ private fun rcSignedJwt(
 
 /**
  * Route-level tests for [retentionCleanupRoutes] — the endpoint contract (200 +
- * the seven per-sweep counts), all-zero idempotency, the single structured INFO
+ * the ten per-sweep counts), all-zero idempotency, the single structured INFO
  * log, the unauthenticated 401 with no deletions, the sibling-non-capture
  * (`/internal/revenuecat-webhook` is NOT 401'd by this gate), and the sanitized
  * classified-500. Real-Postgres (`@Tags("database")`), mirroring
@@ -121,7 +129,7 @@ class RetentionCleanupRoutesTest : StringSpec({
 
     val dataSource = autoClose(hikari())
     val repository = JdbcRetentionCleanupRepository(dataSource)
-    val worker = RetentionCleanupWorker(repository)
+    val worker = RetentionCleanupWorker(repository, FakeObjectStore())
     val (pubKey, privKey) = rcKeypair()
     val verifier: OidcTokenVerifier =
         GoogleOidcTokenVerifier(
@@ -200,6 +208,10 @@ class RetentionCleanupRoutesTest : StringSpec({
         val challenge = seedWebauthnChallenge(dataSource, expiresAt = Instant.now().minus(2, ChronoUnit.DAYS))
         val mod = seedModerationQueueRow(dataSource, status = "resolved", resolvedAt = Instant.now().minus(400, ChronoUnit.DAYS))
         val rep = seedReport(dataSource, u, status = "actioned", reviewedAt = Instant.now().minus(400, ChronoUnit.DAYS))
+        val post = seedPost(dataSource, u, deletedAt = Instant.now().minus(31, ChronoUnit.DAYS))
+        val live = seedPost(dataSource, u, deletedAt = null)
+        val edit = seedPostEdit(dataSource, live, u, editedAt = Instant.now().minus(400, ChronoUnit.DAYS))
+        val export = seedExportRequest(dataSource, u, "ready", Instant.now().minus(1, ChronoUnit.HOURS), "exports/rc_$t/route.zip")
         try {
             withRoute {
                 val resp =
@@ -215,6 +227,9 @@ class RetentionCleanupRoutesTest : StringSpec({
                 body shouldContain "\"webauthn_challenges_deleted\":1"
                 body shouldContain "\"moderation_queue_deleted\":1"
                 body shouldContain "\"reports_deleted\":1"
+                body shouldContain "\"posts_deleted\":1"
+                body shouldContain "\"post_edits_deleted\":1"
+                body shouldContain "\"export_archives_deleted\":1"
             }
             refreshTokenExists(dataSource, rt) shouldBe false
             notificationExists(dataSource, n) shouldBe false
@@ -222,6 +237,9 @@ class RetentionCleanupRoutesTest : StringSpec({
             webauthnChallengeExists(dataSource, challenge) shouldBe false
             moderationQueueRowExists(dataSource, mod) shouldBe false
             reportExists(dataSource, rep) shouldBe false
+            postExists(dataSource, post) shouldBe false
+            postEditExists(dataSource, edit) shouldBe false
+            exportRow(dataSource, export) shouldBe ("expired" to null)
         } finally {
             deleteRows(dataSource, "admin_webauthn_challenges", listOf(challenge))
             deleteRows(dataSource, "moderation_queue", listOf(mod))
@@ -248,10 +266,51 @@ class RetentionCleanupRoutesTest : StringSpec({
             body shouldContain "\"webauthn_challenges_deleted\":0"
             body shouldContain "\"moderation_queue_deleted\":0"
             body shouldContain "\"reports_deleted\":0"
+            body shouldContain "\"posts_deleted\":0"
+            body shouldContain "\"post_edits_deleted\":0"
+            body shouldContain "\"export_archives_deleted\":0"
         }
     }
 
-    "exactly one structured INFO log line with the seven counts + duration" {
+    "a failed object delete still responds 200, leaves that row for the next run, and logs WARN without the key" {
+        val token = rcSignedJwt(privKey, pubKey)
+        val t = tag()
+        val u = seedUser(dataSource, t)
+        val badKey = "exports/rc_$t/route-bad.zip"
+        val goodKey = "exports/rc_$t/route-good.zip"
+        val bad = seedExportRequest(dataSource, u, "ready", Instant.now().minus(2, ChronoUnit.HOURS), badKey)
+        val good = seedExportRequest(dataSource, u, "ready", Instant.now().minus(1, ChronoUnit.HOURS), goodKey)
+        val store = FakeObjectStore(failingKeys = setOf(badKey))
+        try {
+            withLogCapture("id.nearyou.app.admin.retention.RetentionCleanupWorker") { appender ->
+                withRoute(customWorker = RetentionCleanupWorker(repository, store)) {
+                    val resp =
+                        client.post("/internal/cleanup") {
+                            header(HttpHeaders.Authorization, "Bearer $token")
+                        }
+                    resp.status shouldBe HttpStatusCode.OK
+                    resp.bodyAsText() shouldContain "\"export_archives_deleted\":${store.deletedKeys.size}"
+                }
+                val warns =
+                    appender.list.filter { it.level == Level.WARN }
+                        .map { it.formattedMessage }
+                        .filter { it.contains("event=retention_export_archive_delete_failed") }
+                warns.size shouldBe 1
+                appender.list.single { it.level == Level.INFO && it.formattedMessage.contains("event=retention_cleanup") }
+                    .formattedMessage shouldContain "export_archive_delete_failures=1"
+                appender.list.map { it.formattedMessage }.forEach { msg ->
+                    msg shouldNotContain badKey
+                    msg shouldNotContain "exports/"
+                }
+            }
+            exportRow(dataSource, bad) shouldBe ("ready" to badKey)
+            exportRow(dataSource, good) shouldBe ("expired" to null)
+        } finally {
+            cleanup(dataSource, listOf(u))
+        }
+    }
+
+    "exactly one structured INFO log line with the ten counts + duration" {
         val token = rcSignedJwt(privKey, pubKey)
         worker.execute()
         withLogCapture("id.nearyou.app.admin.retention.RetentionCleanupWorker") { appender ->
@@ -275,6 +334,11 @@ class RetentionCleanupRoutesTest : StringSpec({
             msg shouldContain "webauthn_challenges_deleted="
             msg shouldContain "moderation_queue_deleted="
             msg shouldContain "reports_deleted="
+            msg shouldContain "posts_deleted="
+            msg shouldContain "post_edits_deleted="
+            msg shouldContain "export_archives_deleted="
+            msg shouldContain "export_archive_delete_failures="
+            msg shouldContain "export_store_configured=true"
             msg shouldContain "duration_ms="
             msg shouldNotContain token
         }
@@ -325,6 +389,62 @@ class RetentionCleanupRoutesTest : StringSpec({
         }
     }
 
+    "the database sweeps run in order, all before the export-archive removal" {
+        val calls = mutableListOf<String>()
+        val archive = ExpiredExportArchive(UUID.randomUUID(), "exports/rc-order/a.zip")
+        val recording =
+            object : RetentionCleanupRepository {
+                private fun record(name: String): Int {
+                    calls += name
+                    return 0
+                }
+
+                override suspend fun deleteExpiredAndStaleRefreshTokens(): Int = record("refresh_tokens")
+
+                override suspend fun purgeOldNotifications(): Int = record("notifications")
+
+                override suspend fun deleteStaleFcmTokens(): Int = record("fcm_tokens")
+
+                override suspend fun deleteOldLoginEvents(): Int = record("login_events")
+
+                override suspend fun deleteExpiredWebauthnChallenges(): Int = record("webauthn_challenges")
+
+                override suspend fun deleteOldResolvedModerationQueueRows(): Int = record("moderation_queue")
+
+                override suspend fun deleteOldResolvedReports(): Int = record("reports")
+
+                override suspend fun deleteOldSoftDeletedPosts(): Int = record("posts")
+
+                override suspend fun deleteOldPostEdits(): Int = record("post_edits")
+
+                override suspend fun findExpiredExportArchives(): List<ExpiredExportArchive> {
+                    record("find_exports")
+                    return listOf(archive)
+                }
+
+                override suspend fun markExportArchiveExpired(archive: ExpiredExportArchive): Boolean {
+                    record("mark_expired")
+                    return true
+                }
+            }
+        RetentionCleanupWorker(recording, FakeObjectStore(journal = calls)).execute().exportArchivesDeleted shouldBe 1
+        calls shouldBe
+            listOf(
+                "refresh_tokens",
+                "notifications",
+                "fcm_tokens",
+                "login_events",
+                "webauthn_challenges",
+                "moderation_queue",
+                "reports",
+                "posts",
+                "post_edits",
+                "find_exports",
+                "delete",
+                "mark_expired",
+            )
+    }
+
     "sanitized 500 on DataSource failure" {
         val token = rcSignedJwt(privKey, pubKey)
         val brokenDs =
@@ -339,7 +459,7 @@ class RetentionCleanupRoutesTest : StringSpec({
                 },
             )
         try {
-            val brokenWorker = RetentionCleanupWorker(JdbcRetentionCleanupRepository(brokenDs))
+            val brokenWorker = RetentionCleanupWorker(JdbcRetentionCleanupRepository(brokenDs), FakeObjectStore())
             withRoute(customWorker = brokenWorker) {
                 val resp =
                     client.post("/internal/cleanup") {
@@ -384,7 +504,16 @@ class RetentionCleanupRoutesTest : StringSpec({
                     override suspend fun deleteOldResolvedModerationQueueRows(): Int = error("not reached")
 
                     override suspend fun deleteOldResolvedReports(): Int = error("not reached")
+
+                    override suspend fun deleteOldSoftDeletedPosts(): Int = error("not reached")
+
+                    override suspend fun deleteOldPostEdits(): Int = error("not reached")
+
+                    override suspend fun findExpiredExportArchives(): List<ExpiredExportArchive> = error("not reached")
+
+                    override suspend fun markExportArchiveExpired(archive: ExpiredExportArchive): Boolean = error("not reached")
                 },
+                FakeObjectStore(),
             )
         withRoute(customWorker = timeoutWorker) {
             val resp =
