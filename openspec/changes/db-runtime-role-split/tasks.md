@@ -44,6 +44,8 @@
 - [x] 3.2 Add a deploy-workflow pin test for the order and the secret sets.
 - [x] 3.3 Add `dev/scripts/provision-main-app-staging.sh` (D6).
 - [ ] 3.4 Operator: run the provisioning script on staging (O1). The orchestrator relays the command.
+- [x] 3.5 Dedicated migrate SA (D8, operator decision option A): the migrate job and the owner-slot dev scripts run as `nearyou-migrate-staging`; the provisioning script creates it and its grants; the runtime SA gets the connection-string slot only. The workflow pin test asserts the job's `--service-account`. `roles/editor` residual filed as #710.
+- [ ] 3.6 Operator, after the merge deploy is serving: revoke the compute SA's `secretAccessor` on `staging-db-password` (docs/10). The orchestrator relays the command.
 
 ## 4. Test lane as main_app
 

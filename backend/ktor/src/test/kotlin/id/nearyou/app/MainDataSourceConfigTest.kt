@@ -138,6 +138,9 @@ class MainDataSourceConfigTest : StringSpec({
         val jobStep = workflow.substring(jobDeploy, serviceDeploy)
         jobStep shouldContain "--args=migrate"
         jobStep shouldContain "--wait"
+        // The job runs as the migrate SA, the only SA that reads the owner slots (design D8).
+        workflow shouldContain "MIGRATE_JOB: nearyou-migrate-staging"
+        jobStep shouldContain "--service-account=\"\${MIGRATE_JOB}@\${{ secrets.GCP_PROJECT_ID }}.iam.gserviceaccount.com\""
         jobStep shouldContain
             "--set-secrets=\"DB_URL=staging-db-url:latest,DB_USER=staging-db-user:latest,DB_PASSWORD=staging-db-password:latest\""
 
@@ -145,6 +148,17 @@ class MainDataSourceConfigTest : StringSpec({
         serviceStep shouldContain "MAIN_APP_DB_CONNECTION_STRING=staging-main-app-db-connection-string:latest"
         for (owner in listOf("DB_URL=", "DB_USER=", "DB_PASSWORD=", "RUN_FLYWAY_ON_STARTUP")) {
             Regex("""[",;]$owner""").containsMatchIn(serviceStep) shouldBe false
+        }
+        serviceStep shouldNotContain "MIGRATE_JOB}@"
+    }
+
+    "every owner-slot dev job runs as the migrate SA" {
+        for (script in listOf("provision-main-app-staging.sh", "provision-admin-app-staging.sh", "promote-staging-user.sh")) {
+            val src = java.io.File("../../dev/scripts/$script").readText()
+            src shouldContain "MIGRATE_SA=\"nearyou-migrate-staging@\${PROJECT}.iam.gserviceaccount.com\""
+            val jobs = Regex("""gcloud run jobs create """).findAll(src).count()
+            (jobs > 0) shouldBe true
+            Regex(Regex.escape("--service-account=\"\$MIGRATE_SA\"")).findAll(src).count() shouldBe jobs
         }
     }
 })

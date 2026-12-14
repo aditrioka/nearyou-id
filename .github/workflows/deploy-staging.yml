@@ -83,11 +83,15 @@ jobs:
       # revision keeps serving. Runs as the default compute SA (secretAccessor on
       # staging-db-*). `jobs deploy` creates or updates; the deploy-staging
       # concurrency group keeps two runs from migrating at once.
+      # The job runs as its own SA of the same name (dev/scripts/provision-main-app-staging.sh):
+      # only that SA reads the staging-db-* owner slots, so the serving revision's runtime SA
+      # cannot fetch the owner password (#657).
       - name: Migrate (Cloud Run Job)
         run: |
           gcloud run jobs deploy "${MIGRATE_JOB}" \
             --image="${IMAGE}" \
             --region="${{ secrets.GCP_REGION }}" \
+            --service-account="${MIGRATE_JOB}@${{ secrets.GCP_PROJECT_ID }}.iam.gserviceaccount.com" \
             --args=migrate \
             --set-secrets="DB_URL=staging-db-url:latest,DB_USER=staging-db-user:latest,DB_PASSWORD=staging-db-password:latest" \
             --max-retries=0 \

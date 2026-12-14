@@ -22,7 +22,10 @@
 # Required GCP IAM (caller running this script needs):
 #   - secretAccessor on `staging-db-url`, `staging-db-user`,
 #     `staging-db-password` in `nearyou-staging`.
-#   - run.developer on `nearyou-staging` (jobs.create / jobs.run / jobs.delete).
+#   - run.developer on `nearyou-staging` (jobs.create / jobs.run / jobs.delete),
+#     and iam.serviceAccountUser on the migrate SA: both jobs run as
+#     `nearyou-migrate-staging`, the only SA that reads the owner slots (#657;
+#     created by dev/scripts/provision-main-app-staging.sh).
 #
 # Usage:
 #   dev/scripts/promote-staging-user.sh <user-uuid> [<status>]
@@ -54,6 +57,7 @@ PROJECT="nearyou-staging"
 REGION="asia-southeast1"
 PROMOTER_JOB="dev-promote-staging-user"
 VERIFIER_JOB="dev-verify-staging-user"
+MIGRATE_SA="nearyou-migrate-staging@${PROJECT}.iam.gserviceaccount.com"
 
 usage() {
     sed -n '2,/^$/p' "$0" | sed 's/^# \?//'
@@ -119,6 +123,7 @@ gcloud run jobs create "$PROMOTER_JOB" \
     --image=postgres:16-alpine \
     --region="$REGION" \
     --project="$PROJECT" \
+    --service-account="$MIGRATE_SA" \
     --command=psql \
     --args="$DSN" \
     --args="-c" \
@@ -168,6 +173,7 @@ gcloud run jobs create "$VERIFIER_JOB" \
     --image=postgres:16-alpine \
     --region="$REGION" \
     --project="$PROJECT" \
+    --service-account="$MIGRATE_SA" \
     --command=psql \
     --args="$DSN" \
     --args="-tAc" \

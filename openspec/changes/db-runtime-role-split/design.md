@@ -12,14 +12,14 @@ Read-only checks on staging (2026-12-14):
 - Schema `public`: PUBLIC holds USAGE only. A new role cannot create objects there.
 - `postgres` has `search_path = "$user", public, extensions`. A new role gets `"$user", public`. App SQL uses nothing in `extensions`: hashing is done in Kotlin, and PostGIS / `pg_trgm` / `btree_gist` live in `public`.
 - `postgres` holds ADMIN on the roles it creates but not SET (`createrole_self_grant = ''`).
-- The deployer SA has `run.admin` and `iam.serviceAccountUser`. The runtime SA holds `secretAccessor` on `staging-db-*`.
+- The deployer SA has `run.admin` and `iam.serviceAccountUser`. The runtime SA is the default compute SA: it holds `secretAccessor` on `staging-db-*` and project-level `roles/editor`.
 - RLS is off on every app table. This change does not touch RLS, so the "JWT `sub` not in `public.users` → deny" rule does not apply.
 
 ## Goals / Non-Goals
 
 **Goals**
 - The serving process connects as a role that owns nothing, holds no DDL, is not a Supabase privileged role, and cannot weaken the V43 guard.
-- The owner credentials are not present in the serving container.
+- The owner credentials are not present in the serving container, and its runtime SA cannot read them from Secret Manager.
 - A migration that adds a table cannot leave the runtime without grants.
 - CI proves the API code runs on the runtime role's privileges.
 
@@ -75,7 +75,7 @@ On Cloud Run the failure is contained:
 - The Gradle `application` main class becomes `id.nearyou.app.ApplicationKt`. Its `main` runs `runMigrations(...)` and returns for `migrate`, and calls `EngineMain.main(args)` otherwise, so `bin/ktor` and the Dockerfile entrypoint are unchanged.
 - The migrate path reads `db.*` through the same `application.conf` `${?ENV}` bindings (HOCON load, no `System.getenv` of a secret). Flyway gets its own driver-managed connections, not the Hikari pool: no 30 s socket timeout on a long migration, and nothing left open.
 - `deploy-staging.yml`:
-  - runs `gcloud run jobs deploy nearyou-migrate-staging --image=$IMAGE --args=migrate` with only the three `staging-db-*` secrets;
+  - runs `gcloud run jobs deploy nearyou-migrate-staging --image=$IMAGE --args=migrate` with only the three `staging-db-*` secrets, as the `nearyou-migrate-staging` SA (D8);
   - then `gcloud run jobs execute --wait`;
   - then deploys the service with `MAIN_APP_DB_CONNECTION_STRING` and without `DB_*` / `RUN_FLYWAY_ON_STARTUP`.
 - A failed execution stops the workflow before the service changes. V47 is additive, so the old revision keeps working against a migrated database.
@@ -96,8 +96,9 @@ On Cloud Run the failure is contained:
 
 - it creates `staging-main-app-db-password` from `openssl rand -hex 32` if the slot is absent (hex is URI-safe);
 - it adds a `staging-main-app-db-connection-string` version composed in a pipe from the `staging-db-url` host and the password slot. The value never enters a shell variable, argv or disk;
-- it grants the runtime SA `secretAccessor` on both slots;
-- it runs a one-shot `postgres:16-alpine` job, as the owner, that does `CREATE` or `ALTER ROLE main_app LOGIN PASSWORD`. psql runs with `SHOW_CONTEXT=never`, so the password is never echoed.
+- it creates the `nearyou-migrate-staging` SA when absent and grants it `secretAccessor` on the three `staging-db-*` slots and the `main_app` password slot (D8);
+- it grants the runtime SA `secretAccessor` on the connection-string slot only;
+- it runs a one-shot `postgres:16-alpine` job, as the migrate SA and the owner role, that does `CREATE` or `ALTER ROLE main_app LOGIN PASSWORD`. A failure re-raises with its SQLSTATE only, and psql runs with `SHOW_CONTEXT=never`, so the password is never echoed.
 
 The order of V47 and the script does not matter: both create the role only when it is absent.
 
@@ -113,21 +114,32 @@ ROLLBACK;
 
 Separately, the live service shows up in `pg_stat_activity` as `usename = main_app`.
 
+**D8: the owner slots belong to a dedicated migrate SA.** Not binding `DB_PASSWORD` is not enough: the service and the old migrate path ran as the default compute SA, which has `secretAccessor` on `staging-db-password`. Code in the container could fetch it with the metadata token.
+
+- The migrate job runs with `--service-account=nearyou-migrate-staging@…`. So do the owner-slot dev jobs (`provision-main-app-staging.sh`, `provision-admin-app-staging.sh`, `promote-staging-user.sh`). The deployer's project-level `iam.serviceAccountUser` covers acting as it.
+- After the merge deploy, an operator step revokes the compute SA's `secretAccessor` on `staging-db-password` (docs/10). It must come after: until then the serving revision binds `DB_PASSWORD`, and a cold start would fail to resolve it.
+- `staging-db-url` and `staging-db-user` stay readable by the compute SA: neither is a credential.
+
+*Residual:* the compute SA keeps project `roles/editor`, which includes acting as other SAs and creating jobs. A container could still launch a job as the migrate SA. Closing that means a least-privilege runtime SA for every staging secret and the scheduler/OIDC wiring, which is a separate change: #710. Operator decision: option A, 2026-12-14.
+
 ## Risks / Trade-offs
 
 - **A missing grant shows as a 500 on staging.** Mitigation: the CI lane runs as `main_app`, and the V47 smoke test asserts every owned table is covered.
 - **The migrate job's cold start adds about a minute to each deploy.** Accepted.
 - **Default privileges are per creating role.** If anything other than the migrator ever creates app objects, it needs the same statements. This is the same limit as V44's, and docs/05 states it.
+- **The compute SA's `roles/editor` leaves an indirect path to the owner password** (D8 residual, #710).
+- **After the revoke, a revision from before #657 cannot start instances.** It binds `DB_PASSWORD`, which its SA can no longer read. Rollback past #657 re-grants first (below).
 - **The branch deploy persists V47 and the role on staging.** Main deploys before merge ignore V47 as a future migration, and the startup-Flyway path on main still runs as `postgres`. V47 is idempotent, so the merge deploy re-checks cleanly.
 
 ## Migration Plan
 
-1. O1: the operator runs `provision-main-app-staging.sh`.
+1. O1: the operator runs `provision-main-app-staging.sh`, which also creates the migrate SA and its grants.
 2. Branch deploy: the migrate job applies V47, then the service starts as `main_app`.
 3. Smoke (D7), `pg_stat_activity`, then `supabase-api-roles-check` → `ok = t`.
-4. Merge.
+4. Merge. The merge deploy runs the migrate job as the migrate SA, then the service.
+5. Operator: revoke the compute SA's `secretAccessor` on `staging-db-password` (docs/10), only after step 4's deploy is serving.
 
 **Rollback:**
-- redeploy the previous main SHA (its workflow binds `DB_*` and startup Flyway), or `gcloud run services update-traffic --to-revisions=<prev>=100`;
+- redeploy the previous main SHA (its workflow binds `DB_*` and startup Flyway), or `gcloud run services update-traffic --to-revisions=<prev>=100`. After step 5, first re-grant the compute SA `secretAccessor` on `staging-db-password`;
 - leave V47 in place: it is additive and inert when unused; never repair Flyway history;
 - optional approved cleanup: revoke the grants and `DROP ROLE main_app`.

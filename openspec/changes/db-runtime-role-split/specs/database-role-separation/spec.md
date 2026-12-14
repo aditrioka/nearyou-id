@@ -125,11 +125,13 @@ Without the argument it SHALL start the server exactly as before.
 
 The staging deploy SHALL:
 
-1. run the built image as a Cloud Run Job with the `migrate` argument and only the migrator slots bound, and wait for it;
+1. run the built image as a Cloud Run Job with the `migrate` argument and only the migrator slots bound, as the dedicated service account `nearyou-migrate-staging`, and wait for it;
 2. deploy the service only after the job succeeds;
 3. on a failed job, point at the job's executions in Cloud Logging and SHALL NOT copy the job's log lines into the Actions log, which is public.
 
 The service SHALL bind `MAIN_APP_DB_CONNECTION_STRING` and SHALL NOT bind `DB_URL`, `DB_USER`, `DB_PASSWORD` or `RUN_FLYWAY_ON_STARTUP`.
+
+Read access to `staging-db-password` SHALL belong to the migrate service account, not to the service's runtime service account. The runtime account's access SHALL be revoked by an operator step after the first deploy that runs the migrate job as the migrate account, and not before: until then the serving revision binds `DB_PASSWORD`. After that step, code running in a serving container cannot fetch the owner password.
 
 #### Scenario: The migrate argument applies migrations and exits
 - **GIVEN** a database with pending migrations and the migrator credentials in `DB_URL` / `DB_USER` / `DB_PASSWORD`
@@ -146,9 +148,15 @@ The service SHALL bind `MAIN_APP_DB_CONNECTION_STRING` and SHALL NOT bind `DB_UR
 - **WHEN** the migrate run cannot apply a migration
 - **THEN** the process SHALL exit with a non-zero status
 
+#### Scenario: The runtime service account cannot read the owner password
+- **GIVEN** the post-merge revoke step has run
+- **WHEN** the IAM policy of `staging-db-password` is read
+- **THEN** `roles/secretmanager.secretAccessor` SHALL list the migrate service account
+- **AND** it SHALL NOT list the service's runtime service account
+
 #### Scenario: The serving revision holds no owner credentials
 - **WHEN** `.github/workflows/deploy-staging.yml` is read
-- **THEN** a step SHALL deploy and execute (`--wait`) a Cloud Run Job with `--args=migrate` and the `staging-db-url`, `staging-db-user` and `staging-db-password` secrets before the `gcloud run deploy` step
+- **THEN** a step SHALL deploy and execute (`--wait`) a Cloud Run Job with `--args=migrate`, the `staging-db-url`, `staging-db-user` and `staging-db-password` secrets and `--service-account` set to the `nearyou-migrate-staging` account, before the `gcloud run deploy` step
 - **AND** the `gcloud run deploy` step SHALL bind `MAIN_APP_DB_CONNECTION_STRING=staging-main-app-db-connection-string:latest`
 - **AND** that step SHALL NOT bind `DB_URL`, `DB_USER`, `DB_PASSWORD` or `RUN_FLYWAY_ON_STARTUP`
 
@@ -183,8 +191,13 @@ Suites whose subject is schema or owner behaviour SHALL use migrator connections
 
 - create the `staging-main-app-db-password` slot from a random hex value when it is absent;
 - add a `staging-main-app-db-connection-string` version built in a pipe from the `staging-db-url` host, port and parameters, the user `main_app` and the password slot;
-- grant the Cloud Run runtime service account `roles/secretmanager.secretAccessor` on both slots;
-- run a one-shot Cloud Run Job as the migrator that creates `main_app` with LOGIN and the slot's password, or alters an existing `main_app` to LOGIN with that password.
+- create the `nearyou-migrate-staging` service account when it is absent, and grant it `roles/secretmanager.secretAccessor` on `staging-db-url`, `staging-db-user`, `staging-db-password` and the `main_app` password slot;
+- grant the Cloud Run runtime service account `roles/secretmanager.secretAccessor` on the connection-string slot only;
+- run a one-shot Cloud Run Job, as the migrate service account and the migrator role, that creates `main_app` with LOGIN and the slot's password, or alters an existing `main_app` to LOGIN with that password.
+
+#### Scenario: Owner-slot dev jobs run as the migrate account
+- **WHEN** `provision-main-app-staging.sh`, `provision-admin-app-staging.sh` or `promote-staging-user.sh` creates a Cloud Run Job that binds `staging-db-password`
+- **THEN** that job SHALL run with `--service-account` set to the `nearyou-migrate-staging` account
 
 #### Scenario: Re-running converges
 - **GIVEN** the script already ran

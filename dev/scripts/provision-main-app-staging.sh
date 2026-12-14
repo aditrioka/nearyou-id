@@ -13,17 +13,26 @@
 #      postgresql://main_app:<password>@<staging-db-url host:port/db>?sslmode=require,
 #      composed in a pipe straight from the password slot. The deploy binds it as
 #      MAIN_APP_DB_CONNECTION_STRING.
-#   3. Grants the Cloud Run runtime SA secretAccessor on both slots.
-#   4. Runs a one-shot Cloud Run Job (postgres:16-alpine) as the migrator (`postgres`, the
-#      staging-db-* slots) that CREATEs `main_app` LOGIN with the slot's password, or ALTERs an
+#   3. Creates the migrate SA `nearyou-migrate-staging` when absent and grants it secretAccessor
+#      on the owner slots (staging-db-url/user/password) and the main_app password slot. The
+#      deploy's migrate job and the owner-slot dev scripts (this one, provision-admin-app-staging.sh,
+#      promote-staging-user.sh) run as it. The Cloud Run runtime SA gets secretAccessor on the
+#      connection-string slot only.
+#   4. Runs a one-shot Cloud Run Job (postgres:16-alpine) as the migrate SA and the migrator role
+#      (`postgres`, the staging-db-* slots) that CREATEs `main_app` LOGIN with the slot's password, or ALTERs an
 #      existing one (e.g. created NOLOGIN by V47) to LOGIN with it. A failure re-raises with
 #      its SQLSTATE only, and psql runs with SHOW_CONTEXT=never, so no error echoes the statement.
 #
 # WHAT it does NOT do: grants (V47 owns them), touch admin_app, or deploy. Order versus the V47
 # migrate job does not matter: both create the role only when absent.
 #
-# WHO can run it: secretmanager.admin (create slots, add versions, IAM) and run.developer on
+# WHO can run it: secretmanager.admin (create slots, add versions, IAM), iam.serviceAccountAdmin
+# and iam.serviceAccountUser (create the migrate SA, run a job as it) and run.developer on
 # nearyou-staging. Supabase's direct host is IPv6-only, hence the Cloud Run Job.
+#
+# After the first deploy that runs the migrate job as this SA (the #657 merge), revoke the runtime
+# SA's access to the owner password: docs/10-Setup-Checklist.md § staging-db-password. Not before:
+# the revision serving until then still binds DB_PASSWORD.
 #
 # Verify afterwards with the rolled-back smoke in
 # openspec/changes/db-runtime-role-split/design.md D7 (no password handling).
@@ -36,6 +45,8 @@ PROJECT="${PROJECT_OVERRIDE:-nearyou-staging}"
 REGION="${REGION_OVERRIDE:-asia-southeast1}"
 JOB_NAME="dev-provision-main-app"
 RUNTIME_SA="${RUNTIME_SA_OVERRIDE:-27815942904-compute@developer.gserviceaccount.com}"
+MIGRATE_SA="nearyou-migrate-staging@${PROJECT}.iam.gserviceaccount.com"
+MIGRATE_SA_NAME="${MIGRATE_SA%%@*}"
 
 PASSWORD_SLOT="${PASSWORD_SLOT:-staging-main-app-db-password}"
 CONNECTION_SLOT="${CONNECTION_SLOT:-staging-main-app-db-connection-string}"
@@ -97,14 +108,24 @@ else
             --replication-policy=automatic --data-file=- --quiet >/dev/null
 fi
 
-# 3. The runtime SA reads the connection string (service) and the password (the job below);
-#    gcloud checks the binding when the job is created.
-for SLOT in "$PASSWORD_SLOT" "$CONNECTION_SLOT"; do
-    echo "==> secretAccessor on $SLOT for $RUNTIME_SA"
+# 3. The migrate SA reads the owner slots and the main_app password (the job below and the deploy's
+#    migrate job); the runtime SA reads the connection string only. gcloud checks the bindings when
+#    a job is created.
+if ! gcloud iam service-accounts describe "$MIGRATE_SA" --project="$PROJECT" >/dev/null 2>&1; then
+    echo "==> Creating service account $MIGRATE_SA"
+    gcloud iam service-accounts create "$MIGRATE_SA_NAME" --project="$PROJECT" \
+        --display-name="Flyway migrate job and owner-slot dev jobs (#657)" --quiet >/dev/null
+fi
+for SLOT in "$URL_SLOT" "$USER_SLOT" "$MIGRATOR_PASSWORD_SLOT" "$PASSWORD_SLOT"; do
+    echo "==> secretAccessor on $SLOT for $MIGRATE_SA"
     gcloud secrets add-iam-policy-binding "$SLOT" --project="$PROJECT" \
-        --member="serviceAccount:$RUNTIME_SA" --role=roles/secretmanager.secretAccessor \
+        --member="serviceAccount:$MIGRATE_SA" --role=roles/secretmanager.secretAccessor \
         --quiet >/dev/null
 done
+echo "==> secretAccessor on $CONNECTION_SLOT for $RUNTIME_SA"
+gcloud secrets add-iam-policy-binding "$CONNECTION_SLOT" --project="$PROJECT" \
+    --member="serviceAccount:$RUNTIME_SA" --role=roles/secretmanager.secretAccessor \
+    --quiet >/dev/null
 
 # 4. CREATE or ALTER the login. The password reaches the server only as a session setting
 #    (PGOPTIONS from the job's secret env) and is read with current_setting() inside the DO block.
@@ -141,18 +162,30 @@ fi
 
 gcloud run jobs delete "$JOB_NAME" --region="$REGION" --project="$PROJECT" --quiet 2>/dev/null || true
 echo "==> Creating one-shot Cloud Run Job $JOB_NAME"
-gcloud run jobs create "$JOB_NAME" \
-    --image=postgres:16-alpine \
-    --region="$REGION" \
-    --project="$PROJECT" \
-    --command=sh \
-    --args="-c" \
-    --args="PGOPTIONS=\"-c main_app.password=\$MAIN_APP_PW\" psql \"\$DSN\" -v ON_ERROR_STOP=1 -v SHOW_CONTEXT=never -v VERBOSITY=terse -c \"\$SQL\"" \
-    --set-secrets="MAIN_APP_PW=$PASSWORD_SLOT:latest,PGPASSWORD=$MIGRATOR_PASSWORD_SLOT:latest" \
-    --set-env-vars="^~^DSN=$MIGRATOR_DSN~SQL=$SQL" \
-    --max-retries=0 \
-    --task-timeout=120s \
-    --quiet >/dev/null
+# A new SA's bindings can take a minute to propagate: retry the create a few times.
+for ATTEMPT in 1 2 3 4 5 6; do
+    if gcloud run jobs create "$JOB_NAME" \
+        --image=postgres:16-alpine \
+        --region="$REGION" \
+        --project="$PROJECT" \
+        --service-account="$MIGRATE_SA" \
+        --command=sh \
+        --args="-c" \
+        --args="PGOPTIONS=\"-c main_app.password=\$MAIN_APP_PW\" psql \"\$DSN\" -v ON_ERROR_STOP=1 -v SHOW_CONTEXT=never -v VERBOSITY=terse -c \"\$SQL\"" \
+        --set-secrets="MAIN_APP_PW=$PASSWORD_SLOT:latest,PGPASSWORD=$MIGRATOR_PASSWORD_SLOT:latest" \
+        --set-env-vars="^~^DSN=$MIGRATOR_DSN~SQL=$SQL" \
+        --max-retries=0 \
+        --task-timeout=120s \
+        --quiet >/dev/null; then
+        break
+    fi
+    if [[ $ATTEMPT -eq 6 ]]; then
+        echo "ERROR: could not create $JOB_NAME (secret bindings for $MIGRATE_SA?)" >&2
+        exit 4
+    fi
+    echo "    job create refused (attempt $ATTEMPT), retrying in 20s"
+    sleep 20
+done
 
 echo "==> Executing (waits for completion)"
 STATUS=0

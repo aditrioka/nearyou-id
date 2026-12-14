@@ -23,7 +23,7 @@ Only a source scan stops application code from issuing either. A SQL injection o
 - **Flyway leaves the serving process.**
   - `DB_URL` / `DB_USER` / `DB_PASSWORD` become the migrator (table owner) credentials.
   - The image gains a `migrate` argument (`/app/bin/ktor migrate`): it runs Flyway with validate-first and repair-on-drift, then exits.
-  - `deploy-staging.yml` runs that as a Cloud Run Job (`nearyou-migrate-staging`) before `gcloud run deploy`. The service no longer binds `DB_*` or `RUN_FLYWAY_ON_STARTUP`, so the owner password is not in the serving container.
+  - `deploy-staging.yml` runs that as a Cloud Run Job (`nearyou-migrate-staging`) before `gcloud run deploy`. The service no longer binds `DB_*` or `RUN_FLYWAY_ON_STARTUP`, so the owner password is not in the serving container. The job runs as its own SA, `nearyou-migrate-staging`, the only SA that may read the owner slots (design D8).
   - `RUN_FLYWAY_ON_STARTUP` stays as a local verification switch and now runs on the migrator config, never the main pool.
 - **The migrator stays `postgres` on Supabase.** On Supabase, `flyway_migrator` is the logical name for the `staging-db-*` / `db-*` slots.
   - `supautils` grants policy and trigger management on `realtime.messages` to `postgres` only, so a separate owner could not maintain V45's realtime policy.
@@ -67,7 +67,8 @@ Only a source scan stops application code from issuing either. A SQL injection o
 - **Ops:**
   - `.github/workflows/deploy-staging.yml` (migrate job + service secrets);
   - `.github/workflows/ci.yml` (test lane env);
-  - `dev/scripts/provision-main-app-staging.sh` (new);
+  - `dev/scripts/provision-main-app-staging.sh` (new; also creates the migrate SA);
+  - `provision-admin-app-staging.sh` and `promote-staging-user.sh` run their owner-slot jobs as the migrate SA;
   - the Dockerfile comment.
 - **Tests:**
   - `MigrationV47SmokeTest`;
@@ -78,6 +79,8 @@ Only a source scan stops application code from issuing either. A SQL injection o
 - **Admin / mobile surfaces:** no route, template, string or wire change (docs/12: backend + ops only).
 - **Operator steps:**
   - Run the provisioning script on staging before the branch deploy (O1).
+  - After the merge deploy is serving, revoke the compute SA's `secretAccessor` on `staging-db-password` (docs/10).
+  - The compute SA's project `roles/editor` stays; a least-privilege runtime SA is #710.
   - A production `main_app` login, the `main-app-db-connection-string` slot, and a production migrate job are deferred to Bucket 2 (Open Decision #36). Production refuses to boot without the slot.
 
 Closes #657.
