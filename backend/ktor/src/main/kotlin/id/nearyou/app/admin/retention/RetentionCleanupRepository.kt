@@ -3,6 +3,7 @@ package id.nearyou.app.admin.retention
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.UUID
 import javax.sql.DataSource
 
 /**
@@ -12,8 +13,13 @@ import javax.sql.DataSource
  * (`executeUpdate()`), per `docs/05-Implementation.md` §§112/582/750/1120 and
  * `docs/06` § Retention Policy.
  *
- * The thresholds are fixed literals from `docs/05`; none is client- or
- * query-supplied (design Risks/Trade-offs).
+ * The thresholds are fixed literals from `docs/05` / `docs/06`; none is client-
+ * or query-supplied (design Risks/Trade-offs).
+ *
+ * The expired export-archive removal is the one sweep that is not a single
+ * `DELETE`: its object lives in object storage, so the worker
+ * ([RetentionCleanupWorker]) lists the rows here ([findExpiredExportArchives]),
+ * deletes each object, and only then marks the row ([markExportArchiveExpired]).
  */
 interface RetentionCleanupRepository {
     /**
@@ -77,7 +83,46 @@ interface RetentionCleanupRepository {
      * pending rows and rows with a NULL `reviewed_at` survive (design D3).
      */
     suspend fun deleteOldResolvedReports(): Int
+
+    /**
+     * Hard-delete every `posts` row soft-deleted more than 30 days ago
+     * (`deleted_at < NOW() - INTERVAL '30 days'`) — `docs/06` § Retention Policy.
+     * A post is held while it, or one of its replies, has a `pending` report, so
+     * moderation evidence survives review (design D2). Open `moderation_queue`
+     * rows do NOT hold it. `post_likes` / `post_replies` / `post_edits` cascade;
+     * chat's `embedded_post_id` goes NULL by FK (the snapshot stays); reports,
+     * queue rows and notifications keep their polymorphic `target_id`. Served by
+     * `posts_deleted_at_idx` (V46).
+     */
+    suspend fun deleteOldSoftDeletedPosts(): Int
+
+    /**
+     * Delete every `post_edits` row older than 1 year
+     * (`edited_at < NOW() - INTERVAL '1 year'`) — `docs/06` § Retention Policy —
+     * except the rows of a post with a `pending` report targeting it (design D2).
+     * Live and soft-deleted posts alike; chat's `embedded_post_edit_id` goes NULL by FK.
+     */
+    suspend fun deleteOldPostEdits(): Int
+
+    /**
+     * The `data_export_requests` rows whose archive is due for removal: `ready`,
+     * past `download_expires_at`, still carrying an object key. Oldest deadline first.
+     */
+    suspend fun findExpiredExportArchives(): List<ExpiredExportArchive>
+
+    /**
+     * Mark one archive removed (`status = 'expired'`, `r2_object_key = NULL`),
+     * guarded on the row still being `ready` with the same key. Called only after
+     * the object delete succeeded. Returns whether the row changed.
+     */
+    suspend fun markExportArchiveExpired(archive: ExpiredExportArchive): Boolean
 }
+
+/** A `ready` export past its download window whose stored archive is still present. */
+data class ExpiredExportArchive(
+    val requestId: UUID,
+    val objectKey: String,
+)
 
 /**
  * JDBC [RetentionCleanupRepository]. All work runs on the pool-bounded DB
@@ -111,6 +156,41 @@ class JdbcRetentionCleanupRepository(
 
     override suspend fun deleteOldResolvedReports(): Int = executeDelete(SQL_REPORTS)
 
+    override suspend fun deleteOldSoftDeletedPosts(): Int = executeDelete(SQL_SOFT_DELETED_POSTS)
+
+    override suspend fun deleteOldPostEdits(): Int = executeDelete(SQL_POST_EDITS)
+
+    override suspend fun findExpiredExportArchives(): List<ExpiredExportArchive> =
+        withContext(dbDispatcher) {
+            dataSource.connection.use { conn ->
+                conn.prepareStatement(SQL_EXPIRED_EXPORT_ARCHIVES).use { ps ->
+                    ps.executeQuery().use { rs ->
+                        buildList {
+                            while (rs.next()) {
+                                add(
+                                    ExpiredExportArchive(
+                                        requestId = rs.getObject("id", UUID::class.java),
+                                        objectKey = rs.getString("r2_object_key"),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+    override suspend fun markExportArchiveExpired(archive: ExpiredExportArchive): Boolean =
+        withContext(dbDispatcher) {
+            dataSource.connection.use { conn ->
+                conn.prepareStatement(SQL_MARK_EXPORT_ARCHIVE_EXPIRED).use { ps ->
+                    ps.setObject(1, archive.requestId)
+                    ps.setString(2, archive.objectKey)
+                    ps.executeUpdate() == 1
+                }
+            }
+        }
+
     private suspend fun executeDelete(sql: String): Int =
         withContext(dbDispatcher) {
             dataSource.connection.use { conn ->
@@ -120,12 +200,18 @@ class JdbcRetentionCleanupRepository(
             }
         }
 
-    private companion object {
+    companion object {
+        /**
+         * The posts purge's age window, shared with the EXPLAIN spec that pins it to
+         * `posts_deleted_at_idx` (V46). Aliased `p` as in [SQL_SOFT_DELETED_POSTS].
+         */
+        internal const val SOFT_DELETED_POSTS_WINDOW = "p.deleted_at < NOW() - INTERVAL '30 days'"
+
         // Single OR sweep (design D2): expired-by-expires_at OR stale-by-last_used_at,
         // NOT filtered by revoked_at (revoked rows past either threshold are reclaimed
         // too). last_used_at is nullable → the OR lets the expires_at branch reap a
         // never-used expired row while a never-used unexpired row survives.
-        const val SQL_REFRESH_TOKENS =
+        private const val SQL_REFRESH_TOKENS =
             """
             DELETE FROM refresh_tokens
              WHERE expires_at < NOW() - INTERVAL '1 day'
@@ -133,22 +219,22 @@ class JdbcRetentionCleanupRepository(
             """
 
         // Type-agnostic 90-day purge (no type exempted, not filtered by read_at).
-        const val SQL_NOTIFICATIONS =
+        private const val SQL_NOTIFICATIONS =
             "DELETE FROM notifications WHERE created_at < NOW() - INTERVAL '90 days'"
 
         // Stale FCM tokens unseen for >30 days (index-served by user_fcm_tokens_last_seen_idx, V14).
-        const val SQL_FCM_TOKENS =
+        private const val SQL_FCM_TOKENS =
             "DELETE FROM user_fcm_tokens WHERE last_seen_at < NOW() - INTERVAL '30 days'"
 
         // Login-history PII purge — the 90-day "Session trail" window (docs/06 § Retention),
         // index-served by login_events_user_occurred_idx (V35).
-        const val SQL_LOGIN_EVENTS =
+        private const val SQL_LOGIN_EVENTS =
             "DELETE FROM login_events WHERE occurred_at < NOW() - INTERVAL '90 days'"
 
         // Expired unconsumed WebAuthn challenges — verbatim docs/05 §750; the predicate
         // is the exact shape of the admin_webauthn_challenges_cleanup_idx partial index
         // (V16: (expires_at) WHERE consumed_at IS NULL). Consumed rows are not swept.
-        const val SQL_WEBAUTHN_CHALLENGES =
+        private const val SQL_WEBAUTHN_CHALLENGES =
             """
             DELETE FROM admin_webauthn_challenges
              WHERE expires_at < NOW() - INTERVAL '1 day'
@@ -158,7 +244,7 @@ class JdbcRetentionCleanupRepository(
         // Resolved moderation_queue rows past the 1-year window (docs/06 § Retention).
         // Clock starts at resolution; a resolved row with NULL resolved_at survives
         // (NULL comparison is UNKNOWN — fail-safe, design D3).
-        const val SQL_MODERATION_QUEUE =
+        private const val SQL_MODERATION_QUEUE =
             """
             DELETE FROM moderation_queue
              WHERE status = 'resolved'
@@ -167,11 +253,76 @@ class JdbcRetentionCleanupRepository(
 
         // Resolved reports past the 1-year window — 'actioned'/'dismissed' are the two
         // resolved states of the V9 status CHECK (no 'resolved' value exists).
-        const val SQL_REPORTS =
+        private const val SQL_REPORTS =
             """
             DELETE FROM reports
              WHERE status IN ('actioned', 'dismissed')
                AND reviewed_at < NOW() - INTERVAL '1 year'
+            """
+
+        // Soft-deleted posts past the 30-day window (docs/06 § Retention), held while the
+        // post or one of its replies has a pending report (design D2: the report queue resolves
+        // the action user through raw posts / post_replies, and the purge cascades replies).
+        // Never keyed on moderation_queue. The deleted_at range is served by
+        // posts_deleted_at_idx (V46); the post probe by reports_target_idx; the reply probe
+        // starts from the few pending reports and reaches post_replies by primary key. The
+        // cascade lookups (post_replies.post_id, chat_messages.embedded_post_id) have V46
+        // indexes too. Admin package: exempt from RawFromPostsRule / BlockExclusionJoinRule
+        // (a hard-delete sweep, not a viewer read).
+        private const val SQL_SOFT_DELETED_POSTS =
+            """
+            DELETE FROM posts p
+             WHERE $SOFT_DELETED_POSTS_WINDOW
+               AND NOT EXISTS (
+                   SELECT 1 FROM reports r
+                    WHERE r.target_type = 'post'
+                      AND r.target_id = p.id
+                      AND r.status = 'pending'
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM post_replies pr
+                     JOIN reports r ON r.target_type = 'reply' AND r.target_id = pr.id
+                    WHERE pr.post_id = p.id
+                      AND r.status = 'pending'
+               )
+            """
+
+        // Edit history past the 1-year window (docs/06 § Retention), held while the post has a
+        // pending report (the edit history is what a moderator checks on a reported post).
+        // ponytail: no edited_at index; post_edits is narrow and every row ages out, so a daily
+        // scan is fine. Add (edited_at) if the sweep shows up in the retention_cleanup duration.
+        // The chat embedded_post_edit_id SET NULL per deleted row is indexed (V46).
+        private const val SQL_POST_EDITS =
+            """
+            DELETE FROM post_edits pe
+             WHERE pe.edited_at < NOW() - INTERVAL '1 year'
+               AND NOT EXISTS (
+                   SELECT 1 FROM reports r
+                    WHERE r.target_type = 'post'
+                      AND r.target_id = pe.post_id
+                      AND r.status = 'pending'
+               )
+            """
+
+        // Ready exports past their download window that still point at an object.
+        // ponytail: unbounded; exports are rare (one active per user, 5 per worker run), so a
+        // day's expired rows is a handful. Add LIMIT + a remaining count if that ever changes.
+        private const val SQL_EXPIRED_EXPORT_ARCHIVES =
+            """
+            SELECT id, r2_object_key
+              FROM data_export_requests
+             WHERE status = 'ready'
+               AND download_expires_at < NOW()
+               AND r2_object_key IS NOT NULL
+             ORDER BY download_expires_at
+            """
+
+        // Guarded on the same ready row + key, so a concurrent change is never overwritten.
+        private const val SQL_MARK_EXPORT_ARCHIVE_EXPIRED =
+            """
+            UPDATE data_export_requests
+               SET status = 'expired', r2_object_key = NULL
+             WHERE id = ? AND status = 'ready' AND r2_object_key = ?
             """
     }
 }

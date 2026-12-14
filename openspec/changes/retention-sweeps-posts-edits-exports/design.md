@@ -37,9 +37,10 @@ Read-only staging state, 2026-12-14:
 
 **D4 — Clamp the status read's presign TTL to the time left.** `DataExportService.status` presigns for `min(24 h, download_expires_at − now)`. When less than one second is left, it returns no URL: R2's presign floor is 1 s, and the row is effectively expired anyway. The persisted and derived `expired` states already return no URL. The worker's own presign at `ready` time is unchanged, since its 24 h TTL coincides with the deadline.
 
-**D5 — V46 partial index for the posts predicate; none for `post_edits`.**
+**D5 — V46: a partial index for the posts predicate and indexes for the FK cascades; none for the `post_edits` predicate.**
 - *Posts:* `posts` is the widest and largest table, with two geography columns, a tsvector and trigram GIN. Soft-deleted rows are a small fraction. `CREATE INDEX posts_deleted_at_idx ON posts (deleted_at) WHERE deleted_at IS NOT NULL` makes the sweep an index range scan, because a strict `<` on `deleted_at` implies `deleted_at IS NOT NULL`. An EXPLAIN test pins it. The predicate has no `NOW()` (partial-index invariant). The index is small and only written when a post is soft-deleted.
 - *`post_edits`:* every row eventually ages out, the table is narrow, and edits are Premium-only and rate-limited. `ponytail:` a daily scan is fine there. Add `(edited_at)` if the sweep's duration shows up in the `retention_cleanup` log.
+- *FK cascades:* each deleted post or edit fires one referential lookup per referencing table. `post_likes` (PK leads with `post_id`) and `post_edits` (`post_edits_post_id_idx`) are covered. `post_replies_post_idx` is partial on `deleted_at IS NULL`, so it cannot find a purged post's soft-deleted replies, and `chat_messages` has no index on `embedded_post_id` or `embedded_post_edit_id`. Without indexes every purged row would scan `post_replies` or `chat_messages`, the largest table, and the first post-edit purge a year after launch would do that once per year-old edit. V46 adds a full `post_replies (post_id)` index and two partial `chat_messages` indexes on `IS NOT NULL` (the V38 `embedded_post_author_id` precedent: embeds are a small slice of chat rows, and the FK's `= $1` implies the predicate). The EXPLAIN test pins all four.
 
 **D6 — Order: existing sweeps, then posts, then `post_edits`, then exports.** Posts go before `post_edits` so the edit count measures only the 1-year window, not edits cascaded with a purged post. Exports go last so a slow object store cannot delay the database sweeps.
 
@@ -55,7 +56,7 @@ Read-only staging state, 2026-12-14:
 
 ## Migration Plan
 
-`V46__posts_deleted_at_idx.sql` is a plain `CREATE INDEX` (no `CONCURRENTLY`: Flyway runs each migration in a transaction, and staging's `posts` is tiny). It is additive. Rollback means pausing the Scheduler job; the index is harmless to keep. The deploy order is the usual one: migrate, then roll Cloud Run.
+`V46__retention_purge_indexes.sql` is four plain `CREATE INDEX` statements (no `CONCURRENTLY`: Flyway runs each migration in a transaction, and staging's tables are tiny). It is additive. Rollback means pausing the Scheduler job; the indexes are harmless to keep. The deploy order is the usual one: migrate, then roll Cloud Run.
 
 ## Open Questions
 

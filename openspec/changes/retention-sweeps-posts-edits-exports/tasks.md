@@ -5,40 +5,39 @@
   - Staging R2 export storage is live: 7 `ready` rows with `exports/…` keys, 5 past the deadline.
   - Scheduler job `nearyou-retention-cleanup-staging` is ENABLED and ran 2026-12-13.
   - Staging has no soft-deleted post older than 30 d and no `post_edits` row older than 1 y.
-- [x] 0.3 Operator decisions, from the 2026-12-05 #548 amendment:
-  - The exemption is keyed on pending reports (post + its replies), never on open queue rows.
+- [ ] 0.3 Operator decisions. Settled by the 2026-12-05 #548 amendment: the exemption is keyed on pending reports (post + its replies), never on open queue rows. Recommended at preflight, awaiting the orchestrator's confirmation:
   - Images are deferred to #381.
   - Badge and history ageing out is accepted.
-  - V46 assigned by the orchestrator.
+  - Migration version V46.
 - [x] 0.4 Human-required tasks: none before apply. No new scheduler, secret or bucket. The staging check needs the orchestrator's staging slot: a branch deploy (migration V46) and one OIDC `POST /internal/cleanup`.
 
 ## 1. Migration
 
-- [ ] 1.1 `V46__posts_deleted_at_idx.sql`: `CREATE INDEX posts_deleted_at_idx ON posts (deleted_at) WHERE deleted_at IS NOT NULL`.
+- [x] 1.1 `V46__retention_purge_indexes.sql`: `posts_deleted_at_idx ON posts (deleted_at) WHERE deleted_at IS NOT NULL`, plus the FK cascade indexes `post_replies_post_id_idx (post_id)`, `chat_messages_embedded_post_idx` and `chat_messages_embedded_post_edit_idx` (partial on `IS NOT NULL`).
 
 ## 2. Sweeps
 
-- [ ] 2.1 `RetentionCleanupRepository`: `deleteOldSoftDeletedPosts` (30 d, pending-report exemption on post + replies), `deleteOldPostEdits` (1 y, pending-report exemption on the post), `findExpiredExportArchives`, `markExportArchiveExpired` (guarded on `status = 'ready'` + same key).
-- [ ] 2.2 `RetentionCleanupWorker`: takes the `ObjectStore`. Order is the 7 existing sweeps → posts → post_edits → exports. Per-row delete-then-mark, fail-soft WARN without the key. Skipped entirely when the store is unconfigured. 10 counts in the result and the single log line.
-- [ ] 2.3 `RetentionCleanupRoutes`: `posts_deleted`, `post_edits_deleted`, `export_archives_deleted` in the response.
-- [ ] 2.4 `Application.kt`: pass the shared `objectStore` to the worker.
-- [ ] 2.5 `DataExportService.status`: presign TTL `min(24 h, download_expires_at − now)`, no URL under 1 s.
-- [ ] 2.6 `R2ObjectStore.delete` KDoc: the retention worker is now the caller (no lifecycle rule).
+- [x] 2.1 `RetentionCleanupRepository`: `deleteOldSoftDeletedPosts` (30 d, pending-report exemption on post + replies), `deleteOldPostEdits` (1 y, pending-report exemption on the post), `findExpiredExportArchives`, `markExportArchiveExpired` (guarded on `status = 'ready'` + same key).
+- [x] 2.2 `RetentionCleanupWorker`: takes the `ObjectStore`. Order is the 7 existing sweeps → posts → post_edits → exports. Per-row delete-then-mark, fail-soft WARN without the key. Skipped entirely when the store is unconfigured. 10 counts in the result and the single log line.
+- [x] 2.3 `RetentionCleanupRoutes`: `posts_deleted`, `post_edits_deleted`, `export_archives_deleted` in the response.
+- [x] 2.4 `Application.kt`: pass the shared `objectStore` to the worker.
+- [x] 2.5 `DataExportService.status`: presign TTL `min(24 h, download_expires_at − now)`, no URL under 1 s.
+- [x] 2.6 `R2ObjectStore.delete` KDoc: the retention worker is now the caller (no lifecycle rule).
 
 ## 3. Tests
 
-- [ ] 3.1 Repository spec, posts purge: >30 d purged with likes/replies/edits; 29 d survives; live 2 y survives; pending post report holds; pending reply report holds; resolved reports don't hold and are kept; open queue row doesn't hold and is kept; chat share keeps its snapshot with `embedded_post_id` NULL; image ledger row left `attached`.
-- [ ] 3.2 Repository spec, edits purge: 13 mo purged and 11 mo kept; pending report holds; all-aged-out post has NULL `MAX(edited_at)`; chat `embedded_post_edit_id` NULL with snapshot kept.
-- [ ] 3.3 Worker spec with a fake `ObjectStore`: expired archive deleted + row `expired`/key NULL; unexpired untouched; failed delete leaves the row while a sibling succeeds; unconfigured store touches nothing.
-- [ ] 3.4 EXPLAIN spec: the posts `deleted_at` predicate is planned through `posts_deleted_at_idx`.
-- [ ] 3.5 Routes spec: 10 counts in the body; the idempotent re-run returns all zeros; the log line carries all ten counts.
-- [ ] 3.6 `DataExportService` spec: ready with 2 h left → TTL ≤ 2 h; persisted `expired` + NULL key → no presign, no URL.
+- [x] 3.1 Repository spec, posts purge: >30 d purged with likes/replies/edits; 29 d survives; live 2 y survives; pending post report holds; pending reply report holds; resolved reports don't hold and are kept; open queue row doesn't hold and is kept; chat share keeps its snapshot with `embedded_post_id` NULL; image ledger row left `attached`.
+- [x] 3.2 Repository spec, edits purge: 13 mo purged and 11 mo kept; pending report holds; all-aged-out post has NULL `MAX(edited_at)`; chat `embedded_post_edit_id` NULL with snapshot kept.
+- [x] 3.3 Worker spec with a fake `ObjectStore`: expired archive deleted + row `expired`/key NULL; unexpired untouched; failed delete leaves the row while a sibling succeeds; unconfigured store touches nothing.
+- [x] 3.4 EXPLAIN spec: the posts `deleted_at` predicate is planned through `posts_deleted_at_idx`, and each FK cascade lookup through its V46 index.
+- [x] 3.5 Routes spec: 10 counts in the body; the idempotent re-run returns all zeros; the log line carries all ten counts.
+- [x] 3.6 `DataExportService` spec: ready with 2 h left → TTL ≤ 2 h; persisted `expired` + NULL key → no presign, no URL.
 
 ## 4. Docs
 
-- [ ] 4.1 `docs/06` § Retention Policy: the soft-deleted post, post edit history and export archive rows describe the shipped sweeps.
-- [ ] 4.2 `docs/05` § Post Edit History retention line, the author-self-delete paragraph, and the data-export delivery line.
-- [ ] 4.3 `docs/07` § retention cleanup: the sweep list.
+- [x] 4.1 `docs/06` § Retention Policy: the soft-deleted post, post edit history and export archive rows describe the shipped sweeps.
+- [x] 4.2 `docs/05` § Post Edit History retention line, the author-self-delete paragraph, and the data-export delivery line.
+- [x] 4.3 `docs/07` § retention cleanup: the sweep list.
 
 ## 5. Verification
 

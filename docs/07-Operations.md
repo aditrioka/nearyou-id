@@ -182,9 +182,9 @@ Every `/internal/*` job worker is **inert until a Cloud Scheduler job invokes it
 
 **Provisioning status 2026-10-04:** staging has **all 9** jobs, provisioned by the script ([#535](https://github.com/aditrioka/nearyou-id/issues/535)) on `scheduler-invoker-staging`; a forced run that day returned `200` from every worker and each logged its own `event=` line. Before that, only `unban-worker`, `privacy-flip-worker` and `login-anomaly-check` existed, created by hand on the legacy SA `unban-scheduler-staging`. No job uses the legacy SA any more. It keeps `run.invoker` until it's retired per the runbook. Production: none (no production project yet — Open Decision #36). **2026-10-29:** a re-run moved staging to the one daily window ([#608](https://github.com/aditrioka/nearyou-id/pull/608)).
 
-The **retention cleanup** job runs every retention sweep on **one** daily schedule (design D2 — a single Scheduler job, not a daily+weekly split).
+The **retention cleanup** job runs every retention sweep on **one** daily schedule (design D2 — a single Scheduler job, not a daily+weekly split). Since #548 that includes the soft-deleted post purge (30 days), the post-edit-history purge (1 year) and the expired data-export archive removal, which deletes each archive's R2 object before marking its row `expired`. Without the R2 secrets the archive sweep is skipped and those rows stay `ready`.
 
-Rollback: pause or delete a job (`gcloud scheduler jobs pause|delete nearyou-<id>-<env> --location=<region>`) and that worker goes inert; a re-run of the script never resumes a paused job. No schema to undo — every worker is idempotent and the retention sweeps only delete rows already past their written retention window.
+Rollback: pause or delete a job (`gcloud scheduler jobs pause|delete nearyou-<id>-<env> --location=<region>`) and that worker goes inert; a re-run of the script never resumes a paused job. No schema to undo — every worker is idempotent and the retention sweeps only delete rows (and expired export objects) already past their written retention window.
 
 #### Caller allowlist (`INTERNAL_OIDC_ALLOWED_PRINCIPALS`)
 

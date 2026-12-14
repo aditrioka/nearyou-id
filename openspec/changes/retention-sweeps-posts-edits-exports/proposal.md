@@ -20,7 +20,7 @@ Closes #548 (architecture review BARU-B5).
 - **Expired export-archive removal.** When the object store is configured, `/internal/cleanup` handles every `ready` request past `download_expires_at` that still has a key. It deletes the stored object, then sets the row to `status = 'expired'` and `r2_object_key = NULL`. A failed delete leaves the row for the next run. With storage unconfigured, no row is touched, so a key is never dropped while its object may still exist. This replaces the unprovisioned lifecycle rule.
 - **Presign clamp.** The export status read presigns its fresh URL for `min(24 h, time left until download_expires_at)`, so no URL outlives the download window.
 - **Response + log.** `POST /internal/cleanup` returns, and logs, three more counts: `posts_deleted`, `post_edits_deleted` and `export_archives_deleted`.
-- **Migration V46.** `posts_deleted_at_idx ON posts (deleted_at) WHERE deleted_at IS NOT NULL` keeps the daily sweep proportional to soft-deleted rows instead of scanning the whole `posts` heap. No `NOW()` appears in the index predicate.
+- **Migration V46.** `posts_deleted_at_idx ON posts (deleted_at) WHERE deleted_at IS NOT NULL` keeps the daily sweep proportional to soft-deleted rows instead of scanning the whole `posts` heap. Three more indexes serve the per-row FK cascades the purges fire, which would otherwise scan `post_replies` or `chat_messages` once per purged row: `post_replies (post_id)`, and `chat_messages (embedded_post_id)` / `(embedded_post_edit_id)` partial on `IS NOT NULL`. No `NOW()` appears in any index predicate.
 - **Images stay out (declared deferral).** A purged post's Cloudflare image is not reaped. Image upload is in the 2026-12-03 scope cut (#381), which owns that cleanup.
 
 ## Capabilities
@@ -38,7 +38,7 @@ None.
 ## Impact
 
 - Code: `admin/retention/RetentionCleanupRepository.kt` (3 sweeps + the export-row reads/updates), `RetentionCleanupWorker.kt` (gains the `ObjectStore`), `RetentionCleanupRoutes.kt` (3 response fields), `Application.kt` (wiring), `account/DataExportService.kt` (TTL clamp), the `R2ObjectStore.delete` KDoc.
-- Migration: `V46__posts_deleted_at_idx.sql`.
+- Migration: `V46__retention_purge_indexes.sql`.
 - Tests: the retention repository/routes specs, a fake `ObjectStore`, an EXPLAIN spec for the posts predicate, a `DataExportService` TTL spec.
 - Docs: the `docs/06` § Retention rows (posts, edit history, export archive), `docs/05` § Post Edit History + § data export delivery, `docs/07` § retention cleanup.
 - Layers (docs/12): backend-only. The worker has no client surface. The export status read keeps its wire shape (only the URL lifetime changes). Admin's export queue already renders `expired`.

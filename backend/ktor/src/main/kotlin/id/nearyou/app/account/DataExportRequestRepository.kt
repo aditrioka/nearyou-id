@@ -30,8 +30,9 @@ data class DataExportRequestRow(
     val userId: UUID,
     /**
      * The effective status: `READY` rows whose [downloadExpiresAt] is in the past are
-     * reported as [DataExportStatus.EXPIRED] (derived on read, not persisted), so the
-     * status endpoint never hands out a fresh long-lived URL for a dead window.
+     * reported as [DataExportStatus.EXPIRED] (derived on read until the scheduled retention
+     * sweep persists `expired` and removes the archive), so the status endpoint never hands
+     * out a fresh long-lived URL for a dead window.
      */
     val status: DataExportStatus,
     val downloadExpiresAt: Instant?,
@@ -176,7 +177,8 @@ class DataExportRequestRepository(
     /**
      * The caller's latest request (by `requested_at DESC`), or `null` when none. A `ready`
      * row past its `download_expires_at` is returned with [DataExportStatus.EXPIRED] (derived
-     * on read). Filtered on `user_id` — never leaks another user's row.
+     * on read; the retention sweep later persists it). Filtered on `user_id` — never leaks
+     * another user's row.
      */
     suspend fun latestForUser(userId: UUID): DataExportRequestRow? =
         withContext(dbDispatcher) {

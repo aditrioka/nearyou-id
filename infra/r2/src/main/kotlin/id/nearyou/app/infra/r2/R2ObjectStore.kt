@@ -94,9 +94,9 @@ class R2ObjectStore(
     }
 
     /**
-     * Deletes the object at [key]. NOTE: the data-export path does NOT call this — exported
-     * archives are reaped by the R2 bucket's 24h object-lifecycle rule, not an app-driven
-     * delete (so the absence of a delete call on that path is by design, not missing wire-up).
+     * Deletes the object at [key]. The `scheduled-retention-cleanup` worker calls this to remove
+     * an export archive once its download window has passed (#548); no bucket lifecycle rule is
+     * relied on. S3 `DeleteObject` on a missing key succeeds, so a retried delete is safe.
      */
     override suspend fun delete(key: String) {
         client.deleteObject(

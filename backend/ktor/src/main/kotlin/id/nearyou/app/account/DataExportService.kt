@@ -3,8 +3,12 @@ package id.nearyou.app.account
 import id.nearyou.app.infra.r2.ObjectStore
 import id.nearyou.app.infra.r2.ObjectStoreUnconfiguredException
 import org.slf4j.LoggerFactory
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.toKotlinDuration
 
 private val log = LoggerFactory.getLogger("id.nearyou.app.account.DataExportService")
 
@@ -12,7 +16,10 @@ private val log = LoggerFactory.getLogger("id.nearyou.app.account.DataExportServ
 data class DataExportStatusView(
     val status: DataExportStatus,
     val downloadExpiresAt: java.time.Instant?,
-    /** A freshly-presigned 24h URL, present ONLY for a `ready`-and-unexpired request. */
+    /**
+     * A freshly-presigned URL valid for at most 24h and never past [downloadExpiresAt], present
+     * ONLY for a `ready`-and-unexpired request.
+     */
     val downloadUrl: String?,
 )
 
@@ -32,15 +39,19 @@ class DataExportService(
 
     /**
      * The caller's latest export status. For a `ready`-and-unexpired request it re-presigns a
-     * fresh 24h URL; for an expired/absent/in-progress request it returns no URL. Filtered on
-     * `user_id` upstream — never another user's state.
+     * fresh URL valid for `min(24h, time left until download_expires_at)`, so the URL never
+     * outlives the download window (the retention worker removes the object after it); for an
+     * expired/absent/in-progress request it returns no URL. Filtered on `user_id` upstream —
+     * never another user's state.
      */
     suspend fun status(userId: UUID): DataExportStatusView? {
         val row = requests.latestForUser(userId) ?: return null
+        val ttl = row.downloadExpiresAt?.let { minOf(24.hours, Duration.between(Instant.now(), it).toKotlinDuration()) }
+        // Under 1 s left is R2's presign floor and an effectively expired window: no URL.
         val url =
-            if (row.status == DataExportStatus.READY && row.r2ObjectKey != null) {
+            if (row.status == DataExportStatus.READY && row.r2ObjectKey != null && ttl != null && ttl >= 1.seconds) {
                 // Freshly presign so the client always gets a live URL (never the persisted one).
-                runCatching { objectStore.presignedGetUrl(row.r2ObjectKey, 24.hours) }
+                runCatching { objectStore.presignedGetUrl(row.r2ObjectKey, ttl) }
                     .getOrElse { e ->
                         if (e !is ObjectStoreUnconfiguredException) {
                             log.warn("event=data_export_presign_failed error_class={}", e::class.simpleName)

@@ -9,7 +9,7 @@ The purge relies on the existing foreign keys, and SHALL NOT itself delete or re
 - `chat_messages.embedded_post_id` and `embedded_post_edit_id` are set NULL, and the message's `embedded_post_snapshot` is kept.
 - `reports`, `moderation_queue` and `notifications` rows that name the post by their polymorphic `target_id` (no FK) are kept, under their own retention windows.
 
-The sweep predicate SHALL be served by the partial index `posts_deleted_at_idx ON posts (deleted_at) WHERE deleted_at IS NOT NULL` (V46).
+The sweep predicate SHALL be served by the partial index `posts_deleted_at_idx ON posts (deleted_at) WHERE deleted_at IS NOT NULL` (V46). The per-row FK lookups the purges fire SHALL be index-served too: `post_replies (post_id)`, and `chat_messages (embedded_post_id)` / `chat_messages (embedded_post_edit_id)` partial on `IS NOT NULL` (V46).
 
 #### Scenario: A post soft-deleted over 30 days ago is purged with its children
 - **GIVEN** a post P with `deleted_at` 31 days ago, a like, a reply and an edit-history row, and no pending report
@@ -54,6 +54,10 @@ The sweep predicate SHALL be served by the partial index `posts_deleted_at_idx O
 #### Scenario: The purge predicate is index-served
 - **WHEN** the purge's `deleted_at` predicate is planned with sequential scans disabled
 - **THEN** the plan reads `posts` through `posts_deleted_at_idx`
+
+#### Scenario: The cascade lookups are index-served
+- **WHEN** the lookups `post_replies.post_id = $1`, `chat_messages.embedded_post_id = $1` and `chat_messages.embedded_post_edit_id = $1` are planned with sequential scans disabled
+- **THEN** each plan reads through its V46 index (`post_replies_post_id_idx`, `chat_messages_embedded_post_idx`, `chat_messages_embedded_post_edit_idx`), never a sequential scan
 
 ### Requirement: Scheduled post-edit-history purge
 
