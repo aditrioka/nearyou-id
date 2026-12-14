@@ -67,13 +67,13 @@ import id.nearyou.resources.generated.resources.ic_alternate_email
 import id.nearyou.resources.generated.resources.ic_block
 import id.nearyou.resources.generated.resources.ic_credit_card
 import id.nearyou.resources.generated.resources.ic_description
+import id.nearyou.resources.generated.resources.ic_location_off
 import id.nearyou.resources.generated.resources.ic_lock
 import id.nearyou.resources.generated.resources.ic_logout
 import id.nearyou.resources.generated.resources.ic_nav_notifications
 import id.nearyou.resources.generated.resources.ic_nav_profile
 import id.nearyou.resources.generated.resources.ic_person_add
-import id.nearyou.resources.generated.resources.ic_post_location
-import id.nearyou.resources.generated.resources.ic_privacy_shield
+import id.nearyou.resources.generated.resources.ic_shield_person
 import id.nearyou.resources.generated.resources.ic_workspace_premium
 import id.nearyou.resources.generated.resources.premium_activating_body
 import id.nearyou.resources.generated.resources.settings_coming_soon
@@ -112,6 +112,7 @@ import id.nearyou.resources.generated.resources.settings_section_privacy
 import id.nearyou.resources.generated.resources.settings_title
 import id.nearyou.resources.generated.resources.username_cooldown_countdown
 import id.nearyou.resources.generated.resources.username_retained_banner
+import id.nearyou.resources.theme.premiumBadge
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.getKoin
@@ -361,6 +362,7 @@ fun SettingsScreen(
                     },
                 onClick = onOpenUsernameCustomization,
                 enabled = cooldown == null,
+                premiumPerk = true,
             )
 
             // PREMIUM — deferred (Phase 4 tenure + billing).
@@ -370,6 +372,7 @@ fun SettingsScreen(
                 title = stringResource(Res.string.settings_row_premium_journey),
                 subtitle = stringResource(Res.string.settings_row_premium_journey_sub),
                 onClick = onComingSoon,
+                iconTint = MaterialTheme.colorScheme.premiumBadge,
             )
             SettingsRow(
                 icon = Res.drawable.ic_credit_card,
@@ -394,18 +397,20 @@ fun SettingsScreen(
                 trailing = SettingsRowTrailing.SwitchControl,
                 switchChecked = privateProfileChecked,
                 onSwitchChange = { newValue -> viewModel.onPrivateProfileToggle(newValue) },
+                premiumPerk = true,
             )
             // "Sembunyikan jarak" is BACKED (hide-distance capability): a Premium-gated toggle wired to
             // PATCH /api/v1/user/hide-distance. Free callers get the Premium upsell (no write); the VM
             // gates on the GET's `premium` flag and reverts on a failed PATCH.
             SettingsRow(
-                icon = Res.drawable.ic_post_location,
+                icon = Res.drawable.ic_location_off,
                 title = stringResource(Res.string.settings_row_hide_distance),
                 subtitle = stringResource(Res.string.settings_row_hide_distance_sub),
                 onClick = { viewModel.onHideDistanceToggle(!hideDistanceChecked) },
                 trailing = SettingsRowTrailing.SwitchControl,
                 switchChecked = hideDistanceChecked,
                 onSwitchChange = { newValue -> viewModel.onHideDistanceToggle(newValue) },
+                premiumPerk = true,
             )
             // "Tampilkan preview pesan chat di notifikasi" is a DEVICE-LOCAL toggle
             // (mobile-notification-preview-toggle, docs/03 § "User Toggle in Settings"): all tiers,
@@ -420,7 +425,7 @@ fun SettingsScreen(
                 onSwitchChange = { newValue -> viewModel.onChatPreviewToggle(newValue) },
             )
             SettingsRow(
-                icon = Res.drawable.ic_privacy_shield,
+                icon = Res.drawable.ic_shield_person,
                 title = stringResource(Res.string.consent_title),
                 subtitle = stringResource(Res.string.settings_row_privacy_data_sub),
                 onClick = onOpenConsent,
@@ -461,6 +466,7 @@ fun SettingsScreen(
                 title = stringResource(Res.string.settings_row_logout),
                 onClick = { showLogoutDialog = true },
                 trailing = SettingsRowTrailing.None,
+                destructive = true,
             )
 
             // account-deletion-tombstone — destructive "Hapus Akun" (docs/03 § Account Deletion;
@@ -470,6 +476,7 @@ fun SettingsScreen(
                 title = stringResource(Res.string.settings_row_delete_account),
                 onClick = { showDeleteDialog = true },
                 trailing = SettingsRowTrailing.None,
+                destructive = true,
             )
         }
     }

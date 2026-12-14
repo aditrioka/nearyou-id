@@ -371,6 +371,9 @@
     <string name="settings_row_legal">Ketentuan &amp; kebijakan privasi</string>
     <string name="settings_row_logout">Keluar</string>
     <string name="settings_coming_soon">Segera hadir</string>
+    <!-- #614: the accessibility label of the ✦ Premium-perk badge after a Premium-gated row title
+         (mockup frame 16: Ganti username, Profil privat, Sembunyikan jarak). FLAGGED FOR UX REVIEW. -->
+    <string name="settings_premium_perk_description">Fitur Premium</string>
     <!-- hide-distance capability: the Premium upsell shown when a Free user taps the "Sembunyikan jarak"
          toggle, and the non-trapping error when the toggle's PATCH fails. FLAGGED FOR UX REVIEW. -->
     <string name="settings_hide_distance_premium_only">Fitur Premium. Aktifkan Premium untuk menyembunyikan jarak.</string>
