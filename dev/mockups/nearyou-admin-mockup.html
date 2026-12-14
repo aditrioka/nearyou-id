@@ -111,6 +111,7 @@
   .rolechip.owner { background:var(--premium-container); color:var(--on-premium-container); }
   .rolechip.admin { background:var(--primary-container); color:var(--on-primary-container); }
   .rolechip.moderator { background:var(--secondary-container); color:var(--on-secondary-container); }
+  .rolechip.read_only { background:var(--sc-high); color:var(--on-surface-variant); }
   .topbar .iconbtn { width:36px; height:36px; border-radius:50%; display:flex; align-items:center;
     justify-content:center; color:var(--on-surface-variant); }
 
@@ -374,6 +375,7 @@
         <a class="nitem"><span class="ms">alternate_email</span>Username oversight<span class="dot ada"></span></a>
         <div class="ngroup">Sistem</div>
         <a class="nitem"><span class="ms">receipt_long</span>Audit log<span class="dot ada"></span></a>
+        <a class="nitem"><span class="ms">key</span>Admin accounts<span class="dot ada"></span></a>
         <a class="nitem"><span class="ms">security</span>Account security<span class="dot usul"></span></a>
         <div class="session">
           <div style="display:flex;align-items:center;gap:8px;">
@@ -1476,6 +1478,66 @@ after:  { is_banned: true,
     (sudah live di SessionRepository), rotasi CSRF per login, rotasi sesi saat eskalasi role.
     Weekly cleanup worker challenge kedaluwarsa (Phase 3.5 #13).</p>
     <span class="tag usulan">Usulan</span>
+  </div>
+</div>
+
+<!-- ============================================================ 24 · ADMIN ACCOUNTS -->
+<div>
+  <div class="frame" id="f24">
+    <div class="browser"><div class="dots"><i></i><i></i><i></i></div>
+      <div class="url"><span class="ms">lock</span><span><b>admin.nearyou.id</b>/admin/admin-accounts</span></div></div>
+    <div class="topbar"><svg class="logo" viewBox="31 31 46 46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M43.8,50.2 L54,56.1 L64.2,50.2 L64.2,38.5 L54,32.6 L43.8,38.5 L43.8,45.5"/><path d="M54,56.1 L43.8,50.2 L33.7,56.1 L33.7,67.9 L43.8,73.7 L46.3,73.7"/><path d="M64.2,73.7 L74.3,67.9 L74.3,56.1 L68.3,52.6"/><path d="M64.2,73.7 L56.7,73.7"/><circle cx="51.5" cy="73.7" r="2" fill="currentColor" stroke="none"/></svg>
+      <div class="crumb"><span class="ms">chevron_right</span>Sistem<span class="ms">chevron_right</span><b>Admin Accounts</b></div>
+      <div class="spacer"></div><span class="envchip">STAGING</span>
+      <div class="admchip"><span class="av">O</span>oka<span class="rolechip owner">OWNER</span></div></div>
+    <div class="main">
+      <div class="pg-row"><div class="grow"><div class="pg">Admin accounts <span class="st prem" style="vertical-align:2px;">OWNER ONLY</span></div>
+        <p class="pg-sub">admin_users — accounts are deactivated, never deleted · 10 account actions/hour/owner</p></div>
+        <div class="quota"><span class="ms">speed</span>Account quota: <b>2/10</b> this hour</div></div>
+      <div class="banner ok" style="margin-top:12px;"><span class="ms">key</span>
+        <span><b>Enrollment link for dewi@nearyou.id — shown once.</b> Send it over a private channel. It works once
+        and expires 2026-06-12 09:42 UTC.<br><span class="code">https://admin.nearyou.id/admin/enroll/Qm9yZWFs…x7Qk</span></span></div>
+      <div class="cardlet" style="margin-top:14px;"><h4><span class="ms">person_add</span>Add admin</h4>
+        <div class="filters" style="margin-top:8px;">
+          <div class="field"><label>Email</label><div class="ctl" style="min-width:220px;"><span class="ph">name@nearyou.id</span></div></div>
+          <div class="field"><label>Display name</label><div class="ctl" style="min-width:160px;"><span class="ph">Shown in the panel</span></div></div>
+          <div class="field"><label>Role</label><div class="ctl sel">moderator</div></div>
+          <div class="btn filled"><span class="ms">key</span>Create + issue link</div>
+        </div>
+        <div style="font-size:11px;color:var(--on-surface-variant);margin-top:8px;">
+          The new admin sets their own password and TOTP from the link (24 h, single use). You never see either.</div></div>
+      <table class="tbl" style="margin-top:14px;">
+        <thead><tr><th>Admin</th><th>Role</th><th>Status</th><th>Last sign-in (UTC)</th><th>Sessions</th><th>Actions</th></tr></thead>
+        <tbody>
+          <tr><td><b>oka</b><span class="sub">oka@nearyou.id</span></td><td><span class="rolechip owner">OWNER</span></td>
+            <td><span class="st ok">Active</span></td><td>2026-06-11 07:55</td><td>1</td>
+            <td><span class="sub">Last active owner — cannot be removed</span></td></tr>
+          <tr><td><b>Raka</b><span class="sub">raka@nearyou.id</span></td><td><span class="rolechip admin">ADMIN</span></td>
+            <td><span class="st ok">Active</span></td><td>2026-06-10 14:02</td><td>0</td>
+            <td><div style="display:flex;gap:6px;align-items:center;"><div class="field"><div class="ctl sel" style="height:28px;min-width:110px;">admin</div></div>
+              <div class="btn tonal sm">Change role</div><div class="btn dangert sm">Deactivate</div></div></td></tr>
+          <tr><td><b>Dewi</b><span class="sub">dewi@nearyou.id</span></td><td><span class="rolechip moderator">MODERATOR</span></td>
+            <td><span class="st pend">Pending enrollment</span></td><td>—</td><td>0</td>
+            <td><div style="display:flex;gap:6px;"><div class="btn tonal sm">Re-issue link</div><div class="btn dangert sm">Deactivate</div></div></td></tr>
+          <tr><td><b>Tono</b><span class="sub">tono@nearyou.id</span></td><td><span class="rolechip">READ_ONLY</span></td>
+            <td><span class="st neut">Deactivated</span></td><td>2026-05-02 10:11</td><td>0</td>
+            <td><div class="btn tonal sm">Reactivate</div></td></tr>
+        </tbody>
+      </table>
+      <div style="font-size:11px;color:var(--on-surface-variant);margin-top:8px;">
+        Deactivate and role change revoke the account's live sessions at once (role change = session rotation).
+        Every action asks for confirmation and writes one audit row.</div>
+    </div>
+  </div>
+  <div class="cap">
+    <h3>24 · Admin accounts — kelola akun admin <span class="path">— GET/POST /admin/admin-accounts · POST …/{id}/deactivate · /reactivate · /role · /reissue-enrollment · GET/POST /admin/enroll/{token}</span></h3>
+    <p>Spec <code>admin-account-management</code> (STG-26): khusus owner (GET juga; role lain 403, item nav hanya untuk
+    owner). Buat admin = baris <code>admin_users</code> tanpa TOTP + link enrollment sekali pakai (24 jam, hanya
+    SHA-256 disimpan, V48) yang ditampilkan sekali; admin baru mengatur password + TOTP sendiri di
+    <code>/admin/enroll/{token}</code> (layout tanpa shell seperti frame 1). Nonaktifkan / ubah role mencabut semua
+    sesi target dalam satu transaksi; owner aktif terakhir tidak bisa dicopot; tidak ada hapus permanen. CSRF, kuota
+    10 aksi/jam/owner, satu baris audit per aksi. Di production, buat admin ditolak sampai WebAuthn (frame 14) ada.</p>
+    <span class="tag ada">Sudah ada</span>
   </div>
 </div>
 
