@@ -1,8 +1,7 @@
 # post-editing Specification
 
 ## Purpose
-Post editing is a Premium entitlement: a subscriber may edit a post's text content within 30 minutes of creation, author-only, with an append-only temporal edit-history audit trail (`post_edits`). Edits are race-safe (`SELECT … FOR UPDATE` + a `(post_id, edited_at)` unique index), re-moderated (an edit cannot launder clean→toxic content past create-time moderation), per-user rate-limited, and surfaced through a visibility-respecting history read that never exposes raw location (spatial-fuzzing invariant). This capability covers the backend endpoints `PATCH /api/v1/posts/{post_id}` + `GET /api/v1/posts/{post_id}/edits`; the mobile "Riwayat edit" UI and the admin edit-history filter are separate follow-ups.
-
+Post editing is a Premium entitlement: a subscriber may edit a post's text content within 30 minutes of creation, author-only, with an append-only temporal edit-history audit trail (`post_edits`). Edits are race-safe (`SELECT … FOR UPDATE` + a `(post_id, edited_at)` unique index), re-moderated (an edit cannot launder clean→toxic content past create-time moderation), per-user rate-limited, and surfaced through a visibility-respecting history read that never exposes raw location (spatial-fuzzing invariant). This capability covers the backend endpoints `PATCH /api/v1/posts/{post_id}` + `GET /api/v1/posts/{post_id}/edits`; the mobile "Riwayat edit" UI and the admin report-queue edit-history filter shipped as their own changes (`mobile-post-editing`, `admin-report-queue-has-edit-history-filter`).
 ## Requirements
 ### Requirement: Premium users can edit their own post content within the creation window
 
@@ -195,8 +194,9 @@ The backend edit + history endpoints SHALL be the entire scope of this change; t
 - **THEN** the implementation adds backend routes/service/migration/tests only
 - **AND** no `:mobile:app` or admin-panel files are modified
 
-#### Scenario: Follow-up surfaces are tracked, not silently dropped
+#### Scenario: Follow-up surfaces are delivered by their own changes
 
 - **WHEN** the backend capability lands
-- **THEN** the deferred mobile edit/history UI (Phase 4 item 13) and the admin edit-history filter (issue #191) remain tracked as explicit follow-up work for a later change to MODIFY
+- **THEN** the deferred surfaces SHALL be delivered by later changes that MODIFY their own capabilities, never folded into this one
+- **AND** both are now delivered: the mobile edit/history UI by `mobile-post-editing`, and the admin edit-history filter by `admin-report-queue-has-edit-history-filter` (requirement "Reports can be filtered to posts with edit history" in `admin-report-queue`, issue #191)
 
