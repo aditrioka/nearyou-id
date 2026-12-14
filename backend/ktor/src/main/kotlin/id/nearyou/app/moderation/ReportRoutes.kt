@@ -2,6 +2,7 @@ package id.nearyou.app.moderation
 
 import id.nearyou.app.auth.AUTH_PROVIDER_USER
 import id.nearyou.app.auth.UserPrincipal
+import id.nearyou.app.core.domain.moderation.visibleText
 import id.nearyou.data.repository.ReportReasonCategory
 import id.nearyou.data.repository.ReportTargetType
 import io.ktor.http.HttpHeaders
@@ -140,10 +141,15 @@ private fun errorEnvelope(
     message: String,
 ): Map<String, Any> = mapOf("error" to mapOf("code" to code, "message" to message))
 
+/**
+ * U+0000 removed (Postgres `text` cannot store it), then NFKC; a note that is blank after
+ * [visibleText] is no note, whatever its length.
+ */
 private fun normalizeReasonNote(raw: String?): String? {
     if (raw == null) return null
-    val normalized = Normalizer.normalize(raw, Normalizer.Form.NFKC)
-    return normalized
+    return Normalizer
+        .normalize(raw.replace("\u0000", ""), Normalizer.Form.NFKC)
+        .takeUnless { visibleText(it).isBlank() }
 }
 
 private suspend fun io.ktor.server.application.ApplicationCall.respondInvalidRequest(message: String) {

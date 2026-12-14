@@ -470,6 +470,32 @@ class UserProfileUpdateRoutesTest : StringSpec({
         }
     }
 
+    // A fresh user: failed saves keep their rate-limit slot, and the test above already spends 8 of 10.
+    "a field with no visible character is empty whatever its length; U+2800 reads as blank (#686, #691)" {
+        val (uid, jwt) = seedUser(displayName = "Raka", bio = "lama")
+        try {
+            withApp {
+                // Braille pattern blanks (#691), then 51 Hangul fillers (over the 50 limit): content_empty, not too long.
+                listOf("\u2800\u2800", "\u2800 \u2800", "\\u3164".repeat(51)).forEach { invisible ->
+                    val resp = patchProfile(jwt, """{"displayName":"$invisible"}""")
+                    resp.status shouldBe HttpStatusCode.BadRequest
+                    obj(resp.bodyAsText()).errorCode() shouldBe "content_empty"
+                }
+                row(uid) shouldBe Row("Raka", "lama")
+                // A bio of braille pattern blanks is no bio.
+                patchProfile(jwt, """{"displayName":"Raka","bio":"\u2800\u2800"}""").status shouldBe HttpStatusCode.OK
+                row(uid) shouldBe Row("Raka", null)
+                // Over the 160 limit but invisible: still no bio, not content_too_long.
+                patchProfile(jwt, """{"displayName":"Raka","bio":"lama"}""").status shouldBe HttpStatusCode.OK
+                val fillers161 = "\\u3164".repeat(161)
+                patchProfile(jwt, """{"displayName":"Raka","bio":"$fillers161"}""").status shouldBe HttpStatusCode.OK
+            }
+            row(uid) shouldBe Row("Raka", null)
+        } finally {
+            cleanup(uid)
+        }
+    }
+
     "failed saves are capped (429 + Retry-After) and a success hands its slot back" {
         val (uid, jwt) = seedUser(displayName = "Raka")
         val capped =

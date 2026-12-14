@@ -276,6 +276,29 @@ class PostEditRoutesTest : StringSpec({
         }
     }
 
+    "PATCH 400 — an edit with no visible character is content_empty, post unchanged (#686)" {
+        val author = seedUser("premium_active")
+        try {
+            val postId = seedPost(author.id, content = "route keep")
+            withApp {
+                val (status, body) = patchEdit(postId.toString(), author.token, "\u200B\u2060 \u3164\u200D")
+                status shouldBe HttpStatusCode.BadRequest
+                errorCode(body) shouldBe "content_empty"
+            }
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("SELECT content FROM posts WHERE id = ?").use { ps ->
+                    ps.setObject(1, postId)
+                    ps.executeQuery().use { rs ->
+                        rs.next()
+                        rs.getString(1) shouldBe "route keep"
+                    }
+                }
+            }
+        } finally {
+            cleanup(author)
+        }
+    }
+
     "PATCH 403 — free user gets premium_required" {
         val author = seedUser("free")
         try {

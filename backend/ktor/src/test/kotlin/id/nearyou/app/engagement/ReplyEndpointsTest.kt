@@ -322,14 +322,15 @@ class ReplyEndpointsTest : StringSpec({
         }
     }
 
-    "POST /replies — empty content returns 400 invalid_request" {
+    "POST /replies — empty, whitespace-only or invisible-only content returns 400 invalid_request" {
         val (viewer, vt) = seedUser()
         val (author, _) = seedUser()
         try {
             val p = seedPost(author)
             withReplies {
                 val client = createClient { install(ClientCN) { json() } }
-                val cases = listOf("""{"content":""}""", """{"content":"   "}""")
+                // The third is ZWSP, word joiner, space, Hangul filler, ZWJ: no visible character (#686).
+                val cases = listOf("""{"content":""}""", """{"content":"   "}""", """{"content":"\u200B\u2060 \u3164\u200D"}""")
                 for (body in cases) {
                     val resp =
                         client.post("/api/v1/posts/$p/replies") {

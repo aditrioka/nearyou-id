@@ -459,12 +459,13 @@ class ReportEndpointsTest : StringSpec({
                     tok,
                     """{"target_type":"post","target_id":"$p","reason_category":"political_disagreement"}""",
                 ).status shouldBe HttpStatusCode.BadRequest
-                // 201-char reason_note
-                val longNote = "a".repeat(201)
-                postReport(
-                    tok,
-                    """{"target_type":"post","target_id":"$p","reason_category":"spam","reason_note":"$longNote"}""",
-                ).status shouldBe HttpStatusCode.BadRequest
+                // 201-char reason_note; then a visible letter plus 200 ZWSPs (invisible code points count)
+                for (longNote in listOf("a".repeat(201), "a" + "\\u200B".repeat(200))) {
+                    postReport(
+                        tok,
+                        """{"target_type":"post","target_id":"$p","reason_category":"spam","reason_note":"$longNote"}""",
+                    ).status shouldBe HttpStatusCode.BadRequest
+                }
             }
             // no report rows written by any of the above
             countReports("post", p) shouldBe 0
@@ -484,6 +485,73 @@ class ReportEndpointsTest : StringSpec({
                     tok,
                     """{"target_type":"post","target_id":"$p","reason_category":"spam","reason_note":"$note"}""",
                 ).status shouldBe HttpStatusCode.NoContent
+            }
+        } finally {
+            cleanup(reporter, author)
+        }
+    }
+
+    "6.2c reason_note with no visible character is stored as NULL (#686)" {
+        val (reporter, tok) = seedAgedUser()
+        val (author, _) = seedUser()
+        val p = seedPost(author)
+        val p2 = seedPost(author)
+        val p3 = seedPost(author)
+        val p4 = seedPost(author)
+        try {
+            withReports {
+                // Whitespace-only; ZWSP, word joiner, space, Hangul filler, ZWJ (JSON escapes);
+                // 201 Hangul fillers (over the 200 limit, still no note); braille pattern blanks (#691).
+                val notes =
+                    listOf(
+                        p to "   ",
+                        p2 to "\\u200B\\u2060 \\u3164\\u200D",
+                        p3 to "\\u3164".repeat(201),
+                        p4 to "\\u2800 \\u2800",
+                    )
+                for ((post, note) in notes) {
+                    postReport(
+                        tok,
+                        """{"target_type":"post","target_id":"$post","reason_category":"spam","reason_note":"$note"}""",
+                    ).status shouldBe HttpStatusCode.NoContent
+                }
+            }
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("SELECT COUNT(*) FROM reports WHERE target_id IN (?, ?, ?, ?) AND reason_note IS NULL").use { ps ->
+                    ps.setObject(1, p)
+                    ps.setObject(2, p2)
+                    ps.setObject(3, p3)
+                    ps.setObject(4, p4)
+                    ps.executeQuery().use { rs ->
+                        rs.next()
+                        rs.getInt(1) shouldBe 4
+                    }
+                }
+            }
+        } finally {
+            cleanup(reporter, author)
+        }
+    }
+
+    "6.2d a NUL character in reason_note is dropped, not stored: 204, not 500" {
+        val (reporter, tok) = seedAgedUser()
+        val (author, _) = seedUser()
+        val p = seedPost(author)
+        try {
+            withReports {
+                postReport(
+                    tok,
+                    """{"target_type":"post","target_id":"$p","reason_category":"spam","reason_note":"ok\u0000"}""",
+                ).status shouldBe HttpStatusCode.NoContent
+            }
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("SELECT reason_note FROM reports WHERE target_id = ?").use { ps ->
+                    ps.setObject(1, p)
+                    ps.executeQuery().use { rs ->
+                        rs.next() shouldBe true
+                        rs.getString(1) shouldBe "ok"
+                    }
+                }
             }
         } finally {
             cleanup(reporter, author)

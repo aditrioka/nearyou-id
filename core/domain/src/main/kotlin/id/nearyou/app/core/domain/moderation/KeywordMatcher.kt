@@ -251,10 +251,11 @@ private class AhoCorasickAutomaton(
         fun build(keywords: List<String>): AhoCorasickAutomaton {
             val transitions: MutableList<MutableMap<Char, Int>> = mutableListOf(mutableMapOf())
             val outputBuilder: MutableList<Int> = mutableListOf(-1)
-            // Insert each keyword into the trie. Empty keywords are skipped (no semantic value
-            // — an empty pattern matches everything which is nonsensical for moderation).
+            // Insert each keyword into the trie. Blank keywords are skipped: an empty pattern
+            // matches everything, and a whitespace one (e.g. an all-U+2800 entry, which
+            // normalizes to a space) matches any gap between words.
             for ((kwIdx, kw) in keywords.withIndex()) {
-                if (kw.isEmpty()) continue
+                if (kw.isBlank()) continue
                 var node = ROOT
                 for (c in kw) {
                     val existing = transitions[node][c]

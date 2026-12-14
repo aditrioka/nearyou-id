@@ -66,8 +66,8 @@ The system SHALL enforce the existing post content guard (1–280 characters aft
 
 #### Scenario: Empty edit is rejected
 
-- **WHEN** the author submits an edit whose normalized content is empty
-- **THEN** the system returns `400` and the post is unchanged
+- **WHEN** the author submits an edit whose normalized content has no visible character (empty, whitespace-only, or only invisible characters such as `"\u200B\u2060 \u3164\u200D"`)
+- **THEN** the system returns `400 content_empty` and the post is unchanged
 
 #### Scenario: No-op identical-content edit is rejected
 

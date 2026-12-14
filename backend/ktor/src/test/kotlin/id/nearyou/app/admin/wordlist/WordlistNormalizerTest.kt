@@ -26,6 +26,9 @@ class WordlistNormalizerTest : StringSpec({
         WordlistNormalizer.normalizeEntry(" Ka\u200Bsar\uFEFF ") shouldBe "kasar"
         WordlistNormalizer.normalizeEntry("\uFF2B\uFF41\uFF53\uFF41\uFF52") shouldBe "kasar" // fullwidth → NFKC
         WordlistNormalizer.normalizeSingle("\u200B\u200D").shouldBeNull()
+        // U+2800 reads as a space (#691): alone it is blank, between letters it splits the entry.
+        WordlistNormalizer.normalizeSingle("\u2800").shouldBeNull()
+        WordlistNormalizer.normalizeEntry("ka\u2800sar") shouldBe "ka sar"
         WordlistNormalizer.normalizeDirect("kasar\nka\u00ADsar\n\u200B").shouldContainExactly("kasar")
         val parsed = WordlistNormalizer.parseImport("\u200B\n\u200B# note\nka\u200Csar")
         parsed.entries.shouldContainExactly("kasar")

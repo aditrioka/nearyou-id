@@ -35,6 +35,43 @@ class ContentLengthGuardTest : StringSpec({
         shouldThrow<ContentEmptyException> { guard.enforce("post.content", "\t\n  ") }
     }
 
+    "rejects content with no visible character with ContentEmpty (#686)" {
+        // Format characters (ZWSP, word joiner, BOM, soft hyphen), other default-ignorable code points
+        // (CGJ, VS16, Hangul filler), ZWJ, mixed with spaces: each displays as empty.
+        listOf("\u200B", "\u200B\u2060\uFEFF", "\u200B \u3164\u200D", " \u00AD\u034F\uFE0F ").forEach {
+            shouldThrow<ContentEmptyException> { guard.enforce("post.content", it) }
+        }
+    }
+
+    "braille pattern blank U+2800 alone is empty; real braille text is visible (#691)" {
+        for (blank in listOf("\u2800", "\u2800\u2800 \u2800", "\u200B\u2800")) {
+            shouldThrow<ContentEmptyException> { guard.enforce("post.content", blank) }
+        }
+        guard.enforce("post.content", "\u2813\u280A") shouldBe "\u2813\u280A"
+        guard.enforce("post.content", "halo\u2800") shouldBe "halo\u2800"
+    }
+
+    "content with no visible character is empty whatever its length (empty check runs first)" {
+        shouldThrow<ContentEmptyException> { guard.enforce("post.content", "\u3164".repeat(281)) }
+    }
+
+    "invisible characters next to visible text count toward the limit (the stored string is what is counted)" {
+        shouldThrow<ContentTooLongException> { guard.enforce("post.content", "a" + "\u200B".repeat(280)) }
+    }
+
+    "keeps invisible characters next to visible text (the ZWJ of an emoji sequence survives)" {
+        guard.enforce("post.content", "\uD83D\uDC69\u200D\uD83D\uDCBB") shouldBe "\uD83D\uDC69\u200D\uD83D\uDCBB"
+        guard.enforce("post.content", "\u200Bhalo") shouldBe "\u200Bhalo"
+    }
+
+    "U+0000 is dropped from the stored string; NUL-only content is empty" {
+        guard.enforce("post.content", "a\u0000b") shouldBe "ab"
+        guard.enforce("post.content", "\u0000 halo \u0000") shouldBe "halo"
+        // Removed before NFKC, so a NUL cannot block composition: e + NUL + combining acute is stored as é.
+        guard.enforce("post.content", "e\u0000\u0301") shouldBe "\u00E9"
+        shouldThrow<ContentEmptyException> { guard.enforce("post.content", "\u0000\u0000") }
+    }
+
     "NFKC normalization: fullwidth digit ASCII-folds" {
         // fullwidth "１２３" (U+FF11..U+FF13) → "123" under NFKC
         guard.enforce("post.content", "１２３") shouldBe "123"

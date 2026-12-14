@@ -39,7 +39,7 @@ Migration `V42__moderation_action_start_and_appeal_supersede.sql` SHALL widen th
 
 ### Requirement: Ban-exempt appeal submission endpoint
 
-The backend SHALL expose `POST /api/v1/appeals` mounted under the ban-exempt authenticated realm (per the `auth-jwt` modification) so that an `is_banned` subject — who is 403'd on every standard authenticated route — can submit. The endpoint MUST still validate the JWT's `token_version` (a `token_version` mismatch returns HTTP 401 `token_revoked`, unchanged). The request body carries `appeal_text` only; on success the endpoint returns HTTP 201 with the created appeal's id and `status = 'pending'`.
+The backend SHALL expose `POST /api/v1/appeals` mounted under the ban-exempt authenticated realm (per the `auth-jwt` modification) so that an `is_banned` subject — who is 403'd on every standard authenticated route — can submit. The endpoint MUST still validate the JWT's `token_version` (a `token_version` mismatch returns HTTP 401 `token_revoked`, unchanged). The request body carries `appeal_text` only; on success the endpoint returns HTTP 201 with the created appeal's id and `status = 'pending'`. `appeal_text` passes the shared `ContentLengthGuard` (`appeal.text` = 1000 code points) before any DB work: text with no visible character (empty, whitespace-only, or only invisible characters per the guard rule in `backend-bootstrap`) is rejected HTTP 400 `content_empty` whatever its length, and text with a visible character over the limit HTTP 400 `content_too_long`.
 
 #### Scenario: Suspended user submits an appeal
 - **GIVEN** caller A has `is_banned = TRUE` and `suspended_until > NOW()` and presents a JWT whose `token_version` matches `users.token_version`
@@ -50,6 +50,11 @@ The backend SHALL expose `POST /api/v1/appeals` mounted under the ban-exempt aut
 - **GIVEN** caller B has `is_banned = TRUE` and `suspended_until IS NULL` and a matching `token_version`
 - **WHEN** B `POST`s `/api/v1/appeals` with a valid `appeal_text` and no pending appeal exists
 - **THEN** the response is HTTP 201 and the persisted row has `action_type = 'permanent_ban'`
+
+#### Scenario: Appeal text with no visible character is rejected
+- **GIVEN** caller A is eligible to appeal
+- **WHEN** A `POST`s `/api/v1/appeals` with `appeal_text` `"\u200B\u2060 \u3164\u200D"`
+- **THEN** the response is HTTP 400 `content_empty` and no appeal row is created
 
 #### Scenario: Revoked token rejected at the ban-exempt realm
 - **WHEN** a request to `POST /api/v1/appeals` arrives with a JWT whose `token_version` is older than `users.token_version`

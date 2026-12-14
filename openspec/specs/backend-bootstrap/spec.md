@@ -91,10 +91,14 @@ A Koin module SHALL be installed at startup. Subsequent feature changes register
 `Application.module()` SHALL install a `ContentLengthGuard` Ktor plugin that consults a registry mapping a route key (e.g., `"post.content"`) to a maximum code-point length. This change MUST register exactly one entry — `"post.content" → 280` — and wire the guard to the `POST /api/v1/posts` route. Future content-bearing endpoints register their own entries without modifying the plugin.
 
 The guard MUST:
-1. NFKC-normalize the incoming string.
+1. Remove every U+0000 NULL character (Postgres `text` cannot store it, so a kept NUL would fail the insert), then NFKC-normalize the string (NFKC never outputs U+0000).
 2. Trim leading/trailing whitespace.
-3. Reject empty (post-trim) with HTTP 400 code `content_empty`.
+3. Reject with HTTP 400 code `content_empty` a string that is blank after `visibleText` (`:core:domain`, `VisibleText.kt`): empty, or made only of whitespace, U+2800 BRAILLE PATTERN BLANK and the characters `visibleText` removes (every Unicode format character `\p{Cf}`, every other `Default_Ignorable_Code_Point` and every non-whitespace control character). `visibleText` turns U+2800 into a space because it is drawn as an empty cell; the trim in step 2 keeps it, so it is stored when it sits next to visible text. Every other braille pattern (U+2801–U+28FF) is visible text. `visibleText` is the one definition of "invisible", shared with `KeywordMatcher`; the guard SHALL NOT define its own. The rule holds for every registered key.
 4. Reject code-point length > the registered limit with HTTP 400 code `content_too_long`.
+
+Step 3 runs before step 4: a string with no visible character is `content_empty` whatever its length, and the limit applies only to content with a visible character.
+
+The returned (stored) string is the NUL-free, NFKC-normalized, trimmed input. It keeps any invisible characters next to visible text, so the zero-width joiner of an emoji sequence survives.
 
 #### Scenario: Plugin installed at startup
 - **WHEN** the server starts
@@ -103,6 +107,30 @@ The guard MUST:
 #### Scenario: post.content limit registered
 - **WHEN** inspecting the registry after startup
 - **THEN** the registry contains an entry `("post.content", 280)`
+
+#### Scenario: Content with no visible character is empty
+- **WHEN** the guard receives a string made only of whitespace and invisible characters, for example `"\u200B\u2060 \u3164\u200D"` (zero-width space, word joiner, space, Hangul filler, zero-width joiner)
+- **THEN** it rejects with `content_empty`, whatever the registered key
+
+#### Scenario: Braille pattern blank alone is empty, other braille patterns are visible
+- **WHEN** the guard receives `"\u2800 \u2800"` (braille pattern blanks and a space)
+- **THEN** it rejects with `content_empty`
+- **AND WHEN** it receives `"\u2813\u280A"` (braille letters)
+- **THEN** it accepts the string unchanged
+
+#### Scenario: Content with no visible character is empty whatever its length
+- **WHEN** the guard receives 281 Hangul fillers (U+3164) under `post.content` (limit 280)
+- **THEN** it rejects with `content_empty`, not `content_too_long`
+
+#### Scenario: Invisible characters next to visible text are kept
+- **WHEN** the guard receives `"👩\u200D💻"` (an emoji ZWJ sequence)
+- **THEN** it returns the string with the zero-width joiner intact
+
+#### Scenario: A NULL character is removed, not stored
+- **WHEN** the guard receives `"a\u0000b"`
+- **THEN** it returns `"ab"`
+- **AND WHEN** it receives `"\u0000\u0000"`
+- **THEN** it rejects with `content_empty`
 
 #### Scenario: Registry-driven enforcement on post creation
 - **WHEN** a `POST /api/v1/posts` request carries a 281-code-point `content`

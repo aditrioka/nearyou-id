@@ -89,7 +89,7 @@ The request body SHALL be JSON of shape `{ "target_type": string, "target_id": s
 - `target_type` is one of `"post"`, `"reply"`, `"user"`, `"chat_message"`.
 - `target_id` is a valid UUID string.
 - `reason_category` is one of `"spam"`, `"hate_speech_sara"`, `"harassment"`, `"adult_content"`, `"misinformation"`, `"self_harm"`, `"csam_suspected"`, `"other"`.
-- `reason_note` is either absent, null, or a string of ≤ 200 Unicode code points after NFKC normalization.
+- `reason_note` is either absent, null, or a string. Every U+0000 NULL character is removed (Postgres `text` cannot store it), then the note is NFKC-normalized. A note that is blank after `visibleText` (`:core:domain`) SHALL be stored as `NULL` whatever its length; any other note SHALL be ≤ 200 Unicode code points.
 
 Validation failures MUST yield HTTP 400 with error code `invalid_request`. All validation MUST run before any DB work.
 
@@ -110,12 +110,20 @@ Validation failures MUST yield HTTP 400 with error code `invalid_request`. All v
 - **THEN** the response is HTTP 400 with `error.code = "invalid_request"`
 
 #### Scenario: 201-character reason_note rejected
-- **WHEN** the body has a `reason_note` of 201 code points
+- **WHEN** the body has a `reason_note` of 201 visible code points
 - **THEN** the response is HTTP 400 with `error.code = "invalid_request"` AND no DB INSERT executes
 
 #### Scenario: 200-character reason_note accepted
 - **WHEN** the body has a `reason_note` of exactly 200 code points AND all other fields valid
 - **THEN** the response is HTTP 204 (after target resolution + INSERT)
+
+#### Scenario: reason_note with no visible character is stored as NULL
+- **WHEN** the body has `reason_note` `"   "`, `"\u200B\u2060 \u3164\u200D"` or 201 Hangul fillers (U+3164, over the 200 limit) AND all other fields valid
+- **THEN** the response is HTTP 204 AND the inserted row has `reason_note IS NULL`
+
+#### Scenario: A NULL character in reason_note is removed, not stored
+- **WHEN** the body has `reason_note` `"ok\u0000"` AND all other fields valid
+- **THEN** the response is HTTP 204 AND the inserted row has `reason_note = 'ok'`
 
 ### Requirement: Self-report rejected
 

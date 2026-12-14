@@ -38,7 +38,7 @@ The backend SHALL expose `PATCH /api/v1/user/profile` behind the user JWT (`AUTH
 
 ### Requirement: Profile text is sanitized and length-guarded
 
-Before any check the route SHALL sanitize the fields. In both fields every Unicode format character (`\p{Cf}`: zero-width space, bidi controls, BOM, soft hyphen, …) except the zero-width joiner U+200D (which emoji sequences need) SHALL be removed. In `displayName` every run of ISO control characters (`\p{Cc}`, including `\n`, `\r`, `\t`) and of U+2028 / U+2029 SHALL become one space; in `bio`, `\r\n`, `\r`, U+2028 and U+2029 SHALL become `\n`, every other `\p{Cc}` character SHALL be removed, spaces (`\p{Zs}`) and default-ignorable code points directly before a `\n` SHALL be removed, and runs of three or more `\n` SHALL collapse to two. The sanitized values SHALL then pass the shared `ContentLengthGuard` (NFKC normalization + trim + Unicode code-point count) under two registry keys, `user.display_name` = 50 and `user.bio` = 160; the stored values are the guard's normalized output. A blank `displayName` — including one with no visible character, made only of Unicode `Default_Ignorable_Code_Point`s (ZWJ, variation selectors, Hangul fillers, …) and spaces — SHALL be rejected `400 content_empty`; a `bio` with no visible character SHALL be stored as `NULL`; an over-limit field SHALL be rejected `400 content_too_long` (the existing StatusPages envelope). A request whose `Content-Length` exceeds 4096 bytes SHALL be rejected `413` before the body is read. A body that cannot be parsed into the request shape (malformed JSON, missing or non-string `displayName`) SHALL be rejected `400` with `{ "error": { "code": "invalid_request" } }`. No rejected request SHALL change the row.
+Before any check the route SHALL sanitize the fields. In both fields every Unicode format character (`\p{Cf}`: zero-width space, bidi controls, BOM, soft hyphen, …) except the zero-width joiner U+200D (which emoji sequences need) SHALL be removed. In `displayName` every run of ISO control characters (`\p{Cc}`, including `\n`, `\r`, `\t`) and of U+2028 / U+2029 SHALL become one space; in `bio`, `\r\n`, `\r`, U+2028 and U+2029 SHALL become `\n`, every other `\p{Cc}` character SHALL be removed, spaces (`\p{Zs}`) and default-ignorable code points directly before a `\n` SHALL be removed, and runs of three or more `\n` SHALL collapse to two. The sanitized values SHALL then pass the shared `ContentLengthGuard` (the guard rule in `backend-bootstrap`: NUL removal, NFKC normalization, trim, the `visibleText` emptiness check, then the Unicode code-point count) under two registry keys, `user.display_name` = 50 and `user.bio` = 160; the stored values are the guard's normalized output. A blank `displayName` — including one with no visible character, made only of Unicode `Default_Ignorable_Code_Point`s (ZWJ, variation selectors, Hangul fillers, …), braille pattern blanks (U+2800) and spaces — SHALL be rejected `400 content_empty`; a `bio` with no visible character SHALL be stored as `NULL`; both hold whatever the field's length; a field with a visible character over its limit SHALL be rejected `400 content_too_long` (the existing StatusPages envelope). A request whose `Content-Length` exceeds 4096 bytes SHALL be rejected `413` before the body is read. A body that cannot be parsed into the request shape (malformed JSON, missing or non-string `displayName`) SHALL be rejected `400` with `{ "error": { "code": "invalid_request" } }`. No rejected request SHALL change the row.
 
 #### Scenario: A blank display name is rejected
 
@@ -52,8 +52,15 @@ Before any check the route SHALL sanitize the fields. In both fields every Unico
 
 #### Scenario: An over-limit bio is rejected
 
-- **WHEN** the caller sends a valid `displayName` with a `bio` of 161 code points
+- **WHEN** the caller sends a valid `displayName` with a `bio` of 161 visible code points
 - **THEN** the response is `400 content_too_long` AND the row is unchanged
+
+#### Scenario: A field with no visible character is empty whatever its length
+
+- **WHEN** the caller sends a `displayName` of 51 Hangul fillers (U+3164)
+- **THEN** the response is `400 content_empty` AND the row is unchanged
+- **AND WHEN** the caller sends a valid `displayName` with a `bio` of 161 Hangul fillers
+- **THEN** the response is `200` AND the stored `bio` is `NULL`
 
 #### Scenario: Line breaks in the display name become spaces
 

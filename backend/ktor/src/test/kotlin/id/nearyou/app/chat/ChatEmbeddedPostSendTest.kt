@@ -495,6 +495,28 @@ class ChatEmbeddedPostSendTest : StringSpec({
         }
     }
 
+    "5.1 content with no visible character plus an embed is stored embed-only (content NULL) (#686)" {
+        val (sender, tok) = seedUser()
+        val (recipient, _) = seedUser()
+        val (author, _) = seedUser()
+        try {
+            val conv = createConv(sender, recipient)
+            val post = seedPost(author, content = "shared text")
+            withChat {
+                // ZWSP, word joiner, space, Hangul filler, ZWJ; then 2001 fillers (over the limit, still absent).
+                for (content in listOf("""\u200B\u2060 \u3164\u200D""", "\\u3164".repeat(2001))) {
+                    val resp = send(tok, conv, """{"content":"$content","embedded_post_id":"$post"}""")
+                    resp.status shouldBe HttpStatusCode.Created
+                    val mid = resp.messageId()
+                    contentOf(mid) shouldBe null
+                    embedColumns(mid).first shouldBe post.toString()
+                }
+            }
+        } finally {
+            cleanup(sender, recipient, author)
+        }
+    }
+
     "5.1 neither content nor embed is rejected 400, no row persisted" {
         val (sender, tok) = seedUser()
         val (recipient, _) = seedUser()
@@ -502,7 +524,17 @@ class ChatEmbeddedPostSendTest : StringSpec({
             val conv = createConv(sender, recipient)
             withChat {
                 send(tok, conv, """{"content":"   "}""").status shouldBe HttpStatusCode.BadRequest
+                send(tok, conv, """{"content":"\u200B\u2060 \u3164\u200D"}""").status shouldBe HttpStatusCode.BadRequest
                 send(tok, conv, """{}""").status shouldBe HttpStatusCode.BadRequest
+            }
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("SELECT COUNT(*) FROM chat_messages WHERE conversation_id = ?").use { ps ->
+                    ps.setObject(1, conv)
+                    ps.executeQuery().use { rs ->
+                        rs.next()
+                        rs.getInt(1) shouldBe 0
+                    }
+                }
             }
         } finally {
             cleanup(sender, recipient)

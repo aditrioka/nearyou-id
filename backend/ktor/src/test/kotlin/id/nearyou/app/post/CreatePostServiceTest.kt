@@ -296,6 +296,66 @@ class CreatePostServiceTest : StringSpec({
         }
     }
 
+    "content with no visible character is rejected content_empty, no row inserted (#686, #691)" {
+        val (userId, token) = seedUserAndIssue()
+        try {
+            withPosts {
+                val client = createClient { install(ClientCN) { json() } }
+                // JSON escapes: ZWSP, word joiner, space, Hangul filler, ZWJ; then braille pattern blanks.
+                for (content in listOf("""\u200B\u2060 \u3164\u200D""", """\u2800 \u2800""")) {
+                    val resp =
+                        client.post("/api/v1/posts") {
+                            header(HttpHeaders.Authorization, "Bearer $token")
+                            contentType(ContentType.Application.Json)
+                            setBody("""{"content":"$content","latitude":-6.2,"longitude":106.8}""")
+                        }
+                    resp.status shouldBe HttpStatusCode.BadRequest
+                    Json.parseToJsonElement(resp.bodyAsText())
+                        .jsonObject["error"]!!.jsonObject["code"]!!.jsonPrimitive.content shouldBe "content_empty"
+                }
+            }
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("SELECT COUNT(*) FROM posts WHERE author_id = ?").use { ps ->
+                    ps.setObject(1, userId)
+                    ps.executeQuery().use { rs ->
+                        rs.next()
+                        rs.getInt(1) shouldBe 0
+                    }
+                }
+            }
+        } finally {
+            cleanup(userId)
+        }
+    }
+
+    "a NUL character is dropped, not stored (Postgres text cannot hold it): 201, not 500" {
+        val (userId, token) = seedUserAndIssue()
+        try {
+            withPosts {
+                val client = createClient { install(ClientCN) { json() } }
+                val resp =
+                    client.post("/api/v1/posts") {
+                        header(HttpHeaders.Authorization, "Bearer $token")
+                        contentType(ContentType.Application.Json)
+                        setBody("""{"content":"ha\u0000lo","latitude":-6.2,"longitude":106.8}""")
+                    }
+                resp.status shouldBe HttpStatusCode.Created
+                Json.parseToJsonElement(resp.bodyAsText()).jsonObject["content"]!!.jsonPrimitive.content shouldBe "halo"
+            }
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("SELECT content FROM posts WHERE author_id = ?").use { ps ->
+                    ps.setObject(1, userId)
+                    ps.executeQuery().use { rs ->
+                        rs.next() shouldBe true
+                        rs.getString(1) shouldBe "halo"
+                    }
+                }
+            }
+        } finally {
+            cleanup(userId)
+        }
+    }
+
     "coord bounds — Jakarta ok, New York rejected" {
         val (userId, token) = seedUserAndIssue()
         try {

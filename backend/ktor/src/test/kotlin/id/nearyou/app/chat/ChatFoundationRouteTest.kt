@@ -1592,7 +1592,7 @@ class ChatFoundationRouteTest : StringSpec({
 
     // ---- 7.17: 2001 chars / whitespace-only → 400 ---------------------------
 
-    "7.17 POST /chat/{id}/messages — 2001-char content and whitespace-only content return 400" {
+    "7.17 POST /chat/{id}/messages — 2001-char, whitespace-only and invisible-only content return 400" {
         val (a, ta) = seedUser()
         val (b, _) = seedUser()
         try {
@@ -1615,6 +1615,15 @@ class ChatFoundationRouteTest : StringSpec({
                         setBody("""{"content":"   "}""")
                     }
                 r2.status shouldBe HttpStatusCode.BadRequest
+
+                // ZWSP, word joiner, space, Hangul filler, ZWJ: no visible character (#686).
+                val r3 =
+                    client.post("/api/v1/chat/$cAB/messages") {
+                        header(HttpHeaders.Authorization, "Bearer $ta")
+                        contentType(ContentType.Application.Json)
+                        setBody("""{"content":"\u200B\u2060 \u3164\u200D"}""")
+                    }
+                r3.status shouldBe HttpStatusCode.BadRequest
             }
         } finally {
             cleanup(a, b)
