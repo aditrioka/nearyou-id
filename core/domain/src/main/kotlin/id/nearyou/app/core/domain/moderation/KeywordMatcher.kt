@@ -55,6 +55,8 @@ object KeywordMatcher {
 
     private val EMPTY_RESULT = MatchResult(matchedKeywords = emptyList(), matchCount = 0)
 
+    private const val COMBINING_ENCLOSING_KEYCAP = 0x20E3
+
     fun match(
         content: String,
         keywords: List<String>,
@@ -193,7 +195,7 @@ object KeywordMatcher {
         emitted: LinkedHashSet<String>,
     ) {
         val leftOk = leftBoundary(loweredContent, chainStart)
-        val rightOk = chainMaxEnd == loweredContent.length - 1 || isBoundary(Character.codePointAt(loweredContent, chainMaxEnd + 1))
+        val rightOk = rightBoundary(loweredContent, chainMaxEnd)
         if (!leftOk || !rightOk) return
         for (m in chainBuffer) {
             emitted.add(loweredKeywords[m.keywordIdx])
@@ -204,8 +206,8 @@ object KeywordMatcher {
      * Whether the text before [start] ends a word. A combining mark extends the character before it
      * (UAX #29 rule WB4), so marks are skipped back to their base: a mark on a symbol, such as
      * `"´kasar"` (NFKC makes it a space plus U+0301) or a keycap emoji (`"#\u20E3kasar"`), still ends the
-     * word, and marks alone back to start-of-string count as start-of-string. The right edge needs no
-     * such walk: a mark right after the keyword's last letter extends that letter and continues the word.
+     * word, and marks alone back to start-of-string count as start-of-string. A keycap mark (U+20E3)
+     * ends the word whatever its base: `"1\u20E3"` is drawn as one emoji, not as the digit 1.
      */
     private fun leftBoundary(
         content: String,
@@ -214,10 +216,30 @@ object KeywordMatcher {
         var i = start
         while (i > 0) {
             val codePoint = Character.codePointBefore(content, i)
+            if (codePoint == COMBINING_ENCLOSING_KEYCAP) return true
             if (!isMark(codePoint)) return isBoundary(codePoint)
             i -= Character.charCount(codePoint)
         }
         return true
+    }
+
+    /**
+     * Whether the text after [end] ends a word. No walk is needed here: a mark right after the keyword's
+     * last letter extends that letter and continues the word. The one exception is a keycap emoji
+     * (`"kasar1\u20E3"`): its digit base is drawn inside the emoji, so it ends the word like `"#\u20E3"`.
+     */
+    private fun rightBoundary(
+        content: String,
+        end: Int,
+    ): Boolean {
+        val next = end + 1
+        if (next >= content.length) return true
+        val codePoint = Character.codePointAt(content, next)
+        if (isBoundary(codePoint)) return true
+        val after = next + Character.charCount(codePoint)
+        return codePoint in '0'.code..'9'.code &&
+            after < content.length &&
+            Character.codePointAt(content, after) == COMBINING_ENCLOSING_KEYCAP
     }
 
     private fun isMark(codePoint: Int): Boolean =

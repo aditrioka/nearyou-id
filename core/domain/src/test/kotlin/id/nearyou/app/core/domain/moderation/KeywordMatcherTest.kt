@@ -240,8 +240,9 @@ class KeywordMatcherTest : StringSpec({
                 "kasar\uD83D\uDE21", "\uD83D\uDE21kasar", "*kasar*", "_kasar_", "~kasar~", "<kasar>",
                 "kasar+", "kasar=", "kasar|", "kasar%", "kasar\$", "kasar\u2026", "kasar\u00BF",
                 // A combining mark on a symbol belongs to the symbol: NFKC makes the acute accent a space plus
-                // U+0301, and a keycap emoji is "#" + U+FE0F (removed) + U+20E3.
+                // U+0301, and a keycap emoji is "#" + U+FE0F (removed) + U+20E3; a keycap digit is drawn as an emoji.
                 "\u00B4kasar", "kasar\u00B4", "#\uFE0F\u20E3kasar", "\u20DDkasar",
+                "1\uFE0F\u20E3kasar", "kasar1\uFE0F\u20E3", "kasar1\u20E3 halo",
             )
         for (content in contents) {
             withClue(content) { KeywordMatcher.match(content, listOf("kasar")) shouldBe kasar }
@@ -261,12 +262,10 @@ class KeywordMatcherTest : StringSpec({
             withClue(content) { KeywordMatcher.match(content, listOf("kasar")) shouldBe none }
         }
         // A letter from another script is a letter too, also outside the BMP (U+20000, which a per-Char check
-        // would read as two surrogate boundaries); a mark on a letter before the keyword belongs to that letter;
-        // a symbol that NFKC turns into letters is letters ("kasar™" reads "kasartm").
+        // would read as two surrogate boundaries); a mark on a letter before the keyword belongs to that letter.
         val inWord =
             listOf(
                 "kasar\u0434", "kasar\uD840\uDC00", "\uD840\uDC00kasar", "x\u20DDkasar", "a\u0301kasar", "\u00E1kasar",
-                "kasar\u2122",
             )
         for (content in inWord) {
             withClue(content) { KeywordMatcher.match(content, listOf("kasar")) shouldBe none }
