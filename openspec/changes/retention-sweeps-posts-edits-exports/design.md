@@ -1,0 +1,62 @@
+## Context
+
+`scheduled-retention-cleanup` runs seven threshold `DELETE`s from `POST /internal/cleanup`, one statement each on its own auto-commit connection. Staging's Cloud Scheduler job `nearyou-retention-cleanup-staging` calls it once a day. This change adds three windows from `docs/06` § Retention Policy that the worker never enforced. One of them, the export archive, lives in object storage, not Postgres.
+
+Read-only staging state, 2026-12-14:
+- 2 soft-deleted posts, none older than 30 days.
+- 1 `post_edits` row, younger than 1 year.
+- 7 `ready` export rows with an `exports/…` key, 5 of them past `download_expires_at` since October. So the export bucket is live on staging.
+
+## Goals / Non-Goals
+
+**Goals:** enforce the three written windows from the existing worker; keep moderation evidence while a report is pending; never orphan an export object by dropping its key early; make the status read's URL die with the download window.
+
+**Non-Goals:**
+- Reaping a purged post's Cloudflare image (image upload is scope-cut, #381).
+- Purging soft-deleted replies (not a `docs/06` row).
+- A new scheduler or a new internal route.
+- Changing the `data_export_ready` notification's URL (it is minted at `ready` time with the full 24 h, which already ends at the deadline).
+
+## Decisions
+
+**D1 — All retention SQL stays in `RetentionCleanupRepository`; the worker owns the object delete.** The capability already sweeps other features' tables (`notifications`, `reports`, `moderation_queue`, `refresh_tokens`) from one repository, so every retention window is in one file. The export removal needs the `ObjectStore` port, a side effect beyond SQL, so `RetentionCleanupWorker` takes the `ObjectStore` (already bound in `Application.kt` for the export producer). It asks the repository for the expired rows, deletes each object, then asks the repository to mark that row. Alternative considered: a `DataExportService.reapExpired()` called by the worker. That would keep the table inside the `account` feature, but it splits the retention windows across two features and hides one from the retention spec. Rejected for the single-file precedent.
+
+**D2 — The post exemption is a `pending` report on the post or on one of its replies; nothing else.**
+- *Replies:* the purge cascades `post_replies`, and the report queue resolves a reply report's action user through `post_replies`. So a pending reply report would lose its target mid-review.
+- *Not open `moderation_queue` rows:* `csam_detected` rows are never resolved (an already-enforced takedown, excluded from the queue viewer). Layer-3 rows on a self-deleted post have no report behind them. Keying on them would keep posts forever, against the 30-day row. Every admin read LEFT JOINs a missing target, so a dangling queue row is harmless. This is the operator's 2026-12-05 amendment on #548.
+- *CSAM:* the legal-preservation record is `csam_detection_archive`, which by spec never relied on the `posts` row.
+- *Edit history:* the `post_edits` sweep uses the same exemption keyed on the post, because the edit history is what a moderator checks on a reported post (the report queue's edit-history filter and link).
+- *No age cap:* the report queue is actively triaged, and keeping evidence for an open report is the purpose that justifies keeping it. Revisit only if pending reports start ageing past months.
+
+**D3 — Export removal: delete the object first, then mark the row; fail soft per row.**
+- For each `ready` row past its deadline with a key, the worker calls `ObjectStore.delete(key)`, then `UPDATE … SET status = 'expired', r2_object_key = NULL WHERE id = ? AND status = 'ready' AND r2_object_key = ?`.
+- *Crash between the two steps:* the row stays `ready` with its key, and the next run deletes again. S3 `DeleteObject` on a missing key succeeds, so the retry is safe.
+- *Delete throws:* WARN `event=retention_export_archive_delete_failed` with the error class only (the key embeds the request id; no key, no URL), leave the row, carry on with the next one. One unreachable object must not block the database sweeps or fail the run.
+- *Unconfigured store (`NoOpObjectStore`):* the sweep reads no rows. Marking them would drop the only pointer to an object a later-configured store could still delete.
+- *Unbounded per run:* `ponytail:` exports are rare (one active request per user, five processed per worker run), so a day's expired rows is a handful of deletes. Add a `LIMIT` with a remaining count if the backlog ever outgrows one Scheduler request.
+
+**D4 — Clamp the status read's presign TTL to the time left.** `DataExportService.status` presigns for `min(24 h, download_expires_at − now)`. When less than one second is left, it returns no URL: R2's presign floor is 1 s, and the row is effectively expired anyway. The persisted and derived `expired` states already return no URL. The worker's own presign at `ready` time is unchanged, since its 24 h TTL coincides with the deadline.
+
+**D5 — V46 partial index for the posts predicate; none for `post_edits`.**
+- *Posts:* `posts` is the widest and largest table, with two geography columns, a tsvector and trigram GIN. Soft-deleted rows are a small fraction. `CREATE INDEX posts_deleted_at_idx ON posts (deleted_at) WHERE deleted_at IS NOT NULL` makes the sweep an index range scan, because a strict `<` on `deleted_at` implies `deleted_at IS NOT NULL`. An EXPLAIN test pins it. The predicate has no `NOW()` (partial-index invariant). The index is small and only written when a post is soft-deleted.
+- *`post_edits`:* every row eventually ages out, the table is narrow, and edits are Premium-only and rate-limited. `ponytail:` a daily scan is fine there. Add `(edited_at)` if the sweep's duration shows up in the `retention_cleanup` log.
+
+**D6 — Order: existing sweeps, then posts, then `post_edits`, then exports.** Posts go before `post_edits` so the edit count measures only the 1-year window, not edits cascaded with a purged post. Exports go last so a slow object store cannot delay the database sweeps.
+
+**D7 — No batching of the posts `DELETE`.** `ponytail:` one statement per run. The daily cadence bounds a run to about a day's soft-deletes once the first backlog is gone, and production has no backlog: it isn't live (Open Decision #36). Batch with `ctid IN (… LIMIT n)` if a run's lock time ever matters.
+
+## Risks / Trade-offs
+
+- **The edited badge and the "Versi ke-N" numbering age out with the history.** After the purge, a post whose last edit is older than a year reads as never edited, and the remaining versions renumber from 1. Both derive from `post_edits` by design (`POST_EDITED_AT_SQL`), and the policy says the history is kept a year. Accepted and pinned by a scenario.
+- **Other users' replies on a purged post are hard-deleted with it.** Those replies were unreachable from the moment the parent was soft-deleted, so nothing user-visible changes. Their data-export category loses them after the purge.
+- **A pending report can hold a post past 30 days indefinitely.** This is the intended evidence hold (D2). The report queue lists every pending report, so the hold ends when moderation acts.
+- **Image of a purged post stays in Cloudflare Images.** Declared as an explicit requirement (negative + positive guard), so the image-upload change (#381) can MODIFY it.
+- **Staging's first run after deploy deletes five-plus October export objects and marks their rows `expired`.** This is the intended effect. The rows stay, so the admin export queue now shows `expired`.
+
+## Migration Plan
+
+`V46__posts_deleted_at_idx.sql` is a plain `CREATE INDEX` (no `CONCURRENTLY`: Flyway runs each migration in a transaction, and staging's `posts` is tiny). It is additive. Rollback means pausing the Scheduler job; the index is harmless to keep. The deploy order is the usual one: migrate, then roll Cloud Run.
+
+## Open Questions
+
+None. The three operator decisions (exemption key, image deferral, badge ageing) are recorded in D2, Non-Goals and Risks.

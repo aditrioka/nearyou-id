@@ -1,0 +1,48 @@
+## 0. Preflight
+
+- [x] 0.1 Re-validate #548 against `origin/main` 05bc6f71. `RetentionCleanupRepository` sweeps neither `posts` nor `post_edits`. `R2ObjectStore.delete` is never called on the export path. `docs/06` still marks both rows "no sweep implemented yet". No open PR or sibling worktree touches retention or data export.
+- [x] 0.2 Live state, read-only:
+  - Staging R2 export storage is live: 7 `ready` rows with `exports/…` keys, 5 past the deadline.
+  - Scheduler job `nearyou-retention-cleanup-staging` is ENABLED and ran 2026-12-13.
+  - Staging has no soft-deleted post older than 30 d and no `post_edits` row older than 1 y.
+- [x] 0.3 Operator decisions, from the 2026-12-05 #548 amendment:
+  - The exemption is keyed on pending reports (post + its replies), never on open queue rows.
+  - Images are deferred to #381.
+  - Badge and history ageing out is accepted.
+  - V46 assigned by the orchestrator.
+- [x] 0.4 Human-required tasks: none before apply. No new scheduler, secret or bucket. The staging check needs the orchestrator's staging slot: a branch deploy (migration V46) and one OIDC `POST /internal/cleanup`.
+
+## 1. Migration
+
+- [ ] 1.1 `V46__posts_deleted_at_idx.sql`: `CREATE INDEX posts_deleted_at_idx ON posts (deleted_at) WHERE deleted_at IS NOT NULL`.
+
+## 2. Sweeps
+
+- [ ] 2.1 `RetentionCleanupRepository`: `deleteOldSoftDeletedPosts` (30 d, pending-report exemption on post + replies), `deleteOldPostEdits` (1 y, pending-report exemption on the post), `findExpiredExportArchives`, `markExportArchiveExpired` (guarded on `status = 'ready'` + same key).
+- [ ] 2.2 `RetentionCleanupWorker`: takes the `ObjectStore`. Order is the 7 existing sweeps → posts → post_edits → exports. Per-row delete-then-mark, fail-soft WARN without the key. Skipped entirely when the store is unconfigured. 10 counts in the result and the single log line.
+- [ ] 2.3 `RetentionCleanupRoutes`: `posts_deleted`, `post_edits_deleted`, `export_archives_deleted` in the response.
+- [ ] 2.4 `Application.kt`: pass the shared `objectStore` to the worker.
+- [ ] 2.5 `DataExportService.status`: presign TTL `min(24 h, download_expires_at − now)`, no URL under 1 s.
+- [ ] 2.6 `R2ObjectStore.delete` KDoc: the retention worker is now the caller (no lifecycle rule).
+
+## 3. Tests
+
+- [ ] 3.1 Repository spec, posts purge: >30 d purged with likes/replies/edits; 29 d survives; live 2 y survives; pending post report holds; pending reply report holds; resolved reports don't hold and are kept; open queue row doesn't hold and is kept; chat share keeps its snapshot with `embedded_post_id` NULL; image ledger row left `attached`.
+- [ ] 3.2 Repository spec, edits purge: 13 mo purged and 11 mo kept; pending report holds; all-aged-out post has NULL `MAX(edited_at)`; chat `embedded_post_edit_id` NULL with snapshot kept.
+- [ ] 3.3 Worker spec with a fake `ObjectStore`: expired archive deleted + row `expired`/key NULL; unexpired untouched; failed delete leaves the row while a sibling succeeds; unconfigured store touches nothing.
+- [ ] 3.4 EXPLAIN spec: the posts `deleted_at` predicate is planned through `posts_deleted_at_idx`.
+- [ ] 3.5 Routes spec: 10 counts in the body; the idempotent re-run returns all zeros; the log line carries all ten counts.
+- [ ] 3.6 `DataExportService` spec: ready with 2 h left → TTL ≤ 2 h; persisted `expired` + NULL key → no presign, no URL.
+
+## 4. Docs
+
+- [ ] 4.1 `docs/06` § Retention Policy: the soft-deleted post, post edit history and export archive rows describe the shipped sweeps.
+- [ ] 4.2 `docs/05` § Post Edit History retention line, the author-self-delete paragraph, and the data-export delivery line.
+- [ ] 4.3 `docs/07` § retention cleanup: the sweep list.
+
+## 5. Verification
+
+- [ ] 5.1 Local gate `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` with `--no-daemon`, on the orchestrator's go.
+- [ ] 5.2 Local E2E slot B (Ktor 8182, PG 54332, Redis 63792): seed old soft-deleted posts, old edits and expired exports. Run `/internal/cleanup` on main and on the branch, and render the SEBELUM/SESUDAH DB-count panels.
+- [ ] 5.3 Staging: branch deploy (V46) and one OIDC `POST /internal/cleanup`. Expect the expired export rows `expired` with no key and their R2 objects gone. Read-only checks after.
+- [ ] 5.4 Four review lenses (migration + UU PDP retention path), at most one sub-agent at a time.
