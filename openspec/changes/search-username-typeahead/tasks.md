@@ -14,7 +14,7 @@
 - [ ] 2.2 Same spec: shadow-banned + deleted excluded; block both directions; private shown to followers only (opt-in Premium and 72 h grace); stale Free opt-in shown
 - [ ] 2.3 Same spec: normalization (`  @AdI ` → `adi`); invalid queries → 400 with no slot + no DB query; kill switch 503 no slot/DB; Free 403 no slot/DB; `premium_billing_retry` 200
 - [ ] 2.4 Same spec: key form; 300 OK then 301st 429 + `Retry-After`; buckets independent both ways
-- [ ] 2.5 Same spec: `SHOW pg_trgm.similarity_threshold` = 0.3 in the suggestion transaction; `EXPLAIN` of the match predicate (seq scans off, rolled back) uses `users_username_trgm_idx`
+- [ ] 2.5 Same spec: threshold pin — a pool whose session default is 0.9 still gets the ~0.5-similarity match (control `%` false outside the transaction); `EXPLAIN` of the match predicate (seq scans off, rolled back) uses `users_username_trgm_idx`
 - [ ] 2.6 `SearchService` unit coverage of `normalizeUsernamePrefix` edge cases (NFKC full-width, `@` only once, 60/61 boundary)
 
 ## 3. Mobile data layer (design D5)

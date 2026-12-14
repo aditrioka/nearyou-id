@@ -396,6 +396,8 @@ fun appEntryProvider(
                 // mobile-paywall-screen (#254): the 403 / on-entry Premium-gate CTA pushes the paywall.
                 onActivatePremium = { backStack.openPaywall(PaywallEntry.SEARCH_GATE) },
                 onOpenPost = { target -> backStack.add(target.toRoute()) },
+                // #252: a username-suggestion tap opens that user's profile on the root stack.
+                onOpenProfile = { userId -> backStack.add(ProfileRoute(userId)) },
             )
         }
         entry<PaywallRoute> { route ->

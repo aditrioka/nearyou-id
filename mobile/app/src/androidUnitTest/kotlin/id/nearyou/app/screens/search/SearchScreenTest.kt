@@ -1,9 +1,11 @@
 package id.nearyou.app.screens.search
 
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -47,7 +49,9 @@ import id.nearyou.app.screens.username.selfProfile
 import id.nearyou.app.search.FakeSearchFlow
 import id.nearyou.app.search.SearchFlow
 import id.nearyou.app.search.SearchOutcome
+import id.nearyou.app.search.UsernameSuggestOutcome
 import id.nearyou.app.search.fakeSearchHit
+import id.nearyou.app.search.fakeSuggestion
 import id.nearyou.app.theme.NearYouTheme
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.runner.RunWith
@@ -57,7 +61,9 @@ import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -79,6 +85,8 @@ private const val RATE_LIMIT_RESET = "Batas pencarian sudah direset. Coba cari l
 private const val DISABLED = "Pencarian sedang tidak tersedia. Coba lagi nanti."
 private const val SESSION_REDIRECT = "Mengalihkan ke halaman masuk…"
 private const val LOAD_MORE = "Lihat lebih banyak"
+private const val SUGGESTIONS_HEADER = "Pengguna" // search_suggestions_header
+private const val EMPTY_RESULTS_ADI = "Tidak ada hasil untuk 'adi'. Coba kata kunci lain."
 
 /**
  * Render + behavior coverage of `SearchScreen` via the Robolectric-backed CMP UI runner. Drives each
@@ -582,6 +590,96 @@ class SearchScreenTest {
             waitForIdle()
             onNodeWithText(IDLE_PROMPT).assertExists()
             onNodeWithText("HALO_CARI").assertDoesNotExist()
+        }
+    }
+
+    // ---- #252 username typeahead ----
+
+    /** Type without submitting, then run the main looper past both debounces (300 ms suggestions, 500 ms posts):
+     *  the `delay`s sit on Robolectric's paused main looper, which compose's own idling never advances. */
+    private fun ComposeUiTest.typeAndSettle(query: String) {
+        onNodeWithTag(SEARCH_FIELD_TAG).performTextInput(query)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
+        waitForIdle()
+    }
+
+    private fun twoSuggestions() =
+        UsernameSuggestOutcome.Suggestions(
+            listOf(
+                fakeSuggestion(userId = "uid-adi", username = "adi_kopi", displayName = "Adi Saputra", isPremium = true),
+                fakeSuggestion(userId = "uid-adinda", username = "adinda", displayName = "Adinda Putri"),
+            ),
+        )
+
+    @Test
+    fun suggestions_renderNameAndHandle_neverTheUserId() {
+        installKoin()
+        fake.suggestOutcome = twoSuggestions()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            typeAndSettle("adi")
+
+            assertEquals(listOf("adi"), fake.suggestedPrefixes, "one debounced request")
+            onNodeWithText(SUGGESTIONS_HEADER).assertExists()
+            onAllNodesWithTag(SEARCH_SUGGESTION_ROW_TAG).assertCountEquals(2)
+            onNodeWithText("Adi Saputra").assertExists()
+            onNodeWithText("@adi_kopi").assertExists()
+            onNodeWithText("@adinda").assertExists()
+            onAllNodesWithText("uid-", substring = true).assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun suggestionTap_opensTheProfileByUserId() {
+        installKoin()
+        fake.suggestOutcome = twoSuggestions()
+        val opened = mutableListOf<String>()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}, onOpenProfile = { opened += it }) } } }
+            typeAndSettle("adi")
+            onNodeWithText("Adinda Putri").performClick()
+            waitForIdle()
+        }
+        assertEquals(listOf("uid-adinda"), opened)
+    }
+
+    @Test
+    fun suggestions_hideBehindTheGateAndTheKillSwitch() {
+        listOf(SearchOutcome.PremiumGate, SearchOutcome.Disabled, SearchOutcome.SessionExpired).forEach { outcome ->
+            installKoin(firstOutcome = outcome)
+            fake.suggestOutcome = twoSuggestions()
+            runComposeUiTest {
+                setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+                typeAndSettle("adi")
+                onAllNodesWithTag(SEARCH_SUGGESTIONS_TAG).assertCountEquals(0)
+                onNodeWithText(SUGGESTIONS_HEADER).assertDoesNotExist()
+            }
+        }
+    }
+
+    @Test
+    fun suggestions_renderBesideAnEmptyPostResult() {
+        installKoin(firstOutcome = SearchOutcome.Results(emptyList(), null))
+        fake.suggestOutcome = UsernameSuggestOutcome.Suggestions(listOf(fakeSuggestion(username = "adi_kopi")))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            typeAndSettle("adi")
+            onNodeWithText(EMPTY_RESULTS_ADI).assertExists()
+            onAllNodesWithTag(SEARCH_SUGGESTION_ROW_TAG).assertCountEquals(1)
+        }
+    }
+
+    @Test
+    fun unavailableSuggestions_renderNoBlockAndNoError_besideResults() {
+        installKoin(firstOutcome = SearchOutcome.Results(listOf(fakeSearchHit(content = "HALO_SUGGEST")), null))
+        fake.suggestOutcome = UsernameSuggestOutcome.Unavailable
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            typeAndSettle("adi")
+            onNodeWithText("HALO_SUGGEST").assertExists()
+            onAllNodesWithTag(SEARCH_SUGGESTIONS_TAG).assertCountEquals(0)
+            onNodeWithText(ERROR_NETWORK).assertDoesNotExist()
+            assertEquals(listOf("adi"), fake.suggestedPrefixes)
         }
     }
 

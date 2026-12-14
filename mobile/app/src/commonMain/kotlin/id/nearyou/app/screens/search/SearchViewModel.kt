@@ -11,6 +11,8 @@ import id.nearyou.app.screens.home.toPostDetailTarget
 import id.nearyou.app.search.SearchFlow
 import id.nearyou.app.search.SearchOutcome
 import id.nearyou.app.search.SearchQueryGuard
+import id.nearyou.app.search.UsernameSuggestOutcome
+import id.nearyou.app.search.UsernameSuggestionDto
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -52,6 +54,12 @@ import kotlin.coroutines.cancellation.CancellationException
  * keystroke / submit cancels it BEFORE launching the replacement, so a slow stale fetch can never land after
  * — and overwrite — a newer query's result. Each job commits only after [ensureActive] confirms it was not
  * superseded.
+ *
+ * **Username suggestions (#252).** Independently of the post search, every keystroke cancels [suggestJob]
+ * first, then — when [SearchQueryGuard.usernamePrefix] yields a prefix and the viewer is not known Free —
+ * fetches suggestions [SUGGEST_DEBOUNCE_MILLIS] later. The committed list stays until an answer replaces
+ * it; no prefix clears it at once. Best-effort: `Unavailable` and an empty answer both mean no block.
+ * Submit / retry / load-more / a result tap never touch it.
  */
 class SearchViewModel(
     private val flow: SearchFlow,
@@ -78,6 +86,7 @@ class SearchViewModel(
         // Folded in from [deletedPostIds] (not `combine`d): the one `state.map` pipeline keeps a tap's
         // resolving → pending-target updates in one emission chain.
         val deleted: Set<String> = emptySet(),
+        val suggestions: List<UsernameSuggestionDto> = emptyList(),
     )
 
     private val state = MutableStateFlow(VmState(deleted = deletedPostIds.value))
@@ -94,6 +103,7 @@ class SearchViewModel(
     private var searchJob: Job? = null
     private var loadMoreJob: Job? = null
     private var resolveJob: Job? = null
+    private var suggestJob: Job? = null
 
     init {
         resolvePremiumOnEntry()
@@ -106,14 +116,16 @@ class SearchViewModel(
         }
     }
 
-    private fun VmState.toUiState(): SearchScreenUiState =
-        SearchScreenUiState(
+    private fun VmState.toUiState(): SearchScreenUiState {
+        val surface = searchUiState(query, outcome, isLoading, isLoadingMore, viewerKnownFree = viewerPremium == false, deleted)
+        return SearchScreenUiState(
             query = query,
-            surface =
-                searchUiState(query, outcome, isLoading, isLoadingMore, viewerKnownFree = viewerPremium == false, deleted),
+            surface = surface,
             resolvingPostId = resolvingPostId,
             pendingNavTarget = pendingNavTarget,
+            suggestions = visibleSuggestions(surface, suggestions.map { it.toUi() }),
         )
+    }
 
     /** On-entry self read → the tier. A missing id or a non-`Loaded` read leaves it unknown (the Idle prompt;
      *  the reactive 403 backstops correctness — never an error wall). */
@@ -131,6 +143,7 @@ class SearchViewModel(
      *  debounced fetch (eligible query) or returns the screen to Idle (below the guard's minimum). */
     fun onQueryChange(raw: String) {
         val capped = SearchQueryGuard.cap(raw)
+        scheduleSuggestions(capped)
         if (!SearchQueryGuard.isEligible(capped)) {
             // Below the threshold → Idle: cancel any in-flight fetch / load-more / tap read and clear results.
             cancelInFlight()
@@ -140,6 +153,34 @@ class SearchViewModel(
             return
         }
         startSearch(capped, debounce = true)
+    }
+
+    /**
+     * Cancel the in-flight suggestion fetch FIRST, then either clear the list (no prefix / known Free) or
+     * schedule a debounced fetch that commits only if still active — a stale answer can never land.
+     */
+    private fun scheduleSuggestions(query: String) {
+        suggestJob?.cancel()
+        val prefix = SearchQueryGuard.usernamePrefix(query)
+        if (prefix == null || state.value.viewerPremium == false) {
+            state.update { it.copy(suggestions = emptyList()) }
+            return
+        }
+        suggestJob =
+            viewModelScope.launch {
+                delay(SUGGEST_DEBOUNCE_MILLIS)
+                val result =
+                    try {
+                        flow.suggestUsernames(prefix)
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Throwable) {
+                        UsernameSuggestOutcome.Unavailable
+                    }
+                ensureActive()
+                val users = (result as? UsernameSuggestOutcome.Suggestions)?.users.orEmpty()
+                state.update { it.copy(suggestions = users) }
+            }
     }
 
     /** Keyboard submit (ime action): cancel the pending debounce and fetch the current query now. */
@@ -271,6 +312,7 @@ class SearchViewModel(
 
     private companion object {
         const val DEBOUNCE_MILLIS: Long = 500
+        const val SUGGEST_DEBOUNCE_MILLIS: Long = 300
     }
 }
 

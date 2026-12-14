@@ -224,4 +224,61 @@ class SearchRepositoryTest {
             assertEquals(PostTargetResolution.Unavailable, repo.resolvePostTarget("p1"))
             assertEquals(listOf("search_post_resolve_unavailable"), logged, "a type tag only — never the post id")
         }
+
+    @Test
+    fun `suggestUsernames maps 200 to Suggestions`() =
+        runTest {
+            val repo =
+                repository {
+                    respond(
+                        """{"users":[{"user_id":"u1","username":"adi_kopi","display_name":"Adi","is_premium":false}]}""",
+                        HttpStatusCode.OK,
+                        JSON_HEADERS,
+                    )
+                }
+            val outcome = repo.suggestUsernames("adi")
+            assertTrue(outcome is UsernameSuggestOutcome.Suggestions, "was $outcome")
+            assertEquals(listOf("adi_kopi"), outcome.users.map { it.username })
+        }
+
+    @Test
+    fun `suggestUsernames maps every non-200 and a transport failure to Unavailable logging no prefix`() =
+        runTest {
+            val logged = mutableListOf<String>()
+            listOf(
+                HttpStatusCode.BadRequest,
+                HttpStatusCode.Forbidden,
+                HttpStatusCode.TooManyRequests,
+                HttpStatusCode.ServiceUnavailable,
+                HttpStatusCode.InternalServerError,
+                HttpStatusCode.NotFound,
+            ).forEach { status ->
+                val repo = repository(diagnosticLog = { logged += it }) { respond("{}", status, JSON_HEADERS) }
+                assertEquals(UsernameSuggestOutcome.Unavailable, repo.suggestUsernames("adisecret"), "status $status")
+            }
+            val down = repository(diagnosticLog = { logged += it }) { throw RuntimeException("connection refused") }
+            assertEquals(UsernameSuggestOutcome.Unavailable, down.suggestUsernames("adisecret"))
+            val malformed = repository(diagnosticLog = { logged += it }) { respond("not json", HttpStatusCode.OK, JSON_HEADERS) }
+            assertEquals(UsernameSuggestOutcome.Unavailable, malformed.suggestUsernames("adisecret"))
+            assertTrue(logged.none { "adisecret" in it }, "never the prefix: $logged")
+        }
+
+    @Test
+    fun `suggestUsernames maps a terminal 401 to Unavailable`() =
+        runTest {
+            val store = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", 1L))
+            val repo =
+                repository(tokenStore = store) { request ->
+                    when (request.url.encodedPath) {
+                        "/api/v1/auth/refresh" -> respond("", HttpStatusCode.Unauthorized, JSON_HEADERS)
+                        else ->
+                            respond(
+                                "",
+                                HttpStatusCode.Unauthorized,
+                                headersOf(HttpHeaders.WWWAuthenticate, "Bearer realm=\"nearyou\""),
+                            )
+                    }
+                }
+            assertEquals(UsernameSuggestOutcome.Unavailable, repo.suggestUsernames("adi"))
+        }
 }

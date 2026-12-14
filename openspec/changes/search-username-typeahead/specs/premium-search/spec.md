@@ -112,8 +112,8 @@ The repository SHALL execute `SET LOCAL pg_trgm.similarity_threshold = 0.3` in t
 
 #### Scenario: Threshold is 0.3 at query time
 
-- **WHEN** the suggestion query runs on a freshly leased connection
-- **THEN** `SHOW pg_trgm.similarity_threshold` inside that transaction returns `0.3`
+- **WHEN** the suggestion query runs on a connection whose session default is `pg_trgm.similarity_threshold = 0.9` AND a user's username has trigram similarity about 0.5 with the prefix (and is not a prefix match)
+- **THEN** that user is still returned (the transaction-local `0.3` applies) AND the same `%` comparison outside the repository's transaction is false
 
 #### Scenario: The match predicate uses the username trigram index
 

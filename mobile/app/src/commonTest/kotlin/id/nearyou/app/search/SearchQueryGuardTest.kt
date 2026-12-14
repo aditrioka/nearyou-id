@@ -47,4 +47,19 @@ class SearchQueryGuardTest {
     fun `normalize trims surrounding whitespace`() {
         assertEquals("jakarta", SearchQueryGuard.normalize("  jakarta  "))
     }
+
+    @Test
+    fun `usernamePrefix trims drops one at-sign and lowercases`() {
+        assertEquals("adi", SearchQueryGuard.usernamePrefix("  @AdI "))
+        assertEquals("ab", SearchQueryGuard.usernamePrefix("ab"))
+        assertEquals("rina.k_01", SearchQueryGuard.usernamePrefix("Rina.K_01"))
+    }
+
+    @Test
+    fun `usernamePrefix rejects anything a username cannot be`() {
+        listOf("a", "@a", "ab cd", "kopi\u2615", "a".repeat(61), "@@adi", "ab-cd", "").forEach {
+            assertEquals(null, SearchQueryGuard.usernamePrefix(it), "rejects <$it>")
+        }
+        assertEquals("a".repeat(60), SearchQueryGuard.usernamePrefix("a".repeat(60)))
+    }
 }

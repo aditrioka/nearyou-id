@@ -129,4 +129,26 @@ class SearchUiStateTest {
             )
         assertTrue(eligible is SearchUiState.Results)
     }
+
+    @Test
+    fun `suggestions show beside loading results empty and error only`() {
+        val rows = listOf(UsernameSuggestion(userId = "u1", username = "adi_kopi", displayName = "Adi", isPremium = true))
+        val shown =
+            listOf(
+                SearchUiState.Loading,
+                SearchUiState.Results(emptyList(), showLoadMore = false, isLoadingMore = false),
+                SearchUiState.EmptyResults("adi"),
+                SearchUiState.Error,
+            )
+        val hidden =
+            listOf(
+                SearchUiState.Idle,
+                SearchUiState.PremiumGate,
+                SearchUiState.RateLimited(60),
+                SearchUiState.Disabled,
+                SearchUiState.SessionRedirect,
+            )
+        shown.forEach { assertEquals(rows, visibleSuggestions(it, rows), "shown on $it") }
+        hidden.forEach { assertEquals(emptyList(), visibleSuggestions(it, rows), "hidden on $it") }
+    }
 }

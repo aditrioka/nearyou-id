@@ -64,6 +64,33 @@ sealed interface SearchApiResult {
 }
 
 /**
+ * One username suggestion, mirroring the shipped snake_case `UsernameSuggestionDto` in
+ * `backend/ktor/.../search/SearchRoutes.kt`. [userId] is the navigation key only — never rendered.
+ */
+@Serializable
+data class UsernameSuggestionDto(
+    @SerialName("user_id") val userId: String,
+    val username: String,
+    @SerialName("display_name") val displayName: String,
+    @SerialName("is_premium") val isPremium: Boolean = false,
+)
+
+/** The `GET /api/v1/search/usernames` envelope: bare `users`, at most five. */
+@Serializable
+data class UsernameSuggestionsResponseDto(
+    val users: List<UsernameSuggestionDto>,
+)
+
+/** Low-level result of a suggestion fetch; the repository collapses everything but [Success] to Unavailable. */
+sealed interface UsernameSuggestApiResult {
+    data class Success(val body: UsernameSuggestionsResponseDto) : UsernameSuggestApiResult
+
+    data class HttpError(val status: Int) : UsernameSuggestApiResult
+
+    data class NetworkError(val cause: Throwable) : UsernameSuggestApiResult
+}
+
+/**
  * Thin wrapper over the shared [HttpClient] for `GET /api/v1/search?q=<query>&offset=<n>` (the canonical
  * Premium-search endpoint per `openspec/specs/premium-search/spec.md`). Search is **global** — no spatial
  * filter, so NO `lat`/`lng`/`radius_m`. The Bearer `Authorization` header is attached by the shipped `Auth`
@@ -106,5 +133,25 @@ class SearchApiClient(
             status = response.status.value,
             retryAfterSeconds = response.retryAfterSeconds(),
         )
+    }
+
+    /** `GET /api/v1/search/usernames?q=<prefix>` — the typeahead (premium-search § username suggestions). */
+    suspend fun suggestUsernames(prefix: String): UsernameSuggestApiResult {
+        val response: HttpResponse =
+            try {
+                client.get("/api/v1/search/usernames") { parameter("q", prefix) }
+            } catch (cause: CancellationException) {
+                throw cause
+            } catch (cause: Throwable) {
+                return UsernameSuggestApiResult.NetworkError(cause)
+            }
+        if (response.status != HttpStatusCode.OK) return UsernameSuggestApiResult.HttpError(response.status.value)
+        return try {
+            UsernameSuggestApiResult.Success(response.body<UsernameSuggestionsResponseDto>())
+        } catch (cause: CancellationException) {
+            throw cause
+        } catch (cause: Throwable) {
+            UsernameSuggestApiResult.NetworkError(cause)
+        }
     }
 }
