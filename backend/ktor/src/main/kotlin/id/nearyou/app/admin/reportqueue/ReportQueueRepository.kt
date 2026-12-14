@@ -108,6 +108,7 @@ class ReportQueueRepository(
                             FROM moderation_queue mqj
                            WHERE mqj.target_type = r.target_type
                              AND mqj.target_id = r.target_id
+                             AND mqj.trigger <> 'admin_flag'
                            ORDER BY mqj.priority ASC, mqj.created_at DESC
                            LIMIT 1
                       ) mq ON TRUE

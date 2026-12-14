@@ -18,6 +18,7 @@ import id.nearyou.app.admin.deletionqueue.DeletionQueueRepository
 import id.nearyou.app.admin.featureflags.FeatureFlagService
 import id.nearyou.app.admin.featureflags.FeatureFlagToggleRateLimiter
 import id.nearyou.app.admin.moderation.UserModerationRepository
+import id.nearyou.app.admin.moderationqueue.ModerationQueueFlagRepository
 import id.nearyou.app.admin.moderationqueue.ModerationQueueListRepository
 import id.nearyou.app.admin.postedits.PostEditHistoryRepository
 import id.nearyou.app.admin.postedits.PostEditHistoryService
@@ -28,6 +29,7 @@ import id.nearyou.app.admin.ratelimit.DataExportTriggerRateLimiter
 import id.nearyou.app.admin.ratelimit.DeletionQueueExpediteRateLimiter
 import id.nearyou.app.admin.ratelimit.DestructiveActionRateLimiter
 import id.nearyou.app.admin.ratelimit.GraceExpediteActionRateLimiter
+import id.nearyou.app.admin.ratelimit.ModerationQueueFlagRateLimiter
 import id.nearyou.app.admin.ratelimit.PrivacyFlipResolveRateLimiter
 import id.nearyou.app.admin.ratelimit.ReferralGrantActionRateLimiter
 import id.nearyou.app.admin.ratelimit.RejectedIdentifierClearRateLimiter
@@ -50,6 +52,7 @@ import id.nearyou.app.admin.routes.adminDeletionQueue
 import id.nearyou.app.admin.routes.adminFeatureFlags
 import id.nearyou.app.admin.routes.adminIndex
 import id.nearyou.app.admin.routes.adminModerationQueue
+import id.nearyou.app.admin.routes.adminModerationQueueFlag
 import id.nearyou.app.admin.routes.adminPostEdits
 import id.nearyou.app.admin.routes.adminPrivacyFlips
 import id.nearyou.app.admin.routes.adminReferralGrants
@@ -211,6 +214,8 @@ fun Application.admin(
         AdminPrivacyFlipsRepository(dataSource, auditLogger, privacyFlipResolveRateLimiter)
     val reportQueueRepository = ReportQueueRepository(dataSource)
     val moderationQueueListRepository = ModerationQueueListRepository(dataSource)
+    val moderationQueueFlagRepository =
+        ModerationQueueFlagRepository(dataSource, auditLogger, ModerationQueueFlagRateLimiter())
     val destructiveActionRateLimiter = DestructiveActionRateLimiter(dataSource)
     val reservedUsernameActionRateLimiter = ReservedUsernameActionRateLimiter(dataSource)
     val reservedUsernamesRepository =
@@ -376,6 +381,7 @@ fun Application.admin(
                 )
                 adminReportQueue(reportQueueRepository, layout)
                 adminModerationQueue(moderationQueueListRepository, layout)
+                adminModerationQueueFlag(moderationQueueFlagRepository, moderationQueueListRepository, auditLogger, layout)
                 adminReportResolution(
                     reportResolutionRepository,
                     reportQueueRepository,

@@ -691,6 +691,16 @@
         <div class="btn filled"><span class="ms">filter_alt</span>Filter</div>
       </div>
 
+      <div class="cardlet"><h4><span class="ms">flag</span>Flag for review</h4>
+        <div class="filters" style="margin-top:10px;">
+          <div class="field"><label>Target type</label><div class="ctl sel">post</div></div>
+          <div class="field"><label>Target id</label><div class="ctl" style="min-width:260px;"><span class="ph">uuid</span></div></div>
+          <div class="field"><label>Note (required)</label><div class="ctl" style="min-width:300px;"><span class="ph">why this needs review</span></div></div>
+          <div class="btn tonal"><span class="ms">flag</span>Flag for review</div>
+        </div>
+        <p class="pg-sub" style="margin-top:8px;">Queues the target as <code>admin_flag</code>; nothing is enforced until someone resolves it here. Chat messages need the owner/admin role. Never paste private chat text or personal data into the note.</p>
+      </div>
+
       <div class="rcard">
         <div class="rc-head">
           <span class="st pend">pending</span>
@@ -779,7 +789,7 @@
     </div>
   </div>
   <div class="cap">
-    <h3>4c · Moderation Queue <span class="path">— GET /admin/moderation-queue · POST /admin/moderation-queue/{id}/resolve</span></h3>
+    <h3>4c · Moderation Queue <span class="path">— GET /admin/moderation-queue · POST /admin/moderation-queue/{id}/resolve · POST /admin/moderation-queue/flag</span></h3>
     <p>Satu kartu per baris <code>moderation_queue</code> — termasuk baris <b>tanpa laporan user</b> yang tidak
     pernah muncul di Report Queue (frame 4 berangkat dari <code>reports</code>): Layer-3 OpenAI moderation (<code>perspective_api_high_score</code>), Layer-2
     UU ITE, <code>area_spam</code>, <code>anomaly_detection</code> (login-source-spread), <code>admin_flag</code>.
@@ -792,7 +802,13 @@
     kembali di sini): <code>hide</code> hanya untuk post/reply; di user/chat <code>keep</code> = dismiss
     tanpa tindakan. CSRF, gate role, cap aksi destruktif, tier ban owner/admin dan satu baris
     <code>admin_actions_log</code> sama persis dengan frame 4. Spec: <code>admin-moderation-queue</code>
-    (#624, #438).</p>
+    (#624, #438). Kartu <b>Flag for review</b> di bawah filter adalah satu-satunya penulis baris
+    <code>admin_flag</code> (<code>admin-flag-for-review</code>): target type + id + note wajib 1–500
+    karakter. Role tulis boleh flag post/reply/user; <code>chat_message</code> hanya owner/admin (opsinya
+    tidak dirender untuk role lain). Flag yang masih pending = no-op, yang sudah resolved dibuka lagi.
+    Cap 30/jam terpisah dari cap destruktif; audit <code>moderation_queue_flagged</code>. Sukses
+    303 ke daftar <code>?status=pending&amp;trigger=admin_flag</code>. Tidak menindak apa pun dan
+    tidak mengirim notifikasi. Kontrol yang sama ada di frame 6, 8 dan 9.</p>
     <span class="tag ada">Sudah ada</span>
   </div>
 </div>
@@ -888,6 +904,7 @@
           <div class="btn danger sm"><span class="ms">block</span>Permanent ban</div>
           <div class="btn outl sm"><span class="ms">visibility_off</span>Shadow ban (silent)</div>
           <div class="btn outl sm"><span class="ms">lock_open</span>Unban</div>
+          <div class="btn tonal sm"><span class="ms">flag</span>Flag for review</div>
         </div>
         <div class="banner warn"><span class="ms">warning</span>
           <span>Permanent ban: owner/admin tier (shadow-ban: semua role tulis). Setiap aksi minta reason +
@@ -898,6 +915,8 @@
         <table class="tbl" style="margin-top:10px;">
           <thead><tr><th>When (UTC)</th><th>Kind</th><th>Detail</th><th>By</th></tr></thead>
           <tbody>
+            <tr><td>2026-06-12 08:05</td><td><span class="st info">moderation_queue_flagged</span></td>
+              <td>post 4be2…0d · reason: pattern of bait posts</td><td>oka</td></tr>
             <tr><td>2026-06-11 09:42</td><td><span class="st err">user_suspended</span></td>
               <td>7 days · reason: harassment in replies</td><td>oka</td></tr>
             <tr><td>2026-05-30 14:08</td><td><span class="st pend">warning_sent</span></td>
@@ -913,8 +932,10 @@
     <p>docs/07 § User Management. <b>Shipped</b> (<code>user-profile.peb</code>, spec
     <code>admin-user-management</code>, #251): page head + status chip, chip kuota destruktif
     (<code>admin-destructive-action-rate-limit</code>), kartu Profile, kartu Actions (warning,
-    suspend 7d, ban permanen owner/admin, shadow ban / lift, unban), kartu History
-    (<code>admin_actions_log</code> + <code>username_history</code>). <b>Masih usulan</b>: strip KPI
+    suspend 7d, ban permanen owner/admin, shadow ban / lift, unban, dan <b>Flag for review</b> ke
+    Moderation Queue dengan note wajib, <code>admin-flag-for-review</code>), kartu History
+    (<code>admin_actions_log</code> + <code>username_history</code>; flag pada user atau kontennya
+    tampil sebagai <code>moderation_queue_flagged</code>). <b>Masih usulan</b>: strip KPI
     (Joined / Posts / Followers / Reports / Strikes) — butuh data baru lewat change
     <code>admin-user-management</code> sendiri. Tanpa edit username langsung.</p>
     <span class="tag sebagian">Sebagian</span>
@@ -996,7 +1017,13 @@ after:  { is_banned: true,
       <p class="pg-sub">post <span class="code">9d2e51c0-…</span> · author <a>rina.sore</a></p>
       <div class="banner info" style="margin-top:12px;"><span class="ms">info</span>
         <span>Read-only — versi disusun dari live post + snapshot <code>post_edits</code> (terbaru di atas).
-        Aksi moderasi konten tetap lewat <a>Report Queue</a>.</span></div>
+        Aksi moderasi konten tetap lewat <a>Report Queue</a> dan <a>Moderation Queue</a>; “Flag for review” memasukkan post ini ke antrean.</span></div>
+      <div class="cardlet"><h4><span class="ms">flag</span>Flag for review</h4>
+        <div class="filters" style="margin-top:10px;">
+          <div class="field"><label>Note (required)</label><div class="ctl" style="min-width:360px;"><span class="ph">e.g. softened after the report — compare versions</span></div></div>
+          <div class="btn tonal"><span class="ms">flag</span>Flag for review</div>
+        </div>
+        <p class="pg-sub" style="margin-top:8px;">Queues this post as <code>admin_flag</code> in the Moderation Queue; nothing is enforced until someone resolves it.</p></div>
       <div class="cardlet"><h4>Versi terbaru · 2026-06-10 21:40 UTC</h4>
         <p style="margin-top:8px;font-size:13px;line-height:1.55;">Kopi senja di dekat alun-alun ☕
         Promo beli 1 gratis 1 sampai jam 9 malam! Lokasi di bio.</p>
@@ -1019,8 +1046,10 @@ after:  { is_banned: true,
     <code>admin-post-edit-history</code>, #421; docs/07 § Post Edit History): live post sebagai
     “Versi terbaru” di atas, lalu snapshot <code>post_edits</code> newest-first “Versi ke-N” dengan
     kolom author; chip netral “lokasi berubah” saja — koordinat tidak pernah dirender. Keyset “Load
-    older” (live version hanya di halaman pertama). Dicapai dari kartu Report Queue, bukan dari nav;
-    tanpa kontrol aksi apa pun. Report Queue punya filter “has edit history” untuk menyaring laporan atas post yang pernah diedit (#191).</p>
+    older” (live version hanya di halaman pertama). Dicapai dari kartu Report Queue, bukan dari nav.
+    Satu-satunya kontrol adalah form <b>Flag for review</b> (<code>admin-flag-for-review</code>), yang
+    POST ke <code>/admin/moderation-queue/flag</code>; route edit-history sendiri tetap GET-only dan tidak
+    menulis apa pun. Report Queue punya filter “has edit history” untuk menyaring laporan atas post yang pernah diedit (#191).</p>
     <span class="tag ada">Sudah ada</span>
   </div>
 </div>
@@ -1057,6 +1086,12 @@ after:  { is_banned: true,
             <code>admin_chat_redaction</code>.</span></div>
         </div>
       </div>
+      <div class="cardlet"><h4><span class="ms">flag</span>Flag for review</h4>
+        <div class="filters" style="margin-top:10px;">
+          <div class="field"><label>Note (required)</label><div class="ctl" style="min-width:360px;"><span class="ph">e.g. sender keeps sharing contact details</span></div></div>
+          <div class="btn tonal"><span class="ms">flag</span>Flag for review</div>
+        </div>
+        <p class="pg-sub" style="margin-top:8px;">Queues this message as <code>admin_flag</code> in the Moderation Queue. Name the concern; never quote the message (every admin role can read the note).</p></div>
     </div>
   </div>
   <div class="cap">
@@ -1067,7 +1102,9 @@ after:  { is_banned: true,
     disclosure “admin-readable untuk appeal moderasi” di kebijakan privasi (docs/02 § chat); pesan
     yang sudah diredaksi tampil sebagai placeholder, bukan isi aslinya. CSRF-verified; reason wajib
     + <code>hx-confirm</code>; atomicity CHECK <code>redacted_at</code>+<code>redacted_by</code>.
-    Dicapai dari baris report <code>chat_message</code>, bukan dari nav.</p>
+    Dicapai dari baris report <code>chat_message</code>, bukan dari nav. Kartu <b>Flag for review</b> di
+    luar panel redaksi (<code>admin-flag-for-review</code>) memasukkan pesan ke Moderation Queue tanpa
+    meredaksinya; tetap tampil setelah pesan diredaksi.</p>
     <span class="tag ada">Sudah ada</span>
   </div>
 </div>

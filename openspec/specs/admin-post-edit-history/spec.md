@@ -1,8 +1,7 @@
 # admin-post-edit-history Specification
 
 ## Purpose
-Give moderators an in-panel, read-only view of how a single post's content evolved over time — the read-side of the post-reporting flow. A reported post can be softened or altered within the 30-minute Premium edit window, but the Report Queue alone cannot show that change; this capability renders the post's complete version history (`GET /admin/posts/{post_id}/edits`), composing the live `posts` row as the newest version ("Versi terbaru") with every prior `post_edits` snapshot newest-first, keyset-paginated. It is the read pair of the deferred Report-Queue "post has edit history" prioritization filter ([#191](https://github.com/aditrioka/nearyou-id/issues/191)). The viewer is strictly read-only (no `admin_actions_log` write, no mutation, no notification — content-moderation actions stay in the Report Queue), reads raw `posts`/`post_edits` so shadow-banned / blocked / auto-hidden content is fully visible to admins, and surfaces a location change only as a neutral boolean indicator — never raw coordinates.
-
+Give moderators an in-panel, read-only view of how a single post's content evolved over time — the read-side of the post-reporting flow. A reported post can be softened or altered within the 30-minute Premium edit window, but the Report Queue alone cannot show that change; this capability renders the post's complete version history (`GET /admin/posts/{post_id}/edits`), composing the live `posts` row as the newest version ("Versi terbaru") with every prior `post_edits` snapshot newest-first, keyset-paginated. It is the read pair of the deferred Report-Queue "post has edit history" prioritization filter ([#191](https://github.com/aditrioka/nearyou-id/issues/191)). The viewer is strictly read-only (serving it writes no `admin_actions_log` row, mutates nothing and sends no notification; content-moderation actions stay in the Report Queue and the Moderation Queue). Its one control is a "Flag for review" form that posts to the Moderation Queue's flag endpoint (`admin-flag-for-review`), not to this route. It reads raw `posts`/`post_edits` so shadow-banned / blocked / auto-hidden content is fully visible to admins, and surfaces a location change only as a neutral boolean indicator — never raw coordinates.
 ## Requirements
 ### Requirement: Authenticated GET /admin/posts/{post_id}/edits renders the post's version history
 
@@ -188,4 +187,23 @@ The system SHALL read `posts` and `post_edits` directly (not through `visible_*`
 
 - **WHEN** the target post is shadow-banned, auto-hidden, or authored by a blocked user
 - **THEN** its full edit history still renders in the admin viewer
+
+### Requirement: The edit-history page renders a flag-for-review form that posts elsewhere
+
+When the post exists, the edit-history page SHALL render a "Flag for review" plain POST form to `/admin/moderation-queue/flag` (capability `admin-moderation-queue`). The form SHALL carry hidden `target_type=post` and `target_id=<post_id>`, a required `note` input limited to 500 characters, and the session CSRF token as a `_csrf` hidden field. The page SHALL still perform no in-place mutation: its existing read-only requirement is unchanged, its single control POSTs to the flag endpoint, and serving the page writes nothing. The page's info banner SHALL name both the Report Queue and the Moderation Queue as where content actions happen. When the post does not exist, the empty state SHALL render no flag form.
+
+#### Scenario: An existing post offers the flag form
+- **GIVEN** an authenticated admin session AND a post `<P>`
+- **WHEN** `GET /admin/posts/<P>/edits` is served
+- **THEN** the body SHALL contain a form posting to `/admin/moderation-queue/flag` with hidden `target_type` = `post` and `target_id` = `<P>`, a `note` input and a `_csrf` hidden field
+
+#### Scenario: The banner names both queues
+- **GIVEN** an authenticated admin session AND a post `<P>`
+- **WHEN** `GET /admin/posts/<P>/edits` is served
+- **THEN** the info banner SHALL name both the Report Queue and the Moderation Queue
+
+#### Scenario: The empty state offers no flag form
+- **GIVEN** an authenticated admin session AND a well-formed UUID matching no post
+- **WHEN** `GET /admin/posts/<uuid>/edits` is served
+- **THEN** the body SHALL NOT contain a form posting to `/admin/moderation-queue/flag`
 

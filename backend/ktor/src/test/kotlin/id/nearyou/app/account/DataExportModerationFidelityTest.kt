@@ -8,7 +8,11 @@ import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import id.nearyou.app.admin.chatredaction.ChatRedactionRepository
 import id.nearyou.app.admin.chatredaction.RedactionOutcome
 import id.nearyou.app.admin.moderation.UserModerationRepository
+import id.nearyou.app.admin.moderationqueue.FlagOutcome
+import id.nearyou.app.admin.moderationqueue.FlagTargetType
+import id.nearyou.app.admin.moderationqueue.ModerationQueueFlagRepository
 import id.nearyou.app.admin.ratelimit.DestructiveActionRateLimiter
+import id.nearyou.app.admin.ratelimit.ModerationQueueFlagRateLimiter
 import id.nearyou.app.admin.reportqueue.QueueResolution
 import id.nearyou.app.admin.reportqueue.QueueResolutionOutcome
 import id.nearyou.app.admin.reportqueue.ReportQueueTestSupport
@@ -23,6 +27,7 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.types.shouldBeInstanceOf
 import java.io.ByteArrayInputStream
 import java.time.Instant
 import java.util.UUID
@@ -40,6 +45,8 @@ import java.util.zip.ZipInputStream
  *    index-served plan and the CSV shape.
  *  - #659: a chat message an admin redacted (REAL `ChatRedactionRepository`) is exported with
  *    empty content + `redacted = true` in BOTH participants' archives; other messages stay intact.
+ *  - admin-flag-for-review: a `moderation_queue_flagged` row naming the user (REAL
+ *    `ModerationQueueFlagRepository`) stays out: a flag is a pending review, not enforcement.
  *  - Found while reviewing: a shadow-banned sender's messages reach only that sender's archive
  *    (the chat data plane's visibility rule), so a recipient's export can't reveal the shadow ban.
  *
@@ -57,6 +64,7 @@ class DataExportModerationFidelityTest : StringSpec({
         ReportResolutionRepository(dataSource, auditLogger, UserModerationRepository(dataSource, auditLogger, rateLimiter), rateLimiter)
     val gatherRepo = DataExportGatherRepository(dataSource, PeerIdHasher.fromSecret(null))
     val redactionRepo = ChatRedactionRepository(dataSource, auditLogger, rateLimiter)
+    val flagRepo = ModerationQueueFlagRepository(dataSource, auditLogger, ModerationQueueFlagRateLimiter())
 
     val seededIds = mutableListOf<UUID>()
     val seededAdmins = mutableListOf<UUID>()
@@ -233,6 +241,17 @@ class DataExportModerationFidelityTest : StringSpec({
         insertAudit(admin, "appeal_approved", "appeal", ref, """{"status":"approved","lifted_ban":true,"user_id":"$user"}""")
         insertAudit(admin, "appeal_rejected", "appeal", ref, """{"status":"rejected","user_id":"$user"}""")
         insertAudit(admin, "deletion_request_expedited", "deletion_request", ref, """{"user_id":"$user","expedited":true}""")
+
+        actionTypes(user).shouldBeEmpty()
+    }
+
+    "admin flags naming the user (on the account and on its post) do not appear (admin-flag-for-review)" {
+        val admin = seedAdmin()
+        val user = seedUser()
+        val post = ReportQueueTestSupport.seedPost(dataSource, user).also { seededIds += it }
+        listOf(FlagTargetType.USER to user, FlagTargetType.POST to post).forEach { (type, id) ->
+            flagRepo.flag(type, id, "review please", admin, IP, UA).shouldBeInstanceOf<FlagOutcome.Flagged>()
+        }
 
         actionTypes(user).shouldBeEmpty()
     }

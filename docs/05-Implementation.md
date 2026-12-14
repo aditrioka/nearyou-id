@@ -604,6 +604,8 @@ CREATE INDEX moderation_queue_target_idx ON moderation_queue(target_type, target
 
 The UNIQUE constraint prevents duplicate queue entries for the same item + trigger combo. Multi-trigger items (e.g., both auto-hide and Perspective API) produce one row per trigger and surface together in the admin UI grouped by `(target_type, target_id)`.
 
+`admin_flag` rows have one writer, the admin flag action `POST /admin/moderation-queue/flag` (`admin-moderation-queue` spec; `ModerationQueueFlagRepository`). It upserts: a pending flag is a no-op, and a resolved flag is reopened in place (status back to `pending`, resolution cleared, `created_at = NOW()`), the same shape as the `username_flagged` writer. The Report Queue's representative-row join skips `admin_flag` rows, which are triaged on the Moderation Queue.
+
 ---
 
 ## Notifications Schema (DB-Persisted)
@@ -1573,10 +1575,11 @@ CREATE INDEX admin_actions_after_user_idx ON admin_actions_log((after_state ->> 
 
 Immutable: V43 (`V43__admin_actions_log_immutable.sql`) rejects UPDATE, DELETE and TRUNCATE for every role via the `admin_actions_log_immutable` (row) + `admin_actions_log_no_truncate` (statement) triggers (`P0001`, "admin_actions_log is append-only"); the `admin_app` role additionally lacks the privileges (`REVOKE UPDATE, DELETE, TRUNCATE`, `dev/scripts/admin-app-grants.sql`). Break-glass is the table owner's `ALTER TABLE … DISABLE TRIGGER` in a reviewed one-off (`07-Operations.md` § Data Access Pattern). Retention 1 year minimum.
 
-**`after_state.user_id` convention.** A row keyed to an object other than the user names the account it affected in `after_state.user_id` (a lowercase UUID string). Today's writers are:
+**`after_state.user_id` convention.** A row keyed to an object other than the user names the account it affected in `after_state.user_id` (a lowercase UUID string). A flag affects no account; it names the account the flagged target belongs to (the post or reply author, the user itself, the chat message sender). Today's writers are:
 - the report-queue author resolutions (`moderation_queue_resolved` with `suspend_author_7d` / `ban_author` / `shadow_ban_author`; content `keep` / `hide` name no user);
 - the appeal decisions (`appeal_approved`, `appeal_rejected`);
-- the hard-delete expedite (`deletion_request_expedited`).
+- the hard-delete expedite (`deletion_request_expedited`);
+- the moderation-queue flag (`moderation_queue_flagged`, `admin-flag-for-review`). Role review: its state holds only ids, statuses and the trigger, so it needs no `OWNER_ADMIN_STATE_ACTION_TYPES` entry; its note is the unmasked `reason`.
 
 The admin per-user profile history reads rows with `(target_type = 'user' AND target_id = {id}) OR (after_state ->> 'user_id') = {id}`. Report-queue author-resolution and `appeal_rejected` rows logged before V41 carry no key and are not backfilled (the log is immutable). Pre-V41 `appeal_approved` and `deletion_request_expedited` rows already carry it.
 

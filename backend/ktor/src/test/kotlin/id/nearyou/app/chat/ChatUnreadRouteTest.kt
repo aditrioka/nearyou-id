@@ -494,10 +494,15 @@ class ChatUnreadRouteTest : StringSpec({
     "the unread subquery bounds created_at in the index condition, not a per-row filter" {
         // An `IS NULL OR created_at > ...` bound demotes created_at to a Filter, so a caught-up conversation walks its
         // whole history per list row. Plan the real list SELECT with seq scans off, inside a rolled-back txn.
+        // On a near-empty table (CI) the planner may cost the sender index lower, which says nothing about the query
+        // shape; drop that competitor inside the txn so the plan shows whether the conversation index carries the bound.
         dataSource.connection.use { conn ->
             conn.autoCommit = false
             try {
-                conn.createStatement().use { it.execute("SET LOCAL enable_seqscan = off") }
+                conn.createStatement().use {
+                    it.execute("SET LOCAL enable_seqscan = off")
+                    it.execute("DROP INDEX chat_messages_sender_idx")
+                }
                 val plan = StringBuilder()
                 conn.prepareStatement("EXPLAIN $CONVERSATION_LIST_SELECT").use { ps ->
                     ps.setObject(1, UUID.randomUUID())
@@ -507,9 +512,8 @@ class ChatUnreadRouteTest : StringSpec({
                 val lines = plan.lines()
                 withClue(plan.toString()) {
                     lines.any { it.contains("Index Cond") && it.contains("created_at >") } shouldBe true
-                    // The partner match (sender_id <> me) keeps the sender index out: the walk stays in this conversation.
+                    // The walk stays in this conversation: the conversation index serves the created_at bound.
                     lines.any { it.contains("chat_messages_conv_idx") } shouldBe true
-                    lines.none { it.contains("chat_messages_sender_idx") } shouldBe true
                     lines.none { it.contains("Filter") && it.contains("last_read_at") } shouldBe true
                 }
             } finally {

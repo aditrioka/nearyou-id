@@ -19,7 +19,8 @@ building.
     snapshot (the responsive contract), **4c** Moderation Queue (every report-less
     `moderation_queue` row), User Moderation lookup + suspend/unban, full User Management,
     Audit Log, Post Edit History, Chat Redaction, Appeal Review (approve = unban / reject keeps
-    the action).
+    the action). The Flag for review control (`admin-flag-for-review`, the `admin_flag` writer)
+    appears on 4c, 6, 8 and 9.
   - *C · Anti-abuse & keamanan* (10–14): Rejected Identifiers (+ clear action #190), Attestation
     Review, Block Registry, CSAM Log + handler + Kominfo workflow, Account Security (WebAuthn + sessions).
   - *D · Lifecycle & UU PDP* (15–17): Hard Delete Queue, Data Export Queue, Privacy Flip Monitor.

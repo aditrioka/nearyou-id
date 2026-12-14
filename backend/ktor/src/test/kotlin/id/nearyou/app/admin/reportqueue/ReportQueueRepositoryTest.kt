@@ -253,8 +253,10 @@ class ReportQueueRepositoryTest : StringSpec({
         // (c) report whose target has TWO queue rows (distinct triggers + priorities) → one representative row
         val tTwo = user()
         val rTwo = ReportQueueTestSupport.seedReport(dataSource, reporter, "user", tTwo, base.plusSeconds(1))
-        ReportQueueTestSupport.seedQueueRow(dataSource, "user", tTwo, trigger = "admin_flag", priority = 9, status = "pending")
+        ReportQueueTestSupport.seedQueueRow(dataSource, "user", tTwo, trigger = "uu_ite_keyword_match", priority = 9, status = "pending")
         ReportQueueTestSupport.seedQueueRow(dataSource, "user", tTwo, trigger = "csam_detected", priority = 1, status = "pending")
+        // An admin_flag row would win on priority, but the representative row never is one (admin-flag-for-review D10).
+        ReportQueueTestSupport.seedQueueRow(dataSource, "user", tTwo, trigger = "admin_flag", priority = 0, status = "pending")
 
         val rows = repo.query(windowQuery(base)).rows
         rows.size shouldBe 3 // exactly one display row per report — no fan-out from (c)
@@ -269,7 +271,7 @@ class ReportQueueRepositoryTest : StringSpec({
         withoutRow.queuePriority.shouldBeNull()
         withoutRow.queueStatus.shouldBeNull()
 
-        // representative row = lowest priority (ASC) = csam_detected (priority 1)
+        // representative row = lowest priority (ASC) among non-admin_flag rows = csam_detected (priority 1)
         rows.single { it.id == rTwo }.queueTrigger shouldBe "csam_detected"
     }
 

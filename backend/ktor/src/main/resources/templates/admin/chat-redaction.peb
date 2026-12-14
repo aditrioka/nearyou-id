@@ -3,8 +3,28 @@
 {% block title %}Chat Message Redaction — NearYouID{% endblock %}
 
 {% block content %}
+{% import "icons.peb" %}
 <h2>Redact chat message</h2>
 <p class="pg-sub">Severe violations only (PII leak, doxxing) · reported message ±2 context · reachable from a chat_message report row</p>
 
 {% include "chat-redaction-panel.peb" %}
+
+{# Flag for review (admin-flag-for-review): outside the swappable
+   #redaction-panel, so an HTMX redaction swap leaves it and its full-page _csrf
+   in place. Shown whether or not the message is redacted (its sender may still
+   need review). #}
+<div class="cardlet flag-for-review">
+    <h4>{{ icon("flag") }}Flag for review</h4>
+    <form class="filters" action="/admin/moderation-queue/flag" method="POST">
+        <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
+        <input type="hidden" name="target_type" value="chat_message">
+        <input type="hidden" name="target_id" value="{{ messageId }}">
+        <label class="field field-wide">
+            <span>Note (required)</span>
+            <input type="text" name="note" required maxlength="500" placeholder="e.g. sender keeps sharing contact details" aria-label="Note">
+        </label>
+        <button type="submit" class="btn tonal">{{ icon("flag") }}Flag for review</button>
+    </form>
+    <p>Queues this message as <code>admin_flag</code> in the Moderation Queue. Name the concern; never quote the message (every admin role can read the note).</p>
+</div>
 {% endblock %}
