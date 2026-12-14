@@ -9,13 +9,13 @@
 
 ## 1. Schema (V47)
 
-- [ ] 1.1 Add `V47__main_app_runtime_role.sql`:
+- [x] 1.1 Add `V47__main_app_runtime_role.sql`:
   - create the role (NOLOGIN, if absent);
   - grant on owned relations and routines, using a V44-style loop that skips extension members;
   - set the exceptions for `admin_actions_log` and `flyway_schema_history`;
   - set the default privileges in `public`;
   - keep it idempotent.
-- [ ] 1.2 Add `MigrationV47SmokeTest`. It covers:
+- [x] 1.2 Add `MigrationV47SmokeTest`. It covers:
   - the role's attributes and memberships;
   - DML on `posts`, and the catalog check that every owned table is covered;
   - on the log: INSERT and SELECT succeed, while UPDATE, DELETE and TRUNCATE fail with 42501;
@@ -26,44 +26,44 @@
 
 ## 2. Runtime pool + migrate entry point
 
-- [ ] 2.1 `Application.kt`:
+- [x] 2.1 `Application.kt`:
   - `resolveMainDbConfig`: the slot is required outside local envs, with a WARN fallback to `db.*`;
   - the main pool is built from it;
   - `runMigrations(DbConfig)`: validate first, then repair-and-retry on a validation failure only, on Flyway's own connections;
   - `RUN_FLYWAY_ON_STARTUP` uses the migrator config;
   - `main`: `migrate` runs `runMigrations` on the HOCON `db.*` and returns; anything else calls `EngineMain`.
-- [ ] 2.2 `backend/ktor/build.gradle.kts`: the main class becomes `id.nearyou.app.ApplicationKt`. Update the Dockerfile comment.
-- [ ] 2.3 Add `MainDataSourceConfigTest`: slot set, slot missing in staging / production / unset / typo env (boot fails, names the slot), and the local fallback.
+- [x] 2.2 `backend/ktor/build.gradle.kts`: the main class becomes `id.nearyou.app.ApplicationKt`. Update the Dockerfile comment.
+- [x] 2.3 Add `MainDataSourceConfigTest`: slot set, slot missing in staging / production / unset / typo env (boot fails, names the slot), and the local fallback.
 
 ## 3. Deploy + provisioning
 
-- [ ] 3.1 `deploy-staging.yml`:
+- [x] 3.1 `deploy-staging.yml`:
   - a migrate job step (`gcloud run jobs deploy … --args=migrate` with the `staging-db-*` secrets, then `execute --wait`, logs on failure) before the service deploy;
   - the service binds `MAIN_APP_DB_CONNECTION_STRING` and drops `DB_*` / `RUN_FLYWAY_ON_STARTUP`;
   - update the `max-instances` comment.
-- [ ] 3.2 Add a deploy-workflow pin test for the order and the secret sets.
-- [ ] 3.3 Add `dev/scripts/provision-main-app-staging.sh` (D6).
+- [x] 3.2 Add a deploy-workflow pin test for the order and the secret sets.
+- [x] 3.3 Add `dev/scripts/provision-main-app-staging.sh` (D6).
 - [ ] 3.4 Operator: run the provisioning script on staging (O1). The orchestrator relays the command.
 
 ## 4. Test lane as main_app
 
-- [ ] 4.1 Add `TestDb` (migrator credentials). `KotestProjectConfig` migrates as the migrator and gives the local `main_app` LOGIN.
-- [ ] 4.2 `withAuditLogImmutabilityBypassed` opens its own migrator connection. Update every call site.
-- [ ] 4.3 Move owner-subject suites to migrator connections: migration smoke tests, realtime RLS, `AdminAppRole` provisioning, and DDL/EXPLAIN checks.
-- [ ] 4.4 `ci.yml` test job: `DB_USER=main_app`, `DB_MIGRATOR_USER=postgres`.
+- [x] 4.1 Add `TestDb` (migrator credentials). `KotestProjectConfig` migrates as the migrator and gives the local `main_app` LOGIN.
+- [x] 4.2 `withAuditLogImmutabilityBypassed` opens its own migrator connection. Update every call site.
+- [x] 4.3 Move owner-subject suites to migrator connections: migration smoke tests, realtime RLS, `AdminAppRole` provisioning, and DDL/EXPLAIN checks.
+- [x] 4.4 `ci.yml` test job: `DB_USER=main_app`, `DB_MIGRATOR_USER=postgres`.
 - [ ] 4.5 Run the backend suites as `main_app` on a throwaway Postgres and fix every failure. Fix a missing privilege in V47, never by moving an app-code suite to the migrator.
 
 ## 5. Docs
 
-- [ ] 5.1 docs/04:
+- [x] 5.1 docs/04:
   - § Database Role Separation: the shipped mapping; the migrator is `postgres` on Supabase;
   - the `encrypted_metadata` line, to match docs/07;
   - the stack-table row for Flyway;
   - the cold-start caveat.
-- [ ] 5.2 docs/05 § Supabase API roles: limits and default privileges with V47.
-- [ ] 5.3 docs/07 § Data Access Pattern: the runtime is `main_app`, and the DDL and replica bypasses are owner-only.
-- [ ] 5.4 docs/10: the staging slots for `main_app`, and the prod slot list. docs/13: the test lane env, the local recipe, and the deploy row.
-- [ ] 5.5 `openspec/project.md` § Coding Conventions: the role mapping. Update the verify-loop skill line about `RUN_FLYWAY_ON_STARTUP` if its wording no longer holds.
+- [x] 5.2 docs/05 § Supabase API roles: limits and default privileges with V47.
+- [x] 5.3 docs/07 § Data Access Pattern: the runtime is `main_app`, and the DDL and replica bypasses are owner-only.
+- [x] 5.4 docs/10: the staging slots for `main_app`, and the prod slot list. docs/13: the test lane env, the local recipe, and the deploy row.
+- [x] 5.5 `openspec/project.md` § Coding Conventions: the role mapping. Update the verify-loop skill line about `RUN_FLYWAY_ON_STARTUP` if its wording no longer holds.
 
 ## 6. Verification
 
