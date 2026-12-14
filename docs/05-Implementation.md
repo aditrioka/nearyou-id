@@ -761,8 +761,14 @@ CREATE TABLE admin_users (
     role VARCHAR(16) NOT NULL CHECK (role IN ('owner', 'admin', 'moderator', 'read_only')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    last_login_at TIMESTAMPTZ
+    last_login_at TIMESTAMPTZ,
+    enrollment_token_hash TEXT,                   -- V48: SHA-256 hex of the single-use enrollment link token
+    enrollment_expires_at TIMESTAMPTZ,            -- V48
+    CONSTRAINT admin_users_enrollment_pair_check
+        CHECK ((enrollment_token_hash IS NULL) = (enrollment_expires_at IS NULL))
 );
+CREATE UNIQUE INDEX admin_users_enrollment_token_idx
+    ON admin_users (enrollment_token_hash) WHERE enrollment_token_hash IS NOT NULL;
 
 CREATE TABLE admin_webauthn_credentials (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

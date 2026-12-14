@@ -294,11 +294,14 @@ class AdminEnrollmentRoutesTest : StringSpec({
         val ownerToken = AdminAuthTestSupport.seedSession(ds, owner.id)
         val email = "logs+${UUID.randomUUID().toString().take(8)}@nearyou.id"
         val password = "a long passphrase"
+        // The appender sits on ROOT so it sees every emitted line (Ktor, Hikari, ours); the
+        // app's own loggers are opened to every level for the duration.
+        val rootLogger = LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME) as ch.qos.logback.classic.Logger
         val appLogger = LoggerFactory.getLogger("id.nearyou") as ch.qos.logback.classic.Logger
         val previous = appLogger.level
         val appender = ListAppender<ILoggingEvent>().apply { start() }
         appLogger.level = Level.ALL
-        appLogger.addAppender(appender)
+        rootLogger.addAppender(appender)
         val secrets = mutableListOf(password)
         try {
             AdminAuthTestSupport.withAdminApp(ds) { client ->
@@ -325,7 +328,7 @@ class AdminEnrollmentRoutesTest : StringSpec({
                     .status shouldBe HttpStatusCode.SeeOther
             }
         } finally {
-            appLogger.detachAppender(appender)
+            rootLogger.detachAppender(appender)
             appLogger.level = previous
         }
         val lines = appender.list.map { it.formattedMessage + (it.throwableProxy?.message ?: "") }
