@@ -360,11 +360,14 @@ object AdminAuthTestSupport {
         loginCredentialGate: Semaphore? = null,
         // `ktor.environment` (admin-account-management's create guard is an allowlist).
         environmentName: String = TEST_ENVIRONMENT_NAME,
+        // The production per-request log line (CallLogging), for log-leak tests.
+        callLogging: Boolean = false,
         block: suspend ApplicationTestBuilder.(client: HttpClient) -> Unit,
     ) {
         testApplication {
             application {
                 installTestClientIpDefault()
+                if (callLogging) id.nearyou.app.common.installCallLogging()
                 if (productionBodyLimit) {
                     // The StatusPages envelope is a JSON map — production negotiates it via the
                     // global ContentNegotiation(AppJson).

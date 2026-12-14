@@ -211,20 +211,25 @@ object AdminAccountTestSupport {
             }
         }
 
-    /** Insert [count] audit rows of [actionType] by [adminId] (a quota fixture). */
+    /** Insert [count] audit rows of [actionType] by [adminId], [ageMinutes] old (a quota fixture). */
     fun insertAuditRows(
         ds: DataSource,
         adminId: UUID,
         actionType: String,
         count: Int,
+        ageMinutes: Int = 0,
     ) {
         ds.connection.use { conn ->
             conn.prepareStatement(
-                "INSERT INTO admin_actions_log (admin_id, action_type, target_type, target_id) VALUES (?, ?, 'fixture', 'x')",
+                """
+                INSERT INTO admin_actions_log (admin_id, action_type, target_type, target_id, created_at)
+                VALUES (?, ?, 'fixture', 'x', NOW() - make_interval(mins => ?))
+                """.trimIndent(),
             ).use { ps ->
                 repeat(count) {
                     ps.setObject(1, adminId)
                     ps.setString(2, actionType)
+                    ps.setInt(3, ageMinutes)
                     ps.addBatch()
                 }
                 ps.executeBatch()
