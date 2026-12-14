@@ -13,8 +13,6 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.install
 import io.ktor.server.plugins.callid.CallId
-import io.ktor.server.plugins.callid.callIdMdc
-import io.ktor.server.plugins.calllogging.CallLogging
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
@@ -35,7 +33,7 @@ class SentryErrorCaptureTest : StringSpec({
                         retrieveFromHeader(HttpHeaders.XRequestId)
                         replyToHeader(HttpHeaders.XRequestId)
                     }
-                    install(CallLogging) { callIdMdc("call_id") }
+                    installCallLogging() // production config: route template + call_id MDC
                     installAppStatusPages()
                     routing { get("/probe/boom") { error("synthetic server fault") } }
                 }

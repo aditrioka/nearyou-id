@@ -30,8 +30,6 @@ import io.ktor.server.application.createApplicationPlugin
 import io.ktor.server.application.hooks.CallSetup
 import io.ktor.server.application.install
 import io.ktor.server.plugins.callid.CallId
-import io.ktor.server.plugins.callid.callIdMdc
-import io.ktor.server.plugins.calllogging.CallLogging
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.mutableOriginConnectionPoint
 import io.ktor.server.response.respondText
@@ -444,7 +442,7 @@ class ClientIpExtractorTest : StringSpec({
                             retrieveFromHeader(HttpHeaders.XRequestId)
                             replyToHeader(HttpHeaders.XRequestId)
                         }
-                        install(CallLogging) { callIdMdc("call_id") }
+                        installCallLogging() // production config: route template + call_id MDC
                         installAppStatusPages()
                         routing {
                             get("/ip") { call.respondText(call.clientIp) }

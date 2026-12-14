@@ -17,6 +17,8 @@ class PiiScrubberTest : StringSpec({
                 "Detail: Failing row contains ([redacted]).",
             "ERROR: x\n  Where: PL/pgSQL function f() line 3\nSQL statement \"INSERT INTO t VALUES ('budi_01')\"\n  Location: f" to
                 "ERROR: x\n  Where: [redacted]\n  Location: f",
+            "ERROR: x\n  Where: SQL statement \"INSERT ('budi_01')\"\n\tat a.B.c(B.kt:1)\n\t... 3 more" to
+                "ERROR: x\n  Where: [redacted]\n\tat a.B.c(B.kt:1)\n\t... 3 more",
             "ERROR: x\n  Where: SQL statement \"INSERT INTO t VALUES ('budi_01')\"\n  Location: f" to
                 "ERROR: x\n  Where: [redacted]\n  Location: f",
             "geom SRID=4326;POINT(106.8456 -6.2088) bad" to "geom SRID=4326;[redacted] bad",

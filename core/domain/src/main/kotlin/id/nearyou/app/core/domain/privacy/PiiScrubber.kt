@@ -28,8 +28,9 @@ object PiiScrubber {
 
     // pgJDBC `Where:` context (trigger / PL/pgSQL / `SQL statement "…"` with its literals) — debugging
     // context, not the error. Postgres separates nested context entries with unindented newlines, so
-    // redact up to the next pgJDBC `  Label: ` line, stack frame or `Caused by:`.
-    private val pgWhere = Regex("""Where: [^\n]*(?:\n(?!  \S[^:\n]*: |\tat |Caused by:)[^\n]*)*""")
+    // redact up to the next pgJDBC `  Label: ` line, tab-indented stack line (`\tat`, `\t... N more`)
+    // or `Caused by:`.
+    private val pgWhere = Regex("""Where: [^\n]*(?:\n(?!  \S[^:\n]*: |\t|Caused by:)[^\n]*)*""")
 
     // WKT points: "POINT(106.8456 -6.2088)" / "SRID=4326;POINT (…)".
     private val wktPoint = Regex("""(?i)\bPOINT\s*\([^)]*\)""")

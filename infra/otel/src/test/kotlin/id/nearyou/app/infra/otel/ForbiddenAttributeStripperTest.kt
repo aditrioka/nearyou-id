@@ -8,6 +8,8 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.opentelemetry.api.common.AttributeKey
 import io.opentelemetry.sdk.common.CompletableResultCode
+import io.opentelemetry.sdk.trace.SdkTracerProvider
+import io.opentelemetry.sdk.trace.SpanLimits
 import io.opentelemetry.sdk.trace.data.SpanData
 import io.opentelemetry.sdk.trace.export.SpanExporter
 
@@ -108,10 +110,12 @@ class ForbiddenAttributeStripperTest : StringSpec({
             recordException(IllegalStateException(pgError))
         }.end()
         val recorded = recorder.recordedSpans().single()
-        // Pre-strip: the exception event carries both raw UUIDs (`exception.message` + `.stacktrace`).
-        recorded.events.single().attributes.toString().let {
-            it shouldContain RAW_USER_ID
-            it shouldContain RAW_POST_ID
+        // Pre-strip: both raw UUIDs are in `exception.message` AND `exception.stacktrace`.
+        EXCEPTION_TEXT_KEYS.forEach { key ->
+            recorded.events.single().attributes.get(key).orEmpty().let {
+                it shouldContain RAW_USER_ID
+                it shouldContain RAW_POST_ID
+            }
         }
 
         val event = exportThroughStripper(listOf(recorded)).single().events.single()
@@ -126,6 +130,61 @@ class ForbiddenAttributeStripperTest : StringSpec({
             it shouldNotContain RAW_USER_ID
             it shouldNotContain RAW_POST_ID
         }
+    }
+
+    "a wrapped exception with no message: the stacktrace is scrubbed but keeps its frames (issue #695)" {
+        val (otel, recorder) = SpanRecorder.newPipeline()
+        val pgError =
+            "ERROR: x\n  Detail: Key (reporter_id)=($RAW_USER_ID) already exists.\n" +
+                "  Where: SQL statement \"INSERT ('$RAW_USER_ID')\""
+        otel.getTracer("stripper-test").spanBuilder("INSERT").startSpan().apply {
+            recordException(RuntimeException(null as String?, IllegalStateException(pgError)))
+        }.end()
+        val recorded = recorder.recordedSpans().single().events.single().attributes
+        recorded.get(AttributeKey.stringKey("exception.message")) shouldBe null
+        recorded.get(AttributeKey.stringKey("exception.stacktrace")).orEmpty() shouldContain RAW_USER_ID
+
+        val stack =
+            exportThroughStripper(recorder.recordedSpans()).single().events.single()
+                .attributes.get(AttributeKey.stringKey("exception.stacktrace")).orEmpty()
+
+        stack shouldNotContain RAW_USER_ID
+        // `Where:` redaction stops at the next stack line, so the trace stays usable.
+        stack shouldContain "Caused by: java.lang.IllegalStateException"
+        stack shouldContain "Where: [redacted]\n\t"
+    }
+
+    "a span needing both an attribute drop and an event scrub gets both" {
+        // Every server span that records a 500 takes this path (peer / URL keys + an exception event).
+        val (otel, recorder) = SpanRecorder.newPipeline()
+        otel.getTracer("stripper-test").spanBuilder("GET /api/v1/x").startSpan().apply {
+            setAttribute("client.address", "203.0.113.9")
+            recordException(IllegalStateException("Detail: Key (reporter_id)=($RAW_USER_ID) already exists."))
+        }.end()
+
+        val exported = exportThroughStripper(recorder.recordedSpans()).single()
+
+        exported.attributes.get(AttributeKey.stringKey("client.address")) shouldBe null
+        exported.events.single().attributes.toString() shouldNotContain RAW_USER_ID
+    }
+
+    "the dropped-attribute count keeps SDK limit drops and hides only the strip" {
+        val recorder = SpanRecorder()
+        val provider =
+            SdkTracerProvider.builder()
+                .setSpanLimits(SpanLimits.builder().setMaxNumberOfAttributes(2).build())
+                .addSpanProcessor(recorder)
+                .build()
+        provider.get("stripper-test").spanBuilder("probe").startSpan().apply {
+            setAttribute("client.address", "203.0.113.9")
+            setAttribute("http.route", "/api/v1/x")
+            setAttribute("over.limit", "dropped by the SDK")
+        }.end()
+
+        val exported = exportThroughStripper(recorder.recordedSpans()).single()
+
+        exported.attributes.size() shouldBe 1
+        (exported.totalAttributeCount - exported.attributes.size()) shouldBe 1
     }
 
     "strips a span whose ONLY forbidden attributes are long-typed port keys" {
@@ -144,6 +203,7 @@ class ForbiddenAttributeStripperTest : StringSpec({
 
 private const val RAW_USER_ID = "0b5e1a2c-0000-4000-8000-0000000006a4"
 private const val RAW_POST_ID = "0b5e1a2c-0000-4000-8000-0000000006a5"
+private val EXCEPTION_TEXT_KEYS = listOf(AttributeKey.stringKey("exception.message"), AttributeKey.stringKey("exception.stacktrace"))
 
 private fun exportThroughStripper(spans: List<SpanData>): List<SpanData> {
     val captured = mutableListOf<SpanData>()
