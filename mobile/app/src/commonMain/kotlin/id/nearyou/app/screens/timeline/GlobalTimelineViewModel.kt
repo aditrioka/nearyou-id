@@ -3,20 +3,26 @@ package id.nearyou.app.screens.timeline
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.nearyou.app.auth.SelfUserIdProvider
+import id.nearyou.app.chat.ChatFlow
+import id.nearyou.app.chat.PendingPostEmbed
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
+import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
 import id.nearyou.app.timeline.GlobalPostDto
 import id.nearyou.app.timeline.GlobalTimelineFlow
 import id.nearyou.app.timeline.GlobalTimelineOutcome
 import id.nearyou.app.ui.timeline.InlineLikeController
 import id.nearyou.app.ui.timeline.LoadMoreController
 import id.nearyou.app.ui.timeline.LoadMorePage
+import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.app.ui.timeline.TimelineBlockController
 import id.nearyou.app.ui.timeline.TimelineBlockMessage
 import id.nearyou.app.ui.timeline.TimelineBlockTarget
+import id.nearyou.app.ui.timeline.TimelineChatController
+import id.nearyou.app.ui.timeline.TimelineChatMessage
 import id.nearyou.app.ui.timeline.TimelineDeleteController
 import id.nearyou.app.ui.timeline.TimelineReportController
 import id.nearyou.app.ui.timeline.TimelineReportMessage
@@ -59,6 +65,8 @@ class GlobalTimelineViewModel(
     private val selfUserIdProvider: SelfUserIdProvider,
     blockSubmitter: BlockSubmitter,
     postDeleteRepository: PostDeleteRepository,
+    // mobile-post-card-send-message: null when no ChatFlow is bound (fail-safe) → no card send action.
+    chatFlow: ChatFlow? = null,
 ) : ViewModel() {
     private val _outcome = MutableStateFlow<GlobalTimelineOutcome?>(null)
     val outcome: StateFlow<GlobalTimelineOutcome?> = _outcome.asStateFlow()
@@ -162,6 +170,16 @@ class GlobalTimelineViewModel(
     /** The one-shot block-result message (Blocked/RateLimited/NetworkError mapping in the controller). */
     val blockMessage: StateFlow<TimelineBlockMessage?> = blockController.blockMessage
 
+    // mobile-post-card-send-message: the per-surface instance of the ONE shared card "kirim pesan" flow
+    // (ui/timeline/TimelineChatController) over the shipped ChatFlow.createOrReturn.
+    private val chatController = TimelineChatController(chatFlow, viewModelScope)
+
+    /** Non-null once a card's send action resolved a conversation (one-shot; the overlay pushes the thread). */
+    val openChat: StateFlow<PostChatTarget?> = chatController.openChat
+
+    /** The one-shot send-action failure message (Blocked / unavailable / failed). */
+    val chatMessage: StateFlow<TimelineChatMessage?> = chatController.chatMessage
+
     // mobile-post-deletion: the Global instance of the ONE shared own-post delete lifecycle over the shared
     // PostDeleteRepository. The card leaves through the repository's session-deleted set (filtered in
     // uiState), so the retained outcome and the cursor are never touched.
@@ -245,6 +263,34 @@ class GlobalTimelineViewModel(
 
     /** Clears the one-shot block message after the screen has shown it. */
     fun onBlockMessageShown() = blockController.onMessageShown()
+
+    /** The card's "kirim pesan" action for [postId], or null when ineligible — the block gate: the self id is
+     *  unresolved (fail-closed), the post left the loaded set, or the viewer authored it (raw-DTO authorship;
+     *  the card model stays UUID-free). The pending embed is the post's public display fields only. */
+    fun sendMessageActionFor(
+        postId: String,
+        selfUserId: String?,
+    ): (() -> Unit)? {
+        if (selfUserId == null) return null
+        val post = (_outcome.value as? GlobalTimelineOutcome.Loaded)?.posts?.firstOrNull { it.id == postId } ?: return null
+        if (post.authorUserId == selfUserId) return null
+        val snapshot =
+            EmbeddedPostSnapshot(
+                authorUsername = post.authorUsername,
+                authorDisplayName = post.authorDisplayName,
+                content = post.content,
+                cityName = post.cityName,
+                createdAt = post.createdAt,
+                editedAt = post.editedAt,
+            )
+        return chatController.actionFor(post.authorUserId, PendingPostEmbed(post.id, snapshot))
+    }
+
+    /** Clears the [openChat] one-shot after the screen has pushed the thread. */
+    fun onChatOpened() = chatController.onChatOpened()
+
+    /** Clears the one-shot [chatMessage] after the screen has shown it. */
+    fun onChatMessageShown() = chatController.onMessageShown()
 
     /** Dismiss the report dialog without submitting. */
     fun onReportDialogDismissed() = reportController.onDialogDismissed()

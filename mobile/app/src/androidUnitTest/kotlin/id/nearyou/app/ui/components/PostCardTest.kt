@@ -8,8 +8,10 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -17,12 +19,15 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import id.nearyou.app.theme.NearYouTheme
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -37,7 +42,8 @@ private const val AGE = "18 mnt"
  * liked-state icon variants + the accessible toggled state, the interactive ACTION ROW contract
  * (`mobile-inline-post-actions` + `mobile-profile`: four click targets — the card + the identity
  * header (→ author profile) + the like + the reply affordances; the affordances + identity route to
- * their own callbacks WITHOUT firing the whole-card open; no send affordance, no numeric like count),
+ * their own callbacks WITHOUT firing the whole-card open; no numeric like count), the optional send
+ * affordance (`mobile-post-card-send-message`: a fifth target between reply and like, only when supplied),
  * the Nearby-vs-Global distance split via the shared
  * `DistanceRenderer`, the empty-meta-row omission, the maximal-length (V2 50/60) single-line
  * ellipsis treatment, and light+dark token rendering.
@@ -88,6 +94,7 @@ class PostCardTest {
         onReport: (() -> Unit)? = null,
         onBlock: (() -> Unit)? = null,
         onDelete: (() -> Unit)? = null,
+        onSendMessage: (() -> Unit)? = null,
     ) {
         NearYouTheme(darkTheme = darkTheme) {
             PostCard(
@@ -99,6 +106,7 @@ class PostCardTest {
                 onReport = onReport,
                 onBlock = onBlock,
                 onDelete = onDelete,
+                onSendMessage = onSendMessage,
             )
         }
     }
@@ -155,14 +163,77 @@ class PostCardTest {
             var profile = 0
             setContent { Card(model = model(), onOpen = { opened++ }, onOpenProfile = { profile++ }) }
             // FOUR click targets in the whole tree — the card itself, the identity header (→ author
-            // profile, mobile-profile), plus the action row's like + reply affordances. There is NO
-            // send affordance / extra action slot (the deferred chat hook, issue #238).
+            // profile, mobile-profile), plus the action row's like + reply affordances. No send affordance
+            // without an onSendMessage (own post / no ChatFlow — mobile-post-card-send-message: no dead control).
             onAllNodes(hasClickAction()).assertCountEquals(4)
+            onNodeWithTag(POST_CARD_SEND_ACTION_TAG).assertDoesNotExist()
             // Tapping the identity header (over the avatar) fires onOpenProfile, NOT the whole-card open.
             onNodeWithTag(POST_CARD_IDENTITY_TAG, useUnmergedTree = true).performClick()
             assertEquals(1, profile, "the identity tap fires onOpenProfile exactly once")
             assertEquals(0, opened, "the identity tap does NOT fire the whole-card onOpen")
         }
+
+    // ---- mobile-post-card-send-message: the card "kirim pesan" affordance ----
+
+    @Test
+    fun fiveClickTargetsWithSend_andSendFiresOnlyOnSendMessage() =
+        runComposeUiTest {
+            var sent = 0
+            var opened = 0
+            var profile = 0
+            var liked = 0
+            var replied = 0
+            setContent {
+                Card(
+                    model = model(),
+                    onOpen = { opened++ },
+                    onOpenProfile = { profile++ },
+                    onToggleLike = { liked++ },
+                    onReplyShortcut = { replied++ },
+                    onSendMessage = { sent++ },
+                )
+            }
+            onAllNodes(hasClickAction()).assertCountEquals(5)
+            onNodeWithTag(POST_CARD_SEND_ACTION_TAG).performClick()
+            assertEquals(1, sent, "the send affordance fires onSendMessage exactly once")
+            assertEquals(listOf(0, 0, 0, 0), listOf(opened, profile, liked, replied), "no other callback fires")
+            // The card body still opens the detail — and does not fire the send.
+            onNodeWithText("Ada yang tau kenapa Jalan Senopati ditutup?").performClick()
+            assertEquals(1, opened)
+            assertEquals(1, sent, "a card-body tap does not fire onSendMessage")
+        }
+
+    @Test
+    fun sendSitsBetweenReplyAndLike_isLabelledKirimPesan_andMeetsTheTouchTarget() =
+        runComposeUiTest {
+            setContent { Card(model = model(), onSendMessage = {}) }
+            val x = { tag: String -> onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.x }
+            val reply = x(POST_CARD_REPLY_ACTION_TAG)
+            val send = x(POST_CARD_SEND_ACTION_TAG)
+            val like = x(POST_CARD_LIKE_ACTION_TAG)
+            assertTrue(reply < send && send < like, "frame 1 order is balas · kirim pesan · suka ($reply, $send, $like)")
+            onNodeWithTag(POST_CARD_SEND_ACTION_TAG)
+                .assertContentDescriptionEquals("Kirim pesan")
+                .assertWidthIsAtLeast(48.dp)
+                .assertHeightIsAtLeast(48.dp)
+        }
+
+    // Robolectric can't sample pixels (no captureToImage), so the frame-1 glyph + tint are pinned on the source:
+    // ic_send is the outlined Material Symbols "send" (see its XML header), tinted onSurfaceVariant like reply.
+    @Test
+    fun sendAffordance_drawsTheOutlinedSendGlyph_tintedOnSurfaceVariant() {
+        val root =
+            generateSequence(File(System.getProperty("user.dir")).canonicalFile) { it.parentFile }
+                .first { File(it, "settings.gradle.kts").exists() }
+        val body =
+            File(root, "mobile/app/src/commonMain/kotlin/id/nearyou/app/ui/components/PostCard.kt")
+                .readText()
+                .substringAfter("private fun SendAffordance(")
+                .substringBefore("\n}\n")
+        assertTrue(body.contains("painterResource(Res.drawable.ic_send)"), "the send glyph")
+        assertTrue(body.contains("tint = MaterialTheme.colorScheme.onSurfaceVariant"), "the muted action-row tint")
+        assertTrue(body.contains(".minimumInteractiveComponentSize()"), "the 48dp target")
+    }
 
     @Test
     fun noKebabRendersWhenTheReportActionIsAbsent() =

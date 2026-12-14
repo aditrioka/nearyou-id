@@ -29,6 +29,7 @@ import id.nearyou.app.screens.timeline.GlobalTimelinePost
 import id.nearyou.app.screens.timeline.GlobalTimelineScreen
 import id.nearyou.app.screens.timeline.NearbyTimelinePost
 import id.nearyou.app.screens.timeline.NearbyTimelineScreen
+import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_post
 import id.nearyou.resources.generated.resources.ic_action_compose
@@ -91,6 +92,8 @@ fun HomeScreen(
     onOpenPost: (PostDetailTarget) -> Unit = {},
     onOpenPostReply: (PostDetailTarget) -> Unit = {},
     onOpenProfile: (authorUserId: String) -> Unit = {},
+    // mobile-post-card-send-message: a feed card's send action resolved a conversation → push the thread.
+    onOpenPostChat: (PostChatTarget) -> Unit = {},
     onActivatePremium: (PaywallEntry) -> Unit = {},
 ) {
     // The durable selection (iOS-safe @Serializable enum) — kept in sync with the settled pager page.
@@ -140,6 +143,7 @@ fun HomeScreen(
                             onOpenPost = { post -> onOpenPost(post.toTarget()) },
                             onOpenPostReply = { post -> onOpenPostReply(post.toTarget()) },
                             onOpenProfile = onOpenProfile,
+                            onOpenPostChat = onOpenPostChat,
                             onActivatePremium = onActivatePremium,
                         )
                     Tab.Following ->
@@ -148,6 +152,7 @@ fun HomeScreen(
                             onOpenPost = { post -> onOpenPost(post.toTarget()) },
                             onOpenPostReply = { post -> onOpenPostReply(post.toTarget()) },
                             onOpenProfile = onOpenProfile,
+                            onOpenPostChat = onOpenPostChat,
                             onActivatePremium = onActivatePremium,
                         )
                     Tab.Global ->
@@ -156,6 +161,7 @@ fun HomeScreen(
                             onOpenPost = { post -> onOpenPost(post.toTarget()) },
                             onOpenPostReply = { post -> onOpenPostReply(post.toTarget()) },
                             onOpenProfile = onOpenProfile,
+                            onOpenPostChat = onOpenPostChat,
                             onActivatePremium = onActivatePremium,
                         )
                 }

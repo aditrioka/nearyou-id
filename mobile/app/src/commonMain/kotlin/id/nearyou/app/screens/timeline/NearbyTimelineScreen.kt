@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.auth.SelfUserIdProvider
+import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.PostDeleteRepository
@@ -53,9 +54,11 @@ import id.nearyou.app.ui.components.ListScrollableState
 import id.nearyou.app.ui.components.PostCardModel
 import id.nearyou.app.ui.components.PostFeedList
 import id.nearyou.app.ui.components.RadiusPremiumUpsellDialog
+import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.app.ui.timeline.TimelineActionsOverlay
 import id.nearyou.app.ui.timeline.TimelineBlockMessage
 import id.nearyou.app.ui.timeline.TimelineBlockTarget
+import id.nearyou.app.ui.timeline.TimelineChatMessage
 import id.nearyou.app.ui.timeline.TimelineReportMessage
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_see_global
@@ -69,6 +72,7 @@ import id.nearyou.resources.generated.resources.timeline_empty_nearby
 import id.nearyou.resources.generated.resources.timeline_loading
 import id.nearyou.resources.generated.resources.timeline_session_redirect
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.getKoin
 import org.koin.compose.koinInject
 import kotlin.math.roundToInt
 
@@ -137,6 +141,8 @@ fun NearbyTimelineScreen(
     onOpenPost: (NearbyTimelinePost) -> Unit = {},
     onOpenPostReply: (NearbyTimelinePost) -> Unit = {},
     onOpenProfile: (authorUserId: String) -> Unit = {},
+    // mobile-post-card-send-message: a card's send action resolved a conversation → the host pushes the thread.
+    onOpenPostChat: (PostChatTarget) -> Unit = {},
     onActivatePremium: (PaywallEntry) -> Unit = {},
 ) {
     val controller = koinInject<LocationPermissionController>()
@@ -174,6 +180,7 @@ fun NearbyTimelineScreen(
                 onOpenPost = onOpenPost,
                 onOpenPostReply = onOpenPostReply,
                 onOpenProfile = onOpenProfile,
+                onOpenPostChat = onOpenPostChat,
                 onActivatePremium = onActivatePremium,
             )
     }
@@ -199,6 +206,7 @@ private fun NearbyFeed(
     onOpenPost: (NearbyTimelinePost) -> Unit,
     onOpenPostReply: (NearbyTimelinePost) -> Unit,
     onOpenProfile: (authorUserId: String) -> Unit,
+    onOpenPostChat: (PostChatTarget) -> Unit,
     onActivatePremium: (PaywallEntry) -> Unit,
 ) {
     val flow = koinInject<NearbyTimelineFlow>()
@@ -216,6 +224,9 @@ private fun NearbyFeed(
     // timeline-card-block-kebab: the shared block seam (the SAME BlockSubmitter singleton the
     // profile/post-detail surfaces use).
     val blockSubmitter = koinInject<BlockSubmitter>()
+    // mobile-post-card-send-message: fail-safe (the ProfileScreen getOrNull idiom) — unbound → no send action.
+    val koin = getKoin()
+    val chatFlow = remember(koin) { koin.getOrNull<ChatFlow>() }
     // mobile-post-deletion: the shared own-post delete seam (the SAME singleton post-detail + search observe).
     val postDeleteRepository = koinInject<PostDeleteRepository>()
     // premium-entitlement-lifecycle: the confirmed-purchase signal (fail-safe: never-confirmed when unbound).
@@ -231,6 +242,7 @@ private fun NearbyFeed(
                 blockSubmitter,
                 postDeleteRepository,
                 premiumConfirmed,
+                chatFlow,
             )
         }
     // #173: hand the HomeRoute feed reload key to the VM — it records the first key and re-fetches page 1 on a
@@ -250,6 +262,8 @@ private fun NearbyFeed(
     // timeline-card-report-kebab: the collected self id feeds reportActionFor so the kebabs appear once
     // the id resolves (compose-state read → the cards recompose); the dialog/message one-shots below.
     val selfUserId by viewModel.selfUserId.collectAsStateWithLifecycle()
+    val openChat by viewModel.openChat.collectAsStateWithLifecycle()
+    val chatMessage by viewModel.chatMessage.collectAsStateWithLifecycle()
     val reportingPostId by viewModel.reportingPostId.collectAsStateWithLifecycle()
     val reportMessage by viewModel.reportMessage.collectAsStateWithLifecycle()
     val blockTarget by viewModel.blockTarget.collectAsStateWithLifecycle()
@@ -309,6 +323,14 @@ private fun NearbyFeed(
                 onBlockConfirm = viewModel::onBlockConfirmed,
                 onBlockDismiss = viewModel::onBlockDialogDismissed,
                 onBlockMessageShown = viewModel::onBlockMessageShown,
+                // mobile-post-card-send-message: the per-card "kirim pesan" (null = own post / unresolved self id / no
+                // ChatFlow) + its one-shots; the overlay pushes the thread through the hoisted onOpenPostChat.
+                sendMessageActionOf = { post -> viewModel.sendMessageActionFor(post.id, selfUserId) },
+                openChat = openChat,
+                chatMessage = chatMessage,
+                onOpenChat = onOpenPostChat,
+                onChatOpened = viewModel::onChatOpened,
+                onChatMessageShown = viewModel::onChatMessageShown,
                 deleteActionOf = { post -> viewModel.deleteActionFor(post.id, selfUserId) },
                 deleteTarget = deleteTarget,
                 deleteFailed = deleteFailed,
@@ -477,6 +499,12 @@ private fun NearbyTimelineContent(
     onBlockConfirm: () -> Unit,
     onBlockDismiss: () -> Unit,
     onBlockMessageShown: () -> Unit,
+    sendMessageActionOf: (NearbyTimelinePost) -> (() -> Unit)?,
+    openChat: PostChatTarget?,
+    chatMessage: TimelineChatMessage?,
+    onOpenChat: (PostChatTarget) -> Unit,
+    onChatOpened: () -> Unit,
+    onChatMessageShown: () -> Unit,
     deleteActionOf: (NearbyTimelinePost) -> (() -> Unit)?,
     deleteTarget: String?,
     deleteFailed: Boolean,
@@ -530,6 +558,7 @@ private fun NearbyTimelineContent(
                     adSlot = { timelineAds.Slot(it) },
                     reportActionOf = reportActionOf,
                     blockActionOf = blockActionOf,
+                    sendMessageActionOf = sendMessageActionOf,
                     deleteActionOf = deleteActionOf,
                 )
             is NearbyTimelineUiState.SoftLimit ->
@@ -552,6 +581,7 @@ private fun NearbyTimelineContent(
                     adSlot = { timelineAds.Slot(it) },
                     reportActionOf = reportActionOf,
                     blockActionOf = blockActionOf,
+                    sendMessageActionOf = sendMessageActionOf,
                     deleteActionOf = deleteActionOf,
                 )
         }
@@ -571,6 +601,11 @@ private fun NearbyTimelineContent(
             onBlockDismiss = onBlockDismiss,
             onBlockMessageShown = onBlockMessageShown,
             blockDialogTestTag = NEARBY_BLOCK_DIALOG_TAG,
+            chatMessage = chatMessage,
+            onChatMessageShown = onChatMessageShown,
+            openChat = openChat,
+            onOpenChat = onOpenChat,
+            onChatOpened = onChatOpened,
             modifier = Modifier.align(Alignment.BottomCenter),
             deleteTarget = deleteTarget,
             deleteFailed = deleteFailed,

@@ -101,6 +101,10 @@ const val CHAT_MESSAGE_REPORT_ITEM_TAG: String = "chatMessageReportItem"
 /** Test tag on the shared report dialog when opened from the chat thread. */
 const val CHAT_REPORT_DIALOG_TAG: String = "chatReportDialog"
 
+/** The input-bar pending post preview (mobile-post-card-send-message) and its close control. */
+const val CHAT_THREAD_PENDING_EMBED_TAG: String = "chatThreadPendingEmbed"
+const val CHAT_THREAD_PENDING_EMBED_CLOSE_TAG: String = "chatThreadPendingEmbedClose"
+
 /**
  * The chat-thread surface ([ChatThreadRoute], mockup frame 5) — overlaid on the section shell via the
  * ROOT back stack. Injects [ChatFlow] + [ChatRealtimeSubscriber] + [ViewerIdProvider] and observes a
@@ -158,6 +162,7 @@ fun ChatThreadScreen(
                 reportSubmitter,
                 postEditFlow,
                 deletedPostIds = postDeleteRepository.deletedPostIds,
+                pendingEmbed = route.pendingEmbed,
             )
         }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -166,6 +171,7 @@ fun ChatThreadScreen(
     val sendInFlight by viewModel.sendInFlight.collectAsStateWithLifecycle()
     val reportTargetMessageId by viewModel.reportTargetMessageId.collectAsStateWithLifecycle()
     val reportMessage by viewModel.reportMessage.collectAsStateWithLifecycle()
+    val pendingEmbed by viewModel.pendingEmbed.collectAsStateWithLifecycle()
 
     var input by rememberSaveable { mutableStateOf("") }
     // Saveable: the one-shot below is already claimed, so a config change must not drop an open rationale.
@@ -221,8 +227,10 @@ fun ChatThreadScreen(
         sendBar = remember(sendOutcome, sendInFlight, input) { sendBarState(sendOutcome, sendInFlight, input) },
         input = input,
         onInputChange = { input = it },
-        canSend = canSubmitChat(input) && !sendInFlight,
+        canSend = canSubmitChat(input, hasEmbed = pendingEmbed != null) && !sendInFlight,
         onSend = { viewModel.send(input) },
+        pendingEmbed = pendingEmbed?.snapshot,
+        onDismissPendingEmbed = viewModel::dismissPendingEmbed,
         onRefresh = viewModel::retry,
         onLoadOlder = viewModel::loadOlder,
         onReportMessage = viewModel::onReportMessageClicked,
@@ -272,6 +280,8 @@ private fun ChatThreadContent(
     onInputChange: (String) -> Unit,
     canSend: Boolean,
     onSend: () -> Unit,
+    pendingEmbed: EmbeddedPostSnapshot?,
+    onDismissPendingEmbed: () -> Unit,
     onRefresh: () -> Unit,
     onLoadOlder: () -> Unit,
     onReportMessage: (String) -> Unit,
@@ -299,6 +309,8 @@ private fun ChatThreadContent(
                     SendBarState.TooLong -> TooLongHint()
                     SendBarState.Idle, SendBarState.Sending -> Unit
                 }
+                // Frame 5 `.reply-preview`: the post a card's send action opened this thread with.
+                pendingEmbed?.let { PendingEmbedPreview(snapshot = it, onDismiss = onDismissPendingEmbed) }
                 ChatInputBar(
                     input = input,
                     onInputChange = onInputChange,

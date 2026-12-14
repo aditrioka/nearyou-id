@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -21,6 +23,11 @@ import androidx.compose.ui.test.swipeRight
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.auth.SelfUserIdProvider
+import id.nearyou.app.chat.ChatFlow
+import id.nearyou.app.chat.CreateConversationOutcome
+import id.nearyou.app.chat.FakeChatFlow
+import id.nearyou.app.chat.FakeChatRealtimeSubscriber
+import id.nearyou.app.chat.ViewerIdProvider
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
@@ -34,10 +41,15 @@ import id.nearyou.app.image.FakeImagePicker
 import id.nearyou.app.image.FakeImageUploadRepository
 import id.nearyou.app.image.ImagePicker
 import id.nearyou.app.image.ImageUploader
+import id.nearyou.app.infra.supabaserealtime.ChatRealtimeSubscriber
 import id.nearyou.app.location.FakeLocationPermissionController
 import id.nearyou.app.location.LocationPermissionController
 import id.nearyou.app.location.LocationPermissionStatus
+import id.nearyou.app.notifications.FakeNotificationPermissionController
+import id.nearyou.app.notifications.FakeNotificationPromptOneShot
 import id.nearyou.app.notifications.FakeNotificationsFlow
+import id.nearyou.app.notifications.NotificationPermissionController
+import id.nearyou.app.notifications.NotificationPromptOneShot
 import id.nearyou.app.notifications.NotificationsFlow
 import id.nearyou.app.post.CreatePostFlow
 import id.nearyou.app.post.FakeCreatePostFlow
@@ -50,6 +62,7 @@ import id.nearyou.app.profile.FakeProfileFlow
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.push.fakeFcmTokenRegistrar
 import id.nearyou.app.screens.post.POST_CONTENT_FIELD_TAG
+import id.nearyou.app.screens.routing.ChatThreadRoute
 import id.nearyou.app.screens.routing.HomeRoute
 import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.screens.routing.PaywallRoute
@@ -83,6 +96,7 @@ import id.nearyou.app.ui.components.DAILY_CAP_DIALOG_TAG
 import id.nearyou.app.ui.components.HARD_LIMIT_PREMIUM_TAG
 import id.nearyou.app.ui.components.POST_CARD_LIKE_ACTION_TAG
 import id.nearyou.app.ui.components.POST_CARD_REPLY_ACTION_TAG
+import id.nearyou.app.ui.components.POST_CARD_SEND_ACTION_TAG
 import id.nearyou.app.ui.components.RADIUS_UPSELL_DIALOG_PREMIUM_TAG
 import id.nearyou.app.ui.components.RADIUS_UPSELL_DIALOG_TAG
 import org.junit.runner.RunWith
@@ -143,6 +157,8 @@ class HomeTabHostScreenTest {
         globalOutcome: GlobalTimelineOutcome =
             GlobalTimelineOutcome.Loaded(listOf(fakeGlobalPost(content = "GLOBAL_POST")), null, null),
         likeOutcome: LikeOutcome = LikeOutcome.Liked,
+        // mobile-post-card-send-message: bound only by the card-send case (unbound → no card send action).
+        chatFlow: FakeChatFlow? = null,
     ) {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
         nearbyFake = FakeNearbyTimelineFlow(nearbyOutcome)
@@ -183,6 +199,14 @@ class HomeTabHostScreenTest {
                     // + (mobile-block-from-content) the BlockSubmitter seam for the block kebabs.
                     single<BlockSubmitter> { FakeBlockSubmitter() }
                     single<PostDeleteRepository> { FakePostDeleteBackend().repository }
+                    // A card's send action appends ChatThreadRoute, whose screen injects the chat seams.
+                    if (chatFlow != null) {
+                        single<ChatFlow> { chatFlow }
+                        single<ChatRealtimeSubscriber> { FakeChatRealtimeSubscriber() }
+                        single<ViewerIdProvider> { ViewerIdProvider { "self-id" } }
+                        single<NotificationPermissionController> { FakeNotificationPermissionController() }
+                        single<NotificationPromptOneShot> { FakeNotificationPromptOneShot() }
+                    }
                 },
             )
         }
@@ -568,6 +592,58 @@ class HomeTabHostScreenTest {
             onNodeWithTag(HARD_LIMIT_PREMIUM_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { backStack.last() is PaywallRoute }
             assertEquals(PaywallRoute(PaywallEntry.TIMELINE_CAP), backStack.last())
+        }
+    }
+
+    // mobile-post-card-send-message — a Global card's "kirim pesan" under the REAL appEntryProvider resolves the
+    // author's conversation and pushes ChatThreadRoute with the post pending (identity + embed from the projection).
+    @Test
+    fun globalCardSendAction_pushesTheAuthorsChatThreadWithThePostPending() {
+        val chat = FakeChatFlow(createOutcome = CreateConversationOutcome.Ready("44444444-4444-4444-4444-444444444444"))
+        installKoin(chatFlow = chat)
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(HomeRoute, onBackStack = { backStack = it }) } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(TAB_GLOBAL).performClick()
+            val globalSend = hasTestTag(POST_CARD_SEND_ACTION_TAG) and hasAnyAncestor(hasTestTag(GLOBAL_TIMELINE_LIST_TAG))
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(globalSend).fetchSemanticsNodes().isNotEmpty() }
+            onNode(globalSend).performClick()
+            waitUntil(timeoutMillis = 5_000) { backStack.last() is ChatThreadRoute }
+            val top = backStack.last() as ChatThreadRoute
+            assertEquals(listOf("11111111-1111-1111-1111-111111111111"), chat.createdRecipientIds, "the post author")
+            assertEquals("44444444-4444-4444-4444-444444444444", top.conversationId)
+            assertEquals("dewi.kuliner", top.partnerUsername)
+            assertEquals("Dewi Lestari", top.partnerDisplayName)
+            assertEquals(false, top.partnerIsPremium)
+            assertEquals("p1", top.pendingEmbed?.postId)
+            assertEquals("GLOBAL_POST", top.pendingEmbed?.snapshot?.content)
+            assertEquals(listOf(HomeRoute, top), backStack.toList(), "exactly one thread pushed above Home")
+        }
+    }
+
+    // mobile-post-card-send-message — a non-Ready outcome shows its own copy on the feed's snackbar and pushes nothing.
+    @Test
+    fun globalCardSendAction_nonReadyOutcomes_showTheirCopy_andStayOnHome() {
+        val cases =
+            listOf(
+                CreateConversationOutcome.Blocked to "Tidak dapat mengirim pesan ke user ini",
+                CreateConversationOutcome.RecipientNotFound to "Pengguna tidak tersedia.",
+                CreateConversationOutcome.NetworkError to "Gagal. Coba lagi.",
+            )
+        for ((outcome, copy) in cases) {
+            installKoin(chatFlow = FakeChatFlow(createOutcome = outcome))
+            lateinit var backStack: NavBackStack<NavKey>
+            runComposeUiTest {
+                setContent { KoinContext { TestNavHost(HomeRoute, onBackStack = { backStack = it }) } }
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+                onNodeWithText(TAB_GLOBAL).performClick()
+                val globalSend = hasTestTag(POST_CARD_SEND_ACTION_TAG) and hasAnyAncestor(hasTestTag(GLOBAL_TIMELINE_LIST_TAG))
+                waitUntil(timeoutMillis = 5_000) { onAllNodes(globalSend).fetchSemanticsNodes().isNotEmpty() }
+                onNode(globalSend).performClick()
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(copy).fetchSemanticsNodes().isNotEmpty() }
+                assertEquals(listOf<NavKey>(HomeRoute), backStack.toList(), "$outcome pushes no thread")
+            }
         }
     }
 

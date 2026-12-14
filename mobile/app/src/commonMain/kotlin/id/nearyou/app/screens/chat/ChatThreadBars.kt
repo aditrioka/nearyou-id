@@ -1,11 +1,16 @@
 package id.nearyou.app.screens.chat
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -19,11 +24,16 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
 import id.nearyou.app.ui.components.BackNavigationIcon
 import id.nearyou.app.ui.components.LetterAvatar
 import id.nearyou.app.ui.components.PremiumBadgeIcon
@@ -33,7 +43,9 @@ import id.nearyou.resources.generated.resources.chat_error_too_long
 import id.nearyou.resources.generated.resources.chat_send
 import id.nearyou.resources.generated.resources.chat_send_blocked
 import id.nearyou.resources.generated.resources.chat_thread_input_placeholder
+import id.nearyou.resources.generated.resources.cta_close
 import id.nearyou.resources.generated.resources.cta_retry
+import id.nearyou.resources.generated.resources.ic_action_clear
 import id.nearyou.resources.generated.resources.ic_send_filled
 import id.nearyou.resources.generated.resources.post_card_handle
 import id.nearyou.resources.generated.resources.signin_error_network
@@ -139,6 +151,44 @@ internal fun TooLongHint() {
         color = MaterialTheme.colorScheme.error,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag(CHAT_THREAD_TOO_LONG_TAG),
     )
+}
+
+@Composable
+internal fun PendingEmbedPreview(
+    snapshot: EmbeddedPostSnapshot,
+    onDismiss: () -> Unit,
+) {
+    // Frame 5 `.chatinput.column`: 10dp top / 12dp side inset; the input row's own 10dp top padding is the 10dp gap.
+    Box(modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp).testTag(CHAT_THREAD_PENDING_EMBED_TAG)) {
+        EmbeddedPostCard(snapshot = snapshot, isDeleted = false, editedSinceShared = false, onTap = null)
+        val description = stringResource(Res.string.cta_close)
+        // `.rp-close`: a 24dp surfaceContainerHigh circle 6dp in from the top-end corner, inside a 48dp touch target
+        // (the offset centres the target on the circle).
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 6.dp, y = (-6).dp)
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onDismiss)
+                    .semantics { contentDescription = description }
+                    .testTag(CHAT_THREAD_PENDING_EMBED_CLOSE_TAG),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(24.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_action_clear),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
 }
 
 @Composable

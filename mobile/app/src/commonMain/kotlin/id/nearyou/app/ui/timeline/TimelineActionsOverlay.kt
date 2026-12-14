@@ -11,9 +11,12 @@ import id.nearyou.app.ui.components.BlockConfirmDialog
 import id.nearyou.app.ui.components.DeleteConfirmDialog
 import id.nearyou.app.ui.components.ReportDialog
 import id.nearyou.resources.generated.resources.Res
+import id.nearyou.resources.generated.resources.chat_send_blocked
 import id.nearyou.resources.generated.resources.post_delete_body
 import id.nearyou.resources.generated.resources.post_delete_failed
 import id.nearyou.resources.generated.resources.post_delete_title
+import id.nearyou.resources.generated.resources.profile_action_failed
+import id.nearyou.resources.generated.resources.profile_action_user_unavailable
 import id.nearyou.resources.generated.resources.profile_block_rate_limited
 import id.nearyou.resources.generated.resources.profile_block_success_toast
 import id.nearyou.resources.generated.resources.profile_report_rate_limited
@@ -38,7 +41,10 @@ import org.jetbrains.compose.resources.stringResource
  * - ONE [SnackbarHost] fed by the report, block AND delete-failure one-shot messages (each resolved via
  *   `stringResource`, cleared via its own shown-callback once shown — the post-detail snackbar
  *   pattern; a single host so the three actions never stack duplicate hosts in the feed Box). Hosts
- *   pass [modifier] to align the snackbar (bottom of the feed Box).
+ *   pass [modifier] to align the snackbar (bottom of the feed Box);
+ * - the card send action's results (`mobile-post-card-send-message`, params default inert): [chatMessage] into
+ *   the same snackbar host, and the [openChat] navigation one-shot handed to [onOpenChat] then cleared via
+ *   [onChatOpened] — one effect here instead of one per host.
  */
 @Composable
 fun TimelineActionsOverlay(
@@ -61,6 +67,11 @@ fun TimelineActionsOverlay(
     onDeleteDismiss: () -> Unit = {},
     onDeleteMessageShown: () -> Unit = {},
     deleteDialogTestTag: String = "",
+    chatMessage: TimelineChatMessage? = null,
+    onChatMessageShown: () -> Unit = {},
+    openChat: PostChatTarget? = null,
+    onOpenChat: (PostChatTarget) -> Unit = {},
+    onChatOpened: () -> Unit = {},
 ) {
     if (reportingPostId != null) {
         ReportDialog(
@@ -109,8 +120,29 @@ fun TimelineActionsOverlay(
             onDeleteMessageShown()
         }
     }
+    val chatText = chatMessage?.let { stringResource(it.resource()) }
+    LaunchedEffect(chatMessage) {
+        if (chatText != null) {
+            snackbarHostState.showSnackbar(chatText)
+            onChatMessageShown()
+        }
+    }
+    LaunchedEffect(openChat) {
+        if (openChat != null) {
+            onOpenChat(openChat)
+            onChatOpened()
+        }
+    }
     SnackbarHost(hostState = snackbarHostState, modifier = modifier)
 }
+
+/** Maps the one-shot [TimelineChatMessage] to the SAME copy the profile "Kirim pesan" action uses. */
+private fun TimelineChatMessage.resource(): StringResource =
+    when (this) {
+        TimelineChatMessage.BLOCKED -> Res.string.chat_send_blocked
+        TimelineChatMessage.UNAVAILABLE -> Res.string.profile_action_user_unavailable
+        TimelineChatMessage.FAILED -> Res.string.profile_action_failed
+    }
 
 /** Maps the one-shot [TimelineReportMessage] to its `:shared:resources` string — the SAME copy the
  *  post-detail report surface uses (success toast / rate-limit / network retry). */

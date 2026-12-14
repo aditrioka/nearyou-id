@@ -40,6 +40,7 @@ import id.nearyou.app.screens.home.PostDetailTarget
 import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.ui.components.ListErrorContent
 import id.nearyou.app.ui.components.ListMessageContent
+import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.chat_send_blocked
 import id.nearyou.resources.generated.resources.cta_close
@@ -126,6 +127,8 @@ fun ProfileScreen(
     onOpenPostReply: (PostDetailTarget) -> Unit = {},
     onOpenProfile: (authorUserId: String) -> Unit = {},
     onActivatePremium: (PaywallEntry) -> Unit = {},
+    // mobile-post-card-send-message: a list card's send action resolved a conversation → push the thread.
+    onOpenPostChat: (PostChatTarget) -> Unit = {},
 ) {
     val flow = koinInject<ProfileFlow>()
     val selfUserIdProvider = koinInject<SelfUserIdProvider>()
@@ -138,8 +141,8 @@ fun ProfileScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val onSendMessage: (() -> Unit)? = if (chatFlow != null) viewModel::onSendMessage else null
     val postsCallbacks =
-        remember(onOpenPost, onOpenPostReply, onOpenProfile, onActivatePremium) {
-            ProfilePostsCallbacks(onOpenPost, onOpenPostReply, onOpenProfile, onActivatePremium)
+        remember(onOpenPost, onOpenPostReply, onOpenProfile, onActivatePremium, onOpenPostChat) {
+            ProfilePostsCallbacks(onOpenPost, onOpenPostReply, onOpenProfile, onActivatePremium, onOpenPostChat)
         }
 
     // Re-read on every resume (a return from Settings after a username change, a section switch, a

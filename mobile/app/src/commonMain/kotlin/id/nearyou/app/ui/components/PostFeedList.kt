@@ -65,6 +65,9 @@ fun <T> PostFeedList(
     reportActionOf: (T) -> (() -> Unit)? = { null },
     blockActionOf: (T) -> (() -> Unit)? = { null },
     deleteActionOf: (T) -> (() -> Unit)? = { null },
+    // mobile-post-card-send-message: the per-item "kirim pesan" action (null = no send affordance — own
+    // posts, an unresolved self id, or no ChatFlow bound). Same shape as the kebab actions above.
+    sendMessageActionOf: (T) -> (() -> Unit)? = { null },
     header: (LazyListScope.() -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
@@ -110,6 +113,7 @@ fun <T> PostFeedList(
                         onReport = reportActionOf(item.post),
                         onBlock = blockActionOf(item.post),
                         onDelete = deleteActionOf(item.post),
+                        onSendMessage = sendMessageActionOf(item.post),
                     )
                 }
                 // mobile-admob-ads-foundation: the interleaved native-ad slot (host-supplied; loads its

@@ -1,6 +1,7 @@
 package id.nearyou.app.screens.routing
 
 import androidx.navigation3.runtime.NavKey
+import id.nearyou.app.chat.PendingPostEmbed
 import id.nearyou.app.followlist.FollowListTab
 import kotlinx.serialization.Serializable
 
@@ -251,6 +252,8 @@ data object ConversationListRoute : NavKey
  * they existed still decodes on restore (an empty name renders the `chat_account_deleted` placeholder; a
  * missing [partnerIsPremium] renders no header badge). [partnerIsPremium] is the display-only Premium badge
  * flag every route-builder already holds (the list row, the profile, the push-tap partner lookup).
+ * [pendingEmbed] carries a post id (a resource key, as [PostDetailRoute] does) + that post's public display fields —
+ * never a user UUID or coordinate.
  */
 @Serializable
 data class ChatThreadRoute(
@@ -258,6 +261,9 @@ data class ChatThreadRoute(
     val partnerUsername: String = "",
     val partnerDisplayName: String = "",
     val partnerIsPremium: Boolean = false,
+    // mobile-post-card-send-message: the post a card's "kirim pesan" opened this thread with (null on every
+    // other entry). Defaulted so a back stack saved before it existed still decodes.
+    val pendingEmbed: PendingPostEmbed? = null,
 ) : NavKey
 
 /**

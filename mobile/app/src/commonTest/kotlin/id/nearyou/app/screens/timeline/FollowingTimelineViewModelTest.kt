@@ -1,13 +1,19 @@
 package id.nearyou.app.screens.timeline
 
+import id.nearyou.app.chat.CreateConversationOutcome
+import id.nearyou.app.chat.FakeChatFlow
+import id.nearyou.app.chat.PendingPostEmbed
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.report.FakeReportSubmitter
+import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
 import id.nearyou.app.post.LikeOutcome
 import id.nearyou.app.timeline.FakeFollowingTimelineFlow
 import id.nearyou.app.timeline.FollowingPostDto
 import id.nearyou.app.timeline.FollowingTimelineOutcome
 import id.nearyou.app.timeline.fakeFollowingPost
+import id.nearyou.app.ui.timeline.PostChatTarget
+import id.nearyou.app.ui.timeline.TimelineChatMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -37,7 +43,15 @@ class FollowingTimelineViewModelTest {
     private fun viewModelWith(
         flow: FakeFollowingTimelineFlow,
         likeFlow: FakeLikeFlow = FakeLikeFlow(),
-    ) = FollowingTimelineViewModel(flow, likeFlow, FakeReportSubmitter(), FakeSelfUserId("self"), FakeBlockSubmitter())
+        chatFlow: FakeChatFlow? = null,
+    ) = FollowingTimelineViewModel(
+        flow,
+        likeFlow,
+        FakeReportSubmitter(),
+        FakeSelfUserId("self"),
+        FakeBlockSubmitter(),
+        chatFlow = chatFlow,
+    )
 
     @BeforeTest
     fun setMainDispatcher() {
@@ -319,5 +333,41 @@ class FollowingTimelineViewModelTest {
     // the projected state in these synchronous tests; the collector is abandoned at test end (no runTest).
     private fun FollowingTimelineViewModel.activateUiState() {
         CoroutineScope(Dispatchers.Main).launch { uiState.collect {} }
+    }
+
+    // mobile-post-card-send-message: the card send action is authorship-gated + fail-closed like report/block, absent
+    // without a bound ChatFlow, and opens the author's chat with the post's public display fields pending.
+    @Test
+    fun sendMessageActionFor_isFailClosed_andOpensTheAuthorsChatWithThePostPending() {
+        val post = fakeFollowingPost(id = "p1", authorUserId = "other", editedAt = "2026-06-01T09:00:00Z")
+        val chat = FakeChatFlow(createOutcome = CreateConversationOutcome.Ready("conv-1"))
+        val viewModel = viewModelWith(FakeFollowingTimelineFlow(loadedWith(post)), chatFlow = chat)
+
+        assertNull(viewModel.sendMessageActionFor("p1", selfUserId = null), "unresolved self id → no action (fail-closed)")
+        assertNull(viewModel.sendMessageActionFor("gone", selfUserId = "self"), "post not in the loaded set → no action")
+        assertNull(viewModel.sendMessageActionFor("p1", selfUserId = "other"), "own post → no action")
+        val unbound = viewModelWith(FakeFollowingTimelineFlow(loadedWith(post)), chatFlow = null)
+        assertNull(unbound.sendMessageActionFor("p1", selfUserId = "self"), "no ChatFlow bound → no action")
+
+        viewModel.sendMessageActionFor("p1", selfUserId = "self")!!.invoke()
+        assertEquals(listOf("other"), chat.createdRecipientIds, "create-or-return targets the post author")
+        val snapshot =
+            EmbeddedPostSnapshot(
+                authorUsername = "fajar.r",
+                authorDisplayName = "Fajar Ramadhan",
+                content = "Halo dari yang kamu ikuti",
+                cityName = "Jakarta",
+                createdAt = "2026-06-13T10:00:00Z",
+                editedAt = "2026-06-01T09:00:00Z",
+            )
+        assertEquals(PostChatTarget("conv-1", PendingPostEmbed("p1", snapshot)), viewModel.openChat.value)
+        viewModel.onChatOpened()
+        assertNull(viewModel.openChat.value, "the one-shot clears once the thread is pushed")
+
+        chat.createOutcome = CreateConversationOutcome.Blocked
+        viewModel.sendMessageActionFor("p1", selfUserId = "self")!!.invoke()
+        assertEquals(TimelineChatMessage.BLOCKED, viewModel.chatMessage.value)
+        viewModel.onChatMessageShown()
+        assertNull(viewModel.chatMessage.value)
     }
 }

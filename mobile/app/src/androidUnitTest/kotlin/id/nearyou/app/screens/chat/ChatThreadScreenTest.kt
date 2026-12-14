@@ -16,12 +16,16 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.SemanticsNodeInteractionCollection
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
@@ -36,6 +40,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -46,6 +51,7 @@ import id.nearyou.app.chat.ChatMessageDto
 import id.nearyou.app.chat.ChatThreadOutcome
 import id.nearyou.app.chat.FakeChatFlow
 import id.nearyou.app.chat.FakeChatRealtimeSubscriber
+import id.nearyou.app.chat.PendingPostEmbed
 import id.nearyou.app.chat.SendOutcome
 import id.nearyou.app.chat.ViewerIdProvider
 import id.nearyou.app.data.post.FakePostDeleteBackend
@@ -207,12 +213,28 @@ class ChatThreadScreenTest {
         partnerDisplayName: String = "Dewi Lestari",
         partnerUsername: String = "dewi.kuliner",
         partnerIsPremium: Boolean = false,
+        pendingEmbed: PendingPostEmbed? = null,
     ) = ChatThreadRoute(
         conversationId = CONV,
         partnerUsername = partnerUsername,
         partnerDisplayName = partnerDisplayName,
         partnerIsPremium = partnerIsPremium,
+        pendingEmbed = pendingEmbed,
     )
+
+    // mobile-post-card-send-message: the post a card's send action opened the thread with.
+    private val pending =
+        PendingPostEmbed(
+            postId = "post-p",
+            snapshot =
+                EmbeddedPostSnapshot(
+                    authorUsername = "dewi.kuliner",
+                    authorDisplayName = "Dewi Lestari",
+                    content = "PENDING_POST",
+                    cityName = "Bandung",
+                    createdAt = "2026-06-01T08:00:00Z",
+                ),
+        )
 
     /** The 20-message newest page (MSG_21..MSG_40, cursor to an older page) and that older page (MSG_1..MSG_20). */
     private fun newestPage() = (21..40).map { dto("m$it", content = "MSG_$it", createdAt = "2026-06-01T10:%02d:00Z".format(it)) }
@@ -254,8 +276,53 @@ class ChatThreadScreenTest {
             setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CHAT_THREAD_INPUT_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(CHAT_THREAD_SEND_TAG).assertIsNotEnabled()
+            // No pending post → no preview (mobile-post-card-send-message: an untouched thread is unchanged).
+            onNodeWithTag(CHAT_THREAD_PENDING_EMBED_TAG).assertDoesNotExist()
             onNodeWithTag(CHAT_THREAD_INPUT_TAG).performTextInput("hi")
             onNodeWithTag(CHAT_THREAD_SEND_TAG).assertIsEnabled()
+        }
+    }
+
+    // ---- mobile-post-card-send-message: the pending post preview above the input ----
+
+    @Test
+    fun pendingEmbed_rendersANonTappablePreviewWithAClose_andABlankSendCarriesThePost() {
+        installKoin()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(pendingEmbed = pending), onBack = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CHAT_THREAD_INPUT_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(CHAT_THREAD_PENDING_EMBED_TAG).assertIsDisplayed()
+            onNodeWithText("PENDING_POST").assertIsDisplayed()
+            onNodeWithTag(EMBEDDED_POST_CARD_TAG, useUnmergedTree = true).assert(hasClickAction().not())
+            onNodeWithTag(CHAT_THREAD_PENDING_EMBED_CLOSE_TAG)
+                .assertContentDescriptionEquals(CTA_CLOSE)
+                .assertWidthIsAtLeast(48.dp)
+                .assertHeightIsAtLeast(48.dp)
+            // Blank input is sendable while a post is pending (an embed-only message).
+            onNodeWithTag(CHAT_THREAD_SEND_TAG).assertIsEnabled().performClick()
+            waitUntil(timeoutMillis = 5_000) { flow.sendCount == 1 }
+            assertEquals(listOf<String?>(null), flow.sentContents)
+            assertEquals(listOf<String?>("post-p"), flow.sentEmbeddedPostIds)
+            // Sent clears the pending embed → the preview leaves.
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CHAT_THREAD_PENDING_EMBED_TAG).fetchSemanticsNodes().isEmpty() }
+            onNodeWithTag(CHAT_THREAD_SEND_TAG).assertIsNotEnabled()
+        }
+    }
+
+    @Test
+    fun closingThePendingPreviewDropsThePost_fromTheNextSend() {
+        installKoin()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(pendingEmbed = pending), onBack = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CHAT_THREAD_PENDING_EMBED_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(CHAT_THREAD_PENDING_EMBED_CLOSE_TAG).performClick()
+            onNodeWithTag(CHAT_THREAD_PENDING_EMBED_TAG).assertDoesNotExist()
+            onNodeWithTag(CHAT_THREAD_SEND_TAG).assertIsNotEnabled()
+            onNodeWithTag(CHAT_THREAD_INPUT_TAG).performTextInput("Halo")
+            onNodeWithTag(CHAT_THREAD_SEND_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { flow.sendCount == 1 }
+            assertEquals(listOf<String?>("Halo"), flow.sentContents)
+            assertEquals(listOf<String?>(null), flow.sentEmbeddedPostIds)
         }
     }
 

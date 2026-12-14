@@ -1,10 +1,14 @@
 package id.nearyou.app.screens.timeline
 
 import id.nearyou.app.auth.SelfUserIdProvider
+import id.nearyou.app.chat.CreateConversationOutcome
+import id.nearyou.app.chat.FakeChatFlow
+import id.nearyou.app.chat.PendingPostEmbed
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
 import id.nearyou.app.data.report.FakeReportSubmitter
+import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
 import id.nearyou.app.post.LikeOutcome
 import id.nearyou.app.profile.FakeProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
@@ -13,6 +17,8 @@ import id.nearyou.app.timeline.NearbyPostDto
 import id.nearyou.app.timeline.NearbyTimelineOutcome
 import id.nearyou.app.timeline.UpsellDto
 import id.nearyou.app.timeline.fakeNearbyPost
+import id.nearyou.app.ui.timeline.PostChatTarget
+import id.nearyou.app.ui.timeline.TimelineChatMessage
 import id.nearyou.distance.LatLng
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
@@ -53,6 +59,7 @@ class NearbyTimelineViewModelTest {
         profileFlow: FakeProfileFlow = FakeProfileFlow(),
         premiumConfirmed: StateFlow<Boolean> = MutableStateFlow(false),
         deleteBackend: FakePostDeleteBackend = FakePostDeleteBackend(),
+        chatFlow: FakeChatFlow? = null,
     ) = NearbyTimelineViewModel(
         flow,
         likeFlow,
@@ -62,6 +69,7 @@ class NearbyTimelineViewModelTest {
         FakeBlockSubmitter(),
         deleteBackend.repository,
         premiumConfirmed,
+        chatFlow = chatFlow,
     )
 
     @BeforeTest
@@ -721,6 +729,42 @@ class NearbyTimelineViewModelTest {
     // the projected state in these synchronous tests; the collector is abandoned at test end (no runTest).
     private fun NearbyTimelineViewModel.activateUiState() {
         CoroutineScope(Dispatchers.Main).launch { uiState.collect {} }
+    }
+
+    // mobile-post-card-send-message: the card send action is authorship-gated + fail-closed like report/block, absent
+    // without a bound ChatFlow, and opens the author's chat with the post's public display fields pending.
+    @Test
+    fun sendMessageActionFor_isFailClosed_andOpensTheAuthorsChatWithThePostPending() {
+        val post = fakeNearbyPost(id = "p1", authorUserId = "other", editedAt = "2026-06-01T09:00:00Z")
+        val chat = FakeChatFlow(createOutcome = CreateConversationOutcome.Ready("conv-1"))
+        val viewModel = viewModelWith(FakeNearbyTimelineFlow(loadedWith(post)), chatFlow = chat)
+
+        assertNull(viewModel.sendMessageActionFor("p1", selfUserId = null), "unresolved self id → no action (fail-closed)")
+        assertNull(viewModel.sendMessageActionFor("gone", selfUserId = "self"), "post not in the loaded set → no action")
+        assertNull(viewModel.sendMessageActionFor("p1", selfUserId = "other"), "own post → no action")
+        val unbound = viewModelWith(FakeNearbyTimelineFlow(loadedWith(post)), chatFlow = null)
+        assertNull(unbound.sendMessageActionFor("p1", selfUserId = "self"), "no ChatFlow bound → no action")
+
+        viewModel.sendMessageActionFor("p1", selfUserId = "self")!!.invoke()
+        assertEquals(listOf("other"), chat.createdRecipientIds, "create-or-return targets the post author")
+        val snapshot =
+            EmbeddedPostSnapshot(
+                authorUsername = "raka.jkt",
+                authorDisplayName = "Raka Pratama",
+                content = "Halo dari sekitar sini",
+                cityName = "Jakarta",
+                createdAt = "2026-05-31T10:00:00Z",
+                editedAt = "2026-06-01T09:00:00Z",
+            )
+        assertEquals(PostChatTarget("conv-1", PendingPostEmbed("p1", snapshot)), viewModel.openChat.value)
+        viewModel.onChatOpened()
+        assertNull(viewModel.openChat.value, "the one-shot clears once the thread is pushed")
+
+        chat.createOutcome = CreateConversationOutcome.Blocked
+        viewModel.sendMessageActionFor("p1", selfUserId = "self")!!.invoke()
+        assertEquals(TimelineChatMessage.BLOCKED, viewModel.chatMessage.value)
+        viewModel.onChatMessageShown()
+        assertNull(viewModel.chatMessage.value)
     }
 }
 

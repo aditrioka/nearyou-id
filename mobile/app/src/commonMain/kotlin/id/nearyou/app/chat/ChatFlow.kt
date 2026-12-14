@@ -14,8 +14,9 @@ interface ChatFlow {
 
     /**
      * Sends a message; maps the POST status to a [SendOutcome] (403 → Blocked, 400 → TooLong/Error, …).
-     * The text-bar path passes [content] only; the share-to-chat flow (`mobile-chat-embedded-posts`)
-     * MAY additionally pass an [embeddedPostId] (content then optional) — the same send method, no
+     * The text-bar path passes [content], plus an [embeddedPostId] while a post card's send action left a
+     * post pending (`mobile-post-card-send-message`); the share-to-chat flow (`mobile-chat-embedded-posts`)
+     * passes an [embeddedPostId] alone. With an embed, content is optional — the same send method, no
      * separate endpoint.
      */
     suspend fun send(
@@ -24,7 +25,8 @@ interface ChatFlow {
         embeddedPostId: String? = null,
     ): SendOutcome
 
-    /** Create-or-return a 1:1 conversation with [recipientUserId] (the other-user profile "Kirim pesan" path). */
+    /** Create-or-return a 1:1 conversation with [recipientUserId]: the other-user profile "Kirim pesan" path and the
+     *  post card's send action (`TimelineChatController`, mobile-post-card-send-message). */
     suspend fun createOrReturn(recipientUserId: String): CreateConversationOutcome
 
     /**

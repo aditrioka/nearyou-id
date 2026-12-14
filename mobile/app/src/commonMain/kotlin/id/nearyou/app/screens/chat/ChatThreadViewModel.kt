@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.chat.ChatThreadOutcome
+import id.nearyou.app.chat.PendingPostEmbed
 import id.nearyou.app.chat.SendOutcome
 import id.nearyou.app.chat.ViewerIdProvider
 import id.nearyou.app.data.report.ReportReasonCategory
@@ -62,6 +63,8 @@ class ChatThreadViewModel(
     private val diagnosticLog: (String) -> Unit = {},
     // mobile-post-deletion: the app-wide session-deleted set; an embed of a post in it renders deleted.
     private val deletedPostIds: StateFlow<Set<String>>,
+    // mobile-post-card-send-message: the post a card's send action opened this thread with (ChatThreadRoute.pendingEmbed).
+    pendingEmbed: PendingPostEmbed? = null,
 ) : ViewModel() {
     // The three id-keyed sources (a map = update-in-place dedupe; the pure merge unions their values).
     private val rest = LinkedHashMap<String, ChatMessage>()
@@ -114,6 +117,10 @@ class ChatThreadViewModel(
         combine(_historyOutcome, initialLoad, _rows) { outcome, isInitialLoad, rows ->
             chatThreadUiState(outcome, isInitialLoad, rows)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChatThreadUiState.Loading)
+
+    // The post the next send embeds (rendered as the input-bar preview). Cleared by a Sent or the preview's close.
+    private val _pendingEmbed = MutableStateFlow(pendingEmbed)
+    val pendingEmbed: StateFlow<PendingPostEmbed?> = _pendingEmbed.asStateFlow()
 
     private val _sendOutcome = MutableStateFlow<SendOutcome?>(null)
     val sendOutcome: StateFlow<SendOutcome?> = _sendOutcome.asStateFlow()
@@ -192,17 +199,24 @@ class ChatThreadViewModel(
         }
     }
 
-    /** Optimistic send + POST, reconciling the server id; maps the result to a [SendOutcome]. */
+    /**
+     * Optimistic send + POST, reconciling the server id; maps the result to a [SendOutcome]. A [pendingEmbed] rides
+     * along (blank [content] → an embed-only message) and is cleared only by a `Sent`, so a retry still carries it.
+     */
     fun send(content: String) {
-        if (_sendInFlight.value || !canSubmitChat(content)) return
+        val embed = _pendingEmbed.value
+        if (_sendInFlight.value || !canSubmitChat(content, hasEmbed = embed != null)) return
+        val text = content.takeIf { it.isNotBlank() }
         val tempId = "temp-${tempCounter++}"
         val tempMessage =
             ChatMessage(
                 id = tempId,
                 senderId = viewerId,
-                content = content,
+                content = text,
                 createdAtIso = nowIso(),
                 isRedacted = false,
+                embeddedPostId = embed?.postId,
+                embeddedPostSnapshot = embed?.snapshot,
             )
         optimistic[tempId] = tempMessage
         _sendOutcome.value = null
@@ -212,8 +226,9 @@ class ChatThreadViewModel(
         recompute()
         viewModelScope.launch {
             try {
-                when (val outcome = flow.send(conversationId, content)) {
+                when (val outcome = flow.send(conversationId, text, embed?.postId)) {
                     is SendOutcome.Sent -> {
+                        _pendingEmbed.value = null
                         // Reconcile temp id → server id IN PLACE so a realtime echo dedupes by id.
                         optimistic.remove(tempId)
                         val server = outcome.message.toChatMessage()
@@ -240,6 +255,11 @@ class ChatThreadViewModel(
                 _sendInFlight.value = false
             }
         }
+    }
+
+    /** The preview's close control: the next send carries no embed. */
+    fun dismissPendingEmbed() {
+        _pendingEmbed.value = null
     }
 
     /** Clears the one-shot send outcome: a dismissed cap dialog, or a `Sent` the screen has consumed. */

@@ -138,8 +138,8 @@ class ChatMessagesApiClient(
         }
 
     /**
-     * Send a message. A plain text-bar send passes [content] only; the share-to-chat flow passes an
-     * [embeddedPostId] (content optional). The at-least-one-of guard is mirrored client-side: a send
+     * Send a message. A plain text-bar send passes [content] only; the share-to-chat flow and a text-bar send with a
+     * card's pending post (mobile-post-card-send-message) pass an [embeddedPostId] (content optional). The at-least-one-of guard is mirrored client-side: a send
      * with neither a non-blank [content] nor an [embeddedPostId] short-circuits to `HttpError(400)`
      * WITHOUT issuing a request (the server enforces the same 400 authoritatively).
      */

@@ -6,11 +6,13 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.auth.SelfUserIdProvider
+import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.PostDeleteRepository
@@ -27,15 +29,18 @@ import id.nearyou.app.ui.components.ListErrorState
 import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.PostCardModel
 import id.nearyou.app.ui.components.PostFeedList
+import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.app.ui.timeline.TimelineActionsOverlay
 import id.nearyou.app.ui.timeline.TimelineBlockMessage
 import id.nearyou.app.ui.timeline.TimelineBlockTarget
+import id.nearyou.app.ui.timeline.TimelineChatMessage
 import id.nearyou.app.ui.timeline.TimelineReportMessage
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.post_detail_likes_cap_upsell
 import id.nearyou.resources.generated.resources.timeline_loading
 import id.nearyou.resources.generated.resources.timeline_session_redirect
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.getKoin
 import org.koin.compose.koinInject
 
 /** Test tag on the scrollable surface — lets the screen test target a pull-to-refresh swipe AND lets
@@ -90,6 +95,8 @@ fun GlobalTimelineScreen(
     onOpenPost: (GlobalTimelinePost) -> Unit = {},
     onOpenPostReply: (GlobalTimelinePost) -> Unit = {},
     onOpenProfile: (authorUserId: String) -> Unit = {},
+    // mobile-post-card-send-message: a card's send action resolved a conversation → the host pushes the thread.
+    onOpenPostChat: (PostChatTarget) -> Unit = {},
     onActivatePremium: (PaywallEntry) -> Unit = {},
 ) {
     val flow = koinInject<GlobalTimelineFlow>()
@@ -102,11 +109,22 @@ fun GlobalTimelineScreen(
     val reportSubmitter = koinInject<ReportSubmitter>()
     val selfUserIdProvider = koinInject<SelfUserIdProvider>()
     val blockSubmitter = koinInject<BlockSubmitter>()
+    // mobile-post-card-send-message: fail-safe (the ProfileScreen getOrNull idiom) — unbound → no send action.
+    val koin = getKoin()
+    val chatFlow = remember(koin) { koin.getOrNull<ChatFlow>() }
     // mobile-post-deletion: the shared own-post delete seam (the SAME singleton post-detail + search observe).
     val postDeleteRepository = koinInject<PostDeleteRepository>()
     val viewModel =
         viewModel {
-            GlobalTimelineViewModel(flow, likeFlow, reportSubmitter, selfUserIdProvider, blockSubmitter, postDeleteRepository)
+            GlobalTimelineViewModel(
+                flow,
+                likeFlow,
+                reportSubmitter,
+                selfUserIdProvider,
+                blockSubmitter,
+                postDeleteRepository,
+                chatFlow,
+            )
         }
     // #173: hand the HomeRoute feed reload key to the VM — it records the first key and re-fetches page 1 on a
     // change (a successful post). Re-entering composition with the same key is a no-op in the VM.
@@ -121,6 +139,8 @@ fun GlobalTimelineScreen(
     // timeline-card-report-kebab: the collected self id feeds reportActionFor so the kebabs appear once
     // the id resolves (compose-state read → the cards recompose); the dialog/message one-shots below.
     val selfUserId by viewModel.selfUserId.collectAsStateWithLifecycle()
+    val openChat by viewModel.openChat.collectAsStateWithLifecycle()
+    val chatMessage by viewModel.chatMessage.collectAsStateWithLifecycle()
     val reportingPostId by viewModel.reportingPostId.collectAsStateWithLifecycle()
     val reportMessage by viewModel.reportMessage.collectAsStateWithLifecycle()
     val blockTarget by viewModel.blockTarget.collectAsStateWithLifecycle()
@@ -167,6 +187,14 @@ fun GlobalTimelineScreen(
         onBlockConfirm = viewModel::onBlockConfirmed,
         onBlockDismiss = viewModel::onBlockDialogDismissed,
         onBlockMessageShown = viewModel::onBlockMessageShown,
+        // mobile-post-card-send-message: the per-card "kirim pesan" (null = own post / unresolved self id / no
+        // ChatFlow) + its one-shots; the overlay pushes the thread through the hoisted onOpenPostChat.
+        sendMessageActionOf = { post -> viewModel.sendMessageActionFor(post.id, selfUserId) },
+        openChat = openChat,
+        chatMessage = chatMessage,
+        onOpenChat = onOpenPostChat,
+        onChatOpened = viewModel::onChatOpened,
+        onChatMessageShown = viewModel::onChatMessageShown,
         deleteActionOf = { post -> viewModel.deleteActionFor(post.id, selfUserId) },
         deleteTarget = deleteTarget,
         deleteFailed = deleteFailed,
@@ -226,6 +254,12 @@ private fun GlobalTimelineContent(
     onBlockConfirm: () -> Unit,
     onBlockDismiss: () -> Unit,
     onBlockMessageShown: () -> Unit,
+    sendMessageActionOf: (GlobalTimelinePost) -> (() -> Unit)?,
+    openChat: PostChatTarget?,
+    chatMessage: TimelineChatMessage?,
+    onOpenChat: (PostChatTarget) -> Unit,
+    onChatOpened: () -> Unit,
+    onChatMessageShown: () -> Unit,
     deleteActionOf: (GlobalTimelinePost) -> (() -> Unit)?,
     deleteTarget: String?,
     deleteFailed: Boolean,
@@ -280,6 +314,7 @@ private fun GlobalTimelineContent(
                     adSlot = { timelineAds.Slot(it) },
                     reportActionOf = reportActionOf,
                     blockActionOf = blockActionOf,
+                    sendMessageActionOf = sendMessageActionOf,
                     deleteActionOf = deleteActionOf,
                 )
             is GlobalTimelineUiState.SoftLimit ->
@@ -302,6 +337,7 @@ private fun GlobalTimelineContent(
                     adSlot = { timelineAds.Slot(it) },
                     reportActionOf = reportActionOf,
                     blockActionOf = blockActionOf,
+                    sendMessageActionOf = sendMessageActionOf,
                     deleteActionOf = deleteActionOf,
                 )
         }
@@ -321,6 +357,11 @@ private fun GlobalTimelineContent(
             onBlockDismiss = onBlockDismiss,
             onBlockMessageShown = onBlockMessageShown,
             blockDialogTestTag = GLOBAL_BLOCK_DIALOG_TAG,
+            chatMessage = chatMessage,
+            onChatMessageShown = onChatMessageShown,
+            openChat = openChat,
+            onOpenChat = onOpenChat,
+            onChatOpened = onChatOpened,
             modifier = Modifier.align(Alignment.BottomCenter),
             deleteTarget = deleteTarget,
             deleteFailed = deleteFailed,

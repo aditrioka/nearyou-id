@@ -236,4 +236,13 @@ class ChatThreadUiStateTest {
         assertTrue(canSubmitChat("a".repeat(MAX_CHAT_CONTENT_CODE_POINTS)))
         assertFalse(canSubmitChat("a".repeat(MAX_CHAT_CONTENT_CODE_POINTS + 1)))
     }
+
+    // mobile-post-card-send-message: a pending post embed makes blank input sendable (embed-only), never over the cap.
+    @Test
+    fun `a pending embed allows blank content but not over-limit content`() {
+        assertTrue(canSubmitChat("", hasEmbed = true))
+        assertTrue(canSubmitChat("  \n", hasEmbed = true))
+        assertTrue(canSubmitChat("Halo", hasEmbed = true))
+        assertFalse(canSubmitChat("a".repeat(MAX_CHAT_CONTENT_CODE_POINTS + 1), hasEmbed = true))
+    }
 }
