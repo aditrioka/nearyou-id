@@ -3,7 +3,10 @@ package id.nearyou.app.infra.otel
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import id.nearyou.app.infra.otel.testing.SpanRecorder
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldNotBeEmpty
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
@@ -90,6 +93,36 @@ class JdbcSanitizationTest : StringSpec({
                 // Defense in depth: the raw sentinel value MUST NOT appear
                 // anywhere in the captured statement.
                 stmt shouldNotContain sentinelValue
+            }
+        } finally {
+            raw.close()
+        }
+    }
+
+    "a failing statement's JDBC span records an exception event carrying exception.message (#695)" {
+        // ForbiddenAttributeStripper scrubs `exception.message` / `.stacktrace` on span events; this
+        // pins that the real JDBC instrumentation records the failure under exactly those keys.
+        val (sdk, recorder) = SpanRecorder.newPipeline()
+        GlobalOpenTelemetry.set(sdk)
+        val raw =
+            HikariDataSource(
+                HikariConfig().apply {
+                    jdbcUrl = "jdbc:h2:mem:otel-jdbc-${java.util.UUID.randomUUID()};DB_CLOSE_DELAY=-1"
+                    driverClassName = "org.h2.Driver"
+                    maximumPoolSize = 2
+                    initializationFailTimeout = -1
+                },
+            )
+        try {
+            val wrapped = OtelInstrumentation.wrapDataSource(raw)
+            shouldThrow<java.sql.SQLException> {
+                wrapped.connection.use { c -> c.createStatement().use { it.execute("SELECT id FROM no_such_table") } }
+            }
+
+            val events = recorder.recordedSpans().flatMap { it.events }.filter { it.name == "exception" }
+            events.shouldNotBeEmpty()
+            events.forEach {
+                it.attributes.get(io.opentelemetry.api.common.AttributeKey.stringKey("exception.message")).shouldNotBeNull()
             }
         } finally {
             raw.close()

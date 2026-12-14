@@ -46,6 +46,8 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.slf4j.api)
+    // PiiScrubber (shared with :infra:sentry-jvm) scrubs exported exception events (#695).
+    implementation(projects.core.domain)
 
     testImplementation(libs.kotest.runnerJunit5)
     testImplementation(libs.kotest.assertionsCore)
@@ -57,6 +59,9 @@ dependencies {
     // needing a Postgres container.
     testImplementation(libs.h2)
     testImplementation(libs.hikaricp)
+    // UrlQueryNeverExportedTest drives real Ktor server + client instrumentation.
+    testImplementation(libs.ktor.serverTestHost)
+    testImplementation(libs.ktor.clientMock)
 
     // SpanRecorder test fixture — published via `java-test-fixtures` so
     // `:backend:ktor` and `:infra:fcm` test classpaths can consume it via

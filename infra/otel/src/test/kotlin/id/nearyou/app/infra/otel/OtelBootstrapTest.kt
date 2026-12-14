@@ -9,6 +9,7 @@ import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.opentelemetry.exporter.logging.LoggingSpanExporter
 import org.slf4j.LoggerFactory
 
 class OtelBootstrapTest : StringSpec({
@@ -196,6 +197,36 @@ class OtelBootstrapTest : StringSpec({
         }
     }
 
+    "start() exports through ForbiddenAttributeStripper (issue #522)" {
+        // The no-secret fallback exports to LoggingSpanExporter, which logs each span through
+        // java.util.logging. Capture that: a stripped key must not reach it, the span must.
+        val records = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val julLogger = java.util.logging.Logger.getLogger(LoggingSpanExporter::class.java.name)
+        val formatter = java.util.logging.SimpleFormatter()
+        val handler =
+            object : java.util.logging.Handler() {
+                override fun publish(record: java.util.logging.LogRecord) {
+                    records += formatter.formatMessage(record)
+                }
+
+                override fun flush() = Unit
+
+                override fun close() = Unit
+            }
+        julLogger.addHandler(handler)
+        try {
+            val handle = OtelBootstrap.start("dev", SecretResolver { _ -> null })
+            val span = io.opentelemetry.api.GlobalOpenTelemetry.getTracer(TRACER_NAME).spanBuilder("wiring-probe").startSpan()
+            span.setAttribute("url.query", "q=$WIRING_SENTINEL")
+            span.end()
+            handle.shutdown() // flushes the batch processor
+            records.any { "wiring-probe" in it } shouldBe true
+            records.none { WIRING_SENTINEL in it } shouldBe true
+        } finally {
+            julLogger.removeHandler(handler)
+        }
+    }
+
     "exporter_disabled INFO line carries the staging-prefixed slot name for operator triage" {
         val (logs, listAppender) = attachAppender()
         try {
@@ -214,6 +245,8 @@ class OtelBootstrapTest : StringSpec({
         }
     }
 })
+
+private const val WIRING_SENTINEL = "sentinel-search-query-DO-NOT-LEAK"
 
 private fun attachAppender(): Pair<ListAppender<ILoggingEvent>, ListAppender<ILoggingEvent>> {
     val rootLogger = LoggerFactory.getLogger("id.nearyou.app.infra.otel.OtelBootstrap") as Logger

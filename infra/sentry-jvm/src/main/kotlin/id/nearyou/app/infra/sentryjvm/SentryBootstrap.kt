@@ -2,6 +2,7 @@ package id.nearyou.app.infra.sentryjvm
 
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.LoggerContext
+import id.nearyou.app.core.domain.privacy.PiiScrubber
 import io.sentry.ITransportFactory
 import io.sentry.Sentry
 import io.sentry.SentryEvent

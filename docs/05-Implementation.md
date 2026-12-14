@@ -1441,7 +1441,7 @@ remote_config:{flag:<flag_name>}
 geocode:{geocell:<lat2dp>_<lng2dp>}
 ```
 
-Hash tag `{scope:<value>}` ensures same-scope keys land on the same Redis slot (multi-key ops safe). `RedisHashTagRule` Detekt rule rejects keys without a hash tag. Global circuit breaker uses `{global:1}` as a singleton scope so the shared counter still has a stable slot. IP-axis keys use `<hashed-ip>` (= `rateLimitIpHash(clientIp)`: `IpHasher.hash` from `:infra:otel`, first 16 hex of `SHA-256(subject.toByteArray(UTF-8))`, where the subject is the IPv4 address verbatim or the IPv6 address's /64 such as `2001:db8:1:2:0:0:0:0/64` — change `ipv6-prefix-rate-limit-key`, #620) per the convention shipped with the `rate-limit-ip-hashing` change — raw IP literals MUST NOT appear in any rate-limit Lua key (they leak into Tempo `db.statement` span attributes and the `key=` field of structured logs).
+Hash tag `{scope:<value>}` ensures same-scope keys land on the same Redis slot (multi-key ops safe). `RedisHashTagRule` Detekt rule rejects keys without a hash tag. Global circuit breaker uses `{global:1}` as a singleton scope so the shared counter still has a stable slot. IP-axis keys use `<hashed-ip>` (= `rateLimitIpHash(clientIp)`: `IpHasher.hash` from `:infra:otel`, first 16 hex of `SHA-256(subject.toByteArray(UTF-8))`, where the subject is the IPv4 address verbatim or the IPv6 address's /64 such as `2001:db8:1:2:0:0:0:0/64` — change `ipv6-prefix-rate-limit-key`, #620) per the convention shipped with the `rate-limit-ip-hashing` change — raw IP literals MUST NOT appear in any rate-limit Lua key (they reach the Lettuce span's `db.statement`, which the OTel exporter drops on Redis spans since #694, and the `key=` field of structured logs).
 
 ---
 

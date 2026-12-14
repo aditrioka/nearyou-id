@@ -1,17 +1,21 @@
-package id.nearyou.app.infra.sentryjvm
+package id.nearyou.app.core.domain.privacy
 
 /**
- * Pure PII redaction applied by [SentryBootstrap]'s `beforeSend` to the event message and every
- * exception value. Backstop BEHIND the primary defenses (`sendDefaultPii = false`, no user, no
- * request data, no breadcrumbs).
+ * Pure PII redaction for backend telemetry text, defined once and shared by:
+ *  - `:infra:sentry-jvm` `SentryBootstrap`'s `beforeSend` — the event message and every exception
+ *    value. Backstop BEHIND the primary defenses (`sendDefaultPii = false`, no user, no request
+ *    data, no breadcrumbs).
+ *  - `:infra:otel` `ForbiddenAttributeStripper` — `exception.message` / `exception.stacktrace` on
+ *    exported span events (a JDBC span records the pgJDBC exception verbatim; issue #695).
  *
  * Backend sibling of the mobile `:infra:sentry` `PiiScrubber` (same name + shape; that module is
  * KMP android/iOS-only, so this is pattern reuse, not an import — backend-error-reporting spec).
  * Superset of the mobile patterns: server exception messages can also carry emails, IPs, and
  * pgJDBC's server `Detail:` echoes — `Key (col)=(value)` and `Failing row contains (…)`, the latter
- * dumping the WHOLE row incl. post content and `actual_location` EWKB (exact, unfuzzed coordinates).
+ * dumping the WHOLE row incl. post content and `actual_location` EWKB (exact, unfuzzed coordinates),
+ * plus the `Where:` context line, which can quote the failing SQL with its values.
  */
-internal object PiiScrubber {
+object PiiScrubber {
     private const val REDACTED = "[redacted]"
 
     // pgJDBC unique/FK violations: "Key (email)=(a@b.co) already exists" — keep the column, drop
@@ -21,6 +25,12 @@ internal object PiiScrubber {
     // NOT NULL / CHECK violations: "Failing row contains (<every column value>)." — greedy to the
     // last ')' on the line (row values nest parens).
     private val pgFailingRow = Regex("""Failing row contains \(.*\)""")
+
+    // pgJDBC `Where:` context (trigger / PL/pgSQL / `SQL statement "…"` with its literals) — debugging
+    // context, not the error. Postgres separates nested context entries with unindented newlines, so
+    // redact up to the next pgJDBC `  Label: ` line, tab-indented stack line (`\tat`, `\t... N more`)
+    // or `Caused by:`.
+    private val pgWhere = Regex("""Where: [^\n]*(?:\n(?!  \S[^:\n]*: |\t|Caused by:)[^\n]*)*""")
 
     // WKT points: "POINT(106.8456 -6.2088)" / "SRID=4326;POINT (…)".
     private val wktPoint = Regex("""(?i)\bPOINT\s*\([^)]*\)""")
@@ -48,6 +58,7 @@ internal object PiiScrubber {
         text
             .replace(pgKeyDetail, "Key ($1)=($REDACTED)")
             .replace(pgFailingRow, "Failing row contains ($REDACTED)")
+            .replace(pgWhere, "Where: $REDACTED")
             .replace(wktPoint, REDACTED)
             .replace(labeledCoordinate, "$1$2$REDACTED")
             .replace(coordinatePair, REDACTED)

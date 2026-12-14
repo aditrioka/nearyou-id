@@ -32,27 +32,30 @@ import org.jetbrains.kotlin.psi.psiUtil.getParentOfType
  *
  * Sibling to [`ForbiddenAttributeStripper`](../../../../../../../../infra/otel/src/main/kotlin/id/nearyou/app/infra/otel/ForbiddenAttributeStripper.kt)
  * (the runtime SpanExporter decorator). The runtime stripper handles auto-instrumentation
- * attrs the developer did NOT write (the 11-entry `FORBIDDEN_KEYS` Set — 8 OTel peer-identity
- * semconv keys + 3 user-id typo-defensive variants). This rule handles the COMPLEMENTARY
+ * attrs the developer did NOT write (the 16-entry `FORBIDDEN_KEYS` Set — 8 OTel peer-identity
+ * semconv keys + 5 raw-URL semconv keys + 3 user-id typo-defensive variants). This rule
+ * handles the COMPLEMENTARY
  * compile-time check on the developer-written half: manual `Span.setAttribute(...)`,
  * `withSpan(name, mapOf(...))`, `AttributesBuilder.put(...)`, and any literal containing
  * `{ip:<non-canonical>}`. Together they form a three-layer defense-in-depth: runtime
- * stripping at SDK export + this commit-time lint + integration-test sentinel-string
- * regression scenarios at staging.
+ * stripping at SDK export + this commit-time lint + sentinel-string span-capture tests for
+ * the categories an instrumentation can actually leak.
  *
  * ## Two enforcement modes (Mode A runs in two scopes)
  *
  * **Mode A, anywhere — Tier 1 + Tier 2.** Fire on any Kotlin string literal whose unquoted
- * source text either (a) exactly equals one of 21 forbidden-attribute keys (Tier 1) OR
+ * source text either (a) exactly equals one of 26 forbidden-attribute keys (Tier 1) OR
  * (b) matches one of 11 high-confidence sensitive-value regex patterns (Tier 2). No
  * call-site context check — mirrors `RawXForwardedForRule` / `CoordinateJitterRule`.
  *
- * - **Tier 1 Group A** (10): `FORBIDDEN_KEYS` entries enforced anywhere — `client.address`,
- *   `client.port`, `http.client_ip`, `network.peer.address`, `network.peer.port`,
- *   `net.peer.ip`, `net.peer.port`, `net.sock.peer.addr`, `user_uuid`, `user.uuid`.
- *   The 11th entry, `"user_id"`, is enforced by the attribute-key-position mode below.
- * - **Tier 1 Group B** (8): symmetric typo-defensive underscore variants of Group A's
- *   HTTP / network semconv keys — `client_address`, `client_port`, `http_client_ip`,
+ * - **Tier 1 Group A** (15): `FORBIDDEN_KEYS` entries enforced anywhere — `client.address`,
+ *   `client.port`, `http.client_ip`, `url.path`, `url.query`, `url.full`, `http.target`,
+ *   `http.url`, `network.peer.address`, `network.peer.port`, `net.peer.ip`, `net.peer.port`,
+ *   `net.sock.peer.addr`, `user_uuid`, `user.uuid`. The 16th entry, `"user_id"`, is enforced
+ *   by the attribute-key-position mode below.
+ * - **Tier 1 Group B** (8): typo-defensive underscore variants of Group A's
+ *   client-identity / peer semconv keys (the raw-URL keys have none: `url_path` /
+ *   `http_url` are plausible non-OTel identifiers) — `client_address`, `client_port`, `http_client_ip`,
  *   `network_peer_address`, `network_peer_port`, `net_peer_ip`, `net_peer_port`,
  *   `net_sock_peer_addr`.
  * - **Tier 1 Group C** (3): JWT-claim attribute keys forbidden by canonical spec —
@@ -134,7 +137,7 @@ import org.jetbrains.kotlin.psi.psiUtil.getParentOfType
  * (`refreshtoken`, `userid`), and user-referencing keys outside the alias token set
  * (`author_id`, …) are invisible to this rule. Same-file name resolution (builder variables, hoisted maps / keys, `UUID`-typed
  * names) is by name, not lexical scope. Dynamic keys are a code-review smell; the runtime
- * stripper + sentinel scenarios + review backstop the rest.
+ * stripper, the CI span-capture tests where a category has one, and review backstop the rest.
  *
  * Composition with sibling rules: orthogonal. A literal can fire `CoordinateJitterRule`
  * (raw `actual_location`) AND this rule (Tier 1 key, or the location check on a
@@ -250,7 +253,7 @@ class OtelForbiddenAttributeRule(config: Config = Config.empty) : Rule(config) {
      * ponytail: syntactic only (project detekt has no type resolution). Untraced: maps built
      * in another file, via `buildMap { }`, or composed with `+`; unqualified `put` inside
      * `Attributes.builder().apply { }`; key constants declared in another file; dynamic key
-     * concatenation. The runtime `ForbiddenAttributeStripper` + sentinel scenarios backstop those.
+     * concatenation. The runtime `ForbiddenAttributeStripper` + review backstop those.
      */
     private fun keySite(key: KtExpression): AttributeKeySite? {
         val parent = key.parent
@@ -509,7 +512,7 @@ class OtelForbiddenAttributeRule(config: Config = Config.empty) : Rule(config) {
 
         /**
          * Tier 1 Group A — `ForbiddenAttributeStripper.FORBIDDEN_KEYS` entries enforced
-         * ANYWHERE (10 keys). The remaining entry, `"user_id"`, is enforced in
+         * ANYWHERE (15 keys). The remaining entry, `"user_id"`, is enforced in
          * attribute-key position only — see [CONTEXT_RESTRICTED_KEYS].
          *
          * The synchronization-guard test in `OtelForbiddenAttributeLintTest` asserts
@@ -524,6 +527,12 @@ class OtelForbiddenAttributeRule(config: Config = Config.empty) : Rule(config) {
                 "client.address",
                 "client.port",
                 "http.client_ip",
+                // Raw request URL — new + old HTTP semconv (issue #522) — 5 keys.
+                "url.path",
+                "url.query",
+                "url.full",
+                "http.target",
+                "http.url",
                 // Peer/network — new semconv (OTel Java 2.x) — 2 keys.
                 "network.peer.address",
                 "network.peer.port",
@@ -537,8 +546,9 @@ class OtelForbiddenAttributeRule(config: Config = Config.empty) : Rule(config) {
             )
 
         /**
-         * Tier 1 Group B — symmetric typo-defensive underscore variants of Group A's
-         * HTTP / network semconv keys (8 keys). The runtime stripper does NOT enumerate
+         * Tier 1 Group B — typo-defensive underscore variants of Group A's client-identity /
+         * peer semconv keys (8 keys; the raw-URL keys get none — `url_path` / `http_url` are
+         * plausible non-OTel identifiers). The runtime stripper does NOT enumerate
          * these — they're lint-only coverage for "developer types `client_address` with
          * underscore instead of `client.address` with dot, bypassing the typo guard".
          */
@@ -673,7 +683,7 @@ class OtelForbiddenAttributeRule(config: Config = Config.empty) : Rule(config) {
          * Prefix-less opaque secrets (project-issued refresh tokens, webhook / HMAC / AES
          * secrets) have no recognizable value shape — the attribute-key credential check
          * covers the keys that would carry them; the spec routes their values to the
-         * runtime / sentinel / review layers.
+         * runtime-stripper / review layers.
          */
         private val TIER_2_PATTERNS: List<Regex> =
             listOf(

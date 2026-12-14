@@ -70,6 +70,7 @@ import id.nearyou.app.common.AppJson
 import id.nearyou.app.common.ClientIpExtractorPlugin
 import id.nearyou.app.common.DbDispatchers
 import id.nearyou.app.common.installAppStatusPages
+import id.nearyou.app.common.installCallLogging
 import id.nearyou.app.common.installRequestBodyLimit
 import id.nearyou.app.common.installResponseCompression
 import id.nearyou.app.config.EnvVarSecretResolver
@@ -277,8 +278,6 @@ import io.ktor.server.application.ApplicationStopped
 import io.ktor.server.application.install
 import io.ktor.server.netty.EngineMain
 import io.ktor.server.plugins.callid.CallId
-import io.ktor.server.plugins.callid.callIdMdc
-import io.ktor.server.plugins.calllogging.CallLogging
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
@@ -308,8 +307,9 @@ fun Application.module() {
     // OTel bootstrap MUST be the first call inside `Application.module()` so
     // every subsequent install + DI binding is auto-instrumented. The
     // bootstrap is exception-safe: missing endpoint/token secrets fall back
-    // to a no-op LoggingSpanExporter (DEBUG severity, dropped by default
-    // Logback). Per `observability-otel-foundation` capability spec.
+    // to a LoggingSpanExporter, which writes each (stripped) span through
+    // java.util.logging at INFO — stderr, since no JUL→SLF4J bridge is
+    // installed. Per `observability-otel-foundation` capability spec.
     val otelEnv = environment.config.propertyOrNull("ktor.environment")?.getString() ?: "production"
     val otelSecrets = EnvVarSecretResolver()
     val otelHandle = OtelBootstrap.start(env = otelEnv, secretResolver = otelSecrets::resolve)
@@ -330,9 +330,9 @@ fun Application.module() {
 
     // Ktor server OTel plugin: emits a server span per inbound request with
     // `http.route` = Ktor route pattern, `http.status_code`, etc. Forbidden
-    // attributes (`client.address`, `net.peer.ip`, `net.sock.peer.addr`,
-    // `http.client_ip`) are stripped at export time by
-    // `ForbiddenAttributeStripper` registered in the OTel SDK pipeline.
+    // attributes (peer IP + the raw request URL, #522 — see
+    // `ForbiddenAttributeStripper.FORBIDDEN_KEYS`) are stripped at export time
+    // by `ForbiddenAttributeStripper` registered in the OTel SDK pipeline.
     installKtorServerTelemetry()
 
     // ClientIpExtractor MUST run before auth, rate-limit, and any business handler.
@@ -367,9 +367,8 @@ fun Application.module() {
         verify { CALL_ID_PATTERN.matches(it) }
         replyToHeader(HttpHeaders.XRequestId)
     }
-    install(CallLogging) {
-        callIdMdc("call_id")
-    }
+    // Logs the route template, never the raw path / query / redirect Location (#522).
+    installCallLogging()
     // Timeline/chat JSON compresses well and Cloud Run egress is billed (docs/11 §3.3).
     // Responses only — see installResponseCompression (request bodies stay under the cap).
     installResponseCompression()

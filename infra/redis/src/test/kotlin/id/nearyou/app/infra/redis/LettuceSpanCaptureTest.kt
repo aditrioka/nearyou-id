@@ -3,8 +3,10 @@ package id.nearyou.app.infra.redis
 import id.nearyou.app.infra.otel.IpHasher
 import id.nearyou.app.infra.otel.OtelInstrumentation
 import id.nearyou.app.infra.otel.testing.SpanRecorder
+import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.lettuce.core.RedisClient
 import io.lettuce.core.RedisURI
@@ -104,9 +106,27 @@ class LettuceSpanCaptureTest : StringSpec(
                 // was the post-hash form, not just that the raw form was
                 // stripped at the OTel exporter layer).
                 statements.any { it.contains("{ip:$hashedIp}") } shouldBe true
+
+                // ForbiddenAttributeStripper drops `db.statement` only on spans marked Redis (KEYS stay
+                // verbatim, and user-axis keys carry raw UUIDs — #694). Pin that the real
+                // instrumentation marks every statement-carrying span, or the strip silently misses.
+                recorder.recordedSpans()
+                    .filter { span -> span.attributes.asMap().keys.any { it.key == "db.statement" } }
+                    .forEach { span ->
+                        val system = span.attributes.asMap().entries.filter { it.key.key in DB_SYSTEM_KEYS }.map { it.value }
+                        withClue("${span.name} ${span.attributes}") { system shouldContain "redis" }
+                    }
+
+                // observability-otel-foundation § "Mandatory span attributes" (Redis): the pinned
+                // instrumentation emits no `db.connection_string`, so no URI (or password) is
+                // exported. An upgrade that starts emitting one must strip its userinfo.
+                recorder.recordedSpans()
+                    .any { span -> span.attributes.asMap().keys.any { it.key == "db.connection_string" } } shouldBe false
             } finally {
                 client.shutdown()
             }
         }
     },
 )
+
+private val DB_SYSTEM_KEYS = setOf("db.system", "db.system.name")

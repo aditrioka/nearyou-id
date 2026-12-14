@@ -11,6 +11,7 @@ import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter
 import io.opentelemetry.sdk.OpenTelemetrySdk
 import io.opentelemetry.sdk.resources.Resource
 import io.opentelemetry.sdk.trace.SdkTracerProvider
+import io.opentelemetry.sdk.trace.SpanProcessor
 import io.opentelemetry.sdk.trace.export.BatchSpanProcessor
 import io.opentelemetry.sdk.trace.export.SpanExporter
 import org.slf4j.LoggerFactory
@@ -200,15 +201,11 @@ object OtelBootstrap {
                 ),
             )
 
-        // Defense-in-depth: every exporter is wrapped in
-        // ForbiddenAttributeStripper so peer-IP attributes attached by the
-        // Ktor 3.x server instrumentation never reach Grafana Tempo.
-        val filteredExporter = ForbiddenAttributeStripper(exporter)
         val tracerProvider =
             SdkTracerProvider.builder()
                 .setResource(resource)
                 .setSampler(samplerFor(env))
-                .addSpanProcessor(BatchSpanProcessor.builder(filteredExporter).build())
+                .addSpanProcessor(exportProcessor(exporter))
                 .build()
 
         val sdk =
@@ -239,6 +236,15 @@ object OtelBootstrap {
         }
         return OtelHandle(sdk)
     }
+
+    /**
+     * Defense-in-depth: every exporter is wrapped in [ForbiddenAttributeStripper] so peer-IP and
+     * raw-URL attributes, Redis `db.statement` and unscrubbed exception-event text never reach
+     * Grafana Tempo. Shared
+     * with `UrlQueryNeverExportedTest`; `OtelBootstrapTest` pins that `start()` exports through it.
+     */
+    internal fun exportProcessor(exporter: SpanExporter): SpanProcessor =
+        BatchSpanProcessor.builder(ForbiddenAttributeStripper(exporter)).build()
 
     private fun buildOtlpExporter(config: OtelConfig): SpanExporter =
         OtlpHttpSpanExporter.builder()

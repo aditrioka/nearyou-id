@@ -7,6 +7,8 @@ plugins {
 dependencies {
     // Sentry Java SDK — `implementation` so it never reaches :backend:ktor's compile classpath
     // (invariant #16). The backend-side counterpart of the mobile-only KMP :infra:sentry.
+    // PiiScrubber lives in :core:domain (shared with :infra:otel's span-event scrub, #695).
+    implementation(projects.core.domain)
     implementation(libs.sentry.java.core)
     implementation(libs.sentry.java.logback)
     // The appender is attached programmatically to logback's root logger.
