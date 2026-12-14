@@ -26,7 +26,7 @@ The Flyway migration `V48__admin_users_enrollment.sql` SHALL add two nullable co
 
 ### Requirement: GET /admin/admin-accounts lists the admin accounts to owners only
 
-The system SHALL serve `GET /admin/admin-accounts` inside the `authenticate(ADMIN_AUTH_NAME)` block. Only a session whose admin role is `owner` MAY view it; any other role SHALL receive HTTP 403 with no account data, and an unauthenticated request SHALL be redirected to `/admin/login` by the session gate. For an owner it SHALL return 200 with a page extending the shared base layout that lists every `admin_users` row except the seeded `system` actor (`SYSTEM_ACTOR_ID`), ordered by `created_at` ascending, each showing display name, email, a role chip, a status, created time, last sign-in time (the newest `admin_sessions.created_at` of the account — `admin_users.last_login_at` is never written — or an em dash when it has no session), and the count of the account's live sessions (`revoked_at IS NULL AND expires_at > NOW() AND last_active_at > NOW() - 30 minutes`). Status SHALL be exactly one of: `Deactivated` (`is_active = FALSE`), `Pending enrollment` (active, `totp_secret_encrypted IS NULL`, link not expired), `Enrollment link expired` (active, `totp_secret_encrypted IS NULL`, link NULL or expired), `Active` (otherwise). The page SHALL also show the create form, the per-row controls the row's state allows (the last sign-in-capable owner's row shows a "Last active owner — cannot be removed" note instead of deactivate/role controls), and the acting owner's account-action quota chip (`used / 10 this hour`). The route SHALL be read-only (no `admin_actions_log` row, no mutation), SHALL use parameterized JDBC, and SHALL never select or render `password_hash`, `totp_secret_encrypted` or `enrollment_token_hash`. Every rendered value SHALL pass through Pebble autoescape.
+The system SHALL serve `GET /admin/admin-accounts` inside the `authenticate(ADMIN_AUTH_NAME)` block. Only a session whose admin role is `owner` MAY view it; any other role SHALL receive HTTP 403 with no account data, and an unauthenticated request SHALL be redirected to `/admin/login` by the session gate. For an owner it SHALL return 200 with a page extending the shared base layout that lists every `admin_users` row except the seeded `system` actor (`SYSTEM_ACTOR_ID`), ordered by `created_at` ascending, each showing display name, email, a role chip, a status, created time, last sign-in time (the newest `admin_sessions.created_at` of the account — `admin_users.last_login_at` is never written — or an em dash when it has no session), and the count of the account's live sessions (`revoked_at IS NULL AND expires_at > NOW() AND last_active_at > NOW() - 30 minutes`). Status SHALL be exactly one of: `Deactivated` (`is_active = FALSE`), `Pending enrollment` (active, `totp_secret_encrypted IS NULL`, link not expired), `Enrollment link expired` (active, `totp_secret_encrypted IS NULL`, link NULL or expired), `Active` (otherwise). The page SHALL also show the create form, the per-row controls the row's state allows (the last sign-in-capable owner's row shows a "Last active owner — cannot be removed" note instead of deactivate/role controls), and the acting owner's account-action quota chip (`<used>/10 this hour`). An `HX-Request` SHALL receive the table fragment alone; any other request the full page. The route SHALL be read-only (no `admin_actions_log` row, no mutation), SHALL use parameterized JDBC, and SHALL never select or render `password_hash`, `totp_secret_encrypted` or `enrollment_token_hash`. Every rendered value SHALL pass through Pebble autoescape.
 
 #### Scenario: Owner sees every account except the system actor
 
@@ -50,7 +50,19 @@ The system SHALL serve `GET /admin/admin-accounts` inside the `authenticate(ADMI
 
 - **GIVEN** an admin with sessions created at T1 and T2 (T2 later), and an admin with no session
 - **WHEN** the owner views the page
-- **THEN** the first row SHALL show T2 as its last sign-in and the second an em dash
+- **THEN** the first admin's row SHALL show T2 as its last sign-in and the second admin's row an em dash
+
+#### Scenario: The quota chip and the last-owner note render
+
+- **GIVEN** owner O is the only sign-in-capable owner and has 3 account-action audit rows in the last hour
+- **WHEN** O views the page
+- **THEN** the quota chip SHALL show `3/10`
+- **AND** O's row SHALL show "Last active owner — cannot be removed" and no deactivate or role control
+
+#### Scenario: An HTMX request gets the table fragment
+
+- **WHEN** the owner requests the page with `HX-Request: true`
+- **THEN** the response SHALL contain the accounts table and SHALL NOT contain the layout's `<nav>`
 
 #### Scenario: Live-session count counts only live sessions
 
@@ -82,9 +94,9 @@ Every state-changing account route (`POST /admin/admin-accounts`, `POST /admin/a
 
 #### Scenario: Missing CSRF token is rejected before the role gate
 
-- **GIVEN** an owner session
+- **GIVEN** a `moderator` session (which the owner gate would refuse without an audit row)
 - **WHEN** it posts to `/admin/admin-accounts/{id}/deactivate` without the CSRF token
-- **THEN** the response SHALL be 403, the target SHALL stay active, and exactly one `admin_csrf_violation` row SHALL be written
+- **THEN** the response SHALL be 403, the target SHALL stay active, and exactly one `admin_csrf_violation` row SHALL be written, which shows the CSRF gate ran first
 
 #### Scenario: A non-owner write is refused with no audit row
 
@@ -99,7 +111,7 @@ Every state-changing account route (`POST /admin/admin-accounts`, `POST /admin/a
 
 #### Scenario: An actor demoted mid-request cannot write
 
-- **GIVEN** an owner session whose account was demoted to `admin` after the route's owner gate passed
+- **GIVEN** an acting owner whose account was demoted to `admin` after the route's owner gate passed (exercised at the repository level: through the route, the owner gate refuses first)
 - **WHEN** the repository transaction runs
 - **THEN** the write SHALL be refused with 403 and no row or audit row SHALL be written
 
@@ -110,7 +122,7 @@ Every state-changing account route (`POST /admin/admin-accounts`, `POST /admin/a
 
 ### Requirement: Creating an admin issues a single-use enrollment link
 
-`POST /admin/admin-accounts` SHALL accept `email`, `display_name` and `role`. Email SHALL be trimmed and lowercased, at most 320 characters, contain exactly one `@` with non-empty local and domain parts, and contain no whitespace or control character. Display name SHALL be trimmed, 1–100 characters, with no control character. Role SHALL be one of `owner`, `admin`, `moderator`, `read_only`. When an account whose `lower(email)` equals the normalized email already exists (active or not), the request SHALL be refused in-band with no write. Otherwise, in one transaction, the system SHALL insert an `admin_users` row with that email, display name and role, `is_active = TRUE`, `totp_secret_encrypted = NULL`, a `password_hash` that is the Argon2id hash of a discarded SecureRandom secret, and an enrollment token: 32 SecureRandom bytes, base64url without padding, with only its SHA-256 hex stored in `enrollment_token_hash` and `enrollment_expires_at = NOW() + 24 hours`; and it SHALL write one `admin_account_created` audit row. The response SHALL show the enrollment URL `https://<request host>/admin/enroll/<token>` once, together with its expiry; the token SHALL NOT be retrievable afterwards.
+`POST /admin/admin-accounts` SHALL accept `email`, `display_name` and `role`. Email SHALL be trimmed and lowercased, at most 320 characters, contain exactly one `@` with non-empty local and domain parts, and contain no whitespace or control character. Display name SHALL be trimmed, 1–100 characters, with no control character. Role SHALL be one of `owner`, `admin`, `moderator`, `read_only`. When an account whose `lower(email)` equals the normalized email already exists (active or not), the request SHALL be refused in-band with no write. Otherwise, in one transaction, the system SHALL insert an `admin_users` row with that email, display name and role, `is_active = TRUE`, `totp_secret_encrypted = NULL`, a `password_hash` that is the Argon2id hash of a discarded SecureRandom secret, and an enrollment token: 32 SecureRandom bytes, base64url without padding, with only its SHA-256 hex stored in `enrollment_token_hash` and `enrollment_expires_at = NOW() + 24 hours`; and it SHALL write one `admin_account_created` audit row. The response SHALL be a 200 (the table fragment for an `HX-Request`, the full page otherwise — never a redirect, which would lose the link) showing the enrollment URL `https://<request host>/admin/enroll/<token>` once, together with its expiry; for a loopback host (`localhost`, `127.0.0.1`) the URL SHALL be `http://<host>:<port>/admin/enroll/<token>`, for local development. The token SHALL NOT be retrievable afterwards.
 
 #### Scenario: Create inserts a pending account and shows the link once
 
@@ -119,6 +131,11 @@ Every state-changing account route (`POST /admin/admin-accounts`, `POST /admin/a
 - **THEN** an `admin_users` row SHALL exist with email `new.mod@example.com`, role `moderator`, `is_active = TRUE`, `totp_secret_encrypted IS NULL`, a non-NULL `enrollment_token_hash` and an `enrollment_expires_at` about 24 hours ahead
 - **AND** the response body SHALL contain an `/admin/enroll/<token>` URL whose SHA-256 hex equals the stored `enrollment_token_hash`
 - **AND** a later `GET /admin/admin-accounts` SHALL NOT contain that token
+
+#### Scenario: A create without HTMX answers the full page with the link
+
+- **WHEN** an owner posts a valid create without `HX-Request`
+- **THEN** the response SHALL be 200, render the full page, and contain the one-time `/admin/enroll/<token>` URL
 
 #### Scenario: Duplicate email is refused case-insensitively
 
@@ -146,6 +163,7 @@ The system SHALL serve `GET /admin/enroll/{token}` and `POST /admin/enroll/{toke
 - **GIVEN** a pending account with a valid enrollment token
 - **WHEN** `GET /admin/enroll/<token>` is requested
 - **THEN** the response SHALL be 200 with `Cache-Control: no-store`, show the account's email, a 32-character base32 secret and an `otpauth://totp/` URI
+- **AND** the page SHALL carry `<meta name="referrer" content="no-referrer">`
 - **AND** the `admin_users` row and `admin_actions_log` SHALL be unchanged
 
 #### Scenario: Completing enrollment stores the credentials and consumes the link
@@ -191,13 +209,19 @@ The system SHALL serve `GET /admin/enroll/{token}` and `POST /admin/enroll/{toke
 
 ### Requirement: The enrollment endpoint is throttled per client IP
 
-Before any token lookup, `GET` and `POST /admin/enroll/{token}` SHALL acquire a slot from the shared `RateLimiter` with `tryAcquireByKey` on key `{scope:rate_admin_enroll}:{ip:<rateLimitIpHash(clientIp)>}`, capacity 10 per rolling 15 minutes. An exhausted bucket SHALL answer 429 with a `Retry-After` header and no DB access. The limiter's fail-open contract on Redis loss applies. The Argon2id hash of the new password SHALL run inside the login credential-check concurrency gate.
+Before any token lookup, `GET` and `POST /admin/enroll/{token}` SHALL acquire a slot from the shared `RateLimiter` with `tryAcquireByKey` on key `{scope:rate_admin_enroll}:{ip:<rateLimitIpHash(clientIp)>}`, capacity 10 per rolling 15 minutes. An exhausted bucket SHALL answer 429 with a `Retry-After` header and no DB access. The limiter's fail-open contract (`rate-limit-infrastructure`) applies: a limiter that cannot reach Redis admits the request. The Argon2id hash of the new password SHALL run inside the login credential-check concurrency gate; when no permit frees up within 2 seconds the POST SHALL answer 429 with `Retry-After: 60` and write nothing, as login does.
 
 #### Scenario: The eleventh request in 15 minutes is throttled
 
 - **GIVEN** ten enrollment requests from one client IP in the window
 - **WHEN** an eleventh arrives
 - **THEN** the response SHALL be 429 with a `Retry-After` header and SHALL NOT reveal whether the token is valid
+
+#### Scenario: A saturated credential gate sheds the completion
+
+- **GIVEN** the credential-check gate has no free permit
+- **WHEN** a valid completion POST arrives and no permit frees up within 2 seconds
+- **THEN** the response SHALL be 429 with `Retry-After: 60`, the row SHALL keep its token and `totp_secret_encrypted IS NULL`, and no audit row SHALL be written
 
 ### Requirement: The owner can re-issue an enrollment link for an unenrolled account
 
@@ -214,6 +238,12 @@ Before any token lookup, `GET` and `POST /admin/enroll/{token}` SHALL acquire a 
 - **GIVEN** an account that completed enrollment
 - **WHEN** the owner re-issues for it
 - **THEN** its enrollment columns SHALL stay NULL, its credentials SHALL be unchanged, and no audit row SHALL be written
+
+#### Scenario: Re-issue is refused for a deactivated account
+
+- **GIVEN** a deactivated account that never enrolled
+- **WHEN** the owner re-issues for it
+- **THEN** its enrollment columns SHALL stay NULL and no audit row SHALL be written
 
 ### Requirement: Deactivation revokes the account's live sessions and reactivation restores access
 
@@ -239,6 +269,11 @@ Before any token lookup, `GET` and `POST /admin/enroll/{token}` SHALL acquire a 
 - **WHEN** the owner deactivates it
 - **THEN** the link SHALL return the 404 invalid-link page and the enrollment columns SHALL be NULL
 
+#### Scenario: Deactivating an inactive account or reactivating an active one is a no-op
+
+- **WHEN** the owner deactivates an already-deactivated account, or reactivates an active one
+- **THEN** the account SHALL be unchanged, no session SHALL be revoked, and no audit row SHALL be written
+
 #### Scenario: No account row is ever deleted
 
 - **WHEN** any account action runs
@@ -246,7 +281,7 @@ Before any token lookup, `GET` and `POST /admin/enroll/{token}` SHALL acquire a 
 
 ### Requirement: A role change takes effect at once and rotates the target's sessions
 
-`POST /admin/admin-accounts/{id}/role` with `role` ∈ {`owner`, `admin`, `moderator`, `read_only`} SHALL, in one transaction, update the account's role, revoke every live session of the account (as deactivation does), and write one `admin_account_role_changed` audit row (before/after `role`, `sessions_revoked`). Posting the account's current role SHALL be an in-band no-op with no audit row. An invalid role value SHALL be refused with no write.
+`POST /admin/admin-accounts/{id}/role` with `role` ∈ {`owner`, `admin`, `moderator`, `read_only`} SHALL, in one transaction, update the account's role, revoke every live session of the account (as deactivation does), and write one `admin_account_role_changed` audit row (before/after `role`, `sessions_revoked`). Posting the account's current role SHALL be an in-band no-op with no audit row. An invalid role value SHALL be refused with no write. A role change on a deactivated account SHALL apply (it has no live session to revoke) and takes effect if the account is reactivated.
 
 #### Scenario: Promotion revokes sessions and grants access on next sign-in
 
@@ -259,44 +294,57 @@ Before any token lookup, `GET` and `POST /admin/enroll/{token}` SHALL acquire a 
 - **WHEN** the owner posts the account's current role
 - **THEN** nothing SHALL be written and no session SHALL be revoked
 
+#### Scenario: A deactivated account's role can change
+
+- **GIVEN** a deactivated moderator
+- **WHEN** the owner changes its role to `read_only`
+- **THEN** the role SHALL be `read_only`, the account SHALL stay deactivated, and one `admin_account_role_changed` row SHALL be written
+
 ### Requirement: The system never leaves zero active owners
 
-A deactivation of a sign-in-capable owner, or a role change of one to a non-owner role, SHALL be refused in-band with no write and no audit row when it would leave no other account with `role = 'owner' AND is_active = TRUE AND totp_secret_encrypted IS NOT NULL`. A pending (unenrolled) owner cannot sign in and SHALL NOT count. The check SHALL lock — in one `ORDER BY id … FOR UPDATE` statement, so every transaction takes its row locks in the same order — the target, the acting owner and every sign-in-capable owner inside the mutation transaction, so concurrent removals serialize instead of both passing or deadlocking; the transaction that waits re-reads the committed rows and gets the in-band refusal. Reactivation and promotion to owner need no check.
+A deactivation of a sign-in-capable owner, or a role change of one to a non-owner role, SHALL be refused in-band with no write and no audit row when it would leave no other account with `role = 'owner' AND is_active = TRUE AND totp_secret_encrypted IS NOT NULL`. A pending (unenrolled) owner cannot sign in and SHALL NOT count. The check SHALL lock — in one `ORDER BY id … FOR UPDATE` statement, so every transaction takes its row locks in the same order — the target, the acting owner and every sign-in-capable owner inside the mutation transaction, so concurrent removals serialize instead of both passing or deadlocking. The transaction that waits re-reads the committed rows: when the winner removed the other last owner it gets the in-band last-owner refusal, and when the winner demoted or deactivated its actor it gets the 403 actor refusal. Reactivation and promotion to owner need no check.
 
 #### Scenario: The last owner cannot deactivate themselves
 
-- **GIVEN** exactly one active owner O
+- **GIVEN** O is the only sign-in-capable owner
 - **WHEN** O posts a deactivation of their own account
 - **THEN** O SHALL stay active with role `owner`, O's session SHALL stay live, and the response SHALL say the last owner cannot be removed
 
 #### Scenario: The last owner cannot demote themselves
 
-- **GIVEN** exactly one active owner O
+- **GIVEN** O is the only sign-in-capable owner
 - **WHEN** O posts a role change of their own account to `admin`
 - **THEN** O's role SHALL stay `owner` and nothing SHALL be written
 
 #### Scenario: With two owners one may step down
 
-- **GIVEN** two active owners O1 and O2
+- **GIVEN** O1 and O2 are the only sign-in-capable owners
 - **WHEN** O1 demotes themselves to `admin`
 - **THEN** O1's role SHALL be `admin`, O1's sessions SHALL be revoked, and O1's response SHALL send them to `/admin/login`
 
+#### Scenario: Two last owners stepping down concurrently leave one owner
+
+- **GIVEN** O1 and O2 are the only sign-in-capable owners
+- **WHEN** O1 demotes themselves and O2 deactivates themselves concurrently
+- **THEN** exactly one of the two SHALL apply and exactly one sign-in-capable owner SHALL remain
+- **AND** the other request SHALL receive the in-band last-owner refusal, not a deadlock or other server error
+
 #### Scenario: Two owners demoting each other concurrently leave one owner
 
-- **GIVEN** exactly two active owners O1 and O2
+- **GIVEN** O1 and O2 are the only sign-in-capable owners
 - **WHEN** O1 demotes O2 and O2 demotes O1 concurrently
-- **THEN** exactly one demotion SHALL apply and exactly one active owner SHALL remain
-- **AND** the other request SHALL receive the in-band last-owner refusal, not a server error
+- **THEN** exactly one demotion SHALL apply and exactly one sign-in-capable owner SHALL remain
+- **AND** the other request SHALL be refused with 403 because its actor is no longer an owner, not with a deadlock or other server error
 
 #### Scenario: A deactivated owner does not count
 
-- **GIVEN** active owner O1 and deactivated owner O2
+- **GIVEN** O1 is the only active sign-in-capable owner and O2 is a deactivated owner
 - **WHEN** O1 deactivates themselves
 - **THEN** the request SHALL be refused
 
 #### Scenario: A pending owner does not count
 
-- **GIVEN** enrolled active owner O1 and an active owner X who has not completed enrollment
+- **GIVEN** O1 is the only sign-in-capable owner and X is an active owner who has not completed enrollment
 - **WHEN** O1 deactivates or demotes themselves
 - **THEN** the request SHALL be refused and O1 SHALL stay an active owner
 
@@ -309,6 +357,12 @@ When a deactivation or role change revokes the acting owner's own session (a sel
 - **GIVEN** two active owners and an HTMX request from O1 demoting O1 to `moderator`
 - **WHEN** the request completes
 - **THEN** the response SHALL carry `HX-Redirect: /admin/login` and a `Set-Cookie` clearing `__Host-admin_session`
+
+#### Scenario: Self-deactivation without HTMX redirects with 303
+
+- **GIVEN** two sign-in-capable owners and a non-HTMX form post from O1 deactivating O1
+- **WHEN** the request completes
+- **THEN** the response SHALL be 303 with `Location: /admin/login` and a `Set-Cookie` clearing `__Host-admin_session`
 
 ### Requirement: Account actions are capped at 10 per owner per trailing hour
 
@@ -334,6 +388,7 @@ Each applied create, re-issue, deactivate, reactivate, role change and enrollmen
 
 - **WHEN** an owner creates an account
 - **THEN** the `admin_account_created` row's `after_state` SHALL contain the email, display name and role
+- **AND** its `ip` and `user_agent` SHALL be the request's client IP and `User-Agent`
 - **AND** no column of that row SHALL contain the enrollment token, its hash, or the placeholder password hash
 
 #### Scenario: Enrollment audit row carries no secret
@@ -341,9 +396,15 @@ Each applied create, re-issue, deactivate, reactivate, role change and enrollmen
 - **WHEN** an account completes enrollment with password P
 - **THEN** no column of the `admin_account_enrolled` row SHALL contain P, the new password hash, the TOTP secret or its ciphertext
 
+#### Scenario: Application logs carry no secret
+
+- **GIVEN** every application log line is captured at all levels
+- **WHEN** an owner creates an account and the account completes enrollment with password P
+- **THEN** no captured line SHALL contain the enrollment token, its hash, P, or the base32 TOTP secret
+
 ### Requirement: Creating an admin is refused in production until WebAuthn enrollment ships
 
-While WebAuthn enrollment is not implemented (`docs/05` § Admin Users Schema, `docs/07` Layer 2: WebAuthn is mandatory before a second admin onboards), `POST /admin/admin-accounts` and `POST /admin/admin-accounts/{id}/reissue-enrollment` SHALL be refused with HTTP 403 and an explanatory message, with no write and no audit row, unless `ktor.environment` is one of `development`, `test` or `staging` (an allowlist, so a misnamed or default `production` environment stays guarded). In those three environments create and re-issue SHALL work as specified. A guarded page SHALL render the create form disabled with the same explanation. Deactivate, reactivate and role change are unaffected. The WebAuthn change SHALL MODIFY this requirement to lift the guard. Deferral blocker category (`docs/12` §3): (c) operator-pending product decision — STG-26 decision D2 (2026-12-14) keeps WebAuthn enrollment (mockup frame 14) out of this change.
+While WebAuthn enrollment is not implemented (`docs/05` § Admin Users Schema, `docs/07` Layer 2: WebAuthn is mandatory before a second admin onboards), `POST /admin/admin-accounts` and `POST /admin/admin-accounts/{id}/reissue-enrollment` SHALL be refused with HTTP 403 and an explanatory message, with no write and no audit row, unless `ktor.environment` is exactly one of `test`, `dev`, `development` (the local environments the rest of the app recognises) or `staging` — an allowlist compared case-sensitively, so a misnamed or default `production` environment stays guarded. In those four environments create and re-issue SHALL work as specified. A guarded page SHALL render the same explanation in place of the create form. Deactivate, reactivate and role change are unaffected. The WebAuthn change SHALL MODIFY this requirement to lift the guard. Deferral blocker category (`docs/12` §3): (c) operator-pending product decision — STG-26 decision D2 (2026-12-14) keeps WebAuthn enrollment (mockup frame 14) out of this change; tracked by issue #707.
 
 #### Scenario: Production refuses create
 
@@ -351,6 +412,19 @@ While WebAuthn enrollment is not implemented (`docs/05` § Admin Users Schema, `
 - **WHEN** the owner posts a valid create
 - **THEN** the response SHALL be 403, no `admin_users` row SHALL be inserted, and no audit row SHALL be written
 - **AND** a re-issue posted for a pending account SHALL also be 403 with no write
+- **AND** the page SHALL show the explanation in place of the create form
+
+#### Scenario: A misnamed environment stays guarded
+
+- **GIVEN** the admin module wired with environment `prod`
+- **WHEN** an owner posts a valid create
+- **THEN** the response SHALL be 403 and nothing SHALL be written
+
+#### Scenario: Deactivate and role change still work in production
+
+- **GIVEN** the admin module wired with environment `production`
+- **WHEN** an owner deactivates one account and changes another's role
+- **THEN** both SHALL apply
 
 #### Scenario: Staging allows create
 

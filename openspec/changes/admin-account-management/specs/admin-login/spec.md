@@ -121,3 +121,147 @@ Password verification SHALL use Argon2id via the `com.password4j:password4j` lib
 - **WHEN** the login handler queries `admin_users` by email
 - **THEN** the query SHALL be a JDBC `PreparedStatement` with `email` bound as a parameter (NOT a string-interpolated query)
 - **AND** the query SHALL include `is_active = TRUE` in the WHERE clause (so deactivated admins are not selected at all)
+
+### Requirement: Session middleware validates the cookie on every authenticated request
+
+The system SHALL gate every `/admin/*` route (except `GET /admin/login`, `POST /admin/login`, `GET /admin/static/*`, and `GET`/`POST /admin/enroll/{token}` — the single-use enrollment link of `admin-account-management`, authorized by its path token) behind a session validation middleware. The middleware SHALL:
+
+1. Read the `__Host-admin_session` cookie. If absent, redirect (302) to `/admin/login`.
+2. Compute SHA-256 of the cookie value.
+3. SELECT the `admin_sessions` row where `session_token_hash = <computed-hash>` (parameterized query). If no row, redirect (302) to `/admin/login`.
+4. Validate the row: `revoked_at IS NULL` AND `expires_at > NOW()` AND `last_active_at > NOW() - INTERVAL '30 minutes'`. If any condition fails, redirect (302) to `/admin/login` (do not extend the session).
+5. UPDATE `last_active_at = NOW()` for the row.
+6. Populate `call.principal` with `AdminPrincipal(admin_id, role)` for downstream route handlers.
+
+#### Scenario: Request without session cookie redirects to /admin/login
+
+- **WHEN** a client sends `GET /admin/` with no `Cookie` header (or with no `__Host-admin_session` cookie)
+- **THEN** the response status SHALL be 302
+- **AND** the `Location` header SHALL be `/admin/login`
+
+#### Scenario: Request with valid session returns the route's content and refreshes last_active_at
+
+- **GIVEN** an active session exists with `last_active_at = T0` where `T0 > NOW() - INTERVAL '30 minutes'`
+- **WHEN** the client sends `GET /admin/` carrying the valid `__Host-admin_session` cookie
+- **THEN** the response status SHALL be 200 (the route's normal response)
+- **AND** after the response is sent, the `admin_sessions.last_active_at` for that session SHALL be ≥ T0 (refreshed to ≈ NOW())
+
+#### Scenario: Request with expired session (expires_at < NOW()) redirects to login
+
+- **GIVEN** a session row exists with `expires_at < NOW()` (absolute cap exceeded)
+- **WHEN** the client sends `GET /admin/` carrying that session's cookie
+- **THEN** the response status SHALL be 302
+- **AND** the `Location` header SHALL be `/admin/login`
+- **AND** the `admin_sessions.last_active_at` SHALL NOT be refreshed (the session is dead)
+
+#### Scenario: Request with idle session (last_active_at > 30 minutes ago) redirects to login
+
+- **GIVEN** a session row exists with `last_active_at < NOW() - INTERVAL '30 minutes'` AND `revoked_at IS NULL` AND `expires_at > NOW()`
+- **WHEN** the client sends `GET /admin/` carrying that session's cookie
+- **THEN** the response status SHALL be 302
+- **AND** the `Location` header SHALL be `/admin/login`
+
+#### Scenario: Request with revoked session redirects to login
+
+- **GIVEN** a session row exists with `revoked_at IS NOT NULL`
+- **WHEN** the client sends `GET /admin/` carrying that session's cookie
+- **THEN** the response status SHALL be 302
+- **AND** the `Location` header SHALL be `/admin/login`
+
+#### Scenario: Session middleware uses parameterized query for token-hash lookup
+
+- **WHEN** the session middleware SELECTs from `admin_sessions`
+- **THEN** the query SHALL be a JDBC `PreparedStatement` with `session_token_hash` bound as a parameter (NOT string-interpolated)
+
+#### Scenario: Session middleware fails CLOSED on DB exception
+
+- **GIVEN** the `admin_sessions` SELECT query throws (connection pool exhausted, Postgres restart, JDBC timeout, etc.)
+- **WHEN** the client sends `GET /admin/` with a session cookie
+- **THEN** the response status SHALL be 302 (or 500 — both signal closed; what SHALL NOT happen is status 200)
+- **AND** the `Location` header (if status 302) SHALL be `/admin/login`
+- **AND** the principal SHALL NOT be populated (downstream route handlers do not receive a valid session)
+- **AND** the failure SHALL be logged at WARN level at the application logger so operators see the DB outage signal (per `design.md` Decision 16)
+
+#### Scenario: Session middleware does not extend an idle-timed-out session via last_active_at refresh
+
+- **GIVEN** a session row with `last_active_at` AT EXACTLY `NOW() - INTERVAL '30 minutes 1 second'` (just past the sliding idle threshold)
+- **WHEN** the client sends `GET /admin/` carrying that session's cookie
+- **THEN** the session middleware SHALL classify the session as idle-timed-out
+- **AND** the response SHALL be 302 to `/admin/login`
+- **AND** the `last_active_at` column SHALL NOT be refreshed to `NOW()` (a dead session must not be revived by the same request that's being rejected)
+
+#### Scenario: Forged cookie that hashes to no admin_sessions row redirects to login
+
+- **GIVEN** the client sends a well-formed cookie value (43-character base64url string matching the cookie format regex) that has NEVER been issued — i.e., its SHA-256 hash does not match any row in `admin_sessions`
+- **WHEN** the request reaches the session middleware
+- **THEN** the response SHALL be 302 to `/admin/login`
+- **AND** no `admin_sessions.last_active_at` row SHALL be updated
+- **AND** the response SHALL clear the cookie (the browser MAY have cached an attacker-supplied value; clearing it terminates the loop)
+
+### Requirement: CSRF middleware validates X-CSRF-Token on state-changing requests
+
+The system SHALL gate every state-changing request (HTTP method ∈ `{POST, PUT, PATCH, DELETE}`) under `/admin/*` (EXCEPT `POST /admin/login` and `POST /admin/enroll/{token}`, which are pre-session and exempt; the enrollment POST is authorized by its single-use path token per `admin-account-management`) with a CSRF validation middleware. The middleware SHALL accept the CSRF token from EITHER the `X-CSRF-Token` request header OR the `_csrf` form field. The header SHALL take precedence if both are present. The middleware SHALL compute SHA-256 of the submitted token and compare (constant-time via `MessageDigest.isEqual`) against the current session's `admin_sessions.csrf_token_hash`. Mismatch SHALL return HTTP 403 and write an audit row with `action_type = 'admin_csrf_violation'` (per the audit-log requirement below).
+
+#### Scenario: State-changing request without CSRF token returns 403
+
+- **GIVEN** an authenticated session
+- **WHEN** the client sends `POST /admin/logout` with no `X-CSRF-Token` header and no `_csrf` form field
+- **THEN** the response status SHALL be 403
+
+#### Scenario: State-changing request with wrong CSRF token returns 403
+
+- **GIVEN** an authenticated session
+- **WHEN** the client sends `POST /admin/logout` with `X-CSRF-Token: <wrong-value>` header
+- **THEN** the response status SHALL be 403
+
+#### Scenario: State-changing request with correct CSRF token succeeds
+
+- **GIVEN** an authenticated session with stored `csrf_token_hash = SHA-256(<plaintext-csrf>)`
+- **WHEN** the client sends `POST /admin/logout` with `X-CSRF-Token: <plaintext-csrf>` header
+- **THEN** the CSRF middleware SHALL pass the request through to the route handler (status 200, 302, or whatever the route returns)
+
+#### Scenario: CSRF token accepted from _csrf form field if header absent
+
+- **GIVEN** an authenticated session with stored `csrf_token_hash = SHA-256(<plaintext-csrf>)`
+- **WHEN** the client sends `POST /admin/some-state-change` with form field `_csrf=<plaintext-csrf>` and no `X-CSRF-Token` header
+- **THEN** the CSRF middleware SHALL pass the request through to the route handler
+
+#### Scenario: Header takes precedence over form field
+
+- **GIVEN** an authenticated session with stored `csrf_token_hash = SHA-256(<plaintext-csrf>)`
+- **WHEN** the client sends a state-changing request with `X-CSRF-Token: <plaintext-csrf>` header AND `_csrf=<different-value>` form field
+- **THEN** the request SHALL be accepted (header `<plaintext-csrf>` matches; form field value is ignored)
+
+#### Scenario: Login POST is exempt from CSRF middleware
+
+- **WHEN** the client sends `POST /admin/login` with no `X-CSRF-Token` header
+- **THEN** the CSRF middleware SHALL NOT reject the request
+- **AND** the login route handler SHALL receive the request (and produce its normal success or failure response per the Login requirement above)
+
+#### Scenario: Enrollment POST is exempt from CSRF middleware
+
+- **GIVEN** a pending account with a valid enrollment token
+- **WHEN** the client sends a valid completion `POST /admin/enroll/<token>` with no `X-CSRF-Token` header and no `_csrf` field
+- **THEN** the CSRF middleware SHALL NOT reject the request and no `admin_csrf_violation` row SHALL be written
+- **AND** the enrollment handler SHALL complete the enrollment (303 to `/admin/login?enrolled=1`)
+
+#### Scenario: GET requests are not gated by CSRF middleware
+
+- **GIVEN** an authenticated session
+- **WHEN** the client sends `GET /admin/` (idempotent method) with no `X-CSRF-Token` header
+- **THEN** the request SHALL pass through to the route handler (status 200)
+
+#### Scenario: CSRF token does NOT rotate per request — same token accepted across multiple in-flight state-changing requests
+
+- **GIVEN** an authenticated session with stored `csrf_token_hash = SHA-256(<plaintext-csrf>)`
+- **WHEN** the client sends TWO sequential state-changing requests `POST /admin/<any-test-route>` AND `POST /admin/<any-other-test-route>` with `X-CSRF-Token: <plaintext-csrf>` on BOTH
+- **THEN** both requests SHALL pass the CSRF middleware (per the per-login-rotation contract in `design.md` D6 — the same token is reusable until the next successful login regenerates it)
+- **AND** the `admin_sessions.csrf_token_hash` SHALL NOT have changed between the two requests (verified by SELECT after request 1 and after request 2)
+- **AND** no `admin_csrf_violation` audit row SHALL be written
+
+#### Scenario: CSRF token regenerates only on successful login (not on per-request use)
+
+- **GIVEN** an authenticated session with `csrf_token_hash = SHA-256(<token-A>)`
+- **WHEN** the client performs a successful state-changing request with `X-CSRF-Token: <token-A>` (e.g., a synthetic test route that doesn't terminate the session)
+- **THEN** the `admin_sessions.csrf_token_hash` SHALL remain `SHA-256(<token-A>)` (no rotation on use)
+- **AND** the next subsequent state-changing request with `X-CSRF-Token: <token-A>` SHALL also succeed
