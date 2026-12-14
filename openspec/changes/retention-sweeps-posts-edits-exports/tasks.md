@@ -5,10 +5,11 @@
   - Staging R2 export storage is live: 7 `ready` rows with `exports/…` keys, 5 past the deadline.
   - Scheduler job `nearyou-retention-cleanup-staging` is ENABLED and ran 2026-12-13.
   - Staging has no soft-deleted post older than 30 d and no `post_edits` row older than 1 y.
-- [ ] 0.3 Operator decisions. Settled by the 2026-12-05 #548 amendment: the exemption is keyed on pending reports (post + its replies), never on open queue rows. Recommended at preflight, awaiting the orchestrator's confirmation:
-  - Images are deferred to #381.
-  - Badge and history ageing out is accepted.
-  - Migration version V46.
+- [x] 0.3 Operator decisions (2026-12-14, relayed by the orchestrator; design.md § Operator decisions):
+  - A, "Simpan kalau ada laporan pending (Recommended)": the exemption is keyed on pending reports (post + its replies), never on open queue rows.
+  - B, "Tunda, catat di #381 (Recommended)": images are deferred to #381.
+  - C, "Oke, biarkan hilang (Recommended)": badge and history ageing out is accepted.
+  - Migration version V46 assigned by the orchestrator.
 - [x] 0.4 Human-required tasks: none before apply. No new scheduler, secret or bucket. The staging check needs the orchestrator's staging slot: a branch deploy (migration V46) and one OIDC `POST /internal/cleanup`.
 
 ## 1. Migration

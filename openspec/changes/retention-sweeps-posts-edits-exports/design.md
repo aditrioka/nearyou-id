@@ -58,6 +58,14 @@ Read-only staging state, 2026-12-14:
 
 `V46__retention_purge_indexes.sql` is four plain `CREATE INDEX` statements (no `CONCURRENTLY`: Flyway runs each migration in a transaction, and staging's tables are tiny). It is additive. Rollback means pausing the Scheduler job; the indexes are harmless to keep. The deploy order is the usual one: migrate, then roll Cloud Run.
 
+## Operator decisions (2026-12-14)
+
+The orchestrator relayed three retention / UU PDP choices to the operator. The operator picked the recommended option each time:
+
+- **A, the exemption key:** "Simpan kalau ada laporan pending (Recommended)". A pending report on the post or on any of its replies holds the post for the posts sweep and its history for the `post_edits` sweep. Open `moderation_queue` rows hold nothing (D2).
+- **B, images:** "Tunda, catat di #381 (Recommended)". Reaping a purged post's image is deferred to the image-upload change, as the explicit requirement "The soft-deleted post purge does not reap attached images", noted on #381.
+- **C, badge and history ageing:** "Oke, biarkan hilang (Recommended)". The edited badge and the version history disappear with the 1-year sweep, pinned by the scenario "A post whose edits all aged out reads as unedited" (Risks).
+
 ## Open Questions
 
-None. The three operator decisions (exemption key, image deferral, badge ageing) are recorded in D2, Non-Goals and Risks.
+None.
