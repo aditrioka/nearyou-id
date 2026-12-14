@@ -26,7 +26,7 @@ Always also run the **gate** (§D) before declaring done.
 
 > **The mobile surface is context-routed — do NOT hand-pick.** §B/§C assume a local machine that can boot an emulator/simulator. The cloud sandbox has none (headless, no KVM), so mobile bring-up runs on a **real device via Firebase Test Lab**. Let the wrappers route it:
 > - **Instrumented:** `scripts/test_android.sh` (local+device → `connectedAndroidTest`; cloud → Test Lab; local+no-device → tells you to boot an emulator).
-> - **"See it run" + evidence:** `scripts/run_on_device.sh` (Robo run, pulls screenshots/video to `dev/device-runs/<ts>/`). In CI this is automatic per mobile PR via `.github/workflows/device-run.yml`, which posts the result + console link as a PR comment — that comment satisfies the §5 DoD evidence requirement for a cloud session.
+> - **"See it run" + evidence:** `scripts/run_on_device.sh` (Robo run, pulls screenshots/video to `dev/device-runs/<ts>/`). In CI `.github/workflows/device-run.yml` runs it once per mobile PR (when the PR opens non-draft or is marked ready) and posts the result + console link as a PR comment — that comment satisfies the §5 DoD evidence requirement for a cloud session. A PR still in draft gets the run only when you add the `device-run` label on its final head (remove and re-add it to run again).
 >
 > Routing lives in [`scripts/_testing_context.sh`](../../../scripts/_testing_context.sh) (capability-first; stays LOCAL under `claude --remote-control`). The `SessionStart` hook prints the active context. **iOS has no farm equivalent** — §C is local-only; in a cloud session cover iOS via the unit/`linkDebugFrameworkIosSimulatorArm64` gate and note the sim bring-up as owed next local session.
 

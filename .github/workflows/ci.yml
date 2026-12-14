@@ -142,8 +142,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
-      - run: ./gradlew ktlintCheck detekt
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      # verifyBusinessModulesNoOtel hangs off the root `check`, which CI never runs.
+      - run: ./gradlew ktlintCheck detekt verifyBusinessModulesNoOtel
       # Vendored static-asset integrity check — fail-fasts on file/hash drift
       # AND on inventory drift (catches NEW files added without an
       # SHA256SUMS entry). Pinned per admin-panel-ktor-htmx-bootstrap
@@ -218,12 +219,28 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
       # Network-tagged tests (upstream JWKS flakes) still excluded. Database-tagged
       # tests NOW run against the service-container Postgres + Redis above.
       # Kotest 5.x tag expression grammar uses `&` (AND), `|` (OR), `!` (NOT) —
       # comma is NOT a valid separator.
-      - run: ./gradlew test -Dkotest.tags='!network'
+      #
+      # `:mobile:app` runs two of its six unit-test variants. Each variant compiles the
+      # whole app and reruns the same tests; on #681 the six took ~6 min of the job,
+      # competing for CPU with `:backend:ktor:test`. The two cover every variant
+      # difference the tests see:
+      # staging vs non-staging (FirebaseClientConfigTest branches on the flavor),
+      # debug vs release (release excludes the Robolectric screen tests and guards that
+      # exclude list), and every flavor source set (src/dev, src/staging,
+      # src/stagingDebug). `production` adds no source set, but it is the one flavor
+      # with no overrides and every buildConfigField is declared per flavor, so it
+      # still compiles (Kotlin, manifest merge, resource linking) to catch a field or
+      # resource added to dev + staging only. docs/13 § 2.
+      # Keep the same task list in gradle-cache.yml, so its compile outputs match.
+      - run: >-
+          ./gradlew test :mobile:app:testStagingDebugUnitTest :mobile:app:testDevReleaseUnitTest
+          :mobile:app:compileProductionReleaseKotlinAndroid
+          -x :mobile:app:test -Dkotest.tags='!network'
         env:
           DB_URL: jdbc:postgresql://localhost:5433/nearyou_dev
           DB_USER: postgres
