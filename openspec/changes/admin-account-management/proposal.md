@@ -13,7 +13,7 @@ Every admin account today is created out of band: an operator runs `dev/scripts/
 - **Last-owner protection**: a deactivation or demotion that would leave zero active owners is refused, race-safe (the active-owner rows are locked `FOR UPDATE` inside the mutation transaction).
 - **Every account action writes one `admin_actions_log` row** in the same transaction; no password, password hash, TOTP secret, enrollment token or token hash reaches any column or log line.
 - **Rate cap**: 10 account actions per acting owner per trailing hour, counted from `admin_actions_log` (the shipped per-surface limiter pattern), independent of the 20/h destructive budget.
-- **Production guard**: until WebAuthn enrollment ships, creating an admin is refused when `ktor.environment = production` (`docs/05`/`docs/07`: WebAuthn is mandatory before a second admin onboards). Declared as an explicit deferral requirement.
+- **Production guard**: until WebAuthn enrollment ships, creating an admin or re-issuing a link is refused unless `ktor.environment` is `development` / `test` / `staging` (`docs/05`/`docs/07`: WebAuthn is mandatory before a second admin onboards). Declared as an explicit deferral requirement.
 - **Flyway `V48__admin_users_enrollment.sql`**: two nullable columns on `admin_users` (`enrollment_token_hash`, `enrollment_expires_at`), a both-or-neither CHECK, and a partial unique index on the token hash. No new table, so the `admin_app` grants need no re-run.
 - **Mockup board**: new frame 24 "Admin accounts" (built from frame 14/12 idioms) + README inventory; frame counts move from 25 to 26.
 
@@ -24,12 +24,13 @@ Every admin account today is created out of band: an operator runs `dev/scripts/
 
 ### Modified Capabilities
 - `admin-panel-scaffold`: "Shared base layout template exists and is extended by admin pages" — the Sistem group gains the owner-only "Admin accounts" nav item.
+- `admin-login`: "Login form GET renders the unauthenticated login page" gains the `?enrolled=1` notice; "Login POST verifies Argon2id password and TOTP …" rewords the `totp_secret_missing` scenario (a pending account is now its normal case — behavior unchanged).
 
 ## Impact
 
 - **Code:** new `backend/ktor/.../admin/adminaccounts/` (`AdminAccountRepository` — list + transactional mutations + enrollment; `EnrollmentTokens` — token mint/hash; `AdminAccountValidation`), `admin/routes/AdminAccountsRoute.kt` (owner surface), `admin/auth/AdminEnrollmentRoutes.kt` (ungated enrollment), `admin/ratelimit/AdminAccountActionRateLimiter.kt`; `AdminRoleGate.requireOwner`; `AdminAuditLogger` account methods; `AdminModule.kt` wiring.
 - **Templates:** new `admin-accounts.peb`, `admin-accounts-table.peb`, `enroll.peb`; `layout.peb` (owner-only nav item); `login.peb` (post-enrollment banner).
 - **Schema:** `V48__admin_users_enrollment.sql`. Grants: none (`admin_app` already has table-level SELECT/INSERT/UPDATE on `admin_users` and `admin_sessions`).
-- **Docs:** `docs/05` § Admin Users Schema (enrollment columns + flow), `docs/07` § Core Features + Layer 2 (Admin Accounts, production guard), `docs/11` § 3.6 (the enrollment page's own `no-store`), `dev/scripts/admin-bootstrap/README.md` (bootstrap stays for the first owner only), `dev/mockups/` board + README, frame counts in `CLAUDE.md` / `openspec/project.md`.
+- **Docs:** `docs/05` § Admin Users Schema (enrollment columns + flow; WebAuthn gate narrowed to production) + § Rate Limiting key table, `docs/07` § Core Features + Layer 2 (Admin Accounts, production guard), `docs/11` § 3.6 (the enrollment page's own `no-store`), `dev/scripts/admin-bootstrap/README.md` (bootstrap stays for the first owner only), `dev/mockups/` board + README, frame counts in `CLAUDE.md` / `openspec/project.md`.
 - **Invariants:** admin sessions keep `csrf_token_hash` (session revocation only sets `revoked_at`); admin-user FKs unchanged (no hard delete, so `ON DELETE SET NULL` / `NO ACTION` never fire); Redis hash-tag key `{scope:rate_admin_enroll}:{ip:<hash>}` via `tryAcquireByKey` + `rateLimitIpHash`; parameterized JDBC only; Pebble autoescape on every value.
 - **Out of scope:** WebAuthn enrollment and the own-account security page (frame 14); password / TOTP reset for an already-enrolled admin (recovery stays the bootstrap path); email change; QR rendering of the `otpauth://` URI (no QR dependency; manual entry).
