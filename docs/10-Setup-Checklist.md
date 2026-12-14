@@ -327,7 +327,7 @@ Semua masuk GCP Secret Manager dengan namespace `prod-*` dan `staging-*`. **Sing
 
 ### 4.2 Third-Party Secrets (simpan hasil dari section 3 di atas)
 
-**Supabase + DB connection secrets** (all 7 wired since the 2026-04-22 staging buildout; consumed by HikariCP main pool + Flyway + `:infra:supabase`; prod equivalents pending for all 7):
+**Supabase + DB connection secrets** (all 7 wired since the 2026-04-22 staging buildout; consumed by the `main_app` HikariCP pool, the Flyway migrate job (`staging-db-*`) and `:infra:supabase`; prod equivalents pending for all 7):
 - [~] `staging-db-url` v1 — Postgres direct connection, wired as `DB_URL`; granted. Since #657 the three `staging-db-*` slots are the migrator (owner) credentials, bound only to the pre-deploy migrate job, not to the service. Read access goes to the `nearyou-migrate-staging` SA, which runs that job and the owner-slot dev jobs
 - [~] `staging-db-user` v1 — wired as `DB_USER` (migrate job)
 - [~] `staging-db-password` v1 — wired as `DB_PASSWORD` (migrate job)

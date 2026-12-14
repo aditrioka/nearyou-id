@@ -29,7 +29,7 @@
 - [x] 2.1 `Application.kt`:
   - `resolveMainDbConfig`: the slot is required outside local envs, with a WARN fallback to `db.*`;
   - the main pool is built from it;
-  - `runMigrations(DbConfig)`: validate first, then repair-and-retry on a validation failure only, on Flyway's own connections;
+  - `runMigrations(DbConfig)`: validate first; repair-and-retry only when history holds a FAILED migration, else fail (no blind repair of drift); on Flyway's own connections;
   - `RUN_FLYWAY_ON_STARTUP` uses the migrator config;
   - `main`: `migrate` runs `runMigrations` on the HOCON `db.*` and returns; anything else calls `EngineMain`.
 - [x] 2.2 `backend/ktor/build.gradle.kts`: the main class becomes `id.nearyou.app.ApplicationKt`. Update the Dockerfile comment.
@@ -62,6 +62,12 @@
   - outside local envs a main-app slot for any user but `main_app` fails boot;
   - V47 refuses an existing `main_app` that is elevated or a member of any role, and the smoke checks there is no CREATE on any schema or the database;
   - docs/05: `SECURITY DEFINER` functions go in `private`.
+
+- [x] 4.7 General-lens hardening:
+  - `runMigrations` repairs only a FAILED migration and fails on checksum drift; `RunMigrationsTest` covers a no-op re-run, a failed connection, drift (no repair) and FAILED (repair + retry) in a scratch database with probe migrations;
+  - the V47 smoke checks each privilege on its own (a privilege list is any-of) and that a re-apply keeps the password;
+  - the main-app user check accepts the Supavisor pooler form `main_app.<project-ref>`;
+  - stale "Flyway at startup" lines in docs/04, docs/07, docs/08, docs/10 and the migration-pipeline Purpose.
 
 ## 5. Docs
 

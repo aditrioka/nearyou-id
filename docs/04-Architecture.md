@@ -265,7 +265,7 @@ Parity ~90% with prod; the main gap, cross-region latency, is not replicable loc
 **Explicit spec reduction**: free tiers + scale-to-zero — sized for QA smoke tests and pre-deploy validation, NOT to match production traffic.
 
 **Stack**:
-- **Backend**: separate Cloud Run service `nearyou-backend-staging`, scale-to-zero, min-instance 0, max 1 instance (Flyway runs at startup; `deploy-staging.yml`)
+- **Backend**: separate Cloud Run service `nearyou-backend-staging`, scale-to-zero, min-instance 0, max 1 instance (`deploy-staging.yml`; Flyway runs before it in the `nearyou-migrate-staging` Cloud Run Job, § Flyway Migration Deployment)
 - **Database**: separate Supabase project on **Free tier** (500MB cap, 7-day idle auto-pause; the weekday keep-warm ping `.github/workflows/staging-keep-warm.yml` hits `/health/ready`, which touches this database and the Upstash one, so neither goes idle; see `07-Operations.md` § Staging keep-warm ping)
 - **Cache**: separate Upstash Redis **Free tier** database
 - **Object storage**: separate Cloudflare R2 bucket `nearyou-staging`, 10GB Free tier
@@ -356,7 +356,7 @@ All production-cost components active (plus staging minimal-spec in parallel):
 
 - Migrations in `/backend/src/main/resources/db/migration/V<n>__<desc>.sql` (Flyway's required migration filename convention)
 - CI/CD pre-deploy step deploys and executes the Cloud Run Job `nearyou-migrate-staging` (production: `nearyou-migrate-prod`, Bucket 2) from the same image as the service, with the `migrate` argument (`/app/bin/ktor migrate`, `Application.kt` `main`) and only the migrator slots bound (`staging-db-url` / `-user` / `-password`) (#657)
-- The job runs Flyway validate-first (repair + retry only on a validation failure): exit 0 on success, non-zero stops the workflow before `gcloud run deploy`, so the previous revision keeps serving; failure alerts via Slack webhook (production)
+- The job runs Flyway validate-first: repair + retry only when the history holds a FAILED migration; checksum drift or a same-version row from another branch's deploy fails the job unrepaired (#350). Exit 0 on success; non-zero stops the workflow before `gcloud run deploy`, so the previous revision keeps serving; failure alerts via Slack webhook (production)
 - Rollback: manual (Flyway does not auto-rollback in production; DBA-level responsibility)
 - Deploy order enforced: the staging migration must succeed + smoke tests pass before the production migration kicks off
 

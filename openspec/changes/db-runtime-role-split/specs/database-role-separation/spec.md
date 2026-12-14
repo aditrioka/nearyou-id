@@ -25,7 +25,7 @@ V47 SHALL grant `main_app` nothing outside schema `public`. It SHALL be re-runna
 
 #### Scenario: Every owned app table is covered
 - **WHEN** the catalog is checked after V47
-- **THEN** for every table in `public` that the migrating role owns, other than `admin_actions_log` and `flyway_schema_history` and excluding extension members, `has_table_privilege('main_app', <table>, 'SELECT, INSERT, UPDATE, DELETE')` SHALL be true
+- **THEN** for every table in `public` that the migrating role owns, other than `admin_actions_log` and `flyway_schema_history` and excluding extension members, `main_app` SHALL hold each of `SELECT`, `INSERT`, `UPDATE` and `DELETE`, checked one privilege at a time (`has_table_privilege` with a list is true when any one is held)
 
 #### Scenario: The audit log is append-only for main_app at the privilege layer
 - **WHEN** `main_app` runs `INSERT` and then `SELECT` on `admin_actions_log`
@@ -85,7 +85,7 @@ V47 SHALL grant `main_app` nothing outside schema `public`. It SHALL be re-runna
 - The value is a libpq URI. It SHALL be parsed by `DbConfig.fromPostgresUri` with the pool size from `db.maxPoolSize`, and parse errors SHALL NOT echo the value.
 - When the secret is unset or blank, boot SHALL fail unless `ktor.environment` is one of the local environments `test`, `dev` or `development`. The error SHALL name the slot. An unset environment counts as production, and a typo also fails.
 - In a local environment the pool SHALL fall back to `db.url` / `db.user` / `db.password` and log `event=main_pool_fallback` at WARN.
-- Outside a local environment, a connection string whose user is not `main_app` SHALL fail boot. The error SHALL name the slot and that user and SHALL NOT echo the password.
+- Outside a local environment, a connection string whose user is not `main_app` SHALL fail boot. The Supavisor pooler form `main_app.<project-ref>` counts as `main_app`. The error SHALL name the slot and that user and SHALL NOT echo the password.
 
 The admin module keeps its own `admin_app` pool, unchanged.
 
@@ -116,7 +116,7 @@ The admin module keeps its own `admin_app` pool, unchanged.
 The application entry point SHALL accept a single `migrate` argument. With it, the application SHALL:
 
 - run Flyway (`classpath:db/migration`) against the migrator credentials, using Flyway's own connections and not a Hikari pool;
-- on a validation failure, log `event=flyway_validate_failed` at ERROR, then `repair()` and migrate again;
+- on a validation failure, log `event=flyway_validate_failed` at ERROR. When the history holds a FAILED migration, `repair()` and migrate again. Otherwise (checksum drift, or a same-version row from another branch's deploy) fail without `repair()`, so the history is not realigned and the deploy stops;
 - exit without starting the HTTP server: non-zero when migration fails, zero otherwise.
 
 Without the argument it SHALL start the server exactly as before.
@@ -144,6 +144,17 @@ Read access to `staging-db-password` SHALL belong to the migrate service account
 - **WHEN** the service boots with `RUN_FLYWAY_ON_STARTUP=true`
 - **THEN** boot SHALL fail before any migration runs
 
+#### Scenario: Checksum drift fails the run without repair
+- **GIVEN** an applied migration whose recorded checksum differs from its file, and no FAILED migration
+- **WHEN** the migrate routine runs
+- **THEN** it SHALL fail with a validation error
+- **AND** the recorded checksum SHALL be unchanged
+
+#### Scenario: A FAILED migration is repaired and retried
+- **GIVEN** a migration recorded as FAILED whose SQL can now apply
+- **WHEN** the migrate routine runs
+- **THEN** the FAILED row SHALL be removed and the migration applied again, leaving no failed row
+
 #### Scenario: A failed migration fails the job
 - **WHEN** the migrate run cannot apply a migration
 - **THEN** the process SHALL exit with a non-zero status
@@ -167,7 +178,7 @@ The CI `test` job SHALL run with `DB_USER=main_app` and `DB_MIGRATOR_USER` set t
 The backend test bootstrap SHALL:
 
 - probe the database and run Flyway with the migrator credentials (`DB_MIGRATOR_USER`, password `DB_MIGRATOR_PASSWORD` falling back to `DB_PASSWORD`);
-- when `DB_USER` is `main_app` and `DB_URL` is a localhost database, give `main_app` LOGIN with the test password.
+- when `DB_URL` is a localhost database, give `main_app` LOGIN with the test password (`DB_PASSWORD`), whatever `DB_USER` is, so the V47 smoke test can connect as `main_app` locally too.
 
 Suites whose subject is schema or owner behaviour SHALL use migrator connections. Those are migration smoke tests, realtime RLS run as `authenticated`, test-role provisioning, owner-only DDL and EXPLAIN checks, and the audit-log cleanup bypass. Every other suite SHALL connect as `DB_USER`, so in CI the main-module code under test runs with `main_app`'s privileges.
 

@@ -72,6 +72,16 @@ class MigrationV47SmokeTest : StringSpec({
             st.executeQuery(sql).use { rs -> buildList { while (rs.next()) add(rs.getString(1)) } }
         }
 
+    // has_table_privilege with a privilege list is true when ANY one is held: check each.
+    fun Connection.holdsAll(
+        table: String,
+        privileges: String,
+    ): Boolean =
+        strings(
+            "SELECT bool_and(has_table_privilege('main_app', '$table', p))::text " +
+                "FROM unnest(string_to_array('$privileges', ', ')) p",
+        ) == listOf("true")
+
     // Each refusal runs alone in a fresh rolled-back main_app transaction (a failed statement
     // aborts the transaction it ran in).
     fun refusedAsMainApp(sql: String): String = asMainApp { conn -> shouldThrow<PSQLException> { conn.exec(sql) }.sqlState }
@@ -136,7 +146,7 @@ class MigrationV47SmokeTest : StringSpec({
                             kind == "v" || kind == "m" -> "SELECT"
                             else -> "SELECT, INSERT, UPDATE, DELETE"
                         }
-                    conn.strings("SELECT has_table_privilege('main_app', 'public.$name', '$wanted')::text") != listOf("true")
+                    !conn.holdsAll("public.$name", wanted)
                 }
             missing.shouldBeEmpty()
             conn.strings(
@@ -223,20 +233,19 @@ class MigrationV47SmokeTest : StringSpec({
     "a table the migrator creates after V47 is granted by default privileges" {
         asMigrator { conn ->
             conn.exec("CREATE TABLE public.v47_default_privileges_probe (id INT)")
-            conn.strings(
-                "SELECT has_table_privilege('main_app', 'public.v47_default_privileges_probe', " +
-                    "'SELECT, INSERT, UPDATE, DELETE')::text",
-            ) shouldBe listOf("true")
+            conn.holdsAll("public.v47_default_privileges_probe", "SELECT, INSERT, UPDATE, DELETE") shouldBe true
         }
     }
 
-    "re-applying the V47 file is clean and keeps the login and the grants" {
+    "re-applying the V47 file is clean and keeps the login, the password and the grants" {
         asMigrator { conn ->
+            // pg_authid is superuser-only: the CI and local migrator is the container's superuser.
+            val passwordHash = "SELECT rolpassword FROM pg_authid WHERE rolname = 'main_app'"
+            val before = conn.strings(passwordHash)
             conn.exec(migrationSql)
             conn.strings("SELECT rolcanlogin::text FROM pg_roles WHERE rolname = 'main_app'") shouldBe listOf("true")
-            conn.strings(
-                "SELECT has_table_privilege('main_app', 'posts', 'SELECT, INSERT, UPDATE, DELETE')::text",
-            ) shouldBe listOf("true")
+            conn.strings(passwordHash) shouldBe before
+            conn.holdsAll("posts", "SELECT, INSERT, UPDATE, DELETE") shouldBe true
             conn.strings(
                 "SELECT has_table_privilege('main_app', 'admin_actions_log', 'UPDATE')::text",
             ) shouldBe listOf("false")

@@ -285,6 +285,7 @@ import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.launch
 import org.flywaydb.core.Flyway
+import org.flywaydb.core.api.MigrationState
 import org.flywaydb.core.api.exception.FlywayValidateException
 import org.koin.dsl.module
 import org.koin.ktor.plugin.Koin
@@ -1614,8 +1615,9 @@ internal fun resolveMainDbConfig(
 ): DbConfig {
     if (!connectionString.isNullOrBlank()) {
         val config = DbConfig.fromPostgresUri(connectionString, maxPoolSize)
-        // A deployed slot pointed at the owner would silently undo the split.
-        check(ktorEnv in LOCAL_KTOR_ENVIRONMENTS || config.user == "main_app") {
+        // A deployed slot pointed at the owner would silently undo the split. Supavisor pooler
+        // URIs name the role as `main_app.<project-ref>`.
+        check(ktorEnv in LOCAL_KTOR_ENVIRONMENTS || config.user == "main_app" || config.user.startsWith("main_app.")) {
             "'${secretKey(ktorEnv, "main-app-db-connection-string")}' connects as '${config.user}' in $ktorEnv; " +
                 "the main API must run as the main_app role"
         }
@@ -1647,24 +1649,33 @@ internal fun migratorDbConfig(
 /**
  * Apply `classpath:db/migration` as the migrator, on Flyway's own driver connections (no pool to
  * close, no Hikari socket timeout on a long migration). Validate-first: checksum drift on an applied
- * migration is a checksum-immutability violation that MUST surface loudly, so repair() runs ONLY on
- * the failed/drifted path, logged at ERROR, to retry a previously-FAILED migration after its SQL is
- * fixed. Never repair blind against staging history (it diverges, #350).
+ * migration, or a same-version row from another branch's deploy, is a checksum-immutability
+ * violation that MUST fail the run (and so the deploy). repair() would realign that history and mark
+ * migrations applied whose DDL never ran (#350), so it runs ONLY when history holds a FAILED
+ * migration, to retry it after its SQL is fixed.
  */
-internal fun runMigrations(config: DbConfig) {
+internal fun runMigrations(
+    config: DbConfig,
+    locations: String = "classpath:db/migration",
+) {
     val flyway =
         Flyway
             .configure()
             .dataSource(config.url, config.user, config.password)
-            .locations("classpath:db/migration")
+            .locations(locations)
             .load()
     try {
         flyway.migrate()
     } catch (e: FlywayValidateException) {
+        // ponytail: repair() also realigns any drift next to the FAILED row; PostgreSQL rolls a failed
+        // transactional migration back without a row, so FAILED needs a non-transactional one.
+        val retryable = flyway.info().all().any { it.state == MigrationState.FAILED }
         org.slf4j.LoggerFactory.getLogger("id.nearyou.app.Application").error(
-            "event=flyway_validate_failed action=repair_and_retry message={}",
+            "event=flyway_validate_failed action={} message={}",
+            if (retryable) "repair_failed_and_retry" else "abort",
             e.message,
         )
+        if (!retryable) throw e
         flyway.repair()
         flyway.migrate()
     }

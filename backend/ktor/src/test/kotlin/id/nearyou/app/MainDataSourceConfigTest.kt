@@ -82,6 +82,10 @@ class MainDataSourceConfigTest : StringSpec({
             ex.message!! shouldContain "main-app-db-connection-string"
             ex.message!! shouldNotContain "s3cret"
         }
+        // The Supavisor pooler form of the same role is accepted.
+        val pooled = "postgresql://main_app.abcdefghijklmnop:s3cret@pooler.example.test:6543/postgres?sslmode=require"
+        resolveMainDbConfig("production", pooled, maxPoolSize = 7) { error("must not fall back") }.user shouldBe
+            "main_app.abcdefghijklmnop"
         // Local dev/test may point the slot at any role (verify-loop against a local DB).
         resolveMainDbConfig("test", owner, maxPoolSize = 7) { error("must not fall back") }.user shouldBe "postgres"
     }

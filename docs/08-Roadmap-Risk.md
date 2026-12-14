@@ -219,7 +219,7 @@ KMP code is ~70% shared; iOS incremental ~1.3-1.5x.
     - Weekly logical dump encrypted via `age` stream + daily schema-only + monthly verify test
     - **Post-restore reconciliation script with `age -d` decrypt step**
     - Slack webhook for failures
-14. **Flyway migration Cloud Run Job** `nearyou-migrate` runnable pre-deploy
+14. **Flyway migration Cloud Run Job** `nearyou-migrate` runnable pre-deploy: **staging shipped** by #657 (`nearyou-migrate-staging`, the backend image's `migrate` entry point, its own SA); production comes with the production bootstrap (Bucket 2)
 15. Data export endpoint + async job (scope matrix implementation) + Resend email delivery
 16. Audit log infrastructure (`admin_actions_log` append-only: V43 triggers reject UPDATE/DELETE/TRUNCATE for every role; `admin_app` also holds only SELECT + INSERT per `dev/scripts/admin-app-grants.sql`)
 17. Post edit history UI (user-facing "Riwayat edit" modal with `ROW_NUMBER` version display, admin panel filter)
