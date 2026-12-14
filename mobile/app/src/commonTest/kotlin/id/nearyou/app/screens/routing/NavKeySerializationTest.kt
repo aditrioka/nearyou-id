@@ -1,11 +1,14 @@
 package id.nearyou.app.screens.routing
 
 import androidx.navigation3.runtime.NavKey
+import id.nearyou.app.chat.PendingPostEmbed
 import id.nearyou.app.followlist.FollowListTab
+import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
 import kotlinx.serialization.PolymorphicSerializer
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 
 /**
  * 7.1 — every declared [NavKey] route round-trips through the PRODUCTION polymorphic module
@@ -66,6 +69,10 @@ class NavKeySerializationTest {
                 // chat-embedded-posts — the payload-carrying share-to-chat picker route; a missing
                 // subclass(...) registration in AppNavSerialization.kt would fail this round-trip.
                 ConversationPickerRoute("11111111-1111-1111-1111-777777777777"),
+                // mobile-post-card-send-message — the chat thread route, plain and with a card's pending post embed
+                // (the nested @Serializable PendingPostEmbed + EmbeddedPostSnapshot payload).
+                ChatThreadRoute("11111111-1111-1111-1111-888888888888", "raka.jkt", "Raka", partnerIsPremium = true),
+                sampleChatThreadRouteWithPendingEmbed(),
             )
         for (route in routes) {
             val encoded = json.encodeToString(navKeySerializer, route)
@@ -203,6 +210,41 @@ class NavKeySerializationTest {
         assertEquals("https://img.example/acct/p1/public", decoded.imageUrl)
         assertEquals(original, decoded)
     }
+
+    /** mobile-post-card-send-message — a back stack saved before `pendingEmbed` existed decodes with it null. */
+    @Test
+    fun chatThreadRoute_payloadWithoutPendingEmbed_decodesToNull_andTheEmbedVariantRoundTrips() {
+        val legacy =
+            json
+                .encodeToString(navKeySerializer, ChatThreadRoute("11111111-1111-1111-1111-888888888888", "raka.jkt", "Raka"))
+                .replace(Regex(",?\"pendingEmbed\":null"), "")
+        assertFalse(legacy.contains("pendingEmbed"), "the legacy payload carries no pendingEmbed key: $legacy")
+        assertEquals(null, (json.decodeFromString(navKeySerializer, legacy) as ChatThreadRoute).pendingEmbed)
+
+        val original = sampleChatThreadRouteWithPendingEmbed()
+        val decoded = json.decodeFromString(navKeySerializer, json.encodeToString(navKeySerializer, original))
+        assertEquals(original, decoded)
+    }
+
+    private fun sampleChatThreadRouteWithPendingEmbed() =
+        ChatThreadRoute(
+            conversationId = "11111111-1111-1111-1111-888888888888",
+            partnerUsername = "raka.jkt",
+            partnerDisplayName = "Raka",
+            pendingEmbed =
+                PendingPostEmbed(
+                    postId = "11111111-1111-1111-1111-999999999999",
+                    snapshot =
+                        EmbeddedPostSnapshot(
+                            authorUsername = "raka.jkt",
+                            authorDisplayName = "Raka",
+                            content = "Kopi enak di Blok M",
+                            cityName = "Jakarta Selatan",
+                            createdAt = "2026-06-01T10:00:00Z",
+                            editedAt = "2026-06-01T11:00:00Z",
+                        ),
+                ),
+        )
 
     private fun samplePostDetailRoute(
         distanceM: Double?,

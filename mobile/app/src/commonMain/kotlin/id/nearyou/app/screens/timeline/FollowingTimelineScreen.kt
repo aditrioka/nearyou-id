@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -17,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.auth.SelfUserIdProvider
+import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.report.ReportReasonCategory
@@ -33,9 +35,11 @@ import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.ListScrollableState
 import id.nearyou.app.ui.components.PostCardModel
 import id.nearyou.app.ui.components.PostFeedList
+import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.app.ui.timeline.TimelineActionsOverlay
 import id.nearyou.app.ui.timeline.TimelineBlockMessage
 import id.nearyou.app.ui.timeline.TimelineBlockTarget
+import id.nearyou.app.ui.timeline.TimelineChatMessage
 import id.nearyou.app.ui.timeline.TimelineReportMessage
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_see_global
@@ -44,6 +48,7 @@ import id.nearyou.resources.generated.resources.timeline_following_placeholder
 import id.nearyou.resources.generated.resources.timeline_loading
 import id.nearyou.resources.generated.resources.timeline_session_redirect
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.getKoin
 import org.koin.compose.koinInject
 
 /** Test tag on the scrollable surface — lets the screen test target a pull-to-refresh swipe AND lets
@@ -94,6 +99,8 @@ fun FollowingTimelineScreen(
     onOpenPost: (FollowingTimelinePost) -> Unit = {},
     onOpenPostReply: (FollowingTimelinePost) -> Unit = {},
     onOpenProfile: (authorUserId: String) -> Unit = {},
+    // mobile-post-card-send-message: a card's send action resolved a conversation → the host pushes the thread.
+    onOpenPostChat: (PostChatTarget) -> Unit = {},
     onActivatePremium: (PaywallEntry) -> Unit = {},
 ) {
     val flow = koinInject<FollowingTimelineFlow>()
@@ -107,8 +114,11 @@ fun FollowingTimelineScreen(
     // timeline-card-block-kebab: the shared block seam (the SAME BlockSubmitter singleton the
     // profile/post-detail surfaces use).
     val blockSubmitter = koinInject<BlockSubmitter>()
+    // mobile-post-card-send-message: fail-safe (the ProfileScreen getOrNull idiom) — unbound → no send action.
+    val koin = getKoin()
+    val chatFlow = remember(koin) { koin.getOrNull<ChatFlow>() }
     val viewModel =
-        viewModel { FollowingTimelineViewModel(flow, likeFlow, reportSubmitter, selfUserIdProvider, blockSubmitter) }
+        viewModel { FollowingTimelineViewModel(flow, likeFlow, reportSubmitter, selfUserIdProvider, blockSubmitter, chatFlow) }
     // The single screen state — the followingTimelineUiState projection now lives in the VM (docs/11 §2.2),
     // collected here instead of re-derived in the composable.
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -119,6 +129,8 @@ fun FollowingTimelineScreen(
     // timeline-card-report-kebab: the collected self id feeds reportActionFor so the kebabs appear once
     // the id resolves (compose-state read → the cards recompose); the dialog/message one-shots below.
     val selfUserId by viewModel.selfUserId.collectAsStateWithLifecycle()
+    val openChat by viewModel.openChat.collectAsStateWithLifecycle()
+    val chatMessage by viewModel.chatMessage.collectAsStateWithLifecycle()
     val reportingPostId by viewModel.reportingPostId.collectAsStateWithLifecycle()
     val reportMessage by viewModel.reportMessage.collectAsStateWithLifecycle()
     val blockTarget by viewModel.blockTarget.collectAsStateWithLifecycle()
@@ -166,6 +178,14 @@ fun FollowingTimelineScreen(
         onBlockConfirm = viewModel::onBlockConfirmed,
         onBlockDismiss = viewModel::onBlockDialogDismissed,
         onBlockMessageShown = viewModel::onBlockMessageShown,
+        // mobile-post-card-send-message: the per-card "kirim pesan" (null = own post / unresolved self id / no
+        // ChatFlow) + its one-shots; the overlay pushes the thread through the hoisted onOpenPostChat.
+        sendMessageActionOf = { post -> viewModel.sendMessageActionFor(post.id, selfUserId) },
+        openChat = openChat,
+        chatMessage = chatMessage,
+        onOpenChat = onOpenPostChat,
+        onChatOpened = viewModel::onChatOpened,
+        onChatMessageShown = viewModel::onChatMessageShown,
     )
 
     // The Free like-cap dialog (mobile-cap-upsell-dialog, frame 18) — same one-shot wiring as Nearby/Global;
@@ -220,6 +240,12 @@ private fun FollowingTimelineContent(
     onBlockConfirm: () -> Unit,
     onBlockDismiss: () -> Unit,
     onBlockMessageShown: () -> Unit,
+    sendMessageActionOf: (FollowingTimelinePost) -> (() -> Unit)?,
+    openChat: PostChatTarget?,
+    chatMessage: TimelineChatMessage?,
+    onOpenChat: (PostChatTarget) -> Unit,
+    onChatOpened: () -> Unit,
+    onChatMessageShown: () -> Unit,
 ) {
     PullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -269,6 +295,7 @@ private fun FollowingTimelineContent(
                     adSlot = { timelineAds.Slot(it) },
                     reportActionOf = reportActionOf,
                     blockActionOf = blockActionOf,
+                    sendMessageActionOf = sendMessageActionOf,
                 )
             is FollowingTimelineUiState.SoftLimit ->
                 PostFeedList(
@@ -290,6 +317,7 @@ private fun FollowingTimelineContent(
                     adSlot = { timelineAds.Slot(it) },
                     reportActionOf = reportActionOf,
                     blockActionOf = blockActionOf,
+                    sendMessageActionOf = sendMessageActionOf,
                 )
         }
         // timeline-card-report-kebab: the shared report dialog + one-shot result snackbar
@@ -308,6 +336,11 @@ private fun FollowingTimelineContent(
             onBlockDismiss = onBlockDismiss,
             onBlockMessageShown = onBlockMessageShown,
             blockDialogTestTag = FOLLOWING_BLOCK_DIALOG_TAG,
+            chatMessage = chatMessage,
+            onChatMessageShown = onChatMessageShown,
+            openChat = openChat,
+            onOpenChat = onOpenChat,
+            onChatOpened = onChatOpened,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }

@@ -1,5 +1,6 @@
 package id.nearyou.app.screens.profile
 
+import id.nearyou.app.chat.FakeChatFlow
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
@@ -61,6 +62,7 @@ class ProfilePostsViewModelTest {
         likeFlow: FakeLikeFlow = FakeLikeFlow(),
         viewerFollows: MutableStateFlow<Boolean?> = MutableStateFlow(null),
         initialResumeEpoch: Int = 0,
+        chatFlow: FakeChatFlow? = null,
     ) = ProfilePostsViewModel(
         source = source,
         flow = flow,
@@ -71,6 +73,7 @@ class ProfilePostsViewModelTest {
         postDeleteRepository = deleteBackend.repository,
         viewerFollows = viewerFollows,
         initialResumeEpoch = initialResumeEpoch,
+        chatFlow = chatFlow,
     ).also { it.activateUiState() }
 
     private fun loaded(
@@ -518,5 +521,40 @@ class ProfilePostsViewModelTest {
 
     private fun ProfilePostsViewModel.activateUiState() {
         CoroutineScope(Dispatchers.Main).launch { uiState.collect {} }
+    }
+
+    // ---- mobile-post-card-send-message: the card send action per list surface ----
+
+    @Test
+    fun sendActionFollowsAuthorshipOnEveryListSurface() {
+        val chat = FakeChatFlow()
+        val selfPostingan = vm(FakeProfilePostsFlow(userPosts = loaded(fakeGlobalPost(id = "mine", authorUserId = self))), chatFlow = chat)
+        assertNull(selfPostingan.sendMessageActionFor("mine", self), "self Postingan → no send action (own posts)")
+        assertNull(selfPostingan.sendMessageActionFor("mine", selfUserId = null), "unresolved self id → no action")
+
+        val otherPostingan =
+            vm(
+                FakeProfilePostsFlow(userPosts = loaded(fakeGlobalPost(id = "theirs", authorUserId = other))),
+                ProfilePostsSource.Authored(other),
+                chatFlow = chat,
+            )
+        assertNotNull(otherPostingan.sendMessageActionFor("theirs", self), "another user's Postingan → the owner's card has one")
+
+        val disukai =
+            vm(
+                FakeProfilePostsFlow(
+                    likedPosts = loaded(fakeGlobalPost(id = "P1", authorUserId = self), fakeGlobalPost(id = "P2", authorUserId = other)),
+                ),
+                ProfilePostsSource.Liked,
+                chatFlow = chat,
+            )
+        assertNull(disukai.sendMessageActionFor("P1", self), "Disukai: own liked post → none")
+        disukai.sendMessageActionFor("P2", self)!!.invoke()
+        assertEquals(listOf(other), chat.createdRecipientIds, "Disukai: another author's post → their chat")
+        assertEquals("P2", disukai.openChat.value?.embed?.postId)
+
+        val unbound =
+            vm(FakeProfilePostsFlow(userPosts = loaded(fakeGlobalPost(id = "theirs", authorUserId = other))), ProfilePostsSource.Authored(other))
+        assertNull(unbound.sendMessageActionFor("theirs", self), "no ChatFlow bound → no action")
     }
 }

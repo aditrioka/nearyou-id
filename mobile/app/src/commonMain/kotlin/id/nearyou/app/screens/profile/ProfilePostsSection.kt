@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.auth.SelfUserIdProvider
+import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.PostDeleteRepository
@@ -43,6 +44,7 @@ import id.nearyou.app.ui.components.ListLoadingContent
 import id.nearyou.app.ui.components.ListMessageContent
 import id.nearyou.app.ui.components.PostFeedList
 import id.nearyou.app.ui.components.ReportDialog
+import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.app.ui.timeline.TimelineActionsOverlay
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.post_detail_likes_cap_upsell
@@ -61,6 +63,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.getKoin
 import org.koin.compose.koinInject
 
 /** The hoisted post navigation of the profile lists (`mobile-profile-post-tabs`), threaded from the host. */
@@ -69,6 +72,8 @@ internal class ProfilePostsCallbacks(
     val onOpenPostReply: (PostDetailTarget) -> Unit,
     val onOpenProfile: (authorUserId: String) -> Unit,
     val onActivatePremium: (PaywallEntry) -> Unit,
+    // mobile-post-card-send-message: a card's send action resolved a conversation → the host pushes the thread.
+    val onOpenPostChat: (PostChatTarget) -> Unit = {},
 )
 
 /**
@@ -98,6 +103,9 @@ internal fun ProfileLoaded(
     val selfUserIdProvider = koinInject<SelfUserIdProvider>()
     val blockSubmitter = koinInject<BlockSubmitter>()
     val postDeleteRepository = koinInject<PostDeleteRepository>()
+    // mobile-post-card-send-message: fail-safe (the ProfileScreen getOrNull idiom) — unbound → no card send action.
+    val koin = getKoin()
+    val chatFlow = remember(koin) { koin.getOrNull<ChatFlow>() }
 
     var selectedTab by rememberSaveable { mutableStateOf(TAB_POSTS) }
     val epoch by resumeEpoch.collectAsState()
@@ -116,6 +124,7 @@ internal fun ProfileLoaded(
                 // The self list has no follow gate; another user's list re-reads on a SETTLED follow change.
                 viewerFollows = if (profile.isSelf) flowOf(null) else settledFollowedByViewer,
                 initialResumeEpoch = epoch,
+                chatFlow = chatFlow,
             )
         }
     // "Disukai" is self-only (operator decision 2026-12-06) and lazy: never created for another user's profile.
@@ -132,6 +141,7 @@ internal fun ProfileLoaded(
                     postDeleteRepository,
                     viewerFollows = flowOf(null),
                     initialResumeEpoch = epoch,
+                    chatFlow = chatFlow,
                 )
             }
         } else {
@@ -270,6 +280,8 @@ private fun ProfilePostsList(
     val blockMessage by viewModel.blockMessage.collectAsStateWithLifecycle()
     val deleteTarget by viewModel.deleteTarget.collectAsStateWithLifecycle()
     val deleteFailed by viewModel.deleteFailed.collectAsStateWithLifecycle()
+    val openChat by viewModel.openChat.collectAsStateWithLifecycle()
+    val chatMessage by viewModel.chatMessage.collectAsStateWithLifecycle()
 
     PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onRefresh, modifier = modifier.fillMaxSize()) {
         val state = uiState
@@ -292,6 +304,9 @@ private fun ProfilePostsList(
             reportActionOf = { post -> viewModel.reportActionFor(post.id, selfUserId) },
             blockActionOf = { post -> viewModel.blockActionFor(post.id, selfUserId) },
             deleteActionOf = { post -> viewModel.deleteActionFor(post.id, selfUserId) },
+            // mobile-post-card-send-message: authorship-gated like the feeds (self Postingan → none; Disukai →
+            // others' posts; another user's Postingan → every card, all by the profile owner).
+            sendMessageActionOf = { post -> viewModel.sendMessageActionFor(post.id, selfUserId) },
             header = {
                 header()
                 if (state !is ProfilePostsUiState.Content) {
@@ -321,6 +336,11 @@ private fun ProfilePostsList(
             onDeleteDismiss = viewModel::onDeleteDialogDismissed,
             onDeleteMessageShown = viewModel::onDeleteMessageShown,
             deleteDialogTestTag = PROFILE_POST_DELETE_DIALOG_TAG,
+            chatMessage = chatMessage,
+            onChatMessageShown = viewModel::onChatMessageShown,
+            openChat = openChat,
+            onOpenChat = callbacks.onOpenPostChat,
+            onChatOpened = viewModel::onChatOpened,
         )
     }
 

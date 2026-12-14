@@ -61,14 +61,15 @@ fun EmbeddedPostCard(
     snapshot: EmbeddedPostSnapshot,
     isDeleted: Boolean,
     editedSinceShared: Boolean,
-    onTap: () -> Unit,
+    // null → no click target (the input-bar pending preview, mobile-post-card-send-message).
+    onTap: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val cardModifier =
         modifier
             .fillMaxWidth()
             .testTag(EMBEDDED_POST_CARD_TAG)
-            .then(if (isDeleted) Modifier else Modifier.clickable(onClick = onTap))
+            .then(if (isDeleted || onTap == null) Modifier else Modifier.clickable(onClick = onTap))
     OutlinedCard(modifier = cardModifier) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
             Text(

@@ -277,12 +277,13 @@ fun editedSinceShared(
  * Client-side send guard (task 7.3): the trimmed content must have ≥1 non-blank code point AND ≤
  * [MAX_CHAT_CONTENT_CODE_POINTS] code points. An empty/whitespace-only or over-limit input is rejected
  * BEFORE any request (the send control is disabled). Counts RAW Unicode code points (no NFKC); the
- * server normalizes + guards authoritatively.
+ * server normalizes + guards authoritatively. With [hasEmbed] (a pending post, mobile-post-card-send-message) blank
+ * content is allowed — the send is embed-only — but the code-point limit still applies.
  */
-fun canSubmitChat(content: String): Boolean {
-    val trimmed = content.trim()
-    return trimmed.isNotEmpty() && content.codePointLength() <= MAX_CHAT_CONTENT_CODE_POINTS
-}
+fun canSubmitChat(
+    content: String,
+    hasEmbed: Boolean = false,
+): Boolean = (hasEmbed || content.isNotBlank()) && content.codePointLength() <= MAX_CHAT_CONTENT_CODE_POINTS
 
 /**
  * The one-shot report-result message for the chat surface (`mobile-chat-message-report`). The shared

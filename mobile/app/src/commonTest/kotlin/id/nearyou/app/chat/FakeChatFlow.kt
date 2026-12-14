@@ -28,6 +28,8 @@ class FakeChatFlow(
     var historyGate: CompletableDeferred<Unit>? = null,
     // chat-unread-badge: when set, suspends [markRead] until completed (the in-flight window a conflation test needs).
     var markReadGate: CompletableDeferred<Unit>? = null,
+    // mobile-post-card-send-message: when set, suspends [send] until completed (observes the optimistic row).
+    var sendGate: CompletableDeferred<Unit>? = null,
 ) : ChatFlow {
     private val queue = ArrayDeque(historyOutcomes)
 
@@ -60,6 +62,7 @@ class FakeChatFlow(
         sentConversationIds.add(conversationId)
         sentContents.add(content)
         sentEmbeddedPostIds.add(embeddedPostId)
+        sendGate?.await()
         return sendOutcome
     }
 

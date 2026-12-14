@@ -33,6 +33,7 @@ import id.nearyou.app.screens.settings.ConsentSettingsScreen
 import id.nearyou.app.screens.settings.SettingsScreen
 import id.nearyou.app.screens.shell.AppShellScreen
 import id.nearyou.app.screens.username.UsernameCustomizationScreen
+import id.nearyou.app.ui.timeline.PostChatTarget
 import org.koin.compose.koinInject
 
 /**
@@ -146,6 +147,9 @@ fun appEntryProvider(
                 // The host receives the resolved authorUserId (the screens resolve it from the VM's raw
                 // DTO outcome — never on the PII-free card model); ProfileRoute carries only that id.
                 onOpenProfile = { authorUserId -> backStack.add(ProfileRoute(authorUserId)) },
+                // A card's send action resolved the author's conversation (mobile-post-card-send-message): push the
+                // thread with the post pending as an embed.
+                onOpenPostChat = { target -> backStack.add(target.toRoute()) },
                 // The Home brand app bar's search action (mobile-search) → push the parameterless
                 // SearchRoute onto the root stack (above the shell, overlaying the section bar). Same
                 // call-site mechanism as onOpenComposer; the shell + app bar hold no back-stack reference.
@@ -306,6 +310,7 @@ fun appEntryProvider(
                 onOpenPostReply = { target -> backStack.add(target.toRoute(focusReplyComposer = true)) },
                 onOpenProfile = { authorUserId -> backStack.add(ProfileRoute(authorUserId)) },
                 onActivatePremium = backStack::openPaywall,
+                onOpenPostChat = { target -> backStack.add(target.toRoute()) },
             )
         }
         entry<FollowListRoute> { route ->
@@ -462,4 +467,18 @@ internal fun PostDetailTarget.toRoute(focusReplyComposer: Boolean = false): Post
         focusReplyComposer = focusReplyComposer,
         imageUrl = imageUrl,
         focusReplyId = focusReplyId,
+    )
+
+/**
+ * The ONE [PostChatTarget] → [ChatThreadRoute] mapping (mobile-post-card-send-message): the partner IS the post's author,
+ * so the top-bar identity comes from the embed snapshot. `partnerIsPremium` is false — the timeline DTOs carry no
+ * Premium flag (an accepted cosmetic gap: the header badge is absent on this entry only).
+ */
+internal fun PostChatTarget.toRoute(): ChatThreadRoute =
+    ChatThreadRoute(
+        conversationId = conversationId,
+        partnerUsername = embed.snapshot.authorUsername,
+        partnerDisplayName = embed.snapshot.authorDisplayName,
+        partnerIsPremium = false,
+        pendingEmbed = embed,
     )

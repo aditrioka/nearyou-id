@@ -47,6 +47,7 @@ import id.nearyou.app.screens.home.PostDetailTarget
 import id.nearyou.app.screens.notifications.NotificationsScreen
 import id.nearyou.app.screens.profile.ProfileScreen
 import id.nearyou.app.screens.routing.PaywallEntry
+import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.app_name
 import id.nearyou.resources.generated.resources.chat_open_action
@@ -135,6 +136,8 @@ fun AppShellScreen(
     onOpenPost: (PostDetailTarget) -> Unit = {},
     onOpenPostReply: (PostDetailTarget) -> Unit = {},
     onOpenProfile: (authorUserId: String) -> Unit = {},
+    // mobile-post-card-send-message: a Home feed / self-list card's send action resolved a conversation.
+    onOpenPostChat: (PostChatTarget) -> Unit = {},
     onOpenSearch: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     onOpenEditProfile: () -> Unit = {},
@@ -231,6 +234,7 @@ fun AppShellScreen(
                         onOpenPostReply = onOpenPostReply,
                         onOpenProfile = onOpenProfile,
                         onActivatePremium = onActivatePremium,
+                        onOpenPostChat = onOpenPostChat,
                     )
                 Section.Notifikasi -> {
                     // Deep-link tap-through (mobile-notifications-deep-link-targets): forward the shell's
@@ -269,6 +273,7 @@ fun AppShellScreen(
                         onOpenPostReply = onOpenPostReply,
                         onOpenProfile = onOpenProfile,
                         onActivatePremium = onActivatePremium,
+                        onOpenPostChat = onOpenPostChat,
                     )
             }
         }

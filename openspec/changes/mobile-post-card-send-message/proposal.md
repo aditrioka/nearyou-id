@@ -35,7 +35,9 @@ Frame 5's caption defines the flow: the post embed shows as a removable preview 
   - the Nearby, Global and Following screens and VMs, `HomeScreen`, `AppShellScreen`
   - `ProfileScreen` / `ProfilePostsSection` / `ProfilePostsViewModel`
   - `screens/routing/NavKeys.kt`, `screens/routing/AppEntryProvider.kt`
-  - `screens/chat/ChatThreadScreen.kt`, `ChatThreadViewModel.kt`, `ChatThreadUiState.kt`, `EmbeddedPostCard.kt`
+  - `screens/chat/ChatThreadScreen.kt`, `ChatThreadBars.kt`, `ChatThreadViewModel.kt`, `ChatThreadUiState.kt`, `EmbeddedPostCard.kt`
+  - new `chat/PendingPostEmbed.kt` (the route payload, beside the chat seams so `ui/` never imports `screens/`)
+- **Docs.** `docs/03-UX-Design.md` § canonical post-card glyphs gains the **send** (paper plane) glyph.
 - **No backend change.** `POST /api/v1/conversations` (create-or-return, block-aware 403, self 400, unknown 404) and `POST /api/v1/chat/{id}/messages` with `content` + `embedded_post_id` (the server resolves the post through the sender's visibility, builds the snapshot, and applies the Free 50/day cap) both already ship and are already consumed by profile and the share picker. Verified against `openspec/specs/chat-conversations` and `openspec/specs/chat-embedded-posts`.
 - **No admin change.** Embed messages already land in the shipped admin chat-redaction surface.
 - **No new strings.** Reuses `chat_send`, `cta_close`, `chat_send_blocked`, `profile_action_user_unavailable`, `profile_action_failed` and `chat_shared_post_label`.

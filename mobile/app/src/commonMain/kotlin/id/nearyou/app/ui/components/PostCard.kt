@@ -33,10 +33,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import id.nearyou.resources.generated.resources.Res
+import id.nearyou.resources.generated.resources.chat_send
 import id.nearyou.resources.generated.resources.ic_more_vert
 import id.nearyou.resources.generated.resources.ic_post_like
 import id.nearyou.resources.generated.resources.ic_post_like_filled
 import id.nearyou.resources.generated.resources.ic_post_reply
+import id.nearyou.resources.generated.resources.ic_send
 import id.nearyou.resources.generated.resources.post_card_action_like
 import id.nearyou.resources.generated.resources.post_card_action_reply
 import id.nearyou.resources.generated.resources.post_card_like_state_liked
@@ -71,6 +73,10 @@ const val POST_CARD_LIKE_ACTION_TAG: String = "postCardLikeAction"
 
 /** Test tag on the reply affordance (icon + count — the reply-shortcut target on the action row). */
 const val POST_CARD_REPLY_ACTION_TAG: String = "postCardReplyAction"
+
+/** Test tag on the send ("Kirim pesan") affordance (`mobile-post-card-send-message`) — present only when
+ *  `onSendMessage` is supplied, so a test can assert it is absent without one. */
+const val POST_CARD_SEND_ACTION_TAG: String = "postCardSendAction"
 
 /** Test tag on the attached-image node (`image-attached-posts`) — present only when `imageUrl != null`,
  *  so a test can assert the image renders when supplied and is absent when null. */
@@ -136,15 +142,15 @@ data class PostCardModel(
  *   age, `bodySmall` / `primary`). Not its own tap target: the card tap opens the detail, where the
  *   label opens "Riwayat edit".
  * - The **action row** (`mobile-inline-post-actions`, frame 1): a reply affordance (icon +
- *   `reply_count` as ONE tappable unit → [onReplyShortcut]) and a like affordance (icon only —
- *   filled + `locationPin` when liked, outlined + muted otherwise → [onToggleLike]). Real controls:
- *   ripple, ≥48dp touch targets, `stringResource` contentDescriptions, and the liked state announced
- *   via `stateDescription` (never visual-only). NO numeric like count (the timeline wire carries
- *   none — the known frame-1 divergence) and NO send affordance (kirim pesan is the deferred chat
- *   hook — `mobile-post-card` § "Send-message card action is deferred", issue #238).
+ *   `reply_count` as ONE tappable unit → [onReplyShortcut]), the optional send affordance (outlined
+ *   `send` → [onSendMessage], rendered iff non-null — `mobile-post-card-send-message`; the host opens the
+ *   author's chat with this post pending) and a like affordance (icon only — filled + `locationPin` when
+ *   liked, outlined + muted otherwise → [onToggleLike]). Real controls: ripple, ≥48dp touch targets,
+ *   `stringResource` contentDescriptions, and the liked state announced via `stateDescription` (never
+ *   visual-only). NO numeric like count (the timeline wire carries none — the known frame-1 divergence).
  *
  * The whole card opens the detail ([onOpen]); the identity header (avatar + name + handle) opens the
- * author's profile ([onOpenProfile], `mobile-profile`); the two action-row affordances — plus the
+ * author's profile ([onOpenProfile], `mobile-profile`); the action-row affordances — plus the
  * optional overflow kebab (rendered iff at least one kebab action is supplied, a `DropdownMenu`
  * carrying "Hapus postingan" iff [onDelete] is non-null — mobile-post-deletion — then "Laporkan" iff
  * [onReport] is non-null — timeline-card-report-kebab — then "Blokir @{username}" iff [onBlock] is
@@ -166,6 +172,7 @@ fun PostCard(
     onReport: (() -> Unit)? = null,
     onBlock: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
+    onSendMessage: (() -> Unit)? = null,
 ) {
     OutlinedCard(
         onClick = onOpen,
@@ -257,10 +264,10 @@ fun PostCard(
                 )
             }
             // The action row per mockup frame 1 (mobile-inline-post-actions): reply affordance FIRST
-            // (icon + count, ONE tappable unit), then the like affordance. The mockup's middle `send`
-            // action is deliberately ABSENT (chat isn't built — the deferred requirement is the chat
-            // change's MODIFY hook, issue #238) and NO numeric like count is rendered (the timeline
-            // wire carries none). 20dp glyphs are dp intent; the touch targets are ≥48dp (M3 minimum).
+            // (icon + count, ONE tappable unit), the optional send affordance (mobile-post-card-send-message,
+            // only when the host supplies onSendMessage — no dead control), then the like affordance. NO
+            // numeric like count is rendered (the timeline wire carries none). 20dp glyphs are dp intent;
+            // the touch targets are ≥48dp (M3 minimum).
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -297,6 +304,7 @@ fun PostCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                if (onSendMessage != null) SendAffordance(onSendMessage)
                 // Like affordance: filled brand-tinted heart when liked, muted outlined otherwise. The
                 // toggled state is announced via stateDescription (not visual-only); the glyph itself
                 // stays decorative (the affordance node carries the accessible label + state).
@@ -346,6 +354,30 @@ fun PostCard(
                 }
             }
         }
+    }
+}
+
+/** The frame-1 `send` ("kirim pesan") affordance: the muted outlined glyph in the like affordance's ≥48dp,
+ *  small-rounded ripple box. The glyph is decorative; the box carries the `chat_send` label. */
+@Composable
+private fun SendAffordance(onSendMessage: () -> Unit) {
+    val description = stringResource(Res.string.chat_send)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+            Modifier
+                .testTag(POST_CARD_SEND_ACTION_TAG)
+                .clip(MaterialTheme.shapes.small)
+                .clickable(onClick = onSendMessage)
+                .minimumInteractiveComponentSize()
+                .semantics { contentDescription = description },
+    ) {
+        Icon(
+            painter = painterResource(Res.drawable.ic_send),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 

@@ -5,6 +5,7 @@ import id.nearyou.app.chat.ChatMessageDto
 import id.nearyou.app.chat.ChatThreadOutcome
 import id.nearyou.app.chat.FakeChatFlow
 import id.nearyou.app.chat.FakeChatRealtimeSubscriber
+import id.nearyou.app.chat.PendingPostEmbed
 import id.nearyou.app.chat.SendOutcome
 import id.nearyou.app.chat.ViewerIdProvider
 import id.nearyou.app.data.report.FakeReportSubmitter
@@ -102,6 +103,7 @@ class ChatThreadViewModelTest {
         postEditFlow: FakePostEditFlow = FakePostEditFlow(),
         deletedPostIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
         viewerIdProvider: ViewerIdProvider = ViewerIdProvider { VIEWER },
+        pendingEmbed: PendingPostEmbed? = null,
     ) = ChatThreadViewModel(
         conversationId = CONV,
         flow = flow,
@@ -112,6 +114,7 @@ class ChatThreadViewModelTest {
         nowIso = { "2026-06-01T12:00:00Z" },
         resubscribeDelayMillis = 3000L,
         deletedPostIds = deletedPostIds,
+        pendingEmbed = pendingEmbed,
     )
 
     private fun test(block: suspend TestScope.() -> Unit) =
@@ -946,6 +949,110 @@ class ChatThreadViewModelTest {
             assertTrue(m1.hasEmbeddedPost, "the snapshot still renders")
             assertEquals(POST_B, viewModel.rows.value.first { it.id == "m2" }.embeddedPostId, "other cards are untouched")
             assertEquals(loads, flow.loadHistoryCount, "no REST resync")
+            viewModel.tearDown()
+        }
+
+    // ---- mobile-post-card-send-message: the pending post embed ----
+
+    private val pending = PendingPostEmbed(POST_A, snapshot())
+
+    @Test
+    fun sendWithTextCarriesThePendingEmbed_theOptimisticRowShowsTheCard_andSentClearsIt() =
+        test {
+            val gate = CompletableDeferred<Unit>()
+            val sent = dto(SERVER_MSG, sender = VIEWER, content = "Halo").copy(embeddedPostId = POST_A, embeddedPostSnapshot = snapshot())
+            val flow = FakeChatFlow(sendOutcome = SendOutcome.Sent(sent), sendGate = gate)
+            val viewModel = vm(flow, FakeChatRealtimeSubscriber(), pendingEmbed = pending)
+            advanceUntilIdle()
+            assertEquals(pending, viewModel.pendingEmbed.value)
+
+            viewModel.send("Halo")
+            advanceUntilIdle()
+
+            assertEquals(listOf<String?>("Halo"), flow.sentContents)
+            assertEquals(listOf<String?>(POST_A), flow.sentEmbeddedPostIds)
+            val optimistic = viewModel.rows.value.single()
+            assertEquals(snapshot(), optimistic.embeddedPostSnapshot, "the optimistic bubble renders the card at once")
+            assertEquals(POST_A, optimistic.embeddedPostId)
+            assertEquals(pending, viewModel.pendingEmbed.value, "the embed stays pending until the send resolves")
+
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertNull(viewModel.pendingEmbed.value, "Sent clears the pending embed")
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun blankInputWithAPendingEmbedSendsAnEmbedOnlyMessage() =
+        test {
+            val flow = FakeChatFlow()
+            val viewModel = vm(flow, FakeChatRealtimeSubscriber(), pendingEmbed = pending)
+            advanceUntilIdle()
+
+            viewModel.send("   ")
+            advanceUntilIdle()
+
+            assertEquals(listOf<String?>(null), flow.sentContents, "blank text is not sent as content")
+            assertEquals(listOf<String?>(POST_A), flow.sentEmbeddedPostIds)
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun dismissingThePendingEmbedDropsItFromTheNextSend() =
+        test {
+            val flow = FakeChatFlow()
+            val viewModel = vm(flow, FakeChatRealtimeSubscriber(), pendingEmbed = pending)
+            advanceUntilIdle()
+
+            viewModel.dismissPendingEmbed()
+            assertNull(viewModel.pendingEmbed.value)
+            viewModel.send("   ")
+            advanceUntilIdle()
+            assertEquals(0, flow.sendCount, "without the embed a blank send is rejected again")
+            viewModel.send("Halo")
+            advanceUntilIdle()
+
+            assertEquals(listOf<String?>("Halo"), flow.sentContents)
+            assertEquals(listOf<String?>(null), flow.sentEmbeddedPostIds)
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun aFailedSendKeepsThePendingEmbedForTheRetry() =
+        test {
+            for (outcome in listOf(SendOutcome.NetworkError, SendOutcome.Blocked, SendOutcome.RateLimited(60))) {
+                val flow = FakeChatFlow(sendOutcome = outcome)
+                val viewModel = vm(flow, FakeChatRealtimeSubscriber(), pendingEmbed = pending)
+                advanceUntilIdle()
+
+                viewModel.send("Halo")
+                advanceUntilIdle()
+                assertEquals(pending, viewModel.pendingEmbed.value, "$outcome keeps the embed")
+                viewModel.clearSendOutcome()
+                viewModel.send("Halo")
+                advanceUntilIdle()
+
+                assertEquals(listOf<String?>(POST_A, POST_A), flow.sentEmbeddedPostIds, "$outcome: the retry carries the post again")
+                viewModel.tearDown()
+            }
+        }
+
+    @Test
+    fun aThreadWithoutAPendingEmbedSendsPlainText() =
+        test {
+            val flow = FakeChatFlow()
+            val viewModel = vm(flow, FakeChatRealtimeSubscriber())
+            advanceUntilIdle()
+            assertNull(viewModel.pendingEmbed.value)
+
+            viewModel.send("   ")
+            advanceUntilIdle()
+            assertEquals(0, flow.sendCount, "blank input stays rejected")
+            viewModel.send("Halo")
+            advanceUntilIdle()
+
+            assertEquals(listOf<String?>("Halo"), flow.sentContents)
+            assertEquals(listOf<String?>(null), flow.sentEmbeddedPostIds)
             viewModel.tearDown()
         }
 }
