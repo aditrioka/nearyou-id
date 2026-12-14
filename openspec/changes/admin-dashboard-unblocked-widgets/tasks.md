@@ -40,6 +40,7 @@
 - [x] 4.11 Template + format: Premium card, "No billing event" row only when present, growth row only when present, `growthPerDay` signs
 - [x] 4.12 Route over `admin_app`: Premium card and growth row render (proves the grant line)
 - [ ] 4.13 Review fixes: a soft-deleted user is excluded from DAU/MAU; the Premium split orders by event time (an out-of-order webhook does not flip a user)
+- [ ] 4.14 Logout (`auth-session` MODIFIED, operator-approved): a token used inside the overlap is still revoked; one used past it is left, the reuse count is unchanged, and a later replay still revokes the family and bumps `token_version`
 
 ## 5. Docs
 

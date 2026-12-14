@@ -396,12 +396,12 @@ class AdminIndexStatsRepository(
         // Reuse-detection families (design D3). RefreshTokenService.rotate's reuse branch
         // is the ONLY caller of revokeFamily, and it fires on a row whose first use
         // (used_at, kept by markUsed's COALESCE) is older than the overlap window;
-        // sign-out's single-row revoke hits the current, unused token (used_at NULL).
+        // sign-out (revokeSingle) never revokes a row used more than the overlap ago.
         // So "a used row revoked after used_at + overlap" is exactly a reuse event; one
         // revoked family can hold several used rows, hence DISTINCT family_id.
         // Binds: 1 = window start, 2 = REFRESH_OVERLAP_SECONDS.
         // ponytail: derived from the revoke trace, exact only while revokeFamily is reuse-only and
-        // sign-out revokes unused rows; a new writer that revokes used rows inflates it. Upgrade:
+        // sign-out skips rows used past the overlap; a new writer that revokes them inflates it. Upgrade:
         // a refresh_tokens.revoked_reason column (migration) — see RefreshTokenRepository KDoc.
         const val SQL_TOKEN_REUSE_FAMILIES =
             "SELECT COUNT(DISTINCT family_id) FROM refresh_tokens " +

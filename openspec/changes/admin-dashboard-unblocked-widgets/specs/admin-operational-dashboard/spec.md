@@ -245,7 +245,7 @@ A family counts when it has a `refresh_tokens` row that meets all of these condi
 
 Each family SHALL count at most once.
 
-A token revoked by sign-out SHALL NOT be counted: sign-out revokes the current, unused token.
+A token revoked by sign-out SHALL NOT be counted: sign-out never revokes a token first used more than the overlap window ago (`auth-session` § Logout endpoints), and a sign-out revoke of a token used inside the window lands within it.
 
 The widget SHALL render only the count. It SHALL NOT render any user id, family id, IP hash, user agent or token material.
 

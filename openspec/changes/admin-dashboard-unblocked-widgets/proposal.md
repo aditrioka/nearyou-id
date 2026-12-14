@@ -21,6 +21,7 @@ Everything else in the cluster stays deferred, and #303 stays open as its tracke
 - **Deferred requirement narrowed.** The deferred-cluster requirement is MODIFIED: DAU/MAU, health check, token reuse, the subscription breakdown and the DB-size trend are removed from the cluster, and the stated reason for each remaining item is updated. Its negative guard now names the tables that exist but must not be queried (`granted_entitlements`, `csam_detection_archive`).
 - **Index requirement updated.** The index requirement's scenario lists the new widgets.
 - **Cross-reference.** `RefreshTokenRepository.revokeFamily` / `revoke` KDoc gets a pointer to the dashboard count, so a future writer that revokes used rows knows it changes the metric.
+- **Logout leaves a stale token unrevoked (review finding, operator-approved 2026-12-14).** `POST /api/v1/auth/logout` presenting a token first used more than 30 s ago no longer revokes it. Such a token can no longer rotate, and a later replay still trips reuse detection. Without this, a stale-token logout looked like a reuse and inflated the count.
 
 ## Capabilities
 
@@ -32,6 +33,7 @@ Everything else in the cluster stays deferred, and #303 stays open as its tracke
 
 - `admin-operational-dashboard`: four widgets are ADDED (health check, active users, token reuse, Premium). The index, database-size and deferred-cluster requirements are MODIFIED.
 - `scheduled-retention-cleanup`: ADDED, each run records the day's database size (fail-soft; response body and log line unchanged).
+- `auth-session`: the "Logout endpoints" requirement is MODIFIED; a token used past the overlap window is left unrevoked.
 
 ## Impact
 
@@ -43,6 +45,8 @@ Everything else in the cluster stays deferred, and #303 stays open as its tracke
   - `health/HealthRoutes.kt`: the probe runner becomes `internal` so the admin module reuses it.
   - `admin/AdminModule.kt` and `Application.kt`: wiring.
   - `RefreshTokenRepository` (interface): a KDoc pointer only.
+  - `auth/session/RefreshTokenService.kt`: `revokeSingle` skips a token used past the overlap window.
+- **Docs:** `docs/05` § session table notes the logout rule; `docs/07` and `docs/11` § 3.1 cover the snapshot step.
 - **Database:** `V49__db_size_snapshots.sql` (one table, no backfill). `dev/scripts/admin-app-grants.sql` gains `GRANT SELECT ON db_size_snapshots TO admin_app`. `admin_app` already holds SELECT on `refresh_tokens`, `users` and `subscription_events`.
 - **Operator step (staging):** after the deploy, re-run `dev/scripts/provision-admin-app-staging.sh` to apply the new grant. Until then the growth row is omitted and nothing else changes.
 - **Invariants:**

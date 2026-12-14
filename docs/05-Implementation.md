@@ -153,7 +153,7 @@ Instant global revocation: JWT carries `token_version`; every authenticated requ
 
 | Use Case | Action | Latency |
 |----------|--------|---------|
-| Logout single device | Revoke refresh token row + delete the device's `user_fcm_tokens` row (optional `fcm_token` in the request) | ≤15 min (access token expires naturally — deliberate: no `token_version` bump so other devices stay signed in); pushes to the device stop immediately |
+| Logout single device | Revoke refresh token row (a token first used more than 30 s ago is left as is: it can no longer rotate, and a replay still trips reuse detection) + delete the device's `user_fcm_tokens` row (optional `fcm_token` in the request) | ≤15 min (access token expires naturally — deliberate: no `token_version` bump so other devices stay signed in); pushes to the device stop immediately |
 | Log out of all devices | ONE transaction: delete all refresh tokens + increment token_version + delete ALL `user_fcm_tokens` rows; invalidate cache | Instant (≤5 min cache); all pushes stop immediately |
 | Ban / suspend / delete account | Update flag + increment token_version + delete tokens | Instant |
 | Refresh token reuse detected | Revoke family + increment + force re-auth | Instant |

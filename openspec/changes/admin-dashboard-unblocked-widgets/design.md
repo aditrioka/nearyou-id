@@ -52,15 +52,17 @@ The card is titled **Active users** and its rows read **DAU · 24 h** and **MAU 
 
 `// ponytail:` `refresh_tokens` has no `created_at` index, so this is one seq scan per dashboard load over about 31 days of session rows. Staging is tiny. Add a `created_at` index when production row counts make the page slow.
 
-### D3 — Token-reuse hits are derived from the revoke trace, exact under today's writers
+### D3 — Token-reuse hits are derived from the revoke trace, made exact by a logout fix
 
-Reuse detection (`RefreshTokenService.rotate`) calls `revokeFamily` when a row whose `used_at` is set is presented more than `REFRESH_OVERLAP_SECONDS` (30 s) after its first use. `revokeFamily` is its **only** caller. The other revoke writer, logout's `revoke(id)`, revokes the presented current token, whose `used_at` is NULL. `markUsed` keeps the first use (`used_at = COALESCE(used_at, ?)`).
+Reuse detection (`RefreshTokenService.rotate`) calls `revokeFamily` when a row whose `used_at` is set is presented more than `REFRESH_OVERLAP_SECONDS` (30 s) after its first use. `revokeFamily` is its **only** caller. `markUsed` keeps the first use (`used_at = COALESCE(used_at, ?)`).
+
+The other revoke writer, logout's `revoke(id)`, revoked whatever token the client presented. The first draft assumed that was always the current, unused token. Review found otherwise: a logout presenting a stale token (already rotated more than 30 s earlier, e.g. after a lost rotation response) left the same trace as a reuse. Any signed-in user could also inflate the count on purpose: sign in, rotate, wait 31 s, log out with the old token. The operator chose to fix the writer (2026-12-14). `RefreshTokenService.revokeSingle` now leaves a token first used more than 30 s ago unrevoked (`auth-session` MODIFIED). Such a token can no longer rotate, so nothing is lost. Leaving it unrevoked keeps reuse detection armed: a later replay still revokes the family and bumps `token_version`, where before it was silently rejected as already revoked. A token used inside the overlap is still revoked, and that revoke lands within 30 s of `used_at`, which the count excludes.
 
 So a reuse event is exactly a family with a row matching: `used_at IS NOT NULL AND revoked_at > used_at + 30 s`. The widget counts `COUNT(DISTINCT family_id)` with `revoked_at` ≥ now − 24 h. Several used rows in one revoked family count once, and a replay of an already-revoked family is rejected before any new revoke, so it cannot count twice.
 
 The 30 s is bound from the `REFRESH_OVERLAP_SECONDS` constant, not re-typed.
 
-**Guard.** A test seeds a logout-revoked unused token, which must not count, and a reuse-revoked three-row family, which counts as 1. The KDoc on `revokeFamily` / `revoke` points at this count. That KDoc is the review hook if a future change, such as a "sign out everywhere", starts revoking used rows. That change would then add a `revoked_reason` column.
+**Guard.** A test seeds a logout-revoked unused token, which must not count, and a reuse-revoked three-row family, which counts as 1. A logout test drives the real flow: logout with a stale token leaves the count unchanged, and the later replay trips reuse detection and adds 1. The KDoc on `revokeFamily` / `revoke` points at this count. That KDoc is the review hook if a future change, such as a "sign out everywhere", starts revoking used rows. That change would then add a `revoked_reason` column.
 
 **Rejected now:** adding `revoked_reason`, or a `security_events` table. Either means a migration plus a write-path change in auth, to record something the trace already identifies exactly.
 
@@ -131,7 +133,7 @@ No retention sweep. One row a day is about 365 rows a year, with no personal dat
 ## Risks / Trade-offs
 
 - **DAU/MAU is a proxy.** Mitigated by the label and caption (D2). Guest browsing is not counted, which is correct because the count covers authenticated users.
-- **The token-reuse count can drift if a future writer revokes used rows.** Mitigated by the KDoc pointer and the logout-exclusion test (D3).
+- **The token-reuse count can drift if a future writer revokes used rows.** Mitigated by the KDoc pointer, the logout-exclusion test and the stale-token logout test (D3).
 - **Dashboard latency now includes the Supabase probe** (up to 1.5 s, usually under 0.5 s warm). It is capped at 2 s, and the dashboard is a solo-operator page.
 - **Two seq scans over `refresh_tokens` per load.** Fine at staging scale. The upgrade path is in D2.
 - **The Premium split follows the latest event, not the entitlement window.** See the ceiling noted in D6.
