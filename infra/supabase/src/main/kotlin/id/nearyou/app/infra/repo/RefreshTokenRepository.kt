@@ -27,11 +27,23 @@ interface RefreshTokenRepository {
         usedAt: Instant,
     )
 
+    /**
+     * Single-row revoke (sign-out of the presented, current token). Keep it to unused
+     * rows: the admin dashboard's token-reuse count (`AdminIndexStatsRepository`,
+     * admin-operational-dashboard design D3) reads "a used row revoked after the
+     * overlap window" as a reuse event.
+     */
     fun revoke(
         id: UUID,
         revokedAt: Instant,
     )
 
+    /**
+     * Family-wide revoke. Its only caller is reuse detection (`RefreshTokenService.rotate`),
+     * which the admin dashboard's token-reuse count relies on (design D3). A new caller
+     * that revokes used rows for another reason must give the count its own signal
+     * (e.g. a `revoked_reason` column) in the same change.
+     */
     fun revokeFamily(
         familyId: UUID,
         revokedAt: Instant,

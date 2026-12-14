@@ -5,6 +5,13 @@ import id.nearyou.app.admin.auth.AdminAuthProvider
 import id.nearyou.app.admin.auth.AdminAuthTestSupport
 import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import id.nearyou.app.admin.moderation.UserModerationTestSupport
+import id.nearyou.app.core.domain.health.PostgresProbe
+import id.nearyou.app.core.domain.health.ProbeError
+import id.nearyou.app.core.domain.health.ProbeResult
+import id.nearyou.app.core.domain.health.RedisProbe
+import id.nearyou.app.core.domain.health.SupabaseRealtimeProbe
+import id.nearyou.app.health.HealthCheck
+import id.nearyou.app.health.runReadyProbes
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
@@ -16,6 +23,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import java.sql.Timestamp
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import javax.sql.DataSource
@@ -261,6 +269,65 @@ class AdminIndexStatsRouteTest : StringSpec({
             (res.headers[HttpHeaders.Location]?.contains("/admin/login") ?: false) shouldBe true
         }
     }
+
+    "a failing probe degrades the health card, not the page, and the page writes nothing" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val auditBefore = auditCount(dataSource)
+        val ok = ProbeResult(ok = true, latencyMs = 3)
+        val readiness: suspend () -> List<HealthCheck> = {
+            runReadyProbes(
+                postgresProbe = object : PostgresProbe {
+                    override suspend fun probe(timeout: Duration) = ok
+                },
+                redisProbe = object : RedisProbe {
+                    override suspend fun ping(timeout: Duration) = ok
+                },
+                supabaseProbe = object : SupabaseRealtimeProbe {
+                    override suspend fun ping(timeout: Duration) = ProbeResult(ok = false, latencyMs = 1500, error = ProbeError.TIMEOUT)
+                },
+            )
+        }
+
+        AdminAuthTestSupport.withAdminApp(dataSource, readinessCheck = readiness) { client ->
+            val res =
+                client.get("/admin/") {
+                    header(HttpHeaders.Cookie, "${AdminAuthProvider.COOKIE_NAME}=$token")
+                }
+            res.status shouldBe HttpStatusCode.OK
+            val body = res.bodyAsText()
+            body shouldContain "<span class=\"st err\">DEGRADED</span>"
+            body shouldContain "<dt>postgres</dt><dd>ok · 3 ms</dd>"
+            body shouldContain "<dt>redis</dt><dd>ok · 3 ms</dd>"
+            body shouldContain "<dt>supabase_realtime</dt><dd>timeout</dd>"
+            body shouldContain "Active users"
+            body shouldContain "Token reuse"
+        }
+        auditCount(dataSource) shouldBe auditBefore
+    }
+
+    "an all-ok probe run shows ALL GREEN; no runner omits the card" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val green: suspend () -> List<HealthCheck> = {
+            listOf("postgres", "redis", "supabase_realtime").map { HealthCheck(it, ok = true, latencyMs = 1) }
+        }
+
+        AdminAuthTestSupport.withAdminApp(dataSource, readinessCheck = green) { client ->
+            val body =
+                client.get("/admin/") {
+                    header(HttpHeaders.Cookie, "${AdminAuthProvider.COOKIE_NAME}=$token")
+                }.bodyAsText()
+            body shouldContain "<span class=\"st ok\">ALL GREEN</span>"
+        }
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body =
+                client.get("/admin/") {
+                    header(HttpHeaders.Cookie, "${AdminAuthProvider.COOKIE_NAME}=$token")
+                }.bodyAsText()
+            body shouldNotContain "Health check"
+        }
+    }
 })
 
 private fun auditRowCount(dataSource: DataSource): Long =
@@ -378,3 +445,13 @@ private fun seedAudit(
         }
     }
 }
+
+private fun auditCount(dataSource: DataSource): Long =
+    dataSource.connection.use { conn ->
+        conn.prepareStatement("SELECT COUNT(*) FROM admin_actions_log").use { ps ->
+            ps.executeQuery().use { rs ->
+                rs.next()
+                rs.getLong(1)
+            }
+        }
+    }

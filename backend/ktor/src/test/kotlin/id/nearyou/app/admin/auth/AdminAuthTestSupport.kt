@@ -363,6 +363,8 @@ object AdminAuthTestSupport {
         environmentName: String = TEST_ENVIRONMENT_NAME,
         // The production per-request log line (CallLogging), for log-leak tests.
         callLogging: Boolean = false,
+        // The dashboard health-check card's probe runner; the default (no checks) omits the card.
+        readinessCheck: suspend () -> List<id.nearyou.app.health.HealthCheck> = { emptyList() },
         block: suspend ApplicationTestBuilder.(client: HttpClient) -> Unit,
     ) {
         testApplication {
@@ -410,6 +412,7 @@ object AdminAuthTestSupport {
                     csamMetadataEncryptor = csamEncryptor,
                     csamDetectionService = csamService,
                     dataExportProcessor = exportProcessor,
+                    readinessCheck = readinessCheck,
                 )
             }
             val client = createClient { followRedirects = false }

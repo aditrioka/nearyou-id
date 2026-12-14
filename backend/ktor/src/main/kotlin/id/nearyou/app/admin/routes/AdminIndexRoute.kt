@@ -1,5 +1,7 @@
 package id.nearyou.app.admin.routes
 
+import id.nearyou.app.core.domain.health.ProbeError
+import id.nearyou.app.health.HealthCheck
 import io.ktor.server.application.call
 import io.ktor.server.pebble.PebbleContent
 import io.ktor.server.response.respond
@@ -21,17 +23,21 @@ import java.util.Locale
  * spec): the greeting + three quick-link stat cards retained from frame 2
  * (`admin-panel-scaffold` Req "Scaffold landing renders greeting and live stat
  * cards"), plus the operational widgets — posts/signups/reports volume with
- * per-hour sparklines, top active cities, database size — and the CSRF info
+ * per-hour sparklines, top active cities, database size, active users (DAU /
+ * MAU), the health-check card and the token-reuse count — and the CSRF info
  * banner. The shell model (CSRF token, identity box, env chip, page title)
  * comes from [AdminLayout.putShellModel].
  */
 fun Route.adminIndex(
     layout: AdminLayout,
     statsRepository: AdminIndexStatsRepository,
+    readinessCheck: suspend () -> List<HealthCheck> = { emptyList() },
     clock: () -> Instant = Instant::now,
 ) {
     get("/") {
         val stats = statsRepository.load()
+        // ponytail: probes run after the stats load (≤2 s cap); run them concurrently if page latency matters.
+        val health = readinessCheck()
         val model =
             buildMap<String, Any> {
                 layout.putShellModel(call, this, pageTitle = "Dashboard", activePath = "/admin/")
@@ -58,10 +64,33 @@ fun Route.adminIndex(
                 val dbSizeBytes = stats.dbSizeBytes
                 put("dbSizePresent", dbSizeBytes != null)
                 if (dbSizeBytes != null) put("dbSize", humanBytes(dbSizeBytes))
+                put("activeUsers24h", stats.activeUsers24h)
+                put("activeUsers30d", stats.activeUsers30d)
+                put("tokenReuse24h", stats.tokenReuseFamilies24h)
+                put("healthPresent", health.isNotEmpty())
+                put("healthAllOk", health.all { it.ok })
+                put("healthChecks", health.map(::healthRow))
             }
         call.respond(PebbleContent("index.peb", model = model))
     }
 }
+
+/**
+ * One health-check card row: the probe name + `ok · N ms`, or the probe's error code
+ * (the fixed `ProbeError` vocabulary, never an exception message).
+ */
+data class HealthRow(
+    val name: String,
+    val ok: Boolean,
+    val detail: String,
+)
+
+internal fun healthRow(check: HealthCheck): HealthRow =
+    HealthRow(
+        name = check.name,
+        ok = check.ok,
+        detail = if (check.ok) "ok · ${check.latencyMs} ms" else check.error ?: ProbeError.UNKNOWN,
+    )
 
 /** Placeholder for empty-state secondary slots (spec: zero counts render with `—`). */
 private const val EMPTY_SLOT = "—"

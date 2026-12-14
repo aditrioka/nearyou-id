@@ -42,18 +42,20 @@ Operational widgets SHALL be deferred, SHALL NOT be rendered, and their sources 
 
 The deferred cluster is:
 
-| Widget | Reason |
+Each widget names its blocker category per `docs/12` §3: (a) operator-held input, (b) upstream or external dependency, (c) operator product decision. Decision 2026-12-03 is recorded on gate tracker #556.
+
+| Widget | Blocker |
 |---|---|
-| Sentry error-rate embed | External; needs a Sentry API credential and client |
-| Amplitude funnel embed | Analytics scope cut |
-| Anomaly spike-alert banner | Its rule is per-user image delivery vs baseline; images scope cut, no source |
-| Subscription paid-vs-referral breakdown | Payments scope cut |
-| Realtime cost per MAU | External production-billing metric |
-| Attestation failure rate | Attestation scope cut |
-| CSAM detection events | Images scope cut |
-| RevenueCat webhook signature-fail count | Payments scope cut; log line only |
-| Resend email delivery rate | No Resend integration |
-| Database-size historical trend | Needs a snapshot table |
+| Sentry error-rate embed | (a) a Sentry API credential the operator must issue, plus a client to read it |
+| Amplitude funnel embed | (c) analytics scope cut, 2026-12-03 |
+| Anomaly spike-alert banner | (b) its rule is per-user image delivery vs baseline; image upload is not built (scope cut 2026-12-03) |
+| Subscription paid-vs-referral breakdown | (c) payments scope cut, 2026-12-03 |
+| Realtime cost per MAU | (b) Supabase production billing metric, external |
+| Attestation failure rate | (c) attestation scope cut, 2026-12-03 |
+| CSAM detection events | (b) rows come only from image upload, which is not built (scope cut 2026-12-03) |
+| RevenueCat webhook signature-fail count | (c) payments scope cut, 2026-12-03 (the failure is a log line only today) |
+| Resend email delivery rate | (b) no Resend integration exists |
+| Database-size historical trend | (c) pending the operator: it needs a snapshot table, a migration |
 
 While these widgets are deferred, the dashboard SHALL NOT query `subscription_events`, `granted_entitlements` or `csam_detection_archive`, even though those tables exist.
 

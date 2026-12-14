@@ -7,6 +7,9 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldNotContain
+import java.lang.reflect.Proxy
+import java.sql.Connection
 import java.sql.Timestamp
 import java.time.Instant
 import java.time.LocalDate
@@ -135,7 +138,139 @@ class AdminIndexStatsRepositoryTest : StringSpec({
         size.shouldNotBeNull()
         (size > 0L) shouldBe true
     }
+
+    fun token(
+        userId: UUID,
+        createdAt: Instant,
+        familyId: UUID = UUID.randomUUID(),
+        usedAt: Instant? = null,
+        revokedAt: Instant? = null,
+    ) = seedRefreshToken(dataSource, userId, familyId, createdAt, usedAt, revokedAt)
+
+    "active users count a user with several rotations once (DAU 1, MAU 2)" {
+        val active = user()
+        val family = UUID.randomUUID()
+        repeat(3) { token(active, fixedNow.minusSeconds(3600L * (it + 1)), familyId = family) }
+        token(user(), fixedNow.minusSeconds(10L * 24 * 3600))
+
+        val stats = repo.load()
+        stats.activeUsers24h shouldBe 1L
+        stats.activeUsers30d shouldBe 2L
+    }
+
+    "active users exclude a row issued 31 days ago" {
+        token(user(), fixedNow.minusSeconds(31L * 24 * 3600))
+
+        val stats = repo.load()
+        stats.activeUsers24h shouldBe 0L
+        stats.activeUsers30d shouldBe 0L
+    }
+
+    "active users and token reuse render zero with no rows in the window" {
+        val stats = repo.load()
+        stats.activeUsers24h shouldBe 0L
+        stats.activeUsers30d shouldBe 0L
+        stats.tokenReuseFamilies24h shouldBe 0L
+    }
+
+    "a reuse-revoked three-row family counts once" {
+        // Shape revokeFamily leaves: two used rows + the current unused one, all
+        // revoked together 2 min after the reused row's first use, 1 h ago.
+        val owner = user()
+        val family = UUID.randomUUID()
+        val revokedAt = fixedNow.minusSeconds(3600)
+        val t0 = revokedAt.minusSeconds(3 * 3600)
+        token(owner, t0, family, usedAt = revokedAt.minusSeconds(120), revokedAt = revokedAt)
+        token(owner, t0.plusSeconds(900), family, usedAt = revokedAt.minusSeconds(60), revokedAt = revokedAt)
+        token(owner, t0.plusSeconds(1800), family, revokedAt = revokedAt)
+
+        repo.load().tokenReuseFamilies24h shouldBe 1L
+    }
+
+    "a sign-out revoke of the current unused token is not a reuse" {
+        val owner = user()
+        val family = UUID.randomUUID()
+        val t0 = fixedNow.minusSeconds(5 * 3600)
+        token(owner, t0, family, usedAt = t0.plusSeconds(900)) // rotated, never revoked
+        token(owner, t0.plusSeconds(900), family, revokedAt = fixedNow.minusSeconds(3600)) // sign-out
+
+        repo.load().tokenReuseFamilies24h shouldBe 0L
+    }
+
+    "a reuse revoked 25 h ago is outside the window" {
+        val owner = user()
+        val revokedAt = fixedNow.minusSeconds(25 * 3600)
+        token(owner, revokedAt.minusSeconds(3600), usedAt = revokedAt.minusSeconds(120), revokedAt = revokedAt)
+
+        repo.load().tokenReuseFamilies24h shouldBe 0L
+    }
+
+    "a use revoked inside the overlap window is not a reuse" {
+        // Overlap bound comes from REFRESH_OVERLAP_SECONDS (30 s): rotate() only
+        // revokes the family once the first use is older than that.
+        val owner = user()
+        val revokedAt = fixedNow.minusSeconds(3600)
+        token(owner, revokedAt.minusSeconds(3600), usedAt = revokedAt.minusSeconds(10), revokedAt = revokedAt)
+
+        repo.load().tokenReuseFamilies24h shouldBe 0L
+    }
+
+    "the dashboard queries none of the deferred-cluster tables" {
+        // Spec negative guard: these tables exist, but their widgets stay deferred (#303).
+        val seen = mutableListOf<String>()
+        AdminIndexStatsRepository(recordingDataSource(dataSource, seen), clock = { fixedNow }).load()
+
+        seen.isNotEmpty() shouldBe true
+        seen.forEach { sql ->
+            listOf("subscription_events", "granted_entitlements", "csam_detection_archive")
+                .forEach { table -> sql shouldNotContain table }
+        }
+    }
 })
+
+/** A DataSource whose connections record every `prepareStatement` SQL string into [seen]. */
+private fun recordingDataSource(
+    delegate: DataSource,
+    seen: MutableList<String>,
+): DataSource =
+    Proxy.newProxyInstance(DataSource::class.java.classLoader, arrayOf(DataSource::class.java)) { _, method, args ->
+        val result = method.invoke(delegate, *(args ?: emptyArray()))
+        if (method.name != "getConnection") return@newProxyInstance result
+        val conn = result as Connection
+        Proxy.newProxyInstance(Connection::class.java.classLoader, arrayOf(Connection::class.java)) { _, m, a ->
+            if (m.name == "prepareStatement") seen += a[0] as String
+            m.invoke(conn, *(a ?: emptyArray()))
+        }
+    } as DataSource
+
+private fun seedRefreshToken(
+    dataSource: DataSource,
+    userId: UUID,
+    familyId: UUID,
+    createdAt: Instant,
+    usedAt: Instant?,
+    revokedAt: Instant?,
+) {
+    dataSource.connection.use { conn ->
+        conn.prepareStatement(
+            """
+            INSERT INTO refresh_tokens (id, family_id, user_id, token_hash, created_at, used_at, last_used_at, revoked_at, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+        ).use { ps ->
+            ps.setObject(1, UUID.randomUUID())
+            ps.setObject(2, familyId)
+            ps.setObject(3, userId)
+            ps.setString(4, "dash-rt-${UUID.randomUUID()}")
+            ps.setTimestamp(5, Timestamp.from(createdAt))
+            ps.setTimestamp(6, usedAt?.let(Timestamp::from))
+            ps.setTimestamp(7, usedAt?.let(Timestamp::from))
+            ps.setTimestamp(8, revokedAt?.let(Timestamp::from))
+            ps.setTimestamp(9, Timestamp.from(createdAt.plusSeconds(30L * 24 * 3600)))
+            ps.executeUpdate()
+        }
+    }
+}
 
 private fun seedUser(
     dataSource: DataSource,
@@ -269,6 +404,13 @@ private fun cleanup(
         rejectedHashes.forEach { h ->
             conn.prepareStatement("DELETE FROM rejected_identifiers WHERE identifier_hash = ?").use { ps ->
                 ps.setString(1, h)
+                ps.executeUpdate()
+            }
+        }
+        // refresh_tokens.user_id references users (no ON DELETE) → delete first.
+        userIds.forEach { id ->
+            conn.prepareStatement("DELETE FROM refresh_tokens WHERE user_id = ?").use { ps ->
+                ps.setObject(1, id)
                 ps.executeUpdate()
             }
         }

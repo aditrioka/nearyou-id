@@ -100,6 +100,7 @@ import id.nearyou.app.guard.installContentLengthGuard
 import id.nearyou.app.health.JdbcPostgresProbe
 import id.nearyou.app.health.KtorSupabaseRealtimeProbe
 import id.nearyou.app.health.healthRoutes
+import id.nearyou.app.health.runReadyProbes
 import id.nearyou.app.image.ImageUploadFlagGate
 import id.nearyou.app.image.ImageUploadRateLimiter
 import id.nearyou.app.image.ImageUploadService
@@ -1490,6 +1491,9 @@ fun Application.module() {
         // so the Data Export Queue trigger (admin-data-export-queue) re-runs an export
         // through the EXACT producer single-request pipeline (design D1 — one export path).
         dataExportProcessor = dataExportWorker,
+        // The dashboard's health-check card runs the SAME probes, budgets and cap as
+        // /health/ready, in-process (admin-operational-dashboard design D1).
+        readinessCheck = { runReadyProbes(postgresProbe, redisProbe, supabaseProbe) },
     )
 
     // Boot-time moderation-list prime (per `### Requirement: Boot-time loader prime

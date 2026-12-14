@@ -1,6 +1,7 @@
 package id.nearyou.app.admin.routes
 
 import id.nearyou.app.admin.moderationqueue.ModerationQueueListRepository
+import id.nearyou.app.auth.session.REFRESH_OVERLAP_SECONDS
 import java.sql.Connection
 import java.sql.Timestamp
 import java.time.Instant
@@ -80,12 +81,19 @@ class AdminIndexStatsRepository(
         val topCities: List<CityCount>,
         /** Current DB size in bytes; null when `pg_database_size` is unavailable to the role. */
         val dbSizeBytes: Long?,
+        /** Distinct users with a `refresh_tokens` row issued in the last 24 h (sign-in or refresh). */
+        val activeUsers24h: Long,
+        /** Same over the last 30 days. */
+        val activeUsers30d: Long,
+        /** Refresh-token families revoked by reuse detection in the last 24 h. */
+        val tokenReuseFamilies24h: Long,
     )
 
     fun load(): IndexStats {
         val now = clock()
         val last24hStart = now.minusSeconds(24L * 60 * 60)
         val last7dStart = now.minusSeconds(7L * 24 * 60 * 60)
+        val last30dStart = now.minusSeconds(30L * 24 * 60 * 60)
         val utcDayStart = LocalDate.ofInstant(now, ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant()
         // 24 hourly buckets ending at the current (partial) hour.
         val firstHour = now.truncatedTo(ChronoUnit.HOURS).minusSeconds(23L * 60 * 60)
@@ -180,6 +188,27 @@ class AdminIndexStatsRepository(
             val topCities = topCities(conn, last7dStart)
             val dbSizeBytes = dbSizeBytes(conn)
 
+            var activeUsers24h = 0L
+            var activeUsers30d = 0L
+            conn.prepareStatement(SQL_ACTIVE_USERS).use { ps ->
+                ps.setTimestamp(1, Timestamp.from(last24hStart))
+                ps.setTimestamp(2, Timestamp.from(last30dStart))
+                ps.executeQuery().use { rs ->
+                    rs.next()
+                    activeUsers24h = rs.getLong("dau")
+                    activeUsers30d = rs.getLong("mau")
+                }
+            }
+            val tokenReuseFamilies24h =
+                conn.prepareStatement(SQL_TOKEN_REUSE_FAMILIES).use { ps ->
+                    ps.setTimestamp(1, Timestamp.from(last24hStart))
+                    ps.setLong(2, REFRESH_OVERLAP_SECONDS)
+                    ps.executeQuery().use { rs ->
+                        rs.next()
+                        rs.getLong(1)
+                    }
+                }
+
             return IndexStats(
                 pendingReports = pendingReports,
                 oldestPendingAt = oldestPendingAt,
@@ -198,6 +227,9 @@ class AdminIndexStatsRepository(
                 reportsByHour = reportsByHour,
                 topCities = topCities,
                 dbSizeBytes = dbSizeBytes,
+                activeUsers24h = activeUsers24h,
+                activeUsers30d = activeUsers30d,
+                tokenReuseFamilies24h = tokenReuseFamilies24h,
             )
         }
     }
@@ -288,5 +320,27 @@ class AdminIndexStatsRepository(
             "SELECT city_name, COUNT(*) AS c FROM posts " +
                 "WHERE created_at >= ? AND city_name IS NOT NULL " +
                 "GROUP BY city_name ORDER BY COUNT(*) DESC, city_name ASC LIMIT 10"
+
+        // DAU / MAU as a labelled session-activity count (design D2): every sign-in,
+        // sign-up and rotation inserts a refresh_tokens row and the access token lives
+        // 15 min, so an active user issues a row inside any rolling window. Retention
+        // keeps every row younger than 31 days, so the 30-day window is complete.
+        // Binds: 1 = 24 h start, 2 = 30 d start.
+        // ponytail: seq scan (no created_at index); add one when prod row counts slow the page.
+        const val SQL_ACTIVE_USERS =
+            "SELECT COUNT(DISTINCT user_id) FILTER (WHERE created_at >= ?) AS dau, " +
+                "COUNT(DISTINCT user_id) AS mau FROM refresh_tokens WHERE created_at >= ?"
+
+        // Reuse-detection families (design D3). RefreshTokenService.rotate's reuse branch
+        // is the ONLY caller of revokeFamily, and it fires on a row whose first use
+        // (used_at, kept by markUsed's COALESCE) is older than the overlap window;
+        // sign-out's single-row revoke hits the current, unused token (used_at NULL).
+        // So "a used row revoked after used_at + overlap" is exactly a reuse event; one
+        // revoked family can hold several used rows, hence DISTINCT family_id.
+        // Binds: 1 = window start, 2 = REFRESH_OVERLAP_SECONDS.
+        const val SQL_TOKEN_REUSE_FAMILIES =
+            "SELECT COUNT(DISTINCT family_id) FROM refresh_tokens " +
+                "WHERE revoked_at >= ? AND used_at IS NOT NULL " +
+                "AND revoked_at > used_at + (? * INTERVAL '1 second')"
     }
 }
