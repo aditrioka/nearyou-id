@@ -1,0 +1,180 @@
+## ADDED Requirements
+
+### Requirement: Migration V47 creates the `main_app` runtime role and its privileges
+
+Migration `V47__main_app_runtime_role.sql` SHALL create the role `main_app` with `NOLOGIN` when no role of that name exists. It SHALL NOT set a password. It SHALL NOT grant `SUPERUSER`, `CREATEDB`, `CREATEROLE`, `REPLICATION` or `BYPASSRLS`, or membership in any role. LOGIN and the password are set out of band by the provisioning script.
+
+V47 SHALL grant `main_app`, for objects in schema `public` that the migrating role owns and that are not extension members:
+
+- `USAGE` on schema `public`;
+- `SELECT`, `INSERT`, `UPDATE` and `DELETE` on every ordinary and partitioned table, except the two tables below;
+- `SELECT` and `INSERT` only on `admin_actions_log`, followed by `REVOKE UPDATE, DELETE, TRUNCATE ON admin_actions_log FROM main_app`;
+- no privilege on `flyway_schema_history`;
+- `SELECT` on every view and materialized view;
+- `USAGE` and `SELECT` on every sequence;
+- `EXECUTE` on every routine.
+
+V47 SHALL set the migrating role's default privileges in schema `public`, with no `FOR ROLE`, so that later objects start with the same grants: `SELECT`, `INSERT`, `UPDATE`, `DELETE` on tables, `USAGE`, `SELECT` on sequences, and `EXECUTE` on functions.
+
+V47 SHALL grant `main_app` nothing outside schema `public`. It SHALL be re-runnable without error.
+
+#### Scenario: main_app can read and write an app table
+- **GIVEN** V47 applied
+- **WHEN** a `main_app` connection runs SELECT, INSERT, UPDATE and DELETE on `posts`
+- **THEN** each statement SHALL succeed
+
+#### Scenario: Every owned app table is covered
+- **WHEN** the catalog is checked after V47
+- **THEN** for every table in `public` that the migrating role owns, other than `admin_actions_log` and `flyway_schema_history` and excluding extension members, `has_table_privilege('main_app', <table>, 'SELECT, INSERT, UPDATE, DELETE')` SHALL be true
+
+#### Scenario: The audit log is append-only for main_app at the privilege layer
+- **WHEN** `main_app` runs `INSERT` and then `SELECT` on `admin_actions_log`
+- **THEN** both SHALL succeed
+- **AND WHEN** `main_app` runs `UPDATE`, `DELETE` or `TRUNCATE` on `admin_actions_log`
+- **THEN** each SHALL fail with SQLSTATE `42501`
+
+#### Scenario: main_app cannot read the Flyway history
+- **WHEN** `main_app` runs `SELECT` on `flyway_schema_history`
+- **THEN** the statement SHALL fail with SQLSTATE `42501`
+
+#### Scenario: A table created by a later migration is granted automatically
+- **GIVEN** V47 applied
+- **WHEN** the migrating role creates a new table in `public`
+- **THEN** `main_app` SHALL hold `SELECT`, `INSERT`, `UPDATE` and `DELETE` on it with no further grant
+
+#### Scenario: The role carries no elevated attribute
+- **WHEN** `pg_roles` is read for `main_app`
+- **THEN** `rolsuper`, `rolcreatedb`, `rolcreaterole`, `rolreplication` and `rolbypassrls` SHALL all be false
+- **AND** `main_app` SHALL be a member of no role
+
+#### Scenario: Re-applying V47 is clean
+- **GIVEN** V47 already applied and `main_app` already existing with LOGIN
+- **WHEN** the V47 file is executed again
+- **THEN** it SHALL complete without error
+- **AND** `main_app` SHALL keep LOGIN and its password
+- **AND** the grants above SHALL hold
+
+### Requirement: `main_app` cannot change the schema or bypass the audit-log guard
+
+`main_app` SHALL own no object. It SHALL hold no `CREATE` on schema `public`, and it SHALL NOT be a member of Supabase's `supabase_privileged_role`. As a result it cannot run DDL on app objects and cannot set `session_replication_role`.
+
+#### Scenario: DDL is refused
+- **WHEN** `main_app` runs `CREATE TABLE` in `public`, `ALTER TABLE admin_actions_log DISABLE TRIGGER admin_actions_log_immutable`, `DROP TRIGGER admin_actions_log_immutable ON admin_actions_log`, or `CREATE OR REPLACE FUNCTION admin_actions_log_reject_mutation() …`
+- **THEN** each statement SHALL fail with SQLSTATE `42501`
+- **AND** both V43 triggers SHALL remain installed and enabled
+
+#### Scenario: The replica-mode bypass is refused
+- **WHEN** `main_app` runs `SET session_replication_role = replica`
+- **THEN** the statement SHALL fail with SQLSTATE `42501`
+
+### Requirement: The main API pool connects as `main_app`
+
+`Application.module()` SHALL build the main API pool, the Koin `DataSource` that every main-module repository uses, from the secret resolved via `SecretResolver.resolve("main-app-db-connection-string")`:
+
+- The env var is `MAIN_APP_DB_CONNECTION_STRING`. The deploy binds it from `staging-main-app-db-connection-string` in staging and `main-app-db-connection-string` in production.
+- The value is a libpq URI. It SHALL be parsed by `DbConfig.fromPostgresUri` with the pool size from `db.maxPoolSize`, and parse errors SHALL NOT echo the value.
+- When the secret is unset or blank, boot SHALL fail unless `ktor.environment` is one of the local environments `test`, `dev` or `development`. The error SHALL name the slot. An unset environment counts as production, and a typo also fails.
+- In a local environment the pool SHALL fall back to `db.url` / `db.user` / `db.password` and log `event=main_pool_fallback` at WARN.
+
+The admin module keeps its own `admin_app` pool, unchanged.
+
+#### Scenario: The slot is set
+- **WHEN** `main-app-db-connection-string` resolves to `postgresql://main_app:<password>@db.example.test:5432/postgres?sslmode=require`
+- **THEN** the main pool SHALL connect to `jdbc:postgresql://db.example.test:5432/postgres?sslmode=require` as user `main_app`
+
+#### Scenario: The slot is missing on staging
+- **GIVEN** `ktor.environment` is `staging`, or `production`, or unset, or `prod`
+- **WHEN** the main-app connection string is unset or blank
+- **THEN** boot SHALL fail with an error naming `main-app-db-connection-string`
+
+#### Scenario: Local environments fall back
+- **GIVEN** `ktor.environment` is `test`, `dev` or `development`
+- **WHEN** the main-app connection string is unset
+- **THEN** the main pool SHALL use the `db.*` credentials and log `event=main_pool_fallback`
+
+### Requirement: Migrations run under the migrator credentials, outside the serving process
+
+`db.url` / `db.user` / `db.password` (`DB_URL` / `DB_USER` / `DB_PASSWORD`) SHALL be the migrator credentials: the role that owns the app objects and runs Flyway (`postgres` on Supabase, logically `flyway_migrator`). The main pool SHALL NOT use them outside the local fallback.
+
+The application entry point SHALL accept a single `migrate` argument. With it, the application SHALL:
+
+- run Flyway (`classpath:db/migration`) against the migrator credentials, using Flyway's own connections and not a Hikari pool;
+- on a validation failure, log `event=flyway_validate_failed` at ERROR, then `repair()` and migrate again;
+- exit without starting the HTTP server: non-zero when migration fails, zero otherwise.
+
+Without the argument it SHALL start the server exactly as before.
+
+`RUN_FLYWAY_ON_STARTUP=true` SHALL remain a local verification switch. It runs the same migration routine with the migrator credentials before the pools are used, never on the main pool.
+
+The staging deploy SHALL:
+
+1. run the built image as a Cloud Run Job with the `migrate` argument and only the migrator slots bound, and wait for it;
+2. deploy the service only after the job succeeds.
+
+The service SHALL bind `MAIN_APP_DB_CONNECTION_STRING` and SHALL NOT bind `DB_URL`, `DB_USER`, `DB_PASSWORD` or `RUN_FLYWAY_ON_STARTUP`.
+
+#### Scenario: The migrate argument applies migrations and exits
+- **GIVEN** a database with pending migrations and the migrator credentials in `DB_URL` / `DB_USER` / `DB_PASSWORD`
+- **WHEN** the application is started with the single argument `migrate`
+- **THEN** the pending migrations SHALL be applied
+- **AND** the process SHALL exit with status 0 without binding the HTTP port
+
+#### Scenario: A failed migration fails the job
+- **WHEN** the migrate run cannot apply a migration
+- **THEN** the process SHALL exit with a non-zero status
+
+#### Scenario: The serving revision holds no owner credentials
+- **WHEN** `.github/workflows/deploy-staging.yml` is read
+- **THEN** a step SHALL deploy and execute (`--wait`) a Cloud Run Job with `--args=migrate` and the `staging-db-url`, `staging-db-user` and `staging-db-password` secrets before the `gcloud run deploy` step
+- **AND** the `gcloud run deploy` step SHALL bind `MAIN_APP_DB_CONNECTION_STRING=staging-main-app-db-connection-string:latest`
+- **AND** that step SHALL NOT bind `DB_URL`, `DB_USER`, `DB_PASSWORD` or `RUN_FLYWAY_ON_STARTUP`
+
+### Requirement: The backend test lane runs the suites as `main_app`
+
+The CI `test` job SHALL run with `DB_USER=main_app` and `DB_MIGRATOR_USER` set to the test database's owner role.
+
+The backend test bootstrap SHALL:
+
+- probe the database and run Flyway with the migrator credentials (`DB_MIGRATOR_USER`, password `DB_MIGRATOR_PASSWORD` falling back to `DB_PASSWORD`);
+- when `DB_USER` is `main_app` and `DB_URL` is a localhost database, give `main_app` LOGIN with the test password.
+
+Suites whose subject is schema or owner behaviour SHALL use migrator connections. Those are migration smoke tests, realtime RLS run as `authenticated`, test-role provisioning, owner-only DDL and EXPLAIN checks, and the audit-log cleanup bypass. Every other suite SHALL connect as `DB_USER`, so in CI the main-module code under test runs with `main_app`'s privileges.
+
+#### Scenario: CI connects the suites as main_app
+- **WHEN** the CI `test` job runs the backend suites
+- **THEN** connections built from `DB_USER` SHALL authenticate as `main_app`
+- **AND** a main-module repository that touched an object `main_app` holds no privilege on SHALL fail its suite
+
+#### Scenario: The audit-log cleanup bypass uses a migrator connection
+- **WHEN** a suite deletes its own `admin_actions_log` rows through `withAuditLogImmutabilityBypassed`
+- **THEN** the delete SHALL run on a migrator connection inside `session_replication_role = replica`
+- **AND** the setting SHALL be restored before that connection is released
+
+#### Scenario: Local runs keep the owner by default
+- **WHEN** the backend suites run without `DB_USER` set
+- **THEN** they SHALL connect as `postgres`, as before
+
+### Requirement: Staging provisioning of the `main_app` login
+
+`dev/scripts/provision-main-app-staging.sh` SHALL be idempotent and SHALL never print, pass on a command line or write to disk the password or the connection string. It SHALL:
+
+- create the `staging-main-app-db-password` slot from a random hex value when it is absent;
+- add a `staging-main-app-db-connection-string` version built in a pipe from the `staging-db-url` host, port and parameters, the user `main_app` and the password slot;
+- grant the Cloud Run runtime service account `roles/secretmanager.secretAccessor` on both slots;
+- run a one-shot Cloud Run Job as the migrator that creates `main_app` with LOGIN and the slot's password, or alters an existing `main_app` to LOGIN with that password.
+
+#### Scenario: Re-running converges
+- **GIVEN** the script already ran
+- **WHEN** it runs again
+- **THEN** it SHALL keep the existing password
+- **AND** it SHALL re-sync the role's password and LOGIN to the slot
+- **AND** it SHALL complete without error
+
+### Requirement: Production provisioning is deferred
+
+The production `main_app` login, the `main-app-db-connection-string` slot and a production migrate job are deferred to the production bootstrap (Bucket 2, `docs/08` Open Decision #36). This change SHALL NOT add a production deploy workflow. Until production is provisioned, a production revision SHALL refuse to boot without the slot (see the main-pool requirement); that refusal is the gate.
+
+#### Scenario: Production without the slot does not serve
+- **GIVEN** `ktor.environment` is `production`
+- **WHEN** `MAIN_APP_DB_CONNECTION_STRING` is unset
+- **THEN** boot SHALL fail with an error naming `main-app-db-connection-string`
