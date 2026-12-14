@@ -37,9 +37,9 @@
 
 - [x] 5.1 `SearchApiClientTest` / `SearchRepositoryTest`: request shape + wire parse; every non-200 + transport → `Unavailable`
 - [x] 5.2 `SearchQueryGuardTest`: `usernamePrefix` cases
-- [x] 5.3 `SearchViewModelTest`: one request after rapid typing; stale answer discarded; previous list kept until replaced; clear empties; non-username query → no request; known Free → no request; known Free then `Results` → one request; rate limited → no request until `Results`; confirmed purchase → one request; submit/loadMore issue no suggestion call
+- [x] 5.3 `SearchViewModelTest`: one request after rapid typing; stale answer discarded; previous list kept until replaced; clear empties; non-username query → no request; known Free → no request; known Free then `Results` → one request and no more on later submit / retry / loadMore; rate limited → no request until `Results`; confirmed purchase → one request; clearing during the debounce cancels the pending request; submit/loadMore issue no suggestion call
 - [x] 5.4 `SearchUiStateTest`: `visibleSuggestions` per surface
-- [x] 5.5 `SearchScreenTest`: rows render (name, handle, no id), tap → `onOpenProfile(userId)`, hidden on gate/disabled, shown beside empty results, `Unavailable` renders no block, five rows on a short screen stay within half the height with the retry displayed
+- [x] 5.5 `SearchScreenTest`: rows render (name, handle, no id), tap → `onOpenProfile(userId)`, a tap under the real host pushes `ProfileRoute`, hidden on gate/rate limit/disabled/session redirect, shown beside empty results, `Unavailable` renders no block, five rows on a short screen stay within half the height with the retry displayed
 - [x] 5.6 `SearchFlowIosTest`: `Suggestions` + `Unavailable` from the fake
 - [x] 5.7 `FollowListScreenTest` still green after the `UserRow` extraction
 

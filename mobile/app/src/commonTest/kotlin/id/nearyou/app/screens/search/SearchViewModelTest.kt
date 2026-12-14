@@ -828,7 +828,7 @@ class SearchViewModelTest {
     @Test
     fun knownFreeViewer_getsSuggestions_onceThePostSearchProvesPremium() {
         // e.g. premium_billing_retry: the profile read says Free, the server still admits the search.
-        val fake = FakeSearchFlow(SearchOutcome.Results(listOf(fakeSearchHit()), null))
+        val fake = FakeSearchFlow(SearchOutcome.Results(listOf(fakeSearchHit()), 20))
         fake.suggestOutcome = suggestions("adi_a")
         val vm = searchVm(fake, profile = freeProfile())
         vm.onQueryChange("adi")
@@ -836,6 +836,15 @@ class SearchViewModelTest {
 
         assertEquals(listOf("adi"), fake.suggestedPrefixes, "fetched once, without another keystroke")
         assertEquals(listOf("adi_a"), vm.suggestionNames())
+
+        // The deferral is spent: later first pages and the next page never refetch.
+        vm.onSubmit()
+        scheduler.advanceUntilIdle()
+        vm.retry()
+        scheduler.advanceUntilIdle()
+        vm.loadMore()
+        scheduler.advanceUntilIdle()
+        assertEquals(listOf("adi"), fake.suggestedPrefixes, "submit / retry / loadMore issue no further fetch")
     }
 
     @Test
@@ -857,6 +866,24 @@ class SearchViewModelTest {
         scheduler.advanceUntilIdle()
         assertEquals(listOf("adi"), fake.suggestedPrefixes, "the lifted limit fetches them once")
         assertEquals(listOf("adi_a"), vm.suggestionNames())
+
+        vm.retry()
+        scheduler.advanceUntilIdle()
+        assertEquals(listOf("adi"), fake.suggestedPrefixes, "a later Results does not refetch")
+    }
+
+    @Test
+    fun clearingDuringTheDebounce_cancelsThePendingSuggestionRequest() {
+        val fake = FakeSearchFlow()
+        fake.suggestOutcome = suggestions("adi_a")
+        val vm = searchVm(fake)
+        vm.onQueryChange("adi")
+        scheduler.advanceTimeBy(100)
+        vm.onQueryChange("")
+        scheduler.advanceUntilIdle()
+
+        assertEquals(emptyList(), fake.suggestedPrefixes, "the pending adi fetch never fires")
+        assertEquals(emptyList(), vm.uiState.value.suggestions)
     }
 
     @Test

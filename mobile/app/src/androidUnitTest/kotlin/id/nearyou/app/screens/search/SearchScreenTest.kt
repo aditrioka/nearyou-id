@@ -24,8 +24,12 @@ import id.nearyou.app.billing.PremiumEntitlementSession
 import id.nearyou.app.billing.confirmedPremiumSession
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
+import id.nearyou.app.data.like.FakeLikeFlow
+import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
 import id.nearyou.app.data.post.PostDeleteRepository
+import id.nearyou.app.data.profile.FakeProfilePostsFlow
+import id.nearyou.app.data.profile.ProfilePostsFlow
 import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
@@ -44,6 +48,7 @@ import id.nearyou.app.screens.paywall.FakePurchaseController
 import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.screens.routing.PaywallRoute
 import id.nearyou.app.screens.routing.PostDetailRoute
+import id.nearyou.app.screens.routing.ProfileRoute
 import id.nearyou.app.screens.routing.SearchRoute
 import id.nearyou.app.screens.routing.TestNavHost
 import id.nearyou.app.screens.username.FakeSelfUserIdProvider
@@ -142,6 +147,9 @@ class SearchScreenTest {
                     // PurchaseController (Unavailable → the fail-soft Unconfigured state; the test asserts the
                     // route push, not paywall content). Unused by the screen-level tests, which never push it.
                     single<PurchaseController> { FakePurchaseController(OfferingsResult.Unavailable) }
+                    // A suggestion tap under the host pushes ProfileRoute, whose loaded screen injects these list seams.
+                    single<ProfilePostsFlow> { FakeProfilePostsFlow() }
+                    single<LikeFlow> { FakeLikeFlow() }
                     if (confirmedPurchase) single<PremiumEntitlementSession> { confirmedPremiumSession() }
                 },
             )
@@ -648,16 +656,39 @@ class SearchScreenTest {
     }
 
     @Test
-    fun suggestions_hideBehindTheGateAndTheKillSwitch() {
-        listOf(SearchOutcome.PremiumGate, SearchOutcome.Disabled, SearchOutcome.SessionExpired).forEach { outcome ->
+    fun suggestions_hideBehindBlockingStates() {
+        listOf(
+            SearchOutcome.PremiumGate,
+            SearchOutcome.RateLimited(retryAfterSeconds = 60),
+            SearchOutcome.Disabled,
+            SearchOutcome.SessionExpired,
+        ).forEach { outcome ->
             installKoin(firstOutcome = outcome)
             fake.suggestOutcome = twoSuggestions()
             runComposeUiTest {
                 setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
                 typeAndSettle("adi")
+                // The 300 ms fetch lands before the 500 ms post search answers: a non-empty list is hidden.
+                assertEquals(listOf("adi"), fake.suggestedPrefixes, "$outcome")
                 onAllNodesWithTag(SEARCH_SUGGESTIONS_TAG).assertCountEquals(0)
                 onNodeWithText(SUGGESTIONS_HEADER).assertDoesNotExist()
             }
+        }
+    }
+
+    @Test
+    fun suggestionTap_underHost_pushesTheProfileRoute() {
+        installKoin()
+        fake.suggestOutcome = twoSuggestions()
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(SearchRoute, onBackStack = { backStack = it }) } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(SEARCH_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
+            typeAndSettle("adi")
+            onNodeWithText("Adinda Putri").performClick()
+            waitUntil(timeoutMillis = 5_000) { backStack.last() is ProfileRoute }
+            assertEquals(ProfileRoute("uid-adinda"), backStack.last())
+            assertEquals(1, backStack.count { it is ProfileRoute }, "exactly one profile pushed")
         }
     }
 
@@ -684,7 +715,11 @@ class SearchScreenTest {
             typeAndSettle("adi")
             val block = onNodeWithTag(SEARCH_SUGGESTIONS_TAG).fetchSemanticsNode().size.height
             val root = onRoot().fetchSemanticsNode().size.height
-            assertTrue(block <= root / 2, "block $block px must not exceed half of $root px")
+            val field = onNodeWithTag(SEARCH_FIELD_TAG).fetchSemanticsNode()
+            // The content area starts at or below the field's bottom, so this bounds half of it from above.
+            // Uncapped, five ≥ 64 dp rows (> 320 dp) exceed half of the ~416 dp below the bar.
+            val contentAtMost = root - (field.positionInRoot.y + field.size.height)
+            assertTrue(block <= contentAtMost / 2, "block $block px must not exceed half of $contentAtMost px")
             onAllNodesWithTag(SEARCH_SUGGESTION_ROW_TAG).assertCountEquals(5)
             onNodeWithTag(SEARCH_RETRY_TAG).assertIsDisplayed()
         }
