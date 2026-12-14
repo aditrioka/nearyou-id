@@ -338,6 +338,9 @@ class AdminIndexStatsRepository(
         // So "a used row revoked after used_at + overlap" is exactly a reuse event; one
         // revoked family can hold several used rows, hence DISTINCT family_id.
         // Binds: 1 = window start, 2 = REFRESH_OVERLAP_SECONDS.
+        // ponytail: derived from the revoke trace, exact only while revokeFamily is reuse-only and
+        // sign-out revokes unused rows; a new writer that revokes used rows inflates it. Upgrade:
+        // a refresh_tokens.revoked_reason column (migration) — see RefreshTokenRepository KDoc.
         const val SQL_TOKEN_REUSE_FAMILIES =
             "SELECT COUNT(DISTINCT family_id) FROM refresh_tokens " +
                 "WHERE revoked_at >= ? AND used_at IS NOT NULL " +

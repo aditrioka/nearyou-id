@@ -1,21 +1,21 @@
 ## 1. Health-check widget
 
-- [ ] 1.1 Make `runReadyProbes` in `health/HealthRoutes.kt` `internal`; `/health/ready` behaviour unchanged
-- [ ] 1.2 Add a `readinessCheck: suspend () -> List<HealthCheck>` parameter to `Application.admin(...)` (default `{ emptyList() }`) and thread it to `adminIndex`
-- [ ] 1.3 Bind it in `Application.kt` to `runReadyProbes(postgresProbe, redisProbe, supabaseProbe)` (the same beans `/health/ready` uses)
-- [ ] 1.4 Route model: `healthPresent`, `healthAllOk`, `healthChecks` (name + `ok · N ms` or the error code)
+- [x] 1.1 Make `runReadyProbes` in `health/HealthRoutes.kt` `internal`; `/health/ready` behaviour unchanged
+- [x] 1.2 Add a `readinessCheck: suspend () -> List<HealthCheck>` parameter to `Application.admin(...)` (default `{ emptyList() }`) and thread it to `adminIndex`
+- [x] 1.3 Bind it in `Application.kt` to `runReadyProbes(postgresProbe, redisProbe, supabaseProbe)` (the same beans `/health/ready` uses)
+- [x] 1.4 Route model: `healthPresent`, `healthAllOk`, `healthChecks` (name + `ok · N ms` or the error code)
 
 ## 2. Active-users + token-reuse aggregates
 
-- [ ] 2.1 `AdminIndexStatsRepository`: DAU / MAU (`COUNT(DISTINCT user_id)` over `refresh_tokens.created_at`, 24 h / 30 d, clock-bound)
-- [ ] 2.2 `AdminIndexStatsRepository`: token-reuse families (`COUNT(DISTINCT family_id)`, `used_at IS NOT NULL AND revoked_at >= ? AND revoked_at > used_at + overlap`, overlap bound from `REFRESH_OVERLAP_SECONDS`)
-- [ ] 2.3 KDoc pointer on `RefreshTokenRepository.revokeFamily` / `revoke` to the dashboard count (design D3)
+- [x] 2.1 `AdminIndexStatsRepository`: DAU / MAU (`COUNT(DISTINCT user_id)` over `refresh_tokens.created_at`, 24 h / 30 d, clock-bound)
+- [x] 2.2 `AdminIndexStatsRepository`: token-reuse families (`COUNT(DISTINCT family_id)`, `used_at IS NOT NULL AND revoked_at >= ? AND revoked_at > used_at + overlap`, overlap bound from `REFRESH_OVERLAP_SECONDS`)
+- [x] 2.3 KDoc pointer on `RefreshTokenRepository.revokeFamily` / `revoke` to the dashboard count (design D3)
 
 ## 3. Template
 
-- [ ] 3.1 `index.peb`: Active users card first in Activity; Health check card before Database size and Token reuse card after it in System; System section renders when any of its cards does
-- [ ] 3.2 `icons.peb`: add the `person` glyph
-- [ ] 3.3 Update the template header comment (deferred list)
+- [x] 3.1 `index.peb`: Active users card first in Activity; Health check card before Database size and Token reuse card after it in System (the System section now always renders: the token-reuse card has no omit path)
+- [x] 3.2 `icons.peb`: add the `person` glyph
+- [x] 3.3 Update the template header comment (deferred list)
 
 ## 4. Tests
 
@@ -29,8 +29,8 @@
 
 ## 5. Docs
 
-- [ ] 5.1 `docs/07-Operations.md` § Operational Dashboard: shipped vs deferred status
-- [ ] 5.2 Admin board frame 3 caption: move DAU/MAU, health check and token reuse to shipped
+- [x] 5.1 `docs/07-Operations.md` § Operational Dashboard: shipped vs deferred status
+- [x] 5.2 Admin board frame 3 caption: move DAU/MAU, health check and token reuse to shipped
 
 ## 6. Verification
 
