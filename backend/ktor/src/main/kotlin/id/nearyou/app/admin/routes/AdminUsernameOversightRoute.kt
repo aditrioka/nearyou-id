@@ -162,7 +162,8 @@ private suspend fun ApplicationCall.respondWriteSuccess(
 
 /**
  * Render the oversight page: query the three sections (flagged queue + history with
- * the active `q`/cursors from the query string; holds), then respond with the
+ * the active `q` / `user` / `from` / `to` filters and cursors from the query string;
+ * holds), then respond with the
  * `username-oversight-table.peb` fragment for an `HX-Request` or the full
  * `username-oversight.peb` page otherwise. [message] surfaces an in-band outcome.
  */

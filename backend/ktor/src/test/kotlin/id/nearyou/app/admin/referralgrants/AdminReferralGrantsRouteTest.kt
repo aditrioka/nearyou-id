@@ -376,6 +376,21 @@ class AdminReferralGrantsRouteTest : StringSpec({
         }
     }
 
+    "7.10 — malformed / out-of-range dates are ignored, not echoed or carried" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val res =
+                client.get("/admin/referral-grants?date_from=not-a-date&date_to=%2B999999999-12-31") {
+                    header(HttpHeaders.Cookie, cookie(token))
+                }
+            res.status shouldBe HttpStatusCode.OK
+            val body = res.bodyAsText()
+            body shouldContain "name=\"date_from\" value=\"\""
+            body shouldContain "name=\"date_to\" value=\"\""
+        }
+    }
+
     // ---- soft-deleted target (spec: cannot be granted; lookup renders no form) ----
 
     "lookup of a soft-deleted user renders the DELETED indicator with the grant form disabled" {

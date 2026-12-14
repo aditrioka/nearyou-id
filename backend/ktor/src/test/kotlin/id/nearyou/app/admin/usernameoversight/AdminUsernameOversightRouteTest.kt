@@ -810,7 +810,7 @@ class AdminUsernameOversightRouteTest : StringSpec({
             oldUsername = old,
             newUsername = "n_$old",
             changedAt = changedAt,
-            // released already → the row stays out of the (unfiltered) holds list
+            // released_at = changed_at − 1 s: past for any past changed_at, so such rows stay out of the holds list
             releasedAt = changedAt.minusSeconds(1),
         )
 
@@ -1028,6 +1028,22 @@ class AdminUsernameOversightRouteTest : StringSpec({
         }
     }
 
+    "F2.2 — the 9999-12-31 edge is accepted and still lists the row" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val t = runTok()
+        val a = seedUser()
+        seedHist(a, "edge$t")
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            // to + 1 day binds 10000-01-01T00:00Z, still inside timestamptz's range
+            val res = client.oversight("user=$a&from=0001-01-01&to=9999-12-31", token)
+            res.status shouldBe HttpStatusCode.OK
+            val body = res.bodyAsText()
+            historySection(body) shouldContain "edge$t"
+            body shouldContain "name=\"to\" value=\"9999-12-31\""
+        }
+    }
+
     "F2.2 — an inverted range renders the empty state (200)" {
         val admin = seedAdmin()
         val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
@@ -1129,6 +1145,16 @@ class AdminUsernameOversightRouteTest : StringSpec({
             body shouldContain "id=\"filters-toggle\""
             body shouldContain "<span class=\"pill\">user: budi_kopi</span>"
             body shouldContain "<span class=\"pill\">from: 2026-12-01</span>"
+        }
+    }
+
+    "F2.3 — the echoed user value and its chip are HTML-escaped" {
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body = client.oversight("user=%22%3E%3Cb%3Ex", token).bodyAsText()
+            body shouldNotContain "\"><b>x"
+            body shouldContain "<span class=\"pill\">user: &quot;&gt;&lt;b&gt;x</span>"
         }
     }
 

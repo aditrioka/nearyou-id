@@ -26,6 +26,8 @@
 
 - **Code:** `backend/ktor/src/main/kotlin/id/nearyou/app/admin/usernameoversight/UsernameOversightRepository.kt` (`listHistory` takes a filter object) and `backend/ktor/src/main/kotlin/id/nearyou/app/admin/routes/AdminUsernameOversightRoute.kt` (parse, echo, carry filters on the older links). `backend/ktor/src/main/resources/templates/admin/username-oversight-table.peb` gets the filter form, toggle and chips.
 - **Tests:** `AdminUsernameOversightRouteTest` gets new DB-backed scenarios for each filter, lenient parsing, composition, carry-over and no-write. The existing empty-state assertion is updated for the new copy.
+- **Found-while:** `backend/ktor/src/main/kotlin/id/nearyou/app/admin/AdminDisplayTime.kt` (`parseAdminDay`) and the five sibling date-filter routes (actions-log, report queue, rejected-identifiers, CSAM log, referral grants), with `AdminDateFilterParseTest` and one referral-grants route test.
+- **Smoke:** `dev/scripts/smoke-admin-username-history-filters.sh` (read-only staging check).
 - **Mockup:** `dev/mockups/nearyou-admin-mockup.html` frame 22.
 - **APIs / schema / mobile:** none. This is an admin-only HTML read surface: no JSON wire contract, no migration, no mobile layer.
 - **Security:** read-only GET inside the existing `authenticate(ADMIN_AUTH_NAME)` block. No new write path, no audit row. All values are bound as JDBC parameters.

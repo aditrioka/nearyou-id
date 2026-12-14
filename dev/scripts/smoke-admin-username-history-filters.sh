@@ -21,7 +21,7 @@
 #
 # Credentials come from the operator's macOS Keychain (service nearyou-staging-smoke-admin,
 # accounts email / password / totp). They are read here, passed to curl through process
-# substitution and to oathtool on stdin, so they never reach argv, the environment, disk
+# substitution and to oathtool on stdin, so those Keychain credentials never reach argv, the environment, disk
 # or stdout.
 #
 # Usage: dev/scripts/smoke-admin-username-history-filters.sh [--api-base <url>]

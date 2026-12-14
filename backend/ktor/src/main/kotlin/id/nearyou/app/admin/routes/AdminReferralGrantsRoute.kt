@@ -152,8 +152,9 @@ private suspend fun ApplicationCall.respondReferralGrants(
     val activeFilters =
         buildList {
             rawQ?.let { add("q" to it) }
-            params["date_from"]?.trim()?.takeIf { it.isNotEmpty() }?.let { add("date_from" to it) }
-            params["date_to"]?.trim()?.takeIf { it.isNotEmpty() }?.let { add("date_to" to it) }
+            // Echo the parsed day, so an ignored date is neither shown nor carried to the next page.
+            parseAdminDay(params["date_from"])?.let { add("date_from" to it.toString()) }
+            parseAdminDay(params["date_to"])?.let { add("date_to" to it.toString()) }
         }
     val nextUrl =
         page.nextCursor?.let { next ->
