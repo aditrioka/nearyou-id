@@ -11,7 +11,7 @@
 ## 2. Backend tests (database-tagged, one test per spec scenario)
 
 - [x] 2.1 `UsernameSuggestEndpointsTest`: prefix-first ranking + entry fields; fuzzy `%` match; limit 5; literal `_`; `is_premium` = `premium_active` only; guest 401
-- [x] 2.2 Same spec: shadow-banned + deleted excluded; block both directions; private shown to followers only (opt-in Premium and 72 h grace); stale Free opt-in shown
+- [x] 2.2 Same spec: own row never returned (normal and shadow-banned viewer); shadow-banned + deleted excluded; block both directions; private shown to followers only (opt-in Premium and 72 h grace); stale Free opt-in shown
 - [x] 2.3 Same spec: normalization (`  @AdI ` → `adi`); invalid queries → 400 with no slot + no DB query; kill switch 503 no slot/DB; Free 403 no slot/DB; `premium_billing_retry` 200
 - [x] 2.4 Same spec: key form; 300 OK then 301st 429 + `Retry-After`; buckets independent both ways
 - [x] 2.5 Same spec: threshold pin — a pool whose session default is 0.9 still gets the ~0.5-similarity match (control `%` false outside the transaction); `EXPLAIN` of the match predicate (seq scans off, rolled back) uses `users_username_trgm_idx`

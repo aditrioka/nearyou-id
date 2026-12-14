@@ -51,6 +51,7 @@ SELECT u.id, u.username, u.display_name,
        (u.subscription_status = 'premium_active') AS is_premium
   FROM visible_users u
  WHERE (u.username LIKE :prefix_pattern ESCAPE '\' OR u.username % :prefix)
+   AND u.id <> :viewer_id
    AND u.id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = :viewer_id)
    AND u.id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = :viewer_id)
    AND (NOT <effectivePrivateSql("u")>
@@ -64,7 +65,8 @@ SELECT u.id, u.username, u.display_name,
 - **Why both predicates.** Trigram `%` alone misses short prefixes of long handles (`adi` vs `aditrioka_id` is well under 0.3), which is the main typeahead case. `LIKE 'adi%'` catches those; `%` keeps fuzzy matches (`aditrioak`). `gin_trgm_ops` supports both, so the planner BitmapOrs two scans of `users_username_trgm_idx`.
 - **`_` is a LIKE wildcard and a username character**, so the prefix is escaped (`\` → `\\`, `%` → `\%`, `_` → `\_`) before appending `%`.
 - **Threshold pinned:** `SET LOCAL pg_trgm.similarity_threshold = 0.3` in the same transaction, like `JdbcSearchRepository.search`.
-- **Privacy:** `visible_users` (shadow-ban + soft-delete), the canonical bidirectional block pair, and the shared effective-private fragment with the follower exemption — the exact gate search applies to authors (`docs/02` § Search scope "users NOT private"). The viewer's own row follows the same gate (no self bypass), as in search.
+- **Privacy:** `visible_users` (shadow-ban + soft-delete), the canonical bidirectional block pair, and the shared effective-private fragment with the follower exemption — the exact gate search applies to authors (`docs/02` § Search scope "users NOT private").
+- **Never the viewer's own row** (`u.id <> :viewer_id`, added from the security review). `visible_users` drops a shadow-banned viewer's row, so returning self to everyone else would make typing your own handle a one-keystroke ban check. Excluding self for every viewer is the Following timeline's rule (no self arm, `docs/05`); nobody needs typeahead to find themselves.
 - **Cost:** a 2-character prefix can match many rows, which are then sorted by `similarity`. Bounded by Premium-only access, the 300/h cap and `LIMIT 5`. Upgrade path if telemetry says so: a 3-character minimum or a btree `text_pattern_ops` prefix index.
 
 ### D4 — Own hourly bucket, 300/h

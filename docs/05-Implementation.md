@@ -1140,6 +1140,7 @@ SELECT u.id, u.username, u.display_name,
        (u.subscription_status = 'premium_active') AS is_premium
   FROM visible_users u
  WHERE (u.username LIKE :prefix_pattern ESCAPE '\' OR u.username % :prefix)
+   AND u.id <> :viewer_id
    AND u.id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = :viewer_id)
    AND u.id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = :viewer_id)
    AND (NOT <effectivePrivateSql("u")>
@@ -1148,7 +1149,7 @@ SELECT u.id, u.username, u.display_name,
  LIMIT 5;
 ```
 
-Same gates as search (kill switch `search_enabled` → Premium → rate limit), with its own bucket: 300/h per user, `{scope:rate_search_suggest}:{user:<uuid>}`, so typing never spends the 60/h search budget.
+The viewer's own row is never returned, for any viewer: `visible_users` drops a shadow-banned viewer's row, so returning it to everyone else would make typing your own handle a ban check (the same reasoning as Following's missing self arm above). Same gates as search (kill switch `search_enabled` → Premium → rate limit), with its own bucket: 300/h per user, `{scope:rate_search_suggest}:{user:<uuid>}`, so typing never spends the 60/h search budget.
 
 ---
 

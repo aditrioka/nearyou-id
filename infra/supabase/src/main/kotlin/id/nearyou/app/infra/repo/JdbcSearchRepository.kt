@@ -101,11 +101,12 @@ class JdbcSearchRepository(
                 conn.prepareStatement(USERNAME_SUGGEST_QUERY).use { ps ->
                     ps.setString(1, pattern) // WHERE LIKE
                     ps.setString(2, prefix) // WHERE %
-                    ps.setObject(3, viewerId) // user_blocks.blocker_id
-                    ps.setObject(4, viewerId) // user_blocks.blocked_id
-                    ps.setObject(5, viewerId) // follows.follower_id
-                    ps.setString(6, pattern) // ORDER BY prefix-first
-                    ps.setString(7, prefix) // ORDER BY similarity
+                    ps.setObject(3, viewerId) // never the viewer's own row
+                    ps.setObject(4, viewerId) // user_blocks.blocker_id
+                    ps.setObject(5, viewerId) // user_blocks.blocked_id
+                    ps.setObject(6, viewerId) // follows.follower_id
+                    ps.setString(7, pattern) // ORDER BY prefix-first
+                    ps.setString(8, prefix) // ORDER BY similarity
                     ps.executeQuery().use { rs ->
                         while (rs.next()) {
                             rows +=
@@ -135,8 +136,10 @@ class JdbcSearchRepository(
 
         // search-username-typeahead (design D3): escaped LIKE prefix OR pg_trgm similarity over
         // visible_users, the canonical bidirectional block pair, and the SAME effective-private gate the
-        // post search applies to authors (follower exemption, no self bypass). Both predicates are served
-        // by users_username_trgm_idx (gin_trgm_ops supports LIKE and %). Prefix matches rank first.
+        // post search applies to authors (follower exemption). The viewer's own row is excluded for EVERY
+        // viewer: returning it would differ only for a shadow-banned viewer (visible_users drops their row),
+        // a one-keystroke ban oracle (same rule as Following's no-self-arm, docs/05). Both predicates are
+        // served by users_username_trgm_idx (gin_trgm_ops supports LIKE and %). Prefix matches rank first.
         internal val USERNAME_SUGGEST_QUERY: String =
             """
             SELECT u.id,
@@ -145,6 +148,7 @@ class JdbcSearchRepository(
                    (u.subscription_status = 'premium_active') AS is_premium
               FROM visible_users u
              WHERE (u.username LIKE ? ESCAPE '\' OR u.username % ?)
+               AND u.id <> ?
                AND u.id NOT IN (
                        SELECT blocked_id FROM user_blocks WHERE blocker_id = ?
                    )

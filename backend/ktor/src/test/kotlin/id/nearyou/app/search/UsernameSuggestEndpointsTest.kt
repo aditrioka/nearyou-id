@@ -303,6 +303,16 @@ class UsernameSuggestEndpointsTest : StringSpec({
 
     // ---- Requirement: … honour shadow-ban, block and private-profile rules ----
 
+    "the viewer's own row is never returned, for a normal or a shadow-banned viewer" {
+        // Returning self to normal viewers only would make typing your own handle a shadow-ban check.
+        for (banned in listOf(false, true)) {
+            val p = base()
+            val (_, tok) = seedUser("${p}_me", subscriptionStatus = "premium_active", shadowBanned = banned)
+            seedUser("${p}_other")
+            withService { _ -> usernames(suggest(tok, p).bodyAsText()) shouldBe listOf("${p}_other") }
+        }
+    }
+
     "shadow-banned and deleted users never appear" {
         val p = base()
         val (_, tok) = viewer()

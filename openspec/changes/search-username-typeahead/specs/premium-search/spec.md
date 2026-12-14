@@ -36,7 +36,12 @@ The system SHALL expose `GET /api/v1/search/usernames?q=<prefix>`, protected by 
 
 ### Requirement: Username suggestions honour shadow-ban, block and private-profile rules
 
-The suggestion query SHALL read `FROM visible_users` (never raw `users`), SHALL exclude users in either direction of a `user_blocks` row with the viewer (two `NOT IN` clauses), and SHALL apply the shared effective-private fragment with the follower exemption: an effectively private user is returned only to a viewer who follows them. The viewer's own row SHALL follow the same rules (no self bypass).
+The suggestion query SHALL read `FROM visible_users` (never raw `users`), SHALL exclude users in either direction of a `user_blocks` row with the viewer (two `NOT IN` clauses), and SHALL apply the shared effective-private fragment with the follower exemption: an effectively private user is returned only to a viewer who follows them. The viewer's own row SHALL never be returned, for any viewer (`u.id <> :viewer_id`), so the response cannot reveal whether the viewer is shadow-banned.
+
+#### Scenario: The viewer's own row is never returned
+
+- **WHEN** a Premium viewer types a prefix of their own username, once as a normal account and once while `is_shadow_banned = TRUE`
+- **THEN** their own row is absent from both responses, while another matching user is returned in both
 
 #### Scenario: Shadow-banned and deleted users never appear
 
