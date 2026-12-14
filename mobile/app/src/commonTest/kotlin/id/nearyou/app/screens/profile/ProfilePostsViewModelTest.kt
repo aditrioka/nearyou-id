@@ -554,7 +554,10 @@ class ProfilePostsViewModelTest {
         assertEquals("P2", disukai.openChat.value?.embed?.postId)
 
         val unbound =
-            vm(FakeProfilePostsFlow(userPosts = loaded(fakeGlobalPost(id = "theirs", authorUserId = other))), ProfilePostsSource.Authored(other))
+            vm(
+                FakeProfilePostsFlow(userPosts = loaded(fakeGlobalPost(id = "theirs", authorUserId = other))),
+                ProfilePostsSource.Authored(other),
+            )
         assertNull(unbound.sendMessageActionFor("theirs", self), "no ChatFlow bound → no action")
     }
 }

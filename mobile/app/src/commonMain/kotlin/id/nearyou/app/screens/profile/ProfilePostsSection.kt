@@ -73,7 +73,7 @@ internal class ProfilePostsCallbacks(
     val onOpenProfile: (authorUserId: String) -> Unit,
     val onActivatePremium: (PaywallEntry) -> Unit,
     // mobile-post-card-send-message: a card's send action resolved a conversation → the host pushes the thread.
-    val onOpenPostChat: (PostChatTarget) -> Unit = {},
+    val onOpenPostChat: (PostChatTarget) -> Unit,
 )
 
 /**

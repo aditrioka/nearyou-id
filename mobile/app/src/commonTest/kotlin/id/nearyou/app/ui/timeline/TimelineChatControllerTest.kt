@@ -70,7 +70,7 @@ class TimelineChatControllerTest {
         }
 
     @Test
-    fun aSecondTapWhileTheCallIsInFlightIsIgnored() =
+    fun aSecondTapOnAnyCardWhileTheCallIsInFlightIsIgnored() =
         runTest {
             val gate = CompletableDeferred<Unit>()
             val chat = FakeChatFlow(createGate = gate)
@@ -80,8 +80,9 @@ class TimelineChatControllerTest {
             action()
             advanceUntilIdle()
             action()
+            assertNotNull(controller.actionFor("author-2", embed)).invoke()
             advanceUntilIdle()
-            assertEquals(1, chat.createdRecipientIds.size, "the in-flight tap is dropped")
+            assertEquals(listOf("author-1"), chat.createdRecipientIds, "a tap on the same or another card is dropped")
 
             gate.complete(Unit)
             advanceUntilIdle()

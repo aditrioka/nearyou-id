@@ -9,7 +9,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab as Material3Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +39,7 @@ import id.nearyou.resources.generated.resources.tab_nearby
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
+import androidx.compose.material3.Tab as Material3Tab
 
 /** Test tag on the feed `HorizontalPager` — lets the screen test target a horizontal swipe gesture. */
 const val HOME_FEED_PAGER_TAG: String = "homeFeedPager"

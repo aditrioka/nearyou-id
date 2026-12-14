@@ -622,6 +622,31 @@ class HomeTabHostScreenTest {
         }
     }
 
+    // mobile-post-card-send-message — a non-Ready outcome shows its own copy on the feed's snackbar and pushes nothing.
+    @Test
+    fun globalCardSendAction_nonReadyOutcomes_showTheirCopy_andStayOnHome() {
+        val cases =
+            listOf(
+                CreateConversationOutcome.Blocked to "Tidak dapat mengirim pesan ke user ini",
+                CreateConversationOutcome.RecipientNotFound to "Pengguna tidak tersedia.",
+                CreateConversationOutcome.NetworkError to "Gagal. Coba lagi.",
+            )
+        for ((outcome, copy) in cases) {
+            installKoin(chatFlow = FakeChatFlow(createOutcome = outcome))
+            lateinit var backStack: NavBackStack<NavKey>
+            runComposeUiTest {
+                setContent { KoinContext { TestNavHost(HomeRoute, onBackStack = { backStack = it }) } }
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+                onNodeWithText(TAB_GLOBAL).performClick()
+                val globalSend = hasTestTag(POST_CARD_SEND_ACTION_TAG) and hasAnyAncestor(hasTestTag(GLOBAL_TIMELINE_LIST_TAG))
+                waitUntil(timeoutMillis = 5_000) { onAllNodes(globalSend).fetchSemanticsNodes().isNotEmpty() }
+                onNode(globalSend).performClick()
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(copy).fetchSemanticsNodes().isNotEmpty() }
+                assertEquals(listOf<NavKey>(HomeRoute), backStack.toList(), "$outcome pushes no thread")
+            }
+        }
+    }
+
     // mobile-global-timeline card delta — a Global card tap pushes PostDetailRoute with distanceM = null
     // (Global has no spatial filter), proving the host maps each tab's projection correctly.
     @Test

@@ -99,6 +99,8 @@ The hoisted `onOpenPostChat: (PostChatTarget) -> Unit` threads through the same 
 - feed screen → `HomeScreen` → `AppShellScreen` → `appEntryProvider`'s `HomeRoute` entry;
 - `ProfileScreen` → `ProfilePostsCallbacks` → the self-profile section in `AppShellScreen` and the `ProfileRoute` entry.
 
+A `Ready` can land after the host left composition: the user tapped the card body, or swiped the pager, while the call was in flight. `openChat` then stays set until the host is composed again, and the thread opens when the user returns. This is late, never lost. It is the same posture as `ProfileViewModel`'s "Kirim pesan" one-shot, and the tap was an explicit request to open that chat. Dropping the one-shot on leaving composition would turn a slow network into a silently ignored tap, so the change keeps it.
+
 ## Risks
 
 - **Constructor churn.** Four VM constructors gain a defaulted last parameter, so existing tests stay source-compatible.

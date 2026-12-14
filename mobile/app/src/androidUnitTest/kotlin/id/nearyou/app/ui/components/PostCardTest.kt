@@ -24,6 +24,7 @@ import id.nearyou.app.theme.NearYouTheme
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -216,6 +217,23 @@ class PostCardTest {
                 .assertWidthIsAtLeast(48.dp)
                 .assertHeightIsAtLeast(48.dp)
         }
+
+    // Robolectric can't sample pixels (no captureToImage), so the frame-1 glyph + tint are pinned on the source:
+    // ic_send is the outlined Material Symbols "send" (see its XML header), tinted onSurfaceVariant like reply.
+    @Test
+    fun sendAffordance_drawsTheOutlinedSendGlyph_tintedOnSurfaceVariant() {
+        val root =
+            generateSequence(File(System.getProperty("user.dir")).canonicalFile) { it.parentFile }
+                .first { File(it, "settings.gradle.kts").exists() }
+        val body =
+            File(root, "mobile/app/src/commonMain/kotlin/id/nearyou/app/ui/components/PostCard.kt")
+                .readText()
+                .substringAfter("private fun SendAffordance(")
+                .substringBefore("\n}\n")
+        assertTrue(body.contains("painterResource(Res.drawable.ic_send)"), "the send glyph")
+        assertTrue(body.contains("tint = MaterialTheme.colorScheme.onSurfaceVariant"), "the muted action-row tint")
+        assertTrue(body.contains(".minimumInteractiveComponentSize()"), "the 48dp target")
+    }
 
     @Test
     fun noKebabRendersWhenTheReportActionIsAbsent() =
