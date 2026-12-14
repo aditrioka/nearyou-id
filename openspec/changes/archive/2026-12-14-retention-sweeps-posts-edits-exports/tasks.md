@@ -46,7 +46,7 @@
 
 ## 5. Verification
 
-- [x] 5.1 Local gate `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` with `--no-daemon`, on the orchestrator's go.
-- [ ] 5.2 Local E2E slot B (Ktor 8182, PG 54332, Redis 63792): seed old soft-deleted posts, old edits and expired exports. Run `/internal/cleanup` on main and on the branch, and render the SEBELUM/SESUDAH DB-count panels.
-- [ ] 5.3 Staging: branch deploy (V46) and one OIDC `POST /internal/cleanup`. Expect the expired export rows `expired` with no key and their R2 objects gone. Read-only checks after.
-- [ ] 5.4 Four review lenses (migration + UU PDP retention path), at most one sub-agent at a time.
+- [x] 5.1 Local gate `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` with `--no-daemon`, on the orchestrator's go: 3157 tests, 0 failed at 84a9e3ca. The review fixes after it got targeted runs (backend ktlint + detekt, `:lint:detekt-rules:test`, the retention / export / CSAM / internal-routing specs): 115 tests, 0 failed at 69234f6f.
+- [x] 5.2 Local E2E slot B (PG 54332): one seed (old soft-deleted posts, held posts, old edits, expired and live exports) in a V45 and a V46 database. The real worker and repository ran once on main and once on the branch, through a throwaway harness spec (a Google-signed OIDC token cannot be minted locally; the route's OIDC gate is covered by the routes spec). Main changed nothing; the branch purged the eligible post with its reply and like, held the reported and flagged posts, deleted the 400-day edit and expired the past-window export. SEBELUM/SESUDAH panels rendered, kept out of the repo.
+- [x] 5.3 Staging (operator-approved, 2026-12-14): branch deploy of 69234f6f applied V46 (all four indexes present), then one Scheduler-triggered OIDC `POST /internal/cleanup` returned 200 in 2.9 s, logging `export_archives_deleted=7 export_archive_delete_failures=0 export_store_configured=true` and 0 posts / edits. The seven past-window export rows are now `expired` with no key.
+- [x] 5.4 Four review lenses (migration + UU PDP retention path), at most one sub-agent at a time: security-and-invariant, OpenSpec format-and-correctness, test-coverage, general. No open blocking finding.
