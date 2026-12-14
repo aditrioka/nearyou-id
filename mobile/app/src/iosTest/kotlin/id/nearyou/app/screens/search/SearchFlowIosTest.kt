@@ -19,8 +19,8 @@ import id.nearyou.app.search.SearchOutcome
 import id.nearyou.app.search.UsernameSuggestOutcome
 import id.nearyou.app.search.fakeSearchHit
 import id.nearyou.app.search.fakeSuggestion
-import kotlinx.coroutines.test.runTest
 import id.nearyou.app.theme.NearYouTheme
+import kotlinx.coroutines.test.runTest
 import org.koin.compose.KoinContext
 import org.koin.dsl.module
 import kotlin.test.AfterTest

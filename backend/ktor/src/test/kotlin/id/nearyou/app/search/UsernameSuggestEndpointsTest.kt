@@ -21,7 +21,6 @@ import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.longs.shouldBeBetween
 import io.kotest.matchers.shouldBe
-import io.kotest.matchers.string.shouldContain
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.HttpResponse
@@ -481,13 +480,17 @@ class UsernameSuggestEndpointsTest : StringSpec({
                         st.execute("SET LOCAL enable_seqscan = off")
                         st.execute("SET LOCAL enable_indexscan = off")
                         st.execute("SET LOCAL enable_indexonlyscan = off")
+                        // The match predicate alone on the base table (#599/#631 lesson): through the view, the
+                        // planner on a near-empty table prefers the partial users_subscription_idx that matches
+                        // `deleted_at IS NULL`, which says nothing about whether the predicate is indexable.
                         st
                             .executeQuery(
-                                "EXPLAIN SELECT u.id FROM visible_users u " +
-                                    "WHERE (u.username LIKE 'abc\\_d%' ESCAPE '\\' OR u.username % 'abc_d')",
+                                "EXPLAIN SELECT id FROM users " +
+                                    "WHERE (username LIKE 'abc\\_d%' ESCAPE '\\' OR username % 'abc_d')",
                             ).use { rs -> generateSequence { if (rs.next()) rs.getString(1) else null }.joinToString("\n") }
                     }
-                plan shouldContain "users_username_trgm_idx"
+                // Both OR arms are bitmap index scans on the trigram index (a BitmapOr).
+                Regex("Bitmap Index Scan on users_username_trgm_idx").findAll(plan).count() shouldBe 2
             } finally {
                 conn.rollback()
                 conn.autoCommit = true

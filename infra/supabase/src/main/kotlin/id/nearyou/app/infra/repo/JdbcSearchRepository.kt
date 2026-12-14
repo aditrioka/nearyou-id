@@ -131,8 +131,7 @@ class JdbcSearchRepository(
 
     companion object {
         /** Escapes LIKE metacharacters (`_` is both a wildcard and a username character) for `ESCAPE '\'`. */
-        internal fun escapeLike(value: String): String =
-            value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        internal fun escapeLike(value: String): String = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
         // search-username-typeahead (design D3): escaped LIKE prefix OR pg_trgm similarity over
         // visible_users, the canonical bidirectional block pair, and the SAME effective-private gate the
