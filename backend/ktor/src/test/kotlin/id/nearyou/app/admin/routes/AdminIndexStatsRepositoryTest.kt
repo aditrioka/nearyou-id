@@ -225,6 +225,16 @@ class AdminIndexStatsRepositoryTest : StringSpec({
         repo.load().tokenReuseFamilies24h shouldBe 0L
     }
 
+    "a sign-out revoke 30.5 s after first use is not a reuse (whole-second overlap)" {
+        // rotate() and revokeSingle truncate to whole seconds: 30.5 s is still inside the overlap,
+        // so sign-out may revoke it there, and reuse detection only fires from 31 s.
+        val owner = user()
+        val revokedAt = fixedNow.minusSeconds(3600)
+        token(owner, revokedAt.minusSeconds(3600), usedAt = revokedAt.minusMillis(30_500), revokedAt = revokedAt)
+
+        repo.load().tokenReuseFamilies24h shouldBe 0L
+    }
+
     "the dashboard queries none of the deferred-cluster tables" {
         // Spec negative guard: these tables exist, but their widgets stay deferred (#303).
         val seen = mutableListOf<String>()

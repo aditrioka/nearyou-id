@@ -12,9 +12,9 @@
 **Non-Goals:**
 - Any migration beyond the one snapshot table (V49).
 - Any new vendor client.
-- Any write path.
+- Any write path from the dashboard page. The one new write is the retention worker's daily snapshot upsert (D7).
 - Any change to `/health/*` behaviour.
-- Any change to reuse-detection behaviour.
+- Any change to reuse detection itself. The logout fix (D3) only stops sign-out from revoking a token reuse detection would otherwise catch.
 - The widgets that stay deferred (D5).
 
 ## Decisions
@@ -42,7 +42,7 @@ The database does have one. `RefreshTokenService` inserts a `refresh_tokens` row
 | DAU | `COUNT(DISTINCT user_id)` with `created_at` ≥ now − 24 h | Kotlin-bound clock, no `NOW()` |
 | MAU | `COUNT(DISTINCT user_id)` with `created_at` ≥ now − 30 d | Kotlin-bound clock, no `NOW()` |
 
-Retention keeps the window intact. The cleanup worker deletes a row only once `expires_at < NOW() − 1 day`, where `expires_at = created_at + 30 d`, or once `last_used_at` is 90 days old. Every row created in the last 30 days therefore still exists. Hard-deleted accounts lose their rows, which is correct, since they are not active.
+Retention keeps the window intact. The cleanup worker deletes a row only once `expires_at < NOW() − 1 day`, where `expires_at = created_at + 30 d`, or once `last_used_at` is 90 days old. Every row created in the last 30 days therefore still exists, with two exceptions. Hard-deleted accounts lose their rows, which is correct, since they are not active. `logout-all` deletes the caller's rows, so such a user drops out until their next sign-in. No mobile caller exists today, so this is a ceiling, not a skew.
 
 **Rejected:**
 - `login_events` (V35): it records the same sign-in/refresh events, but writes are best-effort, it carries IP and fingerprint columns, and `admin_app` has no grant, so a grant change and a staging re-provision would buy nothing.
@@ -56,7 +56,7 @@ The card is titled **Active users** and its rows read **DAU · 24 h** and **MAU 
 
 Reuse detection (`RefreshTokenService.rotate`) calls `revokeFamily` when a row whose `used_at` is set is presented more than `REFRESH_OVERLAP_SECONDS` (30 s) after its first use. `revokeFamily` is its **only** caller. `markUsed` keeps the first use (`used_at = COALESCE(used_at, ?)`).
 
-The other revoke writer, logout's `revoke(id)`, revoked whatever token the client presented. The first draft assumed that was always the current, unused token. Review found otherwise: a logout presenting a stale token (already rotated more than 30 s earlier, e.g. after a lost rotation response) left the same trace as a reuse. Any signed-in user could also inflate the count on purpose: sign in, rotate, wait 31 s, log out with the old token. The operator chose to fix the writer (2026-12-14). `RefreshTokenService.revokeSingle` now leaves a token first used more than 30 s ago unrevoked (`auth-session` MODIFIED). Such a token can no longer rotate, so nothing is lost. Leaving it unrevoked keeps reuse detection armed: a later replay still revokes the family and bumps `token_version`, where before it was silently rejected as already revoked. A token used inside the overlap is still revoked, and that revoke lands within 30 s of `used_at`, which the count excludes.
+The other revoke writer, logout's `revoke(id)`, revoked whatever token the client presented. The first draft assumed that was always the current, unused token. Review found otherwise: a logout presenting a stale token (already rotated more than 30 s earlier, e.g. after a lost rotation response) left the same trace as a reuse. Any signed-in user could also inflate the count on purpose: sign in, rotate, wait 31 s, log out with the old token. The operator chose to fix the writer (2026-12-14). `RefreshTokenService.revokeSingle` now leaves a token first used more than 30 s ago unrevoked (`auth-session` MODIFIED). Such a token can no longer rotate, so nothing is lost. Leaving it unrevoked keeps reuse detection armed: a later replay still revokes the family and bumps `token_version`, where before it was silently rejected as already revoked. A token used inside the overlap is still revoked. Both sides compare whole seconds (`SECONDS.between` truncates), so a sign-out revoke lands before `used_at + 31 s` and a reuse revoke at or after it; the count starts at 31 s. A reuse-revoked family of a user who then calls `logout-all` drops out of the count, since that endpoint deletes rows.
 
 So a reuse event is exactly a family with a row matching: `used_at IS NOT NULL AND revoked_at > used_at + 30 s`. The widget counts `COUNT(DISTINCT family_id)` with `revoked_at` ≥ now − 24 h. Several used rows in one revoked family count once, and a replay of an already-revoked family is rejected before any new revoke, so it cannot count twice.
 
@@ -77,6 +77,8 @@ Only the count is rendered. The log line keeps user id, family id, IP hash and u
 | Activity | **Active users** (first, as DAU/MAU leads frame 3's KPI row) | DAU and MAU rows |
 | System | **Health check** (before Database size) | `ALL GREEN` (`.st.ok`) or `DEGRADED` (`.st.err`), per frame 3, plus one row per check: name → `ok · N ms` or the error code |
 | System | **Token reuse** (after Database size) | Count over the last 24 h, per frame 3's "Token reuse hits · last 24 h" |
+| Activity | **Premium** (second) | Active, Paid, Referral rows, plus "No billing event" when that remainder is above 0 (D6) |
+| System | Database size gains a **Growth · 7 d** row | Signed bytes per day, omitted with fewer than two readings (D7) |
 
 The System section now renders whenever any of its cards does. Database size keeps its own omission rule. One `person` glyph is added to `icons.peb`. Health uses the existing `speed` glyph and token reuse the existing `key` glyph.
 
@@ -85,7 +87,7 @@ The System section now renders whenever any of its cards does. Database size kee
 | Widget | Status | Reason |
 |---|---|---|
 | RevenueCat signature-fail | Scope-cut | Payments (2026-12-03), and the failure is a log line only today. |
-| CSAM detection events | Scope-cut | Images. `admin_app` has only an `(id, kominfo_reported_at)` column grant on the evidence table. |
+| CSAM detection events | (b) upstream: image upload not built (scope cut) | Images. `admin_app` has only an `(id, kominfo_reported_at)` column grant on the evidence table. |
 | Attestation failure rate | Scope-cut | Attestation. |
 | Amplitude funnel embed | Scope-cut | Analytics. |
 | Anomaly spike banner | No source | `docs/02`'s rule is per-user image *delivery* vs baseline (Cloudflare Images monitoring). |

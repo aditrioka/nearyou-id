@@ -58,5 +58,5 @@
 
 ## 7. Archive
 
-- [ ] 7.1 `/opsx:archive`: sync both deltas, update the dashboard capability Purpose line (DAU/MAU, health, Premium and DB-size trend no longer deferred)
+- [ ] 7.1 `/opsx:archive`: sync the three deltas; update the dashboard Purpose line (DAU/MAU, health, token reuse, Premium and the 7-day DB-size growth no longer deferred) and the retention Purpose line (each run also records the day's database size)
 - [ ] 7.2 #303: progress comment listing what shipped and what remains; keep it open; remove `burning-down`

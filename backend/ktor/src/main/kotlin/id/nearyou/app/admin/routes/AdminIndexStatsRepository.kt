@@ -399,6 +399,8 @@ class AdminIndexStatsRepository(
         // sign-out (revokeSingle) never revokes a row used more than the overlap ago.
         // So "a used row revoked after used_at + overlap" is exactly a reuse event; one
         // revoked family can hold several used rows, hence DISTINCT family_id.
+        // rotate() and revokeSingle compare whole seconds (SECONDS.between truncates), so a reuse
+        // revoke lands at least overlap + 1 s after first use and a sign-out revoke before that.
         // Binds: 1 = window start, 2 = REFRESH_OVERLAP_SECONDS.
         // ponytail: derived from the revoke trace, exact only while revokeFamily is reuse-only and
         // sign-out skips rows used past the overlap; a new writer that revokes them inflates it. Upgrade:
@@ -406,7 +408,7 @@ class AdminIndexStatsRepository(
         const val SQL_TOKEN_REUSE_FAMILIES =
             "SELECT COUNT(DISTINCT family_id) FROM refresh_tokens " +
                 "WHERE revoked_at >= ? AND used_at IS NOT NULL " +
-                "AND revoked_at > used_at + (? * INTERVAL '1 second')"
+                "AND revoked_at >= used_at + ((? + 1) * INTERVAL '1 second')"
 
         // Premium users split by where their entitlement came from (design D6): the source of
         // each user's latest activating event (purchase, renewal or referral GRANT echo).

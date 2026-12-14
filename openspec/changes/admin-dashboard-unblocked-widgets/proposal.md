@@ -46,7 +46,6 @@ Everything else in the cluster stays deferred, and #303 stays open as its tracke
   - `admin/AdminModule.kt` and `Application.kt`: wiring.
   - `RefreshTokenRepository` (interface): a KDoc pointer only.
   - `auth/session/RefreshTokenService.kt`: `revokeSingle` skips a token used past the overlap window.
-- **Docs:** `docs/05` § session table notes the logout rule; `docs/07` and `docs/11` § 3.1 cover the snapshot step.
 - **Database:** `V49__db_size_snapshots.sql` (one table, no backfill). `dev/scripts/admin-app-grants.sql` gains `GRANT SELECT ON db_size_snapshots TO admin_app`. `admin_app` already holds SELECT on `refresh_tokens`, `users` and `subscription_events`.
 - **Operator step (staging):** after the deploy, re-run `dev/scripts/provision-admin-app-staging.sh` to apply the new grant. Until then the growth row is omitted and nothing else changes.
 - **Invariants:**
@@ -55,6 +54,7 @@ Everything else in the cluster stays deferred, and #303 stays open as its tracke
   - No token material, `token_hash`, IP or user agent is read or rendered.
 - **Visual contract:** admin board frame 3, translated to the shipped cardlet idiom of #296.
 - **Docs:**
-  - `docs/07-Operations.md` § Operational Dashboard status line.
+  - `docs/07-Operations.md` § Operational Dashboard status line and the retention runbook.
+  - `docs/05` session table (logout rule) and § Cleanup line; `docs/11` § 3.1 (retention owns the snapshot table).
   - The frame-3 caption on the admin board.
 - **Issue:** #303 gets a progress comment and stays open for the remaining deferred cluster.

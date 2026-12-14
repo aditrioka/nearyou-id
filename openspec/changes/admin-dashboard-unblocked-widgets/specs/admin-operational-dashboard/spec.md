@@ -19,7 +19,7 @@ It SHALL host, as its first widgets, the three quick-link stat cards from the sc
 - **GIVEN** an authenticated admin session of any role (owner, admin, or moderator)
 - **WHEN** `GET /admin/` is served
 - **THEN** the response status SHALL be 200
-- **AND** the page SHALL render the greeting, the three scaffold quick-link stat cards plus the Moderation queue card, and the operational widgets (active users, premium users by source, posts/signups/reports volume, top active cities, health check, database size with its growth trend, token reuse)
+- **AND** the page SHALL render the greeting, the three scaffold quick-link stat cards plus the Moderation queue card, and the operational widgets (active users, premium users by source, posts/signups/reports volume, top active cities, health check, database size with its growth trend, token reuse), each subject to its own omission rule
 
 #### Scenario: Unauthenticated request redirects to login
 
@@ -40,9 +40,9 @@ Operational widgets SHALL be deferred, SHALL NOT be rendered, and their sources 
 - their source is an external service with no configured client;
 - they need new work under the 2026-12-03 staging scope cut (payments, images, attestation, analytics). A read of tables that already exist is not new work: the Premium widget reads the shipped billing tables, approved by the operator on 2026-12-14.
 
-The deferred cluster is:
-
 Each widget names its blocker category per `docs/12` §3: (a) operator-held input, (b) upstream or external dependency, (c) operator product decision. Decision 2026-12-03 is recorded on gate tracker #556.
+
+The deferred cluster is:
 
 | Widget | Blocker |
 |---|---|
@@ -122,7 +122,7 @@ The dashboard SHALL render a Premium widget with three counts over users that ar
 
 "Latest" SHALL be ordered by the event's own time (`entitlement_start`, RevenueCat's purchase time), falling back to `created_at` when it is null, so a webhook delivered out of order SHALL NOT change the split.
 
-A user with no such event (for example, a status set by hand on staging) SHALL count in Active only, and the widget SHALL then show that remainder as a separate "No billing event" row. The widget SHALL render only aggregate counts and no user identity, and SHALL NOT read `granted_entitlements`.
+Banned and shadow-banned users are counted: the status is their entitlement, whatever their moderation state. A user with no such event (for example, a status set by hand on staging) SHALL count in Active only, and the widget SHALL then show that remainder as a separate "No billing event" row. The widget SHALL render only aggregate counts and no user identity, and SHALL NOT read `granted_entitlements`.
 
 #### Scenario: Users split by the source of their latest activating event
 
@@ -204,7 +204,7 @@ The dashboard SHALL render an active-users widget with two counts:
 | DAU | Distinct `refresh_tokens.user_id` with a row `created_at` in the last 24 hours |
 | MAU | The same, over the last 30 days |
 
-A `refresh_tokens` row is issued on every sign-in, sign-up and token rotation. The widget SHALL be labelled as a count of users with a sign-in or session refresh. Soft-deleted users (`deleted_at IS NOT NULL`) SHALL NOT be counted. It SHALL NOT read Redis. Window starts SHALL be bound from the server clock, not `NOW()`. The widget SHALL render only the two aggregate counts and no user identity.
+A `refresh_tokens` row is issued on every sign-in, sign-up and token rotation. The widget SHALL be labelled as a count of users with a sign-in or session refresh. Soft-deleted users (`deleted_at IS NOT NULL`) SHALL NOT be counted; banned and shadow-banned users are counted, as the widget measures session activity. `logout-all` deletes the caller's rows, so such a user drops out until their next sign-in. It SHALL NOT read Redis. Window starts SHALL be bound from the server clock, not `NOW()`. The widget SHALL render only the two aggregate counts and no user identity.
 
 #### Scenario: A user with several rotations counts once
 
@@ -241,11 +241,13 @@ The dashboard SHALL render a token-reuse widget showing how many refresh-token f
 A family counts when it has a `refresh_tokens` row that meets all of these conditions:
 - `used_at` is not null;
 - `revoked_at` is within the window;
-- `revoked_at` is later than `used_at` plus the refresh overlap window (`REFRESH_OVERLAP_SECONDS`).
+- `revoked_at` is at least `used_at` plus the refresh overlap window (`REFRESH_OVERLAP_SECONDS`) plus one second. Reuse detection compares whole seconds, so it revokes from 31 s after first use, and a sign-out revoke within the overlap lands before that.
 
 Each family SHALL count at most once.
 
 A token revoked by sign-out SHALL NOT be counted: sign-out never revokes a token first used more than the overlap window ago (`auth-session` § Logout endpoints), and a sign-out revoke of a token used inside the window lands within it.
+
+`logout-all` deletes the caller's rows, so a reuse-revoked family of a user who then signs out everywhere drops out of the count.
 
 The widget SHALL render only the count. It SHALL NOT render any user id, family id, IP hash, user agent or token material.
 
