@@ -52,7 +52,8 @@ if [[ "$FAILED" -eq 0 ]]; then
     # Informational, not a failure: setup_cloud_env.sh's time-boxed Gradle
     # warm-up rarely gets as far as the migrate on a cold cache, and the backend
     # tests migrate on start (KotestProjectConfig). Booting the backend does not
-    # (RUN_FLYWAY_ON_STARTUP is only set on staging), so migrate before that.
+    # (RUN_FLYWAY_ON_STARTUP is a local opt-in; deployed revisions migrate in the
+    # pre-deploy job, #657), so migrate before that.
     note "schema not migrated yet: tests self-migrate; before booting the backend run scripts/setup_backend_db.sh"
   fi
 fi

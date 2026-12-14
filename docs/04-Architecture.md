@@ -26,7 +26,7 @@ System architecture, tech stack, module structure, deployment strategy, observab
 | Transactional Email | Resend (data export links, admin alerts, subscription receipts) |
 | Feature Flags / Remote Config | Firebase Remote Config |
 | Connection Pool | HikariCP (built-in PgBouncer from Supabase). Max pool size 20 per Ktor instance. |
-| Migration | Flyway (runs as Cloud Run Jobs `nearyou-migrate` pre-deploy, using a dedicated DDL-scoped role `flyway_migrator` distinct from `admin_app` and the main API role) |
+| Migration | Flyway (runs as Cloud Run Jobs `nearyou-migrate-<env>` pre-deploy — the backend image with the `migrate` argument — on the migrator (owner) credentials, distinct from the runtime `main_app` and `admin_app` roles; § Database Role Separation) |
 | Subscription | RevenueCat SDK |
 | Deployment | Google Cloud Run (backend) + Cloud Run Jobs (backup + workers + migrations) |
 | SSL/TLS | Cloudflare managed SSL for nearyou.id + subdomains (api, img, admin) |
@@ -355,12 +355,12 @@ All production-cost components active (plus staging minimal-spec in parallel):
 ### Flyway Migration Deployment
 
 - Migrations in `/backend/src/main/resources/db/migration/V<n>__<desc>.sql` (Flyway's required migration filename convention)
-- CI/CD pre-deploy step triggers Cloud Run Jobs `nearyou-migrate-staging` or `nearyou-migrate-prod` (separate jobs, separate connection strings from GCP Secret Manager), env var pointing at the target Supabase connection string
-- The job runs `flyway migrate`: exit 0 on success, non-zero blocks the deploy; failure alerts via Slack webhook
+- CI/CD pre-deploy step deploys and executes the Cloud Run Job `nearyou-migrate-staging` (production: `nearyou-migrate-prod`, Bucket 2) from the same image as the service, with the `migrate` argument (`/app/bin/ktor migrate`, `Application.kt` `main`) and only the migrator slots bound (`staging-db-url` / `-user` / `-password`) (#657)
+- The job runs Flyway validate-first (repair + retry only on a validation failure): exit 0 on success, non-zero stops the workflow before `gcloud run deploy`, so the previous revision keeps serving; failure alerts via Slack webhook (production)
 - Rollback: manual (Flyway does not auto-rollback in production; DBA-level responsibility)
 - Deploy order enforced: the staging migration must succeed + smoke tests pass before the production migration kicks off
 
-**Staging vs prod cold-start caveat (`RUN_FLYWAY_ON_STARTUP`)**: for pre-launch convenience, staging runs Flyway on every Cloud Run cold-start (gated by `RUN_FLYWAY_ON_STARTUP=true` in `.github/workflows/deploy-staging.yml`). With 70+ accumulated migrations this dominates startup time (~25s mean as of 2026-05); the canonical <3s p99 production target assumes the dedicated `nearyou-migrate-prod` Job path above. Production tag-deploy MUST NOT set `RUN_FLYWAY_ON_STARTUP`.
+**`RUN_FLYWAY_ON_STARTUP` is local-only**: until #657, staging ran Flyway on every Cloud Run cold-start (gated by `RUN_FLYWAY_ON_STARTUP=true` in `.github/workflows/deploy-staging.yml`), which dominated startup time (~25s mean as of 2026-05) and kept the owner credentials in the serving container. Staging now migrates in the pre-deploy job above and the service binds neither the switch nor `DB_*`. The switch remains for local verification (verify-loop) and migrates on the migrator credentials before the pools serve. No deployed revision may set it.
 
 **Cold-start regression measurement caveat**: Cloud Monitoring's `run.googleapis.com/container/startup_latencies` distribution metric uses exponential histogram buckets (~2.5s wide at the 25-27s range), so sub-second mean deltas — the regime where most instrumentation cost lands (~100-300ms) — are invisible to bucket-based percentile interpolation when pre- and post-change samples cluster in the same bucket. Mean (computed from `sum/count`) preserves ms-level resolution: **use mean-delta for sub-second cold-start regression checks**, p99-bucket-shift only for >2s deltas. Per-event log-based measurement (Cloud Run logs each cold-start) is the high-resolution alternative if needed.
 
@@ -562,11 +562,11 @@ Full mechanism + enforcement paths: see `05-Implementation.md` Admin Session Coo
 
 ### Database Role Separation
 
-Three database roles with explicit scoping, each with its connection string in a distinct GCP Secret Manager slot:
+Three database roles with explicit scoping, each with its credentials in distinct GCP Secret Manager slots (shipped by #546 for `admin_app` and #657 for `main_app`):
 
-- **`main_app`**: the main Ktor API. Row-level access to operational tables; no DDL; cannot read `csam_detection_archive.encrypted_metadata`.
-- **`admin_app`**: the Admin Panel Ktor service. Row-level access to all operational tables including the archive decrypt helper; no DDL; no UPDATE/DELETE on `admin_actions_log` (full schema + immutability contract: `07-Operations.md` § Admin Actions Log).
-- **`flyway_migrator`**: used only by the Flyway Cloud Run Job during migrations. DDL rights; no business-table reads at runtime (separate from `main_app`/`admin_app`).
+- **`main_app`**: the main Ktor API pool (`main-app-db-connection-string`, env `MAIN_APP_DB_CONNECTION_STRING`; every environment except local dev/test refuses to boot without it). Owns nothing: DML on every app table the migrator owns in `public`, SELECT on views, EXECUTE on app routines; SELECT + INSERT only on `admin_actions_log`; no privilege on `flyway_schema_history`; no DDL, no `CREATE` on `public`, not a superuser or a Supabase privileged role, so it can neither switch the V43 audit-log guard off nor `SET session_replication_role`. Grants and default privileges (so a new table is covered when it is created) are in Flyway, V47; the login and password are set from Secret Manager by `dev/scripts/provision-main-app-staging.sh`. It reads `csam_detection_archive` like any app table: the CSAM list/detail/decrypt reads run on the main pool, behind the admin-only route and the audit-logged decrypt helper (`07-Operations.md` § Data Access Pattern).
+- **`admin_app`**: the Admin Panel's own pool. Enumerated per-table grants (`dev/scripts/admin-app-grants.sql`); no DDL; no UPDATE/DELETE/TRUNCATE on `admin_actions_log` (full schema + immutability contract: `07-Operations.md` § Admin Actions Log).
+- **`flyway_migrator`** (logical name): the role that owns the app objects and runs migrations, bound only to the pre-deploy migrate job (`staging-db-*` / `db-*` slots). On Supabase this is `postgres`: `supautils` grants policy and trigger management on `realtime.messages` to `postgres` only (V45 needs it), and whichever role migrates holds DDL anyway. It keeps DDL and, on Supabase, `SET session_replication_role`; neither credential nor capability is in a serving container.
 
 ---
 

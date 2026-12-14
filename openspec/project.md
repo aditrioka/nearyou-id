@@ -211,7 +211,7 @@ Other conventions:
 - API versioning: `/api/v1/...` from day one.
 - Code style: ktlint.
 - Tests: Kotest/JUnit5, Ktor test framework, Docker-based integration tests.
-- DB role separation: `main_app`, `admin_app`, `flyway_migrator` — each its own Secret Manager slot. DDL only via `flyway_migrator`.
+- DB role separation: `main_app` (main API pool, `main-app-db-connection-string`; owns nothing, V47 grants + default privileges), `admin_app` (admin pool, `admin-app-db-connection-string`), `flyway_migrator` (the owner; `postgres` on Supabase; `db-*` slots bound only to the pre-deploy migrate job) — each its own Secret Manager slot. DDL only via the migrator; no serving process holds its credentials (#657).
 
 **Test-data conventions:**
 - **Inputs to integration tests against seeded reference tables** (`admin_regions`, `reserved_usernames`, etc.) MUST produce a deterministic outcome regardless of seed cardinality. Either pick inputs that fall outside ALL seeded rows by construction (deep-ocean coords, unicode strings no real row uses) OR set up the test's reference data explicitly per-test. Precedent: 3 timeline-test "legacy NULL row" assertions broke at the V12 seed merge (PR #31) because they used Jakarta-area coords (NULL `city_name` held only while `admin_regions` was empty); fix used `(-10.5, 105.0)` deep-Indian-Ocean coords no kabupaten polygon covers.

@@ -12,7 +12,7 @@ The recurring failure this file prevents: an agent runs *a* gate, it greens, and
 |---|---|---|---|
 | **`ci.yml`** | `pull_request` → `main` | none — every PR triggers it (so `merge-gate` always reports); a `changes` job computes `code=true/false` to skip heavy lanes on docs-only diffs | `changes`, `readme-sync` (warn-only), `lint`, `test`, `migrate-supabase-parity`, `merge-gate` |
 | **`ios-test.yml`** | `workflow_dispatch` only (since 2026-12-10, STG-42) | none (not PR-triggered) | `ios-test` (`macos-15`, Xcode 26.3 pinned via `DEVELOPER_DIR`; `iosSimulatorArm64Test` + `linkDebugFrameworkIosSimulatorArm64`). Run it on a branch when no Mac is at hand. It left PR CI because macOS arm64 runners were too slow and capacity-starved for a required check |
-| **`deploy-staging.yml`** | `push` → `main` + `workflow_dispatch` | all main pushes | `deploy` (Docker build/push → `gcloud run deploy`, `RUN_FLYWAY_ON_STARTUP=true`). Only `main` writes the BuildKit `type=gha` cache; a branch deploy reads it |
+| **`deploy-staging.yml`** | `push` → `main` + `workflow_dispatch` | all main pushes | `deploy` (Docker build/push → migrate Cloud Run Job `nearyou-migrate-staging` (`--args=migrate`, owner slots only; a failure stops the deploy) → `gcloud run deploy`, service as `main_app`, #657). Only `main` writes the BuildKit `type=gha` cache; a branch deploy reads it |
 | **`gradle-cache.yml`** | `push` → `main` + `workflow_dispatch`; `pull_request` only when the PR edits this file | none | `test` (compiles what `ci.yml`'s `lint` + `test` build and runs ktlint + detekt, with every Test task disabled, then saves the Gradle User Home cache that PR jobs restore). Not a test job |
 | **`device-run.yml`** | `pull_request` → `main`, once per PR: `opened` / `reopened` / `ready_for_review` (non-draft), or the `device-run` label added; not on later pushes. Plus `workflow_dispatch` | `mobile/**`, `shared/**`, `scripts/**`, self | `device-run` (build staging-debug APK + Firebase Test Lab **Robo** crawl, posts a PR comment; opt out with the `skip-device-run` label). A PR that stays draft gets device evidence only from the `device-run` label: add it on the final head, and remove and re-add it to run again. Marking a PR ready (`/opsx:apply` runs `gh pr ready` at the end of implementation) runs it by itself, so don't also add the label then: that spends the quota twice. |
 | **`instrumented-test.yml`** | same triggers as `device-run.yml` | `mobile/**`, `shared/**`, `scripts/**`, self | `instrumented-test` (build staging-debug app + androidTest APKs, run `src/androidInstrumentedTest` on a Firebase Test Lab device via `scripts/test_android.sh`, one edited-in-place PR comment + screenshot artifact; same `skip-device-run` opt-out) |
@@ -104,11 +104,13 @@ Running the gate against the **long-lived dev DB** false-fails ~26 isolation-dep
 docker run -d -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=nearyou_dev \
   -p 5440:5432 postgis/postgis:16-3.4
 docker run -d -p 6390:6379 redis:7-alpine
-DB_URL=jdbc:postgresql://localhost:5440/nearyou_dev DB_USER=postgres DB_PASSWORD=postgres \
+DB_URL=jdbc:postgresql://localhost:5440/nearyou_dev DB_USER=main_app DB_PASSWORD=postgres DB_MIGRATOR_USER=postgres \
   REDIS_URL=redis://localhost:6390 \
   ./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test
 # Flyway applies on first boot; mirrors ci.yml's service containers. rm the containers after.
 ```
+
+CI runs the suites as `main_app`, the runtime role (#657): the bootstrap migrates as `DB_MIGRATOR_USER` (the owner) and gives `main_app` its login on a localhost DB, so main-module code under test runs with the runtime role's privileges and a missing V47 grant fails here. Without `DB_USER` the suites connect as `postgres`, which hides such a gap. Suites whose subject is the schema or the owner (migration smoke tests, realtime RLS, test-only DDL, the audit-log cleanup bypass) take migrator connections from `TestDb`; never move an app-code suite there to make a privilege failure pass — grant it in a migration.
 
 (For local *manual* verification with a reachable dev DB rather than the full gate, `docker start nearyouid-dev-postgres nearyouid-dev-redis` is fine — memory `feedback_prefer_existing_dev_containers`. Only the multi-spec gate needs fresh containers.)
 
