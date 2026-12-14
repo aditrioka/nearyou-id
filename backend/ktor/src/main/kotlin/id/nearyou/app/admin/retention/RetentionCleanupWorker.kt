@@ -2,7 +2,11 @@ package id.nearyou.app.admin.retention
 
 import id.nearyou.app.infra.r2.ObjectStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 private val logger = LoggerFactory.getLogger("id.nearyou.app.admin.retention.RetentionCleanupWorker")
 
@@ -67,6 +71,12 @@ data class RetentionCleanupResult(
 class RetentionCleanupWorker(
     private val repository: RetentionCleanupRepository,
     private val objectStore: ObjectStore,
+    // A hung object-store call must not push the run past Cloud Run's 60 s request
+    // timeout (a 504 makes the Scheduler retry the whole run): each delete gets
+    // [deleteTimeout], and no new delete starts once the step has used [exportStepBudget].
+    // Rows left over wait for the next run.
+    private val deleteTimeout: Duration = 10.seconds,
+    private val exportStepBudget: Duration = 30.seconds,
 ) {
     suspend fun execute(): RetentionCleanupResult {
         val startNanos = System.nanoTime()
@@ -79,14 +89,16 @@ class RetentionCleanupWorker(
         val reportsDeleted = repository.deleteOldResolvedReports()
         val postsDeleted = repository.deleteOldSoftDeletedPosts()
         val postEditsDeleted = repository.deleteOldPostEdits()
-        val exportArchivesDeleted = removeExpiredExportArchives()
+        val exports = removeExpiredExportArchives()
+        val exportArchivesDeleted = exports.removed
         val durationMs = (System.nanoTime() - startNanos) / 1_000_000L
 
         logger.info(
             "event=retention_cleanup refresh_tokens_deleted={} notifications_deleted={} " +
                 "fcm_tokens_deleted={} login_events_deleted={} webauthn_challenges_deleted={} " +
                 "moderation_queue_deleted={} reports_deleted={} posts_deleted={} " +
-                "post_edits_deleted={} export_archives_deleted={} duration_ms={}",
+                "post_edits_deleted={} export_archives_deleted={} export_archive_delete_failures={} " +
+                "export_store_configured={} duration_ms={}",
             refreshTokensDeleted,
             notificationsDeleted,
             fcmTokensDeleted,
@@ -97,6 +109,8 @@ class RetentionCleanupWorker(
             postsDeleted,
             postEditsDeleted,
             exportArchivesDeleted,
+            exports.failures,
+            exports.storeConfigured,
             durationMs,
         )
 
@@ -114,27 +128,34 @@ class RetentionCleanupWorker(
         )
     }
 
+    private class ExportStep(val removed: Int, val failures: Int, val storeConfigured: Boolean)
+
     /**
      * Delete each expired archive's object, then mark its row (design D3). The key
      * embeds the request id, so neither it nor any URL is logged — only the error class.
      */
-    private suspend fun removeExpiredExportArchives(): Int {
-        if (!objectStore.isConfigured()) return 0
+    private suspend fun removeExpiredExportArchives(): ExportStep {
+        if (!objectStore.isConfigured()) return ExportStep(removed = 0, failures = 0, storeConfigured = false)
+        val started = TimeSource.Monotonic.markNow()
         var removed = 0
+        var failures = 0
         for (archive in repository.findExpiredExportArchives()) {
-            try {
-                objectStore.delete(archive.objectKey)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                logger.warn(
-                    "event=retention_export_archive_delete_failed error_class={}",
-                    e::class.simpleName,
-                )
+            if (started.elapsedNow() >= exportStepBudget) break
+            val errorClass =
+                try {
+                    if (withTimeoutOrNull(deleteTimeout) { objectStore.delete(archive.objectKey) } == null) "Timeout" else null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    e::class.simpleName
+                }
+            if (errorClass != null) {
+                failures++
+                logger.warn("event=retention_export_archive_delete_failed error_class={}", errorClass)
                 continue
             }
             if (repository.markExportArchiveExpired(archive)) removed++
         }
-        return removed
+        return ExportStep(removed = removed, failures = failures, storeConfigured = true)
     }
 }

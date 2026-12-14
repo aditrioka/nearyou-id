@@ -630,14 +630,15 @@ class DataExportWorkerTest : StringSpec({
         }
     }
 
-    "8.7a a failed put deletes nothing (no archive was stored)" {
+    "8.7a a failed put still deletes the key (an upload that errors may have landed)" {
         val store = CapturingObjectStore(throwOnPut = true)
         val uid = seedUser()
-        seedPendingRequest(uid)
+        val reqId = seedPendingRequest(uid)
 
         runBlocking { worker(store, RecordingEmailSender()).execute() }
 
-        store.deletes.size shouldBe 0
+        statusOf(reqId) shouldBe "failed"
+        store.deletes shouldBe listOf("exports/$uid/$reqId.zip")
     }
 
     "8.7b upload OK but EmailSender fails → stays READY (notification emitted), NOT reverted; failure log carries no PII" {

@@ -50,6 +50,8 @@ import io.kotest.matchers.shouldNotBe
 import java.sql.SQLException
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Repository-level sweep semantics for the `scheduled-retention-cleanup`
@@ -934,6 +936,38 @@ class RetentionCleanupRepositoryTest : StringSpec({
             exportRow(dataSource, failed) shouldBe ("failed" to key)
             repository.markExportArchiveExpired(ExpiredExportArchive(ready, key)) shouldBe true
             exportRow(dataSource, ready) shouldBe ("expired" to null)
+        } finally {
+            cleanup(dataSource, listOf(u))
+        }
+    }
+
+    "a hung object delete times out, leaves that row for the next run, and the sibling is removed" {
+        val t = tag()
+        val u = seedUser(dataSource, t)
+        val hungKey = "exports/rc_$t/hung.zip"
+        val goodKey = "exports/rc_$t/after-hung.zip"
+        val hung = seedExportRequest(dataSource, u, "ready", Instant.now().minus(2, ChronoUnit.HOURS), hungKey)
+        val good = seedExportRequest(dataSource, u, "ready", Instant.now().minus(1, ChronoUnit.HOURS), goodKey)
+        val store = FakeObjectStore(hangingKeys = setOf(hungKey))
+        try {
+            RetentionCleanupWorker(repository, store, deleteTimeout = 200.milliseconds).execute()
+            exportRow(dataSource, hung) shouldBe ("ready" to hungKey)
+            exportRow(dataSource, good) shouldBe ("expired" to null)
+        } finally {
+            cleanup(dataSource, listOf(u))
+        }
+    }
+
+    "no delete starts once the export step's time budget is spent; the rows wait for the next run" {
+        val t = tag()
+        val u = seedUser(dataSource, t)
+        val key = "exports/rc_$t/over-budget.zip"
+        val request = seedExportRequest(dataSource, u, "ready", Instant.now().minus(1, ChronoUnit.HOURS), key)
+        val store = FakeObjectStore()
+        try {
+            RetentionCleanupWorker(repository, store, exportStepBudget = Duration.ZERO).execute().exportArchivesDeleted shouldBe 0
+            store.deletedKeys.shouldBeEmpty()
+            exportRow(dataSource, request) shouldBe ("ready" to key)
         } finally {
             cleanup(dataSource, listOf(u))
         }

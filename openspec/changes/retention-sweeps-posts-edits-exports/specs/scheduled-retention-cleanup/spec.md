@@ -102,7 +102,7 @@ The system SHALL, on each `POST /internal/cleanup` invocation and only when the 
 1. Delete the object at `r2_object_key` through the object-store port.
 2. Only after that delete succeeds, set the row to `status = 'expired'` and `r2_object_key = NULL`, guarded on the row still being `ready` with the same key.
 
-A failed delete SHALL leave that row unchanged for the next run, and SHALL be logged at WARN without the key or any URL. A failed delete SHALL NOT fail the run or stop the remaining rows. When the object store is unconfigured, the sweep SHALL touch no row. Rows that are unexpired, `pending`, `processing`, `failed`, or already `expired` SHALL NOT be touched.
+A failed delete SHALL leave that row unchanged for the next run, and SHALL be logged at WARN without the key or any URL. A failed delete SHALL NOT fail the run or stop the remaining rows. Each delete SHALL be bounded by a timeout, and a timed-out delete counts as a failed delete. Once the step has spent its time budget it SHALL start no further delete; the remaining rows wait for the next run. Together these keep a hung object store from pushing the run past the request timeout. When the object store is unconfigured, the sweep SHALL touch no row. Rows that are unexpired, `pending`, `processing`, `failed`, or already `expired` SHALL NOT be touched.
 
 #### Scenario: An expired export's object is deleted and the row is marked expired
 - **GIVEN** a `ready` request whose `download_expires_at` passed an hour ago, with key K
@@ -118,6 +118,16 @@ A failed delete SHALL leave that row unchanged for the next run, and SHALL be lo
 - **GIVEN** two expired `ready` requests AND the object store fails the delete of the first one's key
 - **WHEN** the worker runs
 - **THEN** the run responds `200` AND the first row is still `ready` with its key AND the second row is `expired` with no key AND `export_archives_deleted` counts only the second
+
+#### Scenario: A hung object delete times out and leaves its row
+- **GIVEN** two expired `ready` requests AND the object store never answers the delete of the first one's key
+- **WHEN** the worker runs
+- **THEN** the first delete times out AND the first row is still `ready` with its key AND the second row is `expired` with no key
+
+#### Scenario: No delete starts after the step's time budget is spent
+- **GIVEN** an expired `ready` request AND an export step whose time budget is already spent
+- **WHEN** the worker reaches the export step
+- **THEN** no delete is issued AND the row is still `ready` with its key
 
 #### Scenario: An unconfigured object store touches no row
 - **GIVEN** an expired `ready` request
@@ -153,8 +163,8 @@ Because each sweep deletes the rows that exceed its threshold, and a removed exp
 
 ### Requirement: Each run emits one structured INFO log line
 
-The system SHALL emit exactly one structured INFO log line per worker run, carrying the event marker `retention_cleanup`, the per-sweep counts (`refresh_tokens_deleted`, `notifications_deleted`, `fcm_tokens_deleted`, `login_events_deleted`, `webauthn_challenges_deleted`, `moderation_queue_deleted`, `reports_deleted`, `posts_deleted`, `post_edits_deleted`, `export_archives_deleted`), and the run duration in milliseconds.
+The system SHALL emit exactly one structured INFO log line per worker run, carrying the event marker `retention_cleanup`, the per-sweep counts (`refresh_tokens_deleted`, `notifications_deleted`, `fcm_tokens_deleted`, `login_events_deleted`, `webauthn_challenges_deleted`, `moderation_queue_deleted`, `reports_deleted`, `posts_deleted`, `post_edits_deleted`, `export_archives_deleted`), the number of failed or timed-out export-archive deletes (`export_archive_delete_failures`), whether the object store is configured (`export_store_configured`), and the run duration in milliseconds.
 
 #### Scenario: A run logs its per-sweep counts and duration
 - **WHEN** the worker completes a run
-- **THEN** exactly one INFO log line is emitted with `event=retention_cleanup`, the ten per-sweep counts, and the run duration in milliseconds
+- **THEN** exactly one INFO log line is emitted with `event=retention_cleanup`, the ten per-sweep counts, `export_archive_delete_failures`, `export_store_configured`, and the run duration in milliseconds

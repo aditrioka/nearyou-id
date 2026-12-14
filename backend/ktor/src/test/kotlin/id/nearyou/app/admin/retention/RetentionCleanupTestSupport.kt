@@ -3,6 +3,7 @@ package id.nearyou.app.admin.retention
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import id.nearyou.app.infra.r2.ObjectStore
+import kotlinx.coroutines.awaitCancellation
 import java.sql.Date
 import java.sql.Timestamp
 import java.sql.Types
@@ -537,12 +538,14 @@ object RetentionCleanupTestSupport {
     /**
      * Records every delete; a key in [failingKeys] throws instead (the per-row failure path).
      * [configured] = false mimics the unconfigured `NoOpObjectStore`. [journal], when given,
-     * gets `delete` appended per attempt (the worker call-order test).
+     * gets `delete` appended per attempt (the worker call-order test). A key in
+     * [hangingKeys] never returns (the delete-timeout path).
      */
     class FakeObjectStore(
         private val configured: Boolean = true,
         private val failingKeys: Set<String> = emptySet(),
         private val journal: MutableList<String>? = null,
+        private val hangingKeys: Set<String> = emptySet(),
     ) : ObjectStore {
         val deletedKeys = mutableListOf<String>()
 
@@ -561,6 +564,7 @@ object RetentionCleanupTestSupport {
 
         override suspend fun delete(key: String) {
             journal?.add("delete")
+            if (key in hangingKeys) awaitCancellation()
             check(key !in failingKeys) { "simulated object-store delete failure" }
             deletedKeys += key
         }

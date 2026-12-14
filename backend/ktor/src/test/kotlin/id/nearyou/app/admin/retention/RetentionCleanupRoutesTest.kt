@@ -296,6 +296,8 @@ class RetentionCleanupRoutesTest : StringSpec({
                         .map { it.formattedMessage }
                         .filter { it.contains("event=retention_export_archive_delete_failed") }
                 warns.size shouldBe 1
+                appender.list.single { it.level == Level.INFO && it.formattedMessage.contains("event=retention_cleanup") }
+                    .formattedMessage shouldContain "export_archive_delete_failures=1"
                 appender.list.map { it.formattedMessage }.forEach { msg ->
                     msg shouldNotContain badKey
                     msg shouldNotContain "exports/"
@@ -335,6 +337,8 @@ class RetentionCleanupRoutesTest : StringSpec({
             msg shouldContain "posts_deleted="
             msg shouldContain "post_edits_deleted="
             msg shouldContain "export_archives_deleted="
+            msg shouldContain "export_archive_delete_failures="
+            msg shouldContain "export_store_configured=true"
             msg shouldContain "duration_ms="
             msg shouldNotContain token
         }

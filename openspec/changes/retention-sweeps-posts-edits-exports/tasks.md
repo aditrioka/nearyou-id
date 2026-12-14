@@ -24,17 +24,18 @@
 - [x] 2.4 `Application.kt`: pass the shared `objectStore` to the worker.
 - [x] 2.5 `DataExportService.status`: presign TTL `min(24 h, download_expires_at − now)`, no URL under 1 s.
 - [x] 2.6 `R2ObjectStore.delete` KDoc: the retention worker is now the caller (no lifecycle rule).
-- [x] 2.7 Found while: `DataExportWorker` deletes an archive it already stored when the request then fails (presign or the `ready` update throws), best effort; a failed delete logs WARN without the key.
+- [x] 2.7 Found while: `DataExportWorker` deletes the archive key when the request then fails (the upload, the presign or the `ready` update throws), best effort; a failed delete logs WARN without the key.
+- [x] 2.8 Review lens 4: each R2 delete has a 10 s timeout and the export step a 30 s budget (Cloud Run's 60 s request timeout); the log line gains `export_archive_delete_failures` and `export_store_configured`; `docs/11` §3.1 records the retention-repository exception; the `docs/07` rollback note covers V46 and what a pause cannot undo.
 
 ## 3. Tests
 
 - [x] 3.1 Repository spec, posts purge (seeds 1 h either side of the window): >30 d purged with likes/replies/edits and its notification kept; inside 30 d survives; live 2 y survives; pending post report holds; pending report on a deleted reply holds that post only (a sibling is purged); resolved reports don't hold and are kept; a pending queue row on the post or on a reply holds; a pending `csam_detected` row (post or reply) and a resolved row don't hold and are kept; the held post's report still resolves its action user; chat share keeps its snapshot with `embedded_post_id` NULL; image ledger row left `attached`.
 - [x] 3.2 Repository spec, edits purge: 367 d purged and 363 d kept; purged from a soft-deleted post that stays; pending report holds; a pending reply report or queue row holds; `csam_detected` and resolved rows don't hold; all-aged-out post has NULL `MAX(edited_at)`; chat `embedded_post_edit_id` NULL with snapshot kept.
-- [x] 3.3 Worker spec with a fake `ObjectStore`: expired archive deleted + row `expired`/key NULL; unexpired, and `failed`/`processing`/`expired` rows past the deadline with a key, untouched; the expire mark needs `ready` + the same key; failed delete leaves the row while a sibling succeeds; unconfigured store touches nothing.
+- [x] 3.3 Worker spec with a fake `ObjectStore`: expired archive deleted + row `expired`/key NULL; unexpired, and `failed`/`processing`/`expired` rows past the deadline with a key, untouched; the expire mark needs `ready` + the same key; a hung delete times out and leaves its row while a sibling is removed; a spent step budget starts no delete; failed delete leaves the row while a sibling succeeds; unconfigured store touches nothing.
 - [x] 3.4 EXPLAIN spec: the posts `deleted_at` predicate is planned through `posts_deleted_at_idx`, and each FK cascade lookup through its V46 index.
-- [x] 3.5 Routes spec: 10 counts in the body; the idempotent re-run returns all zeros; a failed object delete still responds 200, leaves its row and logs WARN without the key; the call order is the nine database sweeps, then find → delete → mark; the log line carries all ten counts.
+- [x] 3.5 Routes spec: 10 counts in the body; the idempotent re-run returns all zeros; a failed object delete still responds 200, leaves its row and logs WARN without the key; the call order is the nine database sweeps, then find → delete → mark; the log line carries the failure count and the store flag; the log line carries all ten counts.
 - [x] 3.6 `DataExportService` spec: ready with 2 h left → TTL ≤ 2 h; 30 h left → TTL 24 h; under 1 s left → no URL; persisted `expired` + NULL key → no presign, no URL.
-- [x] 3.7 `DataExportWorker` spec: upload OK then the presign or the `ready` update throws → `failed` and the stored archive deleted; a delete that throws too still leaves `failed` and a key-free WARN; a failed put deletes nothing.
+- [x] 3.7 `DataExportWorker` spec: upload OK then the presign or the `ready` update throws → `failed` and the stored archive deleted; a delete that throws too still leaves `failed` and a key-free WARN; a failed put still deletes the key.
 - [x] 3.8 CSAM service spec: a post the purge already removed resolves no affected post; the uploader is still banned with the CSAM origin and the match archived.
 
 ## 4. Docs

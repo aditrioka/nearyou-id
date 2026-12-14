@@ -135,8 +135,9 @@ class DataExportWorker(
                 val bundle = gather.gather(claim.userId)
                 val archive = archiveService.serialize(bundle, generatedAt)
                 val objectKey = "exports/${claim.userId}/$requestId.zip"
-                objectStore.put(objectKey, archive.bytes, archive.contentType)
+                // Set before the upload: a put that errors may still have stored the object.
                 uploadedKey = objectKey
+                objectStore.put(objectKey, archive.bytes, archive.contentType)
                 val signedUrl = objectStore.presignedGetUrl(objectKey, 24.hours)
                 val expiresAt = requests.setReady(requestId, objectKey)
                 ReadyState(objectKey = objectKey, signedUrl = signedUrl, expiresAt = expiresAt, generatedAt = generatedAt)
@@ -145,7 +146,8 @@ class DataExportWorker(
                 return DataExportProcessOutcome.FAILED
             } catch (e: Exception) {
                 // A `failed` row never reaches the retention sweep, so an archive uploaded
-                // before the failure would stay in storage for good: delete it now (#548).
+                // (or possibly uploaded) before the failure would stay in storage for good:
+                // delete it now (#548). Deleting a key that never landed is a no-op.
                 uploadedKey?.let { discardOrphanedArchive(requestId, it) }
                 markFailed(requestId, "gather_or_upload_failed", e)
                 return DataExportProcessOutcome.FAILED
