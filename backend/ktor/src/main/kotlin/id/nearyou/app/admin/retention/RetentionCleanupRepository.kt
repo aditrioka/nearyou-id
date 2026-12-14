@@ -87,9 +87,9 @@ interface RetentionCleanupRepository {
     /**
      * Hard-delete every `posts` row soft-deleted more than 30 days ago
      * (`deleted_at < NOW() - INTERVAL '30 days'`) — `docs/06` § Retention Policy.
-     * A post is held while it, or one of its replies, has a `pending` report, so
-     * moderation evidence survives review (design D2). Open `moderation_queue`
-     * rows do NOT hold it. `post_likes` / `post_replies` / `post_edits` cascade;
+     * A post is held while it, or one of its replies, has a `pending` report or a
+     * `pending` moderation_queue row other than `csam_detected`, so moderation can
+     * still act on it (design D2). `post_likes` / `post_replies` / `post_edits` cascade;
      * chat's `embedded_post_id` goes NULL by FK (the snapshot stays); reports,
      * queue rows and notifications keep their polymorphic `target_id`. Served by
      * `posts_deleted_at_idx` (V46).
@@ -99,7 +99,7 @@ interface RetentionCleanupRepository {
     /**
      * Delete every `post_edits` row older than 1 year
      * (`edited_at < NOW() - INTERVAL '1 year'`) — `docs/06` § Retention Policy —
-     * except the rows of a post with a `pending` report targeting it (design D2).
+     * except the rows of a post under moderation, held exactly as the post purge is (design D2).
      * Live and soft-deleted posts alike; chat's `embedded_post_edit_id` goes NULL by FK.
      */
     suspend fun deleteOldPostEdits(): Int
@@ -260,48 +260,62 @@ class JdbcRetentionCleanupRepository(
                AND reviewed_at < NOW() - INTERVAL '1 year'
             """
 
-        // Soft-deleted posts past the 30-day window (docs/06 § Retention), held while the
-        // post or one of its replies has a pending report (design D2: the report queue resolves
-        // the action user through raw posts / post_replies, and the purge cascades replies).
-        // Never keyed on moderation_queue. The deleted_at range is served by
-        // posts_deleted_at_idx (V46); the post probe by reports_target_idx; the reply probe
-        // starts from the few pending reports and reaches post_replies by primary key. The
-        // cascade lookups (post_replies.post_id, chat_messages.embedded_post_id) have V46
-        // indexes too. Admin package: exempt from RawFromPostsRule / BlockExclusionJoinRule
-        // (a hard-delete sweep, not a viewer read).
-        private const val SQL_SOFT_DELETED_POSTS =
+        /**
+         * "Not under moderation" for the post whose id is [postId] (a SQL expression): no
+         * `pending` report, and no `pending` moderation_queue row other than `csam_detected`,
+         * targets the post or one of its replies (design D2). Moderation resolves the
+         * offending author through the raw posts / post_replies row, so purging the target
+         * first would leave the report or queue row unenforceable. `csam_detected` is excluded:
+         * it is never resolved, and `csam_detection_archive` holds its evidence. Probes are
+         * served by reports_target_idx, moderation_queue_target_idx and
+         * post_replies_post_id_idx (V46).
+         */
+        private fun notUnderModeration(postId: String): String =
+            """
+            NOT EXISTS (
+                SELECT 1 FROM reports r
+                 WHERE r.target_type = 'post' AND r.target_id = $postId AND r.status = 'pending'
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM post_replies pr
+                  JOIN reports r ON r.target_type = 'reply' AND r.target_id = pr.id
+                 WHERE pr.post_id = $postId AND r.status = 'pending'
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM moderation_queue mq
+                 WHERE mq.target_type = 'post' AND mq.target_id = $postId
+                   AND mq.status = 'pending' AND mq.trigger <> 'csam_detected'
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM post_replies pr
+                  JOIN moderation_queue mq ON mq.target_type = 'reply' AND mq.target_id = pr.id
+                 WHERE pr.post_id = $postId
+                   AND mq.status = 'pending' AND mq.trigger <> 'csam_detected'
+            )
+            """
+
+        // Soft-deleted posts past the 30-day window (docs/06 § Retention), unless under
+        // moderation. The deleted_at range is served by posts_deleted_at_idx (V46), and so are
+        // the cascade lookups (post_replies.post_id, chat_messages.embedded_post_id). Admin
+        // package: exempt from RawFromPostsRule / BlockExclusionJoinRule (a hard-delete sweep,
+        // not a viewer read).
+        private val SQL_SOFT_DELETED_POSTS =
             """
             DELETE FROM posts p
              WHERE $SOFT_DELETED_POSTS_WINDOW
-               AND NOT EXISTS (
-                   SELECT 1 FROM reports r
-                    WHERE r.target_type = 'post'
-                      AND r.target_id = p.id
-                      AND r.status = 'pending'
-               )
-               AND NOT EXISTS (
-                   SELECT 1 FROM post_replies pr
-                     JOIN reports r ON r.target_type = 'reply' AND r.target_id = pr.id
-                    WHERE pr.post_id = p.id
-                      AND r.status = 'pending'
-               )
+               AND ${notUnderModeration("p.id")}
             """
 
-        // Edit history past the 1-year window (docs/06 § Retention), held while the post has a
-        // pending report (the edit history is what a moderator checks on a reported post).
+        // Edit history past the 1-year window (docs/06 § Retention), unless its post is under
+        // moderation (the history is what a moderator checks on a reported or flagged post).
         // ponytail: no edited_at index; post_edits is narrow and every row ages out, so a daily
         // scan is fine. Add (edited_at) if the sweep shows up in the retention_cleanup duration.
         // The chat embedded_post_edit_id SET NULL per deleted row is indexed (V46).
-        private const val SQL_POST_EDITS =
+        private val SQL_POST_EDITS =
             """
             DELETE FROM post_edits pe
              WHERE pe.edited_at < NOW() - INTERVAL '1 year'
-               AND NOT EXISTS (
-                   SELECT 1 FROM reports r
-                    WHERE r.target_type = 'post'
-                      AND r.target_id = pe.post_id
-                      AND r.status = 'pending'
-               )
+               AND ${notUnderModeration("pe.post_id")}
             """
 
         // Ready exports past their download window that still point at an object.

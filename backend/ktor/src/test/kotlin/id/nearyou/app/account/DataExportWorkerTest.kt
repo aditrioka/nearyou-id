@@ -66,13 +66,18 @@ private fun hikari(): HikariDataSource {
     return HikariDataSource(config)
 }
 
-/** Records puts; presigns a deterministic URL. Optionally throws on put (fail-soft case a). */
+/**
+ * Records puts and deletes; presigns a deterministic URL. Optionally throws on put (fail-soft
+ * case a) or on presign (an uploaded archive whose request then fails).
+ */
 private class CapturingObjectStore(
     private val throwOnPut: Boolean = false,
     private val configured: Boolean = true,
+    private val throwOnPresign: Boolean = false,
 ) : ObjectStore {
     val puts = ConcurrentHashMap<String, ByteArray>()
     val putCount = AtomicInteger(0)
+    val deletes = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     override fun isConfigured(): Boolean = configured
 
@@ -91,9 +96,14 @@ private class CapturingObjectStore(
     override suspend fun presignedGetUrl(
         key: String,
         ttl: KtDuration,
-    ): String = "https://fake.r2.example/$key?sig=test"
+    ): String {
+        if (throwOnPresign) throw RuntimeException("simulated presign failure")
+        return "https://fake.r2.example/$key?sig=test"
+    }
 
-    override suspend fun delete(key: String) = Unit
+    override suspend fun delete(key: String) {
+        deletes += key
+    }
 }
 
 /** Records sends; optionally fails (fail-soft case b). */
@@ -546,6 +556,33 @@ class DataExportWorkerTest : StringSpec({
         (attemptCountOf(reqId) >= 1) shouldBe true
         notificationCount(uid) shouldBe 0
         email.sends.size shouldBe 0
+    }
+
+    "8.7a upload OK but presign throws → failed and the uploaded archive is deleted (#548)" {
+        val store = CapturingObjectStore(throwOnPresign = true)
+        val email = RecordingEmailSender()
+        val uid = seedUser()
+        val reqId = seedPendingRequest(uid)
+
+        val result = runBlocking { worker(store, email).execute() }
+
+        result.failedCount shouldBe 1
+        statusOf(reqId) shouldBe "failed"
+        store.putCount.get() shouldBe 1
+        // A failed row never reaches the retention sweep, so the worker removes the archive itself.
+        store.deletes shouldBe listOf("exports/$uid/$reqId.zip")
+        notificationCount(uid) shouldBe 0
+        email.sends.size shouldBe 0
+    }
+
+    "8.7a a failed put deletes nothing (no archive was stored)" {
+        val store = CapturingObjectStore(throwOnPut = true)
+        val uid = seedUser()
+        seedPendingRequest(uid)
+
+        runBlocking { worker(store, RecordingEmailSender()).execute() }
+
+        store.deletes.size shouldBe 0
     }
 
     "8.7b upload OK but EmailSender fails → stays READY (notification emitted), NOT reverted; failure log carries no PII" {

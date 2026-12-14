@@ -656,16 +656,45 @@ class RetentionCleanupRepositoryTest : StringSpec({
         }
     }
 
-    "an open moderation_queue row does not hold the post, and the queue row is kept" {
+    "a pending moderation_queue row on the post, or on one of its replies, holds it" {
+        val author = seedUser(dataSource, tag())
+        val replier = seedUser(dataSource, tag())
+        val flagged = seedPost(dataSource, author, deletedAt = daysAgo(31))
+        val withFlaggedReply = seedPost(dataSource, author, deletedAt = daysAgo(31))
+        val reply = seedReply(dataSource, withFlaggedReply, replier)
+        val onPost = seedModerationQueueRow(dataSource, status = "pending", resolvedAt = null, targetId = flagged)
+        val onReply =
+            seedModerationQueueRow(
+                dataSource,
+                status = "pending",
+                resolvedAt = null,
+                targetId = reply,
+                targetType = "reply",
+                trigger = "auto_hide_3_reports",
+            )
+        try {
+            repository.deleteOldSoftDeletedPosts()
+            postExists(dataSource, flagged) shouldBe true
+            postExists(dataSource, withFlaggedReply) shouldBe true
+            replyExists(dataSource, reply) shouldBe true
+        } finally {
+            deleteRows(dataSource, "moderation_queue", listOf(onPost, onReply))
+            cleanup(dataSource, listOf(replier, author))
+        }
+    }
+
+    "a pending csam_detected row and a resolved queue row do not hold the post, and both rows are kept" {
         val author = seedUser(dataSource, tag())
         val post = seedPost(dataSource, author, deletedAt = daysAgo(31))
-        val queueRow = seedModerationQueueRow(dataSource, status = "pending", resolvedAt = null, targetId = post)
+        val csam = seedModerationQueueRow(dataSource, status = "pending", resolvedAt = null, targetId = post, trigger = "csam_detected")
+        val resolved = seedModerationQueueRow(dataSource, status = "resolved", resolvedAt = daysAgo(1), targetId = post)
         try {
             repository.deleteOldSoftDeletedPosts() shouldBeGreaterThanOrEqual 1
             postExists(dataSource, post) shouldBe false
-            moderationQueueRowExists(dataSource, queueRow) shouldBe true
+            moderationQueueRowExists(dataSource, csam) shouldBe true
+            moderationQueueRowExists(dataSource, resolved) shouldBe true
         } finally {
-            deleteRows(dataSource, "moderation_queue", listOf(queueRow))
+            deleteRows(dataSource, "moderation_queue", listOf(csam, resolved))
             cleanup(dataSource, listOf(author))
         }
     }
@@ -730,6 +759,27 @@ class RetentionCleanupRepositoryTest : StringSpec({
             postEditExists(dataSource, old) shouldBe true
         } finally {
             cleanup(dataSource, listOf(reporter, u))
+        }
+    }
+
+    "a pending report on a reply, or a pending queue row on the post, holds its edit history" {
+        val u = seedUser(dataSource, tag())
+        val replier = seedUser(dataSource, tag())
+        val reporter = seedUser(dataSource, tag())
+        val reportedReplyPost = seedPost(dataSource, u, deletedAt = null)
+        val reply = seedReply(dataSource, reportedReplyPost, replier)
+        val editA = seedPostEdit(dataSource, reportedReplyPost, u, editedAt = daysAgo(395))
+        seedReport(dataSource, reporter, status = "pending", reviewedAt = null, targetType = "reply", targetId = reply)
+        val flaggedPost = seedPost(dataSource, u, deletedAt = null)
+        val editB = seedPostEdit(dataSource, flaggedPost, u, editedAt = daysAgo(395))
+        val flag = seedModerationQueueRow(dataSource, status = "pending", resolvedAt = null, targetId = flaggedPost)
+        try {
+            repository.deleteOldPostEdits()
+            postEditExists(dataSource, editA) shouldBe true
+            postEditExists(dataSource, editB) shouldBe true
+        } finally {
+            deleteRows(dataSource, "moderation_queue", listOf(flag))
+            cleanup(dataSource, listOf(reporter, replier, u))
         }
     }
 

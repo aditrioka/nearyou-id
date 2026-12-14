@@ -2,7 +2,7 @@
 
 ### Requirement: Scheduled soft-deleted post purge
 
-The system SHALL, on each `POST /internal/cleanup` invocation, hard-delete every `posts` row whose `deleted_at < NOW() - INTERVAL '30 days'` (`docs/06` § Retention Policy, "Soft-deleted post: 30 days then hard delete"), except a post that has a **pending report**. A pending report is a `reports` row with `status = 'pending'` whose target is the post itself (`target_type = 'post'`, `target_id = posts.id`) or one of the post's replies (`target_type = 'reply'`, `target_id` = a `post_replies.id` whose `post_id = posts.id`). An exempt post SHALL be purged on the first run after its last pending report is resolved. A live post (`deleted_at IS NULL`) SHALL never be deleted. Open `moderation_queue` rows SHALL NOT exempt a post.
+The system SHALL, on each `POST /internal/cleanup` invocation, hard-delete every `posts` row whose `deleted_at < NOW() - INTERVAL '30 days'` (`docs/06` § Retention Policy, "Soft-deleted post: 30 days then hard delete"), except a post **under moderation**. A post is under moderation while a `reports` row with `status = 'pending'`, or a `moderation_queue` row with `status = 'pending'` and a `trigger` other than `csam_detected`, targets the post itself (`target_type = 'post'`, `target_id = posts.id`) or one of the post's replies (`target_type = 'reply'`, `target_id` = a `post_replies.id` whose `post_id = posts.id`). An exempt post SHALL be purged on the first run after the last such report or queue row is resolved. A `csam_detected` queue row SHALL NOT exempt a post: it is never resolved, and `csam_detection_archive` holds its evidence. A live post (`deleted_at IS NULL`) SHALL never be deleted.
 
 The purge relies on the existing foreign keys, and SHALL NOT itself delete or rewrite any other table:
 - `post_likes`, `post_replies` and `post_edits` rows of the post cascade.
@@ -41,10 +41,15 @@ The sweep predicate SHALL be served by the partial index `posts_deleted_at_idx O
 - **WHEN** the worker runs
 - **THEN** P no longer exists AND both report rows still exist
 
-#### Scenario: An open moderation-queue row does not hold the post and is kept
-- **GIVEN** a post P with `deleted_at` 31 days ago AND a `pending` `moderation_queue` row targeting P AND no pending report
+#### Scenario: A pending moderation-queue row on the post or one of its replies holds the post
+- **GIVEN** a post P with `deleted_at` 31 days ago AND a `pending` `admin_flag` queue row targeting P AND a post Q with `deleted_at` 31 days ago whose reply R has a `pending` `auto_hide_3_reports` queue row AND no pending report on either
 - **WHEN** the worker runs
-- **THEN** P no longer exists AND the queue row still exists
+- **THEN** P, Q and R still exist
+
+#### Scenario: A pending CSAM queue row and resolved queue rows do not hold the post
+- **GIVEN** a post P with `deleted_at` 31 days ago AND a `pending` `csam_detected` queue row and a `resolved` queue row targeting P AND no pending report
+- **WHEN** the worker runs
+- **THEN** P no longer exists AND both queue rows still exist
 
 #### Scenario: A chat share of the purged post keeps its snapshot
 - **GIVEN** a chat message embedding post P (non-null `embedded_post_id` and `embedded_post_snapshot`) AND P has `deleted_at` 31 days ago
@@ -61,7 +66,7 @@ The sweep predicate SHALL be served by the partial index `posts_deleted_at_idx O
 
 ### Requirement: Scheduled post-edit-history purge
 
-The system SHALL, on each `POST /internal/cleanup` invocation, delete every `post_edits` row whose `edited_at < NOW() - INTERVAL '1 year'` (`docs/06` § Retention Policy, "Post edit history: 1 year"), except the rows of a post that has a `pending` report targeting it (`target_type = 'post'`). Rows edited within the last year SHALL survive. The purge applies whether the post is live or soft-deleted. `chat_messages.embedded_post_edit_id` references to a purged row are set NULL by the existing FK, and the snapshot is kept.
+The system SHALL, on each `POST /internal/cleanup` invocation, delete every `post_edits` row whose `edited_at < NOW() - INTERVAL '1 year'` (`docs/06` § Retention Policy, "Post edit history: 1 year"), except the rows of a post under moderation, as defined for the soft-deleted post purge (a pending report, or a pending non-`csam_detected` queue row, on the post or one of its replies). Rows edited within the last year SHALL survive. The purge applies whether the post is live or soft-deleted. `chat_messages.embedded_post_edit_id` references to a purged row are set NULL by the existing FK, and the snapshot is kept.
 
 Because the edited indicator (`editedAt`) and the edit-history read both derive from `post_edits`, a post whose every edit has aged out SHALL read as unedited, with an empty history.
 
@@ -74,6 +79,11 @@ Because the edited indicator (`editedAt`) and the edit-history read both derive 
 - **GIVEN** a post with a `post_edits` row edited 13 months ago AND a `pending` report targeting the post
 - **WHEN** the worker runs
 - **THEN** the edit row still exists
+
+#### Scenario: A pending reply report or queue row holds the post's edit history
+- **GIVEN** a post P with a `post_edits` row edited 13 months ago and a `pending` report on one of its replies AND a post Q with a `post_edits` row edited 13 months ago and a `pending` `admin_flag` queue row targeting Q
+- **WHEN** the worker runs
+- **THEN** both edit rows still exist
 
 #### Scenario: A post whose edits all aged out reads as unedited
 - **GIVEN** a live post whose only `post_edits` row was edited 13 months ago

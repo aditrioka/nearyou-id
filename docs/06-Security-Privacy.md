@@ -309,8 +309,8 @@ Neither path bumps `token_version` or deletes refresh tokens — the `token_vers
 | Data | Retention |
 |------|-----------|
 | Active post + location | While the post exists |
-| Soft-deleted post (author or takedown) | 30 days after `deleted_at`, then hard delete with its likes, replies and edit history (the `/internal/cleanup` worker, `retention-sweeps-posts-edits-exports`). A post that it or one of its replies has a **pending** report against is held until the report resolves. Chat snapshots keep their frozen copy; the attached image is **not** reaped yet (#381) |
-| Post edit history | 1 year after `edited_at` (the `/internal/cleanup` worker, `retention-sweeps-posts-edits-exports`); held while the post has a pending report; removed with the post when the post is purged |
+| Soft-deleted post (author or takedown) | 30 days after `deleted_at`, then hard delete with its likes, replies and edit history (the `/internal/cleanup` worker, `retention-sweeps-posts-edits-exports`). A post is held while it, or one of its replies, has a **pending** report or a pending moderation-queue row other than `csam_detected`. Chat snapshots keep their frozen copy; the attached image is **not** reaped yet (#381) |
+| Post edit history | 1 year after `edited_at` (the `/internal/cleanup` worker, `retention-sweeps-posts-edits-exports`); held while the post is under moderation (same hold as the post purge); removed with the post when the post is purged |
 | Session trail (`login_events` — sign-in / refresh: time, IP + /24, device-fingerprint hash, identifier hash) | 90 days auto-purge (the `/internal/cleanup` worker, `login-history-tracking`) |
 | Location on app open | Not stored, request-only |
 | "Hapus Akun" user account | 30-day grace then tombstone (PII null, messages retained with "Akun Dihapus" label) |

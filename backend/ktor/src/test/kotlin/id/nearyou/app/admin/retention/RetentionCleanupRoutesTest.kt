@@ -1,7 +1,6 @@
 package id.nearyou.app.admin.retention
 
 import ch.qos.logback.classic.Level
-import ch.qos.logback.classic.Logger as LogbackLogger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.auth0.jwk.Jwk
@@ -65,15 +64,16 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.Json
+import org.slf4j.LoggerFactory
 import java.security.KeyPairGenerator
 import java.security.interfaces.RSAPrivateKey
 import java.security.interfaces.RSAPublicKey
 import java.sql.SQLTimeoutException
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import ch.qos.logback.classic.Logger as LogbackLogger
 import java.util.Date as UtilDate
-import kotlinx.serialization.json.Json
-import org.slf4j.LoggerFactory
 
 private const val RC_AUDIENCE = "https://api-staging.nearyou.id"
 private const val RC_KID = "test-rc-kid"

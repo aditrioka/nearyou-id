@@ -207,21 +207,25 @@ object RetentionCleanupTestSupport {
         resolvedAt: Instant?,
         createdAt: Instant = Instant.now(),
         targetId: UUID = UUID.randomUUID(),
+        targetType: String = "post",
+        trigger: String = "admin_flag",
     ): UUID {
         val id = UUID.randomUUID()
         dataSource.connection.use { conn ->
             conn.prepareStatement(
                 """
                 INSERT INTO moderation_queue (id, target_type, target_id, trigger, status, resolution, created_at, resolved_at)
-                VALUES (?, 'post', ?, 'admin_flag', ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """.trimIndent(),
             ).use { ps ->
                 ps.setObject(1, id)
-                ps.setObject(2, targetId)
-                ps.setString(3, status)
-                ps.setString(4, if (status == "resolved") "keep" else null)
-                ps.setTimestamp(5, Timestamp.from(createdAt))
-                if (resolvedAt != null) ps.setTimestamp(6, Timestamp.from(resolvedAt)) else ps.setNull(6, Types.TIMESTAMP)
+                ps.setString(2, targetType)
+                ps.setObject(3, targetId)
+                ps.setString(4, trigger)
+                ps.setString(5, status)
+                ps.setString(6, if (status == "resolved") "keep" else null)
+                ps.setTimestamp(7, Timestamp.from(createdAt))
+                if (resolvedAt != null) ps.setTimestamp(8, Timestamp.from(resolvedAt)) else ps.setNull(8, Types.TIMESTAMP)
                 ps.executeUpdate()
             }
         }

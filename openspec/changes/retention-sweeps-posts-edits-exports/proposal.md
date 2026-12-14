@@ -12,7 +12,7 @@ Closes #548 (architecture review BARU-B5).
 
 ## What Changes
 
-- **Soft-deleted post purge.** `/internal/cleanup` hard-deletes `posts` rows with `deleted_at < NOW() - INTERVAL '30 days'`. A post stays while it, or one of its replies, has a `pending` report, so moderation evidence survives review. It is purged on the first run after the last pending report is resolved. The exemption is keyed on pending reports only, never on open `moderation_queue` rows: those can stay open indefinitely, and every admin read already LEFT JOINs a missing target. The existing FKs do the rest:
+- **Soft-deleted post purge.** `/internal/cleanup` hard-deletes `posts` rows with `deleted_at < NOW() - INTERVAL '30 days'`. A post stays while it is under moderation: a `pending` report, or a `pending` moderation-queue row other than `csam_detected`, targets it or one of its replies. That way moderation can still act on it. It is purged on the first run after the last such item is resolved. The existing FKs do the rest:
   - `post_likes`, `post_replies` and `post_edits` cascade.
   - Chat's `embedded_post_id` / `embedded_post_edit_id` go NULL, and the share snapshot is kept.
   - `reports`, `moderation_queue` and `notifications` rows keep their polymorphic `target_id` and their own retention windows.

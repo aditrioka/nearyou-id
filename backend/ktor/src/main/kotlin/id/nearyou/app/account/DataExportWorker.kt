@@ -127,6 +127,7 @@ class DataExportWorker(
         val claim = requests.claimPending(requestId) ?: return DataExportProcessOutcome.SKIPPED
 
         // --- gather + serialize + upload: failure here → soft `failed` --------
+        var uploadedKey: String? = null
         val readyState =
             try {
                 val generatedAt = Instant.now()
@@ -134,6 +135,7 @@ class DataExportWorker(
                 val archive = archiveService.serialize(bundle, generatedAt)
                 val objectKey = "exports/${claim.userId}/$requestId.zip"
                 objectStore.put(objectKey, archive.bytes, archive.contentType)
+                uploadedKey = objectKey
                 val signedUrl = objectStore.presignedGetUrl(objectKey, 24.hours)
                 val expiresAt = requests.setReady(requestId, objectKey)
                 ReadyState(objectKey = objectKey, signedUrl = signedUrl, expiresAt = expiresAt, generatedAt = generatedAt)
@@ -141,6 +143,9 @@ class DataExportWorker(
                 markFailed(requestId, "object_store_unconfigured", e)
                 return DataExportProcessOutcome.FAILED
             } catch (e: Exception) {
+                // A `failed` row never reaches the retention sweep, so an archive uploaded
+                // before the failure would stay in storage for good: delete it now (#548).
+                uploadedKey?.let { discardOrphanedArchive(requestId, it) }
                 markFailed(requestId, "gather_or_upload_failed", e)
                 return DataExportProcessOutcome.FAILED
             }
@@ -157,6 +162,17 @@ class DataExportWorker(
             claim.userId,
         )
         return DataExportProcessOutcome.READY
+    }
+
+    /** Best-effort delete of an archive whose request is about to be marked `failed`. */
+    private suspend fun discardOrphanedArchive(
+        requestId: UUID,
+        objectKey: String,
+    ) {
+        runCatching { objectStore.delete(objectKey) }
+            .onFailure {
+                logger.warn("event=data_export_orphan_delete_failed request_id={} error_class={}", requestId, it::class.simpleName)
+            }
     }
 
     private suspend fun markFailed(
