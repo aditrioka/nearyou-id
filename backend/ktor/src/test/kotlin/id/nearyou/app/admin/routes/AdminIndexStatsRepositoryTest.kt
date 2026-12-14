@@ -5,6 +5,7 @@ import id.nearyou.app.admin.auth.AdminAuthTestSupport
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
@@ -222,11 +223,115 @@ class AdminIndexStatsRepositoryTest : StringSpec({
 
         seen.isNotEmpty() shouldBe true
         seen.forEach { sql ->
-            listOf("subscription_events", "granted_entitlements", "csam_detection_archive")
+            listOf("granted_entitlements", "csam_detection_archive")
                 .forEach { table -> sql shouldNotContain table }
         }
     }
+
+    fun premiumUser(
+        status: String = "premium_active",
+        softDeleted: Boolean = false,
+    ): UUID = user().also { setSubscriptionStatus(dataSource, it, status, softDeleted) }
+
+    fun event(
+        userId: UUID,
+        type: String,
+        source: String,
+        at: Instant,
+    ) = seedSubscriptionEvent(dataSource, userId, type, source, at)
+
+    "premium users split by the source of each user's latest purchase, renewal or grant" {
+        // Status has no time window, so other suites' premium users are in the totals: assert deltas.
+        val before = repo.load()
+        val day = 24L * 3600
+        premiumUser().also { event(it, "initial_purchase", "paid", fixedNow.minusSeconds(day)) }
+        premiumUser().also { event(it, "grant", "referral", fixedNow.minusSeconds(day)) }
+        premiumUser("premium_billing_retry").also {
+            event(it, "renewal", "paid", fixedNow.minusSeconds(3 * day))
+            event(it, "billing_issue", "paid", fixedNow.minusSeconds(day)) // not an activating event
+        }
+        premiumUser().also {
+            event(it, "initial_purchase", "paid", fixedNow.minusSeconds(10 * day))
+            event(it, "grant", "referral", fixedNow.minusSeconds(day)) // latest wins → referral
+        }
+        premiumUser() // status set with no event: total only
+        user().also { event(it, "initial_purchase", "paid", fixedNow.minusSeconds(day)) } // free: not counted
+        premiumUser(softDeleted = true).also { event(it, "initial_purchase", "paid", fixedNow.minusSeconds(day)) }
+
+        val after = repo.load()
+        (after.premiumActive - before.premiumActive) shouldBe 5L
+        (after.premiumPaid - before.premiumPaid) shouldBe 2L
+        (after.premiumReferral - before.premiumReferral) shouldBe 2L
+    }
+
+    "DB growth averages the snapshots in the last 7 days per day" {
+        snapshot(dataSource, LocalDate.of(2099, 6, 1), 0L) // outside the window
+        snapshot(dataSource, LocalDate.of(2099, 6, 8), 1_000_000L)
+        snapshot(dataSource, LocalDate.of(2099, 6, 11), 1_500_000L)
+        snapshot(dataSource, LocalDate.of(2099, 6, 15), 4_500_000L)
+
+        repo.load().dbGrowthBytesPerDay shouldBe 500_000L
+    }
+
+    "DB growth is null with fewer than two snapshots in the window" {
+        snapshot(dataSource, LocalDate.of(2099, 6, 1), 0L) // outside the window
+        snapshot(dataSource, LocalDate.of(2099, 6, 15), 1_000_000L)
+
+        repo.load().dbGrowthBytesPerDay.shouldBeNull()
+    }
 })
+
+private fun snapshot(
+    dataSource: DataSource,
+    day: LocalDate,
+    sizeBytes: Long,
+) {
+    dataSource.connection.use { conn ->
+        conn.prepareStatement("INSERT INTO db_size_snapshots (snapshot_date, size_bytes) VALUES (?, ?)").use { ps ->
+            ps.setObject(1, day)
+            ps.setLong(2, sizeBytes)
+            ps.executeUpdate()
+        }
+    }
+}
+
+private fun setSubscriptionStatus(
+    dataSource: DataSource,
+    userId: UUID,
+    status: String,
+    softDeleted: Boolean,
+) {
+    dataSource.connection.use { conn ->
+        conn.prepareStatement(
+            "UPDATE users SET subscription_status = ?, deleted_at = CASE WHEN ? THEN NOW() END WHERE id = ?",
+        ).use { ps ->
+            ps.setString(1, status)
+            ps.setBoolean(2, softDeleted)
+            ps.setObject(3, userId)
+            ps.executeUpdate()
+        }
+    }
+}
+
+private fun seedSubscriptionEvent(
+    dataSource: DataSource,
+    userId: UUID,
+    type: String,
+    source: String,
+    at: Instant,
+) {
+    dataSource.connection.use { conn ->
+        conn.prepareStatement(
+            "INSERT INTO subscription_events (user_id, event_type, source, created_at) VALUES (?, ?, ?, ?)",
+        ).use { ps ->
+            ps.setObject(1, userId)
+            ps.setString(2, type)
+            ps.setString(3, source)
+            ps.setTimestamp(4, Timestamp.from(at))
+            ps.executeUpdate()
+        }
+    }
+}
 
 /** A DataSource whose connections record every `prepareStatement` SQL string into [seen]. */
 private fun recordingDataSource(
@@ -407,13 +512,17 @@ private fun cleanup(
                 ps.executeUpdate()
             }
         }
-        // refresh_tokens.user_id references users (no ON DELETE) → delete first.
+        // refresh_tokens.user_id and subscription_events.user_id reference users (no ON DELETE) → delete first.
         userIds.forEach { id ->
-            conn.prepareStatement("DELETE FROM refresh_tokens WHERE user_id = ?").use { ps ->
-                ps.setObject(1, id)
-                ps.executeUpdate()
+            listOf("refresh_tokens", "subscription_events").forEach { table ->
+                conn.prepareStatement("DELETE FROM $table WHERE user_id = ?").use { ps ->
+                    ps.setObject(1, id)
+                    ps.executeUpdate()
+                }
             }
         }
+        // Only the far-future days the trend tests seed; a real run's rows are left alone.
+        conn.prepareStatement("DELETE FROM db_size_snapshots WHERE snapshot_date >= DATE '2099-01-01'").use { it.executeUpdate() }
         userIds.forEach { id ->
             conn.prepareStatement("DELETE FROM users WHERE id = ?").use { ps ->
                 ps.setObject(1, id)

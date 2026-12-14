@@ -1,16 +1,16 @@
 ## Context
 
-`admin-operational-dashboard` (#296, archived 2026-06-13) shipped the dashboard and parked twelve widgets in one deferred requirement. #303 tracks them. Its design D5 deferred DAU/MAU and the health summary specifically, to keep the dashboard DB-only. A 2026-12-14 re-triage against `main` (STG-23) found that three of the parked widgets have a usable source today. The full per-widget triage table is in the STG-23 notes and is summarised under D5 below.
+`admin-operational-dashboard` (#296, archived 2026-06-13) shipped the dashboard and parked twelve widgets in one deferred requirement. #303 tracks them. Its design D5 deferred DAU/MAU and the health summary specifically, to keep the dashboard DB-only. A 2026-12-14 re-triage against `main` (STG-23) found that three of the parked widgets have a usable source today. The operator then approved two more on the same day: the Premium paid/referral tile, which reads the shipped billing tables, and the DB-size trend, which needs one small table (V49). The full per-widget triage table is in the STG-23 notes and is summarised under D5 below.
 
 ## Goals / Non-Goals
 
 **Goals:**
-- Ship the health summary, DAU/MAU and token-reuse widgets.
+- Ship the health summary, DAU/MAU, token-reuse, Premium paid/referral and DB-size trend widgets.
 - Correct D5's wrong premise about Redis.
 - Narrow the deferred requirement so it states the real reason for each item that stays parked.
 
 **Non-Goals:**
-- Any migration.
+- Any migration beyond the one snapshot table (V49).
 - Any new vendor client.
 - Any write path.
 - Any change to `/health/*` behaviour.
@@ -82,7 +82,7 @@ The System section now renders whenever any of its cards does. Database size kee
 
 | Widget | Status | Reason |
 |---|---|---|
-| Subscription paid-vs-referral; RevenueCat signature-fail | Scope-cut | Payments (2026-12-03). The latter is also a log line only. |
+| RevenueCat signature-fail | Scope-cut | Payments (2026-12-03), and the failure is a log line only today. |
 | CSAM detection events | Scope-cut | Images. `admin_app` has only an `(id, kominfo_reported_at)` column grant on the evidence table. |
 | Attestation failure rate | Scope-cut | Attestation. |
 | Amplitude funnel embed | Scope-cut | Analytics. |
@@ -90,9 +90,43 @@ The System section now renders whenever any of its cards does. Database size kee
 | Sentry error rate + embed | External | Needs a new Sentry API token plus an `:infra` client. Sentry refuses iframe embedding. |
 | Realtime cost / MAU | External | Production-billing metric. |
 | Resend delivery rate | No source | No Resend integration exists. |
-| DB-size trend | Pending | Needs a snapshot table (migration). |
 
 All of these stay in the narrowed requirement, and #303 remains their tracker.
+
+### D6 — Premium splits premium users by the source of their latest activating event
+
+Premium is `subscription_status IN ('premium_active', 'premium_billing_retry')` on a live user: only `EXPIRATION` flips a user to free, so billing retry is still Premium. The split takes, per user, the newest `subscription_events` row of type `initial_purchase`, `renewal` or `grant`:
+
+| Source of that row | Counts as |
+|---|---|
+| `paid` | Paid |
+| `referral`, `manual_admin` | Referral |
+| no such row | Active only, shown as "No billing event" |
+
+The webhook writes the event and the status in one transaction, so "no such row" happens only when someone set the status by hand (`promote-staging-user.sh` on staging). One query: the users partial index `users_subscription_idx`, plus a `LATERAL ... LIMIT 1` on `subscription_events_user_idx`.
+
+`granted_entitlements` is not read. It is the referral worker's grant ledger, not the entitlement state, and it misses the admin manual grant, which writes no ledger row. The `GRANT` webhook echo with `source = 'referral'` covers both paths.
+
+`// ponytail:` a paying subscriber whose newest event is a referral grant counts as Referral until their next renewal. Split on entitlement windows if that skew ever matters.
+
+The 2026-12-03 scope cut deferred new payments work. This widget is a read of tables the shipped purchase loop already fills, and the operator approved it on 2026-12-14.
+
+### D7 — DB-size trend: one snapshot a day from the retention worker
+
+`db_size_snapshots (snapshot_date DATE PRIMARY KEY, size_bytes BIGINT NOT NULL)` (V49).
+
+**Writer.** The daily retention worker (`/internal/cleanup`) upserts today's (UTC) row with `pg_database_size(current_database())` on the main pool, after the database sweeps and before the export step. The step is fail-soft: a failure logs `event=db_size_snapshot_failed` and the run carries on. The response body and the `retention_cleanup` INFO line are unchanged. A same-day re-run overwrites the day's reading.
+
+**Reader.** The dashboard reads the readings dated within the last 7 days, up to today, over `admin_app`. The trend is the newest reading minus the oldest, divided by the days between them, rendered as `+18.0 MB/day` (frame 3's DB-size KPI). With fewer than two readings, or no grant, the row is omitted, as the size itself already is.
+
+**Grant.** `admin_app` needs `GRANT SELECT ON db_size_snapshots` (one line in `admin-app-grants.sql`). On staging, `provision-admin-app-staging.sh` must be re-run after the deploy. Until then the row is simply absent. The deploy order is therefore safe either way.
+
+**Rejected:**
+- A separate scheduler job: another Cloud Scheduler entry for one statement a day.
+- Writing from the dashboard: the page is read-only by requirement.
+- A sparkline of absolute sizes: it renders as near-flat bars.
+
+No retention sweep. One row a day is about 365 rows a year, with no personal data.
 
 ## Risks / Trade-offs
 
@@ -100,13 +134,17 @@ All of these stay in the narrowed requirement, and #303 remains their tracker.
 - **The token-reuse count can drift if a future writer revokes used rows.** Mitigated by the KDoc pointer and the logout-exclusion test (D3).
 - **Dashboard latency now includes the Supabase probe** (up to 1.5 s, usually under 0.5 s warm). It is capped at 2 s, and the dashboard is a solo-operator page.
 - **Two seq scans over `refresh_tokens` per load.** Fine at staging scale. The upgrade path is in D2.
+- **The Premium split follows the latest event, not the entitlement window.** See the ceiling noted in D6.
+- **The DB-size trend depends on the worker running daily.** A missed day just widens the gap between readings, and the per-day average still holds.
 
 ## Migration Plan
 
-No migration. Deploy is code-only, and rollback is a revert.
+`V49__db_size_snapshots.sql` creates the table. It is additive and has no backfill: the first reading lands on the next worker run, and the trend row appears from the second day.
+
+Operator step on staging after the deploy: re-run `dev/scripts/provision-admin-app-staging.sh`, which adds the `admin_app` SELECT. Before that step the trend row is omitted and the rest of the dashboard is unaffected.
+
+Rollback: revert the code. The table is harmless if left in place, and Flyway history keeps V49.
 
 ## Open Questions
 
-Pending the operator (via the STG hub), each extending this change if accepted:
-1. DB-size trend: needs a `db_size_snapshots` table (migration V48+), written daily by the existing `/internal/cleanup` worker.
-2. Premium-active (paid · referral) tile: the sources and grants exist, but it falls inside the payments scope-cut.
+None. The operator approved both pending items on 2026-12-14: the DB-size trend (D7) and the Premium tile (D6).

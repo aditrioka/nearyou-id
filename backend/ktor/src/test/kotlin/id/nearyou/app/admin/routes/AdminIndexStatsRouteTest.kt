@@ -328,6 +328,48 @@ class AdminIndexStatsRouteTest : StringSpec({
             body shouldNotContain "Health check"
         }
     }
+
+    "the premium card and the DB-size growth row render over the admin_app pool" {
+        // admin_app reads db_size_snapshots only through its grant line; without it the
+        // trend row is silently omitted, so this asserts the grant as much as the render.
+        val admin = seedAdmin()
+        val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
+        val days = listOf(today.minusDays(6), today.minusDays(1))
+        dataSource.connection.use { conn ->
+            days.forEachIndexed { i, day ->
+                conn.prepareStatement(
+                    "INSERT INTO db_size_snapshots (snapshot_date, size_bytes) VALUES (?, ?) " +
+                        "ON CONFLICT (snapshot_date) DO UPDATE SET size_bytes = EXCLUDED.size_bytes",
+                ).use { ps ->
+                    ps.setObject(1, day)
+                    ps.setLong(2, 1_000_000L * (i + 1))
+                    ps.executeUpdate()
+                }
+            }
+        }
+        try {
+            AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+                val res =
+                    client.get("/admin/") {
+                        header(HttpHeaders.Cookie, "${AdminAuthProvider.COOKIE_NAME}=$token")
+                    }
+                res.status shouldBe HttpStatusCode.OK
+                val body = res.bodyAsText()
+                body shouldContain "Premium</h4>"
+                body shouldContain "<dt>Paid</dt>"
+                body shouldContain "<dt>Referral</dt>"
+                body shouldContain "<dt>Growth · 7 d</dt>"
+            }
+        } finally {
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("DELETE FROM db_size_snapshots WHERE snapshot_date = ANY (?)").use { ps ->
+                    ps.setArray(1, conn.createArrayOf("date", days.map { java.sql.Date.valueOf(it) }.toTypedArray()))
+                    ps.executeUpdate()
+                }
+            }
+        }
+    }
 })
 
 private fun auditRowCount(dataSource: DataSource): Long =

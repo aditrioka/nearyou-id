@@ -11,11 +11,19 @@
 - [x] 2.2 `AdminIndexStatsRepository`: token-reuse families (`COUNT(DISTINCT family_id)`, `used_at IS NOT NULL AND revoked_at >= ? AND revoked_at > used_at + overlap`, overlap bound from `REFRESH_OVERLAP_SECONDS`)
 - [x] 2.3 KDoc pointer on `RefreshTokenRepository.revokeFamily` / `revoke` to the dashboard count (design D3)
 
+## 2b. Premium + DB-size trend (operator-approved 2026-12-14)
+
+- [x] 2b.1 `V49__db_size_snapshots.sql` (`snapshot_date` PK, `size_bytes`); `admin-app-grants.sql` gains the `admin_app` SELECT line
+- [x] 2b.2 `RetentionCleanupRepository.recordDbSizeSnapshot` (UTC-day upsert) + worker step after the DB sweeps, fail-soft with `event=db_size_snapshot_failed`; test fakes updated
+- [x] 2b.3 `AdminIndexStatsRepository`: Premium split by the latest activating event's source (design D6); 7-day growth per day from the snapshots, fail-soft on a missing grant (D7)
+- [x] 2b.4 Route model: `premium*` keys and the "No billing event" remainder; `dbGrowth` via `growthPerDay`
+
 ## 3. Template
 
 - [x] 3.1 `index.peb`: Active users card first in Activity; Health check card before Database size and Token reuse card after it in System (the System section now always renders: the token-reuse card has no omit path)
 - [x] 3.2 `icons.peb`: add the `person` glyph
 - [x] 3.3 Update the template header comment (deferred list)
+- [x] 3.4 `index.peb`: Premium card second in Activity (`workspace_premium` glyph); `Growth · 7 d` row in the Database size card
 
 ## 4. Tests
 
@@ -25,12 +33,18 @@
 - [ ] 4.4 Template: health ALL GREEN with three rows; DEGRADED shows the error code; omitted when unwired
 - [ ] 4.5 Template: active-users and token-reuse cards render their counts and the proxy caption; deferred-cluster absence list updated (drop DAU/MAU, keep the rest)
 - [ ] 4.6 Route: page is 200 with a failing probe (DEGRADED) and writes no `admin_actions_log` row
-- [ ] 4.7 Route/repository: negative guard, no query against `subscription_events`, `granted_entitlements` or `csam_detection_archive`
+- [ ] 4.7 Route/repository: negative guard, no query against `granted_entitlements` or `csam_detection_archive`
+- [ ] 4.8 Repository: Premium split (paid / referral / latest-wins / billing retry / no-event / free / soft-deleted), asserted as deltas
+- [ ] 4.9 Repository: growth averages the 7-day window; null with one reading in the window
+- [ ] 4.10 Retention: same-day re-run keeps one snapshot row; a failed snapshot does not stop the export step; call order puts the snapshot between the sweeps and the exports
+- [ ] 4.11 Template + format: Premium card, "No billing event" row only when present, growth row only when present, `growthPerDay` signs
+- [ ] 4.12 Route over `admin_app`: Premium card and growth row render (proves the grant line)
 
 ## 5. Docs
 
 - [x] 5.1 `docs/07-Operations.md` § Operational Dashboard: shipped vs deferred status
 - [x] 5.2 Admin board frame 3 caption: move DAU/MAU, health check and token reuse to shipped
+- [x] 5.3 `docs/07` status + frame 3 caption: Premium paid · referral and the DB-size trend move to shipped
 
 ## 6. Verification
 
@@ -38,8 +52,9 @@
 - [ ] 6.2 Local admin E2E (slot C: Ktor 8183, PG 54333, Redis 63793): SEBELUM / SESUDAH panels of `/admin/`, including a DEGRADED health state and a seeded token-reuse family
 - [ ] 6.3 Review lenses per CLAUDE.md (one review sub-agent at a time)
 - [ ] 6.4 Staging read-only smoke of `/admin/` in the hub's staging slot
+- [ ] 6.5 Operator (via hub): re-run `dev/scripts/provision-admin-app-staging.sh` after the V49 deploy, then confirm the growth row appears once two daily readings exist
 
 ## 7. Archive
 
-- [ ] 7.1 `/opsx:archive`: sync the delta, update the capability Purpose line (DAU/MAU + health no longer deferred)
+- [ ] 7.1 `/opsx:archive`: sync both deltas, update the dashboard capability Purpose line (DAU/MAU, health, Premium and DB-size trend no longer deferred)
 - [ ] 7.2 #303: progress comment listing what shipped and what remains; keep it open; remove `burning-down`

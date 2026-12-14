@@ -43,12 +43,15 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
+import io.kotest.matchers.longs.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import java.sql.SQLException
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -422,6 +425,8 @@ class RetentionCleanupRepositoryTest : StringSpec({
                 override suspend fun deleteOldSoftDeletedPosts(): Int = error("not reached — sweep 2 failed first")
 
                 override suspend fun deleteOldPostEdits(): Int = error("not reached — sweep 2 failed first")
+
+                override suspend fun recordDbSizeSnapshot(): Unit = error("not reached — sweep 2 failed first")
 
                 override suspend fun findExpiredExportArchives(): List<ExpiredExportArchive> = error("not reached — sweep 2 failed first")
 
@@ -1008,4 +1013,53 @@ class RetentionCleanupRepositoryTest : StringSpec({
             cleanup(dataSource, listOf(u))
         }
     }
+
+    // ----- DB-size snapshot (spec: Each run records the day's database size) -----
+
+    "a run records today's DB size and a same-day re-run keeps one row" {
+        val today = LocalDate.now(ZoneOffset.UTC)
+        try {
+            worker.execute()
+            worker.execute()
+            val sizes = snapshotSizes(dataSource, today)
+            sizes.size shouldBe 1
+            sizes.single() shouldBeGreaterThan 0L
+        } finally {
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("DELETE FROM db_size_snapshots WHERE snapshot_date = ?").use { ps ->
+                    ps.setObject(1, today)
+                    ps.executeUpdate()
+                }
+            }
+        }
+    }
+
+    "a failed DB-size snapshot does not fail the run" {
+        val t = tag()
+        val u = seedUser(dataSource, t)
+        val key = "exports/rc_$t/after-snapshot.zip"
+        val request = seedExportRequest(dataSource, u, "ready", Instant.now().minus(1, ChronoUnit.HOURS), key)
+        val failingSnapshot =
+            object : RetentionCleanupRepository by repository {
+                override suspend fun recordDbSizeSnapshot(): Unit = throw SQLException("simulated snapshot failure")
+            }
+        try {
+            // The export step runs after the snapshot, so its row expiring proves the run carried on.
+            RetentionCleanupWorker(failingSnapshot, FakeObjectStore()).execute()
+            exportRow(dataSource, request) shouldBe ("expired" to null)
+        } finally {
+            cleanup(dataSource, listOf(u))
+        }
+    }
 })
+
+private fun snapshotSizes(
+    dataSource: javax.sql.DataSource,
+    day: LocalDate,
+): List<Long> =
+    dataSource.connection.use { conn ->
+        conn.prepareStatement("SELECT size_bytes FROM db_size_snapshots WHERE snapshot_date = ?").use { ps ->
+            ps.setObject(1, day)
+            ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getLong(1)) } }
+        }
+    }

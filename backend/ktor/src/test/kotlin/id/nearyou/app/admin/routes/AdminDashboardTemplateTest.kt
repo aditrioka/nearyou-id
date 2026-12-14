@@ -47,9 +47,15 @@ class AdminDashboardTemplateTest : StringSpec({
             put("topCities", emptyList<Any>())
             put("dbSizePresent", true)
             put("dbSize", "12.3 MB")
+            put("dbGrowthPresent", false)
             put("activeUsers24h", 0L)
             put("activeUsers30d", 0L)
             put("tokenReuse24h", 0L)
+            put("premiumActive", 0L)
+            put("premiumPaid", 0L)
+            put("premiumReferral", 0L)
+            put("premiumUnattributedPresent", false)
+            put("premiumUnattributed", 0L)
             put("healthPresent", false)
             put("healthAllOk", true)
             put("healthChecks", emptyList<Any>())
@@ -69,11 +75,33 @@ class AdminDashboardTemplateTest : StringSpec({
         }
     }
 
+    "renders the 7-day DB growth row only when a trend exists" {
+        renderIndex(model(mapOf("dbGrowthPresent" to true, "dbGrowth" to "+18.0 MB/day"))) { body ->
+            body shouldContain "<dt>Growth · 7 d</dt><dd>+18.0 MB/day</dd>"
+        }
+        renderIndex(model()) { body ->
+            body shouldContain "Database size"
+            body shouldNotContain "Growth · 7 d"
+        }
+    }
+
+    "renders the premium card split into paid and referral" {
+        val counts = mapOf("premiumActive" to 214L, "premiumPaid" to 178L, "premiumReferral" to 36L)
+        renderIndex(model(counts)) { body ->
+            body shouldContain "Premium</h4>"
+            body shouldContain "<dt>Active</dt><dd>214</dd><dt>Paid</dt><dd>178</dd><dt>Referral</dt><dd>36</dd>"
+            body shouldNotContain "No billing event"
+        }
+        renderIndex(model(counts + mapOf("premiumUnattributedPresent" to true, "premiumUnattributed" to 3L))) { body ->
+            body shouldContain "<dt>No billing event</dt><dd>3</dd>"
+        }
+    }
+
     "does not render any deferred-cluster widget" {
         renderIndex(model()) { body ->
             // Deferred widgets (spec negative guard; #303 tracks the cluster).
             listOf(
-                "Subscription", "Premium", "CSAM", "Attestation", "RevenueCat",
+                "Subscription", "CSAM", "Attestation", "RevenueCat",
                 "Sentry", "Amplitude", "Resend", "Realtime", "Anomaly",
             ).forEach { body shouldNotContain it }
         }

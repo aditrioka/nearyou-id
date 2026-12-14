@@ -44,4 +44,10 @@ class AdminDashboardFormatTest : StringSpec({
         humanBytes(1024L * 1024) shouldBe "1.0 MB"
         humanBytes(5L * 1024 * 1024 * 1024) shouldBe "5.0 GB"
     }
+
+    "growthPerDay signs the daily DB growth" {
+        growthPerDay(18L * 1024 * 1024) shouldBe "+18.0 MB/day"
+        growthPerDay(-2048L) shouldBe "-2.0 KB/day"
+        growthPerDay(0L) shouldBe "+0 B/day"
+    }
 })

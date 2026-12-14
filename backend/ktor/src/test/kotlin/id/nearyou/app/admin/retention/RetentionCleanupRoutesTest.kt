@@ -389,7 +389,7 @@ class RetentionCleanupRoutesTest : StringSpec({
         }
     }
 
-    "the database sweeps run in order, all before the export-archive removal" {
+    "the database sweeps run in order, then the DB-size snapshot, all before the export-archive removal" {
         val calls = mutableListOf<String>()
         val archive = ExpiredExportArchive(UUID.randomUUID(), "exports/rc-order/a.zip")
         val recording =
@@ -417,6 +417,10 @@ class RetentionCleanupRoutesTest : StringSpec({
 
                 override suspend fun deleteOldPostEdits(): Int = record("post_edits")
 
+                override suspend fun recordDbSizeSnapshot() {
+                    record("db_size_snapshot")
+                }
+
                 override suspend fun findExpiredExportArchives(): List<ExpiredExportArchive> {
                     record("find_exports")
                     return listOf(archive)
@@ -439,6 +443,7 @@ class RetentionCleanupRoutesTest : StringSpec({
                 "reports",
                 "posts",
                 "post_edits",
+                "db_size_snapshot",
                 "find_exports",
                 "delete",
                 "mark_expired",
@@ -508,6 +513,8 @@ class RetentionCleanupRoutesTest : StringSpec({
                     override suspend fun deleteOldSoftDeletedPosts(): Int = error("not reached")
 
                     override suspend fun deleteOldPostEdits(): Int = error("not reached")
+
+                    override suspend fun recordDbSizeSnapshot(): Unit = error("not reached")
 
                     override suspend fun findExpiredExportArchives(): List<ExpiredExportArchive> = error("not reached")
 

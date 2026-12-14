@@ -49,6 +49,11 @@ data class RetentionCleanupResult(
  *     download window is deleted through [objectStore], then the row becomes
  *     `expired` with no key (`account-data-export` § download window).
  *
+ * Between the database sweeps and the export step it also records the day's
+ * database size (`db_size_snapshots`) for the admin dashboard's DB-size trend.
+ * That step is fail-soft: a failure logs `event=db_size_snapshot_failed` and the
+ * run carries on, since a missed reading costs one trend point and nothing else.
+ *
  * The database sweeps run first, sequentially, each an independent statement on
  * its own connection (design D4 — one sweep's failure does not roll back a
  * sibling's reclaimed rows); posts run before `post_edits` so the edit count
@@ -89,6 +94,7 @@ class RetentionCleanupWorker(
         val reportsDeleted = repository.deleteOldResolvedReports()
         val postsDeleted = repository.deleteOldSoftDeletedPosts()
         val postEditsDeleted = repository.deleteOldPostEdits()
+        recordDbSizeSnapshot()
         val exports = removeExpiredExportArchives()
         val exportArchivesDeleted = exports.removed
         val durationMs = (System.nanoTime() - startNanos) / 1_000_000L
@@ -126,6 +132,16 @@ class RetentionCleanupWorker(
             postEditsDeleted = postEditsDeleted,
             exportArchivesDeleted = exportArchivesDeleted,
         )
+    }
+
+    private suspend fun recordDbSizeSnapshot() {
+        try {
+            repository.recordDbSizeSnapshot()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.warn("event=db_size_snapshot_failed error_class={}", e::class.simpleName)
+        }
     }
 
     private class ExportStep(val removed: Int, val failures: Int, val storeConfigured: Boolean)

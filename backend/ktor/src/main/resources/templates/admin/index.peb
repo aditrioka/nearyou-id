@@ -10,12 +10,13 @@
    cards"), with the Moderation queue card placed next to Report queue
    (admin-operational-dashboard Req "Moderation-queue quick-link card"),
    then the operational widgets — active users (DAU / MAU, a sign-in-or-refresh
-   count), posts/signups/reports volume with per-hour sparklines, top active
-   cities, health check, database size, token reuse — all read-only aggregates
-   (no destructive controls on this page). Deferred widgets (subscription /
-   CSAM / attestation / Sentry / Amplitude / RevenueCat / Resend / Realtime
-   cost / DB-size trend) are deliberately NOT rendered — spec "Operational
-   widgets whose data source does not yet exist are deferred", tracked in #303. #}
+   count), premium users by source (paid / referral), posts/signups/reports
+   volume with per-hour sparklines, top active cities, health check, database
+   size with its 7-day growth, token reuse — all read-only aggregates (no
+   destructive controls on this page). Deferred widgets (CSAM / attestation /
+   Sentry / Amplitude / RevenueCat / Resend / Realtime cost / anomaly banner)
+   are deliberately NOT rendered — spec "Operational widgets whose data source
+   does not yet exist are deferred", tracked in #303. #}
 <h2>Welcome back, {{ adminName }}</h2>
 <p class="pg-sub">Operational dashboard — read-only platform overview.</p>
 
@@ -45,6 +46,11 @@
         <h4>{{ icon("person") }}Active users</h4>
         <dl class="kv"><dt>DAU · 24 h</dt><dd>{{ activeUsers24h }}</dd><dt>MAU · 30 d</dt><dd>{{ activeUsers30d }}</dd></dl>
         <span class="sub">Users with a sign-in or session refresh</span>
+    </div>
+    <div class="cardlet">
+        <h4>{{ icon("workspace_premium") }}Premium</h4>
+        <dl class="kv"><dt>Active</dt><dd>{{ premiumActive }}</dd><dt>Paid</dt><dd>{{ premiumPaid }}</dd><dt>Referral</dt><dd>{{ premiumReferral }}</dd>{% if premiumUnattributedPresent %}<dt>No billing event</dt><dd>{{ premiumUnattributed }}</dd>{% endif %}</dl>
+        <span class="sub">By the source of each user's latest purchase, renewal or grant</span>
     </div>
     <div class="cardlet">
         <h4>{{ icon("article") }}Posts</h4>
@@ -89,7 +95,7 @@
     {% if dbSizePresent %}
     <div class="cardlet">
         <h4>{{ icon("storage") }}Database size</h4>
-        <dl class="kv"><dt>Current</dt><dd>{{ dbSize }}</dd></dl>
+        <dl class="kv"><dt>Current</dt><dd>{{ dbSize }}</dd>{% if dbGrowthPresent %}<dt>Growth · 7 d</dt><dd>{{ dbGrowth }}</dd>{% endif %}</dl>
     </div>
     {% endif %}
     <div class="cardlet">
