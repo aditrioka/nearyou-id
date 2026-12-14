@@ -281,7 +281,7 @@ Each Pesan row with unread messages shows an unread count badge under its time l
 ## Search UX (Premium)
 
 - Search bar at the top of the Timeline (Premium only; Free users see an upsell on tap)
-- Autocomplete: username from the top 5 results (pg_trgm)
+- Autocomplete: up to 5 usernames (prefix match first, then pg_trgm similarity) in a "Pengguna" block above the post results, fetched 300 ms after the last keystroke while the query looks like a username (`@` optional); a tap opens that profile. Best-effort: an empty or failed lookup just hides the block (`search-username-typeahead`)
 - Query runs on Enter or after a 500ms typing pause
 - Result: post grid (20 per page), "Lihat lebih banyak" for pagination
 - Empty state: "Tidak ada hasil untuk '{query}'. Coba kata kunci lain."

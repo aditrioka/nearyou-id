@@ -21,8 +21,8 @@ The system SHALL expose `GET /api/v1/search/usernames?q=<prefix>`, protected by 
 
 #### Scenario: Underscore in the prefix is literal
 
-- **WHEN** the prefix is `ab_c` AND users `ab_cd` and `abxcd` exist AND `abxcd` is below the trigram threshold for `ab_c`
-- **THEN** `ab_cd` is returned AND `abxcd` is not returned as a prefix match (the `_` is escaped, not a LIKE wildcard)
+- **WHEN** the prefix is `ab_c` AND users `ab_cd` and `abxcdefghijklmnop` exist (the long distinct tail keeps the latter below the trigram threshold for `ab_c`)
+- **THEN** `ab_cd` is returned AND `abxcdefghijklmnop` is not returned (the `_` is escaped, not a LIKE wildcard)
 
 #### Scenario: is_premium reflects premium_active only
 

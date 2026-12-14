@@ -1133,6 +1133,23 @@ LIMIT 20 OFFSET :offset;
 
 Rate: 60 queries/h per Premium user; Free rejects 403 + upsell paywall. On shadow-ban / unban / block / unblock the app invalidates any Redis search cache; the GIN index is auto-maintained.
 
+**Username typeahead** (`GET /api/v1/search/usernames?q=<prefix>`, `search-username-typeahead`; mirrors `JdbcSearchRepository.USERNAME_SUGGEST_QUERY`). The prefix is NFKC-normalized, trimmed, stripped of one leading `@` and lowercased, and must match `[a-z0-9_.]{2,60}` (else `400 invalid_query`). `:prefix_pattern` is the prefix with `\`, `%` and `_` escaped, plus `%`. Same `SET LOCAL pg_trgm.similarity_threshold = 0.3` pin; both predicates are served by `users_username_trgm_idx`.
+
+```sql
+SELECT u.id, u.username, u.display_name,
+       (u.subscription_status = 'premium_active') AS is_premium
+  FROM visible_users u
+ WHERE (u.username LIKE :prefix_pattern ESCAPE '\' OR u.username % :prefix)
+   AND u.id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = :viewer_id)
+   AND u.id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = :viewer_id)
+   AND (NOT <effectivePrivateSql("u")>
+        OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = :viewer_id AND f.followee_id = u.id))
+ ORDER BY (u.username LIKE :prefix_pattern ESCAPE '\') DESC, similarity(u.username, :prefix) DESC, u.username
+ LIMIT 5;
+```
+
+Same gates as search (kill switch `search_enabled` → Premium → rate limit), with its own bucket: 300/h per user, `{scope:rate_search_suggest}:{user:<uuid>}`, so typing never spends the 60/h search budget.
+
 ---
 
 ## Direct Messaging Implementation
@@ -1518,6 +1535,7 @@ Hash tag `{scope:<value>}` ensures same-scope keys land on the same Redis slot (
 | Report | 20/h |
 | Block/Unblock | 30/h |
 | Search (Premium) | 60/h |
+| Username typeahead (Premium, `GET /api/v1/search/usernames`) | 300/h sliding, `{scope:rate_search_suggest}:{user:<uuid>}`; separate from the search bucket |
 | Profile post list / liked list (`profile-post-tabs`) | no limit (operator decision 2026-12-06); not counted against the timeline-read budget |
 | Profile text save — failed attempts only (`profile-edit`) | 10/h sliding, `{scope:rate_profile_edit_fail}:{user:<uuid>}`; a committed save hands its slot back (anti-probing of the moderation lists) |
 | Image upload (Premium, Month 6+) | 50/day + 1/60 sec throttle |

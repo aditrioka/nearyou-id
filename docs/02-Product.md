@@ -257,6 +257,8 @@ Searches post content + usernames. **Implementation**: PostgreSQL full-text sear
 
 **Rate limit**: 60 queries/hour Premium (abuse prevention).
 
+**Username typeahead**: as a Premium user types a username-shaped query, up to 5 matching users (same shadow-ban / block / private rules as the post results) appear above the results; a tap opens the profile. Own limit of 300 lookups/hour, so typing never spends the search budget (`docs/05` § Search Implementation).
+
 **Re-index trigger** (deferred to Month 6+, when the Redis search-result cache lands per `docs/05-Implementation.md` § Search): async job on every shadow ban / block / unban applied — needed only once a results cache exists to invalidate. Pre-cache, the view-based shadow-ban filter (`visible_posts` / `visible_users`) plus GIN auto-maintenance handle correctness inline.
 
 > FTS schema, query pattern, index definition: `05-Implementation.md`.

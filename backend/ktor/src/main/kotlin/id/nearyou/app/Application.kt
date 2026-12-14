@@ -1114,6 +1114,7 @@ fun Application.module() {
             rateLimiter = searchRateLimiter,
             remoteConfig = remoteConfig,
             dbDispatcher = dbDispatchers.db,
+            suggestRateLimiter = SearchRateLimiter.usernameSuggest(rateLimiter),
         )
     // premium-image-upload-pipeline — fail-soft infra (Vision + Cloudflare Images return
     // NoOp when their secret slots are unset; the endpoint then 503s and the feature stays

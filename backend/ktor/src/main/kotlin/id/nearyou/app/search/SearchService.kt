@@ -4,11 +4,13 @@ import id.nearyou.app.config.RemoteConfig
 import id.nearyou.app.subscription.PREMIUM_STATES
 import id.nearyou.data.repository.SearchHit
 import id.nearyou.data.repository.SearchRepository
+import id.nearyou.data.repository.UsernameSuggestion
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import java.text.Normalizer
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -55,6 +57,8 @@ class SearchService(
     // Pool-bounded JDBC/Redis-sync dispatcher (docs/11 §3.2); production passes
     // DbDispatchers.db — the default keeps direct-construction tests working.
     private val dbDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    // search-username-typeahead: the typeahead's own 300/h bucket (production passes the Redis-backed one).
+    private val suggestRateLimiter: SearchRateLimiter = SearchRateLimiter.usernameSuggest(),
 ) {
     /**
      * Outcome of a search attempt. The HTTP layer maps each variant to a
@@ -99,19 +103,7 @@ class SearchService(
         //    canonical default at docs/05-Implementation.md:1413. Defense in
         //    depth: catch any rogue throwable (the RemoteConfig contract says
         //    impls catch + return null, but a misbehaving binding could throw).
-        val enabled =
-            try {
-                remoteConfig.getBoolean(SEARCH_ENABLED_KEY) ?: true
-            } catch (t: Throwable) {
-                log.warn(
-                    "event=remote_config_error key={} fallback=default_true viewer={} message={}",
-                    SEARCH_ENABLED_KEY,
-                    viewerId,
-                    t.message,
-                )
-                true
-            }
-        if (!enabled) {
+        if (!searchEnabled(viewerId)) {
             return Result.KillSwitchActive
         }
 
@@ -157,11 +149,84 @@ class SearchService(
         return Result.Success(hits = hits, nextOffset = nextOffset)
     }
 
+    /** Outcome of a username-typeahead request (`search-username-typeahead` design D1). */
+    sealed interface SuggestResult {
+        data class Success(val users: List<UsernameSuggestion>) : SuggestResult
+
+        /** Not a username-shaped prefix after [normalizeUsernamePrefix]; no Redis or DB call performed. */
+        data object InvalidQuery : SuggestResult
+
+        /** `search_enabled` is `false`; no Redis or DB call performed. */
+        data object KillSwitchActive : SuggestResult
+
+        /** Caller is not Premium; no Redis or DB call performed. */
+        data object PremiumRequired : SuggestResult
+
+        /** The 300/h typeahead bucket is exhausted. */
+        data class RateLimited(val retryAfterSeconds: Long) : SuggestResult
+    }
+
+    /**
+     * Username typeahead: the same gate order as [search] — guard → kill switch → Premium → its OWN
+     * rate-limit bucket ([suggestRateLimiter]) → [SearchRepository.suggestUsernames]. A request rejected
+     * before the limiter burns no slot and issues no query.
+     */
+    suspend fun suggestUsernames(
+        viewerId: UUID,
+        viewerSubscriptionStatus: String,
+        query: String,
+    ): SuggestResult {
+        val prefix = normalizeUsernamePrefix(query) ?: return SuggestResult.InvalidQuery
+        if (!searchEnabled(viewerId)) return SuggestResult.KillSwitchActive
+        if (viewerSubscriptionStatus !in PREMIUM_STATES) return SuggestResult.PremiumRequired
+        val outcome = withContext(dbDispatcher) { suggestRateLimiter.tryAcquire(viewerId) }
+        if (outcome is SearchRateLimiter.Outcome.RateLimited) {
+            return SuggestResult.RateLimited(retryAfterSeconds = outcome.retryAfterSeconds)
+        }
+        val users = withContext(dbDispatcher) { repository.suggestUsernames(viewerId, prefix) }
+        return SuggestResult.Success(users)
+    }
+
+    /**
+     * The `search_enabled` kill switch, default TRUE. null (unset / malformed / SDK error) coerces to TRUE
+     * per the canonical default at docs/05-Implementation.md:1413. Defense in depth: catch any rogue
+     * throwable (the RemoteConfig contract says impls catch + return null, but a misbehaving binding could
+     * throw).
+     */
+    private fun searchEnabled(viewerId: UUID): Boolean =
+        try {
+            remoteConfig.getBoolean(SEARCH_ENABLED_KEY) ?: true
+        } catch (t: Throwable) {
+            log.warn(
+                "event=remote_config_error key={} fallback=default_true viewer={} message={}",
+                SEARCH_ENABLED_KEY,
+                viewerId,
+                t.message,
+            )
+            true
+        }
+
     companion object {
         const val MIN_QUERY_LENGTH: Int = 2
         const val MAX_QUERY_LENGTH: Int = 100
         const val MAX_OFFSET: Int = 10_000
         const val SEARCH_ENABLED_KEY: String = "search_enabled"
+
+        /** A username prefix: the username charset, 2..60 (the `VARCHAR(60)` ceiling). */
+        private val USERNAME_PREFIX = Regex("^[a-z0-9_.]{2,60}$")
+
+        /**
+         * The typeahead guard (design D2): NFKC → trim → drop ONE leading `@` → lowercase (`Locale.ROOT`).
+         * Returns the prefix only when it is username-shaped, else null — a space, emoji or 61st character
+         * can never be part of a username, so such a query is rejected before it costs a slot.
+         */
+        fun normalizeUsernamePrefix(query: String): String? =
+            Normalizer
+                .normalize(query, Normalizer.Form.NFKC)
+                .trim()
+                .removePrefix("@")
+                .lowercase(Locale.ROOT)
+                .takeIf { USERNAME_PREFIX.matches(it) }
 
         private val log = LoggerFactory.getLogger(SearchService::class.java)
     }

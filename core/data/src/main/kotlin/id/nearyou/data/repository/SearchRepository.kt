@@ -53,11 +53,34 @@ interface SearchRepository {
         offset: Int,
     ): List<SearchHit>
 
+    /**
+     * Username typeahead (`search-username-typeahead`): at most [SUGGEST_LIMIT] users from `visible_users`
+     * whose username starts with, or is trigram-similar to, [prefix] — prefix matches first, then
+     * `similarity()`, then username. Bidirectional block exclusion against [viewerId] and the search
+     * private-profile gate (follower exemption) apply. [prefix] is already normalized by the caller to
+     * `[a-z0-9_.]{2,60}`; the caller also runs every gate (kill switch, Premium, rate limit) first.
+     */
+    fun suggestUsernames(
+        viewerId: UUID,
+        prefix: String,
+    ): List<UsernameSuggestion>
+
     companion object {
         /** Canonical page size from `docs/05-Implementation.md:1180`. */
         const val PAGE_SIZE: Int = 20
+
+        /** Username typeahead row cap (`docs/03` § Search UX "top 5"). */
+        const val SUGGEST_LIMIT: Int = 5
     }
 }
+
+/** One username suggestion. [isPremium] is `subscription_status = 'premium_active'` (the follow-list row rule). */
+data class UsernameSuggestion(
+    val userId: UUID,
+    val username: String,
+    val displayName: String,
+    val isPremium: Boolean,
+)
 
 /**
  * One row in a search result page. `rank` is the `ts_rank` value so callers
