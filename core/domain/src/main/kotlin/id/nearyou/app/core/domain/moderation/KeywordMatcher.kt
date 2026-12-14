@@ -1,6 +1,7 @@
 package id.nearyou.app.core.domain.moderation
 
 import java.text.Bidi
+import java.text.BreakIterator
 import java.text.Normalizer
 import java.util.Locale
 
@@ -32,8 +33,12 @@ data class MatchResult(
  *  - **Case-insensitive** — content and keywords are lowercased with `Locale.forLanguageTag("id")`
  *    before comparison so Indonesian text is folded correctly + non-ASCII diacritics are preserved.
  *  - **Word-boundary-aware** — a keyword's match span MUST be flanked on both sides by either
- *    start-of-string / end-of-string OR one of the boundary chars
- *    `whitespace | . , ! ? ; : ( ) [ ] { }`. Adjacent / overlapping matches form a "chain"
+ *    start-of-string / end-of-string OR a boundary: any code point that is not a letter, a digit /
+ *    number or a combining mark (whitespace, punctuation incl. `_ - ' " # @ / *`, symbols incl.
+ *    emoji; #685), classified in [normalizeForMatch] form; on the left edge a combining mark counts
+ *    as its base character, a keycap emoji (U+20E3 on `0`-`9`, `#` or `*`) ends the word on either
+ *    side, and on the right edge a lone `2` after a letter is the reduplication shorthand
+ *    (`"kata2"` = `"kata-kata"`). Adjacent / overlapping matches form a "chain"
  *    whose outer boundaries are checked once for the whole chain (so `"abcd"` matches both
  *    `"abc"` and `"bcd"` because the chain `[0,3]` has start-of-string + end-of-string;
  *    `"xabcdy"` matches neither).
@@ -51,22 +56,9 @@ data class MatchResult(
 object KeywordMatcher {
     private val ID_LOCALE: Locale = Locale.forLanguageTag("id")
 
-    /**
-     * Boundary characters per `### Requirement: KeywordMatcher is a pure-Kotlin
-     * Aho-Corasick engine in :core:domain` § "Word-boundary-aware". Whitespace
-     * uses `Char.isWhitespace()` at boundary-check time (covers space, tab, CR,
-     * LF, etc.); punctuation set is the explicit list from the spec
-     * (`[.,!?;:()[]{}]`) plus hyphen (`-`) — hyphen is a boundary because
-     * Indonesian uses hyphen to delimit reduplicated compounds like
-     * `"kata-kata"` (= "words"), and the spec scenario "Multiple distinct
-     * matches" expects each `"kata"` in `"kata-kata"` to match as a separate
-     * word. The hyphen addition is consistent with the scenario's intent
-     * even though it is not enumerated in the spec's prose list.
-     */
-    private val BOUNDARY_PUNCTUATION: Set<Char> =
-        setOf('.', ',', '!', '?', ';', ':', '(', ')', '[', ']', '{', '}', '-')
-
     private val EMPTY_RESULT = MatchResult(matchedKeywords = emptyList(), matchCount = 0)
+
+    private const val COMBINING_ENCLOSING_KEYCAP = 0x20E3
 
     fun match(
         content: String,
@@ -121,7 +113,11 @@ object KeywordMatcher {
     /** Explicit bidi embeddings, overrides and isolates (LRE..RLO, LRI..PDI). */
     private fun isBidiControl(c: Char): Boolean = c in '\u202A'..'\u202E' || c in '\u2066'..'\u2069'
 
-    /** [text] in display order per the Unicode Bidirectional Algorithm: runs reordered, right-to-left runs reversed. */
+    /**
+     * [text] in display order per the Unicode Bidirectional Algorithm: runs reordered, right-to-left runs
+     * reversed by user-perceived character (extended grapheme cluster), so a combining mark, a keycap or an
+     * emoji sequence stays on its base the way it is drawn (#685; reversing UTF-16 units put the mark first).
+     */
     private fun displayOrder(text: String): String {
         val bidi = Bidi(text, Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT)
         if (bidi.isLeftToRight) return text
@@ -129,11 +125,25 @@ object KeywordMatcher {
         val levels = ByteArray(runCount) { bidi.getRunLevel(it).toByte() }
         val runs =
             Array<Any>(runCount) {
-                val run = StringBuilder(text.substring(bidi.getRunStart(it), bidi.getRunLimit(it)))
-                if (bidi.getRunLevel(it) % 2 == 1) run.reverse() else run
+                val run = text.substring(bidi.getRunStart(it), bidi.getRunLimit(it))
+                if (bidi.getRunLevel(it) % 2 == 1) reverseGraphemes(run) else run
             }
         Bidi.reorderVisually(levels, 0, runs, 0, runCount)
         return runs.joinToString("")
+    }
+
+    private fun reverseGraphemes(run: String): String {
+        val clusters = BreakIterator.getCharacterInstance()
+        clusters.setText(run)
+        val reversed = StringBuilder(run.length)
+        var end = clusters.last()
+        var start = clusters.previous()
+        while (start != BreakIterator.DONE) {
+            reversed.append(run, start, end)
+            end = start
+            start = clusters.previous()
+        }
+        return reversed.toString()
     }
 
     private fun collectRawMatches(
@@ -205,15 +215,88 @@ object KeywordMatcher {
         loweredKeywords: List<String>,
         emitted: LinkedHashSet<String>,
     ) {
-        val leftOk = chainStart == 0 || isBoundary(loweredContent[chainStart - 1])
-        val rightOk = chainMaxEnd == loweredContent.length - 1 || isBoundary(loweredContent[chainMaxEnd + 1])
+        val leftOk = leftBoundary(loweredContent, chainStart)
+        val rightOk = rightBoundary(loweredContent, chainMaxEnd)
         if (!leftOk || !rightOk) return
         for (m in chainBuffer) {
             emitted.add(loweredKeywords[m.keywordIdx])
         }
     }
 
-    private fun isBoundary(c: Char): Boolean = c.isWhitespace() || c in BOUNDARY_PUNCTUATION
+    /**
+     * Whether the text before [start] ends a word. A combining mark extends the character before it
+     * (UAX #29 rule WB4), so marks are skipped back to their base: a mark on a symbol, such as
+     * `"´kasar"` (NFKC makes it a space plus U+0301) or a keycap emoji (`"#\u20E3kasar"`), still ends the
+     * word, and marks alone back to start-of-string count as start-of-string. A keycap (U+20E3 on `0`-`9`,
+     * `#` or `*`) ends the word: `"1\u20E3"` is drawn as one emoji, not as the digit 1.
+     */
+    private fun leftBoundary(
+        content: String,
+        start: Int,
+    ): Boolean {
+        var i = start
+        while (i > 0) {
+            val codePoint = Character.codePointBefore(content, i)
+            i -= Character.charCount(codePoint)
+            if (codePoint == COMBINING_ENCLOSING_KEYCAP && i > 0 && isKeycapBase(Character.codePointBefore(content, i))) return true
+            if (!isMark(codePoint)) return isBoundary(codePoint)
+        }
+        return true
+    }
+
+    /**
+     * Whether the text after [end] ends a word. No walk is needed here: a mark right after the keyword's
+     * last letter extends that letter and continues the word. Two digits end the word although digits
+     * are word characters: a keycap emoji's digit base (`"kasar1\u20E3"`), which is drawn inside the
+     * emoji like `"#\u20E3"`, and a lone `2` right after a letter and followed by a boundary or
+     * end-of-string, the Indonesian reduplication shorthand (`"kasar2"` = `"kasar-kasar"`; operator
+     * decision 2026-12-14; NFKC makes `²` and a fullwidth `2` the ASCII `2` first). `"kasar22"`,
+     * `"kasar123"` and a number like `"142"` (never `"14"` reduplicated) stay one word.
+     */
+    private fun rightBoundary(
+        content: String,
+        end: Int,
+    ): Boolean {
+        val next = end + 1
+        if (next >= content.length) return true
+        val codePoint = Character.codePointAt(content, next)
+        if (isBoundary(codePoint)) return true
+        val after = next + Character.charCount(codePoint)
+        val reduplication =
+            codePoint == '2'.code &&
+                Character.isLetter(Character.codePointBefore(content, next)) &&
+                (after >= content.length || isBoundary(Character.codePointAt(content, after)))
+        if (reduplication) return true
+        return isKeycapBase(codePoint) &&
+            after < content.length &&
+            Character.codePointAt(content, after) == COMBINING_ENCLOSING_KEYCAP
+    }
+
+    private fun isKeycapBase(codePoint: Int): Boolean = codePoint in '0'.code..'9'.code || codePoint == '#'.code || codePoint == '*'.code
+
+    private fun isMark(codePoint: Int): Boolean =
+        when (Character.getType(codePoint).toByte()) {
+            Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.COMBINING_SPACING_MARK -> true
+            else -> false
+        }
+
+    /**
+     * `### Requirement: KeywordMatcher is a pure-Kotlin Aho-Corasick engine in :core:domain` §
+     * "Word-boundary-aware" (#685): a word is letters (`L*`), digits / numbers (`N*`) and combining
+     * marks (`M*`); every other code point ends it. Checked per code point, so a letter, digit or mark
+     * outside the BMP (e.g. U+20000) continues the word; a lone surrogate half would read as a
+     * boundary. Digits stay word characters, so `"500ml"` and `"kata123"` are single words; the
+     * reduplication shorthand `"kata2"` is [rightBoundary]'s exception.
+     */
+    private fun isBoundary(codePoint: Int): Boolean =
+        when (Character.getType(codePoint).toByte()) {
+            Character.UPPERCASE_LETTER, Character.LOWERCASE_LETTER, Character.TITLECASE_LETTER,
+            Character.MODIFIER_LETTER, Character.OTHER_LETTER,
+            Character.DECIMAL_DIGIT_NUMBER, Character.LETTER_NUMBER, Character.OTHER_NUMBER,
+            Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.COMBINING_SPACING_MARK,
+            -> false
+            else -> true
+        }
 
     private data class RawMatch(val startIdx: Int, val endIdx: Int, val keywordIdx: Int)
 }
