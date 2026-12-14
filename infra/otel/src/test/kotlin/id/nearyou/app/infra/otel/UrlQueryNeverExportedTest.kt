@@ -2,6 +2,7 @@ package id.nearyou.app.infra.otel
 
 import id.nearyou.app.infra.otel.testing.SpanRecorder
 import id.nearyou.app.infra.otel.testing.instrumentedMockClient
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -24,6 +25,7 @@ import io.opentelemetry.sdk.trace.SdkTracerProvider
 import io.opentelemetry.sdk.trace.data.SpanData
 import io.opentelemetry.sdk.trace.export.SpanExporter
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * `observability-otel-foundation` § "Forbidden span attributes" — scenario "No raw search
@@ -82,6 +84,9 @@ class UrlQueryNeverExportedTest : StringSpec({
             client.get("/api/v1/unrouted?token=$SENTINEL")
         }
         instrumentedMockClient(otel) { respond("{}") }.use { it.get("https://upstream.test/v1/keys?key=$SENTINEL") }
+        // The client instrumentation ends its span from a coroutine that joins the call's job, so
+        // it can land after `get` returns; closing the provider first would drop it.
+        eventually(5.seconds) { raw.recordedSpans().count { it.kind == SpanKind.CLIENT } shouldBe 1 }
         provider.close() // shutdown flushes the batch processor and joins
 
         exported.filter { it.kind == SpanKind.SERVER } shouldHaveSize 3

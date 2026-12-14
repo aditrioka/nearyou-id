@@ -5,11 +5,11 @@ import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import io.kotest.core.spec.style.StringSpec
-import io.opentelemetry.exporter.logging.LoggingSpanExporter
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.opentelemetry.exporter.logging.LoggingSpanExporter
 import org.slf4j.LoggerFactory
 
 class OtelBootstrapTest : StringSpec({
