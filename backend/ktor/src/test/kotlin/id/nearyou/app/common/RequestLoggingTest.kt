@@ -8,6 +8,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.request.get
+import io.ktor.client.request.head
 import io.ktor.server.response.respondRedirect
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
@@ -34,6 +35,7 @@ class RequestLoggingTest : StringSpec({
                         get("/api/v1/timeline/nearby") { call.respondText("ok") }
                         get("/api/v1/users/{user_id}") { call.respondText("ok") }
                         get("/go") { call.respondRedirect("/api/v1/search?q=$SENTINEL") }
+                        get("/admin/enroll/{token}") { call.respondText("ok") }
                     }
                 }
                 client.get("/api/v1/search?q=$SENTINEL")
@@ -41,6 +43,11 @@ class RequestLoggingTest : StringSpec({
                 client.get("/api/v1/users/$USER_ID")
                 client.get("/api/v1/users/$USER_ID/unrouted?q=$SENTINEL")
                 createClient { followRedirects = false }.get("/go")
+                // Unmatched requests on the enrollment link (a link unfurler's HEAD, a trailing
+                // slash) fall back to the path: its opaque token segment is masked too.
+                client.get("/admin/enroll/$ENROLL_TOKEN")
+                client.head("/admin/enroll/$ENROLL_TOKEN")
+                client.get("/admin/enroll/$ENROLL_TOKEN/")
             }
         } finally {
             root.detachAppender(lines)
@@ -55,9 +62,12 @@ class RequestLoggingTest : StringSpec({
                 "200 OK: GET /api/v1/users/{user_id} in ",
                 "404 Not Found: GET /api/v1/users/{uuid}/unrouted in ",
                 "302 Found: GET /go in ",
+                "200 OK: GET /admin/enroll/{token} in ",
             ).forEach { prefix -> logged.any { it.startsWith(prefix) } shouldBe true }
+            logged.any { "HEAD /admin/enroll/{opaque} in " in it } shouldBe true
+            logged.any { "GET /admin/enroll/{opaque}/ in " in it } shouldBe true
             logged.forEach { line ->
-                listOf(SENTINEL, USER_ID, LAT, LNG).forEach { leak -> line shouldNotContain leak }
+                listOf(SENTINEL, USER_ID, LAT, LNG, ENROLL_TOKEN).forEach { leak -> line shouldNotContain leak }
             }
         }
     }
@@ -67,3 +77,4 @@ private const val SENTINEL = "sentinel-search-query-DO-NOT-LEAK"
 private const val USER_ID = "5e171e1a-0000-4000-8000-00000000d0e5"
 private const val LAT = "-6.2088"
 private const val LNG = "106.8456"
+private const val ENROLL_TOKEN = "BC116fMTNsAs3SrGotvgxaaqJc88EoZcnLE_6hR0Bow"
