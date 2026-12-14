@@ -8,7 +8,7 @@ import javax.sql.DataSource
 
 /**
  * The retention sweeps that the `scheduled-retention-cleanup` worker
- * (`POST /internal/cleanup`) runs on each invocation. Each method is one
+ * (`POST /internal/cleanup`) runs on each invocation. Each sweep is one
  * idempotent threshold `DELETE` returning the number of rows it reclaimed
  * (`executeUpdate()`), per `docs/05-Implementation.md` §§112/582/750/1120 and
  * `docs/06` § Retention Policy.
@@ -20,6 +20,9 @@ import javax.sql.DataSource
  * `DELETE`: its object lives in object storage, so the worker
  * ([RetentionCleanupWorker]) lists the rows here ([findExpiredExportArchives]),
  * deletes each object, and only then marks the row ([markExportArchiveExpired]).
+ *
+ * [recordDbSizeSnapshot] is not a sweep: it upserts the day's database size
+ * into `db_size_snapshots`, which this feature owns (docs/11 §3.1).
  */
 interface RetentionCleanupRepository {
     /**

@@ -385,11 +385,13 @@ class AdminIndexStatsRepository(
         // sign-up and rotation inserts a refresh_tokens row and the access token lives
         // 15 min, so an active user issues a row inside any rolling window. Retention
         // keeps every row younger than 31 days, so the 30-day window is complete.
+        // Soft-deleted users are excluded (account-hard-delete-worker spec).
         // Binds: 1 = 24 h start, 2 = 30 d start.
         // ponytail: seq scan (no created_at index); add one when prod row counts slow the page.
         const val SQL_ACTIVE_USERS =
-            "SELECT COUNT(DISTINCT user_id) FILTER (WHERE created_at >= ?) AS dau, " +
-                "COUNT(DISTINCT user_id) AS mau FROM refresh_tokens WHERE created_at >= ?"
+            "SELECT COUNT(DISTINCT rt.user_id) FILTER (WHERE rt.created_at >= ?) AS dau, " +
+                "COUNT(DISTINCT rt.user_id) AS mau FROM refresh_tokens rt " +
+                "JOIN users u ON u.id = rt.user_id AND u.deleted_at IS NULL WHERE rt.created_at >= ?"
 
         // Reuse-detection families (design D3). RefreshTokenService.rotate's reuse branch
         // is the ONLY caller of revokeFamily, and it fires on a row whose first use
@@ -410,6 +412,8 @@ class AdminIndexStatsRepository(
         // each user's latest activating event (purchase, renewal or referral GRANT echo).
         // Premium = active or billing retry (only EXPIRATION flips to free). Users with no
         // such event (e.g. a status set by hand on staging) count in total only.
+        // "Latest" is by event time (entitlement_start = RevenueCat purchased_at), falling back to
+        // processing time, so a late-delivered webhook cannot flip the split.
         // Rides users_subscription_idx (partial, deleted_at IS NULL) + subscription_events_user_idx.
         // ponytail: a paying subscriber whose latest event is a referral grant counts as referral
         // until the next renewal; split on entitlement windows if that skew ever matters.
@@ -424,7 +428,7 @@ class AdminIndexStatsRepository(
                      FROM subscription_events se
                     WHERE se.user_id = u.id
                       AND se.event_type IN ('initial_purchase', 'renewal', 'grant')
-                    ORDER BY se.created_at DESC NULLS LAST, se.id DESC
+                    ORDER BY COALESCE(se.entitlement_start, se.created_at) DESC NULLS LAST, se.id DESC
                     LIMIT 1
                    ) latest ON TRUE
              WHERE u.subscription_status IN ('premium_active', 'premium_billing_retry')

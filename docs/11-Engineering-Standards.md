@@ -136,7 +136,7 @@ This is the shape the code actually has (2026-10-03 audit § 1: 60 of the files 
 - Package-by-feature; inside a feature: `XxxRoutes` (thin: parse/validate/authenticate/respond) → `XxxService` (business rules + transaction boundary) → repository/JDBC (SQL). Routes never touch SQL; services never read `ApplicationCall`.
 - DTOs (request/response `@Serializable` types) live with routes; domain types and SQL rows do not leak into response shapes.
 - Cross-feature access goes through the other feature's service/repository interface — never its tables. Vendor SDKs only inside `:infra:*` (existing invariant).
-  - **Exception: retention.** The `scheduled-retention-cleanup` repository owns the retention SQL against every feature's tables, so all retention windows live in one place (#548 design D1). It may delete rows past their written window and make the one export-archive transition (`ready` → `expired`, key cleared, guarded on the same key). Any other cross-feature write still goes through the owning feature.
+  - **Exception: retention.** The `scheduled-retention-cleanup` repository owns the retention SQL against every feature's tables, so all retention windows live in one place (#548 design D1). It may delete rows past their written window and make the one export-archive transition (`ready` → `expired`, key cleared, guarded on the same key). It also owns `db_size_snapshots` and its once-a-day upsert, which the admin dashboard reads. Any other cross-feature write still goes through the owning feature.
 
 ### 3.2 JDBC & connection discipline (the #1 backend perf rule)
 

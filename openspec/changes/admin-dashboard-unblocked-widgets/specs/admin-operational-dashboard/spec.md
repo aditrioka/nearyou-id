@@ -120,6 +120,8 @@ The dashboard SHALL render a Premium widget with three counts over users that ar
 | Paid | Those whose latest `subscription_events` row of type `initial_purchase`, `renewal` or `grant` has `source = 'paid'` |
 | Referral | Those whose latest such row has `source` `referral` or `manual_admin` |
 
+"Latest" SHALL be ordered by the event's own time (`entitlement_start`, RevenueCat's purchase time), falling back to `created_at` when it is null, so a webhook delivered out of order SHALL NOT change the split.
+
 A user with no such event (for example, a status set by hand on staging) SHALL count in Active only, and the widget SHALL then show that remainder as a separate "No billing event" row. The widget SHALL render only aggregate counts and no user identity, and SHALL NOT read `granted_entitlements`.
 
 #### Scenario: Users split by the source of their latest activating event
@@ -134,6 +136,14 @@ A user with no such event (for example, a status set by hand on staging) SHALL c
 - **AND** a free user with a paid event, and a soft-deleted premium user
 - **WHEN** `GET /admin/` is served
 - **THEN** those users SHALL add 5 to Active, 2 to Paid and 2 to Referral
+
+#### Scenario: A late-delivered webhook does not flip the split
+
+- **GIVEN** an authenticated session
+- **AND** a premium user whose referral `grant` has an `entitlement_start` 2 days ago
+- **AND** a paid `initial_purchase` for the same user with an `entitlement_start` 10 days ago, processed (`created_at`) after the grant
+- **WHEN** `GET /admin/` is served
+- **THEN** that user SHALL count as Referral
 
 #### Scenario: Users with no billing event are shown as a remainder
 
@@ -194,7 +204,7 @@ The dashboard SHALL render an active-users widget with two counts:
 | DAU | Distinct `refresh_tokens.user_id` with a row `created_at` in the last 24 hours |
 | MAU | The same, over the last 30 days |
 
-A `refresh_tokens` row is issued on every sign-in, sign-up and token rotation. The widget SHALL be labelled as a count of users with a sign-in or session refresh. It SHALL NOT read Redis. Window starts SHALL be bound from the server clock, not `NOW()`. The widget SHALL render only the two aggregate counts and no user identity.
+A `refresh_tokens` row is issued on every sign-in, sign-up and token rotation. The widget SHALL be labelled as a count of users with a sign-in or session refresh. Soft-deleted users (`deleted_at IS NOT NULL`) SHALL NOT be counted. It SHALL NOT read Redis. Window starts SHALL be bound from the server clock, not `NOW()`. The widget SHALL render only the two aggregate counts and no user identity.
 
 #### Scenario: A user with several rotations counts once
 
@@ -208,6 +218,13 @@ A `refresh_tokens` row is issued on every sign-in, sign-up and token rotation. T
 
 - **GIVEN** an authenticated session
 - **AND** a user whose only `refresh_tokens` row was created 31 days ago
+- **WHEN** `GET /admin/` is served
+- **THEN** that user SHALL NOT be counted in DAU or MAU
+
+#### Scenario: A soft-deleted user is not counted
+
+- **GIVEN** an authenticated session
+- **AND** a soft-deleted user with a `refresh_tokens` row created 1 hour ago
 - **WHEN** `GET /admin/` is served
 - **THEN** that user SHALL NOT be counted in DAU or MAU
 

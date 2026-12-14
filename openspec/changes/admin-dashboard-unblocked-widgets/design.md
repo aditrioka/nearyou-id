@@ -95,7 +95,7 @@ All of these stay in the narrowed requirement, and #303 remains their tracker.
 
 ### D6 — Premium splits premium users by the source of their latest activating event
 
-Premium is `subscription_status IN ('premium_active', 'premium_billing_retry')` on a live user: only `EXPIRATION` flips a user to free, so billing retry is still Premium. The split takes, per user, the newest `subscription_events` row of type `initial_purchase`, `renewal` or `grant`:
+Premium is `subscription_status IN ('premium_active', 'premium_billing_retry')` on a live user: only `EXPIRATION` flips a user to free, so billing retry is still Premium. The split takes, per user, the newest `subscription_events` row of type `initial_purchase`, `renewal` or `grant`. "Newest" is by the event's own time, `entitlement_start` (RevenueCat's `purchased_at`), falling back to `created_at`. Ordering by `created_at` alone would let a late-delivered webhook flip a user, because RevenueCat retries can arrive out of order:
 
 | Source of that row | Counts as |
 |---|---|
@@ -103,7 +103,7 @@ Premium is `subscription_status IN ('premium_active', 'premium_billing_retry')` 
 | `referral`, `manual_admin` | Referral |
 | no such row | Active only, shown as "No billing event" |
 
-The webhook writes the event and the status in one transaction, so "no such row" happens only when someone set the status by hand (`promote-staging-user.sh` on staging). One query: the users partial index `users_subscription_idx`, plus a `LATERAL ... LIMIT 1` on `subscription_events_user_idx`.
+The webhook writes the event and the status in one transaction, so "no such row" happens only when someone set the status by hand (`promote-staging-user.sh` on staging). One query: the users partial index `users_subscription_idx`, plus a `LATERAL ... LIMIT 1` that looks up `subscription_events_user_idx` by user and sorts that user's few rows.
 
 `granted_entitlements` is not read. It is the referral worker's grant ledger, not the entitlement state, and it misses the admin manual grant, which writes no ledger row. The `GRANT` webhook echo with `source = 'referral'` covers both paths.
 

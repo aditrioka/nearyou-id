@@ -42,7 +42,7 @@ Everything else in the cluster stays deferred, and #303 stays open as its tracke
   - `templates/admin/index.peb`: four cards plus the growth row. `icons.peb` gains one glyph.
   - `health/HealthRoutes.kt`: the probe runner becomes `internal` so the admin module reuses it.
   - `admin/AdminModule.kt` and `Application.kt`: wiring.
-  - `JdbcRefreshTokenRepository` / `RefreshTokenRepository`: a KDoc pointer only.
+  - `RefreshTokenRepository` (interface): a KDoc pointer only.
 - **Database:** `V49__db_size_snapshots.sql` (one table, no backfill). `dev/scripts/admin-app-grants.sql` gains `GRANT SELECT ON db_size_snapshots TO admin_app`. `admin_app` already holds SELECT on `refresh_tokens`, `users` and `subscription_events`.
 - **Operator step (staging):** after the deploy, re-run `dev/scripts/provision-admin-app-staging.sh` to apply the new grant. Until then the growth row is omitted and nothing else changes.
 - **Invariants:**

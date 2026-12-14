@@ -167,6 +167,15 @@ class AdminIndexStatsRepositoryTest : StringSpec({
         stats.activeUsers30d shouldBe 0L
     }
 
+    "active users exclude a soft-deleted user's sessions" {
+        val gone = user().also { setSubscriptionStatus(dataSource, it, "free", softDeleted = true) }
+        token(gone, fixedNow.minusSeconds(3600L))
+
+        val stats = repo.load()
+        stats.activeUsers24h shouldBe 0L
+        stats.activeUsers30d shouldBe 0L
+    }
+
     "active users and token reuse render zero with no rows in the window" {
         val stats = repo.load()
         stats.activeUsers24h shouldBe 0L
@@ -238,7 +247,8 @@ class AdminIndexStatsRepositoryTest : StringSpec({
         type: String,
         source: String,
         at: Instant,
-    ) = seedSubscriptionEvent(dataSource, userId, type, source, at)
+        eventTime: Instant? = null,
+    ) = seedSubscriptionEvent(dataSource, userId, type, source, at, eventTime)
 
     "premium users split by the source of each user's latest purchase, renewal or grant" {
         // Status has no time window, so other suites' premium users are in the totals: assert deltas.
@@ -254,14 +264,19 @@ class AdminIndexStatsRepositoryTest : StringSpec({
             event(it, "initial_purchase", "paid", fixedNow.minusSeconds(10 * day))
             event(it, "grant", "referral", fixedNow.minusSeconds(day)) // latest wins → referral
         }
+        premiumUser().also {
+            // Delivered out of order: the older purchase was processed after the grant. Event time wins → referral.
+            event(it, "grant", "referral", fixedNow.minusSeconds(3 * day), eventTime = fixedNow.minusSeconds(2 * day))
+            event(it, "initial_purchase", "paid", fixedNow.minusSeconds(day), eventTime = fixedNow.minusSeconds(10 * day))
+        }
         premiumUser() // status set with no event: total only
         user().also { event(it, "initial_purchase", "paid", fixedNow.minusSeconds(day)) } // free: not counted
         premiumUser(softDeleted = true).also { event(it, "initial_purchase", "paid", fixedNow.minusSeconds(day)) }
 
         val after = repo.load()
-        (after.premiumActive - before.premiumActive) shouldBe 5L
+        (after.premiumActive - before.premiumActive) shouldBe 6L
         (after.premiumPaid - before.premiumPaid) shouldBe 2L
-        (after.premiumReferral - before.premiumReferral) shouldBe 2L
+        (after.premiumReferral - before.premiumReferral) shouldBe 3L
     }
 
     "DB growth averages the snapshots in the last 7 days per day" {
@@ -319,15 +334,17 @@ private fun seedSubscriptionEvent(
     type: String,
     source: String,
     at: Instant,
+    eventTime: Instant?,
 ) {
     dataSource.connection.use { conn ->
         conn.prepareStatement(
-            "INSERT INTO subscription_events (user_id, event_type, source, created_at) VALUES (?, ?, ?, ?)",
+            "INSERT INTO subscription_events (user_id, event_type, source, created_at, entitlement_start) VALUES (?, ?, ?, ?, ?)",
         ).use { ps ->
             ps.setObject(1, userId)
             ps.setString(2, type)
             ps.setString(3, source)
             ps.setTimestamp(4, Timestamp.from(at))
+            ps.setTimestamp(5, eventTime?.let(Timestamp::from))
             ps.executeUpdate()
         }
     }
