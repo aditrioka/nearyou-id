@@ -1,0 +1,93 @@
+## ADDED Requirements
+
+### Requirement: Scheduled logical backup is encrypted before it leaves the job
+
+A standalone job (not an HTTP endpoint) SHALL dump the application schemas (`public` and `private`, with the extensions they use) with a `pg_dump` of the database server's major version, encrypt the dump with `age` to a public key, and store it in a private object-storage bucket used for backups only. The job MUST NOT hold a credential that can decrypt a backup. It MUST NOT upload anything when the dump or the encryption fails, and MUST fail visibly (a failed job execution) in that case.
+
+#### Scenario: A backup is stored as ciphertext
+- **WHEN** the backup job completes
+- **THEN** a new object exists under `weekly/` whose stored size equals the encrypted file's size AND whose content is an `age` file
+
+#### Scenario: A failed dump uploads nothing
+- **WHEN** `pg_dump` fails (for example on a rejected login)
+- **THEN** the job exits non-zero AND no object is written
+
+#### Scenario: A schema or extension missing from the database fails the dump
+- **WHEN** one of the named schemas or extensions does not exist
+- **THEN** the job fails instead of storing an incomplete dump
+
+### Requirement: The backup role can read and nothing else
+
+The backup job SHALL connect as a dedicated login (`backup_app`) whose only privilege is membership in `pg_read_all_data`. It MUST NOT be able to write rows, run DDL, create roles or bypass row-level security. The operator script MUST NOT print its password, place it in a command line or write it to disk.
+
+#### Scenario: The backup role cannot write
+- **WHEN** `backup_app` runs `UPDATE users …`
+- **THEN** the statement fails with a permission error
+
+#### Scenario: Tables added later are covered
+- **WHEN** a later migration adds a table
+- **THEN** the next backup contains it with no grant change
+
+### Requirement: Retention is enforced by the bucket, in three tiers
+
+Every run SHALL write a `weekly/` object; the run that falls in the first seven days (UTC) of a month SHALL also write `monthly/`, and in January `yearly/`. Bucket lifecycle rules SHALL expire them after 84 days, 1 year and 5 years. A bucket lock rule SHALL prevent overwriting or deleting a dump for at least its first days, so a leaked backup token cannot destroy the backups. The job itself MUST NOT delete objects.
+
+#### Scenario: First run of a month
+- **WHEN** the job runs on day 1 to 7 of a month other than January
+- **THEN** it writes the same dump under `weekly/` and `monthly/` and not under `yearly/`
+
+### Requirement: A restore re-applies account deletions before anything is served
+
+The restore procedure SHALL decrypt a backup, restore it in one transaction into a database that holds no application tables, and then replay every entry of the off-site deletion log: each listed account that is live in the restored data MUST end in the same state the hard-delete worker leaves (tombstone, snapshot scrub, cascade deletes, request marked executed, log row present). It MUST write one `admin_actions_log` row (`restore_reconciliation`, system actor) with the counts. The log MUST be read before anything is restored, so an unreadable log stops the restore with the target untouched. The restore MUST fail when any listed account is still live after the replay.
+
+#### Scenario: An account deleted after the backup stays deleted
+- **WHEN** a backup holds a live account AND the deletion log lists it AND the restore runs
+- **THEN** the account is tombstoned with its PII erased AND its tokens, follows, blocks, push tokens, notifications and login events are gone AND its posts remain, anonymised
+
+#### Scenario: Other accounts are untouched
+- **WHEN** the restore runs
+- **THEN** an account that is not in the deletion log keeps its profile, sessions and login events
+
+#### Scenario: The reconciliation equals the worker
+- **WHEN** two identical accounts are deleted, one by the hard-delete worker and one by the reconciliation
+- **THEN** the resulting user row and the number of rows referencing the user are the same in every table
+
+#### Scenario: The database was restored by other means
+- **WHEN** the platform's own backup was restored AND the procedure runs in its replay-only mode against that database
+- **THEN** the deletion log is replayed and checked the same way, without restoring a dump
+
+#### Scenario: The deletion log cannot be read
+- **WHEN** the deletion-log bucket is missing or access is denied
+- **THEN** the restore stops AND no table is created in the target
+
+#### Scenario: A database with data is refused
+- **WHEN** the target already holds application tables
+- **THEN** the restore stops before changing it
+
+#### Scenario: A damaged or foreign backup is refused
+- **WHEN** the object is truncated, or was encrypted for another key
+- **THEN** decryption fails AND nothing is restored
+
+### Requirement: The restore is exercised on a schedule and in CI
+
+A monthly job SHALL restore the newest backup into a throwaway database inside its own container, reconcile it, and run smoke checks (schema version, row counts, index validity, a spatial query). It MUST fail when the newest backup is older than 8 days, and when the restored `deletion_log` holds a row more than 2 days old that the off-site log lacks. It MUST NOT hold a credential for any live database. CI SHALL run the full cycle (migrate, back up, delete an account, restore, reconcile) against throwaway containers.
+
+#### Scenario: The backup job has silently stopped
+- **WHEN** the newest `weekly/` object is older than 8 days
+- **THEN** the check fails and names the age
+
+#### Scenario: The off-site deletion log has silently stopped
+- **WHEN** the newest backup contains a 3-day-old `deletion_log` row that is not in the off-site log
+- **THEN** the check fails and says how many are missing
+
+#### Scenario: A migration the dump does not cover
+- **WHEN** a pull request adds a schema object that breaks the dump or the restore
+- **THEN** the CI drill fails on that pull request
+
+### Requirement: Production backup provisioning is deferred
+
+The production bucket, slots, service accounts, jobs and failure alerts SHALL NOT be provisioned by this capability's first change: no production project exists, and production spend is gated (docs/08 Open Decision #36). Production bootstrap MUST provision them and pass one restore check before real users' data is accepted.
+
+#### Scenario: Staging only
+- **WHEN** this change ships
+- **THEN** the provisioning script targets staging AND docs/08's pre-launch list still carries the production backup and restore test
