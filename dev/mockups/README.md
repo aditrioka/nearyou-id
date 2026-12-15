@@ -26,13 +26,14 @@ building.
   - *D · Lifecycle & UU PDP* (15–17): Hard Delete Queue, Data Export Queue, Privacy Flip Monitor.
   - *E · Premium, growth & konfigurasi* (18–22): Subscription Grace, Referral Manual Grant, Feature
     Flags, Reserved Usernames Editor, Premium Username Change Oversight.
-- **`nearyou-screens-mockup.html`** — the 20-frame screen board, four sections:
+- **`nearyou-screens-mockup.html`** — the 22-frame screen board, four sections:
   - *Main screen* (1–4): Beranda (Sekitar feed + radius slider), Pesan, Profil, Notifikasi — the 4
     bottom-nav sections.
   - *Layar pushed* (5–9): ruang chat 1:1 (embed `embedded_post_snapshot`), composer, detail
     postingan + balasan, edit profil, bottom sheet "Perjalanan Premium".
-  - *Onboarding, langganan & pengaturan* (10–18, 20): onboarding 3 slide, masuk, gerbang usia,
-    persetujuan analitik, pengaturan, paywall, upsell saat kena batas, undang teman (referral).
+  - *Onboarding, langganan & pengaturan* (10–18, 20–22): onboarding 3 slide, masuk, gerbang usia,
+    persetujuan analitik, pengaturan, paywall, upsell saat kena batas, undang teman (referral), beranda
+    mode tamu + ajakan masuk.
   - *Dark theme* (19): Beranda dengan `NearYouColorScheme.dark`.
 - **`nearyou-premium-tenure-badges.html`** — companion concept board for the premium **tenure**
   badge system (docs/01 § Premium Tenure Counter): 5 tier (Perunggu → Berlian), live CSS animations
