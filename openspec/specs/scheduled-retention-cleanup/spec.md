@@ -1,7 +1,7 @@
 # scheduled-retention-cleanup Specification
 
 ## Purpose
-The scheduled-retention-cleanup capability is the OIDC-gated internal worker (`POST /internal/cleanup`, Cloud-Scheduler-invoked, gated on its own route subtree) that enforces the written data-retention windows via idempotent bulk `DELETE` sweeps — `refresh_tokens` (expired/stale, `docs/05` §112), `notifications` (90-day purge, §582), `user_fcm_tokens` (30-day stale, §1120), `login_events` (90-day "Session trail", `docs/06` § Retention), `admin_webauthn_challenges` (expired unconsumed, `docs/05` §750), the 1-year resolved-row retention of `moderation_queue` + `reports` (`docs/06` § Retention Policy; retention-enforcing deletes, no archive table — the moderation-decision audit trail is owned by `admin_actions_log`), and, since #548, the 30-day hard-delete of soft-deleted `posts` and the 1-year `post_edits` purge (both held while the post is under moderation), plus the removal of expired data-export archives from object storage (the object is deleted, then the row is marked `expired`) — returning per-sweep counts and emitting one structured `retention_cleanup` log line per run. It closes the UU-PDP data-minimization gap (personal data retained past policy), the stale-refresh-token security surface, and unbounded DB growth, and reuses the shipped internal-worker pattern (`suspension-unban-worker` / `privacy-flip-worker`): own-subtree OIDC gate, classified `500`, no per-row audit. It deliberately excludes the FCM on-send `404/410` single-token delete (owned by `fcm-push-dispatch`).
+The scheduled-retention-cleanup capability is the OIDC-gated internal worker (`POST /internal/cleanup`, Cloud-Scheduler-invoked, gated on its own route subtree) that enforces the written data-retention windows via idempotent bulk `DELETE` sweeps — `refresh_tokens` (expired/stale, `docs/05` §112), `notifications` (90-day purge, §582), `user_fcm_tokens` (30-day stale, §1120), `login_events` (90-day "Session trail", `docs/06` § Retention), `admin_webauthn_challenges` (expired unconsumed, `docs/05` §750), the 1-year resolved-row retention of `moderation_queue` + `reports` (`docs/06` § Retention Policy; retention-enforcing deletes, no archive table — the moderation-decision audit trail is owned by `admin_actions_log`), and, since #548, the 30-day hard-delete of soft-deleted `posts` and the 1-year `post_edits` purge (both held while the post is under moderation), plus the removal of expired data-export archives from object storage (the object is deleted, then the row is marked `expired`), and, since #303, a fail-soft once-a-day upsert of the database size into `db_size_snapshots` for the admin dashboard's growth trend — returning per-sweep counts and emitting one structured `retention_cleanup` log line per run. It closes the UU-PDP data-minimization gap (personal data retained past policy), the stale-refresh-token security surface, and unbounded DB growth, and reuses the shipped internal-worker pattern (`suspension-unban-worker` / `privacy-flip-worker`): own-subtree OIDC gate, classified `500`, no per-row audit. It deliberately excludes the FCM on-send `404/410` single-token delete (owned by `fcm-push-dispatch`).
 ## Requirements
 ### Requirement: Scheduled refresh-token retention sweep
 
@@ -314,4 +314,28 @@ The soft-deleted post purge SHALL NOT delete or rewrite the `image_uploads` ledg
 - **GIVEN** a post P with `deleted_at` 31 days ago carrying `image_id = I` AND an `image_uploads` row for I with `status = 'attached'`
 - **WHEN** the worker runs
 - **THEN** P no longer exists AND the `image_uploads` row for I still exists with `status = 'attached'`
+
+### Requirement: Each run records the day's database size
+
+Each worker run SHALL upsert one `db_size_snapshots` row for the current UTC date, holding `pg_database_size(current_database())`, so that the admin dashboard can show a database-size growth trend. The step SHALL run after the database sweeps and before the export-archive removal. A second run on the same UTC date SHALL overwrite that date's reading, so the table holds at most one row per date.
+
+The step SHALL be fail-soft: if it fails, the worker SHALL emit one WARN log line with `event=db_size_snapshot_failed` and the error class, and SHALL continue the run. The response body and the `retention_cleanup` INFO log line SHALL NOT change.
+
+#### Scenario: A run records today's size and a same-day re-run keeps one row
+
+- **WHEN** the worker runs twice on the same UTC date
+- **THEN** exactly one `db_size_snapshots` row SHALL exist for that date
+- **AND** its `size_bytes` SHALL be greater than 0
+
+#### Scenario: A failed snapshot does not fail the run
+
+- **GIVEN** the snapshot step throws
+- **WHEN** the worker runs with an expired export archive pending
+- **THEN** the run SHALL complete
+- **AND** the export-archive removal SHALL still run, leaving that export `expired`
+
+#### Scenario: The snapshot runs between the database sweeps and the export removal
+
+- **WHEN** the worker runs
+- **THEN** the snapshot step SHALL run after the post-edit sweep and before the export archives are listed
 
