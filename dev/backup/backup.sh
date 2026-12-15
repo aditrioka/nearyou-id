@@ -6,7 +6,7 @@
 # pg_dump that dies halfway therefore uploads nothing, instead of a truncated object that looks fine.
 #
 # Env: PGHOST PGPORT PGDATABASE PGUSER PGPASSWORD (libpq; the role needs pg_read_all_data only),
-#      AGE_RECIPIENT (age1…), BACKUP_ENV (staging|prod), BACKUP_BUCKET,
+#      AGE_RECIPIENT (age1…), BACKUP_ENV (staging|prod), BACKUP_BUCKET, BACKUP_STAMP (the drill only),
 #      AWS_ENDPOINT_URL AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY.
 set -Eeuo pipefail
 umask 077
@@ -22,7 +22,7 @@ finish() {
 }
 trap finish EXIT
 
-STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+STAMP="${BACKUP_STAMP:-$(date -u +%Y%m%dT%H%M%SZ)}"
 NAME="nearyou-$BACKUP_ENV-$STAMP.dump.age"
 
 # App schemas only: `private` holds the realtime helper (V45); auth/storage/realtime/vault are

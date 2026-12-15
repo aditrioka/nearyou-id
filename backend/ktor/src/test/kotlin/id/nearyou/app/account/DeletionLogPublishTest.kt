@@ -1,11 +1,15 @@
 package id.nearyou.app.account
 
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import id.nearyou.app.TestDb
+import id.nearyou.app.infra.r2.NoOpObjectStore
 import id.nearyou.app.infra.r2.ObjectStore
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldMatch
@@ -15,12 +19,14 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.slf4j.LoggerFactory
 import java.io.File
 import java.sql.Connection
 import java.time.Instant
 import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import ch.qos.logback.classic.Logger as LogbackLogger
 
 private class CapturingStore(
     private val configured: Boolean = true,
@@ -216,9 +222,20 @@ class DeletionLogPublishTest : StringSpec({
         val user = seed()
         request(user)
 
-        runBlocking { worker.execute() }
+        val logger = LoggerFactory.getLogger(AccountHardDeleteWorker::class.java) as LogbackLogger
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        logger.addAppender(appender)
+        try {
+            runBlocking { worker.execute() }.deletedCount shouldBeGreaterThanOrEqual 1
+        } finally {
+            logger.detachAppender(appender)
+        }
         isTombstoned(user) shouldBe true
         store.objects.keys.shouldBeEmpty()
+        val warning = appender.list.single { "deletion_log_publish" in it.formattedMessage }
+        warning.formattedMessage shouldMatch
+            Regex("event=deletion_log_publish status=failed entries=\\d+ error_class=IllegalStateException")
+        warning.throwableProxy shouldBe null
 
         down = false
         runBlocking { worker.execute() } // nothing is due any more
@@ -228,12 +245,18 @@ class DeletionLogPublishTest : StringSpec({
     }
 
     "a store that hangs is given up on after the timeout" {
-        val store = CapturingStore { awaitCancellation() }
+        var attempts = 0
+        val store =
+            CapturingStore {
+                attempts++
+                awaitCancellation()
+            }
         val user = seed()
         request(user)
 
         runBlocking { AccountHardDeleteWorker(runtime, deletionLogStore = store, publishTimeout = 50.milliseconds).execute() }
 
+        attempts shouldBe 1
         isTombstoned(user) shouldBe true
         store.objects.keys.shouldBeEmpty()
     }
@@ -356,7 +379,9 @@ class BackupReconcileParityTest : StringSpec({
 
                 val before = rowCounts(viaWorker)
                 before.values.count { it > 0 } shouldNotBe 0
-                conn.seedDueRequest(viaWorker).let { runBlocking { AccountHardDeleteWorker(runtime).executeImmediate(it) } } shouldBe true
+                val worker = AccountHardDeleteWorker(runtime, deletionLogStore = NoOpObjectStore)
+                val requestId = conn.seedDueRequest(viaWorker)
+                runBlocking { worker.executeImmediate(requestId) } shouldBe true
                 conn.seedDueRequest(viaReconcile)
 
                 // Rolled back afterwards: reconcile.sql writes an audit row, and those cannot be deleted.
@@ -374,7 +399,8 @@ class BackupReconcileParityTest : StringSpec({
                     it.getInt(1)
                 } shouldBe 0
             } finally {
-                conn.rollback()
+                // Still in autocommit when a check before the replay failed; rollback() would throw and hide it.
+                if (!conn.autoCommit) conn.rollback()
                 conn.autoCommit = true
                 conn.run("DELETE FROM conversations WHERE created_by = ANY(?)", people)
                 conn.run("DELETE FROM deletion_log WHERE user_id = ANY(?)", people)

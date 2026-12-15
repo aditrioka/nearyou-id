@@ -86,7 +86,7 @@ class InternalRoutingIsolationTest : StringSpec({
                 setOf("id.nearyou.app"),
                 InMemoryUsers(),
                 AccountDeletionRepository(UnusedDataSource),
-                AccountHardDeleteWorker(UnusedDataSource),
+                AccountHardDeleteWorker(UnusedDataSource, deletionLogStore = NoOpObjectStore),
                 UnusedDataSource,
                 StubEmitter,
                 NoopNotificationDispatcher(),
@@ -102,7 +102,10 @@ class InternalRoutingIsolationTest : StringSpec({
                 route("/internal") {
                     unbanWorkerRoute(SuspensionUnbanWorker(UnusedDataSource), NeverCalledVerifier)
                     privacyFlipWorkerRoute(PrivacyFlipWorker(UnusedDataSource), NeverCalledVerifier)
-                    accountHardDeleteWorkerRoute(AccountHardDeleteWorker(UnusedDataSource), NeverCalledVerifier)
+                    accountHardDeleteWorkerRoute(
+                        AccountHardDeleteWorker(UnusedDataSource, deletionLogStore = NoOpObjectStore),
+                        NeverCalledVerifier,
+                    )
                     referralActivityCheckRoute(
                         ReferralActivityCheckWorker(UnusedDataSource, ReferralGrantRepository(), NoOpReferralEntitlementGranter),
                         NeverCalledVerifier,

@@ -96,7 +96,7 @@ jobs:
           # touch it, the schema or the worker it mirrors. The whole PR counts, not this push: a
           # cancelled run must not let the next push skip it. Fail closed here too.
           PR_FILES=$(git diff --name-only '${{ github.event.pull_request.base.sha }}'..."$AFTER") || PR_FILES="dev/backup/"
-          if echo "$PR_FILES" | grep -qE '^(dev/backup/|dev/supabase-parity-init\.sql$|backend/ktor/src/main/resources/db/migration/|\.github/workflows/ci\.yml$)|/AccountHardDeleteWorker\.kt$'; then
+          if echo "$PR_FILES" | grep -qE '^(dev/backup/|dev/supabase-parity-init\.sql$|dev/scripts/main-app-role-check\.sql$|backend/ktor/src/main/resources/db/migration/|\.github/workflows/ci\.yml$)|/AccountHardDeleteWorker\.kt$'; then
             echo "backup=true" >> "$GITHUB_OUTPUT"
           else
             echo "backup=false" >> "$GITHUB_OUTPUT"
@@ -287,7 +287,8 @@ jobs:
   # See `dev/supabase-parity-init.sql` for the simulated starting state.
   migrate-supabase-parity:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    # `backup` too: its drill must not be skipped by a docs-only push after a run that failed or was cancelled.
+    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.backup == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:

@@ -46,13 +46,33 @@ wait_pg() {
 wait_pg "$PG"
 q() { docker exec -i "$PG" psql -U postgres -d app -X -q -v ON_ERROR_STOP=1 "$@"; }
 q <dev/supabase-parity-init.sql >/dev/null
+OBJECTS="SELECT 'schema ' || nspname FROM pg_namespace WHERE nspname !~ '^pg_' UNION ALL SELECT 'extension ' || extname FROM pg_extension"
+q -At -c "$OBJECTS" | LC_ALL=C sort >"$WORK/before"
 docker run --rm --network "$NET" -v "$PWD/backend/ktor/src/main/resources/db/migration:/flyway/sql:ro" flyway/flyway:10 \
     -url="jdbc:postgresql://$PG:5432/app" -user=postgres -password=postgres -locations=filesystem:/flyway/sql migrate | tail -1
+q -At -c "$OBJECTS" | LC_ALL=C sort >"$WORK/after"
+
+# Two things a plain Postgres lacks: on Supabase the platform owns the extensions and has granted on
+# their functions, and its PostGIS is older than the image's, so a function may not exist there.
+q <<'SQL'
+CREATE ROLE supabase_admin SUPERUSER;
+CREATE FUNCTION public.st_only_in_older_postgis() RETURNS int LANGUAGE sql AS 'SELECT 1';
+ALTER FUNCTION public.st_only_in_older_postgis() OWNER TO supabase_admin;
+ALTER EXTENSION postgis ADD FUNCTION public.st_only_in_older_postgis();
+GRANT EXECUTE ON FUNCTION public.st_only_in_older_postgis() TO anon;
+SQL
 
 step "Backup login and throwaway keys"
 DB_PASSWORD="$(openssl rand -hex 32)"
 docker exec -i -e PGOPTIONS="-c backup_app.password=$DB_PASSWORD" "$PG" \
     psql -U postgres -d app -X -v ON_ERROR_STOP=1 <dev/backup/backup-role.sql
+ROLE="$(q -At -c "SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls,
+    (SELECT string_agg(g.rolname, ',') FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid WHERE m.member = b.oid)
+    FROM pg_roles b WHERE rolname = 'backup_app'")"
+[[ "$ROLE" == "f|pg_read_all_data" ]] || fail "backup_app has more than pg_read_all_data: $ROLE"
+LATER="$(q -At -c 'BEGIN' -c 'CREATE TABLE public.added_later (id int)' \
+    -c "SELECT has_table_privilege('backup_app', 'public.added_later', 'SELECT')" -c 'ROLLBACK')"
+[[ "$LATER" == t ]] || fail "backup_app cannot read a table added after the role"
 AGE_IDENTITY="$(docker run --rm "${PLATFORM[@]}" "$IMAGE" age-keygen 2>/dev/null | grep '^AGE-SECRET-KEY-')"
 AGE_RECIPIENT="$(docker run --rm -i "${PLATFORM[@]}" "$IMAGE" age-keygen -y - <<<"$AGE_IDENTITY")"
 
@@ -65,12 +85,13 @@ done
 s3 s3 mb s3://backups >/dev/null
 s3 s3 mb s3://media >/dev/null
 
-step "Seed: dina deletes the account after the dump, budi stays"
-DINA=d1a00000-0000-4000-8000-000000000001 BUDI=b0d10000-0000-4000-8000-000000000002
-q -v dina="$DINA" -v budi="$BUDI" <<'SQL'
+step "Seed: dina deletes the account after the dump, budi stays, citra deleted the Apple account"
+DINA=d1a00000-0000-4000-8000-000000000001 BUDI=b0d10000-0000-4000-8000-000000000002 CITRA=c1700000-0000-4000-8000-000000000003
+q -v dina="$DINA" -v budi="$BUDI" -v citra="$CITRA" <<'SQL'
 INSERT INTO users (id, username, display_name, bio, email, google_id_hash, device_fingerprint_hash, date_of_birth, invite_code_prefix) VALUES
     (:'dina', 'dina_drill', 'Dina Drill', 'bio dina', 'dina@example.com', 'google-dina', 'device-dina', '1990-01-01', 'dinadril'),
-    (:'budi', 'budi_drill', 'Budi Drill', 'bio budi', 'budi@example.com', 'google-budi', 'device-budi', '1991-02-02', 'budidril');
+    (:'budi', 'budi_drill', 'Budi Drill', 'bio budi', 'budi@example.com', 'google-budi', 'device-budi', '1991-02-02', 'budidril'),
+    (:'citra', 'citra_drill', 'Citra Drill', 'bio citra', 'citra@example.com', 'google-citra', 'device-citra', '1992-03-03', 'citradri');
 INSERT INTO posts (id, author_id, content, display_location, actual_location)
 SELECT 'f0570000-0000-4000-8000-000000000001', :'dina', 'post dina', p, p
   FROM (SELECT ST_SetSRID(ST_MakePoint(106.83, -6.18), 4326)::geography AS p) loc;
@@ -89,7 +110,8 @@ INSERT INTO chat_messages (conversation_id, sender_id, embedded_post_id, embedde
 -- The 30-day grace was still running when the dump was taken.
 -- budi asks for deletion too and cancels after the dump, which the dump cannot know.
 INSERT INTO deletion_requests (user_id, scheduled_hard_delete_at, source) VALUES
-    (:'dina', now() + interval '1 hour', 'user'), (:'budi', now() - interval '1 minute', 'user');
+    (:'dina', now() + interval '1 hour', 'user'), (:'budi', now() - interval '1 minute', 'user'),
+    (:'citra', now() - interval '1 minute', 'apple_s2s_account_delete');
 -- An older deletion, already in the dump and in the off-site log.
 INSERT INTO deletion_log (id, user_id, executed_at, source) VALUES
     ('10900000-0000-4000-8000-000000000000', gen_random_uuid(), now() - interval '3 days', 'user');
@@ -107,6 +129,12 @@ grep -o 'permission denied for table users' "$WORK/err"
 step "A dump that fails uploads nothing"
 if run_backup -e PGPASSWORD=wrong 2>/dev/null; then fail "a failed pg_dump reported success"; fi
 [[ "$(s3 s3 ls s3://backups --recursive | wc -l | tr -d ' ')" == 0 ]] || fail "a failed backup left an object"
+# A database without the schema `private`: the dump must fail, not leave it out.
+q -c 'CREATE DATABASE partial'
+docker exec "$PG" psql -U postgres -d partial -X -q -c 'CREATE EXTENSION postgis'
+if run_backup -e PGDATABASE=partial 2>"$WORK/err"; then fail "a dump without one of the schemas passed"; fi
+grep -o 'no matching schemas were found' "$WORK/err"
+[[ "$(s3 s3 ls s3://backups --recursive | wc -l | tr -d ' ')" == 0 ]] || fail "a partial backup left an object"
 echo "no object in the bucket"
 
 step "Backup: pg_dump | age -> S3"
@@ -115,6 +143,14 @@ KEY="$(s3 s3api list-objects-v2 --bucket backups --prefix weekly/ --query 'Conte
 HEADER="$(s3 s3api get-object --bucket backups --key "$KEY" --range bytes=0-20 /dev/stderr 2>&1 >/dev/null)"
 [[ "$HEADER" == "age-encryption.org/v1" ]] || fail "the object is not age-encrypted"
 echo "object header: age-encryption.org/v1 (ciphertext)"
+
+step "Retention prefixes: every run weekly, the first run of a month monthly, that of January yearly"
+s3 s3 mb s3://tiers >/dev/null
+for DAY in 20260107 20260207 20260208; do run_backup -e BACKUP_BUCKET=tiers -e "BACKUP_STAMP=${DAY}T190000Z" >/dev/null; done
+TIERS="$(s3 s3api list-objects-v2 --bucket tiers --query 'Contents[].Key' --output text | tr '\t' '\n' |
+    sed -E 's|/nearyou-drill-([0-9]{8})T.*| \1|' | LC_ALL=C sort | paste -sd, -)"
+echo "$TIERS"
+[[ "$TIERS" == "monthly 20260107,monthly 20260207,weekly 20260107,weekly 20260207,weekly 20260208,yearly 20260107" ]] || fail "wrong prefixes"
 
 step "After the dump: dina's account is hard-deleted, the worker's log object lands in the other bucket"
 OLD_LINE="{\"id\":\"10900000-0000-4000-8000-000000000000\",\"user_id\":\"10900000-0000-4000-8000-00000000000a\",\"executed_at\":\"2026-01-01T00:00:00Z\",\"source\":\"user\"}"
@@ -133,8 +169,25 @@ step "Restore into an empty server, then check the people"
 docker run -d --name "$TARGET" --network "$NET" "${PLATFORM[@]}" -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=app "$POSTGRES_IMAGE" >/dev/null
 wait_pg "$TARGET"
 DSN="postgresql://postgres:postgres@$TARGET:5432/app"
-run_restore -e "RESTORE_DSN=$DSN"
 t() { docker exec -i "$TARGET" psql -U postgres -d app -X -q -v ON_ERROR_STOP=1 "$@"; }
+# On Supabase the restoring role does not own the extensions, so it cannot comment on them. And public
+# is already gone, as after a first attempt that failed.
+t <<'SQL'
+DROP SCHEMA public CASCADE;
+CREATE SCHEMA drill;
+CREATE FUNCTION drill.like_supabase() RETURNS event_trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_event_trigger_ddl_commands() WHERE object_type = 'extension') THEN
+        RAISE EXCEPTION 'must be owner of extension';
+    END IF;
+END $$;
+CREATE EVENT TRIGGER like_supabase ON ddl_command_end WHEN TAG IN ('COMMENT') EXECUTE FUNCTION drill.like_supabase();
+SQL
+run_restore -e "RESTORE_DSN=$DSN"
+ADDED="$(LC_ALL=C comm -13 "$WORK/before" "$WORK/after")"
+MISSING="$(t -At -c "$OBJECTS" | LC_ALL=C sort | LC_ALL=C comm -13 - <(echo "$ADDED"))"
+[[ -n "$ADDED" && -z "$MISSING" ]] || fail "a migration added these, and the dump leaves them out (see backup.sh): $MISSING"
+echo "schemas and extensions the migrations add, all restored: $(paste -sd, - <<<"$ADDED")"
 echo "--- source database (dina still live there: the dump holds her data)"
 PEOPLE="SELECT username, display_name, email, date_of_birth, deleted_at IS NOT NULL AS tombstoned FROM users WHERE id IN ('$DINA', '$BUDI') ORDER BY id DESC"
 q -c "$PEOPLE"
@@ -160,16 +213,23 @@ echo "traces of dina left: 0"
 KEPT="$(t -At -v budi="$BUDI" <<'SQL'
 SELECT (SELECT count(*) FROM users WHERE id = :'budi' AND deleted_at IS NULL AND email = 'budi@example.com')
      + (SELECT count(*) FROM refresh_tokens WHERE user_id = :'budi') + (SELECT count(*) FROM login_events WHERE user_id = :'budi')
+     + (SELECT count(*) FROM notifications WHERE user_id = :'budi') + (SELECT count(*) FROM user_fcm_tokens WHERE user_id = :'budi')
      + (SELECT count(*) FROM posts WHERE content = 'post dina') + (SELECT count(*) FROM chat_messages)
      + (SELECT count(*) FROM deletion_log);
 SQL
 )"
-[[ "$KEPT" == 7 ]] || fail "expected 7 rows to be kept, found $KEPT"
-echo "kept: budi's account and session, dina's post (anonymised), the chat message, both deletion_log rows"
+[[ "$KEPT" == 9 ]] || fail "expected 9 rows to be kept, found $KEPT"
+echo "kept: budi's account, session, notification and push token, dina's post (anonymised), the chat message, both deletion_log rows"
 
 [[ "$(t -At -c "SELECT scheduled_hard_delete_at > now() + interval '29 days' FROM deletion_requests WHERE user_id = '$BUDI'")" == t ]] ||
     fail "budi's cancelled request is due: the worker would delete the account"
 echo "budi's request starts its 30 days again, so the worker does not delete the account"
+[[ "$(t -At -c "SELECT scheduled_hard_delete_at < now() FROM deletion_requests WHERE user_id = '$CITRA'")" == t ]] ||
+    fail "citra's Apple request has no grace period and must stay due"
+AUDIT="$(t -At -c "SELECT count(*) FROM admin_actions_log WHERE action_type = 'restore_reconciliation'
+    AND admin_id = '54b53072-540e-3eb8-b8e9-343e71f28176' AND after_state = '{\"log_entries\": 2, \"retombstoned\": 1}'")"
+[[ "$AUDIT" == 1 ]] || fail "the restore left no audit row"
+echo "citra's Apple request stays due; the restore is in the audit log"
 
 step "The restored runtime role still has its grants"
 t -x <dev/scripts/main-app-role-check.sql | grep -E '^ok'
@@ -178,7 +238,20 @@ t -x <dev/scripts/main-app-role-check.sql | grep -E '^ok'
 step "Replay only: a database restored by other means (Supabase's daily backup) has dina live again"
 t -v dina="$DINA" <<'SQL'
 UPDATE users SET deleted_at = NULL, email = 'dina@example.com' WHERE id = :'dina';
+ALTER TABLE users ADD CONSTRAINT drill_refuse CHECK (display_name <> 'Akun Dihapus') NOT VALID;
 SQL
+if run_restore -e "RESTORE_DSN=$DSN" -e RECONCILE_ONLY=1 >"$WORK/out" 2>&1; then fail "a failed replay reported success"; fi
+grep -o 'violates check constraint "drill_refuse"' "$WORK/out"
+if grep -E "$DINA|dina@|Dina" "$WORK/out"; then fail "an error message shows a person's row"; fi
+# And if the replay leaves the account live for whatever reason, the last check refuses the database.
+t <<'SQL'
+ALTER TABLE users DROP CONSTRAINT drill_refuse;
+CREATE FUNCTION drill.keep_live() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN NEW.deleted_at := NULL; RETURN NEW; END';
+CREATE TRIGGER drill_keep_live BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION drill.keep_live();
+SQL
+if run_restore -e "RESTORE_DSN=$DSN" -e RECONCILE_ONLY=1 >"$WORK/out" 2>&1; then fail "a live deleted account passed"; fi
+grep -o 'reconciliation left a deleted account live' "$WORK/out"
+t -c 'DROP TRIGGER drill_keep_live ON users'
 run_restore -e "RESTORE_DSN=$DSN" -e RECONCILE_ONLY=1
 [[ "$(t -At -c "SELECT deleted_at IS NOT NULL AND email IS NULL FROM users WHERE id = '$DINA'")" == t ]] || fail "the replay left dina live"
 echo "dina is gone again"
@@ -186,7 +259,7 @@ echo "dina is gone again"
 step "Guards"
 if run_restore -e "RESTORE_DSN=$DSN" 2>"$WORK/err"; then fail "restored over an existing database"; fi
 grep -o 'refusing to restore over it' "$WORK/err"
-if run_restore -e MAX_BACKUP_AGE_HOURS=-1 2>"$WORK/err"; then fail "a stale backup passed"; fi
+if run_restore -e BACKUP_BUCKET=tiers 2>"$WORK/err"; then fail "a stale backup passed"; fi
 grep -o 'is the backup job running?' "$WORK/err"
 OTHER="$(docker run --rm "${PLATFORM[@]}" "$IMAGE" age-keygen 2>/dev/null | grep '^AGE-SECRET-KEY-')"
 if run_restore -e "AGE_IDENTITY=$OTHER" 2>"$WORK/err"; then fail "another key decrypted the backup"; fi
@@ -205,6 +278,7 @@ grep -o 'NoSuchBucket' "$WORK/err"
 [[ "$(grep -c 'step=' "$WORK/out" || true)" == 0 ]] || fail "data was handled before the off-site log was read"
 if run_restore -e DELETION_LOG_BUCKET=backups 2>"$WORK/err"; then fail "a missing off-site log passed"; fi
 grep -o 'is the hard-delete worker publishing it?' "$WORK/err"
+run_restore -e DELETION_LOG_BUCKET=backups -e ALLOW_INCOMPLETE_LOG=1 | grep 'status=ok'
 
 echo
 echo "DRILL PASSED"

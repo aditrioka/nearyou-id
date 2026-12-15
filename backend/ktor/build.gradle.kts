@@ -105,6 +105,8 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+    // BackupReconcileParityTest runs this file, so a change to it must re-run the tests.
+    inputs.file(rootProject.file("dev/backup/reconcile.sql")).withPathSensitivity(PathSensitivity.RELATIVE)
     // Forward Kotest system properties (e.g. -Dkotest.tags=!network) to the test JVM.
     listOf("kotest.tags", "kotest.filter.tests", "kotest.filter.specs").forEach { key ->
         System.getProperty(key)?.let { systemProperty(key, it) }

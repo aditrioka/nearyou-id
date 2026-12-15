@@ -95,15 +95,16 @@ restore_dump() {
 
     # 5. Restore. The grants in the dump name these roles, so they must exist; logins and passwords come
     #    from the provisioning scripts afterwards. The dump creates schema public itself. Left
-    #    out: default privileges of supabase_admin (the platform's) and PostGIS's own spatial_ref_sys
-    #    rows and grants (CREATE EXTENSION fills the table, and its owner is not this role). One
-    #    transaction: a failed restore leaves nothing behind.
+    #    out, because the platform owns them and a new project brings its own: grants by supabase_admin
+    #    (its default privileges, and those on extension functions, which a newer PostGIS may no longer
+    #    have), comments on extensions, and PostGIS's spatial_ref_sys rows and grants. One transaction:
+    #    a failed restore leaves an empty database, and the same command can run again.
     for ROLE in main_app admin_app anon authenticated service_role; do
         [[ -n "$(sql -At -c "SELECT 1 FROM pg_roles WHERE rolname = '$ROLE'")" ]] || sql -c "CREATE ROLE $ROLE NOLOGIN"
     done
     pg_restore -l "$WORK/dump" |
-        grep -vE ' DEFAULT ACL .* supabase_admin$| (TABLE DATA|ACL) public (TABLE )?spatial_ref_sys ' >"$WORK/toc"
-    sql -c 'SET client_min_messages = warning' -c 'DROP SCHEMA public CASCADE'
+        grep -vE ' ACL .* supabase_admin$| COMMENT - EXTENSION | (TABLE DATA|ACL) public (TABLE )?spatial_ref_sys ' >"$WORK/toc"
+    sql -c 'SET client_min_messages = warning' -c 'DROP SCHEMA IF EXISTS public CASCADE'
     if ! pg_restore -d "$RESTORE_DSN" --no-owner --single-transaction -L "$WORK/toc" "$WORK/dump" 2>"$WORK/err"; then
         # Not the whole text: DETAIL and CONTEXT quote rows.
         grep -E '^pg_restore: ' "$WORK/err" >&2

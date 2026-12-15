@@ -268,7 +268,7 @@ class MigrationV47SmokeTest : StringSpec({
         }
     }
 
-    "re-applying the V47 file is clean and keeps the login, the password and the grants" {
+    "re-applying the V47 file is clean and keeps the login, the password and, with V50 after it, the grants" {
         asMigrator { conn ->
             // pg_authid is superuser-only: the CI and local migrator is the container's superuser.
             val passwordHash = "SELECT rolpassword FROM pg_authid WHERE rolname = 'main_app'"
@@ -280,6 +280,17 @@ class MigrationV47SmokeTest : StringSpec({
             conn.strings(
                 "SELECT has_table_privilege('main_app', 'admin_actions_log', 'UPDATE')::text",
             ) shouldBe listOf("false")
+            // V47 grants DML on deletion_log again: only V50 takes it away.
+            conn.exec(
+                MigrationV47SmokeTest::class.java.classLoader
+                    .getResourceAsStream("db/migration/V50__deletion_log_append_only.sql")!!
+                    .bufferedReader()
+                    .readText(),
+            )
+            conn.strings(
+                "SELECT has_table_privilege('main_app', 'deletion_log', p)::text " +
+                    "FROM unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) WITH ORDINALITY AS t(p, n) ORDER BY n",
+            ) shouldBe listOf("true", "true", "false", "false", "false")
         }
     }
 })

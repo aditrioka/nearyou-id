@@ -7,6 +7,7 @@ import id.nearyou.app.account.AccountHardDeleteWorker
 import id.nearyou.app.auth.provider.JwksCache
 import id.nearyou.app.auth.session.InMemoryUsers
 import id.nearyou.app.auth.session.userRow
+import id.nearyou.app.infra.r2.NoOpObjectStore
 import id.nearyou.app.notifications.NotificationEmitter
 import id.nearyou.data.repository.NotificationDispatcher
 import id.nearyou.data.repository.NotificationType
@@ -71,7 +72,7 @@ private object NoDbDataSource : DataSource {
 
 private fun noDbDeletionRepo() = AccountDeletionRepository(NoDbDataSource)
 
-private fun noDbHardDeleteWorker() = AccountHardDeleteWorker(NoDbDataSource)
+private fun noDbHardDeleteWorker() = AccountHardDeleteWorker(NoDbDataSource, deletionLogStore = NoOpObjectStore)
 
 /**
  * Every scenario here returns BEFORE the email branch's transactional flag+notification

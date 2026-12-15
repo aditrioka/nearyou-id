@@ -1,7 +1,6 @@
 package id.nearyou.app.account
 
 import id.nearyou.app.core.domain.lint.AllowMissingBlockJoin
-import id.nearyou.app.infra.r2.NoOpObjectStore
 import id.nearyou.app.infra.r2.ObjectStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -65,7 +64,8 @@ data class HardDeleteResult(
 class AccountHardDeleteWorker(
     private val dataSource: DataSource,
     private val dbDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val deletionLogStore: ObjectStore = NoOpObjectStore,
+    // No default: a call site that forgets it would silently stop the off-site copies.
+    private val deletionLogStore: ObjectStore,
     private val publishTimeout: Duration = 10.seconds,
 ) {
     suspend fun execute(): HardDeleteResult {

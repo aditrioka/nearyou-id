@@ -92,7 +92,7 @@ if $DRILL; then
         STATUS=0
         gc run jobs execute "$JOB" --region="$REGION" --wait >/dev/null 2>&1 || STATUS=$?
         sleep 15 # log ingestion
-        job_logs "$JOB" | grep -E 'event=|error|ERROR|FATAL|refus' || true
+        job_logs "$JOB" || true
         [[ $STATUS -eq 0 ]] || { echo "ERROR: $JOB failed" >&2; exit 4; }
     done
     exit 0

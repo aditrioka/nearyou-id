@@ -3,6 +3,7 @@ package id.nearyou.app.account
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import id.nearyou.app.TestDb
+import id.nearyou.app.infra.r2.NoOpObjectStore
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
@@ -35,7 +36,7 @@ class AccountHardDeleteWorkerTest : StringSpec({
 
     // autoClose releases the pool after the spec (CI connection-budget: don't leak a HikariPool).
     val dataSource = autoClose(hikari())
-    val worker = AccountHardDeleteWorker(dataSource)
+    val worker = AccountHardDeleteWorker(dataSource, deletionLogStore = NoOpObjectStore)
 
     fun seedUser(): UUID {
         val id = UUID.randomUUID()
