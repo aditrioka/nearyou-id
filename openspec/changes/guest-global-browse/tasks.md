@@ -33,7 +33,7 @@
 - [x] 5.1 `data/guest/`: API client on `HttpClientFactory.createUnauthenticated`, DTOs copied from the Kotlin wire, repository with a sealed outcome (posts, hourly cap, network limited, error)
 - [x] 5.2 `GuestTokenStore` interface with an Android `SharedPreferences` and an iOS `NSUserDefaults` actual; Koin bindings
 - [x] 5.3 Tests (common, MockEngine): token requested once and reused; stored token skips issuance; 401 → one new token and one retry, new token stored; repeated 401 stops after one session and two feed requests; 401 and then 429 on issuance → network limited, old token dropped; 429 on issuance → network limited with no feed request; each status maps to one outcome; no `Bearer` on guest calls
-- [ ] 5.4 Tests: the Android (Robolectric) and iOS (`iosTest`) token stores survive a new instance
+- [x] 5.4 Tests: the Android (Robolectric) and iOS (`iosTest`) token stores survive a new instance
 
 ## 6. Mobile: guest home
 
@@ -47,8 +47,8 @@
 - [x] 6.7 Strings in `:shared:resources` (one title per action, sheet body and buttons, end-of-feed, network limited, empty) (the catalog test compares the whole catalog, so it needs no edit)
 - [x] 6.8 Tests (common): state projection; refresh keeps content; a capped and a failed refresh replace the list; two quick gestures send one request; retry; `GuestHomeRoute` serialization round trip; never captured for re-auth
 - [x] 6.9 Tests (Robolectric `GuestHomeScreenTest`, added to the Release-variant exclude): first open state; each of the eleven triggers shows its own title, with no selection change and no request; closing (button and system back) keeps posts and scroll position, with a feed long enough to scroll; primary button opens sign-in and the sheet stays closed after returning; login button at the end of the feed and in the empty, cap, network-limited and error states; no kebab, send or ad; sheet survives recreation; no authenticated side effects (recording fakes bound for push, notifications, ads, chat and permissions receive no call)
-- [ ] 6.10 Tests (routing): `RootRouterScreenTest` and `RootRouterFlowIosTest` for the new unauthenticated branch, including after a banned sign-in, without a consent check, and after process death at the age gate; sign-in back control shown and hidden; a stored session moves the guest home to home, both after back and after a restored back stack; back from sign-in does not reload the feed. Signed-in cases assert the back stack, because "Beranda" is now on both homes
-- [ ] 6.11 iOS flow test `GuestHomeFlowIosTest`
+- [x] 6.10 Tests (routing): `RootRouterScreenTest` and `RootRouterFlowIosTest` for the new unauthenticated branch, including after a banned sign-in, without a consent check, and after process death at the age gate; sign-in back control shown and hidden; a stored session moves the guest home to home, both after back and after a restored back stack; back from sign-in does not reload the feed. Signed-in cases assert the back stack, because "Beranda" is now on both homes
+- [x] 6.11 iOS flow test `GuestHomeFlowIosTest`
 - [x] 6.12 Source guard: one `Scaffold` under `screens/guest/`, no `Scaffold` or `TopAppBar` in the feed content; no hardcoded strings
 
 ## 7. Docs
@@ -61,14 +61,14 @@
 
 ## 8. Verify and ship
 
-- [ ] 8.1 Local gate on fresh containers (docs/13 §5), mobile unit tests in both variants, iOS simulator tests and framework link
-- [ ] 8.2 Four-lens code review in two waves; apply fixes; update the review line in the PR body
+- [x] 8.1 Local gate on fresh containers (docs/13 §5), mobile unit tests in both variants, iOS simulator tests and framework link
+- [x] 8.2 Four-lens code review in two waves; apply fixes; update the review line in the PR body
 - [ ] 8.3 Local end-to-end run on Android against a local backend: first open, every wall trigger, both sheet buttons by a real touch (Robolectric cannot deliver one to the sheet), end-of-feed button, hourly cap, blocked network, sign-in and back, rotation (no request), kill and relaunch (no second session request), large font, TalkBack on the sheet, dark theme; before/after evidence
 - [ ] 8.4 Staging branch deploy and smoke: session issuance, guest feed, guest token refused elsewhere, hourly cap, the issuance limit over one connection (proves the key uses the real client address behind Cloudflare; blocks that network for guests for up to an hour), and the app against staging
 - [ ] 8.5 Archive on the same PR; CI green
 
 ## 9. Operator decisions 6 and 7
 
-- [ ] 9.1 Remember a refused sign-up (`403`) on the device; a successful sign-in clears it. Cold start without a session then opens the sign-in screen, and the guest home leaves the back stack when the sign-in screen shows again
-- [ ] 9.2 Specs (`mobile-guest-browse`, `mobile-auth-signin`, `mobile-age-gate`) and tests for 9.1: both stores, the sign-up and sign-in paths, cold start, back from the age gate
+- [x] 9.1 Remember a refused sign-up (`403`) on the device; a successful sign-in clears it. Cold start without a session then opens the sign-in screen, and the guest home leaves the back stack when the sign-in screen shows again
+- [x] 9.2 Specs (`mobile-guest-browse`, `mobile-auth-signin`, `mobile-age-gate`) and tests for 9.1: both stores, the sign-up and sign-in paths, cold start, back from the age gate
 - [x] 9.3 Docs: the guest limit on the block promise in `docs/02`, a row in `docs/06` § Known Leak Surfaces, and both risks in `design.md`
