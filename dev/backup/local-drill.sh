@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+# Full backup + restore drill on this machine, with throwaway containers and keys (#534).
+# Runs in CI too (ci.yml migrate-supabase-parity): a migration that adds a schema, extension or role
+# the dump or the restore does not know about fails here, not on the day a restore is needed.
+#
+#   migrate a Supabase-like Postgres -> seed two people -> back up as backup_app -> MinIO
+#   -> hard-delete one of them AFTER the dump, log it like the worker does
+#   -> restore into a throwaway Postgres (the deleted person is back in the dump)
+#   -> reconcile -> that person must be gone again and the other untouched.
+#
+# Needs Docker only; publishes no port. Usage: dev/backup/local-drill.sh [--keep]
+set -Eeuo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+PREFIX="${DRILL_PREFIX:-nearyou-drill}"
+NET="$PREFIX-net" PG="$PREFIX-pg" S3="$PREFIX-s3" TARGET="$PREFIX-target" IMAGE="$PREFIX-backup"
+# MinIO's own images are no longer public, so the S3 server is Alpine's MinIO package.
+S3_IMAGE=alpine:3.23
+POSTGRES_IMAGE=postgis/postgis:17-3.5-alpine
+PLATFORM=(--platform linux/amd64)
+
+WORK="$(mktemp -d)"
+cleanup() {
+    docker rm -fv "$PG" "$S3" "$TARGET" >/dev/null 2>&1 || true
+    docker network rm "$NET" >/dev/null 2>&1 || true
+}
+cleanup
+[[ "${1:-}" == --keep ]] || trap 'cleanup; rm -rf "$WORK"' EXIT
+fail() { echo "DRILL FAILED: $*" >&2; exit 1; }
+step() { echo; echo "==> $*"; }
+
+step "Image, network, source Postgres (PG 17, Supabase-like), MinIO"
+docker build -q "${PLATFORM[@]}" -t "$IMAGE" dev/backup >/dev/null
+docker network create "$NET" >/dev/null
+docker run -d --name "$PG" --network "$NET" "${PLATFORM[@]}" -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=app "$POSTGRES_IMAGE" >/dev/null
+docker run -d --name "$S3" --network "$NET" -e MINIO_ROOT_USER=drilluser -e MINIO_ROOT_PASSWORD=drillpassword "$S3_IMAGE" \
+    sh -c 'apk add -q --no-cache minio && exec minio server /data' >/dev/null
+wait_pg() {
+    # The image's entrypoint restarts Postgres once after init; only the final server listens on TCP.
+    for _ in $(seq 60); do
+        docker exec "$1" pg_isready -q -h 127.0.0.1 -U postgres && return
+        sleep 1
+    done
+    fail "$1 did not start"
+}
+wait_pg "$PG"
+q() { docker exec -i "$PG" psql -U postgres -d app -X -q -v ON_ERROR_STOP=1 "$@"; }
+q <dev/supabase-parity-init.sql >/dev/null
+docker run --rm --network "$NET" -v "$PWD/backend/ktor/src/main/resources/db/migration:/flyway/sql:ro" flyway/flyway:10 \
+    -url="jdbc:postgresql://$PG:5432/app" -user=postgres -password=postgres -locations=filesystem:/flyway/sql migrate | tail -1
+
+step "Backup login and throwaway keys"
+DB_PASSWORD="$(openssl rand -hex 32)"
+docker exec -i -e PGOPTIONS="-c backup_app.password=$DB_PASSWORD" "$PG" \
+    psql -U postgres -d app -X -v ON_ERROR_STOP=1 <dev/backup/backup-role.sql
+AGE_IDENTITY="$(docker run --rm "${PLATFORM[@]}" "$IMAGE" age-keygen 2>/dev/null | grep '^AGE-SECRET-KEY-')"
+AGE_RECIPIENT="$(docker run --rm -i "${PLATFORM[@]}" "$IMAGE" age-keygen -y - <<<"$AGE_IDENTITY")"
+
+S3_ENV=(-e "AWS_ENDPOINT_URL=http://$S3:9000" -e AWS_ACCESS_KEY_ID=drilluser -e AWS_SECRET_ACCESS_KEY=drillpassword)
+s3() { docker run --rm -i --network "$NET" "${PLATFORM[@]}" "${S3_ENV[@]}" "$IMAGE" aws "$@"; }
+for _ in $(seq 60); do
+    docker exec "$S3" wget -q -O /dev/null http://127.0.0.1:9000/minio/health/ready 2>/dev/null && break
+    sleep 1
+done
+s3 s3 mb s3://backups >/dev/null
+s3 s3 mb s3://media >/dev/null
+
+step "Seed: dina deletes the account after the dump, budi stays"
+DINA=d1a00000-0000-4000-8000-000000000001 BUDI=b0d10000-0000-4000-8000-000000000002
+q -v dina="$DINA" -v budi="$BUDI" <<'SQL'
+INSERT INTO users (id, username, display_name, bio, email, google_id_hash, device_fingerprint_hash, date_of_birth, invite_code_prefix) VALUES
+    (:'dina', 'dina_drill', 'Dina Drill', 'bio dina', 'dina@example.com', 'google-dina', 'device-dina', '1990-01-01', 'dinadril'),
+    (:'budi', 'budi_drill', 'Budi Drill', 'bio budi', 'budi@example.com', 'google-budi', 'device-budi', '1991-02-02', 'budidril');
+INSERT INTO posts (id, author_id, content, display_location, actual_location)
+SELECT 'f0570000-0000-4000-8000-000000000001', :'dina', 'post dina', p, p
+  FROM (SELECT ST_SetSRID(ST_MakePoint(106.83, -6.18), 4326)::geography AS p) loc;
+INSERT INTO follows (follower_id, followee_id) VALUES (:'dina', :'budi'), (:'budi', :'dina');
+INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (:'dina', :'budi'), (:'budi', :'dina');
+INSERT INTO user_fcm_tokens (user_id, platform, token) VALUES (:'dina', 'android', 'fcm-dina'), (:'budi', 'android', 'fcm-budi');
+INSERT INTO notifications (user_id, type) VALUES (:'dina', 'followed'), (:'budi', 'followed');
+INSERT INTO login_events (user_id, event_type, ip) VALUES (:'dina', 'signin', '203.0.113.7'), (:'budi', 'signin', '203.0.113.8');
+INSERT INTO refresh_tokens (id, family_id, user_id, token_hash, expires_at) VALUES
+    (gen_random_uuid(), gen_random_uuid(), :'dina', 'token-dina', now() + interval '30 days'),
+    (gen_random_uuid(), gen_random_uuid(), :'budi', 'token-budi', now() + interval '30 days');
+INSERT INTO conversations (id, created_by) VALUES ('c0000000-0000-4000-8000-000000000001', :'budi');
+INSERT INTO chat_messages (conversation_id, sender_id, embedded_post_id, embedded_post_author_id, embedded_post_snapshot) VALUES
+    ('c0000000-0000-4000-8000-000000000001', :'budi', 'f0570000-0000-4000-8000-000000000001', :'dina',
+     '{"content": "post dina", "authorUsername": "dina_drill", "authorDisplayName": "Dina Drill"}');
+-- The 30-day grace was still running when the dump was taken.
+INSERT INTO deletion_requests (user_id, scheduled_hard_delete_at, source) VALUES (:'dina', now() + interval '1 hour', 'user');
+-- An older deletion, already in the dump and in the off-site log.
+INSERT INTO deletion_log (id, user_id, executed_at, source) VALUES
+    ('10900000-0000-4000-8000-000000000000', gen_random_uuid(), now() - interval '3 days', 'user');
+SQL
+
+BACKUP_ENV=(-e "PGHOST=$PG" -e PGDATABASE=app -e PGUSER=backup_app -e "PGPASSWORD=$DB_PASSWORD"
+    -e "AGE_RECIPIENT=$AGE_RECIPIENT" -e BACKUP_ENV=drill -e BACKUP_BUCKET=backups)
+run_backup() { docker run --rm --network "$NET" "${PLATFORM[@]}" "${S3_ENV[@]}" "${BACKUP_ENV[@]}" "$@" "$IMAGE" /backup/backup.sh; }
+
+step "backup_app cannot write"
+if docker run --rm --network "$NET" "${PLATFORM[@]}" "${BACKUP_ENV[@]}" "$IMAGE" \
+    psql -X -c "UPDATE users SET bio = 'x'" 2>"$WORK/err"; then fail "backup_app could write"; fi
+grep -o 'permission denied for table users' "$WORK/err"
+
+step "A dump that fails uploads nothing"
+if run_backup -e PGPASSWORD=wrong 2>/dev/null; then fail "a failed pg_dump reported success"; fi
+[[ "$(s3 s3 ls s3://backups --recursive | wc -l | tr -d ' ')" == 0 ]] || fail "a failed backup left an object"
+echo "no object in the bucket"
+
+step "Backup: pg_dump | age -> S3"
+run_backup
+KEY="$(s3 s3api list-objects-v2 --bucket backups --prefix weekly/ --query 'Contents[0].Key' --output text)"
+HEADER="$(s3 s3api get-object --bucket backups --key "$KEY" --range bytes=0-20 /dev/stderr 2>&1 >/dev/null)"
+[[ "$HEADER" == "age-encryption.org/v1" ]] || fail "the object is not age-encrypted"
+echo "object header: age-encryption.org/v1 (ciphertext)"
+
+step "After the dump: dina's account is hard-deleted, the worker's log object lands in the other bucket"
+OLD_LINE="{\"id\":\"10900000-0000-4000-8000-000000000000\",\"user_id\":\"10900000-0000-4000-8000-00000000000a\",\"executed_at\":\"2026-01-01T00:00:00Z\",\"source\":\"user\"}"
+LOG_LINE="{\"id\":\"10900000-0000-4000-8000-000000000001\",\"user_id\":\"$DINA\",\"executed_at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\",\"source\":\"user\"}"
+# Two objects holding the same entry: the worker republishes a trailing window on every run.
+for N in 1 2; do printf '%s\n' "$OLD_LINE" "$LOG_LINE" | s3 s3 cp - "s3://media/deletion-log/2026/01/0$N/run.jsonl"; done
+
+RESTORE_ENV=(-e "AGE_IDENTITY=$AGE_IDENTITY" -e BACKUP_BUCKET=backups -e DELETION_LOG_BUCKET=media
+    -e DELETION_LOG_ACCESS_KEY_ID=drilluser -e DELETION_LOG_SECRET_ACCESS_KEY=drillpassword)
+run_restore() { docker run --rm --network "$NET" "${PLATFORM[@]}" "${S3_ENV[@]}" "${RESTORE_ENV[@]}" "$@" "$IMAGE" /backup/restore-reconcile.sh; }
+
+step "Drill mode: restore into a throwaway Postgres inside the container"
+run_restore
+
+step "Restore into an empty server, then check the people"
+docker run -d --name "$TARGET" --network "$NET" "${PLATFORM[@]}" -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=app "$POSTGRES_IMAGE" >/dev/null
+wait_pg "$TARGET"
+DSN="postgresql://postgres:postgres@$TARGET:5432/app"
+run_restore -e "RESTORE_DSN=$DSN"
+t() { docker exec -i "$TARGET" psql -U postgres -d app -X -q -v ON_ERROR_STOP=1 "$@"; }
+echo "--- source database (dina still live there: the dump holds her data)"
+PEOPLE="SELECT username, display_name, email, date_of_birth, deleted_at IS NOT NULL AS tombstoned FROM users WHERE id IN ('$DINA', '$BUDI') ORDER BY id DESC"
+q -c "$PEOPLE"
+echo "--- restored and reconciled"
+t -c "$PEOPLE"
+LEFT="$(t -At -v dina="$DINA" <<'SQL'
+SELECT count(*) FROM (
+    SELECT 1 FROM follows WHERE :'dina' IN (follower_id, followee_id)
+    UNION ALL SELECT 1 FROM user_blocks WHERE :'dina' IN (blocker_id, blocked_id)
+    UNION ALL SELECT 1 FROM user_fcm_tokens WHERE user_id = :'dina'
+    UNION ALL SELECT 1 FROM notifications WHERE user_id = :'dina'
+    UNION ALL SELECT 1 FROM login_events WHERE user_id = :'dina'
+    UNION ALL SELECT 1 FROM refresh_tokens WHERE user_id = :'dina'
+    UNION ALL SELECT 1 FROM deletion_requests WHERE user_id = :'dina' AND executed_at IS NULL
+    UNION ALL SELECT 1 FROM chat_messages WHERE embedded_post_snapshot::text ILIKE '%dina_drill%' OR embedded_post_snapshot::text ILIKE '%dina drill%'
+    UNION ALL SELECT 1 FROM users WHERE id = :'dina' AND (deleted_at IS NULL OR username NOT LIKE 'deleted_user_%' OR display_name <> 'Akun Dihapus'
+        OR coalesce(bio, email, google_id_hash, device_fingerprint_hash) IS NOT NULL OR date_of_birth <> '1900-01-01' OR invite_code_prefix = 'dinadril')
+) leftovers;
+SQL
+)"
+[[ "$LEFT" == 0 ]] || fail "$LEFT traces of the deleted person survived the reconcile"
+echo "traces of dina left: 0"
+KEPT="$(t -At -v budi="$BUDI" <<'SQL'
+SELECT (SELECT count(*) FROM users WHERE id = :'budi' AND deleted_at IS NULL AND email = 'budi@example.com')
+     + (SELECT count(*) FROM refresh_tokens WHERE user_id = :'budi') + (SELECT count(*) FROM login_events WHERE user_id = :'budi')
+     + (SELECT count(*) FROM posts WHERE content = 'post dina') + (SELECT count(*) FROM chat_messages)
+     + (SELECT count(*) FROM deletion_log);
+SQL
+)"
+[[ "$KEPT" == 7 ]] || fail "expected 7 rows to be kept, found $KEPT"
+echo "kept: budi's account and session, dina's post (anonymised), the chat message, both deletion_log rows"
+
+step "The restored runtime role still has its grants"
+t -x <dev/scripts/main-app-role-check.sql | grep -E '^ok'
+[[ "$(t -At -x <dev/scripts/main-app-role-check.sql | grep '^ok|')" == "ok|t" ]] || fail "main_app grants differ after the restore"
+
+step "Replay only: a database restored by other means (Supabase's daily backup) has dina live again"
+t -v dina="$DINA" <<'SQL'
+UPDATE users SET deleted_at = NULL, email = 'dina@example.com' WHERE id = :'dina';
+SQL
+run_restore -e "RESTORE_DSN=$DSN" -e RECONCILE_ONLY=1
+[[ "$(t -At -c "SELECT deleted_at IS NOT NULL AND email IS NULL FROM users WHERE id = '$DINA'")" == t ]] || fail "the replay left dina live"
+echo "dina is gone again"
+
+step "Guards"
+if run_restore -e "RESTORE_DSN=$DSN" 2>"$WORK/err"; then fail "restored over an existing database"; fi
+grep -o 'refusing to restore over it' "$WORK/err"
+if run_restore -e MAX_BACKUP_AGE_HOURS=-1 2>"$WORK/err"; then fail "a stale backup passed"; fi
+grep -o 'is the backup job running?' "$WORK/err"
+OTHER="$(docker run --rm "${PLATFORM[@]}" "$IMAGE" age-keygen 2>/dev/null | grep '^AGE-SECRET-KEY-')"
+if run_restore -e "AGE_IDENTITY=$OTHER" 2>"$WORK/err"; then fail "another key decrypted the backup"; fi
+grep -o 'no identity matched any of the recipients' "$WORK/err"
+docker run --rm --network "$NET" "${PLATFORM[@]}" "${S3_ENV[@]}" "$IMAGE" sh -ec "aws s3 cp --only-show-errors s3://backups/$KEY /tmp/d
+    truncate -s 40000 /tmp/d && aws s3 cp --only-show-errors /tmp/d s3://backups/broken/truncated.dump.age"
+if run_restore -e BACKUP_KEY=broken/truncated.dump.age 2>"$WORK/err"; then fail "a truncated backup restored"; fi
+grep -oE 'unexpected EOF|last chunk is empty|failed to decrypt[^"]*' "$WORK/err" | head -1
+if run_restore -e DELETION_LOG_BUCKET=no-such-bucket >"$WORK/out" 2>"$WORK/err"; then fail "an unreadable off-site log passed"; fi
+grep -o 'NoSuchBucket' "$WORK/err"
+[[ "$(grep -c 'step=' "$WORK/out" || true)" == 0 ]] || fail "data was handled before the off-site log was read"
+if run_restore -e DELETION_LOG_BUCKET=backups 2>"$WORK/err"; then fail "a missing off-site log passed"; fi
+grep -o 'is the hard-delete worker publishing it?' "$WORK/err"
+
+echo
+echo "DRILL PASSED"
