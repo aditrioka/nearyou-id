@@ -4,7 +4,7 @@
 - `ClientIpExtractor` already resolves the real client address into `call.clientIp`: `CF-Connecting-IP` only behind the origin-secret gate, else the hop Google's front end appends.
 - The repository is public, so an operator's address ranges must not appear in the workflow file or in an Actions log.
 - The deploy uses `--set-env-vars` and `--set-secrets`, which replace the service's whole environment. A value set by hand with `gcloud run services update` is lost at the next deploy.
-- The operator is behind CGNAT. A single fixed home address is not something they can allowlist; a VPN exit address or a provider range is.
+- Admin networks are often CGNAT, so a home address is not a stable thing to allowlist; a VPN exit address is.
 
 ## Goals / Non-Goals
 

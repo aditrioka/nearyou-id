@@ -1,7 +1,7 @@
 ## 0. Preflight
 
 - [x] 0.1 Reconcile with the canonical docs: `docs/07` § Security Layer 2 is the only source; `docs/08` Open Decision #13 (IAP) is unchanged; the admin mockup board has no frame for an allowlist (frame 14 shows WebAuthn keys and sessions only).
-- [ ] 0.2 Operator decision relayed by the orchestrator: configuration in a Secret Manager slot (recommended) or in the panel.
+- [x] 0.2 Operator decision relayed by the orchestrator (2026-12-15): configuration in a Secret Manager slot, with the audit row as the system actor.
 
 ## 1. Allowlist
 

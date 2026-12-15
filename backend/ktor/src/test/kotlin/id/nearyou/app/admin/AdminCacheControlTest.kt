@@ -208,18 +208,19 @@ class AdminCacheControlTest : StringSpec({
         }
     }
 
-    "only the session gate and the asset-version guard set Cache-Control in the admin module" {
+    "only the reviewed files set Cache-Control in the admin module" {
         val setters =
             File("src/main/kotlin/id/nearyou/app/admin").walkTopDown()
                 .filter { it.isFile && it.extension == "kt" }
                 .filter { file -> file.readLines().any { it.isCode() && CACHE_CONTROL_CODE.containsMatchIn(it) } }
                 .map { it.name }
                 .toList()
-        setters.sorted() shouldBe listOf("AdminAuthPlugin.kt", "AdminEnrollmentRoutes.kt", "AdminStaticAssets.kt")
+        setters.sorted() shouldBe
+            listOf("AdminAuthPlugin.kt", "AdminEnrollmentRoutes.kt", "AdminIpAllowlist.kt", "AdminStaticAssets.kt")
     }
 })
 
-private data class Endpoint(val method: HttpMethod, val template: String, val requestPath: String, val gated: Boolean) {
+internal data class Endpoint(val method: HttpMethod, val template: String, val requestPath: String, val gated: Boolean) {
     val key = "${method.value} $template"
 }
 
@@ -265,7 +266,7 @@ private val REJECTED_BEFORE_ANY_WRITE = listOf(HttpStatusCode.Forbidden, HttpSta
 /** Placeholder for every `{param}`: a well-formed id that matches no row. */
 private val PLACEHOLDER_ID: UUID = UUID.fromString("00000000-0000-4000-8000-000000000660")
 
-private fun RoutingNode.toEndpoint(): Endpoint {
+internal fun RoutingNode.toEndpoint(): Endpoint {
     val chain = generateSequence(this) { it.parent }.toList().asReversed()
     val template = StringBuilder()
     val request = StringBuilder()

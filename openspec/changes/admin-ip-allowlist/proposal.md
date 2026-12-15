@@ -2,7 +2,7 @@
 
 `docs/07-Operations.md` § Security, Layer 2 lists "IP allowlist (VPN static IP for travel)" among the admin panel's application-level controls. It is the only Layer 2 bullet with no implementation and no spec. Until IAP lands with the production load balancer (`docs/08` Open Decision #13), `/admin/*` is reachable from any address, and the login page is the first thing an attacker meets.
 
-The operator's own network is CGNAT: the egress address can change from one connection to the next. So the control has to ship **off**, and turning it on must never be able to lock the operator out for good.
+An admin's network is often CGNAT, where the egress address can change from one connection to the next. So the control has to ship **off**, and turning it on must never be able to lock the operator out for good.
 
 ## What Changes
 

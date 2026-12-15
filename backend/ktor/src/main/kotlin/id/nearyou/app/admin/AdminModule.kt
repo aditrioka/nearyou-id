@@ -8,11 +8,13 @@ import id.nearyou.app.admin.appealreview.AppealReviewRepository
 import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminAuthProvider
 import id.nearyou.app.admin.auth.AdminEnrollmentRoutes
+import id.nearyou.app.admin.auth.AdminIpAllowlist
 import id.nearyou.app.admin.auth.AdminLoginRoutes
 import id.nearyou.app.admin.auth.AdminLogoutRoute
 import id.nearyou.app.admin.auth.AdminUserRepository
 import id.nearyou.app.admin.auth.SessionRepository
 import id.nearyou.app.admin.auth.adminAuth
+import id.nearyou.app.admin.auth.adminIpAllowlistGuard
 import id.nearyou.app.admin.blockregistry.AdminBlockRegistryRepository
 import id.nearyou.app.admin.chatredaction.ChatRedactionRepository
 import id.nearyou.app.admin.dataexportqueue.DataExportQueueRepository
@@ -150,6 +152,9 @@ fun Application.admin(
     // Deliberately no default: a wiring that forgets it must not compile into an
     // unthrottled login. Tests pass NoOpRateLimiter (or an InMemoryRateLimiter).
     loginRateLimiter: RateLimiter,
+    // The IP allowlist over the whole /admin subtree (admin-ip-allowlist). No default, like
+    // the limiter above: a wiring that forgets it must not compile into an unguarded panel.
+    ipAllowlist: AdminIpAllowlist,
     // The login credential-check concurrency gate (#532 design D11). Production uses
     // the default (one per application); a test holds every permit to observe the shed.
     loginCredentialGate: Semaphore = Semaphore(AdminLoginRoutes.CREDENTIAL_CHECK_PERMITS),
@@ -356,6 +361,10 @@ fun Application.admin(
 
     routing {
         route("/admin") {
+            // On the parent node, so it covers the ungated routes, the session gate and any
+            // route added below. Off (the default) installs nothing (admin-ip-allowlist).
+            if (ipAllowlist.enabled) install(adminIpAllowlistGuard(ipAllowlist))
+
             // Bare /admin (no trailing slash) → 302 /admin/ (admin-mockup-parity
             // design.md D1). Outside the authenticate block: the redirect target
             // applies the session gate, so this response discloses nothing.
