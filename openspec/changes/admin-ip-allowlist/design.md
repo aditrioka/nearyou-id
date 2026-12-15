@@ -102,7 +102,7 @@ The recording is skipped when `KTOR_ENV=test`, like the neighbouring boot-time p
 
 ## Risks / Trade-offs
 
-- **[The operator locks the panel]** → Break-glass: add an `off` version, force a new revision bound to `latest`, and route traffic to it with `--to-latest`. The commands need only GCP access and are in the runbook. The binding matters while the staging demonstration has the variable on version 1. The last command matters when an earlier `--no-traffic` deploy has pinned the service to a named revision: without it the new revision would serve nobody.
+- **[The operator locks the panel]** → Break-glass: add an `off` version, unpin the service with `--to-latest`, and force a new revision bound to `latest`. The commands need only GCP access and are in the runbook. The binding matters while the staging demonstration has the variable on version 1. The unpinning matters when an earlier `--no-traffic` deploy has pinned the service to a named revision. It comes first because Cloud Run retires a new revision of a pinned service without starting it, and `--to-latest` picks the latest *ready* revision (seen in the staging demonstration).
 - **[CGNAT rotates the operator out of range mid-session]** → Allowlist a VPN exit address or a provider range, not the current address. The default stays off.
 - **[The origin-secret gate is unset]** → `CF-Connecting-IP` is then spoofable and the allowlist can be bypassed. `event=client_ip_origin_secret_unset` already fires at ERROR on staging and production. The runbook makes a set origin secret a precondition for turning the control on.
 - **[The origin secret and the Cloudflare rule disagree]** → `call.clientIp` becomes a Cloudflare edge address and everyone is refused. The denial line shows the edge address. The origin-secret runbook gains a step: turn the allowlist off before a rotation or a rollback. Cloudflare ranges must never be allowlisted.
@@ -120,10 +120,10 @@ The recording is skipped when `KTOR_ENV=test`, like the neighbouring boot-time p
    - the live revision stays bound to `latest` (`off`) and serves throughout;
    - the tagged revision shares the staging database, so it writes one audit row, and the next cold start of the live revision writes one more. They cannot be deleted.
 4. Clean up, because `--no-traffic` pins the service to a named revision and later deploys would serve nobody:
-   - bind the variable to `latest` again, which creates a clean revision;
-   - `update-traffic --to-latest`;
-   - check that the serving revision is the new one and answers `200` on the login page;
-   - remove the tag and disable the slot version that holds the test range. Identify it by its value, not its number: disabling the latest version stops new instances of the whole API from starting.
+   - bind the variable to `latest` again, which creates a clean revision. Cloud Run retires it without starting it, so the demonstration revision is still the latest ready one;
+   - move the tag to the clean revision, which starts it without live traffic, and check that it is the latest ready one and answers `200` on the login page;
+   - `update-traffic --to-latest` and remove the tag, then check the live login page;
+   - disable the slot version that holds the test range. Identify it by its value, not its number: disabling the latest version stops new instances of the whole API from starting.
 
 Rollback: revert the commit. The slot can stay; nothing reads it.
 

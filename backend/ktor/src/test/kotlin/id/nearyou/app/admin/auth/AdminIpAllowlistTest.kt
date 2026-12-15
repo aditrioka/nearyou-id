@@ -180,7 +180,8 @@ class AdminIpAllowlistTest : StringSpec({
         // Rebinds a variable that a test left on a numbered slot version.
         breakGlass shouldContain "--update-secrets=ADMIN_IP_ALLOWLIST=staging-admin-ip-allowlist:latest"
         breakGlass shouldContain "Access to the admin panel is restricted to approved networks."
-        breakGlass shouldContain "--to-latest"
+        // Unpin first: a pinned service retires a new revision unstarted, and LATEST means the latest ready one.
+        breakGlass.substringBefore("--update-secrets=") shouldContain "--to-latest"
         runbook shouldContain "The Cloudflare origin secret is set and matches the Transform Rule"
         runbook shouldContain "Both families are listed"
         runbook shouldContain "No Cloudflare range is listed"

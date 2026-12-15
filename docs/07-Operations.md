@@ -351,10 +351,10 @@ gcloud run services describe nearyou-backend-staging --project=nearyou-staging \
 ```bash
 printf '<range>,<range>' | gcloud secrets versions add staging-admin-ip-allowlist \
     --project=nearyou-staging --data-file=-
-gcloud run services update nearyou-backend-staging --project=nearyou-staging \
-    --region=asia-southeast1 --update-secrets=ADMIN_IP_ALLOWLIST=staging-admin-ip-allowlist:latest
 gcloud run services update-traffic nearyou-backend-staging --project=nearyou-staging \
     --region=asia-southeast1 --to-latest
+gcloud run services update nearyou-backend-staging --project=nearyou-staging \
+    --region=asia-southeast1 --update-secrets=ADMIN_IP_ALLOWLIST=staging-admin-ip-allowlist:latest
 ```
 
 Then check Cloud Logging for `event=admin_ip_allowlist state=on ranges=<n> invalid_entries=0`. Each `event=admin_ip_allowlist_invalid_entry slot=admin-ip-allowlist position=<n>` line is an entry that was skipped. If every entry is invalid, the allowlist is on with an empty list and refuses everyone; the API outside the admin surfaces is not affected.
@@ -364,15 +364,15 @@ Then check Cloud Logging for `event=admin_ip_allowlist state=on ranges=<n> inval
 ```bash
 printf 'off' | gcloud secrets versions add staging-admin-ip-allowlist \
     --project=nearyou-staging --data-file=-
-gcloud run services update nearyou-backend-staging --project=nearyou-staging \
-    --region=asia-southeast1 --update-secrets=ADMIN_IP_ALLOWLIST=staging-admin-ip-allowlist:latest
 gcloud run services update-traffic nearyou-backend-staging --project=nearyou-staging \
     --region=asia-southeast1 --to-latest
+gcloud run services update nearyou-backend-staging --project=nearyou-staging \
+    --region=asia-southeast1 --update-secrets=ADMIN_IP_ALLOWLIST=staging-admin-ip-allowlist:latest
 ```
 
 Then check Cloud Logging for `event=admin_ip_allowlist state=off`, and that `/admin/login` loads.
 
-Run all three. The second one binds the variable to `latest` again, in case a test left it on a numbered version; the new revision would otherwise read that version and not your `off`. The third one matters because a service pinned to a named revision, for example after a `--no-traffic` deploy, ignores new revisions. Do not delete the slot or disable its latest version either: instances then fail to start.
+Run all three, in this order. The second one matters when the service is pinned to a named revision, for example after a `--no-traffic` deploy: Cloud Run then retires a new revision without starting it, and `--to-latest` means the latest *ready* revision, so running it last could pick an older one that still refuses you. The third one creates the revision that reads your `off`. It also binds the variable to `latest` again, in case a test left it on a numbered version. Do not delete the slot or disable its latest version either: instances then fail to start.
 
 **Why was I refused?** Each refusal logs `event=admin_ip_allowlist_denied client_ip=<address>` with the address the backend saw:
 - an address of yours outside the list: add its range, or connect through the VPN;

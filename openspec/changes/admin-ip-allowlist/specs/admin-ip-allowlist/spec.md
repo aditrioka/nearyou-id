@@ -259,7 +259,7 @@ The operator SHALL be able to turn the allowlist off by adding a version that ho
 
 `docs/07-Operations.md` SHALL document how to create the slot, turn the allowlist on, break glass, and find who changed the slot. It SHALL state that:
 - a new slot version takes effect at the next instance start, without a deploy;
-- the break-glass binds the variable to the slot's `latest` version again, because a test may have left it on a numbered one, and ends with `update-traffic --to-latest`, because a service pinned to a named revision ignores new ones;
+- the break-glass runs `update-traffic --to-latest` before it creates the new revision, because a service pinned to a named revision retires a new one without starting it, and then binds the variable to the slot's `latest` version again, because a test may have left it on a numbered one;
 - no other revision carries a traffic tag while the allowlist is on, because a tagged revision keeps its own URL and its own list;
 - a Cloudflare origin secret that is set and matches the Cloudflare rule is a precondition, and the allowlist is turned off before that secret is rotated or rolled back;
 - both address families of a dual-stack client are listed, and Cloudflare's own ranges never are.
@@ -271,4 +271,4 @@ The operator SHALL be able to turn the allowlist off by adding a version that ho
 
 #### Scenario: The runbook covers the break-glass
 - **WHEN** `docs/07-Operations.md` is read
-- **THEN** it SHALL contain the allowlist runbook with the slot name, the break-glass commands including the `latest` binding and `--to-latest`, the refusal text an operator would search for, and the origin-secret precondition
+- **THEN** it SHALL contain the allowlist runbook with the slot name, the break-glass commands with `--to-latest` before the `latest` binding, the refusal text an operator would search for, and the origin-secret precondition

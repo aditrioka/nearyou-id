@@ -37,5 +37,6 @@
 - [x] 5.3 Four-lens review; apply the findings.
 - [x] 5.4 Operator, before any deploy maps the slot: create it with version 1 = `192.0.2.0/24` and version 2 = `off`, and grant the runtime service account access. The orchestrator relays the commands.
 - [x] 5.5 Staging: deploy the branch and confirm that the panel is unchanged with the allowlist off. After the first cold start, the log has `event=admin_ip_allowlist state=off` and no `event=admin_ip_allowlist_audit_failed` (the recording may be the admin pool's first connection, with a 1.5 s limit).
-- [ ] 5.6 Staging, with operator approval: a tagged `--no-traffic` revision bound to slot version 1 answers `403` while the live revision stays off. The approval request names the two audit rows this writes.
-- [ ] 5.7 Clean up 5.6 (design § Migration Plan step 4): bind `latest` again, `update-traffic --to-latest`, check the serving revision, remove the tag, disable the slot version that holds the test range (identified by its value).
+- [x] 5.6 Staging, with operator approval: a tagged `--no-traffic` revision bound to slot version 1 answers `403` while the live revision stays off. The approval request names the two audit rows this writes.
+- [x] 5.7 Clean up 5.6 (design § Migration Plan step 4): bind `latest` again, move the tag to the clean revision and check it, `update-traffic --to-latest`, check the serving revision, remove the tag, disable the slot version that holds the test range (identified by its value).
+- [x] 5.8 From 5.7: the runbook unpins the service before it creates the new revision, with a test that pins the order.
