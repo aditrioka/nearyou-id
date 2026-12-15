@@ -92,9 +92,8 @@ class GuestRealmTest : StringSpec({
                 install(ContentNegotiation) { json(AppJson) }
                 installAuth(keys, users)
                 val limiter = TimelineReadRateLimiter(InMemoryRateLimiter())
-                val noImages = ImageDeliveryUrls { null }
-                guestTimelineRoutes(GuestTimelineService(PostsGuestRepository { listOf(guestRow()) }), limiter, noImages)
-                globalTimelineRoutes(GlobalTimelineService(signedInPosts), limiter, noImages)
+                guestTimelineRoutes(GuestTimelineService(PostsGuestRepository { listOf(guestRow()) }), limiter)
+                globalTimelineRoutes(GlobalTimelineService(signedInPosts), limiter, ImageDeliveryUrls { null })
                 routing { authenticate(AUTH_PROVIDER_APPEAL) { get(APPEAL_ROUTE) { call.respondText("ok") } } }
             }
             block()

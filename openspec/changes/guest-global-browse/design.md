@@ -36,9 +36,11 @@ Decided by the operator on 2026-12-15, all as recommended. The operator was also
 |---|---|---|
 | 1 | Guest identity | Anonymous 24 h token, so each phone has its own hourly cap |
 | 2 | Issuance per network | 60 per hour and 300 per 24 h (`docs/05` says 10 and 50) |
-| 3 | Guest post fields | Display name, username, city, text, time, reply count, edited label, photo |
+| 3 | Guest post fields | Display name, username, city, text, time, reply count, edited label. No photo: decide again when image upload launches |
 | 4 | Authors with a private profile | Hidden from guests |
 | 5 | Login wall form | Bottom sheet that names the action |
+| 6 | Guest reading after a refused sign-up | The app remembers the refusal on the device and opens on the sign-in screen. A successful sign-in or a reinstall clears it. It applies to every refusal, and the app never shows which reason it was |
+| 7 | Blocking and guests | Accepted limit: a blocked person who signs out can read public posts. Only a private profile hides them from guests |
 
 On decision 2: the documented 10 per hour assumed a fingerprint exception for shared networks. Without the fingerprint, the eleventh phone behind one carrier or campus address would be locked out, so the numbers are raised until #714 lands. #714 brings the documented 10 and 50 back together with that exception.
 
@@ -120,9 +122,9 @@ The page is the same for every guest, so the service keeps it in memory for 5 se
 
 A nullable saved enum, `GuestWallAction`, drives one `ModalBottomSheet`. Each action maps to its own title string. "Masuk" pushes `SignInRoute` on top of `GuestHomeRoute`, so back returns to the feed that is already loaded. A successful sign-in clears the stack to `HomeRoute`, as it does today.
 
-Until now the sign-in screen was always the only entry, so back left the app. With an entry below it, back during a sign-in would pop the screen and cancel its ViewModel after the tokens are stored but before navigation. The same gap exists if the app is killed at that point. One check covers both: whenever the guest home is the resumed screen, a stored session sends the app to `RootRoute`. Nav3 resumes an entry only after the pop has settled, so the check runs after a late token write.
+Until now the sign-in screen was always the only entry, so back left the app. With an entry below it, back during a sign-in would pop the screen and cancel its ViewModel after the tokens are stored but before navigation. So whenever the guest home is the resumed screen, a stored session sends the app to `RootRoute`. If the app is killed at that point instead, it comes back on the sign-in screen, as it did before this change, and back from there runs the same check. Nav3 resumes an entry only after the pop has settled, so the check runs after a late token write.
 
-*Alternative:* ignore back while a sign-in is in flight. Rejected: it can hold the user for a full request timeout and does not cover a killed app.
+*Alternative:* ignore back while a sign-in is in flight. Rejected: it can hold the user for a full request timeout.
 
 Opening a post is gated too: reading a post with its replies needs a guest read path of its own, and `docs/05` limits guests to the Global list.
 

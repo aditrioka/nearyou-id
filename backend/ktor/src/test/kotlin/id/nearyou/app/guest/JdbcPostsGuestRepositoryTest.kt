@@ -10,7 +10,6 @@ import id.nearyou.app.auth.jwt.RsaKeyLoader
 import id.nearyou.app.auth.jwt.TestKeys
 import id.nearyou.app.common.AppJson
 import id.nearyou.app.core.domain.ratelimit.InMemoryRateLimiter
-import id.nearyou.app.image.ImageDeliveryUrls
 import id.nearyou.app.infra.repo.JdbcPostsGlobalRepository
 import id.nearyou.app.infra.repo.JdbcPostsGuestRepository
 import id.nearyou.app.timeline.TimelineReadRateLimiter
@@ -203,15 +202,14 @@ class JdbcPostsGuestRepositoryTest : StringSpec({
         }
     }
 
-    "a post carries its city, photo and latest edit" {
+    "a post carries its city and latest edit" {
         val author = seedUser()
         val post = seedPost(author)
-        execute("UPDATE posts SET city_name = 'Bandung', image_id = 'img-1' WHERE id = ?", post)
+        execute("UPDATE posts SET city_name = 'Bandung' WHERE id = ?", post)
         val edits = listOf(tomorrow.plusSeconds(10), tomorrow.plusSeconds(20))
         edits.forEach { PostEditsTestSupport.seedEdit(dataSource, post, author, "lama", editedAt = it) }
         repository.newest(1).single().let {
             it.cityName shouldBe "Bandung"
-            it.imageId shouldBe "img-1"
             it.editedAt shouldBe edits.last()
             it.createdAt shouldBe tomorrow
         }
@@ -231,9 +229,10 @@ class JdbcPostsGuestRepositoryTest : StringSpec({
         ids shouldNotContain post
     }
 
-    "the response body holds no author id, coordinate, distance or like state" {
+    "the response body holds no author id, coordinate, distance, like state or photo" {
         val author = seedUser()
         val post = seedPost(author)
+        execute("UPDATE posts SET image_id = 'img-guest' WHERE id = ?", post)
         val keys = RsaKeyLoader(TestKeys.freshEncodedPemPrivateKey(), kid = "test-guest-body")
         testApplication {
             application {
@@ -242,7 +241,6 @@ class JdbcPostsGuestRepositoryTest : StringSpec({
                 guestTimelineRoutes(
                     GuestTimelineService(repository),
                     TimelineReadRateLimiter(InMemoryRateLimiter()),
-                    ImageDeliveryUrls { null },
                 )
             }
             val body =
@@ -250,9 +248,8 @@ class JdbcPostsGuestRepositoryTest : StringSpec({
                     header(HttpHeaders.Authorization, "Guest ${JwtIssuer(keys).issueGuestToken()}")
                 }.bodyAsText()
             body shouldContain post.toString()
-            listOf(author.toString(), "authorUserId", "latitude", "longitude", "distance", "liked_by_viewer", "106.8").forEach {
-                body shouldNotContain it
-            }
+            listOf(author.toString(), "authorUserId", "latitude", "longitude", "distance", "liked_by_viewer", "106.8", "image", "img-guest")
+                .forEach { body shouldNotContain it }
         }
     }
 })

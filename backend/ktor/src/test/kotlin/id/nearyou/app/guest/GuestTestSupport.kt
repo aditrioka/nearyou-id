@@ -40,7 +40,6 @@ internal class RecordingRateLimiter(
 internal fun guestRow(
     content: String = "halo",
     cityName: String? = "Bandung",
-    imageId: String? = null,
     editedAt: Instant? = null,
 ) = GuestPostRow(
     id = UUID.randomUUID(),
@@ -48,7 +47,6 @@ internal fun guestRow(
     authorDisplayName = "Warga Bandung",
     content = content,
     cityName = cityName,
-    imageId = imageId,
     createdAt = Instant.parse("2026-12-15T03:00:00Z"),
     replyCount = 2,
     editedAt = editedAt,

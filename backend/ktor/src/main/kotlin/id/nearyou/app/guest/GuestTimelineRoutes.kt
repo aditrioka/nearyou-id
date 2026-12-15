@@ -2,7 +2,6 @@ package id.nearyou.app.guest
 
 import id.nearyou.app.auth.AUTH_PROVIDER_GUEST
 import id.nearyou.app.auth.GuestPrincipal
-import id.nearyou.app.image.ImageDeliveryUrls
 import id.nearyou.app.infra.repo.GuestPostRow
 import id.nearyou.app.timeline.TimelineReadRateLimiter
 import id.nearyou.app.timeline.Upsell
@@ -20,7 +19,7 @@ import kotlinx.serialization.Serializable
 
 /**
  * A post as guests see it. Separate from `GlobalPostDto` on purpose: a field added there must not
- * reach guests. No author id, no coordinates, no like state. Shared keys keep that DTO's names.
+ * reach guests. No author id, no coordinates, no like state, no photo. Shared keys keep that DTO's names.
  */
 @Serializable
 data class GuestPostDto(
@@ -31,7 +30,6 @@ data class GuestPostDto(
     @SerialName("city_name") val cityName: String,
     val createdAt: String,
     @SerialName("reply_count") val replyCount: Int,
-    val imageUrl: String? = null,
     val editedAt: String? = null,
 )
 
@@ -46,7 +44,6 @@ data class GuestTimelineResponse(
 fun Application.guestTimelineRoutes(
     service: GuestTimelineService,
     rateLimiter: TimelineReadRateLimiter,
-    imageUrls: ImageDeliveryUrls,
 ) {
     routing {
         authenticate(AUTH_PROVIDER_GUEST) {
@@ -62,13 +59,13 @@ fun Application.guestTimelineRoutes(
                 }
                 val rows = service.page()
                 rateLimiter.guestPostIncrement(jti, rows.size)
-                call.respond(GuestTimelineResponse(posts = rows.map { it.toDto(imageUrls) }))
+                call.respond(GuestTimelineResponse(posts = rows.map { it.toDto() }))
             }
         }
     }
 }
 
-private fun GuestPostRow.toDto(imageUrls: ImageDeliveryUrls) =
+private fun GuestPostRow.toDto() =
     GuestPostDto(
         id = id.toString(),
         authorUsername = authorUsername,
@@ -77,6 +74,5 @@ private fun GuestPostRow.toDto(imageUrls: ImageDeliveryUrls) =
         cityName = cityName.orEmpty(),
         createdAt = createdAt.toString(),
         replyCount = replyCount,
-        imageUrl = imageUrls.forImage(imageId),
         editedAt = editedAt?.toString(),
     )

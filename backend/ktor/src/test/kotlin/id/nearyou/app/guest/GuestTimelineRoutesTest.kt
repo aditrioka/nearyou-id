@@ -7,7 +7,6 @@ import id.nearyou.app.auth.jwt.RsaKeyLoader
 import id.nearyou.app.auth.jwt.TestKeys
 import id.nearyou.app.common.AppJson
 import id.nearyou.app.core.domain.ratelimit.RateLimiter
-import id.nearyou.app.image.ImageDeliveryUrls
 import id.nearyou.app.infra.redis.NoOpRateLimiter
 import id.nearyou.app.infra.repo.GuestPostRow
 import id.nearyou.app.timeline.TimelineReadRateLimiter
@@ -70,7 +69,6 @@ class GuestTimelineRoutesTest : StringSpec({
                     rows
                 }),
                 TimelineReadRateLimiter(limiter),
-                ImageDeliveryUrls { id -> id?.let { "https://img.test/$it" } },
             )
         }
         app.block()
@@ -89,10 +87,9 @@ class GuestTimelineRoutesTest : StringSpec({
         }
     }
 
-    "an edited post with a photo also has imageUrl and editedAt" {
-        withFeed(rows = listOf(guestRow(imageId = "abc", editedAt = Instant.parse("2026-12-15T04:00:00Z")))) {
+    "an edited post also has editedAt" {
+        withFeed(rows = listOf(guestRow(editedAt = Instant.parse("2026-12-15T04:00:00Z")))) {
             val post = read(issuer.issueGuestToken())["posts"]!!.jsonArray.single().jsonObject
-            post["imageUrl"].toString() shouldBe "\"https://img.test/abc\""
             post["editedAt"].toString() shouldBe "\"2026-12-15T04:00:00Z\""
         }
     }

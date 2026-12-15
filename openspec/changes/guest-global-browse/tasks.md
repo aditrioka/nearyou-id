@@ -22,7 +22,7 @@
 - [x] 4.2 `TimelineReadRateLimiter`: guest pre-check and post-increment on the `jti` key through `tryAcquireByKey`
 - [x] 4.3 `guest/GuestTimelineRoutes.kt`: route, service with the 5-second single-flight page, `GuestPostDto`, response body; wiring in `Application.kt`
 - [x] 4.4 Tests (`JdbcPostsGuestRepositoryTest`, database, with a visible control post in every "absent" case; `GuestTimelineRoutesTest` with a fake repository and a fresh service per case): 10 newest of 12; stable order for equal `created_at` (ids compared unsigned, as Postgres does); `cursor` and unknown params ignored; empty feed; shadow-banned, auto-hidden, deleted post, deleted account, Premium-private and flip-window authors absent; Free author with opt-in and lapsed author after the window present; reply count skips hidden repliers
-- [x] 4.5 Tests (wire shape): exact key set for a plain post; `imageUrl` and `editedAt` when set; raw body holds no author UUID, coordinate key, distance key or like key
+- [x] 4.5 Tests (wire shape): exact key set for a plain post; `editedAt` when set; raw body holds no author UUID, coordinate key, distance key, like key or photo
 - [x] 4.6 Tests (cap): cap reached → `upsell.hard`, no query; a 10-post page takes 10 slots and adds no `upsell`; fourth full page refused; empty page takes one slot; tokens are independent; signed-in bucket scopes never acquired; NoOp limiter admits
 - [x] 4.7 Tests (`GuestTimelineServiceTest`, shared page): concurrent and repeated reads run one query; an auto-hidden post disappears after the copy expires (injected clock); a cancelled or failed first load leaves the waiting readers with a page
 - [x] 4.8 Test (`private-profile` delta): the signed-in Global feed returns a private author's post to a non-follower while the guest feed does not
@@ -66,3 +66,9 @@
 - [ ] 8.3 Local end-to-end run on Android against a local backend: first open, every wall trigger, both sheet buttons by a real touch (Robolectric cannot deliver one to the sheet), end-of-feed button, hourly cap, blocked network, sign-in and back, rotation (no request), kill and relaunch (no second session request), large font, TalkBack on the sheet, dark theme; before/after evidence
 - [ ] 8.4 Staging branch deploy and smoke: session issuance, guest feed, guest token refused elsewhere, hourly cap, the issuance limit over one connection (proves the key uses the real client address behind Cloudflare; blocks that network for guests for up to an hour), and the app against staging
 - [ ] 8.5 Archive on the same PR; CI green
+
+## 9. Operator decisions 6 and 7
+
+- [ ] 9.1 Remember a refused sign-up (`403`) on the device; a successful sign-in clears it. Cold start without a session then opens the sign-in screen, and the guest home leaves the back stack at the refusal
+- [ ] 9.2 Specs (`mobile-guest-browse`, `mobile-auth-signin`, `mobile-age-gate`) and tests for 9.1: both stores, the sign-up and sign-in paths, cold start, back from the age gate
+- [ ] 9.3 Docs: the guest limit on the block promise in `docs/02`, a row in `docs/06` § Known Leak Surfaces, and both risks in `design.md`

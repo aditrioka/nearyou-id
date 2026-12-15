@@ -1389,7 +1389,7 @@ fun Application.module() {
     followingTimelineRoutes(followingTimelineService, timelineReadRateLimiter, readImageDeliveryUrls)
     globalTimelineRoutes(globalTimelineService, timelineReadRateLimiter, readImageDeliveryUrls)
     guestSessionRoutes(jwtIssuer, GuestSessionRateLimiter(rateLimiter, dbDispatchers.db))
-    guestTimelineRoutes(guestTimelineService, timelineReadRateLimiter, readImageDeliveryUrls)
+    guestTimelineRoutes(guestTimelineService, timelineReadRateLimiter)
     profilePostsRoutes(profilePostsService, readImageDeliveryUrls)
     reportRoutes(reportService)
     searchRoutes(searchService)

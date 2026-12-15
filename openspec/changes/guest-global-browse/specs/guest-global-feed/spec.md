@@ -201,10 +201,9 @@ Each post SHALL be serialized from a dedicated guest DTO with exactly these keys
 | `city_name` | City name, `""` when unknown |
 | `createdAt` | ISO-8601 |
 | `reply_count` | Integer |
-| `imageUrl` | Public delivery URL; omitted for a text-only post |
 | `editedAt` | ISO-8601; omitted when never edited |
 
-The response MUST NOT contain the author's user id, latitude, longitude, any distance, or any like state. The names and casing of shared keys SHALL match the signed-in `GlobalPostDto`.
+The response MUST NOT contain the author's user id, latitude, longitude, any distance, any like state, or any sign that the post has a photo. Every post has text, so a post with a photo is served as its text. The names and casing of shared keys SHALL match the signed-in `GlobalPostDto`.
 
 The response body SHALL be `{ "posts": [...] }`, plus `"upsell": { "hard": true }` only at the hourly cap.
 
@@ -215,9 +214,15 @@ The response body SHALL be `{ "posts": [...] }`, plus `"upsell": { "hard": true 
 
 #### Scenario: Optional keys appear when set
 
-- **GIVEN** an edited post with an image
+- **GIVEN** an edited post
 - **WHEN** a guest reads the feed
-- **THEN** the post also has `imageUrl` and `editedAt`
+- **THEN** the post also has `editedAt`
+
+#### Scenario: A photo is never sent
+
+- **GIVEN** a post with a photo
+- **WHEN** a guest reads the feed
+- **THEN** the post is listed AND the raw response body holds neither an `imageUrl` key nor the image id
 
 #### Scenario: No identifiers in the raw body
 

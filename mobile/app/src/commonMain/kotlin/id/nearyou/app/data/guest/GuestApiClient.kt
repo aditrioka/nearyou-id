@@ -18,7 +18,7 @@ data class GuestSessionDto(
     @SerialName("guest_token") val guestToken: String,
 )
 
-/** Mirrors the backend `GuestPostDto`: no author id, coordinates or like state on the guest wire. */
+/** Mirrors the backend `GuestPostDto`: no author id, coordinates, like state or photo on the guest wire. */
 @Serializable
 data class GuestPostDto(
     val id: String,
@@ -28,7 +28,6 @@ data class GuestPostDto(
     @SerialName("city_name") val cityName: String,
     val createdAt: String,
     @SerialName("reply_count") val replyCount: Int,
-    val imageUrl: String? = null,
     val editedAt: String? = null,
 )
 

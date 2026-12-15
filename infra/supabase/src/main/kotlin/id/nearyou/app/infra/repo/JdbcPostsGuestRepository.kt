@@ -5,14 +5,13 @@ import java.time.Instant
 import java.util.UUID
 import javax.sql.DataSource
 
-/** A post on the guest feed. It has no author id and no coordinates, so neither can leak further up. */
+/** A post on the guest feed. It has no author id, coordinates or photo, so none can leak further up. */
 data class GuestPostRow(
     val id: UUID,
     val authorUsername: String,
     val authorDisplayName: String,
     val content: String,
     val cityName: String?,
-    val imageId: String?,
     val createdAt: Instant,
     val replyCount: Int,
     val editedAt: Instant?,
@@ -40,7 +39,6 @@ class JdbcPostsGuestRepository(
                    u.display_name AS author_display_name,
                    p.content,
                    p.city_name,
-                   p.image_id,
                    p.created_at,
                    c.n AS reply_count,
                    $POST_EDITED_AT_SQL AS edited_at
@@ -70,7 +68,6 @@ class JdbcPostsGuestRepository(
                                     authorDisplayName = rs.getString("author_display_name"),
                                     content = rs.getString("content"),
                                     cityName = rs.getString("city_name"),
-                                    imageId = rs.getString("image_id"),
                                     createdAt = rs.getTimestamp("created_at").toInstant(),
                                     replyCount = rs.getInt("reply_count"),
                                     editedAt = rs.getTimestamp("edited_at")?.toInstant(),

@@ -6,7 +6,7 @@ The app SHALL provide a `@Serializable` `GuestHomeRoute` (registered in `AppNavS
 
 The guest home SHALL look like the signed-in home: the brand top bar with the chat and search actions, the Sekitar / Mengikuti / Global tab row, the feed, the composer button, and the Beranda / Notifikasi / Profil bottom bar. **Global** and **Beranda** are selected and stay selected; no gated tap changes the selection. The chrome SHALL reuse the shell's composables rather than copy them.
 
-While the guest home is shown, the app MUST NOT register a push token, read notifications, load ads, request location or notification permission, or call any API endpoint other than the two guest endpoints. Post images still load from the image host.
+While the guest home is shown, the app MUST NOT register a push token, read notifications, load ads, request location or notification permission, or call any API endpoint other than the two guest endpoints.
 
 `GuestHomeRoute` SHALL count as an auth route for post-re-auth destination capture: it is never captured or restored.
 
@@ -33,17 +33,23 @@ While the guest home is shown, the app MUST NOT register a push token, read noti
 
 ### Requirement: The guest home never shows for a stored session
 
-Each time the guest home becomes the resumed screen, the app SHALL check whether a session is stored and, if so, SHALL replace the back stack with `RootRoute`, which applies the normal cold-start routing (consent check included). This covers a user who left the sign-in screen, or whose app was killed, after the session was stored but before the app navigated.
+Each time the guest home becomes the resumed screen, the app SHALL check whether a session is stored and, if so, SHALL replace the back stack with `RootRoute`, which applies the normal cold-start routing (consent check included). This covers a user who left the sign-in screen after the session was stored but before the app navigated, and an app that is restored on the guest home with a stored session.
 
 #### Scenario: Back during the last step of a sign-in
 
-- **GIVEN** the back stack `[GuestHomeRoute, SignInRoute]` AND a sign-in that has stored its session but not navigated yet
+- **GIVEN** the back stack `[GuestHomeRoute, SignInRoute]` AND a sign-in that has stored its session but not navigated yet AND a consent snapshot on the device
 - **WHEN** the user goes back
 - **THEN** the app ends on `HomeRoute`, the only entry on the back stack
 
+#### Scenario: Back before the consent of a new session is known
+
+- **GIVEN** the back stack `[GuestHomeRoute, SignInRoute]` AND a sign-in that has stored its session but not yet read the account's consent
+- **WHEN** the user goes back
+- **THEN** the app ends on `ConsentRoute`, the only entry on the back stack
+
 #### Scenario: Restored after process death
 
-- **GIVEN** a restored back stack `[GuestHomeRoute]` AND a stored session
+- **GIVEN** a restored back stack `[GuestHomeRoute]` AND a stored session AND a consent snapshot on the device
 - **WHEN** the app starts
 - **THEN** the app ends on `HomeRoute`
 
