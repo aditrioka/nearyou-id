@@ -3,9 +3,10 @@
 -- docs/07 § Operational Dashboard "DB size trend").
 --
 -- Writer: the daily retention worker (`POST /internal/cleanup`, scheduled-retention-
--- cleanup) upserts today's row with pg_database_size(current_database()) as the
--- migrator role. A second run on the same day overwrites that day's reading, so the
--- table holds at most one row per day.
+-- cleanup) upserts today's row with pg_database_size(current_database()) on the main
+-- pool, as main_app: V47's default privileges give it DML on this table, as on every
+-- table a later migration creates. A second run on the same day overwrites that day's
+-- reading, so the table holds at most one row per day.
 -- Reader: the admin dashboard, over the admin_app pool. The SELECT grant lives in
 -- dev/scripts/admin-app-grants.sql (operational, not Flyway, per the V16 admin
 -- design D4); until it is applied the dashboard omits the trend row and nothing else.
