@@ -26,6 +26,20 @@ interface SearchFlow {
      * failure) → the caller opens the detail from the hit's own payload with the documented defaults.
      */
     suspend fun resolvePostTarget(postId: String): PostTargetResolution
+
+    /**
+     * Issues `GET /api/v1/search/usernames?q=<prefix>` (the typeahead). Best-effort: every non-200 and
+     * every transport/parse failure is [UsernameSuggestOutcome.Unavailable] — the post search owns the
+     * user-facing gate / rate-limit / session states.
+     */
+    suspend fun suggestUsernames(prefix: String): UsernameSuggestOutcome
+}
+
+/** A suggestion fetch maps to exactly one member; [Unavailable] and an empty list both render no block. */
+sealed interface UsernameSuggestOutcome {
+    data class Suggestions(val users: List<UsernameSuggestionDto>) : UsernameSuggestOutcome
+
+    data object Unavailable : UsernameSuggestOutcome
 }
 
 /**

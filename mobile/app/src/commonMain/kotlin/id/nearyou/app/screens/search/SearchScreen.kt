@@ -1,18 +1,25 @@
 package id.nearyou.app.screens.search
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -25,10 +32,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,6 +49,7 @@ import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.screens.home.PostDetailTarget
 import id.nearyou.app.search.SearchFlow
 import id.nearyou.app.ui.billing.rememberPremiumConfirmed
+import id.nearyou.app.ui.components.UserRow
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.ic_action_clear
 import id.nearyou.resources.generated.resources.ic_action_search
@@ -51,6 +62,7 @@ import id.nearyou.resources.generated.resources.search_hint
 import id.nearyou.resources.generated.resources.search_icon_cd
 import id.nearyou.resources.generated.resources.search_idle_prompt
 import id.nearyou.resources.generated.resources.search_load_more
+import id.nearyou.resources.generated.resources.search_suggestions_header
 import id.nearyou.resources.generated.resources.timeline_session_redirect
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -86,6 +98,12 @@ const val SEARCH_GATE_RETRY_TAG: String = "searchGateRetry"
 /** Test tag on the Premium-gate "Aktifkan Premium" CTA. */
 const val SEARCH_PREMIUM_CTA_TAG: String = "searchPremiumCta"
 
+/** Test tag on the username-suggestion block (#252). */
+const val SEARCH_SUGGESTIONS_TAG: String = "searchSuggestions"
+
+/** Test tag on each username-suggestion row (#252). */
+const val SEARCH_SUGGESTION_ROW_TAG: String = "searchSuggestionRow"
+
 /**
  * The Premium-gated **Cari** (search) surface (`mobile-search`) — reached from the Home brand app bar's
  * search action icon and pushed onto the ROOT back stack (overlaying the section bar, mirroring
@@ -102,12 +120,16 @@ const val SEARCH_PREMIUM_CTA_TAG: String = "searchPremiumCta"
  * the by-id post read (#255) and the resulting [PostDetailTarget] is forwarded to the hoisted [onOpenPost]
  * (the `appEntryProvider` call site pushes `PostDetailRoute`); the screen stays navigation-free (no
  * back-stack reference). PII discipline: [SearchHit] carries no `author_id`/`rank`.
+ *
+ * Above the state surface, a "Pengguna" block lists up to five username suggestions while the query is a
+ * username prefix (#252); a row tap goes to the hoisted [onOpenProfile] (the host pushes `ProfileRoute`).
  */
 @Composable
 fun SearchScreen(
     onBack: () -> Unit,
     onOpenPost: (PostDetailTarget) -> Unit = {},
     onActivatePremium: () -> Unit = {},
+    onOpenProfile: (userId: String) -> Unit = {},
 ) {
     val flow = koinInject<SearchFlow>()
     // #253: the self-profile read seam for the on-entry Premium gate (the SAME ProfileFlow +
@@ -147,26 +169,81 @@ fun SearchScreen(
             )
         },
     ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
-            when (val state = uiState.surface) {
-                SearchUiState.Idle -> CenteredMessage(stringResource(Res.string.search_idle_prompt))
-                SearchUiState.Loading -> LoadingState()
-                is SearchUiState.Results ->
-                    ResultsState(
-                        state = state,
-                        resolvingPostId = uiState.resolvingPostId,
-                        onResultTap = viewModel::onResultTap,
-                        onLoadMore = viewModel::loadMore,
+        // The suggestion block never takes more than half the content height (its rows scroll inside it),
+        // so the result surface and its retry / upsell controls stay reachable at any font scale.
+        BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding)) {
+            val suggestionsMaxHeight = maxHeight / 2
+            Column(modifier = Modifier.fillMaxSize()) {
+                UsernameSuggestions(
+                    suggestions = uiState.suggestions,
+                    onOpenProfile = onOpenProfile,
+                    modifier = Modifier.heightIn(max = suggestionsMaxHeight),
+                )
+                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    when (val state = uiState.surface) {
+                        SearchUiState.Idle -> CenteredMessage(stringResource(Res.string.search_idle_prompt))
+                        SearchUiState.Loading -> LoadingState()
+                        is SearchUiState.Results ->
+                            ResultsState(
+                                state = state,
+                                resolvingPostId = uiState.resolvingPostId,
+                                onResultTap = viewModel::onResultTap,
+                                onLoadMore = viewModel::loadMore,
+                            )
+                        is SearchUiState.EmptyResults ->
+                            CenteredMessage(stringResource(Res.string.search_empty_results, state.query))
+                        SearchUiState.Error -> ErrorState(onRetry = viewModel::retry)
+                        SearchUiState.PremiumGate -> PremiumGateState(onActivatePremium = onActivatePremium, onRetry = viewModel::retry)
+                        is SearchUiState.RateLimited ->
+                            RateLimitedState(retryAfterSeconds = state.retryAfterSeconds, onRetry = viewModel::retry)
+                        SearchUiState.Disabled -> CenteredMessage(stringResource(Res.string.search_disabled))
+                        SearchUiState.SessionRedirect ->
+                            CenteredMessage(stringResource(Res.string.timeline_session_redirect))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The username-suggestion block (#252): a "Pengguna" label, up to five shared [UserRow]s, then a divider.
+ * Renders nothing for an empty list (the projection already hides it behind blocking states); the size
+ * change animates instead of jumping. The user id is only the tap's navigation key.
+ */
+@Composable
+private fun UsernameSuggestions(
+    suggestions: List<UsernameSuggestion>,
+    onOpenProfile: (userId: String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    Column(modifier = modifier.fillMaxWidth().animateContentSize()) {
+        if (suggestions.isNotEmpty()) {
+            Column(modifier = Modifier.testTag(SEARCH_SUGGESTIONS_TAG)) {
+                Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = stringResource(Res.string.search_suggestions_header),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp).semantics { heading() },
                     )
-                is SearchUiState.EmptyResults ->
-                    CenteredMessage(stringResource(Res.string.search_empty_results, state.query))
-                SearchUiState.Error -> ErrorState(onRetry = viewModel::retry)
-                SearchUiState.PremiumGate -> PremiumGateState(onActivatePremium = onActivatePremium, onRetry = viewModel::retry)
-                is SearchUiState.RateLimited ->
-                    RateLimitedState(retryAfterSeconds = state.retryAfterSeconds, onRetry = viewModel::retry)
-                SearchUiState.Disabled -> CenteredMessage(stringResource(Res.string.search_disabled))
-                SearchUiState.SessionRedirect ->
-                    CenteredMessage(stringResource(Res.string.timeline_session_redirect))
+                    suggestions.forEach { user ->
+                        key(user.userId) {
+                            UserRow(
+                                displayName = user.displayName,
+                                username = user.username,
+                                isPremium = user.isPremium,
+                                onClick = {
+                                    keyboard?.hide()
+                                    onOpenProfile(user.userId)
+                                },
+                                modifier = Modifier.testTag(SEARCH_SUGGESTION_ROW_TAG),
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
     }

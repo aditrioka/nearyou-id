@@ -225,6 +225,39 @@ class SearchApiClientTest {
             val api = SearchApiClient(client { throw RuntimeException("connection refused") })
             assertTrue(api.search("jakarta", 0) is SearchApiResult.NetworkError)
         }
+
+    @Test
+    fun `suggestUsernames targets the typeahead path and parses the snake_case wire`() =
+        runTest {
+            var captured: HttpRequestData? = null
+            val api =
+                SearchApiClient(
+                    client { request ->
+                        captured = request
+                        respond(
+                            """{"users":[{"user_id":"u1","username":"adi_kopi","display_name":"Adi","is_premium":true}]}""",
+                            HttpStatusCode.OK,
+                            JSON_HEADERS,
+                        )
+                    },
+                )
+            val result = api.suggestUsernames("adi")
+
+            val req = requireNotNull(captured)
+            assertEquals("/api/v1/search/usernames", req.url.encodedPath)
+            assertEquals("adi", req.url.parameters["q"])
+            assertTrue(result is UsernameSuggestApiResult.Success, "was $result")
+            assertEquals(listOf(UsernameSuggestionDto("u1", "adi_kopi", "Adi", true)), result.body.users)
+        }
+
+    @Test
+    fun `suggestUsernames maps a non-200 to HttpError and a transport failure to NetworkError`() =
+        runTest {
+            val gated = SearchApiClient(client { respond("""{"error":"premium_required"}""", HttpStatusCode.Forbidden, JSON_HEADERS) })
+            assertEquals(UsernameSuggestApiResult.HttpError(403), gated.suggestUsernames("adi"))
+            val down = SearchApiClient(client { throw RuntimeException("connection refused") })
+            assertTrue(down.suggestUsernames("adi") is UsernameSuggestApiResult.NetworkError)
+        }
 }
 
 private fun assertIsSuccess(result: SearchApiResult): SearchResponseDto {

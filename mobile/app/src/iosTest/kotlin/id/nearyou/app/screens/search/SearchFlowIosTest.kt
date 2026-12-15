@@ -16,12 +16,17 @@ import id.nearyou.app.screens.username.selfProfile
 import id.nearyou.app.search.FakeSearchFlow
 import id.nearyou.app.search.SearchFlow
 import id.nearyou.app.search.SearchOutcome
+import id.nearyou.app.search.UsernameSuggestOutcome
 import id.nearyou.app.search.fakeSearchHit
+import id.nearyou.app.search.fakeSuggestion
 import id.nearyou.app.theme.NearYouTheme
+import kotlinx.coroutines.test.runTest
 import org.koin.compose.KoinContext
 import org.koin.dsl.module
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
 private const val IDLE_PROMPT = "Cari postingan atau pengguna."
@@ -109,4 +114,19 @@ class SearchFlowIosTest {
             onNodeWithText(RETRY).assertDoesNotExist()
         }
     }
+
+    // #252: the typeahead seam and its outcome types compile and run on Kotlin/Native.
+    @Test
+    fun suggestUsernames_returnsSuggestions_andUnavailable() =
+        runTest {
+            val flow = FakeSearchFlow()
+            flow.suggestOutcomes["adi"] = UsernameSuggestOutcome.Suggestions(listOf(fakeSuggestion(username = "adi_kopi")))
+            flow.suggestOutcome = UsernameSuggestOutcome.Unavailable
+
+            val found = flow.suggestUsernames("adi")
+            assertTrue(found is UsernameSuggestOutcome.Suggestions, "was $found")
+            assertEquals(listOf("adi_kopi"), found.users.map { it.username })
+            assertEquals(UsernameSuggestOutcome.Unavailable, flow.suggestUsernames("zz"))
+            assertEquals(listOf("adi", "zz"), flow.suggestedPrefixes)
+        }
 }

@@ -1,11 +1,9 @@
 package id.nearyou.app.screens.followlist
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -36,9 +34,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -50,8 +46,7 @@ import id.nearyou.app.followlist.FollowListUser
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.screens.profile.resource
 import id.nearyou.app.ui.components.FollowToggle
-import id.nearyou.app.ui.components.LetterAvatar
-import id.nearyou.app.ui.components.PremiumBadgeIcon
+import id.nearyou.app.ui.components.UserRow
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_close
 import id.nearyou.resources.generated.resources.cta_retry
@@ -61,7 +56,6 @@ import id.nearyou.resources.generated.resources.follow_list_load_more_failed
 import id.nearyou.resources.generated.resources.follow_list_tab_followers
 import id.nearyou.resources.generated.resources.follow_list_tab_following
 import id.nearyou.resources.generated.resources.follow_list_title
-import id.nearyou.resources.generated.resources.post_card_handle
 import id.nearyou.resources.generated.resources.profile_not_found
 import id.nearyou.resources.generated.resources.signin_error_network
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -286,32 +280,12 @@ private fun FollowListRow(
     onToggleFollow: () -> Unit,
     onClick: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    UserRow(
+        displayName = user.displayName,
+        username = user.username,
+        isPremium = user.isPremium,
+        onClick = onClick,
     ) {
-        LetterAvatar(displayName = user.displayName, username = user.username, modifier = Modifier.size(44.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = user.displayName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (user.isPremium) PremiumBadgeIcon()
-            }
-            Text(
-                text = stringResource(Res.string.post_card_handle, user.username),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
         if (!user.isSelf) {
             FollowToggle(
                 followed = user.followedByViewer,

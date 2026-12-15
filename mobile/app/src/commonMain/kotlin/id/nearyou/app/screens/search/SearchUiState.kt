@@ -4,6 +4,7 @@ import id.nearyou.app.screens.home.PostDetailTarget
 import id.nearyou.app.search.SearchOutcome
 import id.nearyou.app.search.SearchQueryGuard
 import id.nearyou.app.search.SearchResultDto
+import id.nearyou.app.search.UsernameSuggestionDto
 
 /**
  * The display-only projection of a search hit — the PII-stripped model the result cards render. It
@@ -27,6 +28,20 @@ private fun SearchResultDto.toUi(): SearchHit =
         content = content,
         createdAt = createdAt,
     )
+
+/**
+ * A username suggestion as the block renders it. [userId] is the profile-navigation key only — never
+ * rendered as text (mobile-search § username suggestions).
+ */
+data class UsernameSuggestion(
+    val userId: String,
+    val username: String,
+    val displayName: String,
+    val isPremium: Boolean,
+)
+
+internal fun UsernameSuggestionDto.toUi(): UsernameSuggestion =
+    UsernameSuggestion(userId = userId, username = username, displayName = displayName, isPremium = isPremium)
 
 /**
  * Pure, Compose-free projection of the search screen UI state, mirroring the timeline `*UiState`
@@ -83,7 +98,28 @@ data class SearchScreenUiState(
     val surface: SearchUiState,
     val resolvingPostId: String?,
     val pendingNavTarget: PostDetailTarget?,
+    // The username-suggestion block's rows, already filtered by [visibleSuggestions]; empty = no block.
+    val suggestions: List<UsernameSuggestion> = emptyList(),
 )
+
+/**
+ * The suggestion block sits beside a post-search surface that leaves room for it (Loading / Results /
+ * EmptyResults / Error) and hides behind the prompt and every blocking state (Idle, the Premium gate,
+ * the rate-limit modal, the kill switch, the session redirect).
+ */
+fun visibleSuggestions(
+    surface: SearchUiState,
+    suggestions: List<UsernameSuggestion>,
+): List<UsernameSuggestion> =
+    when (surface) {
+        SearchUiState.Loading, is SearchUiState.Results, is SearchUiState.EmptyResults, SearchUiState.Error -> suggestions
+        SearchUiState.Idle,
+        SearchUiState.PremiumGate,
+        is SearchUiState.RateLimited,
+        SearchUiState.Disabled,
+        SearchUiState.SessionRedirect,
+        -> emptyList()
+    }
 
 /**
  * Maps the trimmed [query] + the current [outcome] (null = nothing fetched yet) + the in-flight flags +

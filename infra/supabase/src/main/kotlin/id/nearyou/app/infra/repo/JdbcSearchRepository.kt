@@ -2,6 +2,7 @@ package id.nearyou.app.infra.repo
 
 import id.nearyou.data.repository.SearchHit
 import id.nearyou.data.repository.SearchRepository
+import id.nearyou.data.repository.UsernameSuggestion
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -84,7 +85,89 @@ class JdbcSearchRepository(
         }
     }
 
+    override fun suggestUsernames(
+        viewerId: UUID,
+        prefix: String,
+    ): List<UsernameSuggestion> {
+        require(prefix.isNotBlank()) { "prefix must be non-blank" }
+        val pattern = escapeLike(prefix) + "%"
+        dataSource.connection.use { conn ->
+            conn.autoCommit = false
+            try {
+                conn.createStatement().use { st ->
+                    st.execute("SET LOCAL pg_trgm.similarity_threshold = 0.3")
+                }
+                val rows = mutableListOf<UsernameSuggestion>()
+                conn.prepareStatement(USERNAME_SUGGEST_QUERY).use { ps ->
+                    ps.setString(1, pattern) // WHERE LIKE
+                    ps.setString(2, prefix) // WHERE %
+                    ps.setObject(3, viewerId) // never the viewer's own row
+                    ps.setObject(4, viewerId) // user_blocks.blocker_id
+                    ps.setObject(5, viewerId) // user_blocks.blocked_id
+                    ps.setObject(6, viewerId) // follows.follower_id
+                    ps.setString(7, pattern) // ORDER BY prefix-first
+                    ps.setString(8, prefix) // ORDER BY similarity
+                    ps.executeQuery().use { rs ->
+                        while (rs.next()) {
+                            rows +=
+                                UsernameSuggestion(
+                                    userId = rs.getObject("id", UUID::class.java),
+                                    username = rs.getString("username"),
+                                    displayName = rs.getString("display_name"),
+                                    isPremium = rs.getBoolean("is_premium"),
+                                )
+                        }
+                    }
+                }
+                conn.commit()
+                return rows
+            } catch (t: Throwable) {
+                conn.rollback()
+                throw t
+            } finally {
+                conn.autoCommit = true
+            }
+        }
+    }
+
     companion object {
+        /** Escapes LIKE metacharacters (`_` is both a wildcard and a username character) for `ESCAPE '\'`. */
+        internal fun escapeLike(value: String): String = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+        // search-username-typeahead (design D3): escaped LIKE prefix OR pg_trgm similarity over
+        // visible_users, the canonical bidirectional block pair, and the SAME effective-private gate the
+        // post search applies to authors (follower exemption). The viewer's own row is excluded for EVERY
+        // viewer: returning it would differ only for a shadow-banned viewer (visible_users drops their row),
+        // a one-keystroke ban oracle (same rule as Following's no-self-arm, docs/05). Both predicates are
+        // served by users_username_trgm_idx (gin_trgm_ops supports LIKE and %). Prefix matches rank first.
+        internal val USERNAME_SUGGEST_QUERY: String =
+            """
+            SELECT u.id,
+                   u.username,
+                   u.display_name,
+                   (u.subscription_status = 'premium_active') AS is_premium
+              FROM visible_users u
+             WHERE (u.username LIKE ? ESCAPE '\' OR u.username % ?)
+               AND u.id <> ?
+               AND u.id NOT IN (
+                       SELECT blocked_id FROM user_blocks WHERE blocker_id = ?
+                   )
+               AND u.id NOT IN (
+                       SELECT blocker_id FROM user_blocks WHERE blocked_id = ?
+                   )
+               AND (
+                       NOT ${effectivePrivateSql("u")}
+                    OR EXISTS (
+                           SELECT 1 FROM follows f
+                            WHERE f.follower_id = ? AND f.followee_id = u.id
+                       )
+                   )
+             ORDER BY (u.username LIKE ? ESCAPE '\') DESC,
+                      similarity(u.username, ?) DESC,
+                      u.username
+             LIMIT ${SearchRepository.SUGGEST_LIMIT}
+            """.trimIndent()
+
         // Verbatim from docs/05-Implementation.md § Search Implementation — DO NOT paraphrase.
         // Any change here MUST also amend the canonical doc and the spec scenario. The private gate is the
         // shared effective-private fragment (grace term included, `profile-post-tabs` found-while fix).

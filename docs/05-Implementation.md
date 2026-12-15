@@ -1133,6 +1133,24 @@ LIMIT 20 OFFSET :offset;
 
 Rate: 60 queries/h per Premium user; Free rejects 403 + upsell paywall. On shadow-ban / unban / block / unblock the app invalidates any Redis search cache; the GIN index is auto-maintained.
 
+**Username typeahead** (`GET /api/v1/search/usernames?q=<prefix>`, `search-username-typeahead`; mirrors `JdbcSearchRepository.USERNAME_SUGGEST_QUERY`). The prefix is NFKC-normalized, trimmed, stripped of one leading `@` and lowercased, and must match `[a-z0-9_.]{2,60}` (else `400 invalid_query`). `:prefix_pattern` is the prefix with `\`, `%` and `_` escaped, plus `%`. Same `SET LOCAL pg_trgm.similarity_threshold = 0.3` pin; both predicates are served by `users_username_trgm_idx`.
+
+```sql
+SELECT u.id, u.username, u.display_name,
+       (u.subscription_status = 'premium_active') AS is_premium
+  FROM visible_users u
+ WHERE (u.username LIKE :prefix_pattern ESCAPE '\' OR u.username % :prefix)
+   AND u.id <> :viewer_id
+   AND u.id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = :viewer_id)
+   AND u.id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = :viewer_id)
+   AND (NOT <effectivePrivateSql("u")>
+        OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = :viewer_id AND f.followee_id = u.id))
+ ORDER BY (u.username LIKE :prefix_pattern ESCAPE '\') DESC, similarity(u.username, :prefix) DESC, u.username
+ LIMIT 5;
+```
+
+The viewer's own row is never returned, for any viewer: `visible_users` drops a shadow-banned viewer's row, so returning it to everyone else would make typing your own handle a ban check (the same reasoning as Following's missing self arm above). Same gates as search (kill switch `search_enabled` → Premium → rate limit), with its own bucket: 300/h per user, `{scope:rate_search_suggest}:{user:<uuid>}`, so typing never spends the 60/h search budget.
+
 ---
 
 ## Direct Messaging Implementation
@@ -1518,6 +1536,7 @@ Hash tag `{scope:<value>}` ensures same-scope keys land on the same Redis slot (
 | Report | 20/h |
 | Block/Unblock | 30/h |
 | Search (Premium) | 60/h |
+| Username typeahead (Premium, `GET /api/v1/search/usernames`) | 300/h sliding, `{scope:rate_search_suggest}:{user:<uuid>}`; separate from the search bucket |
 | Profile post list / liked list (`profile-post-tabs`) | no limit (operator decision 2026-12-06); not counted against the timeline-read budget |
 | Profile text save — failed attempts only (`profile-edit`) | 10/h sliding, `{scope:rate_profile_edit_fail}:{user:<uuid>}`; a committed save hands its slot back (anti-probing of the moderation lists) |
 | Image upload (Premium, Month 6+) | 50/day + 1/60 sec throttle |
@@ -1619,7 +1638,7 @@ WHERE u.deleted_at IS NULL
 **Own-content exception**: a banned user sees their own content normally. The exception is carried at the consuming layer (the views stay viewer-agnostic — views take no parameters):
 
 - **Repository own-content paths** that bypass the views with `WHERE author_id = current_user_id OR viewer_id = current_user_id` (e.g., the profile self read).
-- **Viewer-aware feed/engagement self arms** (`shadow-ban-feed-self-visibility`): the Nearby + Global timeline queries and the like/reply `resolveVisiblePost` literals carry a `UNION ALL` own-content arm over raw `posts` scoped to `author_id = :viewer AND deleted_at IS NULL`, and the reply-list query's `visible_users` join carries the author bypass `(vu.id IS NOT NULL OR pr.author_id = :viewer)` — so a shadow-banned author still sees and engages with their own posts while every other viewer sees nothing. Following deliberately has NO self arm (self-follow is impossible; own posts never appear there for anyone). Deliberately NOT self-visible: own soft-deleted posts (`deleted_at IS NULL` stays), the viewer-independent public counters (`reply_count`, `likes/count` — both keep their `visible_users` filter for everyone including the author), and search (`premium-search` pins the exclusion: discovery surface, not a self-archive).
+- **Viewer-aware feed/engagement self arms** (`shadow-ban-feed-self-visibility`): the Nearby + Global timeline queries and the like/reply `resolveVisiblePost` literals carry a `UNION ALL` own-content arm over raw `posts` scoped to `author_id = :viewer AND deleted_at IS NULL`, and the reply-list query's `visible_users` join carries the author bypass `(vu.id IS NOT NULL OR pr.author_id = :viewer)` — so a shadow-banned author still sees and engages with their own posts while every other viewer sees nothing. Following deliberately has NO self arm (self-follow is impossible; own posts never appear there for anyone). Deliberately NOT self-visible: own soft-deleted posts (`deleted_at IS NULL` stays), the viewer-independent public counters (`reply_count`, `likes/count` — both keep their `visible_users` filter for everyone including the author), and search (`premium-search` pins the exclusion: discovery surface, not a self-archive). The username typeahead goes further and never returns the viewer's own row for anyone, so typing your own handle cannot reveal a ban.
 
 `RawFromPostsRule` Detekt rule detects raw `FROM posts` / `FROM users` / `FROM post_replies` in business queries (allowed only in the Repository own-content path + admin module).
 

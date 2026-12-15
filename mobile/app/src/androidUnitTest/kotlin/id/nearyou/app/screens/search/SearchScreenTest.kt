@@ -1,14 +1,18 @@
 package id.nearyou.app.screens.search
 
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
@@ -20,8 +24,12 @@ import id.nearyou.app.billing.PremiumEntitlementSession
 import id.nearyou.app.billing.confirmedPremiumSession
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
+import id.nearyou.app.data.like.FakeLikeFlow
+import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
 import id.nearyou.app.data.post.PostDeleteRepository
+import id.nearyou.app.data.profile.FakeProfilePostsFlow
+import id.nearyou.app.data.profile.ProfilePostsFlow
 import id.nearyou.app.data.profile.SelfProfileCache
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
@@ -40,6 +48,7 @@ import id.nearyou.app.screens.paywall.FakePurchaseController
 import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.screens.routing.PaywallRoute
 import id.nearyou.app.screens.routing.PostDetailRoute
+import id.nearyou.app.screens.routing.ProfileRoute
 import id.nearyou.app.screens.routing.SearchRoute
 import id.nearyou.app.screens.routing.TestNavHost
 import id.nearyou.app.screens.username.FakeSelfUserIdProvider
@@ -47,7 +56,9 @@ import id.nearyou.app.screens.username.selfProfile
 import id.nearyou.app.search.FakeSearchFlow
 import id.nearyou.app.search.SearchFlow
 import id.nearyou.app.search.SearchOutcome
+import id.nearyou.app.search.UsernameSuggestOutcome
 import id.nearyou.app.search.fakeSearchHit
+import id.nearyou.app.search.fakeSuggestion
 import id.nearyou.app.theme.NearYouTheme
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.runner.RunWith
@@ -57,7 +68,9 @@ import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -79,6 +92,8 @@ private const val RATE_LIMIT_RESET = "Batas pencarian sudah direset. Coba cari l
 private const val DISABLED = "Pencarian sedang tidak tersedia. Coba lagi nanti."
 private const val SESSION_REDIRECT = "Mengalihkan ke halaman masuk…"
 private const val LOAD_MORE = "Lihat lebih banyak"
+private const val SUGGESTIONS_HEADER = "Pengguna" // search_suggestions_header
+private const val EMPTY_RESULTS_ADI = "Tidak ada hasil untuk 'adi'. Coba kata kunci lain."
 
 /**
  * Render + behavior coverage of `SearchScreen` via the Robolectric-backed CMP UI runner. Drives each
@@ -132,6 +147,9 @@ class SearchScreenTest {
                     // PurchaseController (Unavailable → the fail-soft Unconfigured state; the test asserts the
                     // route push, not paywall content). Unused by the screen-level tests, which never push it.
                     single<PurchaseController> { FakePurchaseController(OfferingsResult.Unavailable) }
+                    // A suggestion tap under the host pushes ProfileRoute, whose loaded screen injects these list seams.
+                    single<ProfilePostsFlow> { FakeProfilePostsFlow() }
+                    single<LikeFlow> { FakeLikeFlow() }
                     if (confirmedPurchase) single<PremiumEntitlementSession> { confirmedPremiumSession() }
                 },
             )
@@ -558,15 +576,17 @@ class SearchScreenTest {
         }
     }
 
-    // The username-autocomplete deferral (#252): typing renders only result cards — no typeahead, no extra fetch.
+    // #252: a username-shaped query with no matching users renders only the result cards — no empty block.
     @Test
-    fun typedQuery_rendersNoTypeahead_andOnlySearches() {
+    fun usernameQuery_withEmptySuggestions_rendersOnlyResultCards() {
         installKoin(SearchOutcome.Results(listOf(fakeSearchHit(postId = "p1"), fakeSearchHit(postId = "p2")), null))
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
-            submitQuery("kopi")
+            typeAndSettle("kopi")
             assertEquals(2, onAllNodesWithTag(SEARCH_RESULT_CARD_TAG).fetchSemanticsNodes().size, "only the hits render")
-            assertTrue(fake.calls.all { it.query == "kopi" }, "every fetch is the search itself: ${fake.calls}")
+            assertEquals(listOf("kopi"), fake.suggestedPrefixes, "one suggestion request, answered empty")
+            onAllNodesWithTag(SEARCH_SUGGESTIONS_TAG).assertCountEquals(0)
+            assertTrue(fake.calls.all { it.query == "kopi" }, "every post fetch is the search itself: ${fake.calls}")
             assertTrue(fake.resolvedIds.isEmpty(), "no other read is issued while typing")
         }
     }
@@ -582,6 +602,140 @@ class SearchScreenTest {
             waitForIdle()
             onNodeWithText(IDLE_PROMPT).assertExists()
             onNodeWithText("HALO_CARI").assertDoesNotExist()
+        }
+    }
+
+    // ---- #252 username typeahead ----
+
+    /** Type without submitting, then run the main looper past both debounces (300 ms suggestions, 500 ms posts):
+     *  the `delay`s sit on Robolectric's paused main looper, which compose's own idling never advances. */
+    private fun ComposeUiTest.typeAndSettle(query: String) {
+        onNodeWithTag(SEARCH_FIELD_TAG).performTextInput(query)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(600))
+        waitForIdle()
+    }
+
+    private fun twoSuggestions() =
+        UsernameSuggestOutcome.Suggestions(
+            listOf(
+                fakeSuggestion(userId = "uid-adi", username = "adi_kopi", displayName = "Adi Saputra", isPremium = true),
+                fakeSuggestion(userId = "uid-adinda", username = "adinda", displayName = "Adinda Putri"),
+            ),
+        )
+
+    @Test
+    fun suggestions_renderNameAndHandle_neverTheUserId() {
+        installKoin()
+        fake.suggestOutcome = twoSuggestions()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            typeAndSettle("adi")
+
+            assertEquals(listOf("adi"), fake.suggestedPrefixes, "one debounced request")
+            onNodeWithText(SUGGESTIONS_HEADER).assertExists()
+            onAllNodesWithTag(SEARCH_SUGGESTION_ROW_TAG).assertCountEquals(2)
+            onNodeWithText("Adi Saputra").assertExists()
+            onNodeWithText("@adi_kopi").assertExists()
+            onNodeWithText("@adinda").assertExists()
+            onAllNodesWithText("uid-", substring = true).assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun suggestionTap_opensTheProfileByUserId() {
+        installKoin()
+        fake.suggestOutcome = twoSuggestions()
+        val opened = mutableListOf<String>()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}, onOpenProfile = { opened += it }) } } }
+            typeAndSettle("adi")
+            onNodeWithText("Adinda Putri").performClick()
+            waitForIdle()
+        }
+        assertEquals(listOf("uid-adinda"), opened)
+    }
+
+    @Test
+    fun suggestions_hideBehindBlockingStates() {
+        listOf(
+            SearchOutcome.PremiumGate,
+            SearchOutcome.RateLimited(retryAfterSeconds = 60),
+            SearchOutcome.Disabled,
+            SearchOutcome.SessionExpired,
+        ).forEach { outcome ->
+            installKoin(firstOutcome = outcome)
+            fake.suggestOutcome = twoSuggestions()
+            runComposeUiTest {
+                setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+                typeAndSettle("adi")
+                // The 300 ms fetch lands before the 500 ms post search answers: a non-empty list is hidden.
+                assertEquals(listOf("adi"), fake.suggestedPrefixes, "$outcome")
+                onAllNodesWithTag(SEARCH_SUGGESTIONS_TAG).assertCountEquals(0)
+                onNodeWithText(SUGGESTIONS_HEADER).assertDoesNotExist()
+            }
+        }
+    }
+
+    @Test
+    fun suggestionTap_underHost_pushesTheProfileRoute() {
+        installKoin()
+        fake.suggestOutcome = twoSuggestions()
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(SearchRoute, onBackStack = { backStack = it }) } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(SEARCH_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
+            typeAndSettle("adi")
+            onNodeWithText("Adinda Putri").performClick()
+            waitUntil(timeoutMillis = 5_000) { backStack.last() is ProfileRoute }
+            assertEquals(ProfileRoute("uid-adinda"), backStack.last())
+            assertEquals(1, backStack.count { it is ProfileRoute }, "exactly one profile pushed")
+        }
+    }
+
+    @Test
+    fun suggestions_renderBesideAnEmptyPostResult() {
+        installKoin(firstOutcome = SearchOutcome.Results(emptyList(), null))
+        fake.suggestOutcome = UsernameSuggestOutcome.Suggestions(listOf(fakeSuggestion(username = "adi_kopi")))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            typeAndSettle("adi")
+            onNodeWithText(EMPTY_RESULTS_ADI).assertExists()
+            onAllNodesWithTag(SEARCH_SUGGESTION_ROW_TAG).assertCountEquals(1)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h480dp")
+    fun tallSuggestionBlock_isCappedAtHalfTheHeight_soTheRetryStaysReachable() {
+        installKoin(firstOutcome = SearchOutcome.NetworkError)
+        fake.suggestOutcome =
+            UsernameSuggestOutcome.Suggestions((1..5).map { fakeSuggestion(userId = "id-$it", username = "adi_$it") })
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            typeAndSettle("adi")
+            val block = onNodeWithTag(SEARCH_SUGGESTIONS_TAG).fetchSemanticsNode().size.height
+            val root = onRoot().fetchSemanticsNode().size.height
+            val field = onNodeWithTag(SEARCH_FIELD_TAG).fetchSemanticsNode()
+            // The content area starts at or below the field's bottom, so this bounds half of it from above.
+            // Uncapped, five ≥ 64 dp rows (> 320 dp) exceed half of the ~416 dp below the bar.
+            val contentAtMost = root - (field.positionInRoot.y + field.size.height)
+            assertTrue(block <= contentAtMost / 2, "block $block px must not exceed half of $contentAtMost px")
+            onAllNodesWithTag(SEARCH_SUGGESTION_ROW_TAG).assertCountEquals(5)
+            onNodeWithTag(SEARCH_RETRY_TAG).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun unavailableSuggestions_renderNoBlockAndNoError_besideResults() {
+        installKoin(firstOutcome = SearchOutcome.Results(listOf(fakeSearchHit(content = "HALO_SUGGEST")), null))
+        fake.suggestOutcome = UsernameSuggestOutcome.Unavailable
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            typeAndSettle("adi")
+            onNodeWithText("HALO_SUGGEST").assertExists()
+            onAllNodesWithTag(SEARCH_SUGGESTIONS_TAG).assertCountEquals(0)
+            onNodeWithText(ERROR_NETWORK).assertDoesNotExist()
+            assertEquals(listOf("adi"), fake.suggestedPrefixes)
         }
     }
 

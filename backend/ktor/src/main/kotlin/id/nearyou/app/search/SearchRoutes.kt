@@ -3,6 +3,7 @@ package id.nearyou.app.search
 import id.nearyou.app.auth.AUTH_PROVIDER_USER
 import id.nearyou.app.auth.UserPrincipal
 import id.nearyou.data.repository.SearchHit
+import id.nearyou.data.repository.UsernameSuggestion
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -43,6 +44,9 @@ import java.time.Instant
  * **Ordering** per `SearchService.search` kdoc: parse offset → auth (route-
  * level via `authenticate`) → length guard → kill switch → Premium gate →
  * rate limit → repository.
+ *
+ * `GET /api/v1/search/usernames?q=<prefix>` (`search-username-typeahead`) — up to 5 username suggestions.
+ * Same envelopes, plus `400 invalid_query` for a prefix that is not username-shaped; its own 300/h bucket.
  */
 fun Application.searchRoutes(service: SearchService) {
     routing {
@@ -114,9 +118,62 @@ fun Application.searchRoutes(service: SearchService) {
                     }
                 }
             }
+            get("/api/v1/search/usernames") {
+                val principal =
+                    call.principal<UserPrincipal>() ?: run {
+                        call.respond(HttpStatusCode.Unauthorized)
+                        return@get
+                    }
+                when (
+                    val result =
+                        service.suggestUsernames(
+                            viewerId = principal.userId,
+                            viewerSubscriptionStatus = principal.subscriptionStatus,
+                            query = call.parameters["q"] ?: "",
+                        )
+                ) {
+                    is SearchService.SuggestResult.Success ->
+                        call.respond(UsernameSuggestionsResponse(users = result.users.map { it.toDto() }))
+                    SearchService.SuggestResult.InvalidQuery ->
+                        call.respondText(INVALID_QUERY_BODY, ContentType.Application.Json, HttpStatusCode.BadRequest)
+                    SearchService.SuggestResult.KillSwitchActive ->
+                        call.respondText(SEARCH_DISABLED_BODY, ContentType.Application.Json, HttpStatusCode.ServiceUnavailable)
+                    SearchService.SuggestResult.PremiumRequired ->
+                        call.respondText(PREMIUM_REQUIRED_BODY, ContentType.Application.Json, HttpStatusCode.Forbidden)
+                    is SearchService.SuggestResult.RateLimited -> {
+                        call.response.header(HttpHeaders.RetryAfter, result.retryAfterSeconds.toString())
+                        call.respondText(RATE_LIMITED_BODY, ContentType.Application.Json, HttpStatusCode.TooManyRequests)
+                    }
+                }
+            }
         }
     }
 }
+
+/** `GET /api/v1/search/usernames` body — snake_case, like the rest of the search wire. */
+@Serializable
+data class UsernameSuggestionsResponse(
+    val users: List<UsernameSuggestionDto>,
+)
+
+@Serializable
+data class UsernameSuggestionDto(
+    @kotlinx.serialization.SerialName("user_id")
+    val userId: String,
+    val username: String,
+    @kotlinx.serialization.SerialName("display_name")
+    val displayName: String,
+    @kotlinx.serialization.SerialName("is_premium")
+    val isPremium: Boolean,
+)
+
+private fun UsernameSuggestion.toDto(): UsernameSuggestionDto =
+    UsernameSuggestionDto(
+        userId = userId.toString(),
+        username = username,
+        displayName = displayName,
+        isPremium = isPremium,
+    )
 
 @Serializable
 data class SearchResponse(
@@ -155,6 +212,7 @@ private fun SearchHit.toDto(): SearchResultDto =
 private fun Instant.toIsoString(): String = this.toString()
 
 private const val INVALID_QUERY_LENGTH_BODY = """{"error":"invalid_query_length"}"""
+private const val INVALID_QUERY_BODY = """{"error":"invalid_query"}"""
 private const val INVALID_OFFSET_BODY = """{"error":"invalid_offset"}"""
 private const val SEARCH_DISABLED_BODY = """{"error":"search_disabled"}"""
 private const val PREMIUM_REQUIRED_BODY = """{"error":"premium_required","upsell":true}"""

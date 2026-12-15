@@ -33,11 +33,16 @@ import java.util.UUID
  * is no analogue of the `ReportRateLimiter`'s 409-duplicate path. The
  * `releaseMostRecent` method is therefore exposed for symmetry but only used
  * by tests; the service never calls it.
+ *
+ * **Username typeahead** (`search-username-typeahead` design D4) reuses this class through
+ * [usernameSuggest]: its own bucket (`{scope:rate_search_suggest}:{user:<uuid>}`, 300 per rolling hour),
+ * so typing never spends the 60/h post-search budget. `bucketKey` picks the bucket.
  */
 class SearchRateLimiter(
     private val rateLimiter: RateLimiter = InMemoryRateLimiter(),
     val cap: Int = DEFAULT_CAP,
     val window: Duration = DEFAULT_WINDOW,
+    private val bucketKey: (UUID) -> String = Companion::keyFor,
 ) {
     /**
      * Attempt to claim one slot for [userId].
@@ -48,7 +53,7 @@ class SearchRateLimiter(
      * `RateLimiter.Outcome.RateLimited.retryAfterSeconds`).
      */
     fun tryAcquire(userId: UUID): Outcome {
-        val key = keyFor(userId)
+        val key = bucketKey(userId)
         return when (val outcome = rateLimiter.tryAcquire(userId, key, cap, window)) {
             is RateLimiter.Outcome.Allowed -> Outcome.Allowed(remaining = outcome.remaining)
             is RateLimiter.Outcome.RateLimited ->
@@ -63,7 +68,7 @@ class SearchRateLimiter(
      * release). Tests may use it to sandbox state across cases.
      */
     fun releaseMostRecent(userId: UUID) {
-        rateLimiter.releaseMostRecent(userId, keyFor(userId))
+        rateLimiter.releaseMostRecent(userId, bucketKey(userId))
     }
 
     sealed interface Outcome {
@@ -83,5 +88,16 @@ class SearchRateLimiter(
          * `backend/ktor/src/main/kotlin/id/nearyou/app/moderation/ReportRateLimiter.kt:92`.
          */
         fun keyFor(userId: UUID): String = "{scope:rate_search}:{user:$userId}"
+
+        /** Username-typeahead cap: ~5 typing pauses per searched name × the 60/h search cap. */
+        const val SUGGEST_CAP: Int = 300
+
+        /** The username-typeahead bucket — two hash-tag segments, `RedisHashTagRule`-conforming. */
+        fun suggestKeyFor(userId: UUID): String = "{scope:rate_search_suggest}:{user:$userId}"
+
+        /** The username-typeahead limiter: own bucket, [SUGGEST_CAP] per rolling hour (hourly Layer-2 —
+         *  exempt from `computeTTLToNextReset`, like search). */
+        fun usernameSuggest(rateLimiter: RateLimiter = InMemoryRateLimiter()): SearchRateLimiter =
+            SearchRateLimiter(rateLimiter, SUGGEST_CAP, DEFAULT_WINDOW, ::suggestKeyFor)
     }
 }

@@ -578,6 +578,8 @@
     <string name="search_rate_limit_reset">Batas pencarian sudah direset. Coba cari lagi.</string>
     <string name="search_disabled">Pencarian sedang tidak tersedia. Coba lagi nanti.</string>
     <string name="search_load_more">Lihat lebih banyak</string>
+    <!-- #252 username typeahead: the suggestion block label above the post results. -->
+    <string name="search_suggestions_header">Pengguna</string>
     <string name="search_icon_cd">Cari</string>
     <string name="search_clear_cd">Hapus pencarian</string>
     <string name="search_back_cd">Kembali</string>

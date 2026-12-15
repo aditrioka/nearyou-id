@@ -69,4 +69,18 @@ class SearchRepository(
             // Type only — never the post id / body / any PII.
             if (it == PostTargetResolution.Unavailable) diagnosticLog("search_post_resolve_unavailable")
         }
+
+    override suspend fun suggestUsernames(prefix: String): UsernameSuggestOutcome =
+        when (val result = apiClient.suggestUsernames(prefix)) {
+            is UsernameSuggestApiResult.Success -> UsernameSuggestOutcome.Suggestions(result.body.users)
+            // Status / exception type only — never the prefix.
+            is UsernameSuggestApiResult.HttpError -> {
+                diagnosticLog("search_suggest_unavailable: status=${result.status}")
+                UsernameSuggestOutcome.Unavailable
+            }
+            is UsernameSuggestApiResult.NetworkError -> {
+                diagnosticLog("search_suggest_network_error: ${result.cause::class.simpleName}")
+                UsernameSuggestOutcome.Unavailable
+            }
+        }
 }

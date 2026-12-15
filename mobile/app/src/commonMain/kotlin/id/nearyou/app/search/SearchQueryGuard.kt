@@ -43,6 +43,19 @@ object SearchQueryGuard {
         return builder.toString()
     }
 
+    private val USERNAME_PREFIX = Regex("^[a-z0-9_.]{2,60}$")
+
+    /**
+     * The typeahead prefix (mobile-search § username-prefix guard): trim, drop ONE leading `@`, lowercase,
+     * then accept only `^[a-z0-9_.]{2,60}$`. The server additionally NFKC-folds and stays authoritative.
+     */
+    fun usernamePrefix(query: String): String? =
+        query
+            .trim()
+            .removePrefix("@")
+            .lowercase()
+            .takeIf { USERNAME_PREFIX.matches(it) }
+
     /** Unicode code-point count (surrogate pairs counted once). */
     private fun codePointCount(value: String): Int {
         var count = 0

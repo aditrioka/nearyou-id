@@ -14,9 +14,13 @@ import kotlinx.coroutines.awaitCancellation
  * `resolvePostTarget` (the result-tap by-id read, #255) returns [resolutions]`[postId]` (default
  * [PostTargetResolution.Unavailable]), suspends first on [resolveGates]`[postId]` when one is set, throws
  * [resolveThrows] when set, and records every requested id in [resolvedIds].
+ *
+ * `suggestUsernames` (the typeahead, #252) records every prefix in [suggestedPrefixes], suspends first on
+ * [suggestGates]`[prefix]` when one is set, then returns [suggestOutcomes]`[prefix]` or [suggestOutcome].
  */
 class FakeSearchFlow(
-    private val firstOutcome: SearchOutcome = SearchOutcome.Results(emptyList(), null),
+    // A var so a test can change the server's answer mid-test (e.g. a rate limit that lifts).
+    var firstOutcome: SearchOutcome = SearchOutcome.Results(emptyList(), null),
     private val loadMoreOutcome: SearchOutcome? = null,
     private val suspendForever: Boolean = false,
 ) : SearchFlow {
@@ -29,6 +33,11 @@ class FakeSearchFlow(
     val resolveGates: MutableMap<String, CompletableDeferred<Unit>> = mutableMapOf()
     var resolveThrows: Throwable? = null
     val resolvedIds: MutableList<String> = mutableListOf()
+
+    var suggestOutcome: UsernameSuggestOutcome = UsernameSuggestOutcome.Suggestions(emptyList())
+    val suggestOutcomes: MutableMap<String, UsernameSuggestOutcome> = mutableMapOf()
+    val suggestGates: MutableMap<String, CompletableDeferred<Unit>> = mutableMapOf()
+    val suggestedPrefixes: MutableList<String> = mutableListOf()
 
     override suspend fun search(
         query: String,
@@ -45,7 +54,21 @@ class FakeSearchFlow(
         resolveThrows?.let { throw it }
         return resolutions[postId] ?: PostTargetResolution.Unavailable
     }
+
+    override suspend fun suggestUsernames(prefix: String): UsernameSuggestOutcome {
+        suggestedPrefixes += prefix
+        suggestGates[prefix]?.await()
+        return suggestOutcomes[prefix] ?: suggestOutcome
+    }
 }
+
+/** Shared fixture: one username suggestion as the wire carries it. */
+fun fakeSuggestion(
+    userId: String = "22222222-2222-2222-2222-222222222222",
+    username: String = "adi_kopi",
+    displayName: String = "Adi Saputra",
+    isPremium: Boolean = false,
+): UsernameSuggestionDto = UsernameSuggestionDto(userId = userId, username = username, displayName = displayName, isPremium = isPremium)
 
 /** Shared fixture: a fully-populated search hit (incl. the PII `authorId` + `rank`) for parsing /
  *  projection / render tests. */

@@ -10,7 +10,9 @@ import id.nearyou.app.search.FakeSearchFlow
 import id.nearyou.app.search.SearchFlow
 import id.nearyou.app.search.SearchOutcome
 import id.nearyou.app.search.SearchResultDto
+import id.nearyou.app.search.UsernameSuggestOutcome
 import id.nearyou.app.search.fakeSearchHit
+import id.nearyou.app.search.fakeSuggestion
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -103,6 +105,8 @@ class SearchViewModelTest {
                 }
 
                 override suspend fun resolvePostTarget(postId: String): PostTargetResolution = PostTargetResolution.Unavailable
+
+                override suspend fun suggestUsernames(prefix: String): UsernameSuggestOutcome = UsernameSuggestOutcome.Unavailable
             }
         val confirmed = MutableStateFlow(false)
         val vm = searchVm(flow, confirmed)
@@ -243,6 +247,8 @@ class SearchViewModelTest {
                 }
 
                 override suspend fun resolvePostTarget(postId: String): PostTargetResolution = PostTargetResolution.Unavailable
+
+                override suspend fun suggestUsernames(prefix: String): UsernameSuggestOutcome = UsernameSuggestOutcome.Unavailable
             }
         val vm = searchVm(flow)
 
@@ -709,5 +715,227 @@ class SearchViewModelTest {
                 deletedPostIds = setOf("p1"),
             )
         assertTrue(state is SearchUiState.EmptyResults)
+    }
+
+    // ---- #252 username typeahead: debounce, cancel-first, keep-previous, gates ----
+
+    private fun suggestions(vararg usernames: String) =
+        UsernameSuggestOutcome.Suggestions(usernames.map { fakeSuggestion(userId = "id-$it", username = it) })
+
+    private fun SearchViewModel.suggestionNames(): List<String> = uiState.value.suggestions.map { it.username }
+
+    @Test
+    fun rapidTyping_issuesOneSuggestionRequest_withTheNormalisedPrefix() {
+        val fake = FakeSearchFlow()
+        val vm = searchVm(fake)
+        vm.onQueryChange("@Ad")
+        scheduler.advanceTimeBy(200) // the "ad" debounce is pending, not fired
+        vm.onQueryChange("@AdI")
+        scheduler.advanceTimeBy(299)
+        assertEquals(emptyList(), fake.suggestedPrefixes, "nothing before the 300 ms window")
+        scheduler.advanceUntilIdle()
+
+        assertEquals(listOf("adi"), fake.suggestedPrefixes, "one request, the prefix not the raw query")
+    }
+
+    @Test
+    fun staleSuggestionAnswer_neverOverwritesTheNewerQuery() {
+        val gate = CompletableDeferred<Unit>()
+        val fake = FakeSearchFlow()
+        fake.suggestGates["ad"] = gate
+        fake.suggestOutcomes["ad"] = suggestions("ad_old")
+        fake.suggestOutcomes["adz"] = suggestions("adz_new")
+        val vm = searchVm(fake)
+        vm.onQueryChange("ad")
+        scheduler.advanceTimeBy(301)
+        assertEquals(listOf("ad"), fake.suggestedPrefixes, "the ad fetch is in flight")
+
+        vm.onQueryChange("adz")
+        gate.complete(Unit)
+        scheduler.runCurrent()
+        assertEquals(emptyList(), vm.suggestionNames(), "the cancelled ad answer never commits")
+        scheduler.advanceUntilIdle()
+
+        assertEquals(listOf("ad", "adz"), fake.suggestedPrefixes)
+        assertEquals(listOf("adz_new"), vm.suggestionNames(), "the stale ad answer is discarded")
+    }
+
+    @Test
+    fun previousSuggestions_stayUntilTheNextAnswerReplacesThem() {
+        val gate = CompletableDeferred<Unit>()
+        val fake = FakeSearchFlow()
+        fake.suggestOutcomes["adi"] = suggestions("adi_a")
+        fake.suggestOutcomes["adin"] = suggestions("adin_b")
+        fake.suggestGates["adin"] = gate
+        val vm = searchVm(fake)
+        vm.onQueryChange("adi")
+        scheduler.advanceUntilIdle()
+        assertEquals(listOf("adi_a"), vm.suggestionNames())
+
+        vm.onQueryChange("adin")
+        assertEquals(listOf("adi_a"), vm.suggestionNames(), "kept during the debounce")
+        scheduler.advanceTimeBy(301)
+        assertEquals(listOf("adi_a"), vm.suggestionNames(), "kept while the adin fetch is in flight")
+
+        gate.complete(Unit)
+        scheduler.advanceUntilIdle()
+        assertEquals(listOf("adin_b"), vm.suggestionNames())
+    }
+
+    @Test
+    fun clearingTheField_clearsSuggestions_withoutARequest() {
+        val fake = FakeSearchFlow()
+        fake.suggestOutcome = suggestions("adi_a")
+        val vm = searchVm(fake)
+        vm.onQueryChange("adi")
+        scheduler.advanceUntilIdle()
+        assertEquals(listOf("adi_a"), vm.suggestionNames())
+
+        vm.onQueryChange("")
+        scheduler.advanceUntilIdle()
+
+        assertEquals(emptyList(), vm.uiState.value.suggestions)
+        assertEquals(listOf("adi"), fake.suggestedPrefixes, "the clear issues no request")
+    }
+
+    @Test
+    fun nonUsernameQuery_searchesPosts_butIssuesNoSuggestionRequest_andClearsTheList() {
+        val fake = FakeSearchFlow()
+        fake.suggestOutcome = suggestions("adi_a")
+        val vm = searchVm(fake)
+        vm.onQueryChange("adi")
+        scheduler.advanceUntilIdle()
+
+        vm.onQueryChange("makan siang")
+        assertEquals(emptyList(), vm.uiState.value.suggestions, "cleared at once, not after the debounce")
+        scheduler.advanceUntilIdle()
+
+        assertTrue(fake.calls.any { it.query == "makan siang" }, "the post search still runs: ${fake.calls}")
+        assertEquals(listOf("adi"), fake.suggestedPrefixes)
+    }
+
+    @Test
+    fun knownFreeViewer_issuesNoSuggestionRequest() {
+        val fake = FakeSearchFlow(SearchOutcome.PremiumGate)
+        val vm = searchVm(fake, profile = freeProfile())
+        vm.onQueryChange("adi")
+        scheduler.advanceUntilIdle()
+
+        assertEquals(emptyList(), fake.suggestedPrefixes)
+        assertEquals(emptyList(), vm.uiState.value.suggestions)
+    }
+
+    @Test
+    fun knownFreeViewer_getsSuggestions_onceThePostSearchProvesPremium() {
+        // e.g. premium_billing_retry: the profile read says Free, the server still admits the search.
+        val fake = FakeSearchFlow(SearchOutcome.Results(listOf(fakeSearchHit()), 20))
+        fake.suggestOutcome = suggestions("adi_a")
+        val vm = searchVm(fake, profile = freeProfile())
+        vm.onQueryChange("adi")
+        scheduler.advanceUntilIdle()
+
+        assertEquals(listOf("adi"), fake.suggestedPrefixes, "fetched once, without another keystroke")
+        assertEquals(listOf("adi_a"), vm.suggestionNames())
+
+        // The deferral is spent: later first pages and the next page never refetch.
+        vm.onSubmit()
+        scheduler.advanceUntilIdle()
+        vm.retry()
+        scheduler.advanceUntilIdle()
+        vm.loadMore()
+        scheduler.advanceUntilIdle()
+        assertEquals(listOf("adi"), fake.suggestedPrefixes, "submit / retry / loadMore issue no further fetch")
+    }
+
+    @Test
+    fun rateLimitedPostSearch_pausesSuggestions_untilAResultsAnswer() {
+        val fake = FakeSearchFlow(SearchOutcome.RateLimited(retryAfterSeconds = 60))
+        fake.suggestOutcome = suggestions("adi_a")
+        val vm = searchVm(fake)
+        vm.onQueryChange("kopi")
+        scheduler.advanceUntilIdle()
+        fake.suggestedPrefixes.clear()
+
+        vm.onQueryChange("adi")
+        scheduler.advanceUntilIdle()
+        assertEquals(emptyList(), fake.suggestedPrefixes, "no slot spent on a block the rate limit hides")
+        assertEquals(emptyList(), vm.uiState.value.suggestions)
+
+        fake.firstOutcome = SearchOutcome.Results(listOf(fakeSearchHit()), null)
+        vm.retry()
+        scheduler.advanceUntilIdle()
+        assertEquals(listOf("adi"), fake.suggestedPrefixes, "the lifted limit fetches them once")
+        assertEquals(listOf("adi_a"), vm.suggestionNames())
+
+        vm.retry()
+        scheduler.advanceUntilIdle()
+        assertEquals(listOf("adi"), fake.suggestedPrefixes, "a later Results does not refetch")
+    }
+
+    @Test
+    fun clearingDuringTheDebounce_cancelsThePendingSuggestionRequest() {
+        val fake = FakeSearchFlow()
+        fake.suggestOutcome = suggestions("adi_a")
+        val vm = searchVm(fake)
+        vm.onQueryChange("adi")
+        scheduler.advanceTimeBy(100)
+        vm.onQueryChange("")
+        scheduler.advanceUntilIdle()
+
+        assertEquals(emptyList(), fake.suggestedPrefixes, "the pending adi fetch never fires")
+        assertEquals(emptyList(), vm.uiState.value.suggestions)
+    }
+
+    @Test
+    fun confirmedPurchase_fetchesSuggestionsForTheCurrentQuery() {
+        val fake = FakeSearchFlow(SearchOutcome.PremiumGate)
+        fake.suggestOutcome = UsernameSuggestOutcome.Unavailable
+        val confirmed = MutableStateFlow(false)
+        val vm = searchVm(fake, confirmed, selfId = null)
+        vm.onQueryChange("adi")
+        scheduler.advanceUntilIdle()
+        assertEquals(listOf("adi"), fake.suggestedPrefixes)
+
+        fake.firstOutcome = SearchOutcome.Results(listOf(fakeSearchHit()), null)
+        fake.suggestOutcome = suggestions("adi_a")
+        confirmed.value = true
+        scheduler.advanceUntilIdle()
+
+        assertEquals(listOf("adi", "adi"), fake.suggestedPrefixes, "one fetch after the purchase")
+        assertEquals(listOf("adi_a"), vm.suggestionNames())
+    }
+
+    @Test
+    fun submitRetryLoadMoreAndTap_neverTouchSuggestions() {
+        val fake = FakeSearchFlow(SearchOutcome.Results(listOf(fakeSearchHit(postId = "p1")), 20))
+        fake.suggestOutcome = suggestions("adi_a")
+        val vm = searchVm(fake)
+        vm.onQueryChange("adi")
+        scheduler.advanceUntilIdle()
+        assertEquals(1, fake.suggestedPrefixes.size)
+
+        vm.onSubmit()
+        scheduler.advanceUntilIdle()
+        vm.retry()
+        scheduler.advanceUntilIdle()
+        vm.loadMore()
+        scheduler.advanceUntilIdle()
+        vm.onResultTap((vm.surface() as SearchUiState.Results).hits.first())
+        scheduler.advanceUntilIdle()
+
+        assertEquals(1, fake.suggestedPrefixes.size, "no extra suggestion request")
+        assertEquals(listOf("adi_a"), vm.suggestionNames(), "the list survives them")
+    }
+
+    @Test
+    fun unavailableSuggestions_renderNoBlock_andLeaveThePostSearchAlone() {
+        val fake = FakeSearchFlow(SearchOutcome.Results(listOf(fakeSearchHit()), null))
+        fake.suggestOutcome = UsernameSuggestOutcome.Unavailable
+        val vm = searchVm(fake)
+        vm.onQueryChange("adi")
+        scheduler.advanceUntilIdle()
+
+        assertEquals(emptyList(), vm.uiState.value.suggestions)
+        assertTrue(vm.surface() is SearchUiState.Results)
     }
 }
