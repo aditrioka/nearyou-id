@@ -1,0 +1,177 @@
+## ADDED Requirements
+
+### Requirement: The guest home is the first screen without a session
+
+The app SHALL provide a `@Serializable` `GuestHomeRoute` (registered in `AppNavSerialization.kt`) mapped to `GuestHomeScreen` (`screens/guest/`). It is the cold-start destination when no session is stored (`mobile-auth-signin` § "RootRouterScreen routes based on token presence").
+
+The guest home SHALL look like the signed-in home: the brand top bar with the chat and search actions, the Sekitar / Mengikuti / Global tab row, the feed, the composer button, and the Beranda / Notifikasi / Profil bottom bar. **Global** and **Beranda** are selected and stay selected; no gated tap changes the selection. The chrome SHALL reuse the shell's composables rather than copy them.
+
+While the guest home is shown, the app MUST NOT register a push token, read notifications, load ads, request location or notification permission, or call any endpoint other than the two guest endpoints.
+
+`GuestHomeRoute` SHALL count as an auth route for post-re-auth destination capture: it is never captured or restored.
+
+#### Scenario: First open shows Global
+
+- **GIVEN** no stored session
+- **WHEN** the app starts
+- **THEN** the guest home is shown with Global and Beranda selected AND the guest feed loads without any tap
+
+#### Scenario: No authenticated side effects
+
+- **GIVEN** the guest home is shown
+- **THEN** the push registrar, notifications flow, ad provider and permission controllers receive no call
+
+#### Scenario: Route survives process death
+
+- **WHEN** a back stack holding `GuestHomeRoute` is serialized and restored
+- **THEN** the restored stack equals the original
+
+#### Scenario: Route is never captured for re-auth
+
+- **WHEN** a terminal session expiry is handled while `GuestHomeRoute` is on top
+- **THEN** no destination is captured
+
+### Requirement: Guest feed states
+
+The guest feed SHALL be loaded by an entry-scoped `GuestFeedViewModel` that exposes one state, and SHALL map every fetch result to exactly one of:
+
+| State | Cause | Shown |
+|---|---|---|
+| Loading | First load | The shared loading skeleton |
+| Content | Posts returned | Post cards plus the end-of-feed login button |
+| Empty | No posts | An empty message |
+| Limit reached | `upsell.hard = true` | `timeline_limit_hard` plus a login button |
+| Network limited | HTTP 429 on session issuance | "Terlalu banyak permintaan dari jaringan ini, coba WiFi lain atau login" plus retry and login buttons |
+| Error | Anything else (no connection, 5xx, unreadable body) | The connection message plus retry |
+
+Pull-to-refresh SHALL work from every state except Loading, SHALL keep the current content visible while it runs, and SHALL never show two progress indicators. Returning from the sign-in screen SHALL NOT reload the feed.
+
+Cards SHALL be the shared `mobile-post-card` in `PostFeedList`, without a kebab, a send action, or ads. Like SHALL render as not liked.
+
+#### Scenario: Each result maps to one state
+
+- **WHEN** the flow returns in turn posts, no posts, the hourly cap, a 429, and a transport failure
+- **THEN** the state is Content, Empty, Limit reached, Network limited, and Error respectively
+
+#### Scenario: End-of-feed login button
+
+- **GIVEN** a loaded feed
+- **WHEN** the guest scrolls past the last post
+- **THEN** a button labelled "Login untuk lihat lebih banyak" is shown AND tapping it opens the sign-in screen
+
+#### Scenario: Limit and network states offer login
+
+- **WHEN** the Limit reached or Network limited state is shown
+- **THEN** a login button is shown AND it opens the sign-in screen
+
+#### Scenario: Refresh keeps content
+
+- **GIVEN** a loaded feed
+- **WHEN** the guest pulls to refresh
+- **THEN** the posts stay visible until the new result arrives AND only the refresh indicator is shown
+
+#### Scenario: Retry from an error
+
+- **GIVEN** the Error state
+- **WHEN** the guest taps retry and the next load succeeds
+- **THEN** the feed shows Content
+
+#### Scenario: Cards offer no account-only menus
+
+- **WHEN** the guest feed renders posts
+- **THEN** no kebab, send action or ad is rendered
+
+#### Scenario: Back from sign-in keeps the feed
+
+- **GIVEN** a loaded feed
+- **WHEN** the guest opens the sign-in screen and goes back
+- **THEN** the same posts are shown AND no new request is made
+
+### Requirement: Actions that need an account open the login wall
+
+Each action below SHALL open one modal bottom sheet and SHALL do nothing else: no request, no navigation, no change of tab or section. The sheet title SHALL name the action and come from its own string resource.
+
+| Action | Trigger |
+|---|---|
+| Nearby feed | Sekitar tab |
+| Following feed | Mengikuti tab |
+| Like | Like control on a card |
+| Reply | Reply control on a card |
+| Open post | Card body |
+| Open profile | Author identity on a card |
+| Create post | Composer button |
+| Chat | Chat action in the top bar |
+| Search | Search action in the top bar |
+| Notifications | Notifikasi section |
+| Own profile | Profil section |
+
+The sheet SHALL have a primary button that opens the sign-in screen and a secondary button that closes the sheet. Dismissing it by swipe, scrim tap or system back SHALL behave like the secondary button. The guest stays where they were in the feed.
+
+#### Scenario: Every gated action opens the sheet with its own title
+
+- **WHEN** each trigger in the table is tapped in turn
+- **THEN** the sheet opens with the title for that action AND no two actions share a title
+
+#### Scenario: Gated tabs and sections do not change selection
+
+- **WHEN** the guest taps Sekitar, Mengikuti, Notifikasi or Profil and closes the sheet
+- **THEN** Global and Beranda are still selected AND no request was made
+
+#### Scenario: Closing the sheet
+
+- **WHEN** the guest taps the secondary button
+- **THEN** the sheet closes AND the feed keeps its posts and scroll position
+
+#### Scenario: Continuing to sign in
+
+- **WHEN** the guest taps the primary button
+- **THEN** the sheet closes AND the sign-in screen opens on top of the guest home
+
+#### Scenario: The open sheet survives recreation
+
+- **GIVEN** the sheet is open for an action
+- **WHEN** the activity is recreated
+- **THEN** the sheet is open with the same title
+
+### Requirement: Guest token lifecycle on the device
+
+The app SHALL request a guest token only when it has none, SHALL send it as `Authorization: Guest <token>` on guest feed requests only, and SHALL persist it so that a restart reuses it. The token MUST NOT be stored in `SecureTokenStore`, MUST NOT be logged, and MUST NOT be sent to any other endpoint.
+
+When the guest feed answers HTTP 401, the app SHALL drop the stored token, request one new token, and retry the feed once. A second 401 SHALL map to the Error state. A guest 401 MUST NOT trigger session invalidation or the session-expired notice.
+
+Guest requests SHALL go through an HTTP client without the account bearer plugin.
+
+#### Scenario: Token is requested once and reused
+
+- **GIVEN** no stored guest token
+- **WHEN** the feed is loaded twice
+- **THEN** one session request and two feed requests are sent, both with the same token
+
+#### Scenario: Token survives a restart
+
+- **GIVEN** a stored guest token
+- **WHEN** a new repository instance loads the feed
+- **THEN** no session request is sent
+
+#### Scenario: Expired token is replaced once
+
+- **GIVEN** a stored token that the server rejects with 401
+- **WHEN** the feed is loaded
+- **THEN** the app requests one new token, retries once, and stores the new token
+
+#### Scenario: Repeated 401 does not loop
+
+- **GIVEN** a server that answers every guest feed request with 401
+- **WHEN** the feed is loaded
+- **THEN** exactly one session request and two feed requests are sent AND the state is Error AND no session-expired notice is shown
+
+#### Scenario: Issuance limit
+
+- **GIVEN** no stored token AND a server that answers the session request with 429
+- **WHEN** the feed is loaded
+- **THEN** no feed request is sent AND the state is Network limited
+
+#### Scenario: No account token on guest calls
+
+- **WHEN** a guest request is sent
+- **THEN** its `Authorization` header is absent (session) or starts with `Guest ` (feed), never `Bearer `
