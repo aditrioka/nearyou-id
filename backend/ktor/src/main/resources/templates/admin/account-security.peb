@@ -1,0 +1,12 @@
+{% extends "layout.peb" %}
+
+{% block title %}Account security — NearYouID{% endblock %}
+
+{% block content %}
+{# admin-account-security (mockup frame 14): the signed-in admin's own passkeys
+   and live sessions. Everything lives in the swapped fragment. #}
+<h2>Account security</h2>
+<p class="pg-sub">How you sign in to this panel, and where you are signed in now</p>
+
+{% include "account-security-content.peb" %}
+{% endblock %}

@@ -3,7 +3,7 @@ package id.nearyou.app.admin.auth
 import ch.qos.logback.classic.Level
 import com.zaxxer.hikari.HikariDataSource
 import id.nearyou.app.admin.ADMIN_SECURITY_HEADERS
-import id.nearyou.app.admin.toEndpoint
+import id.nearyou.app.admin.adminEndpoints
 import id.nearyou.app.common.ClientIpAttributeKey
 import id.nearyou.app.common.ClientIpExtractorPlugin
 import id.nearyou.app.common.ORIGIN_VERIFY_HEADER
@@ -36,11 +36,8 @@ import io.ktor.http.formUrlEncode
 import io.ktor.server.application.createApplicationPlugin
 import io.ktor.server.application.hooks.CallSetup
 import io.ktor.server.application.install
-import io.ktor.server.application.plugin
 import io.ktor.server.response.respondText
-import io.ktor.server.routing.RoutingRoot
 import io.ktor.server.routing.get
-import io.ktor.server.routing.getAllRoutes
 import io.ktor.server.routing.routing
 import java.time.Duration
 import java.time.Instant
@@ -83,10 +80,7 @@ class AdminIpAllowlistGuardTest : StringSpec({
         val token = AdminAuthTestSupport.seedSession(dataSource, seedAdmin().id)
         AdminAuthTestSupport.withAdminApp(dataSource, ipAllowlist = allow("203.0.113.0/24")) { client ->
             startApplication()
-            val endpoints =
-                application.plugin(RoutingRoot).getAllRoutes()
-                    .map { it.toEndpoint() }
-                    .filter { it.template == "/admin" || it.template.startsWith("/admin/") }
+            val endpoints = application.adminEndpoints()
             endpoints.map { it.key } shouldContainAll
                 listOf(
                     "GET /admin",

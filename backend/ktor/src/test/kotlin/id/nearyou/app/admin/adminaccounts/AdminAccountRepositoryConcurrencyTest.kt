@@ -110,6 +110,7 @@ class AdminAccountRepositoryConcurrencyTest : StringSpec({
     /** Every owner write by [actorId] is refused under the lock and changes nothing. */
     fun assertCannotWrite(actorId: UUID) {
         val target = AdminAuthTestSupport.seedAdmin(ds, role = "moderator").id.also { seeded += it }
+        val cookie = AdminAuthTestSupport.seedSession(ds, target)
         val gone = AdminAuthTestSupport.seedAdmin(ds, role = "moderator", isActive = false).id.also { seeded += it }
         val email = "stale+${UUID.randomUUID().toString().take(8)}@nearyou.id"
         repo.create(email, "Stale", "moderator", "placeholder", EnrollmentTokens.mint().hash, actor(actorId)) shouldBe
@@ -117,6 +118,7 @@ class AdminAccountRepositoryConcurrencyTest : StringSpec({
         repo.deactivate(target, actor(actorId)) shouldBe MutationOutcome.ActorNotOwner
         repo.reactivate(gone, actor(actorId)) shouldBe MutationOutcome.ActorNotOwner
         repo.changeRole(target, "read_only", actor(actorId)) shouldBe MutationOutcome.ActorNotOwner
+        repo.signOutEverywhere(target, actor(actorId)) shouldBe MutationOutcome.ActorNotOwner
         repo.reissueEnrollment(target, EnrollmentTokens.mint().hash, actor(actorId)) shouldBe ReissueOutcome.ActorNotOwner
         AdminAccountTestSupport.idByEmail(ds, email).shouldBeNull()
         with(AdminAccountTestSupport.account(ds, target)!!) {
@@ -124,6 +126,7 @@ class AdminAccountRepositoryConcurrencyTest : StringSpec({
             role shouldBe "moderator"
         }
         AdminAccountTestSupport.account(ds, gone)!!.isActive shouldBe false
+        AdminAccountTestSupport.revokedAt(ds, cookie).shouldBeNull()
         AdminAccountTestSupport.accountActionCount(ds, actorId) shouldBe 0
     }
 

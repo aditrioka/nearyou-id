@@ -19,7 +19,7 @@
 <div class="tbl-wrap">
 <table class="tbl">
     <thead>
-        <tr><th>Admin</th><th>Role</th><th>Status</th><th>Created (UTC)</th><th>Last sign-in (UTC)</th><th>Sessions</th><th>Actions</th></tr>
+        <tr><th>Admin</th><th>Role</th><th>Status</th><th>Created (UTC)</th><th>Last sign-in (UTC)</th><th>Passkeys</th><th>Sessions</th><th>Actions</th></tr>
     </thead>
     <tbody>
     {% for row in rows %}
@@ -29,6 +29,7 @@
             <td><span class="st {{ row.statusClass }}">{{ row.status }}</span></td>
             <td>{{ row.createdAt }}</td>
             <td>{{ row.lastSignInAt }}</td>
+            <td>{{ row.passkeys }}</td>
             <td>{{ row.liveSessions }}</td>
             <td>
             {% if row.isLastOwner %}
@@ -57,6 +58,14 @@
                       hx-confirm="Issue a new enrollment link for {{ row.email }}? The previous link stops working.">
                     <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
                     <button type="submit" class="btn tonal sm">Re-issue link</button>
+                </form>
+                {% endif %}
+                {% if row.canSignOut %}
+                <form action="{{ row.signOutAction }}" method="POST"
+                      hx-post="{{ row.signOutAction }}" hx-target="#admin-accounts-table" hx-swap="outerHTML"
+                      hx-confirm="Sign {{ row.email }} out everywhere? Every browser they use must sign in again.">
+                    <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
+                    <button type="submit" class="btn tonal sm">Sign out everywhere</button>
                 </form>
                 {% endif %}
                 <form action="{{ row.deactivateAction }}" method="POST"

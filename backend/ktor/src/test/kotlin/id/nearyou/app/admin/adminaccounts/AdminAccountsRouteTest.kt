@@ -3,6 +3,8 @@ package id.nearyou.app.admin.adminaccounts
 import com.zaxxer.hikari.HikariDataSource
 import id.nearyou.app.admin.ADMIN_TS_FORMAT
 import id.nearyou.app.admin.SuspensionUnbanWorker
+import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.seedPasskey
+import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.storedPasskeys
 import id.nearyou.app.admin.adminaccounts.AdminAccountTestSupport.ENROLL_LINK
 import id.nearyou.app.admin.adminaccounts.AdminAccountTestSupport.withOnlyOwners
 import id.nearyou.app.admin.auth.AdminAuthProvider
@@ -111,6 +113,18 @@ class AdminAccountsRouteTest : StringSpec({
             setBody((if (csrf) fields + ("_csrf" to AdminAuthTestSupport.csrfFor(token)) else fields).formUrlEncode())
         }
 
+    suspend fun HttpClient.signIn(admin: AdminAuthTestSupport.SeededAdmin): HttpResponse =
+        post("/admin/login") {
+            contentType(ContentType.Application.FormUrlEncoded)
+            setBody(
+                listOf(
+                    AdminLoginRoutes.FORM_EMAIL to admin.email,
+                    AdminLoginRoutes.FORM_PASSWORD to admin.password,
+                    AdminLoginRoutes.FORM_TOTP to AdminAuthTestSupport.currentTotpCode(admin.totpSecret!!),
+                ).formUrlEncode(),
+            )
+        }
+
     fun create(
         email: String,
         role: String = "moderator",
@@ -187,6 +201,26 @@ class AdminAccountsRouteTest : StringSpec({
         AdminAuthTestSupport.seedSession(ds, a.id, lastActiveAt = Instant.now().minus(31, ChronoUnit.MINUTES))
         AdminAuthTestSupport.withAdminApp(ds) { client ->
             rowOf(client.page(token).bodyAsText(), a.email) shouldContain "<td>1</td>"
+        }
+    }
+
+    "the passkey count shows, and Sign out everywhere only where another admin has a live session" {
+        val (owner, token) = ownerSession()
+        seedPasskey(ds, owner.id)
+        val a = seed()
+        repeat(2) { seedPasskey(ds, a.id) }
+        session(a.id)
+        val signedOut = seed()
+        val waiting = pending()
+        AdminAuthTestSupport.withAdminApp(ds) { client ->
+            val body = client.page(token).bodyAsText()
+            val row = rowOf(body, a.email)
+            row shouldContain Regex("<td>2</td>\\s*<td>1</td>")
+            row shouldContain "$PATH/${a.id}/revoke-sessions"
+            row shouldContain "Sign out everywhere"
+            for (other in listOf(owner, signedOut, waiting.admin)) {
+                withClue(other.email) { rowOf(body, other.email) shouldNotContain "revoke-sessions" }
+            }
         }
     }
 
@@ -317,6 +351,7 @@ class AdminAccountsRouteTest : StringSpec({
                     "$PATH/${target.id}/deactivate" to emptyList(),
                     "$PATH/${target.id}/reactivate" to emptyList(),
                     "$PATH/${target.id}/role" to listOf("role" to "admin"),
+                    "$PATH/${target.id}/revoke-sessions" to emptyList(),
                 )
             for ((path, fields) in posts) {
                 withClue(path) { client.form(path, token, fields).status shouldBe HttpStatusCode.Forbidden }
@@ -341,7 +376,7 @@ class AdminAccountsRouteTest : StringSpec({
     "a malformed id is a 400" {
         val (owner, token) = ownerSession()
         AdminAuthTestSupport.withAdminApp(ds) { client ->
-            for (action in listOf("deactivate", "reactivate", "reissue-enrollment")) {
+            for (action in listOf("deactivate", "reactivate", "reissue-enrollment", "revoke-sessions")) {
                 client.form("$PATH/not-a-uuid/$action", token).status shouldBe HttpStatusCode.BadRequest
             }
             client.form("$PATH/not-a-uuid/role", token, listOf("role" to "admin")).status shouldBe HttpStatusCode.BadRequest
@@ -515,17 +550,7 @@ class AdminAccountsRouteTest : StringSpec({
             client.get("/admin/") { header(HttpHeaders.Cookie, "${AdminAuthProvider.COOKIE_NAME}=$cookie") }.status shouldBe
                 HttpStatusCode.Found
 
-            val login =
-                client.post("/admin/login") {
-                    contentType(ContentType.Application.FormUrlEncoded)
-                    setBody(
-                        listOf(
-                            AdminLoginRoutes.FORM_EMAIL to mod.email,
-                            AdminLoginRoutes.FORM_PASSWORD to mod.password,
-                            AdminLoginRoutes.FORM_TOTP to AdminAuthTestSupport.currentTotpCode(mod.totpSecret!!),
-                        ).formUrlEncode(),
-                    )
-                }
+            val login = client.signIn(mod)
             login.status shouldBe HttpStatusCode.SeeOther
             login.headers[HttpHeaders.Location] shouldBe "/admin/"
         }
@@ -536,6 +561,57 @@ class AdminAccountsRouteTest : StringSpec({
         audit[0].afterState!! shouldContain "\"is_active\": false"
         audit[0].afterState!! shouldContain "\"sessions_revoked\": 1"
         AdminAccountTestSupport.adminCount(ds) shouldBe count
+    }
+
+    "signing out everywhere ends every session and changes nothing else" {
+        val (owner, token) = ownerSession()
+        val mod = seed()
+        seedPasskey(ds, mod.id)
+        val before = AdminAccountTestSupport.account(ds, mod.id)!!
+        val cookies = List(3) { session(mod.id) }
+        AdminAuthTestSupport.withAdminApp(ds) { client ->
+            val res = client.form("$PATH/${mod.id}/revoke-sessions", token)
+            res.status shouldBe HttpStatusCode.OK
+            res.bodyAsText() shouldContain "Every session of that admin was signed out"
+            for (cookie in cookies) {
+                val kicked = client.get("/admin/") { header(HttpHeaders.Cookie, "${AdminAuthProvider.COOKIE_NAME}=$cookie") }
+                kicked.status shouldBe HttpStatusCode.Found
+                kicked.headers[HttpHeaders.Location] shouldBe "/admin/login"
+            }
+            // A second click finds nothing to revoke.
+            client.form("$PATH/${mod.id}/revoke-sessions", token).bodyAsText() shouldContain "no session to sign out"
+        }
+        with(AdminAccountTestSupport.account(ds, mod.id)!!) {
+            isActive shouldBe true
+            role shouldBe before.role
+            totpSecretEncrypted.shouldNotBeNull().toList() shouldBe before.totpSecretEncrypted.shouldNotBeNull().toList()
+        }
+        storedPasskeys(ds, mod.id) shouldHaveSize 1
+        val audit = AdminAccountTestSupport.auditRowsFor(ds, mod.id).single()
+        audit.actionType shouldBe "admin_account_sessions_revoked"
+        audit.adminId shouldBe owner.id
+        audit.afterState!! shouldContain "\"sessions_revoked\": 3"
+    }
+
+    "an admin signed out everywhere can sign in again" {
+        val (_, token) = ownerSession()
+        val mod = seed()
+        session(mod.id)
+        AdminAuthTestSupport.withAdminApp(ds) { client ->
+            client.form("$PATH/${mod.id}/revoke-sessions", token).status shouldBe HttpStatusCode.OK
+            client.signIn(mod).headers[HttpHeaders.Location] shouldBe "/admin/"
+        }
+    }
+
+    "an owner cannot sign themselves out everywhere here" {
+        val (owner, token) = ownerSession()
+        val other = session(owner.id)
+        AdminAuthTestSupport.withAdminApp(ds) { client ->
+            client.form("$PATH/${owner.id}/revoke-sessions", token).bodyAsText() shouldContain "Account security"
+        }
+        AdminAccountTestSupport.revokedAt(ds, token).shouldBeNull()
+        AdminAccountTestSupport.revokedAt(ds, other).shouldBeNull()
+        accountActions(owner.id) shouldBe 0
     }
 
     "deactivation voids a pending enrollment link" {
@@ -700,6 +776,7 @@ class AdminAccountsRouteTest : StringSpec({
                 client.form("$PATH/${mod.id}/deactivate", token),
                 client.form("$PATH/${gone.id}/reactivate", token),
                 client.form("$PATH/${mod.id}/role", token, listOf("role" to "read_only")),
+                client.form("$PATH/${mod.id}/revoke-sessions", token),
             ).forEachIndexed { i, res -> withClue("action $i") { res.bodyAsText() shouldContain "quota used up" } }
         }
         AdminAccountTestSupport.idByEmail(ds, email.lowercase()).shouldBeNull()
@@ -755,42 +832,20 @@ class AdminAccountsRouteTest : StringSpec({
         }
     }
 
-    // ---- Production guard ------------------------------------------------------------
+    // ---- Environments ----------------------------------------------------------------
 
-    "production refuses create and re-issue and shows the explanation in place of the form" {
+    "an owner with a passkey manages accounts in production as anywhere else" {
         val (owner, token) = ownerSession()
+        seedPasskey(ds, owner.id)
         val waiting = pending()
-        val count = AdminAccountTestSupport.adminCount(ds)
-        AdminAuthTestSupport.withAdminApp(ds, environmentName = "production") { client ->
-            client.form(PATH, token, create(uniqueEmail("prod"))).status shouldBe HttpStatusCode.Forbidden
-            client.form("$PATH/${waiting.admin.id}/reissue-enrollment", token).status shouldBe HttpStatusCode.Forbidden
-            val body = client.page(token).bodyAsText()
-            body shouldContain "WebAuthn"
-            body shouldNotContain "name=\"display_name\""
-            rowOf(body, waiting.admin.email) shouldNotContain "/reissue-enrollment"
-        }
-        AdminAccountTestSupport.adminCount(ds) shouldBe count
-        AdminAccountTestSupport.account(ds, waiting.admin.id)!!.enrollmentTokenHash shouldBe
-            HashUtil.sha256Hex(waiting.token)
-        accountActions(owner.id) shouldBe 0
-    }
-
-    "a misnamed environment stays guarded" {
-        val (_, token) = ownerSession()
-        val count = AdminAccountTestSupport.adminCount(ds)
-        for (env in listOf("prod", "Staging", "")) {
-            AdminAuthTestSupport.withAdminApp(ds, environmentName = env) { client ->
-                withClue(env) { client.form(PATH, token, create(uniqueEmail("env"))).status shouldBe HttpStatusCode.Forbidden }
-            }
-        }
-        AdminAccountTestSupport.adminCount(ds) shouldBe count
-    }
-
-    "deactivate and role change still apply in production" {
-        val (_, token) = ownerSession()
         val a = seed()
         val b = seed()
-        AdminAuthTestSupport.withAdminApp(ds, environmentName = "production") { client ->
+        val email = uniqueEmail("prod")
+        AdminAuthTestSupport.withAdminApp(ds, environmentName = "production", webauthnOrigin = "https://api.nearyou.id") { client ->
+            client.page(token).bodyAsText() shouldContain "name=\"display_name\""
+            ENROLL_LINK.find(client.form(PATH, token, create(email)).bodyAsText()).shouldNotBeNull()
+            track(email.lowercase())
+            ENROLL_LINK.find(client.form("$PATH/${waiting.admin.id}/reissue-enrollment", token).bodyAsText()).shouldNotBeNull()
             client.form("$PATH/${a.id}/deactivate", token).status shouldBe HttpStatusCode.OK
             client.form("$PATH/${b.id}/role", token, listOf("role" to "admin")).status shouldBe HttpStatusCode.OK
         }

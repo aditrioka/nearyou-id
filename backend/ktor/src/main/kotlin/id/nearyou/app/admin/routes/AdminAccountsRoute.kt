@@ -1,6 +1,5 @@
 package id.nearyou.app.admin.routes
 
-import id.nearyou.app.LOCAL_KTOR_ENVIRONMENTS
 import id.nearyou.app.admin.ADMIN_TS_FORMAT
 import id.nearyou.app.admin.adminaccounts.Actor
 import id.nearyou.app.admin.adminaccounts.AdminAccountRepository
@@ -43,7 +42,7 @@ import java.util.UUID
  *  - `GET` — the account list, create form and quota chip; owner-only end to end
  *    (design D6), dual-mode HTMX fragment / full page like [adminReservedUsernames].
  *  - `POST` create / `{id}/reissue-enrollment` / `{id}/deactivate` /
- *    `{id}/reactivate` / `{id}/role` — CSRF FIRST, then [AdminRoleGate.requireOwner],
+ *    `{id}/reactivate` / `{id}/role` / `{id}/revoke-sessions` — CSRF FIRST, then [AdminRoleGate.requireOwner],
  *    then input validation (400, no write), then the repository transaction.
  *
  * Create and re-issue answer with the list plus the one-time enrollment link (no
@@ -57,11 +56,9 @@ fun Route.adminAccounts(
     rateLimiter: AdminAccountActionRateLimiter,
     auditLogger: AdminAuditLogger,
     layout: AdminLayout,
-    environmentName: String,
     sessionIdleTimeout: Duration,
 ) {
-    val enrollmentAllowed = environmentName in ENROLLMENT_ENVIRONMENTS
-    val view = AccountsView(repo, rateLimiter, layout, enrollmentAllowed, sessionIdleTimeout)
+    val view = AccountsView(repo, rateLimiter, layout, sessionIdleTimeout)
 
     get("/admin-accounts") {
         if (!AdminRoleGate.requireOwner(call)) return@get
@@ -71,7 +68,6 @@ fun Route.adminAccounts(
     post("/admin-accounts") {
         val actor = gatedActor(auditLogger) ?: return@post
         val body = AdminCsrfGate.formParametersAfterValidation(call)
-        if (!enrollmentAllowed) return@post call.respond(HttpStatusCode.Forbidden, MSG_PRODUCTION_GUARD)
         val email = AdminAccountValidation.normalizeEmail(body[FIELD_EMAIL])
         val displayName = AdminAccountValidation.normalizeDisplayName(body[FIELD_DISPLAY_NAME])
         val role = AdminAccountValidation.validRole(body[FIELD_ROLE])
@@ -92,7 +88,6 @@ fun Route.adminAccounts(
         val actor = gatedActor(auditLogger) ?: return@post
         AdminCsrfGate.formParametersAfterValidation(call)
         val id = call.pathId() ?: return@post call.respond(HttpStatusCode.BadRequest, MSG_BAD_ID)
-        if (!enrollmentAllowed) return@post call.respond(HttpStatusCode.Forbidden, MSG_PRODUCTION_GUARD)
         val minted = EnrollmentTokens.mint()
         when (val outcome = repo.reissueEnrollment(id, minted.hash, actor)) {
             is ReissueOutcome.Reissued ->
@@ -127,11 +122,15 @@ fun Route.adminAccounts(
                 ?: return@post call.respond(HttpStatusCode.BadRequest, MSG_INVALID_ROLE)
         respondMutation(view, actor, id, repo.changeRole(id, role, actor), MSG_ROLE_CHANGED, MSG_SAME_ROLE)
     }
-}
 
-/** Environments where an admin may be created (design D10): an allowlist, so the
- *  config default `production` — or a misnamed environment — stays guarded. */
-private val ENROLLMENT_ENVIRONMENTS = LOCAL_KTOR_ENVIRONMENTS + "staging"
+    post("/admin-accounts/{id}/revoke-sessions") {
+        val actor = gatedActor(auditLogger) ?: return@post
+        AdminCsrfGate.formParametersAfterValidation(call)
+        val id = call.pathId() ?: return@post call.respond(HttpStatusCode.BadRequest, MSG_BAD_ID)
+        if (id == actor.id) return@post view.respond(call, MSG_OWN_SESSIONS)
+        respondMutation(view, actor, id, repo.signOutEverywhere(id, actor), MSG_SIGNED_OUT, MSG_NO_SESSIONS)
+    }
+}
 
 /**
  * Argon2id of a random secret nobody keeps: a well-formed PHC string (so a login
@@ -193,7 +192,6 @@ private class AccountsView(
     private val repo: AdminAccountRepository,
     private val rateLimiter: AdminAccountActionRateLimiter,
     private val layout: AdminLayout,
-    private val enrollmentAllowed: Boolean,
     private val sessionIdleTimeout: Duration,
 ) {
     suspend fun respond(
@@ -206,12 +204,10 @@ private class AccountsView(
         val signInOwners = rows.count { it.isActive && it.enrolled && it.role == AdminRoleGate.OWNER_ROLE }
         val model =
             buildMap<String, Any> {
-                put("rows", rows.map { it.toViewMap(lastOwner = signInOwners <= 1) })
+                put("rows", rows.map { it.toViewMap(lastOwner = signInOwners <= 1, actorId = principal?.adminId) })
                 put("roles", AdminAccountValidation.ROLES)
                 put("quotaUsed", principal?.let { rateLimiter.countInTrailingHour(it.adminId) } ?: 0)
                 put("quotaCap", AdminAccountActionRateLimiter.ADMIN_ACCOUNT_ACTION_CAP)
-                put("enrollmentAllowed", enrollmentAllowed)
-                put("guardMessage", MSG_PRODUCTION_GUARD)
                 message?.let {
                     put("message", it)
                     // ponytail: every refusal constant below ends with the same sentence; a
@@ -232,7 +228,10 @@ private class AccountsView(
         call.respond(PebbleContent(template, model))
     }
 
-    private fun AdminAccountRow.toViewMap(lastOwner: Boolean): Map<String, Any> {
+    private fun AdminAccountRow.toViewMap(
+        lastOwner: Boolean,
+        actorId: UUID?,
+    ): Map<String, Any> {
         val pending = isActive && !enrolled
         val isLastOwner = lastOwner && isActive && enrolled && role == AdminRoleGate.OWNER_ROLE
         val (status, statusClass) =
@@ -255,11 +254,14 @@ private class AccountsView(
             put("liveSessions", liveSessions)
             put("isActive", isActive)
             put("isLastOwner", isLastOwner)
-            put("canReissue", pending && enrollmentAllowed)
+            put("canReissue", pending)
+            put("canSignOut", liveSessions > 0 && id != actorId)
+            put("passkeys", passkeys)
             put("roleAction", "$base/role")
             put("deactivateAction", "$base/deactivate")
             put("reactivateAction", "$base/reactivate")
             put("reissueAction", "$base/reissue-enrollment")
+            put("signOutAction", "$base/revoke-sessions")
         }
     }
 }
@@ -306,5 +308,6 @@ private const val MSG_BAD_ID = "Invalid admin id."
 private const val MSG_INVALID_ROLE = "Role must be owner, admin, moderator or read_only."
 private const val MSG_INVALID_CREATE =
     "Email must be a single address (max 320 chars), display name 1-100 characters, role one of owner/admin/moderator/read_only."
-private const val MSG_PRODUCTION_GUARD =
-    "Creating admins is disabled in this environment until WebAuthn enrollment ships."
+private const val MSG_SIGNED_OUT = "Every session of that admin was signed out."
+private const val MSG_NO_SESSIONS = "That admin has no session to sign out. No change made."
+private const val MSG_OWN_SESSIONS = "Manage your own sessions on Account security. No change made."

@@ -14,11 +14,13 @@ The panel is Pebble + HTMX under CSP `'self'`: no inline script or style. No `Pe
 
 ## Decisions
 
-### Recommended options, awaiting the operator (asked 2026-12-15)
+### Operator decisions (asked 2026-12-15; D1, D2 and D4 approved the same day, D3 pending)
 
 **D1 — Password, then passkey. TOTP stops working once an account has a passkey.** A fallback to TOTP would keep the phishable path open for exactly the accounts this protects: an attacker's fake page would simply ask for the code. `docs/07` says "TOTP backup only"; this change defines that backup as "after an owner reset" and amends the sentence. Rejected: TOTP as a selectable fallback (keeps the phishing path), password + TOTP + passkey (extra step, no extra protection).
 
 **D2 — Required outside local and staging.** The allowlist is the one the production guard used: `test`, `dev`, `development`, `staging`, compared case-sensitively, so a misnamed environment is treated as production. Elsewhere, an admin without a passkey gets a session limited to Account security and Logout. This replaces the guard: a new admin can be created in production but cannot use the panel until they register a passkey. #707 closes; its wording "cannot sign in without a credential" is met as "cannot use the panel without one", because the first passkey has to be registered from a session.
+
+An account that loses its last passkey is back on password + TOTP. On local and staging an admin can remove their own last passkey, and nothing else changes for them. Where a passkey is required the panel refuses that removal, so only an owner reset or the recovery SQL can get an account there, and its next session is limited to Account security and Logout until it registers a passkey again.
 
 **D3 — Recovery: several passkeys, then an owner's "Reset sign-in", then SQL.** Reset clears the passkeys, the TOTP secret and the password together, ends every session and issues a new single-use enrollment link through the flow #704 shipped. One lost phone usually holds both the passkey and the authenticator app, and the panel has no other way to give an enrolled admin a new TOTP secret, so falling back to the old one would strand exactly the likely case. Cost: whoever receives the link sets the credentials, so an owner could take an account over; the reset is audited, and an owner can already create accounts of any role. The last owner has nobody to reset them, so `dev/scripts/admin-bootstrap/README.md` gains one SQL transaction: delete the passkeys, clear the flag, revoke the sessions, write the audit row. An owner who also lost TOTP bootstraps a new owner with the existing script. Rejected: reset of the passkeys only (strands a lost phone, and revives a phishable factor); recovery codes (a second long-lived phishable secret, and a migration).
 
@@ -71,4 +73,4 @@ No schema change. Deploy adds one environment variable. Existing admins keep pas
 
 ## Open Questions
 
-D1–D4 await the operator. A different answer changes the specs before any code that depends on it.
+D3 and the 15-minute recent sign-in for owner writes await the operator. A different answer changes the specs before any code that depends on it.

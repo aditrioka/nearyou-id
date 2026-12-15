@@ -1,6 +1,6 @@
 ## 1. Setup
 
-- [ ] 1.0 **Human-required:** operator answers on D1–D4. Blocks 3.1–3.3, 4.2, 4.3
+- [ ] 1.0 **Human-required:** operator answers. D1, D2 and D4 approved 2026-12-15; D3 and the 15-minute rule for owner writes pending. Blocks the reset and recent-sign-in parts of 4.2
 - [ ] 1.1 Add `webauthn4j-core` 0.32.1.RELEASE to `gradle/libs.versions.toml` and `:backend:ktor`; no test dependency (6.1 is JDK-only). Check the resolved tree: no downgrade of an existing dependency, Ktor stays 3.4.3
 - [ ] 1.2 `admin.webauthnOrigin` in `application.conf` (`${?ADMIN_WEBAUTHN_ORIGIN}`); `RelyingParty` parsing in `admin/accountsecurity/` (exact origin, host = RP ID, `https` outside local environments, local default, ERROR line when unavailable); pass it through `Application.kt` → `admin(...)`
 - [ ] 1.3 `deploy-staging.yml`: `ADMIN_WEBAUTHN_ORIGIN=https://api-staging.nearyou.id`
@@ -30,7 +30,7 @@
 
 - [ ] 5.1 Vendored icons `security`, `passkey`, `devices`, `add` in `icons.peb`
 - [ ] 5.2 `account-security.peb` + `account-security-content.peb` from frame 14 and its annex (two cards, current sign-in method, confirm step, second-passkey advice, restricted-session explanation, `hx-confirm` on Remove and Revoke)
-- [ ] 5.3 `login-passkey.peb`; `login.peb` TOTP optional + hint; `layout.peb` nav item for every role; `admin-accounts-table.peb` passkey count + two controls; `admin-accounts.peb` without the guard
+- [ ] 5.3 `login.peb`: the passkey step as a second form, TOTP optional + hint; `layout.peb` nav item for every role; `admin-accounts-table.peb` passkey count + two controls; `admin-accounts.peb` without the guard
 - [ ] 5.4 `admin.js`: one delegated hook for both ceremonies, "not supported" and "cancelled" messages; `admin.css` only if a class is missing; re-pin `htmx.min.js.SHA256SUMS`
 
 ## 6. Tests (every spec scenario)

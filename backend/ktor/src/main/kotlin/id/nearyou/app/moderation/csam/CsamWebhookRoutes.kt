@@ -1,6 +1,7 @@
 package id.nearyou.app.moderation.csam
 
 import id.nearyou.app.admin.SuspensionUnbanWorker
+import id.nearyou.app.admin.accountsecurity.passkeyRequired
 import id.nearyou.app.admin.auth.AdminAuthProvider
 import id.nearyou.app.admin.auth.AdminIpAllowlist
 import id.nearyou.app.admin.auth.AdminRoleGate
@@ -102,7 +103,7 @@ fun Application.csamWebhookRoutes(
                     !cookie.isNullOrBlank() && !ipAllowlist.admits(call) ->
                         AuthOutcome.Reject(HttpStatusCode.Forbidden, "forbidden")
                     !cookie.isNullOrBlank() ->
-                        authenticateAdminInternal(cookie, sessionRepository, adminUserRepository)
+                        authenticateAdminInternal(cookie, sessionRepository, adminUserRepository, passkeyRequired(env))
                     bearerHeader != null ->
                         authenticateCfWorker(bearerHeader, rateLimiter, secrets, cfWorkerSlot)
                     else ->
@@ -210,6 +211,7 @@ private fun io.ktor.server.routing.RoutingContext.authenticateAdminInternal(
     cookie: String,
     sessionRepository: SessionRepository,
     adminUserRepository: AdminUserRepository,
+    passkeyRequired: Boolean,
 ): AuthOutcome {
     val session = sessionRepository.findBySessionHash(HashUtil.sha256Hex(cookie))
     if (session == null || !session.isActive(Instant.now(), AdminAuthProvider.DEFAULT_IDLE_TIMEOUT)) {
@@ -218,6 +220,10 @@ private fun io.ktor.server.routing.RoutingContext.authenticateAdminInternal(
     val admin = adminUserRepository.findById(session.adminId)
     if (admin == null || !admin.isActive) {
         return AuthOutcome.Reject(HttpStatusCode.Unauthorized, "unauthorized")
+    }
+    // This route sits outside the admin session gate, so it applies the gate's passkey rule itself.
+    if (passkeyRequired && !admin.hasPasskey) {
+        return AuthOutcome.Reject(HttpStatusCode.Forbidden, "passkey_required")
     }
     if (admin.role !in AdminRoleGate.OWNER_ADMIN_ROLES) {
         return AuthOutcome.Reject(HttpStatusCode.Forbidden, "forbidden")

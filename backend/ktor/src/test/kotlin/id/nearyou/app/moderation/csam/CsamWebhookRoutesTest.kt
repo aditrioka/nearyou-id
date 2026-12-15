@@ -7,6 +7,7 @@ import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.seedPasskey
 import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminAuthProvider
 import id.nearyou.app.admin.auth.AdminAuthTestSupport
@@ -191,6 +192,7 @@ class CsamWebhookRoutesTest : StringSpec({
     suspend fun withApp(
         rateLimiter: RateLimiter = allowRateLimiter,
         ipAllowlist: AdminIpAllowlist = AdminIpAllowlist.OFF,
+        env: String = "test",
         block: suspend ApplicationTestBuilder.() -> Unit,
     ) {
         testApplication {
@@ -205,7 +207,7 @@ class CsamWebhookRoutesTest : StringSpec({
                     adminUserRepository = AdminUserRepository(dataSource),
                     rateLimiter = rateLimiter,
                     secrets = secrets,
-                    env = "test",
+                    env = env,
                     ipAllowlist = ipAllowlist,
                 )
                 routing {
@@ -481,6 +483,33 @@ class CsamWebhookRoutesTest : StringSpec({
                 }
             resp.status shouldBe HttpStatusCode.OK
         }
+    }
+
+    "7.12d admin path — production owner needs a passkey, staging owner does not" {
+        val admin = AdminAuthTestSupport.seedAdmin(dataSource, role = "owner")
+        seededAdminIds += admin.id
+        val sessionToken = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+
+        suspend fun takedown(env: String): Pair<HttpStatusCode, String> {
+            val (body, hash) = freshBody()
+            lateinit var status: HttpStatusCode
+            withApp(env = env) {
+                status =
+                    client.post(webhookPath) {
+                        header(HttpHeaders.Cookie, "${AdminAuthProvider.COOKIE_NAME}=$sessionToken")
+                        header("X-CSRF-Token", AdminAuthTestSupport.csrfFor(sessionToken))
+                        setBody(body)
+                    }.status
+            }
+            return status to hash
+        }
+
+        val (refused, untouched) = takedown("production")
+        refused shouldBe HttpStatusCode.Forbidden
+        archiveCount(untouched) shouldBe 0
+        takedown("staging").first shouldBe HttpStatusCode.OK
+        seedPasskey(dataSource, admin.id)
+        takedown("production").first shouldBe HttpStatusCode.OK
     }
 
     "7.12d admin path — read_only role + valid session + CSRF → 403" {

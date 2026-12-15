@@ -1,5 +1,6 @@
 package id.nearyou.app.admin.auth
 
+import java.sql.Connection
 import java.time.Instant
 import java.util.UUID
 import javax.sql.DataSource
@@ -23,44 +24,43 @@ class SessionRepository(
     private val dataSource: DataSource,
 ) {
     /**
-     * INSERT a session row and return its UUID. Caller is responsible for
+     * INSERT a session row in the sign-in's transaction and return its UUID
+     * (`AccountSecurityRepository` locks the admin row first). Caller is responsible for
      * generating the plaintext tokens, SHA-256-hashing them, and hex-
      * encoding the hashes before calling.
      */
     fun insert(
+        conn: Connection,
         adminId: UUID,
         sessionTokenHash: String,
         csrfTokenHash: String,
         ip: String,
         userAgent: String?,
         expiresAt: Instant,
-    ): UUID {
-        dataSource.connection.use { conn ->
-            conn.prepareStatement(
-                """
-                INSERT INTO admin_sessions (
-                    admin_id, session_token_hash, csrf_token_hash,
-                    ip, user_agent, expires_at
-                ) VALUES (?, ?, ?, ?::inet, ?, ?)
-                RETURNING id
-                """.trimIndent(),
-            ).use { ps ->
-                ps.setObject(1, adminId)
-                ps.setString(2, sessionTokenHash)
-                ps.setString(3, csrfTokenHash)
-                // admin_sessions.ip is NOT NULL INET — sanitize so a
-                // non-literal clientIp ("unknown"/"localhost") doesn't throw
-                // at the ?::inet cast (would 500 the login).
-                ps.setString(4, InetSanitizer.orFallback(ip, InetSanitizer.UNKNOWN_IP_SENTINEL))
-                ps.setString(5, userAgent)
-                ps.setObject(6, java.sql.Timestamp.from(expiresAt))
-                ps.executeQuery().use { rs ->
-                    if (!rs.next()) error("admin_sessions INSERT did not return an id")
-                    return rs.getObject(1, UUID::class.java)
-                }
+    ): UUID =
+        conn.prepareStatement(
+            """
+            INSERT INTO admin_sessions (
+                admin_id, session_token_hash, csrf_token_hash,
+                ip, user_agent, expires_at
+            ) VALUES (?, ?, ?, ?::inet, ?, ?)
+            RETURNING id
+            """.trimIndent(),
+        ).use { ps ->
+            ps.setObject(1, adminId)
+            ps.setString(2, sessionTokenHash)
+            ps.setString(3, csrfTokenHash)
+            // admin_sessions.ip is NOT NULL INET — sanitize so a
+            // non-literal clientIp ("unknown"/"localhost") doesn't throw
+            // at the ?::inet cast (would 500 the login).
+            ps.setString(4, InetSanitizer.orFallback(ip, InetSanitizer.UNKNOWN_IP_SENTINEL))
+            ps.setString(5, userAgent)
+            ps.setObject(6, java.sql.Timestamp.from(expiresAt))
+            ps.executeQuery().use { rs ->
+                if (!rs.next()) error("admin_sessions INSERT did not return an id")
+                rs.getObject(1, UUID::class.java)
             }
         }
-    }
 
     /**
      * Find any session row (active or not) whose `session_token_hash`
@@ -71,7 +71,7 @@ class SessionRepository(
         dataSource.connection.use { conn ->
             conn.prepareStatement(
                 """
-                SELECT id, admin_id, csrf_token_hash,
+                SELECT id, admin_id, csrf_token_hash, created_at,
                        expires_at, last_active_at, revoked_at
                   FROM admin_sessions
                  WHERE session_token_hash = ?
@@ -84,6 +84,7 @@ class SessionRepository(
                         id = rs.getObject("id", UUID::class.java),
                         adminId = rs.getObject("admin_id", UUID::class.java),
                         csrfTokenHash = rs.getString("csrf_token_hash"),
+                        createdAt = rs.getTimestamp("created_at").toInstant(),
                         expiresAt = rs.getTimestamp("expires_at").toInstant(),
                         lastActiveAt = rs.getTimestamp("last_active_at").toInstant(),
                         revokedAt = rs.getTimestamp("revoked_at")?.toInstant(),
@@ -134,6 +135,7 @@ data class SessionRow(
     val id: UUID,
     val adminId: UUID,
     val csrfTokenHash: String,
+    val createdAt: Instant,
     val expiresAt: Instant,
     val lastActiveAt: Instant,
     val revokedAt: Instant?,

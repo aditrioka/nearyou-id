@@ -13,7 +13,6 @@
 
 <div class="cardlet">
     <h4>{{ icon("key") }}Add admin</h4>
-    {% if enrollmentAllowed %}
     <form class="filters"
           action="/admin/admin-accounts"
           method="POST"
@@ -38,9 +37,6 @@
         <button type="submit" class="btn filled">{{ icon("key") }}Create + issue link</button>
     </form>
     <p class="note">The new admin sets their own password and TOTP from the link (24 h, single use). You never see either.</p>
-    {% else %}
-    <p class="note">{{ guardMessage }}</p>
-    {% endif %}
 </div>
 
 {% include "admin-accounts-table.peb" %}

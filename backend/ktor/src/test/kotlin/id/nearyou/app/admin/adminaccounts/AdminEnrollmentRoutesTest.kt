@@ -4,6 +4,9 @@ import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.adminPage
+import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.adminPost
+import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.seedPasskey
 import id.nearyou.app.admin.auth.AdminAuthProvider
 import id.nearyou.app.admin.auth.AdminAuthTestSupport
 import id.nearyou.app.admin.auth.AdminEnrollmentRoutes
@@ -361,6 +364,39 @@ class AdminEnrollmentRoutesTest : StringSpec({
         secrets.size shouldBe 5
         for (secret in secrets) {
             withClue("a log line carries a secret") { lines.none { secret in it } shouldBe true }
+        }
+    }
+
+    "an admin created in production enrolls, signs in with TOTP and reaches only Account security" {
+        val owner = AdminAuthTestSupport.seedAdmin(ds, role = "owner").also { seeded += it.id }
+        seedPasskey(ds, owner.id)
+        val ownerToken = AdminAuthTestSupport.seedSession(ds, owner.id)
+        val email = "prod+${UUID.randomUUID().toString().take(8)}@nearyou.id"
+        val password = "a long enough passphrase"
+        AdminAuthTestSupport.withAdminApp(ds, environmentName = "production", webauthnOrigin = "https://api.nearyou.id") { client ->
+            val created =
+                client.adminPost(
+                    "/admin/admin-accounts",
+                    ownerToken,
+                    "email" to email,
+                    "display_name" to "Prod Mod",
+                    "role" to "moderator",
+                ).bodyAsText()
+            seeded += AdminAccountTestSupport.idByEmail(ds, email).shouldNotBeNull()
+            val token = AdminAccountTestSupport.ENROLL_LINK.find(created).shouldNotBeNull().groupValues[1]
+            val f = form(client.get("/admin/enroll/$token").bodyAsText())
+            val code = AdminAuthTestSupport.currentTotpCode(f.secretBytes)
+            client.submit(token, password, sealed = f.sealed, code = code).status shouldBe HttpStatusCode.SeeOther
+            val signedIn =
+                client.post("/admin/login") {
+                    contentType(ContentType.Application.FormUrlEncoded)
+                    setBody(listOf("email" to email, "password" to password, "totp" to code).formUrlEncode())
+                }
+            signedIn.status shouldBe HttpStatusCode.SeeOther
+            val cookie =
+                AdminAuthTestSupport.parseSessionCookieValue(signedIn.headers.getAll(HttpHeaders.SetCookie).orEmpty()).shouldNotBeNull()
+            client.adminPage(cookie, "/admin/").headers[HttpHeaders.Location] shouldBe "/admin/security"
+            client.adminPage(cookie).status shouldBe HttpStatusCode.OK
         }
     }
 })

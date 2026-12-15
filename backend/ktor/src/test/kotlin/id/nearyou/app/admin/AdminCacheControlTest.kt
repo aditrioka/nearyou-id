@@ -22,20 +22,6 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.formUrlEncode
-import io.ktor.server.application.plugin
-import io.ktor.server.auth.AuthenticationRouteSelector
-import io.ktor.server.routing.HttpMethodRouteSelector
-import io.ktor.server.routing.PathSegmentConstantRouteSelector
-import io.ktor.server.routing.PathSegmentOptionalParameterRouteSelector
-import io.ktor.server.routing.PathSegmentParameterRouteSelector
-import io.ktor.server.routing.PathSegmentRegexRouteSelector
-import io.ktor.server.routing.PathSegmentTailcardRouteSelector
-import io.ktor.server.routing.PathSegmentWildcardRouteSelector
-import io.ktor.server.routing.RootRouteSelector
-import io.ktor.server.routing.RoutingNode
-import io.ktor.server.routing.RoutingRoot
-import io.ktor.server.routing.TrailingSlashRouteSelector
-import io.ktor.server.routing.getAllRoutes
 import java.io.File
 import java.util.UUID
 
@@ -70,15 +56,11 @@ class AdminCacheControlTest : StringSpec({
         // Production StatusPages, so a handler that throws on a placeholder id still answers.
         AdminAuthTestSupport.withAdminApp(dataSource, productionBodyLimit = true) { client ->
             startApplication()
-            val endpoints =
-                application.plugin(RoutingRoot).getAllRoutes()
-                    .map { it.toEndpoint() }
-                    .filter { it.template == "/admin" || it.template.startsWith("/admin/") }
-            val (gated, ungated) = endpoints.partition { it.gated }
+            val (gated, ungated) = application.adminEndpoints().partition { it.gate != null }
 
             ungated.map { it.key }.toSet() shouldBe UNGATED_ADMIN_ROUTES
             gated.map { it.key } shouldContainAll
-                listOf("GET /admin/", "POST /admin/logout", "GET /admin/users/{id}", "GET /admin/blocks")
+                listOf("GET /admin/", "POST /admin/logout", "GET /admin/security", "GET /admin/users/{id}", "GET /admin/blocks")
 
             // GETs also as an HTMX fragment; state-changing verbs go without a CSRF token, so they
             // stop at the CSRF 403 (or at a 404 where the handler rejects the placeholder path id
@@ -217,12 +199,8 @@ class AdminCacheControlTest : StringSpec({
     }
 })
 
-internal data class Endpoint(val method: HttpMethod, val template: String, val requestPath: String, val gated: Boolean) {
-    val key = "${method.value} $template"
-}
-
 /**
- * The admin routes mounted outside `authenticate(ADMIN_AUTH_NAME)`, each reviewed for #660:
+ * The admin routes mounted outside both session-gate providers, each reviewed for #660:
  * the bare `/admin` → `/admin/` redirect carries no content, the login form renders no
  * per-admin data (no echoed email, no token), and the vendored static assets are public.
  * The login page is neither required nor forbidden to carry `no-store`.
@@ -232,6 +210,9 @@ private val UNGATED_ADMIN_ROUTES =
         "GET /admin",
         "GET /admin/login",
         "POST /admin/login",
+        // admin-login: the passkey step. The page before it (the answer to a correct password)
+        // carries a single-use challenge and credential ids, neither of them a secret.
+        "POST /admin/login/passkey",
         "GET /admin/static/{...}",
         // admin-account-management: the single-use enrollment link. It shows a TOTP
         // secret, so it sets its own no-store (asserted below), not the gate's.
@@ -254,50 +235,5 @@ private val STATIC_REF = Regex("""/admin/static/[^"'\s)<>&]*""")
 /** The only static URLs a page may render: the template assets at their current version (#671). */
 private val VERSIONED_URLS = AdminAuthTestSupport.ASSET_URLS.values.toList()
 
-/** `staticResources`' own transparent child selector (internal to Ktor, so matched by name). */
-private const val STATIC_CONTENT_SELECTOR = "io.ktor.server.http.content.TailcardSelector"
-
 /** How a state-changing route answers the walk's tokenless request: CSRF gate, or path id parse. */
 private val REJECTED_BEFORE_ANY_WRITE = listOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound)
-
-/** Placeholder for every `{param}`: a well-formed id that matches no row. */
-private val PLACEHOLDER_ID: UUID = UUID.fromString("00000000-0000-4000-8000-000000000660")
-
-internal fun RoutingNode.toEndpoint(): Endpoint {
-    val chain = generateSequence(this) { it.parent }.toList().asReversed()
-    val template = StringBuilder()
-    val request = StringBuilder()
-    for (node in chain) {
-        when (val s = node.selector) {
-            is PathSegmentConstantRouteSelector -> {
-                template.append('/').append(s.value)
-                request.append('/').append(s.value)
-            }
-            is PathSegmentParameterRouteSelector -> {
-                template.append('/').append(s.prefix.orEmpty()).append('{').append(s.name).append('}').append(s.suffix.orEmpty())
-                request.append('/').append(s.prefix.orEmpty()).append(PLACEHOLDER_ID).append(s.suffix.orEmpty())
-            }
-            is PathSegmentTailcardRouteSelector -> {
-                template.append("/{...}")
-                request.append("/admin.js")
-            }
-            is TrailingSlashRouteSelector -> {
-                template.append('/')
-                request.append('/')
-            }
-            is PathSegmentOptionalParameterRouteSelector,
-            is PathSegmentWildcardRouteSelector,
-            is PathSegmentRegexRouteSelector,
-            -> error("teach AdminCacheControlTest to walk ${s::class.simpleName} ($this)")
-            is RootRouteSelector, is HttpMethodRouteSelector, is AuthenticationRouteSelector -> Unit
-            else ->
-                check(s::class.qualifiedName == STATIC_CONTENT_SELECTOR) {
-                    "teach AdminCacheControlTest to walk ${s::class.qualifiedName} ($this): a condition selector " +
-                        "(header, param, accept, ...) would be requested without its condition"
-                }
-        }
-    }
-    val method = checkNotNull((selector as? HttpMethodRouteSelector)?.method) { "endpoint without a method selector: $this" }
-    val gated = chain.any { (it.selector as? AuthenticationRouteSelector)?.names?.contains(ADMIN_AUTH_NAME) == true }
-    return Endpoint(method, template.toString(), request.toString(), gated)
-}

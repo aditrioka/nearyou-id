@@ -73,6 +73,14 @@ class AdminLoginRouteTest : StringSpec({
         }
     }
 
+    "the TOTP field can be left empty, and its hint says when" {
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val body = client.get("/admin/login").bodyAsText()
+            Regex("<input[^>]*name=\"totp\"[^>]*>").find(body).shouldNotBeNull().value shouldNotContain "required"
+            body shouldContain "Leave empty if you sign in with a passkey."
+        }
+    }
+
     "login page presentation matches mockup frame 1 (no heading, icons, visibility toggle)" {
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
             val body = client.get("/admin/login").bodyAsText()

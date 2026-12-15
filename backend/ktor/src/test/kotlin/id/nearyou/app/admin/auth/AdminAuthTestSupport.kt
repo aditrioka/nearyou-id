@@ -157,6 +157,7 @@ object AdminAuthTestSupport {
         ip: String = "127.0.0.1",
         // null → the DB's NOW() (admin-account-management's "last sign-in" reads it).
         createdAt: Instant? = null,
+        userAgent: String? = null,
     ): String {
         val sessionToken = generateOpaqueToken()
         val sessionTokenHash = HashUtil.sha256Hex(sessionToken)
@@ -167,8 +168,8 @@ object AdminAuthTestSupport {
                 """
                 INSERT INTO admin_sessions (
                     admin_id, session_token_hash, csrf_token_hash, ip,
-                    created_at, last_active_at, expires_at, revoked_at
-                ) VALUES (?, ?, ?, ?::inet, COALESCE(?, NOW()), ?, ?, ?)
+                    created_at, last_active_at, expires_at, revoked_at, user_agent
+                ) VALUES (?, ?, ?, ?::inet, COALESCE(?, NOW()), ?, ?, ?, ?)
                 """.trimIndent(),
             ).use { ps ->
                 ps.setObject(1, adminId)
@@ -183,6 +184,7 @@ object AdminAuthTestSupport {
                 ps.setObject(6, Timestamp.from(lastActiveAt))
                 ps.setObject(7, Timestamp.from(expiresAt))
                 ps.setObject(8, revokedAt?.let { Timestamp.from(it) })
+                ps.setString(9, userAgent)
                 ps.executeUpdate()
             }
         }
@@ -367,6 +369,8 @@ object AdminAuthTestSupport {
         callLogging: Boolean = false,
         // The dashboard health-check card's probe runner; the default (no checks) omits the card.
         readinessCheck: suspend () -> List<id.nearyou.app.health.HealthCheck> = { emptyList() },
+        // `ADMIN_WEBAUTHN_ORIGIN`; null → the local default in [TEST_ENVIRONMENT_NAME].
+        webauthnOrigin: String? = null,
         block: suspend ApplicationTestBuilder.(client: HttpClient) -> Unit,
     ) {
         testApplication {
@@ -416,6 +420,7 @@ object AdminAuthTestSupport {
                     csamDetectionService = csamService,
                     dataExportProcessor = exportProcessor,
                     readinessCheck = readinessCheck,
+                    webauthnOrigin = webauthnOrigin,
                 )
             }
             val client = createClient { followRedirects = false }

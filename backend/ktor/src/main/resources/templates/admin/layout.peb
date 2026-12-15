@@ -80,6 +80,7 @@
         {# Owner-only (admin-account-management): every other role gets 403 there. #}
         <a class="nitem{% if activePath == "/admin/admin-accounts" %} active{% endif %}" href="/admin/admin-accounts">{{ icon("key") }}Admin accounts</a>
         {% endif %}
+        <a class="nitem{% if activePath == "/admin/security" %} active{% endif %}" href="/admin/security">{{ icon("security") }}Account security</a>
         {# Identity box (design.md D5): role chip + display name + the
            session line (idle window + the sooner of idle-deadline /
            absolute-cap expiry, HH:mm UTC) + logout. #}

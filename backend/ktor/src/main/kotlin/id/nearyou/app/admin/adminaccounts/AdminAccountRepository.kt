@@ -71,6 +71,7 @@ class AdminAccountRepository(
                                     createdAt = rs.getTimestamp("created_at").toInstant(),
                                     lastSignInAt = rs.getTimestamp("last_sign_in_at")?.toInstant(),
                                     liveSessions = rs.getInt("live_sessions"),
+                                    passkeys = rs.getInt("passkeys"),
                                 ),
                             )
                         }
@@ -277,6 +278,28 @@ class AdminAccountRepository(
             MutationOutcome.Applied(revoked)
         }
 
+    /** Revoke every session of another admin; nothing else about the account changes. */
+    fun signOutEverywhere(
+        targetId: UUID,
+        actor: Actor,
+    ): MutationOutcome =
+        mutate(targetId, actor) { conn, _, _ ->
+            if (rateLimiter.isAtOrOverCap(conn, actor.id)) return@mutate MutationOutcome.RateLimited
+            val revoked = revokeSessions(conn, targetId)
+            if (revoked == 0) return@mutate MutationOutcome.NoOp
+            auditLogger.logAdminAccountAction(
+                conn,
+                AdminAccountAction.SESSIONS_REVOKED,
+                actor.id,
+                targetId,
+                null,
+                buildJsonObject { put("sessions_revoked", JsonPrimitive(revoked)) },
+                actor.ip,
+                actor.userAgent,
+            )
+            MutationOutcome.Applied(revoked)
+        }
+
     /**
      * Enrollment completion (design D4): one conditional UPDATE guarded by the
      * token hash, the expiry, `is_active` and a NULL TOTP secret, plus the
@@ -328,7 +351,7 @@ class AdminAccountRepository(
 
     // ---- Internals ---------------------------------------------------------
 
-    /** Lock + actor check + not-found for the three target-state mutations. */
+    /** Lock + actor check + not-found for the writes on an existing account. */
     private fun mutate(
         targetId: UUID,
         actor: Actor,
@@ -484,7 +507,8 @@ class AdminAccountRepository(
                      WHERE s.admin_id = u.id
                        AND s.revoked_at IS NULL
                        AND s.expires_at > NOW()
-                       AND s.last_active_at > NOW() - make_interval(secs => ?)) AS live_sessions
+                       AND s.last_active_at > NOW() - make_interval(secs => ?)) AS live_sessions,
+                   (SELECT COUNT(*) FROM admin_webauthn_credentials c WHERE c.admin_id = u.id) AS passkeys
               FROM admin_users u
              WHERE u.id <> ?
              ORDER BY u.created_at, u.id
@@ -506,6 +530,7 @@ data class AdminAccountRow(
     val createdAt: Instant,
     val lastSignInAt: Instant?,
     val liveSessions: Int,
+    val passkeys: Int,
 )
 
 class PendingEnrollment(val id: UUID, val email: String)
