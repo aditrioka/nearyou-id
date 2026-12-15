@@ -20,7 +20,8 @@ class GuestHomeSourceGuardTest {
 
     @Test
     fun onlyGuestHomeScreenDeclaresAScaffold() {
-        assertEquals(setOf("GuestHomeScreen.kt"), sources.filterValues { it.contains("Scaf" + "fold(") }.keys)
-        assertEquals(emptySet(), sources.filterValues { Regex("""\bTop""" + "AppBar").containsMatchIn(it) }.keys)
+        assertEquals(listOf("GuestHomeScreen.kt"), sources.flatMap { (name, text) -> Regex("Scaf" + "fold\\(").findAll(text).map { name } })
+        // Also catches CenterAlignedTopAppBar, the bar this app uses.
+        assertEquals(emptySet(), sources.filterValues { it.contains("Top" + "AppBar") }.keys)
     }
 }

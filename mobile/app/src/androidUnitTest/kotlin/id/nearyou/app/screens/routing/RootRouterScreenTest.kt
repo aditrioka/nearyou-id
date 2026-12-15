@@ -1,6 +1,7 @@
 package id.nearyou.app.screens.routing
 
 import android.os.Looper
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsOff
@@ -253,6 +254,37 @@ class RootRouterScreenTest {
             authFlow.authenticated = true
             onNodeWithContentDescription(BACK_DESC).performClick()
             waitForBackStack(HomeRoute)
+        }
+    }
+
+    // A real sign-in clears the consent snapshot before it stores the session, and refills it afterwards.
+    @Test
+    fun backFromASignInWhoseConsentIsNotReadYet_movesToConsent() {
+        val authFlow = FakeAuthFlow(authenticated = false, gate = CompletableDeferred())
+        installKoin(authFlow, consentSnapshotStore = InMemoryConsentSnapshotStore())
+        runComposeUiTest {
+            hostRouter(GuestHomeRoute, SignInRoute)
+            waitForText(SIGNIN_MARKER)
+            onNodeWithText(SIGNIN_MARKER).performClick()
+            waitUntil(timeoutMillis = 5_000) { authFlow.signInInvocationCount == 1 }
+            authFlow.authenticated = true
+            onNodeWithContentDescription(BACK_DESC).performClick()
+            waitForBackStack(ConsentRoute)
+        }
+    }
+
+    @Test
+    fun twoBackTapsInOneFrame_leaveTheGuestHome() {
+        installKoin(FakeAuthFlow(authenticated = false))
+        runComposeUiTest {
+            hostRouter(GuestHomeRoute, SignInRoute)
+            waitForText(SIGNIN_MARKER)
+            val back = onNodeWithContentDescription(BACK_DESC).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            runOnUiThread {
+                back()
+                back()
+            }
+            waitForBackStack(GuestHomeRoute)
         }
     }
 

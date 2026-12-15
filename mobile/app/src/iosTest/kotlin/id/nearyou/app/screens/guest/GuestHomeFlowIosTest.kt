@@ -56,12 +56,12 @@ class GuestHomeFlowIosTest {
             waitForIdle()
             onNodeWithText("Masuk").performClick()
             waitForIdle()
-            assertEquals(listOf(GuestHomeRoute, SignInRoute), backStack)
+            assertEquals(listOf(GuestHomeRoute, SignInRoute), backStack.toList())
 
             onNodeWithContentDescription("Kembali").performClick()
             waitForIdle()
             onNodeWithText("Halo dari Global").assertExists()
-            assertEquals(listOf<NavKey>(GuestHomeRoute), backStack)
+            assertEquals(listOf<NavKey>(GuestHomeRoute), backStack.toList())
             assertEquals(1, flow.loadCount)
         }
     }

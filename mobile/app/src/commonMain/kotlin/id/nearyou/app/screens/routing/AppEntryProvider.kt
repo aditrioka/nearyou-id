@@ -84,8 +84,8 @@ fun appEntryProvider(
             )
         }
         entry<GuestHomeRoute> {
-            // Going back from the sign-in screen, or a killed app, can leave a session stored but never
-            // navigated to. RootRoute applies the normal cold-start routing to it.
+            // Going back from the sign-in screen can leave a session stored but never navigated to, and a
+            // restored guest home can hold one. RootRoute applies the normal cold-start routing to it.
             val authFlow = koinInject<AuthFlow>()
             val lifecycleOwner = LocalLifecycleOwner.current
             LaunchedEffect(lifecycleOwner) {
@@ -100,18 +100,21 @@ fun appEntryProvider(
             // the destination captured before an involuntary terminal-401 re-route (else HomeRoute), then
             // clear the holder. A fresh-launch sign-in has no captured destination → restores HomeRoute.
             val pendingReturnDestination = koinInject<PendingReturnDestination>()
+            // The guest home can sit below: a second back tap, or a result that lands after the pop, must not
+            // act on it (the same guard as the PostCreationRoute entry).
+            val onTop = { backStack.lastOrNull() == SignInRoute }
             SignInScreen(
                 onSignedIn = {
                     val destination = pendingReturnDestination.peek()
                     pendingReturnDestination.clear()
                     backStack.restoreAfterReauth(destination)
                 },
-                onNoAccount = { backStack.add(AgeGateRoute) },
+                onNoAccount = { if (onTop()) backStack.add(AgeGateRoute) },
                 // content-moderation-appeal: a banned/suspended sign-in stashes the appeal token in
                 // AppealSession (AuthRepository) and surfaces this entry → push the appeal surface.
-                onOpenAppeal = { backStack.add(AppealRoute) },
+                onOpenAppeal = { if (onTop()) backStack.add(AppealRoute) },
                 // Only when opened from the guest home; as the only entry there is nothing to go back to.
-                onBack = if (backStack.indexOf(SignInRoute) > 0) ({ backStack.removeLastOrNull() }) else null,
+                onBack = if (backStack.indexOf(SignInRoute) > 0) ({ if (onTop()) backStack.removeLastOrNull() }) else null,
             )
         }
         entry<HomeRoute> {
