@@ -11,6 +11,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import java.time.Duration
 import java.util.UUID
@@ -107,6 +108,33 @@ class AdminAccountRepositoryConcurrencyTest : StringSpec({
         }
     }
 
+    fun reset(
+        target: UUID,
+        by: UUID,
+    ) = repo.resetSignIn(target, "placeholder", EnrollmentTokens.mint().hash, actor(by))
+
+    "two owners resetting each other apply one reset; the other owner can still sign in" {
+        repeat(RUNS) { run ->
+            val o1 = owner()
+            val o2 = owner()
+            val outcomes = race({ reset(o2, by = o1) }, { reset(o1, by = o2) })
+            withClue("run $run: $outcomes") {
+                outcomes.map { it::class } shouldContainExactlyInAnyOrder
+                    listOf(MutationOutcome.Applied::class, MutationOutcome.ActorNotOwner::class)
+                listOf(o1, o2).count { AdminAccountTestSupport.account(ds, it)!!.totpSecretEncrypted != null } shouldBe 1
+            }
+        }
+    }
+
+    "the last active owner cannot be reset" {
+        val last = owner()
+        val cookie = AdminAuthTestSupport.seedSession(ds, last)
+        withOnlyOwners(ds, setOf(last)) { reset(last, by = last) shouldBe MutationOutcome.LastOwner }
+        AdminAccountTestSupport.account(ds, last)!!.totpSecretEncrypted.shouldNotBeNull()
+        AdminAccountTestSupport.revokedAt(ds, cookie).shouldBeNull()
+        AdminAccountTestSupport.accountActionCount(ds, last) shouldBe 0
+    }
+
     /** Every owner write by [actorId] is refused under the lock and changes nothing. */
     fun assertCannotWrite(actorId: UUID) {
         val target = AdminAuthTestSupport.seedAdmin(ds, role = "moderator").id.also { seeded += it }
@@ -119,11 +147,13 @@ class AdminAccountRepositoryConcurrencyTest : StringSpec({
         repo.reactivate(gone, actor(actorId)) shouldBe MutationOutcome.ActorNotOwner
         repo.changeRole(target, "read_only", actor(actorId)) shouldBe MutationOutcome.ActorNotOwner
         repo.signOutEverywhere(target, actor(actorId)) shouldBe MutationOutcome.ActorNotOwner
-        repo.reissueEnrollment(target, EnrollmentTokens.mint().hash, actor(actorId)) shouldBe ReissueOutcome.ActorNotOwner
+        repo.reissueEnrollment(target, EnrollmentTokens.mint().hash, actor(actorId)) shouldBe MutationOutcome.ActorNotOwner
+        repo.resetSignIn(target, "placeholder", EnrollmentTokens.mint().hash, actor(actorId)) shouldBe MutationOutcome.ActorNotOwner
         AdminAccountTestSupport.idByEmail(ds, email).shouldBeNull()
         with(AdminAccountTestSupport.account(ds, target)!!) {
             isActive shouldBe true
             role shouldBe "moderator"
+            totpSecretEncrypted.shouldNotBeNull()
         }
         AdminAccountTestSupport.account(ds, gone)!!.isActive shouldBe false
         AdminAccountTestSupport.revokedAt(ds, cookie).shouldBeNull()

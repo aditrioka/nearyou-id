@@ -24,11 +24,16 @@ import id.nearyou.app.admin.accountsecurity.RelyingParty
 import id.nearyou.app.admin.accountsecurity.SignInOutcome
 import id.nearyou.app.admin.accountsecurity.SoftwarePasskey
 import id.nearyou.app.admin.accountsecurity.SoftwarePasskey.Companion.b64
+import id.nearyou.app.admin.adminaccounts.Actor
+import id.nearyou.app.admin.adminaccounts.AdminAccountRepository
+import id.nearyou.app.admin.adminaccounts.EnrollmentTokens
+import id.nearyou.app.admin.adminaccounts.MutationOutcome
 import id.nearyou.app.admin.auth.AdminAuditLogger.LoginFailureReason
 import id.nearyou.app.admin.auth.AdminLoginThrottleTest.Companion.emailKey
 import id.nearyou.app.admin.auth.AdminLoginThrottleTest.Companion.exhaust
 import id.nearyou.app.admin.auth.AdminLoginThrottleTest.Companion.ipKey
 import id.nearyou.app.admin.auth.AdminLoginThrottleTest.Companion.lockoutKey
+import id.nearyou.app.admin.ratelimit.AdminAccountActionRateLimiter
 import id.nearyou.app.core.domain.ratelimit.InMemoryRateLimiter
 import id.nearyou.app.core.domain.ratelimit.RateLimiter
 import io.kotest.assertions.withClue
@@ -90,6 +95,11 @@ class AdminPasskeyLoginTest : StringSpec({
         passkey: SoftwarePasskey,
         signCount: Long = 0,
     ): AdminAuthTestSupport.SeededAdmin = admin().also { seedPasskey(ds, it.id, passkey, signCount) }
+
+    val accounts = AdminAccountRepository(ds, AdminAuditLogger(ds), AdminAccountActionRateLimiter(ds))
+
+    /** A fresh owner acting on another account. */
+    fun owner(): Actor = Actor(AdminAuthTestSupport.seedAdmin(ds, role = "owner").id.also { seeded += it }, IP, AGENT)
 
     suspend fun HttpClient.password(
         admin: AdminAuthTestSupport.SeededAdmin,
@@ -314,6 +324,18 @@ class AdminPasskeyLoginTest : StringSpec({
         audit(gone).first().reason shouldBe "inactive_admin"
         audit(stripped).first().reason shouldBe "passkey_failed"
         sessions(gone) + sessions(stripped) shouldBe 0
+    }
+
+    "an owner's reset after the passkey page stops the sign-in" {
+        val device = SoftwarePasskey()
+        val admin = passkeyAdmin(device)
+        AdminAuthTestSupport.withAdminApp(ds) { client ->
+            val pending = client.begin(admin)
+            val reset = accounts.resetSignIn(admin.id, "placeholder", EnrollmentTokens.mint().hash, owner())
+            reset.shouldBeInstanceOf<MutationOutcome.Applied>()
+            client.passkey(pending.challengeId, device.assertionJson(pending.challenge)).shouldBeRefused()
+        }
+        sessions(admin) shouldBe 0
     }
 
     "every refused passkey step looks the same, and a challenge nobody owns is only logged" {
@@ -550,8 +572,48 @@ class AdminPasskeyLoginTest : StringSpec({
         }
     }
 
+    val ceremonies = PasskeyCeremonies(RelyingParty(SoftwarePasskey.ORIGIN, SoftwarePasskey.RP_ID))
+
+    "a sign-in racing an owner's reset leaves no live session" {
+        val withPasskey = { admin: UUID, device: SoftwarePasskey ->
+            val challenge = PasskeyCeremonies.newChallenge()
+            val assertion = device.assertionJson(challenge)
+            repo.signInWithPasskey(
+                admin,
+                device.credentialId,
+                verify = { ceremonies.verifyAssertion(assertion, challenge, admin, it) },
+                insertSession(admin),
+            )
+        }
+        val withTotp = { admin: UUID, _: SoftwarePasskey ->
+            repo.signInWithTotp(admin, ds.single("SELECT password_hash FROM admin_users WHERE id = ?", admin), insertSession(admin))
+        }
+        for ((method, signIn) in mapOf("passkey" to withPasskey, "totp" to withTotp)) {
+            repeat(RACE_RUNS) { run ->
+                val device = SoftwarePasskey()
+                val admin = if (method == "passkey") passkeyAdmin(device) else admin()
+                val actor = owner()
+                val barrier = CyclicBarrier(2)
+                val signedIn =
+                    inBackground {
+                        barrier.await(10, TimeUnit.SECONDS)
+                        signIn(admin.id, device)
+                    }
+                val reset =
+                    inBackground {
+                        barrier.await(10, TimeUnit.SECONDS)
+                        accounts.resetSignIn(admin.id, "placeholder", EnrollmentTokens.mint().hash, actor)
+                    }
+                withClue("$method run $run: ${signedIn.get(10, TimeUnit.SECONDS)}") {
+                    reset.get(10, TimeUnit.SECONDS).shouldBeInstanceOf<MutationOutcome.Applied>()
+                    val live = "SELECT COUNT(*) FROM admin_sessions WHERE admin_id = ? AND revoked_at IS NULL"
+                    ds.single<Long>(live, admin.id) shouldBe 0L
+                }
+            }
+        }
+    }
+
     "two assertions cannot both pass against one counter value" {
-        val ceremonies = PasskeyCeremonies(RelyingParty(SoftwarePasskey.ORIGIN, SoftwarePasskey.RP_ID))
         repeat(RACE_RUNS) { run ->
             val device = SoftwarePasskey()
             val admin = passkeyAdmin(device, signCount = 10)

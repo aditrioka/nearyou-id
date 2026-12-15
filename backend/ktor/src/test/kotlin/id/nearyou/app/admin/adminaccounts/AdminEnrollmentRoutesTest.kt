@@ -367,6 +367,32 @@ class AdminEnrollmentRoutesTest : StringSpec({
         }
     }
 
+    "a reset admin sets new credentials through the link and signs in to the same account" {
+        val owner = AdminAuthTestSupport.seedAdmin(ds, role = "owner").also { seeded += it.id }
+        val ownerToken = AdminAuthTestSupport.seedSession(ds, owner.id)
+        val admin = AdminAuthTestSupport.seedAdmin(ds, role = "admin").also { seeded += it.id }
+        seedPasskey(ds, admin.id)
+        val password = "another long passphrase"
+        AdminAuthTestSupport.withAdminApp(ds) { client ->
+            val reset = client.adminPost("/admin/admin-accounts/${admin.id}/reset-sign-in", ownerToken).bodyAsText()
+            val token = AdminAccountTestSupport.ENROLL_LINK.find(reset).shouldNotBeNull().groupValues[1]
+            val f = form(client.get("/admin/enroll/$token").bodyAsText())
+            val code = AdminAuthTestSupport.currentTotpCode(f.secretBytes)
+            client.submit(token, password, sealed = f.sealed, code = code).status shouldBe HttpStatusCode.SeeOther
+            val signedIn =
+                client.post("/admin/login") {
+                    contentType(ContentType.Application.FormUrlEncoded)
+                    setBody(listOf("email" to admin.email, "password" to password, "totp" to code).formUrlEncode())
+                }
+            signedIn.headers[HttpHeaders.Location] shouldBe "/admin/"
+        }
+        AdminAuthTestSupport.countSessions(ds, admin.id) shouldBe 1
+        with(AdminAccountTestSupport.account(ds, admin.id)!!) {
+            role shouldBe "admin"
+            enrollmentTokenHash.shouldBeNull()
+        }
+    }
+
     "an admin created in production enrolls, signs in with TOTP and reaches only Account security" {
         val owner = AdminAuthTestSupport.seedAdmin(ds, role = "owner").also { seeded += it.id }
         seedPasskey(ds, owner.id)

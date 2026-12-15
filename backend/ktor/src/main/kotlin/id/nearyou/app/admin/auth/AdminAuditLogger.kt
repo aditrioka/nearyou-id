@@ -1196,12 +1196,12 @@ class AdminAuditLogger(
 
     /**
      * Audit row for an admin-account action (`admin-account-management`): create,
-     * enrollment re-issue, deactivate, reactivate, role change — and enrollment
-     * completion, whose actor ([adminId]) is the enrolling account itself. Joins the
+     * enrollment re-issue, deactivate, reactivate, role change, sign-in reset, sign-out
+     * everywhere — and enrollment completion, whose actor ([adminId]) is the enrolling account itself. Joins the
      * caller's [conn] so the row commits with the `admin_users` / `admin_sessions`
      * writes. `targetType = 'admin_user'`, `targetId` = the account UUID. The
      * states carry only `{email, display_name, role, is_active}` subsets plus
-     * `sessions_revoked` / `enrollment_expires_at` — never a password, hash, TOTP
+     * `sessions_revoked` / `passkeys_removed` / `enrollment_expires_at` — never a password, hash, TOTP
      * secret, enrollment token or token hash (the callers build them; design D13).
      */
     fun logAdminAccountAction(
@@ -1366,6 +1366,7 @@ class AdminAuditLogger(
         DEACTIVATED("admin_account_deactivated"),
         REACTIVATED("admin_account_reactivated"),
         ROLE_CHANGED("admin_account_role_changed"),
+        SIGN_IN_RESET("admin_account_sign_in_reset"),
         SESSIONS_REVOKED("admin_account_sessions_revoked"),
         ENROLLED("admin_account_enrolled"),
     }

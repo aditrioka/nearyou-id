@@ -4,7 +4,9 @@
 
 `POST /admin/admin-accounts/{id}/reset-sign-in` SHALL apply to an active, enrolled account other than the acting owner's. In one transaction it SHALL delete every `admin_webauthn_credentials` row of the target, set `webauthn_enrolled = FALSE`, clear the TOTP secret, replace the password hash with the unusable placeholder, revoke every session with `revoked_at IS NULL`, store a fresh enrollment token (24 h, single use, as in "Creating an admin issues a single-use enrollment link") and write one `admin_account_sign_in_reset` row whose `after_state` records the number of passkeys removed, the number of sessions revoked and the link's expiry. The response SHALL show the new link once. The account is then pending enrollment: its owner sets a new password and TOTP through the link and registers a new passkey.
 
-Everything is reset together because one lost phone usually holds both the passkey and the authenticator app. The acting owner as target SHALL be refused in-band, pointing to Account security. A pending, deactivated or unknown account SHALL be refused in-band with no write.
+Everything is reset together because one lost phone usually holds both the passkey and the authenticator app. The acting owner as target SHALL be refused in-band, pointing to Account security. The last active, enrolled owner SHALL never be reset: that owner is always the acting one, and the transaction checks it again under the row lock. They recover with the SQL in `dev/scripts/admin-bootstrap/README.md`. A pending, deactivated or unknown account SHALL be refused in-band with no write.
+
+While the link is open, the target's next request SHALL be a 302 to `/admin/login`, and their old password SHALL get the same fixed failure as a wrong one, so nothing on the login page reveals the reset; the owner sends the link over a private channel. If the link expires unused, the account SHALL stay active and unable to sign in, listed as `Enrollment link expired`, until an owner re-issues a link.
 
 #### Scenario: Reset ends the old credentials and shows a link
 
@@ -24,6 +26,18 @@ Everything is reset together because one lost phone usually holds both the passk
 
 - **WHEN** an owner posts a reset for their own account
 - **THEN** their credentials and session SHALL be unchanged and no audit row SHALL be written
+
+#### Scenario: The last active owner cannot be reset
+
+- **GIVEN** exactly one active, enrolled owner (exercised at the repository level: through the route, the own-account check refuses first)
+- **WHEN** a reset of that owner runs
+- **THEN** it SHALL be refused, their credentials and sessions SHALL be unchanged and no audit row SHALL be written
+
+#### Scenario: A reset link that expires unused needs a re-issue
+
+- **GIVEN** an account that was reset and whose link has expired
+- **WHEN** the link is opened, the admin signs in with the old credentials, and an owner views the list
+- **THEN** the link SHALL show the fixed invalid-link page, the sign-in SHALL get the fixed failure, and the row SHALL show `Enrollment link expired` with the re-issue control
 
 #### Scenario: A pending or deactivated account is refused
 

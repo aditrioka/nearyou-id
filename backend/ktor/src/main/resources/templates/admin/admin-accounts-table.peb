@@ -1,7 +1,7 @@
 {# Swappable admin-accounts fragment: rendered standalone for HTMX requests and
    {% include %}d by admin-accounts.peb. Every value is Pebble-autoescaped (no
    `raw`): display names and emails are owner-supplied text. No secret column is
-   in the model; the one-time link appears only in the create / re-issue response.
+   in the model; the one-time link appears only in the create / re-issue / reset response.
    CSRF: the full-page render carries `csrfToken` for the in-row `_csrf` fields;
    the HTMX render relies on the layout's X-CSRF-Token header hook. #}
 {% import "icons.peb" %}
@@ -60,6 +60,14 @@
                     <button type="submit" class="btn tonal sm">Re-issue link</button>
                 </form>
                 {% endif %}
+                {% if row.canReset %}
+                <form action="{{ row.resetAction }}" method="POST"
+                      hx-post="{{ row.resetAction }}" hx-target="#admin-accounts-table" hx-swap="outerHTML"
+                      hx-confirm="Reset the sign-in of {{ row.email }}? Their passkeys, password, TOTP and sessions stop working at once. They need the new link to get back in.">
+                    <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
+                    <button type="submit" class="btn dangert sm">Reset sign-in</button>
+                </form>
+                {% endif %}
                 {% if row.canSignOut %}
                 <form action="{{ row.signOutAction }}" method="POST"
                       hx-post="{{ row.signOutAction }}" hx-target="#admin-accounts-table" hx-swap="outerHTML"
@@ -83,5 +91,6 @@
 </table>
 </div>
 <p class="hint">Deactivate and role change revoke the account's live sessions at once (role change = session rotation).
-Every action asks for confirmation and writes one audit row.</p>
+Reset sign-in is for an admin who lost their passkey or authenticator app: it voids both and their password, and shows a new link.
+Every action writes one audit row. Actions that give access need a sign-in from the last 15 minutes.</p>
 </div>

@@ -22,7 +22,7 @@ building.
     the action). The Flag for review control (`admin-flag-for-review`, the `admin_flag` writer)
     appears on 4c, 6, 8 and 9.
   - *C · Anti-abuse & keamanan* (10–14, 24): Rejected Identifiers (+ clear action #190), Attestation
-    Review, Block Registry, CSAM Log + handler + Kominfo workflow, Account Security (WebAuthn + sessions), Admin Accounts (owner-only create + enrollment link, deactivate/reactivate, role change).
+    Review, Block Registry, CSAM Log + handler + Kominfo workflow, Account Security (passkeys + own sessions), Admin Accounts (owner-only create + enrollment link, deactivate/reactivate, role change, sign-in reset).
   - *D · Lifecycle & UU PDP* (15–17): Hard Delete Queue, Data Export Queue, Privacy Flip Monitor.
   - *E · Premium, growth & konfigurasi* (18–22): Subscription Grace, Referral Manual Grant, Feature
     Flags, Reserved Usernames Editor, Premium Username Change Oversight.

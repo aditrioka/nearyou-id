@@ -145,44 +145,73 @@ class AdminAccountRepository(
         targetId: UUID,
         tokenHash: String,
         actor: Actor,
-    ): ReissueOutcome =
-        inTransaction { conn ->
-            if (targetId == SuspensionUnbanWorker.SYSTEM_ACTOR_ID) return@inTransaction ReissueOutcome.NotFound
-            val locked = lockAccounts(conn, targetId, actor.id)
-            if (!locked.actorIsActiveOwner(actor.id)) return@inTransaction ReissueOutcome.ActorNotOwner
-            val target = locked.firstOrNull { it.id == targetId } ?: return@inTransaction ReissueOutcome.NotFound
-            if (!target.isActive || target.enrolled) return@inTransaction ReissueOutcome.NotPending
-            if (rateLimiter.isAtOrOverCap(conn, actor.id)) return@inTransaction ReissueOutcome.RateLimited
-            val expiresAt =
-                conn.prepareStatement(
-                    """
-                    UPDATE admin_users
-                       SET enrollment_token_hash = ?,
-                           enrollment_expires_at = NOW() + make_interval(hours => ?)
-                     WHERE id = ?
-                    RETURNING enrollment_expires_at
-                    """.trimIndent(),
-                ).use { ps ->
-                    ps.setString(1, tokenHash)
-                    ps.setInt(2, EnrollmentTokens.TTL_HOURS)
-                    ps.setObject(3, targetId)
-                    ps.executeQuery().use { rs ->
-                        check(rs.next()) { "locked row vanished" }
-                        rs.getTimestamp(1).toInstant()
-                    }
-                }
-            val after = buildJsonObject { put("enrollment_expires_at", JsonPrimitive(expiresAt.toString())) }
+    ): MutationOutcome =
+        mutate(targetId, actor) { conn, target, _ ->
+            if (!target.isActive || target.enrolled) return@mutate MutationOutcome.NoOp
+            if (rateLimiter.isAtOrOverCap(conn, actor.id)) return@mutate MutationOutcome.RateLimited
+            val expiresAt = storeEnrollmentLink(conn, targetId, tokenHash)
             auditLogger.logAdminAccountAction(
                 conn,
                 AdminAccountAction.ENROLLMENT_REISSUED,
                 actor.id,
                 targetId,
                 null,
-                after,
+                buildJsonObject { put("enrollment_expires_at", JsonPrimitive(expiresAt.toString())) },
                 actor.ip,
                 actor.userAgent,
             )
-            Commit(ReissueOutcome.Reissued(target.email, expiresAt))
+            MutationOutcome.Applied(sessionsRevoked = 0, link = IssuedLink(target.email, expiresAt))
+        }
+
+    /**
+     * Reset how an active, enrolled admin signs in: passkeys, TOTP secret and
+     * password go together, every session ends, and a new enrollment link is the
+     * only way back in. A request of theirs already past the session gate, or a
+     * sign-in in flight, re-checks the account under the same row lock and fails.
+     */
+    fun resetSignIn(
+        targetId: UUID,
+        placeholderPasswordHash: String,
+        tokenHash: String,
+        actor: Actor,
+    ): MutationOutcome =
+        mutate(targetId, actor) { conn, target, signInOwners ->
+            if (!target.isActive || !target.enrolled) return@mutate MutationOutcome.NoOp
+            if (target.isSignInOwner && signInOwners <= 1) return@mutate MutationOutcome.LastOwner
+            if (rateLimiter.isAtOrOverCap(conn, actor.id)) return@mutate MutationOutcome.RateLimited
+            val passkeys =
+                conn.prepareStatement("DELETE FROM admin_webauthn_credentials WHERE admin_id = ?").use { ps ->
+                    ps.setObject(1, targetId)
+                    ps.executeUpdate()
+                }
+            conn.prepareStatement(
+                """
+                UPDATE admin_users
+                   SET password_hash = ?, totp_secret_encrypted = NULL, webauthn_enrolled = FALSE
+                 WHERE id = ?
+                """.trimIndent(),
+            ).use { ps ->
+                ps.setString(1, placeholderPasswordHash)
+                ps.setObject(2, targetId)
+                ps.executeUpdate()
+            }
+            val expiresAt = storeEnrollmentLink(conn, targetId, tokenHash)
+            val revoked = revokeSessions(conn, targetId)
+            auditLogger.logAdminAccountAction(
+                conn,
+                AdminAccountAction.SIGN_IN_RESET,
+                actor.id,
+                targetId,
+                null,
+                buildJsonObject {
+                    put("passkeys_removed", JsonPrimitive(passkeys))
+                    put("sessions_revoked", JsonPrimitive(revoked))
+                    put("enrollment_expires_at", JsonPrimitive(expiresAt.toString()))
+                },
+                actor.ip,
+                actor.userAgent,
+            )
+            MutationOutcome.Applied(revoked, IssuedLink(target.email, expiresAt))
         }
 
     /** Deactivate: `is_active = FALSE`, void the enrollment link, revoke every session. */
@@ -471,6 +500,30 @@ class AdminAccountRepository(
             }
         }
 
+    /** Store [tokenHash] as the account's only enrollment link; returns when it expires. */
+    private fun storeEnrollmentLink(
+        conn: Connection,
+        adminId: UUID,
+        tokenHash: String,
+    ): Instant =
+        conn.prepareStatement(
+            """
+            UPDATE admin_users
+               SET enrollment_token_hash = ?,
+                   enrollment_expires_at = NOW() + make_interval(hours => ?)
+             WHERE id = ?
+            RETURNING enrollment_expires_at
+            """.trimIndent(),
+        ).use { ps ->
+            ps.setString(1, tokenHash)
+            ps.setInt(2, EnrollmentTokens.TTL_HOURS)
+            ps.setObject(3, adminId)
+            ps.executeQuery().use { rs ->
+                check(rs.next()) { "locked row vanished" }
+                rs.getTimestamp(1).toInstant()
+            }
+        }
+
     private fun revokeSessions(
         conn: Connection,
         adminId: UUID,
@@ -545,20 +598,12 @@ sealed interface CreateOutcome {
     data object ActorNotOwner : CreateOutcome
 }
 
-sealed interface ReissueOutcome {
-    data class Reissued(val email: String, val expiresAt: Instant) : ReissueOutcome
-
-    data object NotFound : ReissueOutcome
-
-    data object NotPending : ReissueOutcome
-
-    data object RateLimited : ReissueOutcome
-
-    data object ActorNotOwner : ReissueOutcome
-}
+/** A fresh enrollment link of the account with [email]. */
+data class IssuedLink(val email: String, val expiresAt: Instant)
 
 sealed interface MutationOutcome {
-    data class Applied(val sessionsRevoked: Int) : MutationOutcome
+    /** [link] is set by the writes that issue one (re-issue, sign-in reset). */
+    data class Applied(val sessionsRevoked: Int, val link: IssuedLink? = null) : MutationOutcome
 
     data object NotFound : MutationOutcome
 

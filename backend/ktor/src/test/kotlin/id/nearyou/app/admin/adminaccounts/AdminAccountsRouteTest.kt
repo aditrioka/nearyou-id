@@ -3,8 +3,11 @@ package id.nearyou.app.admin.adminaccounts
 import com.zaxxer.hikari.HikariDataSource
 import id.nearyou.app.admin.ADMIN_TS_FORMAT
 import id.nearyou.app.admin.SuspensionUnbanWorker
+import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.enrolled
+import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.run
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.seedPasskey
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.storedPasskeys
+import id.nearyou.app.admin.accountsecurity.SoftwarePasskey
 import id.nearyou.app.admin.adminaccounts.AdminAccountTestSupport.ENROLL_LINK
 import id.nearyou.app.admin.adminaccounts.AdminAccountTestSupport.withOnlyOwners
 import id.nearyou.app.admin.auth.AdminAuthProvider
@@ -15,6 +18,7 @@ import id.nearyou.app.admin.auth.PasswordHasher
 import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.longs.shouldBeInRange
 import io.kotest.matchers.nulls.shouldBeNull
@@ -204,13 +208,14 @@ class AdminAccountsRouteTest : StringSpec({
         }
     }
 
-    "the passkey count shows, and Sign out everywhere only where another admin has a live session" {
+    "the passkey count shows, and each sign-in control only where it applies" {
         val (owner, token) = ownerSession()
         seedPasskey(ds, owner.id)
         val a = seed()
         repeat(2) { seedPasskey(ds, a.id) }
         session(a.id)
         val signedOut = seed()
+        val gone = seed(isActive = false)
         val waiting = pending()
         AdminAuthTestSupport.withAdminApp(ds) { client ->
             val body = client.page(token).bodyAsText()
@@ -220,6 +225,12 @@ class AdminAccountsRouteTest : StringSpec({
             row shouldContain "Sign out everywhere"
             for (other in listOf(owner, signedOut, waiting.admin)) {
                 withClue(other.email) { rowOf(body, other.email) shouldNotContain "revoke-sessions" }
+            }
+            for (other in listOf(a, signedOut)) {
+                withClue(other.email) { rowOf(body, other.email) shouldContain "$PATH/${other.id}/reset-sign-in" }
+            }
+            for (other in listOf(owner, waiting.admin, gone)) {
+                withClue(other.email) { rowOf(body, other.email) shouldNotContain "reset-sign-in" }
             }
         }
     }
@@ -351,14 +362,18 @@ class AdminAccountsRouteTest : StringSpec({
                     "$PATH/${target.id}/deactivate" to emptyList(),
                     "$PATH/${target.id}/reactivate" to emptyList(),
                     "$PATH/${target.id}/role" to listOf("role" to "admin"),
+                    "$PATH/${target.id}/reset-sign-in" to emptyList(),
                     "$PATH/${target.id}/revoke-sessions" to emptyList(),
                 )
             for ((path, fields) in posts) {
                 withClue(path) { client.form(path, token, fields).status shouldBe HttpStatusCode.Forbidden }
             }
         }
-        AdminAccountTestSupport.account(ds, target.id)!!.role shouldBe "moderator"
-        AdminAccountTestSupport.account(ds, target.id)!!.isActive shouldBe true
+        with(AdminAccountTestSupport.account(ds, target.id)!!) {
+            role shouldBe "moderator"
+            isActive shouldBe true
+            totpSecretEncrypted.shouldNotBeNull()
+        }
         accountActions(admin.id) shouldBe 0
     }
 
@@ -376,7 +391,7 @@ class AdminAccountsRouteTest : StringSpec({
     "a malformed id is a 400" {
         val (owner, token) = ownerSession()
         AdminAuthTestSupport.withAdminApp(ds) { client ->
-            for (action in listOf("deactivate", "reactivate", "reissue-enrollment", "revoke-sessions")) {
+            for (action in listOf("deactivate", "reactivate", "reissue-enrollment", "reset-sign-in", "revoke-sessions")) {
                 client.form("$PATH/not-a-uuid/$action", token).status shouldBe HttpStatusCode.BadRequest
             }
             client.form("$PATH/not-a-uuid/role", token, listOf("role" to "admin")).status shouldBe HttpStatusCode.BadRequest
@@ -614,6 +629,150 @@ class AdminAccountsRouteTest : StringSpec({
         accountActions(owner.id) shouldBe 0
     }
 
+    "resetting a sign-in ends the old credentials and shows one link" {
+        val (owner, token) = ownerSession()
+        val mod = seed()
+        val device = SoftwarePasskey()
+        seedPasskey(ds, mod.id, device)
+        seedPasskey(ds, mod.id)
+        ds.run("UPDATE admin_users SET webauthn_enrolled = TRUE WHERE id = ?", mod.id)
+        val cookies = List(2) { session(mod.id) }
+        AdminAuthTestSupport.withAdminApp(ds) { client ->
+            val body = client.form("$PATH/${mod.id}/reset-sign-in", token).bodyAsText()
+            body shouldContain "Sign-in reset"
+            val link = ENROLL_LINK.findAll(body).single().groupValues[1]
+            rowOf(body.substringAfter("<table"), mod.email) shouldContain ">Pending enrollment<"
+
+            for (cookie in cookies) {
+                val kicked = client.get("/admin/") { header(HttpHeaders.Cookie, "${AdminAuthProvider.COOKIE_NAME}=$cookie") }
+                kicked.headers[HttpHeaders.Location] shouldBe "/admin/login"
+            }
+            // The old password gets the answer of a wrong one, not the passkey page.
+            val old = client.signIn(mod)
+            old.headers.getAll(HttpHeaders.SetCookie).orEmpty().shouldBeEmpty()
+            old.bodyAsText() shouldBe client.signIn(mod.copy(password = "wrong")).bodyAsText()
+
+            val audit = AdminAccountTestSupport.auditRowsFor(ds, mod.id).single { it.actionType == "admin_account_sign_in_reset" }
+            audit.adminId shouldBe owner.id
+            audit.afterState!! shouldContain "\"passkeys_removed\": 2"
+            audit.afterState shouldContain "\"sessions_revoked\": 2"
+            for (secret in listOf(link, HashUtil.sha256Hex(link))) audit.allColumns shouldNotContain secret
+        }
+        storedPasskeys(ds, mod.id).shouldBeEmpty()
+        enrolled(ds, mod.id) shouldBe false
+        with(AdminAccountTestSupport.account(ds, mod.id)!!) {
+            isActive shouldBe true
+            role shouldBe "moderator"
+            totpSecretEncrypted.shouldBeNull()
+            PasswordHasher.verify(mod.password, passwordHash) shouldBe false
+            Duration.between(Instant.now(), enrollmentExpiresAt).toMinutes() shouldBeInRange 1438L..1440L
+        }
+    }
+
+    "a reset without HTMX answers the full page with the link" {
+        val (_, token) = ownerSession()
+        val mod = seed()
+        AdminAuthTestSupport.withAdminApp(ds) { client ->
+            val res = client.form("$PATH/${mod.id}/reset-sign-in", token, htmx = false)
+            res.status shouldBe HttpStatusCode.OK
+            res.bodyAsText() shouldContain "<nav>"
+            ENROLL_LINK.find(res.bodyAsText()).shouldNotBeNull()
+        }
+    }
+
+    "an owner cannot reset their own sign-in here" {
+        val (owner, token) = ownerSession()
+        seedPasskey(ds, owner.id)
+        AdminAuthTestSupport.withAdminApp(ds) { client ->
+            val body = client.form("$PATH/${owner.id}/reset-sign-in", token).bodyAsText()
+            body shouldContain "Account security"
+            ENROLL_LINK.find(body).shouldBeNull()
+        }
+        AdminAccountTestSupport.account(ds, owner.id)!!.totpSecretEncrypted.shouldNotBeNull()
+        storedPasskeys(ds, owner.id) shouldHaveSize 1
+        AdminAccountTestSupport.revokedAt(ds, token).shouldBeNull()
+        accountActions(owner.id) shouldBe 0
+    }
+
+    "a reset is refused for a pending, a deactivated and an unknown account" {
+        val (owner, token) = ownerSession()
+        val waiting = pending()
+        val gone = seed(isActive = false)
+        AdminAuthTestSupport.withAdminApp(ds) { client ->
+            for (id in listOf(waiting.admin.id, gone.id, UUID.randomUUID(), SuspensionUnbanWorker.SYSTEM_ACTOR_ID)) {
+                withClue(id) {
+                    val body = client.form("$PATH/$id/reset-sign-in", token).bodyAsText()
+                    body shouldContain "No change made."
+                    ENROLL_LINK.find(body).shouldBeNull()
+                }
+            }
+        }
+        AdminAccountTestSupport.account(ds, waiting.admin.id)!!.enrollmentTokenHash shouldBe HashUtil.sha256Hex(waiting.token)
+        with(AdminAccountTestSupport.account(ds, gone.id)!!) {
+            totpSecretEncrypted.shouldNotBeNull()
+            enrollmentTokenHash.shouldBeNull()
+        }
+        accountActions(owner.id) shouldBe 0
+    }
+
+    "a reset link that expires unused leaves the account out until a re-issue" {
+        val (_, token) = ownerSession()
+        val mod = seed()
+        AdminAuthTestSupport.withAdminApp(ds) { client ->
+            val body = client.form("$PATH/${mod.id}/reset-sign-in", token).bodyAsText()
+            val link = ENROLL_LINK.find(body).shouldNotBeNull().groupValues[1]
+            ds.run("UPDATE admin_users SET enrollment_expires_at = NOW() - INTERVAL '1 minute' WHERE id = ?", mod.id)
+            client.get("/admin/enroll/$link").bodyAsText() shouldContain "invalid or has expired"
+            client.signIn(mod).headers.getAll(HttpHeaders.SetCookie).orEmpty().shouldBeEmpty()
+            val row = rowOf(client.page(token).bodyAsText(), mod.email)
+            row shouldContain ">Enrollment link expired<"
+            row shouldContain "$PATH/${mod.id}/reissue-enrollment"
+            ENROLL_LINK.find(client.form("$PATH/${mod.id}/reissue-enrollment", token).bodyAsText()).shouldNotBeNull()
+        }
+    }
+
+    "an older owner session can take access away but not give it" {
+        val owner = seed(role = "owner")
+        val old = AdminAuthTestSupport.seedSession(ds, owner.id, createdAt = Instant.now().minus(16, ChronoUnit.MINUTES))
+        val a = seed()
+        val b = seed()
+        val cookie = session(b.id)
+        val gone = seed(isActive = false)
+        val waiting = pending()
+        val email = uniqueEmail("stale")
+        AdminAuthTestSupport.withAdminApp(ds) { client ->
+            val giving =
+                listOf(
+                    PATH to create(email),
+                    "$PATH/${waiting.admin.id}/reissue-enrollment" to emptyList(),
+                    "$PATH/${gone.id}/reactivate" to emptyList(),
+                    "$PATH/${a.id}/role" to listOf("role" to "owner"),
+                    "$PATH/${a.id}/reset-sign-in" to emptyList(),
+                )
+            for ((path, fields) in giving) {
+                withClue(path) {
+                    val body = client.form(path, old, fields).bodyAsText()
+                    body shouldContain "Sign out and sign in again to give an admin access"
+                    ENROLL_LINK.find(body).shouldBeNull()
+                }
+            }
+            accountActions(owner.id) shouldBe 0
+            AdminAccountTestSupport.idByEmail(ds, email.lowercase()).shouldBeNull()
+            AdminAccountTestSupport.account(ds, waiting.admin.id)!!.enrollmentTokenHash shouldBe HashUtil.sha256Hex(waiting.token)
+            AdminAccountTestSupport.account(ds, gone.id)!!.isActive shouldBe false
+            with(AdminAccountTestSupport.account(ds, a.id)!!) {
+                role shouldBe "moderator"
+                totpSecretEncrypted.shouldNotBeNull()
+            }
+
+            client.form("$PATH/${b.id}/revoke-sessions", old).bodyAsText() shouldContain "was signed out"
+            client.form("$PATH/${a.id}/deactivate", old).status shouldBe HttpStatusCode.OK
+        }
+        AdminAccountTestSupport.revokedAt(ds, cookie).shouldNotBeNull()
+        AdminAccountTestSupport.account(ds, a.id)!!.isActive shouldBe false
+        accountActions(owner.id) shouldBe 2
+    }
+
     "deactivation voids a pending enrollment link" {
         val (_, token) = ownerSession()
         val waiting = pending()
@@ -768,7 +927,9 @@ class AdminAccountsRouteTest : StringSpec({
         val gone = seed(isActive = false)
         val waiting = pending()
         val email = uniqueEmail("over.quota")
-        AdminAccountTestSupport.insertAuditRows(ds, owner.id, "admin_account_deactivated", 10)
+        session(mod.id)
+        AdminAccountTestSupport.insertAuditRows(ds, owner.id, "admin_account_deactivated", 8)
+        AdminAccountTestSupport.insertAuditRows(ds, owner.id, "admin_account_sign_in_reset", 2)
         AdminAuthTestSupport.withAdminApp(ds) { client ->
             listOf(
                 client.form(PATH, token, create(email)),
@@ -776,6 +937,7 @@ class AdminAccountsRouteTest : StringSpec({
                 client.form("$PATH/${mod.id}/deactivate", token),
                 client.form("$PATH/${gone.id}/reactivate", token),
                 client.form("$PATH/${mod.id}/role", token, listOf("role" to "read_only")),
+                client.form("$PATH/${mod.id}/reset-sign-in", token),
                 client.form("$PATH/${mod.id}/revoke-sessions", token),
             ).forEachIndexed { i, res -> withClue("action $i") { res.bodyAsText() shouldContain "quota used up" } }
         }
@@ -784,6 +946,7 @@ class AdminAccountsRouteTest : StringSpec({
         with(AdminAccountTestSupport.account(ds, mod.id)!!) {
             isActive shouldBe true
             role shouldBe "moderator"
+            totpSecretEncrypted.shouldNotBeNull()
         }
         AdminAccountTestSupport.account(ds, gone.id)!!.isActive shouldBe false
         accountActions(owner.id) shouldBe 10

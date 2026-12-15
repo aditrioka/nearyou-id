@@ -14,7 +14,7 @@ The panel is Pebble + HTMX under CSP `'self'`: no inline script or style. No `Pe
 
 ## Decisions
 
-### Operator decisions (asked 2026-12-15; D1, D2 and D4 approved the same day, D3 pending)
+### Operator decisions (asked and approved 2026-12-15)
 
 **D1 — Password, then passkey. TOTP stops working once an account has a passkey.** A fallback to TOTP would keep the phishable path open for exactly the accounts this protects: an attacker's fake page would simply ask for the code. `docs/07` says "TOTP backup only"; this change defines that backup as "after an owner reset" and amends the sentence. Rejected: TOTP as a selectable fallback (keeps the phishing path), password + TOTP + passkey (extra step, no extra protection).
 
@@ -22,7 +22,7 @@ The panel is Pebble + HTMX under CSP `'self'`: no inline script or style. No `Pe
 
 An account that loses its last passkey is back on password + TOTP. On local and staging an admin can remove their own last passkey, and nothing else changes for them. Where a passkey is required the panel refuses that removal, so only an owner reset or the recovery SQL can get an account there, and its next session is limited to Account security and Logout until it registers a passkey again.
 
-**D3 — Recovery: several passkeys, then an owner's "Reset sign-in", then SQL.** Reset clears the passkeys, the TOTP secret and the password together, ends every session and issues a new single-use enrollment link through the flow #704 shipped. One lost phone usually holds both the passkey and the authenticator app, and the panel has no other way to give an enrolled admin a new TOTP secret, so falling back to the old one would strand exactly the likely case. Cost: whoever receives the link sets the credentials, so an owner could take an account over; the reset is audited, and an owner can already create accounts of any role. The last owner has nobody to reset them, so `dev/scripts/admin-bootstrap/README.md` gains one SQL transaction: delete the passkeys, clear the flag, revoke the sessions, write the audit row. An owner who also lost TOTP bootstraps a new owner with the existing script. Rejected: reset of the passkeys only (strands a lost phone, and revives a phishable factor); recovery codes (a second long-lived phishable secret, and a migration).
+**D3 — Recovery: several passkeys, then an owner's "Reset sign-in", then SQL.** Reset clears the passkeys, the TOTP secret and the password together, ends every session and issues a new single-use enrollment link through the flow #704 shipped. One lost phone usually holds both the passkey and the authenticator app, and the panel has no other way to give an enrolled admin a new TOTP secret, so falling back to the old one would strand exactly the likely case. Cost: whoever receives the link sets the credentials, so an owner could take an account over; the reset is audited, and an owner can already create accounts of any role. While the link is open the admin is signed out and the login page gives them the ordinary failure, so the owner has to tell them. A link that expires unused leaves the account unable to sign in until an owner re-issues one. An owner cannot reset themselves, so the last active owner can never be reset. The last owner has nobody to reset them, so `dev/scripts/admin-bootstrap/README.md` gains one SQL transaction: delete the passkeys, clear the flag, revoke the sessions, write the audit row. An owner who also lost TOTP bootstraps a new owner with the existing script. Rejected: reset of the passkeys only (strands a lost phone, and revives a phishable factor); recovery codes (a second long-lived phishable secret, and a migration).
 
 **D4 — Admins see and revoke only their own sessions; an owner can end all sessions of another admin.** The owner already sees the live-session count and does not need another admin's IP addresses.
 
@@ -73,4 +73,4 @@ No schema change. Deploy adds one environment variable. Existing admins keep pas
 
 ## Open Questions
 
-D3 and the 15-minute recent sign-in for owner writes await the operator. A different answer changes the specs before any code that depends on it.
+None.

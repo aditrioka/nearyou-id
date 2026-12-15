@@ -1,6 +1,6 @@
 ## 1. Setup
 
-- [ ] 1.0 **Human-required:** operator answers. D1, D2 and D4 approved 2026-12-15; D3 and the 15-minute rule for owner writes pending. Blocks the reset and recent-sign-in parts of 4.2
+- [x] 1.0 **Human-required:** operator answers. D1–D4 and the 15-minute rule for owner writes approved 2026-12-15
 - [ ] 1.1 Add `webauthn4j-core` 0.32.1.RELEASE to `gradle/libs.versions.toml` and `:backend:ktor`; no test dependency (6.1 is JDK-only). Check the resolved tree: no downgrade of an existing dependency, Ktor stays 3.4.3
 - [x] 1.2 `admin.webauthnOrigin` in `application.conf` (`${?ADMIN_WEBAUTHN_ORIGIN}`); `RelyingParty` parsing in `admin/accountsecurity/` (exact origin, host = RP ID, `https` outside local environments, local default, ERROR line when unavailable); pass it through `Application.kt` → `admin(...)`
 - [x] 1.3 `deploy-staging.yml`: `ADMIN_WEBAUTHN_ORIGIN=https://api-staging.nearyou.id`
@@ -11,7 +11,7 @@
 - [x] 2.1 `accountsecurity/PasskeyCeremonies.kt`: creation and request options JSON, registration and assertion verification through webauthn4j (user verification required, ES256 + RS256, attestation none), COSE key to and from CBOR
 - [x] 2.2 `accountsecurity/AccountSecurityRepository.kt`: challenge insert and single-statement claim; list own passkeys and live sessions; register / remove passkey (ending the other sessions) and revoke session, each one transaction that locks the admin row `FOR NO KEY UPDATE`, re-checks session and admin, keeps `webauthn_enrolled` in step and writes the audit row; passkey sign-in locks the same row, verifies, stores `sign_count` / `last_used_at` and inserts the session in one transaction
 - [x] 2.3 `AdminUserRepository`: `hasPasskey` on the admin row (EXISTS on the credentials table); `SessionRepository` + `AdminPrincipal`: session `createdAt`; session INSERT for password + TOTP in a transaction that locks the admin row and re-checks active, password hash and no passkey
-- [ ] 2.4 `AdminAuditLogger`: passkey registered / removed, session revoked, sign-in reset, sessions revoked, passkey pending; login success `method`; failure reasons `passkey_failed`, `passkey_unavailable`
+- [x] 2.4 `AdminAuditLogger`: passkey registered / removed, session revoked, sign-in reset, sessions revoked, passkey pending; login success `method`; failure reasons `passkey_failed`, `passkey_unavailable`
 
 ## 3. Backend: sign-in and session gate
 
@@ -23,14 +23,14 @@
 ## 4. Backend: account surfaces
 
 - [x] 4.1 `routes/AccountSecurityRoute.kt`: page, challenge, register, remove, revoke (CSRF → validation → recent sign-in → repository; fragment or full page)
-- [ ] 4.2 `AdminAccountRepository.resetSignIn` (reuses the enrollment token) and `revokeSessions`; recent sign-in for the writes that give access; passkey count in the list; both action types in `AdminAccountActionRateLimiter`; two routes in `AdminAccountsRoute`
+- [x] 4.2 `AdminAccountRepository.resetSignIn` (reuses the enrollment token) and `revokeSessions`; recent sign-in for the writes that give access; passkey count in the list; both action types in `AdminAccountActionRateLimiter`; two routes in `AdminAccountsRoute`
 - [x] 4.3 Remove the production guard (`ENROLLMENT_ENVIRONMENTS` use on create / re-issue, `MSG_PRODUCTION_GUARD`, `enrollmentAllowed`, the template branch); keep the allowlist as the "passkey optional" environments
 
 ## 5. Templates and static assets
 
 - [x] 5.1 Vendored icons `security`, `passkey`, `devices`, `add` in `icons.peb`
 - [x] 5.2 `account-security.peb` + `account-security-content.peb` from frame 14 and its annex (two cards, current sign-in method, confirm step, second-passkey advice, restricted-session explanation, `hx-confirm` on Remove and Revoke)
-- [ ] 5.3 `login.peb`: the passkey step as a second form, TOTP optional + hint; `layout.peb` nav item for every role; `admin-accounts-table.peb` passkey count + two controls; `admin-accounts.peb` without the guard
+- [x] 5.3 `login.peb`: the passkey step as a second form, TOTP optional + hint; `layout.peb` nav item for every role; `admin-accounts-table.peb` passkey count + two controls; `admin-accounts.peb` without the guard
 - [x] 5.4 `admin.js`: one delegated hook for both ceremonies, "not supported" and "cancelled" messages; `admin.css` only if a class is missing; re-pin `htmx.min.js.SHA256SUMS`
 
 ## 6. Tests (every spec scenario)
@@ -39,7 +39,7 @@
 - [x] 6.2 `PasskeyCeremoniesTest`, `RelyingPartyTest` (no database) and `AccountSecurityRouteTest`: `admin-account-security` page, register, remove, revoke, other sessions ended, revoked session mid-request, recent sign-in, audit, log capture, escaping, CSRF
 - [ ] 6.3 `AdminPasskeyLoginTest`: every `admin-login` passkey scenario incl. identical failure responses, concurrent use of one challenge, counter (and two assertions at once), synced passkey, throttle slots, cross-site posts. Repository level with its own pool (the `admin_app` test pool has 2 connections): sign-in racing a reset, password + TOTP overlapping a reset / first passkey / deactivation
 - [x] 6.4 `AdminPasskeyRequiredTest`: production / misnamed / staging environments; enumerate every gated route in production without a passkey; lifting after registration; missing, malformed and non-https origin; hand-edited flag. Extract the route walker of `AdminCacheControlTest` for it. `CsamWebhookRoutesTest`: production owner without and with a passkey
-- [ ] 6.5 `AdminAccountsRouteTest`: reset (through to a new sign-in by link), sign-out-everywhere, list controls, cap, older owner session; replace the production-guard tests (seed a passkey where a production owner must act, keep the empty-name case); production create end to end. `AdminAccountRepositoryConcurrencyTest`: both new writes in `assertCannotWrite`, two owners resetting each other
+- [ ] 6.5 `AdminAccountsRouteTest`: reset (through to a new sign-in by link), sign-out-everywhere, list controls, cap, older owner session; replace the production-guard tests (seed a passkey where a production owner must act, keep the empty-name case); production create end to end. `AdminAccountRepositoryConcurrencyTest`: both new writes in `assertCannotWrite`, two owners resetting each other, no reset of the last owner
 - [x] 6.6 Update `AdminLoginRouteTest`, `AdminLoginThrottleTest`, `AdminPanelScaffoldAuthTest` (nav 19 / 18), `AdminCacheControlTest` (seven ungated routes, both providers), `AdminStaticAssetsTest`, `AdminTemplateStyleTest`
 
 ## 7. Docs

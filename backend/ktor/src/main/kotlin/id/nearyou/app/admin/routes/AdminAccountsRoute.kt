@@ -8,7 +8,6 @@ import id.nearyou.app.admin.adminaccounts.AdminAccountValidation
 import id.nearyou.app.admin.adminaccounts.CreateOutcome
 import id.nearyou.app.admin.adminaccounts.EnrollmentTokens
 import id.nearyou.app.admin.adminaccounts.MutationOutcome
-import id.nearyou.app.admin.adminaccounts.ReissueOutcome
 import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminCsrfGate
 import id.nearyou.app.admin.auth.AdminLoginRoutes
@@ -42,10 +41,12 @@ import java.util.UUID
  *  - `GET` — the account list, create form and quota chip; owner-only end to end
  *    (design D6), dual-mode HTMX fragment / full page like [adminReservedUsernames].
  *  - `POST` create / `{id}/reissue-enrollment` / `{id}/deactivate` /
- *    `{id}/reactivate` / `{id}/role` / `{id}/revoke-sessions` — CSRF FIRST, then [AdminRoleGate.requireOwner],
- *    then input validation (400, no write), then the repository transaction.
+ *    `{id}/reactivate` / `{id}/role` / `{id}/reset-sign-in` / `{id}/revoke-sessions` —
+ *    CSRF FIRST, then [AdminRoleGate.requireOwner], then input validation (400, no
+ *    write), then a recent sign-in for the writes that give access (every one but
+ *    deactivate and revoke-sessions), then the repository transaction.
  *
- * Create and re-issue answer with the list plus the one-time enrollment link (no
+ * Create, re-issue and reset answer with the list plus the one-time enrollment link (no
  * PRG: a redirect would lose the link, which is never retrievable again). The
  * other writes re-render the table for htmx and 303 to the list otherwise. A write
  * that revoked the acting owner's own sessions sends them to `/admin/login` with
@@ -74,6 +75,7 @@ fun Route.adminAccounts(
         if (email == null || displayName == null || role == null) {
             return@post call.respond(HttpStatusCode.BadRequest, MSG_INVALID_CREATE)
         }
+        if (refusedAsStale(view)) return@post
         val minted = EnrollmentTokens.mint()
         when (val outcome = repo.create(email, displayName, role, PLACEHOLDER_PASSWORD_HASH, minted.hash, actor)) {
             is CreateOutcome.Created ->
@@ -88,15 +90,9 @@ fun Route.adminAccounts(
         val actor = gatedActor(auditLogger) ?: return@post
         AdminCsrfGate.formParametersAfterValidation(call)
         val id = call.pathId() ?: return@post call.respond(HttpStatusCode.BadRequest, MSG_BAD_ID)
+        if (refusedAsStale(view)) return@post
         val minted = EnrollmentTokens.mint()
-        when (val outcome = repo.reissueEnrollment(id, minted.hash, actor)) {
-            is ReissueOutcome.Reissued ->
-                view.respond(call, MSG_REISSUED, OneTimeLink(call.enrollmentUrl(minted.token), outcome.email, outcome.expiresAt))
-            ReissueOutcome.NotFound -> view.respond(call, MSG_NOT_FOUND)
-            ReissueOutcome.NotPending -> view.respond(call, MSG_NOT_PENDING)
-            ReissueOutcome.RateLimited -> view.respond(call, MSG_QUOTA)
-            ReissueOutcome.ActorNotOwner -> call.respond(HttpStatusCode.Forbidden)
-        }
+        respondMutation(view, actor, id, repo.reissueEnrollment(id, minted.hash, actor), MSG_REISSUED, MSG_NOT_PENDING, minted.token)
     }
 
     post("/admin-accounts/{id}/deactivate") {
@@ -110,6 +106,7 @@ fun Route.adminAccounts(
         val actor = gatedActor(auditLogger) ?: return@post
         AdminCsrfGate.formParametersAfterValidation(call)
         val id = call.pathId() ?: return@post call.respond(HttpStatusCode.BadRequest, MSG_BAD_ID)
+        if (refusedAsStale(view)) return@post
         respondMutation(view, actor, id, repo.reactivate(id, actor), MSG_REACTIVATED, MSG_ALREADY_ACTIVE)
     }
 
@@ -120,7 +117,19 @@ fun Route.adminAccounts(
         val role =
             AdminAccountValidation.validRole(body[FIELD_ROLE])
                 ?: return@post call.respond(HttpStatusCode.BadRequest, MSG_INVALID_ROLE)
+        if (refusedAsStale(view)) return@post
         respondMutation(view, actor, id, repo.changeRole(id, role, actor), MSG_ROLE_CHANGED, MSG_SAME_ROLE)
+    }
+
+    post("/admin-accounts/{id}/reset-sign-in") {
+        val actor = gatedActor(auditLogger) ?: return@post
+        AdminCsrfGate.formParametersAfterValidation(call)
+        val id = call.pathId() ?: return@post call.respond(HttpStatusCode.BadRequest, MSG_BAD_ID)
+        if (id == actor.id) return@post view.respond(call, MSG_OWN_SIGN_IN)
+        if (refusedAsStale(view)) return@post
+        val minted = EnrollmentTokens.mint()
+        val outcome = repo.resetSignIn(id, PLACEHOLDER_PASSWORD_HASH, minted.hash, actor)
+        respondMutation(view, actor, id, outcome, MSG_RESET, MSG_NOT_RESETTABLE, minted.token)
     }
 
     post("/admin-accounts/{id}/revoke-sessions") {
@@ -150,6 +159,14 @@ private suspend fun RoutingContext.gatedActor(auditLogger: AdminAuditLogger): Ac
     return Actor(principal.adminId, call.clientIp, call.request.headers[HttpHeaders.UserAgent])
 }
 
+/** True once "sign in again" has been sent: a write that gives access needs a recent sign-in. */
+private suspend fun RoutingContext.refusedAsStale(view: AccountsView): Boolean {
+    if (call.principal<AdminPrincipal>()?.signedInRecently() == true) return false
+    view.respond(call, MSG_SIGN_IN_AGAIN)
+    return true
+}
+
+/** [linkToken] is the plain token of the link an applied re-issue or reset stored. */
 private suspend fun RoutingContext.respondMutation(
     view: AccountsView,
     actor: Actor,
@@ -157,10 +174,15 @@ private suspend fun RoutingContext.respondMutation(
     outcome: MutationOutcome,
     appliedMessage: String,
     noOpMessage: String,
+    linkToken: String? = null,
 ) {
     when (outcome) {
-        is MutationOutcome.Applied ->
-            if (targetId == actor.id && outcome.sessionsRevoked > 0) {
+        is MutationOutcome.Applied -> {
+            val link = outcome.link
+            if (link != null && linkToken != null) {
+                // No PRG: a redirect would lose the link.
+                view.respond(call, appliedMessage, OneTimeLink(call.enrollmentUrl(linkToken), link.email, link.expiresAt))
+            } else if (targetId == actor.id && outcome.sessionsRevoked > 0) {
                 // The action revoked the acting owner's own session (design D8).
                 call.response.cookies.append(AdminLoginRoutes.buildClearSessionCookie())
                 if (call.isHtmx()) {
@@ -176,6 +198,7 @@ private suspend fun RoutingContext.respondMutation(
                 call.response.header(HttpHeaders.Location, LIST_PATH)
                 call.respond(HttpStatusCode.SeeOther)
             }
+        }
         MutationOutcome.NoOp -> view.respond(call, noOpMessage)
         MutationOutcome.NotFound -> view.respond(call, MSG_NOT_FOUND)
         MutationOutcome.LastOwner -> view.respond(call, MSG_LAST_OWNER)
@@ -184,7 +207,7 @@ private suspend fun RoutingContext.respondMutation(
     }
 }
 
-/** The one-time link panel (create / re-issue success only). */
+/** The one-time link panel (create / re-issue / reset success only). */
 private class OneTimeLink(val url: String, val email: String, val expiresAt: Instant)
 
 /** Renders the list page (full) or its `#admin-accounts-table` fragment (htmx). */
@@ -255,12 +278,14 @@ private class AccountsView(
             put("isActive", isActive)
             put("isLastOwner", isLastOwner)
             put("canReissue", pending)
+            put("canReset", isActive && enrolled && id != actorId)
             put("canSignOut", liveSessions > 0 && id != actorId)
             put("passkeys", passkeys)
             put("roleAction", "$base/role")
             put("deactivateAction", "$base/deactivate")
             put("reactivateAction", "$base/reactivate")
             put("reissueAction", "$base/reissue-enrollment")
+            put("resetAction", "$base/reset-sign-in")
             put("signOutAction", "$base/revoke-sessions")
         }
     }
@@ -308,6 +333,12 @@ private const val MSG_BAD_ID = "Invalid admin id."
 private const val MSG_INVALID_ROLE = "Role must be owner, admin, moderator or read_only."
 private const val MSG_INVALID_CREATE =
     "Email must be a single address (max 320 chars), display name 1-100 characters, role one of owner/admin/moderator/read_only."
+private const val MSG_RESET =
+    "Sign-in reset; their passkeys, password, TOTP and sessions no longer work. Send the link below; it is shown only once."
+private const val MSG_NOT_RESETTABLE = "Only an active admin who has enrolled can have their sign-in reset. No change made."
+private const val MSG_OWN_SIGN_IN = "Change your own sign-in on Account security. No change made."
+private const val MSG_SIGN_IN_AGAIN =
+    "Sign out and sign in again to give an admin access (a sign-in from the last 15 minutes is needed). No change made."
 private const val MSG_SIGNED_OUT = "Every session of that admin was signed out."
 private const val MSG_NO_SESSIONS = "That admin has no session to sign out. No change made."
 private const val MSG_OWN_SESSIONS = "Manage your own sessions on Account security. No change made."
