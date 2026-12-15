@@ -2,6 +2,7 @@ package id.nearyou.app.account
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.TestDb
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
@@ -162,7 +163,8 @@ class AccountHardDeleteWorkerTest : StringSpec({
         }
 
     fun cleanup(vararg ids: UUID) {
-        dataSource.connection.use { conn ->
+        // The migrator: main_app may not delete from deletion_log (V50).
+        TestDb.migratorConnection().use { conn ->
             ids.forEach { id ->
                 conn.prepareStatement("DELETE FROM deletion_requests WHERE user_id = ?").use {
                     it.setObject(1, id)

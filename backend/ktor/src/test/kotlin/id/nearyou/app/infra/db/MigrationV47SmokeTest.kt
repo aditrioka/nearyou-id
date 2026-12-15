@@ -21,7 +21,8 @@ import java.util.UUID
  *
  *   - V47 is applied; `main_app` has no elevated attribute and no role membership.
  *   - Every table the migrator owns in public (extension members aside) is granted DML, except
- *     admin_actions_log (SELECT + INSERT only) and flyway_schema_history (nothing); views SELECT.
+ *     admin_actions_log and, since V50, deletion_log (SELECT + INSERT only) and
+ *     flyway_schema_history (nothing); views SELECT.
  *   - As `main_app`: DML on posts works; UPDATE / DELETE / TRUNCATE on the audit log, reading the
  *     Flyway history, DDL in public, switching the V43 guard off (DISABLE / DROP TRIGGER, replacing
  *     its function) and `SET session_replication_role` are all refused with 42501.
@@ -162,7 +163,7 @@ class MigrationV47SmokeTest : StringSpec({
         }
     }
 
-    "every owned table but the audit log and Flyway history grants DML; views SELECT" {
+    "every owned table but the two append-only logs and Flyway history grants DML; views SELECT" {
         asMigrator { conn ->
             val relations = conn.strings(ownedRelations)
             relations.size shouldBeGreaterThan 30
@@ -172,7 +173,7 @@ class MigrationV47SmokeTest : StringSpec({
                     val wanted =
                         when {
                             name == "flyway_schema_history" -> return@filter false
-                            name == "admin_actions_log" -> return@filter false
+                            name == "admin_actions_log" || name == "deletion_log" -> return@filter false
                             kind == "v" || kind == "m" -> "SELECT"
                             else -> "SELECT, INSERT, UPDATE, DELETE"
                         }

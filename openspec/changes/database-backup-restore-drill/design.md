@@ -26,7 +26,11 @@ The role is created by the operator script, not a migration: it is a login with 
 
 ### D3: Encrypt to a public key; split the two sides
 
-`age -r` means the backup job holds no secret that decrypts. The backup service account reads the R2 token and the `backup_app` password; the restore service account reads the private key and R2 tokens and **no** database password. Neither can do the other's job. The R2 token is shared: R2 tokens are per bucket, not per prefix, and a lock rule on the bucket stops either side from overwriting or deleting an existing dump.
+`age -r` means the backup job holds no secret that decrypts. The backup service account reads the `backup_app` password and an R2 token that writes to the backup bucket. The restore service account reads the private key and an R2 token that can only read, and **no** database password. Neither can do the other's job, and the bucket's lock rules stop even the writing token from overwriting or deleting a dump.
+
+This matters because `backup_app` sees everything: private messages, dates of birth, admin Argon2id hashes and the encrypted admin TOTP secrets. A restore needs those tables, so they cannot be left out. What a leaked job credential yields is therefore limited on purpose: the backup side can read the live database but open no dump, the restore side can open dumps but reach no live database.
+
+R2 tokens are per bucket, not per prefix, so the reading token also sees the other objects in the API's bucket (data exports, uploads). A separate bucket for the log would avoid that, at the price of a new write credential in the API. Not worth it: the restore side can already read all of that data in the dumps.
 
 The encrypted file is completed on local disk before upload. A pipe straight into `aws s3 cp -` would store a truncated, valid-looking object when `pg_dump` dies.
 
@@ -64,10 +68,21 @@ docs/04 layer 3 exists to rebuild an empty schema. The Flyway migrations do that
 
 V47 granted `main_app` DML on every table except the ones it lists. The log that decides who stays deleted should not be editable by the API, and the shipped spec says so. The migration revokes UPDATE, DELETE and TRUNCATE. The owner keeps them (tests clean up through the migrator connection).
 
+### D10: The restore does not trust the dump
+
+`age -r` needs only the public key, so whoever holds the writing token can store a dump of their own, and the restore job holds the private key. Restored as superuser, such a dump could run programs and read that key. The throwaway Postgres therefore restores as a `postgres` role with the rights it has on Supabase (CREATEROLE, owner of the database, no superuser). The image marks PostGIS as a trusted extension so that this role can create it. This also makes the drill closer to a real restore. An object dated in the future is refused, because it would sort before every real backup.
+
+*Rejected:* signing the dumps. It needs another secret on both sides and protects against the same single leak.
+
+### D11: Pending deletion requests start their grace period again
+
+The dump cannot know who cancelled after it was taken. Executing the request would erase that person for good; waiting another 30 days delays a deletion the person still wants. The second mistake can be undone.
+
 ## Risks / Trade-offs
 
 - **Up to a week of data is lost in a restore on staging.** Accepted for synthetic data. Production adds Supabase's daily backups; the cron is one line.
-- **Other deletions after the dump come back.** Only account deletions are replayed. A post deleted after the dump is live again after a restore. The runbook says so and has the operator announce it.
+- **Other deletions after the dump come back.** Only account deletions are replayed. A post deleted after the dump is live again after a restore. The runbook says so and has the operator announce it. Bans, takedowns and ended sessions after the dump are lost as well; the runbook signs everyone out and has the operator re-apply the rest.
+- **Whoever can write to the API's bucket can add false log entries,** which a restore would apply. The dump is untouched, so the restore can be repeated; the runbook has the operator compare the count before serving.
 - **Losing the age key loses every backup.** The script tells the operator to keep a copy in the password manager.
 - **Supabase's `realtime.messages` policy is not in the dump** (it lives in Supabase's schema). The runbook re-applies V45's policy on a new Supabase project.
 - **`/tmp` on Cloud Run is memory.** Fine for dumps far below 1 GB; the script marks the ceiling.

@@ -7,6 +7,7 @@ import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.TestDb
 import id.nearyou.app.account.AccountDeletionRepository
 import id.nearyou.app.account.AccountHardDeleteWorker
 import id.nearyou.app.auth.provider.JwksCache
@@ -259,7 +260,8 @@ class AppleS2SDeletionRoutesTest : StringSpec({
         }
 
     fun cleanup(vararg ids: UUID) {
-        dataSource.connection.use { conn ->
+        // The migrator: main_app may not delete from deletion_log (V50).
+        TestDb.migratorConnection().use { conn ->
             ids.forEach { id ->
                 listOf(
                     "DELETE FROM deletion_requests WHERE user_id = ?",

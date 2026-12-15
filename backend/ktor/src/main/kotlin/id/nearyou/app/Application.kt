@@ -506,11 +506,10 @@ fun Application.module() {
         )
     val suspensionUnbanWorker = SuspensionUnbanWorker(dataSource, dbDispatchers.db)
     val privacyFlipWorker = PrivacyFlipWorker(dataSource, dbDispatchers.db)
-    // account-deletion-tombstone: user-facing request/cancel/status API + the daily
-    // hard-delete worker (Cloud Scheduler → /internal/account-hard-delete-worker).
+    // account-deletion-tombstone: user-facing request/cancel/status API. The daily hard-delete
+    // worker (Cloud Scheduler → /internal/account-hard-delete-worker) is built below, after objectStore.
     val accountDeletionRepository = AccountDeletionRepository(dataSource, dbDispatchers.db)
     val accountDeletionService = AccountDeletionService(accountDeletionRepository)
-    val accountHardDeleteWorker = AccountHardDeleteWorker(dataSource, dbDispatchers.db)
 
     // auth-login-anomaly-detection: periodic Cloud-Scheduler worker (→ /internal/login-anomaly-check)
     // flagging per-user login-source spread (> 5 distinct /24 subnets in 1h over login_events)
@@ -526,6 +525,8 @@ fun Application.module() {
     // (moderation pipeline, FCM, chat-realtime, image delivery).
     val objectStore: ObjectStore = objectStore(R2Config.fromSecrets(secrets::resolve))
     val emailSender: EmailSender = emailSender(ResendConfig.fromSecrets(secrets::resolve, ktorEnv))
+    // The worker also copies its deletion log off-site (database-backup), hence after objectStore.
+    val accountHardDeleteWorker = AccountHardDeleteWorker(dataSource, dbDispatchers.db, objectStore)
     // Graceful-stop: release the R2 S3 client's HTTP engine + the Resend Ktor client's
     // connection pool on SIGTERM/deploy (mirrors the OTel `ApplicationStopped` hook above).
     // NoOp bindings have no `close()`, so the `as?` casts no-op for them.

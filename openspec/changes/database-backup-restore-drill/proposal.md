@@ -34,11 +34,12 @@ Differences from the docs/04 design (docs updated here, reasons in design.md):
 ### Modified Capabilities
 
 - `account-hard-delete-worker`: the `deletion_log` requirement no longer calls the off-site export a deferred follow-up and names the runtime role its append-only rule binds; a new requirement covers publishing the log off-site.
+- `database-role-separation`: V50 narrows V47's grant on `deletion_log` to SELECT and INSERT.
 
 ## Impact
 
 - **Backend**: `AccountHardDeleteWorker` gets the already-bound `ObjectStore`. No route, DTO or string changes; admin and mobile are not affected.
-- **Schema**: one migration, grants only.
-- **Infra (staging)**: one R2 bucket and token, 4 secret slots, 2 service accounts, 2 Cloud Run Jobs, 2 Scheduler triggers; about US$0.50 a month. The operator creates the bucket and runs the script.
+- **Schema**: V50, one REVOKE.
+- **Infra (staging)**: one R2 bucket, 2 R2 tokens, 6 secret slots, 2 service accounts, 2 Cloud Run Jobs, 2 Scheduler triggers; about US$0.60 a month. The operator creates the bucket and runs the script.
 - **Production**: same image and steps at production bootstrap (Bucket 2); nothing is provisioned there now.
 - **CI**: the supabase-parity job runs the local drill.

@@ -249,7 +249,8 @@ class ChatEmbeddedPostSendTest : StringSpec({
     fun cleanup(vararg ids: UUID) {
         if (ids.isEmpty()) return
         val inList = ids.joinToString(",") { "'$it'" }
-        dataSource.connection.use { conn ->
+        // The migrator: main_app may not delete from deletion_log (V50).
+        TestDb.migratorConnection().use { conn ->
             conn.createStatement().use { st ->
                 // Conversations involving any test user — CASCADE clears participants + messages.
                 st.executeUpdate(
