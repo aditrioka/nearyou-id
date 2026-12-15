@@ -1,7 +1,7 @@
 ## 1. Setup
 
 - [x] 1.0 **Human-required:** operator answers. D1–D4 and the 15-minute rule for owner writes approved 2026-12-15
-- [ ] 1.1 Add `webauthn4j-core` 0.32.1.RELEASE to `gradle/libs.versions.toml` and `:backend:ktor`; no test dependency (6.1 is JDK-only). Check the resolved tree: no downgrade of an existing dependency, Ktor stays 3.4.3
+- [x] 1.1 Add `webauthn4j-core` 0.32.1.RELEASE to `gradle/libs.versions.toml` and `:backend:ktor`; no test dependency (6.1 is JDK-only). Check the resolved tree: no downgrade of an existing dependency, Ktor stays 3.4.3
 - [x] 1.2 `admin.webauthnOrigin` in `application.conf` (`${?ADMIN_WEBAUTHN_ORIGIN}`); `RelyingParty` parsing in `admin/accountsecurity/` (exact origin, host = RP ID, `https` outside local environments, local default, ERROR line when unavailable); pass it through `Application.kt` → `admin(...)`
 - [x] 1.3 `deploy-staging.yml`: `ADMIN_WEBAUTHN_ORIGIN=https://api-staging.nearyou.id`
 - [x] 1.4 Confirm no migration and no `dev/scripts/admin-app-grants.sql` change is needed (`admin_app` DML on both WebAuthn tables, including DELETE on credentials)
@@ -54,7 +54,7 @@
 ## 8. Verification and delivery
 
 - [ ] 8.1 Gate after the hub's go, on fresh containers as `main_app`: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :backend:ktor:installDist -Dkotest.tags='!network' --no-daemon`
-- [ ] 8.2 Local E2E in slot B with a virtual authenticator in Chrome: register, sign in with passkey, second passkey, remove, revoke, owner reset through the new link, sign-out-everywhere, production restriction, cancelled prompt, Back after a passkey sign-in and reload of the passkey page, both tables on a narrow window, browser without the WebAuthn JSON methods; before/after evidence outside the repo
+- [x] 8.2 Local E2E in slot B with a virtual authenticator in Chrome: register, sign in with passkey, second passkey, remove, revoke, owner reset through the new link, sign-out-everywhere, production restriction, cancelled prompt, Back after a passkey sign-in and reload of the passkey page, both tables on a narrow window, browser without the WebAuthn JSON methods; before/after evidence outside the repo
 - [x] 8.3 Four-lens review, at most two sub-agents at once; `Review findings applied` in the PR body
 - [ ] 8.4 Staging branch deploy in the hub's slot; smoke the page, session list and revoke with the staging smoke admin
 - [ ] 8.5 **Human-required:** the operator registers and uses a passkey on staging in their own browser, from the written steps

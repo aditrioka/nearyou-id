@@ -43,7 +43,7 @@
                 </form>
             {% else %}
                 <div class="row-actions wrap">
-                <form class="row-actions" action="{{ row.roleAction }}" method="POST"
+                <form class="row-actions wrap" action="{{ row.roleAction }}" method="POST"
                       hx-post="{{ row.roleAction }}" hx-target="#admin-accounts-table" hx-swap="outerHTML"
                       hx-confirm="Change the role of {{ row.email }}? Their sessions are revoked.">
                     <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
