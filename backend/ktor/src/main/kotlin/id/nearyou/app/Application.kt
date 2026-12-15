@@ -1662,7 +1662,7 @@ internal fun runMigrations(
         Flyway
             .configure()
             .dataSource(config.url, config.user, config.password)
-            .locations(locations)
+            .locations(*locations.split(',').toTypedArray())
             .load()
     try {
         flyway.migrate()

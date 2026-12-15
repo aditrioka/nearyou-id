@@ -14,7 +14,7 @@ The migration SHALL contain no `GRANT` or `REVOKE` (`admin_app`'s grants stay op
 The only sanctioned bypasses SHALL be:
 
 - the table owner's `ALTER TABLE admin_actions_log DISABLE TRIGGER …`, in a reviewed one-off (e.g. an approved retention purge), never from application code;
-- on the local/CI test database only, a superuser session's `SET session_replication_role = replica`, scoped to a test-cleanup block and restored before the connection is reused.
+- on the local/CI test database only, a migrator (owner) session's `SET session_replication_role = replica`, on a connection of its own that a test-cleanup block opens and closes.
 
 Neither `main_app` nor `admin_app` SHALL be able to use either bypass: neither owns a table, neither is a superuser or a member of Supabase's privileged role, and both are refused `SET session_replication_role` (SQLSTATE `42501`). Only the table owner keeps them: the migrator role (`postgres` on Supabase, logically `flyway_migrator`) holds the `DISABLE TRIGGER` DDL and, on Supabase, `SET session_replication_role` (allowed to the privileged `postgres` role by `supautils`). The serving process does not hold the migrator credentials (`database-role-separation`). Application source SHALL NOT issue `DISABLE TRIGGER` or `session_replication_role`.
 
@@ -43,10 +43,10 @@ Neither `main_app` nor `admin_app` SHALL be able to use either bypass: neither o
 - **THEN** it SHALL complete without error AND exactly the two triggers SHALL exist on `admin_actions_log`, enabled, and still reject UPDATE/DELETE/TRUNCATE
 
 #### Scenario: The test-cleanup bypass is session-scoped
-- **GIVEN** a superuser connection on the test database
+- **GIVEN** the migrator role on the test database
 - **WHEN** a DELETE on `admin_actions_log` runs inside the `session_replication_role = replica` cleanup block
 - **THEN** the DELETE SHALL succeed
-- **AND** after the block, a DELETE on the same connection SHALL again fail with SQLSTATE `P0001`
+- **AND** after the block, a DELETE from another session SHALL again fail with SQLSTATE `P0001`
 
 #### Scenario: Application source never issues a bypass
 - **WHEN** the backend production sources (`backend/ktor/src/main/kotlin`) are scanned

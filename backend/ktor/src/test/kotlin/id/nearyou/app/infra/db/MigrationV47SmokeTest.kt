@@ -122,6 +122,36 @@ class MigrationV47SmokeTest : StringSpec({
         }
     }
 
+    // The same one-row check the CI parity lane (PG17) and the staging smoke run.
+    "dev/scripts/main-app-role-check.sql reports ok" {
+        val checkSql = java.io.File("../../dev/scripts/main-app-role-check.sql").readText()
+        asMigrator { conn ->
+            conn.createStatement().use { st ->
+                st.executeQuery(checkSql).use { rs ->
+                    rs.next() shouldBe true
+                    rs.getInt("tables_missing_dml") shouldBe 0
+                    rs.getInt("excess_grants") shouldBe 0
+                    rs.getBoolean("ok") shouldBe true
+                }
+            }
+            // A stray grant flips it.
+            conn.exec("GRANT TRUNCATE ON posts TO main_app")
+            conn.createStatement().use { st ->
+                st.executeQuery(checkSql).use { rs ->
+                    rs.next() shouldBe true
+                    rs.getBoolean("ok") shouldBe false
+                }
+            }
+        }
+    }
+
+    // database-role-separation § "CI connects the suites as main_app".
+    "in CI the suites connect as main_app".config(enabledIf = { System.getenv("CI") == "true" }) {
+        java.sql.DriverManager.getConnection(TestDb.url, TestDb.user, TestDb.password).use { conn ->
+            conn.strings("SELECT current_user") shouldBe listOf(TestDb.MAIN_APP)
+        }
+    }
+
     "V47 refuses an existing main_app that is elevated or a member of another role" {
         for (elevate in listOf("ALTER ROLE main_app CREATEDB", "GRANT pg_read_all_data TO main_app")) {
             asMigrator { conn ->

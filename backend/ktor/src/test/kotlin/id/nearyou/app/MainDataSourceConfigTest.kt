@@ -86,6 +86,14 @@ class MainDataSourceConfigTest : StringSpec({
         val pooled = "postgresql://main_app.abcdefghijklmnop:s3cret@pooler.example.test:6543/postgres?sslmode=require"
         resolveMainDbConfig("production", pooled, maxPoolSize = 7) { error("must not fall back") }.user shouldBe
             "main_app.abcdefghijklmnop"
+        // Near misses are other roles.
+        for (user in listOf("main_appx", "main_app_admin", "xmain_app")) {
+            shouldThrow<IllegalStateException> {
+                resolveMainDbConfig("staging", "postgresql://$user:s3cret@db.example.test:5432/postgres", maxPoolSize = 7) {
+                    error("must not fall back")
+                }
+            }.message!! shouldContain "'$user'"
+        }
         // Local dev/test may point the slot at any role (verify-loop against a local DB).
         resolveMainDbConfig("test", owner, maxPoolSize = 7) { error("must not fall back") }.user shouldBe "postgres"
     }
@@ -103,7 +111,7 @@ class MainDataSourceConfigTest : StringSpec({
     "Application.kt builds the main pool from the bare main-app slot, and Flyway only on migrator credentials" {
         val src = java.io.File("src/main/kotlin/id/nearyou/app/Application.kt").readText()
         Regex(
-            """resolveMainDbConfig\(\s*ktorEnv\s*=\s*ktorEnv,\s*""" +
+            """val dbConfig =\s*resolveMainDbConfig\(\s*ktorEnv\s*=\s*ktorEnv,\s*""" +
                 """connectionString\s*=\s*secrets\.resolve\(\s*"main-app-db-connection-string"\s*\),""",
         ).findAll(src).count() shouldBe 1
         Regex("""DataSourceFactory\.create\(dbConfig\)""").findAll(src).count() shouldBe 1
@@ -150,10 +158,19 @@ class MainDataSourceConfigTest : StringSpec({
 
         val serviceStep = workflow.substring(serviceDeploy)
         serviceStep shouldContain "MAIN_APP_DB_CONNECTION_STRING=staging-main-app-db-connection-string:latest"
-        for (owner in listOf("DB_URL=", "DB_USER=", "DB_PASSWORD=", "RUN_FLYWAY_ON_STARTUP")) {
-            Regex("""[",;]$owner""").containsMatchIn(serviceStep) shouldBe false
-        }
+        // Any form: --set-secrets, --update-secrets or --set-env-vars, first in a list or not.
+        Regex("""(?<![A-Z_])DB_(URL|USER|PASSWORD)=""").containsMatchIn(serviceStep) shouldBe false
+        serviceStep shouldNotContain "RUN_FLYWAY_ON_STARTUP"
         serviceStep shouldNotContain "MIGRATE_JOB}@"
+    }
+
+    // database-role-separation § "CI connects the suites as main_app": the test lane's env.
+    "the CI test lane connects as main_app and migrates as the owner" {
+        val ci = java.io.File("../../.github/workflows/ci.yml").readText()
+        val testEnv = ci.substring(ci.indexOf("./gradlew test "), ci.indexOf("migrate-supabase-parity:"))
+        testEnv shouldContain "DB_USER: main_app"
+        testEnv shouldContain "DB_MIGRATOR_USER: postgres"
+        ci shouldContain "-f dev/scripts/main-app-role-check.sql"
     }
 
     "every owner-slot dev job runs as the migrate SA" {

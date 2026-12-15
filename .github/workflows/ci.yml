@@ -365,6 +365,16 @@ jobs:
             -f dev/scripts/supabase-api-roles-check.sql)"
           echo "$out"
           echo "$out" | grep -Eq '^ok +\| t$'
+      # V47 on Supabase's major version: main_app owns nothing, creates nothing, holds DML on every
+      # app table, SELECT + INSERT only on the audit log, and the default privileges (#657).
+      - name: Check the main_app runtime role posture
+        run: |
+          out="$(PGPASSWORD=postgres psql \
+            -h localhost -p 5434 -U postgres -d parity \
+            -v ON_ERROR_STOP=1 -X -q -x \
+            -f dev/scripts/main-app-role-check.sql)"
+          echo "$out"
+          echo "$out" | grep -Eq '^ok +\| t$'
       # Realtime evaluates participants_can_subscribe as `authenticated` for every private-channel join.
       # The probe fails with 42501 if the policy reads a table that role cannot SELECT (#661). A seeded
       # participant must be allowed and an unknown user on the same conversation denied.

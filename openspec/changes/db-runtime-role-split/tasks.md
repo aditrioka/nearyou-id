@@ -43,9 +43,9 @@
   - update the `max-instances` comment.
 - [x] 3.2 Add a deploy-workflow pin test for the order and the secret sets.
 - [x] 3.3 Add `dev/scripts/provision-main-app-staging.sh` (D6).
-- [ ] 3.4 Operator: run the provisioning script on staging (O1). The orchestrator relays the command.
+- [ ] 3.4 Operator: run the provisioning script on staging (O1), then run it a second time to confirm it converges. The orchestrator relays the command.
 - [x] 3.5 Dedicated migrate SA (D8, operator decision option A): the migrate job and the owner-slot dev scripts run as `nearyou-migrate-staging`; the provisioning script creates it and its grants; the runtime SA gets the connection-string slot only. The workflow pin test asserts the job's `--service-account`. `roles/editor` residual filed as #710.
-- [ ] 3.6 Operator, after the merge deploy is serving: revoke the compute SA's `secretAccessor` on `staging-db-password` (docs/10). The orchestrator relays the command.
+- [ ] 3.6 Operator, after the merge deploy is serving: revoke the compute SA's `secretAccessor` on `staging-db-password` (docs/10). The orchestrator relays the command. Then read `gcloud secrets get-iam-policy staging-db-password`: the migrate SA is listed and the compute SA is not.
 
 ## 4. Test lane as main_app
 
@@ -68,6 +68,12 @@
   - the V47 smoke checks each privilege on its own (a privilege list is any-of) and that a re-apply keeps the password;
   - the main-app user check accepts the Supavisor pooler form `main_app.<project-ref>`;
   - stale "Flyway at startup" lines in docs/04, docs/07, docs/08, docs/10 and the migration-pipeline Purpose.
+- [x] 4.8 OpenSpec- and test-coverage-lens hardening:
+  - `runMigrations` repairs only when every validation error is a FAILED or a pending migration, so drift next to a FAILED row fails unrepaired;
+  - `RunMigrationsTest` covers the `migrate` dispatch of `main()` (returns without serving; throws on a bad role), a migration whose SQL fails, and the logged `action=abort` / `action=repair_failed_and_retry`;
+  - `dev/scripts/main-app-role-check.sql`, a one-row `ok` check of `main_app`'s posture, runs in the Supabase-parity lane, in `MigrationV47SmokeTest` and in the staging smoke; ten kinds of breakage each flip it to `f`;
+  - pins: the CI test lane's `DB_USER: main_app`, the anchored main-pool wiring, any form of an owner binding on the service, and near-miss role names refused;
+  - the production deferral names its blocker and tracking issue (#554); the owner-password claim states the `roles/editor` residue (#710).
 
 ## 5. Docs
 
@@ -95,8 +101,8 @@
 - [ ] 6.4 Staging, using the orchestrator's slot and with approval:
   - the branch deploy runs the migrate job (V47 applied), then the service starts as `main_app`;
   - check `pg_stat_activity`;
-  - run the rolled-back D7 smoke;
-  - read-only catalog checks on Supabase's extra schemas (`extensions`, `graphql`, `storage`, `realtime`, …): `main_app` has CREATE on no schema and on no database, is a member of no role, and has no elevated attribute;
+  - run the rolled-back D7 smoke (`SET LOCAL ROLE main_app`; supautils may judge `session_user`, so a refusal that passes here is also confirmed by the live `main_app` sessions);
+  - run `dev/scripts/main-app-role-check.sql` read-only → `ok = t`; it covers Supabase's extra schemas (`extensions`, `graphql`, `storage`, `realtime`, …) for CREATE, and memberships and attributes;
   - run `supabase-api-roles-check` → `ok = t`;
   - smoke the API and admin.
 - [ ] 6.5 Archive. Fill the new `database-role-separation` spec's Purpose from the proposal (the CLI writes "TBD - created by archiving"). Confirm CI is green, including `migrate-supabase-parity`. Report "ready <sha>".
