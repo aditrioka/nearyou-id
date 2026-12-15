@@ -112,7 +112,7 @@ Direct SQL console access is never exposed to admin users — every administrati
   - Rationale: TOTP is phishable (evilginx2 + fake login page); admins have destructive capability
   - `webauthn4j` library + WebAuthn JS API (~5 days: backend 1.5d, frontend 1d, enrollment UI 0.5d, recovery path 1d, cross-browser testing 1d)
 - **Panel enrollment — SHIPPED** (`admin-account-management`): later admins are created from `/admin/admin-accounts` and enroll through a single-use link (`/admin/enroll/<token>`: outside the session gate, CSRF-exempt, per-IP 10/15 min, `no-store`, Argon2id inside the login concurrency gate). The bootstrap script stays the path for the first owner and for recovery. Panel create and re-issue are refused in production until WebAuthn enrollment ships ([#707](https://github.com/aditrioka/nearyou-id/issues/707)), which keeps the multi-admin rule above.
-- IP allowlist (VPN static IP for travel)
+- **IP allowlist — SHIPPED, off by default** (`admin-ip-allowlist`). When on, every `/admin` route answers `403` to a client address outside the configured IPv4/IPv6 ranges, before the session gate, the login throttle and every handler. The admin-session path of `/internal/csam-webhook` is refused the same way; its Cloudflare Worker path never is. It is configured by the `admin-ip-allowlist` slot, never from the panel, and each change writes an `admin_ip_allowlist_changed` row to the audit log. Runbook, with the break-glass: § Secret Management Runbook → Admin IP allowlist.
 - Session timeout 30 minutes idle (enforced via `admin_sessions.last_active_at`)
 - **Login throttle — SHIPPED** (#532, `admin-security-headers-and-login-throttle`). Before any lookup or Argon2id verify, `POST /admin/login` passes:
   - a per-instance concurrency gate: 2 credential checks at once; anything waiting more than 2 s is shed;
@@ -296,9 +296,11 @@ gcloud secrets versions access latest --secret=staging-cloudflare-origin-secret 
    - Deploy.
 5. Clear the clipboard: `pbcopy < /dev/null`.
 6. Deploy (merge, or re-run `deploy-staging.yml`). Cloud Logging and Sentry must **not** show `event=client_ip_origin_secret_unset` for the new revision.
-7. Smoke: `dev/scripts/smoke-client-ip-origin-check.sh` (needs a network whose public IP stays stable for one connection; it also reads Cloud Logging). Re-run it after every rotation or Transform Rule edit: a slot/rule mismatch is otherwise silent and only shows as spurious 429s.
+7. Smoke: `dev/scripts/smoke-client-ip-origin-check.sh` (needs a network whose public IP stays stable for one connection; it also reads Cloud Logging). Re-run it after every rotation or Transform Rule edit: a slot/rule mismatch is otherwise silent and only shows as spurious 429s, or as a `403` on the whole admin panel while the admin IP allowlist is on.
 
 **Order matters.** Have the rule in place before (or together with) the first deploy that maps the slot. With the slot set but no rule, every Cloudflare-proxied request fails the check and is keyed on a Cloudflare edge IP, so many users share one limiter bucket.
+
+**Before a rotation or a rollback, turn the admin IP allowlist off** (below). A mismatch makes every admin look like a Cloudflare edge address, which the allowlist refuses, and an unset secret lets a client choose the address the allowlist checks. After a rotation, turn it back on once the step 7 smoke passes. After a rollback, leave it off until the secret is set again.
 
 **Rotation (no mismatch window).**
 1. Add a version holding `NEW,OLD` without printing either value. The subshell keeps both values out of your shell afterwards:
@@ -315,6 +317,87 @@ gcloud secrets versions access latest --secret=staging-cloudflare-origin-secret 
 3. Add a version holding only `NEW` (`gcloud secrets versions access latest --secret=staging-cloudflare-origin-secret --project=nearyou-staging | cut -d, -f1 | tr -d '\n' | gcloud secrets versions add staging-cloudflare-origin-secret --project=nearyou-staging --data-file=-`), then redeploy.
 
 **Rollback.** Add a version holding just a comma (`printf ',' | gcloud secrets versions add staging-cloudflare-origin-secret --project=nearyou-staging --data-file=-`; Secret Manager may refuse an empty payload, and a comma-only value parses to no secrets) and redeploy. The extractor returns to unset mode (pre-#530 behaviour; on staging/production it logs `event=client_ip_origin_secret_unset` at ERROR, so Sentry shows it until the secret is back). Do not delete the slot while the mapping exists, because that fails deploys. Toggling the DNS record to DNS-only is also safe: the check then fails, and the IP comes from the rightmost `X-Forwarded-For` hop, which is the real client when traffic is not proxied.
+
+### Admin IP allowlist (`admin-ip-allowlist`)
+
+The slot holds `off`, or comma-separated IPv4/IPv6 addresses and CIDR ranges. The backend reads it once per instance start. While it is on, every `/admin` route and the admin-session path of `/internal/csam-webhook` answer `403` to any other address. The examples use staging; production uses the unprefixed slot.
+
+`gcloud run` needs Python 3.10 or newer. If it crashes with `CommandLoadFailure`, point `CLOUDSDK_PYTHON` at one.
+
+**First-time setup.** Do this before any deploy that maps the slot: `--set-secrets` against a missing slot fails the deploy.
+
+```bash
+printf 'off' | gcloud secrets create staging-admin-ip-allowlist \
+    --project=nearyou-staging --replication-policy=automatic --data-file=-
+gcloud secrets add-iam-policy-binding staging-admin-ip-allowlist --project=nearyou-staging \
+    --member="serviceAccount:27815942904-compute@developer.gserviceaccount.com" \
+    --role=roles/secretmanager.secretAccessor
+```
+
+**Before turning it on, check all five:**
+1. The Cloudflare origin secret is set and matches the Transform Rule: the smoke in step 7 above passes. Without it a client can choose the address the allowlist checks.
+2. You reach the panel from a fixed egress address, and the ranges cover it, such as a VPN exit address. **Do not turn the allowlist on from a network without one.** Do not list the address you happen to have now: behind CGNAT it can change with every connection. Run check 2 below, then compare with the addresses of your past logins in the panel's audit log. More than one address of the same family in either place means the network is not fixed. A single address is not proof: confirm with the VPN or network provider that it is reserved for you.
+3. Both families are listed if your network has IPv4 and IPv6. The browser picks one by itself.
+4. No Cloudflare range is listed. Those addresses belong to every Cloudflare customer.
+5. No other revision carries a traffic tag: it keeps its own URL and its own list. Remove any `tag` that check 5 below shows with `gcloud run services update-traffic … --remove-tags=<tag>`.
+
+Check 2, ten connections per address family. Expect one line per family you use:
+
+```bash
+for family in -4 -6; do
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        curl "$family" -s https://api-staging.nearyou.id/cdn-cgi/trace | grep '^ip='
+    done | sort | uniq -c
+done
+```
+
+Check 5, no entry has a `tag`:
+
+```bash
+gcloud run services describe nearyou-backend-staging --project=nearyou-staging \
+    --region=asia-southeast1 --format='yaml(status.traffic)'
+```
+
+**Turn it on, or change the ranges.** An instance reads the slot when it starts, so a new version takes effect at the next cold start, even without a deploy. Force a new revision to apply it now:
+
+```bash
+printf '<range>,<range>' | gcloud secrets versions add staging-admin-ip-allowlist \
+    --project=nearyou-staging --data-file=-
+gcloud run services update-traffic nearyou-backend-staging --project=nearyou-staging \
+    --region=asia-southeast1 --to-latest
+gcloud run services update nearyou-backend-staging --project=nearyou-staging \
+    --region=asia-southeast1 --update-secrets=ADMIN_IP_ALLOWLIST=staging-admin-ip-allowlist:latest
+```
+
+Then check Cloud Logging for `event=admin_ip_allowlist state=on ranges=<n> invalid_entries=0`. Each `event=admin_ip_allowlist_invalid_entry slot=admin-ip-allowlist position=<n>` line is an entry that was skipped. If every entry is invalid, the allowlist is on with an empty list and refuses everyone; the API outside the admin surfaces is not affected.
+
+**Break-glass (locked out of the panel).** The panel answers `403` with "Access to the admin panel is restricted to approved networks." Run the same three commands with `off` as the value. This needs GCP access only: no admin session, no database write, and it works from any address.
+
+```bash
+printf 'off' | gcloud secrets versions add staging-admin-ip-allowlist \
+    --project=nearyou-staging --data-file=-
+gcloud run services update-traffic nearyou-backend-staging --project=nearyou-staging \
+    --region=asia-southeast1 --to-latest
+gcloud run services update nearyou-backend-staging --project=nearyou-staging \
+    --region=asia-southeast1 --update-secrets=ADMIN_IP_ALLOWLIST=staging-admin-ip-allowlist:latest
+```
+
+Then check Cloud Logging for `event=admin_ip_allowlist state=off`, and that `/admin/login` loads.
+
+Run all three, in this order. The second one matters when the service is pinned to a named revision, for example after a `--no-traffic` deploy: Cloud Run then retires a new revision without starting it, and `--to-latest` means the latest *ready* revision, so running it last could pick an older one that still refuses you. The third one creates the revision that reads your `off`. It also binds the variable to `latest` again, in case a test left it on a numbered version. Do not delete the slot or disable its latest version either: instances then fail to start.
+
+**Why was I refused?** Each refusal logs `event=admin_ip_allowlist_denied client_ip=<address>` with the address the backend saw:
+- an address of yours outside the list: add its range, or connect through the VPN;
+- an address in a [Cloudflare range](https://www.cloudflare.com/ips/): the origin secret and the Transform Rule disagree;
+- an address in `240.0.0.0/4`: Cloudflare Pseudo IPv4 is set to "Overwrite headers" (`05-Implementation.md` § Client IP Extraction).
+
+**Who changed it.** The panel's audit log shows what changed and when (`admin_ip_allowlist_changed`, as the system actor, with the Cloud Run revision as the reason). Who added the slot version is in the GCP Admin Activity log, which is always on and kept for 400 days:
+
+```bash
+gcloud logging read --project=nearyou-staging --freshness=400d \
+    'protoPayload.methodName="google.cloud.secretmanager.v1.SecretManagerService.AddSecretVersion" AND protoPayload.resourceName:"staging-admin-ip-allowlist"' \
+    --format='table(timestamp, protoPayload.authenticationInfo.principalEmail, protoPayload.resourceName)'
+```
 
 ## Moderation Runbook
 

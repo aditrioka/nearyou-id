@@ -18,8 +18,10 @@ import id.nearyou.app.admin.PrivacyFlipWorker
 import id.nearyou.app.admin.SuspensionUnbanWorker
 import id.nearyou.app.admin.admin
 import id.nearyou.app.admin.auth.AdminAuditLogger
+import id.nearyou.app.admin.auth.AdminIpAllowlist
 import id.nearyou.app.admin.auth.AdminUserRepository
 import id.nearyou.app.admin.auth.SessionRepository
+import id.nearyou.app.admin.auth.recordAdminIpAllowlistChange
 import id.nearyou.app.admin.privacyFlipWorkerRoute
 import id.nearyou.app.admin.retention.JdbcRetentionCleanupRepository
 import id.nearyou.app.admin.retention.RetentionCleanupWorker
@@ -1355,6 +1357,7 @@ fun Application.module() {
             encryptor = csamMetadataEncryptor,
             auditLogger = AdminAuditLogger(dataSource),
         )
+    val adminIpAllowlist = AdminIpAllowlist.load(secrets.resolve("admin-ip-allowlist"), ktorEnv)
     csamWebhookRoutes(
         service = csamDetectionService,
         sessionRepository = SessionRepository(dataSource),
@@ -1362,6 +1365,7 @@ fun Application.module() {
         rateLimiter = rateLimiter,
         secrets = secrets,
         env = ktorEnv,
+        ipAllowlist = adminIpAllowlist,
     )
     postRoutes(createPostService)
     imageRoutes(imageUploadService)
@@ -1471,6 +1475,7 @@ fun Application.module() {
         // The SAME env-aware shared limiter (Redis in staging/prod) backs the
         // POST /admin/login throttle (#532); fail-soft on a Redis outage.
         loginRateLimiter = rateLimiter,
+        ipAllowlist = adminIpAllowlist,
         remoteConfigPublisher = remoteConfigPublisher,
         // Pass the SAME override-store instance the username-change gate uses, so
         // the admin "accept" approvals and the live consult/consume share one repo
@@ -1495,6 +1500,15 @@ fun Application.module() {
         // /health/ready, in-process (admin-operational-dashboard design D1).
         readinessCheck = { runReadyProbes(postgresProbe, redisProbe, supabaseProbe) },
     )
+
+    // Audit a changed admin IP allowlist, in the background so it never delays startup. Skipped in
+    // tests that boot the full module: they would write rows into the shared test database.
+    if (ktorEnv != "test") {
+        @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
+        kotlinx.coroutines.GlobalScope.launch(dbDispatchers.db) {
+            recordAdminIpAllowlistChange(adminDataSource, adminIpAllowlist, System.getenv("K_REVISION"))
+        }
+    }
 
     // Boot-time moderation-list prime (per `### Requirement: Boot-time loader prime
     // exercises Tier 3 fallback per list`). Fires once each for ProfanityList +

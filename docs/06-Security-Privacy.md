@@ -448,8 +448,8 @@ All internal scheduler endpoints are served under `/internal/*` with mandatory O
 - Apple S2S notifications (`/internal/apple/s2s-notifications`) — Apple JWS verified against Apple's JWKS (`AppleS2SRoutes.kt`).
 - RevenueCat webhook (`/internal/revenuecat-webhook`) — Bearer token + HMAC signature (vendor doesn't support OIDC). See `05-Implementation.md` § RevenueCat Webhook.
 - CSAM webhook handler (`/internal/csam-webhook`) — both supported invocation paths are non-OIDC:
-  - **Admin-triggered (MVP)**: the Admin Panel calls the handler with the admin's scoped session + a session-bound CSRF token, role-gated to owner/admin.
-  - **Cloudflare Worker forwarding (Phase 2+)**: the CF Worker watching for `451` responses on the `img.nearyou.id` route signs its POST with a Bearer token pulled from a Worker secret + an HMAC-SHA256 body signature (key reserved as `cf-worker-csam-secret` in GCP Secret Manager); the Ktor handler verifies both before processing. Rate limit 100 req/hour per IP (prevents replay amplification).
+  - **Admin-triggered (MVP)**: the Admin Panel calls the handler with the admin's scoped session + a session-bound CSRF token, role-gated to owner/admin. While the admin IP allowlist is on, this path also answers `403` to an address outside it (`07-Operations.md` § Admin IP allowlist).
+  - **Cloudflare Worker forwarding (Phase 2+)**: the CF Worker watching for `451` responses on the `img.nearyou.id` route signs its POST with a Bearer token pulled from a Worker secret + an HMAC-SHA256 body signature (key reserved as `cf-worker-csam-secret` in GCP Secret Manager); the Ktor handler verifies both before processing. Rate limit 100 req/hour per IP (prevents replay amplification). The admin IP allowlist never applies to this path.
 
 **Backup NOT via `/internal/*` endpoint**: backup runs as a standalone Cloud Run Jobs container, not an HTTP endpoint.
 

@@ -2,6 +2,7 @@ package id.nearyou.app.moderation.csam
 
 import id.nearyou.app.admin.SuspensionUnbanWorker
 import id.nearyou.app.admin.auth.AdminAuthProvider
+import id.nearyou.app.admin.auth.AdminIpAllowlist
 import id.nearyou.app.admin.auth.AdminRoleGate
 import id.nearyou.app.admin.auth.AdminUserRepository
 import id.nearyou.app.admin.auth.HashUtil
@@ -58,6 +59,8 @@ import javax.crypto.spec.SecretKeySpec
  *    ([SessionRepository] / [AdminUserRepository] / [HashUtil] / [AdminRoleGate]) — the
  *    same validators [AdminAuthProvider] uses — rather than the admin-subtree-scoped
  *    plugin (this route is outside that subtree) and never a hand-rolled CSRF check.
+ *    The admin IP allowlist (`admin-ip-allowlist`) applies to this path only, before the
+ *    session lookup; the Worker's address is Cloudflare's and is never checked against it.
  *    Its production caller (the admin paste-URL form) ships with the deferred admin
  *    viewer; this change ships + tests the auth contract.
  *  - **Cloudflare Worker (Phase 2+)** — `Authorization: Bearer <cf-worker-csam-secret>`
@@ -78,6 +81,8 @@ fun Application.csamWebhookRoutes(
     rateLimiter: RateLimiter,
     secrets: SecretResolver,
     env: String,
+    // No default: a wiring that forgets it must not compile into an admin path the allowlist misses.
+    ipAllowlist: AdminIpAllowlist,
 ) {
     val cfWorkerSlot = secretKey(env, SECRET_CF_WORKER)
     routing {
@@ -94,6 +99,8 @@ fun Application.csamWebhookRoutes(
 
             val auth =
                 when {
+                    !cookie.isNullOrBlank() && !ipAllowlist.admits(call) ->
+                        AuthOutcome.Reject(HttpStatusCode.Forbidden, "forbidden")
                     !cookie.isNullOrBlank() ->
                         authenticateAdminInternal(cookie, sessionRepository, adminUserRepository)
                     bearerHeader != null ->

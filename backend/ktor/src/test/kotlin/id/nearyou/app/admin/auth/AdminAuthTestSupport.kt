@@ -359,6 +359,8 @@ object AdminAuthTestSupport {
         loginRateLimiter: RateLimiter = NoOpRateLimiter(),
         // The login credential-check gate (#532 D11); null → the module's default.
         loginCredentialGate: Semaphore? = null,
+        // The IP allowlist over /admin (admin-ip-allowlist); off, as production ships it.
+        ipAllowlist: AdminIpAllowlist = AdminIpAllowlist.OFF,
         // `ktor.environment` (admin-account-management's create guard is an allowlist).
         environmentName: String = TEST_ENVIRONMENT_NAME,
         // The production per-request log line (CallLogging), for log-leak tests.
@@ -404,6 +406,7 @@ object AdminAuthTestSupport {
                     csrfHmacKeyProvider = { FIXED_CSRF_HMAC_KEY },
                     environmentName = environmentName,
                     loginRateLimiter = loginRateLimiter,
+                    ipAllowlist = ipAllowlist,
                     loginCredentialGate = loginCredentialGate ?: Semaphore(AdminLoginRoutes.CREDENTIAL_CHECK_PERMITS),
                     remoteConfigPublisher = remoteConfigPublisher,
                     privacyFlipsClock = clock,

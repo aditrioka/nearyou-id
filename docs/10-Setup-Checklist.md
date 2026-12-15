@@ -364,6 +364,7 @@ Semua masuk GCP Secret Manager dengan namespace `prod-*` dan `staging-*`. **Sing
 - [ ] `prod-admin-app-db-connection-string` (DB role `admin_app`, separate dari main API)
 - [ ] `prod-main-app-db-connection-string` (DB role `main_app`, #657; production refuses to boot without it). Actual slot name is unprefixed in production, `main-app-db-connection-string`, per `secretKey(env, name)`
 - [ ] the production migrator slots (`db-url` / `db-user` / `db-password`; `flyway_migrator` logically, = `postgres` on Supabase), bound only to the production migrate job (Bucket 2)
+- [ ] `admin-ip-allowlist` (production, unprefixed) — holds `off` until the operator has a fixed VPN exit address; create it before the first production deploy that binds it (`07-Operations.md` § Admin IP allowlist). Staging twin `staging-admin-ip-allowlist`: operator step of `admin-ip-allowlist`
 - [ ] `prod-cf-worker-csam-secret` (kalau pilih Cloudflare Worker auto-forward path untuk CSAM)
 
 **Admin login key slots** (added by `admin-login-argon2-totp` / Admin #3; both 256-bit, read via the bare-slot `secrets.resolve(...)` (slot names via `secretKey(env, name)` for diagnostics), provisioned together by `dev/scripts/admin-totp-key-bootstrap.sh`):

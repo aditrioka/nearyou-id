@@ -3,7 +3,6 @@ package id.nearyou.app.admin
 import com.zaxxer.hikari.HikariDataSource
 import id.nearyou.app.admin.auth.AdminAuthProvider
 import id.nearyou.app.admin.auth.AdminAuthTestSupport
-import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
@@ -84,26 +83,24 @@ class AdminCacheControlTest : StringSpec({
             // GETs also as an HTMX fragment; state-changing verbs go without a CSRF token, so they
             // stop at the CSRF 403 (or at a 404 where the handler rejects the placeholder path id
             // first, e.g. an unknown wordlist slug) and the walk changes no state.
-            assertSoftly {
-                for (endpoint in gated) {
-                    val htmxVariants = if (endpoint.method == HttpMethod.Get) listOf(false, true) else listOf(false)
-                    for (htmx in htmxVariants) {
-                        val res =
-                            client.request(endpoint.requestPath) {
-                                method = endpoint.method
-                                header(HttpHeaders.Cookie, cookie)
-                                if (htmx) header("HX-Request", "true")
-                                if (endpoint.method != HttpMethod.Get) {
-                                    contentType(ContentType.Application.FormUrlEncoded)
-                                    setBody("")
-                                }
+            for (endpoint in gated) {
+                val htmxVariants = if (endpoint.method == HttpMethod.Get) listOf(false, true) else listOf(false)
+                for (htmx in htmxVariants) {
+                    val res =
+                        client.request(endpoint.requestPath) {
+                            method = endpoint.method
+                            header(HttpHeaders.Cookie, cookie)
+                            if (htmx) header("HX-Request", "true")
+                            if (endpoint.method != HttpMethod.Get) {
+                                contentType(ContentType.Application.FormUrlEncoded)
+                                setBody("")
                             }
-                        withClue("${endpoint.key} (htmx=$htmx) answered ${res.status}") {
-                            res.cacheControl() shouldBe listOf(AdminAuthProvider.NO_STORE)
-                            if (endpoint.method != HttpMethod.Get) res.status shouldBeIn REJECTED_BEFORE_ANY_WRITE
-                            // #671: every rendered page links its assets by versioned URL.
-                            STATIC_REF.findAll(res.bodyAsText()).forEach { it.value shouldBeIn VERSIONED_URLS }
                         }
+                    withClue("${endpoint.key} (htmx=$htmx) answered ${res.status}") {
+                        res.cacheControl() shouldBe listOf(AdminAuthProvider.NO_STORE)
+                        if (endpoint.method != HttpMethod.Get) res.status shouldBeIn REJECTED_BEFORE_ANY_WRITE
+                        // #671: every rendered page links its assets by versioned URL.
+                        STATIC_REF.findAll(res.bodyAsText()).forEach { it.value shouldBeIn VERSIONED_URLS }
                     }
                 }
             }
@@ -208,18 +205,19 @@ class AdminCacheControlTest : StringSpec({
         }
     }
 
-    "only the session gate and the asset-version guard set Cache-Control in the admin module" {
+    "only the reviewed files set Cache-Control in the admin module" {
         val setters =
             File("src/main/kotlin/id/nearyou/app/admin").walkTopDown()
                 .filter { it.isFile && it.extension == "kt" }
                 .filter { file -> file.readLines().any { it.isCode() && CACHE_CONTROL_CODE.containsMatchIn(it) } }
                 .map { it.name }
                 .toList()
-        setters.sorted() shouldBe listOf("AdminAuthPlugin.kt", "AdminEnrollmentRoutes.kt", "AdminStaticAssets.kt")
+        setters.sorted() shouldBe
+            listOf("AdminAuthPlugin.kt", "AdminEnrollmentRoutes.kt", "AdminIpAllowlist.kt", "AdminStaticAssets.kt")
     }
 })
 
-private data class Endpoint(val method: HttpMethod, val template: String, val requestPath: String, val gated: Boolean) {
+internal data class Endpoint(val method: HttpMethod, val template: String, val requestPath: String, val gated: Boolean) {
     val key = "${method.value} $template"
 }
 
@@ -265,7 +263,7 @@ private val REJECTED_BEFORE_ANY_WRITE = listOf(HttpStatusCode.Forbidden, HttpSta
 /** Placeholder for every `{param}`: a well-formed id that matches no row. */
 private val PLACEHOLDER_ID: UUID = UUID.fromString("00000000-0000-4000-8000-000000000660")
 
-private fun RoutingNode.toEndpoint(): Endpoint {
+internal fun RoutingNode.toEndpoint(): Endpoint {
     val chain = generateSequence(this) { it.parent }.toList().asReversed()
     val template = StringBuilder()
     val request = StringBuilder()

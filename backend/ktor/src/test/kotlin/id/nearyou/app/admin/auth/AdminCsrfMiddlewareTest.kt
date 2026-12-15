@@ -80,6 +80,7 @@ class AdminCsrfMiddlewareTest : StringSpec({
                     csrfHmacKeyProvider = { AdminAuthTestSupport.FIXED_CSRF_HMAC_KEY },
                     environmentName = AdminAuthTestSupport.TEST_ENVIRONMENT_NAME,
                     loginRateLimiter = id.nearyou.app.infra.redis.NoOpRateLimiter(),
+                    ipAllowlist = AdminIpAllowlist.OFF,
                 )
                 val auditLogger = AdminAuditLogger(AdminAppRole.dataSource)
                 routing {
