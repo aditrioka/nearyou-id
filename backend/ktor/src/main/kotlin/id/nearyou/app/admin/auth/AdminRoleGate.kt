@@ -65,4 +65,23 @@ object AdminRoleGate {
         }
         return true
     }
+
+    /** The owner-only tier: account management (`admin-account-management`). */
+    const val OWNER_ROLE: String = "owner"
+
+    /**
+     * Owner-only gate (sibling to [requireOwnerOrAdmin], narrowest set). Used by
+     * `admin-account-management`, which is owner-only END TO END: its GET page
+     * lists every admin's email and live-session count, and its writes create,
+     * deactivate and re-role admins. Same mechanism, one role — not a new
+     * pattern. Runs AFTER [AdminCsrfGate.validateCsrf] on state-changing handlers.
+     */
+    suspend fun requireOwner(call: ApplicationCall): Boolean {
+        val principal = call.principal<AdminPrincipal>()
+        if (principal == null || principal.role != OWNER_ROLE) {
+            call.respond(HttpStatusCode.Forbidden)
+            return false
+        }
+        return true
+    }
 }

@@ -8,7 +8,7 @@ See [`docs/08-Roadmap-Risk.md`](../../../docs/08-Roadmap-Risk.md) Phase 3.5 §3 
 ## Requirements
 ### Requirement: Login form GET renders the unauthenticated login page
 
-The system SHALL serve `GET /admin/login` as an unauthenticated route returning HTTP 200 with an HTML login form. The form SHALL contain three input fields — `email`, `password`, and `totp` (the 6-digit TOTP code) — and a submit button. The form's `action` attribute SHALL be `/admin/login` with `method="POST"`. The page SHALL extend the shared admin base layout (per the `admin-panel-scaffold` capability). The login page MUST NOT render the CSRF meta tag (no session exists yet). The page loads the vendored `admin.js` like every admin page, but `admin.js` registers its HTMX CSRF configRequest listener only when that meta tag is present, so the login page registers none.
+The system SHALL serve `GET /admin/login` as an unauthenticated route returning HTTP 200 with an HTML login form. The form SHALL contain three input fields — `email`, `password`, and `totp` (the 6-digit TOTP code) — and a submit button. The form's `action` attribute SHALL be `/admin/login` with `method="POST"`. The page SHALL extend the shared admin base layout (per the `admin-panel-scaffold` capability). When the request carries the query parameter `enrolled=1` (the redirect target of a completed `admin-account-management` enrollment), the page SHALL additionally render a fixed, non-error "Enrollment complete — sign in" notice above the form; any other value, or its absence, renders no notice. The notice is static text and discloses nothing about any account. The login page MUST NOT render the CSRF meta tag (no session exists yet). The page loads the vendored `admin.js` like every admin page, but `admin.js` registers its HTMX CSRF configRequest listener only when that meta tag is present, so the login page registers none.
 
 The page's presentation SHALL follow the admin mockup board frame 1 (`dev/mockups/nearyou-admin-mockup.html` `#f01`, per [`docs/11-Engineering-Standards.md`](../../../../../docs/11-Engineering-Standards.md) § 3.6):
 - a centered card with the brand logo only, and no "Admin login" heading text;
@@ -43,6 +43,12 @@ The error banner SHALL remain a single generic slot whose rendered bytes are ide
 - **WHEN** a login POST fails (any failure path: wrong password, wrong TOTP, unknown email, inactive admin)
 - **THEN** the re-rendered login page SHALL contain the generic error banner with its leading inline-SVG icon (`data-icon="error"`)
 - **AND** the error banner markup SHALL be byte-identical across all failure paths — this scenario complements (does not replace) the existing "All failure paths return identical body, status, and headers" scenario under the no-enumeration requirement, which remains the owning byte-equality test
+
+#### Scenario: Enrollment-complete notice renders only for enrolled=1
+
+- **WHEN** an unauthenticated client sends `GET /admin/login?enrolled=1`
+- **THEN** the response status SHALL be 200 and the body SHALL contain the "Enrollment complete — sign in" notice
+- **AND** `GET /admin/login` without the parameter SHALL NOT contain that notice
 
 #### Scenario: Login page does not include CSRF meta tag
 
@@ -109,7 +115,7 @@ Password verification SHALL use Argon2id via the `com.password4j:password4j` lib
 
 #### Scenario: Login fails when totp_secret_encrypted is NULL
 
-- **GIVEN** an `admin_users` row exists with `is_active = TRUE` and `totp_secret_encrypted IS NULL` (incomplete admin row — should not happen in steady state per the bootstrap procedure, but defensively guarded)
+- **GIVEN** an `admin_users` row exists with `is_active = TRUE` and `totp_secret_encrypted IS NULL` (an account created through `admin-account-management` that has not completed enrollment, or a partially provisioned bootstrap row)
 - **WHEN** the client sends `POST /admin/login` with that admin's correct email + password + any TOTP code
 - **THEN** the response status SHALL be 200
 - **AND** the response SHALL NOT include any `Set-Cookie` header for `__Host-admin_session`
@@ -254,7 +260,7 @@ The system SHALL set the session cookie with name `__Host-admin_session` and the
 
 ### Requirement: Session middleware validates the cookie on every authenticated request
 
-The system SHALL gate every `/admin/*` route (except `GET /admin/login`, `POST /admin/login`, and `GET /admin/static/*`) behind a session validation middleware. The middleware SHALL:
+The system SHALL gate every `/admin/*` route (except `GET /admin/login`, `POST /admin/login`, `GET /admin/static/*`, and `GET`/`POST /admin/enroll/{token}` — the single-use enrollment link of `admin-account-management`, authorized by its path token) behind a session validation middleware. The middleware SHALL:
 
 1. Read the `__Host-admin_session` cookie. If absent, redirect (302) to `/admin/login`.
 2. Compute SHA-256 of the cookie value.
@@ -330,7 +336,7 @@ The system SHALL gate every `/admin/*` route (except `GET /admin/login`, `POST /
 
 ### Requirement: CSRF middleware validates X-CSRF-Token on state-changing requests
 
-The system SHALL gate every state-changing request (HTTP method ∈ `{POST, PUT, PATCH, DELETE}`) under `/admin/*` (EXCEPT `POST /admin/login`, which is pre-session and exempt) with a CSRF validation middleware. The middleware SHALL accept the CSRF token from EITHER the `X-CSRF-Token` request header OR the `_csrf` form field. The header SHALL take precedence if both are present. The middleware SHALL compute SHA-256 of the submitted token and compare (constant-time via `MessageDigest.isEqual`) against the current session's `admin_sessions.csrf_token_hash`. Mismatch SHALL return HTTP 403 and write an audit row with `action_type = 'admin_csrf_violation'` (per the audit-log requirement below).
+The system SHALL gate every state-changing request (HTTP method ∈ `{POST, PUT, PATCH, DELETE}`) under `/admin/*` (EXCEPT `POST /admin/login` and `POST /admin/enroll/{token}`, which are pre-session and exempt; the enrollment POST is authorized by its single-use path token per `admin-account-management`) with a CSRF validation middleware. The middleware SHALL accept the CSRF token from EITHER the `X-CSRF-Token` request header OR the `_csrf` form field. The header SHALL take precedence if both are present. The middleware SHALL compute SHA-256 of the submitted token and compare (constant-time via `MessageDigest.isEqual`) against the current session's `admin_sessions.csrf_token_hash`. Mismatch SHALL return HTTP 403 and write an audit row with `action_type = 'admin_csrf_violation'` (per the audit-log requirement below).
 
 #### Scenario: State-changing request without CSRF token returns 403
 
@@ -367,6 +373,13 @@ The system SHALL gate every state-changing request (HTTP method ∈ `{POST, PUT,
 - **WHEN** the client sends `POST /admin/login` with no `X-CSRF-Token` header
 - **THEN** the CSRF middleware SHALL NOT reject the request
 - **AND** the login route handler SHALL receive the request (and produce its normal success or failure response per the Login requirement above)
+
+#### Scenario: Enrollment POST is exempt from CSRF middleware
+
+- **GIVEN** a pending account with a valid enrollment token
+- **WHEN** the client sends a valid completion `POST /admin/enroll/<token>` with no `X-CSRF-Token` header and no `_csrf` field
+- **THEN** the CSRF middleware SHALL NOT reject the request and no `admin_csrf_violation` row SHALL be written
+- **AND** the enrollment handler SHALL complete the enrollment (303 to `/admin/login?enrolled=1`)
 
 #### Scenario: GET requests are not gated by CSRF middleware
 

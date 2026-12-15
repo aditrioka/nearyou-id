@@ -3,9 +3,11 @@ package id.nearyou.app.admin
 import id.nearyou.app.account.DataExportProcessOutcome
 import id.nearyou.app.account.DataExportSingleProcessor
 import id.nearyou.app.admin.actionslog.AdminActionsLogRepository
+import id.nearyou.app.admin.adminaccounts.AdminAccountRepository
 import id.nearyou.app.admin.appealreview.AppealReviewRepository
 import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminAuthProvider
+import id.nearyou.app.admin.auth.AdminEnrollmentRoutes
 import id.nearyou.app.admin.auth.AdminLoginRoutes
 import id.nearyou.app.admin.auth.AdminLogoutRoute
 import id.nearyou.app.admin.auth.AdminUserRepository
@@ -23,6 +25,7 @@ import id.nearyou.app.admin.moderationqueue.ModerationQueueListRepository
 import id.nearyou.app.admin.postedits.PostEditHistoryRepository
 import id.nearyou.app.admin.postedits.PostEditHistoryService
 import id.nearyou.app.admin.privacyflips.AdminPrivacyFlipsRepository
+import id.nearyou.app.admin.ratelimit.AdminAccountActionRateLimiter
 import id.nearyou.app.admin.ratelimit.CsamKominfoReportRateLimiter
 import id.nearyou.app.admin.ratelimit.CsamMetadataDecryptRateLimiter
 import id.nearyou.app.admin.ratelimit.DataExportTriggerRateLimiter
@@ -42,6 +45,7 @@ import id.nearyou.app.admin.reportqueue.ReportResolutionRepository
 import id.nearyou.app.admin.reservedusernames.ReservedUsernamesRepository
 import id.nearyou.app.admin.routes.AdminIndexStatsRepository
 import id.nearyou.app.admin.routes.AdminLayout
+import id.nearyou.app.admin.routes.adminAccounts
 import id.nearyou.app.admin.routes.adminActionsLog
 import id.nearyou.app.admin.routes.adminAppealReview
 import id.nearyou.app.admin.routes.adminBlockRegistry
@@ -113,13 +117,16 @@ import javax.sql.DataSource
 //   /admin             — GET → 302 /admin/ — UNAUTHENTICATED (no content)
 //   /admin/login       — GET (form) + POST (auth) — UNAUTHENTICATED
 //   /admin/logout      — POST — AUTHENTICATED + CSRF-required
+//   /admin/enroll/{token} — GET + POST — UNAUTHENTICATED, CSRF-exempt; the
+//                       single-use enrollment link is the credential
 //   /admin/static/...  — public vendored assets (HTMX); templates link them with
 //                       a ?v=<content hash> query (AdminStaticAssets, #671)
 //   /admin/...         — ALL OTHER routes — AUTHENTICATED + CSRF-required
 // AdminSecurityHeaders (strict CSP 'self' etc.) goes on every response the host serves.
 // The session gate adds Cache-Control: no-store to every authenticated response
-// (#660). The four routes outside it are a closed, reviewed list: a new one must
-// be added to AdminCacheControlTest's UNGATED_ADMIN_ROUTES on purpose.
+// (#660). The six routes outside it are a closed, reviewed list: a new one must
+// be added to AdminCacheControlTest's UNGATED_ADMIN_ROUTES on purpose. The two
+// enrollment routes set their own no-store (the page shows a TOTP secret).
 //
 // Dependencies injected from Application.kt:
 //   - dataSource:      backing repositories (admin_users, admin_sessions,
@@ -276,6 +283,17 @@ fun Application.admin(
             credentialGate = loginCredentialGate,
         )
     val logoutRoute = AdminLogoutRoute(sessionRepository, auditLogger)
+    // admin-account-management: owner-only account writes + the enrollment link.
+    // The enrollment POST hashes inside the SAME credential gate as the login.
+    val adminAccountActionRateLimiter = AdminAccountActionRateLimiter(dataSource)
+    val adminAccountRepository = AdminAccountRepository(dataSource, auditLogger, adminAccountActionRateLimiter)
+    val enrollmentRoutes =
+        AdminEnrollmentRoutes(
+            repo = adminAccountRepository,
+            aesKeyProvider = aesKeyProvider,
+            rateLimiter = loginRateLimiter,
+            credentialGate = loginCredentialGate,
+        )
     // ONE idle-timeout value feeds BOTH the auth provider (enforcement) and
     // the layout's identity-box session line (display) — they must never
     // drift, or the rendered deadline lies about the real cutoff.
@@ -344,6 +362,11 @@ fun Application.admin(
             // The POST endpoint is CSRF-exempt per design.md D7.
             loginRoutes.install(this)
 
+            // /admin/enroll/{token} (GET + POST) — outside the authenticate block and
+            // CSRF-exempt like login: the single-use path token is the capability.
+            // Sets its own Cache-Control: no-store (admin-account-management D5).
+            enrollmentRoutes.install(this)
+
             // Static assets served from the classpath. Public path-traversal-
             // resistant (Ktor's staticResources uses getResource() which
             // does not resolve `..` segments). Inner path /static + outer
@@ -400,6 +423,14 @@ fun Application.admin(
                 adminChatRedaction(chatRedactionRepository, auditLogger, layout)
                 adminFeatureFlags(featureFlagService, auditLogger, layout)
                 adminWordlistEditor(wordlistEditorService, auditLogger, layout)
+                adminAccounts(
+                    adminAccountRepository,
+                    adminAccountActionRateLimiter,
+                    auditLogger,
+                    layout,
+                    environmentName,
+                    sessionIdleTimeout,
+                )
                 adminReservedUsernames(
                     reservedUsernamesRepository,
                     reservedUsernameActionRateLimiter,

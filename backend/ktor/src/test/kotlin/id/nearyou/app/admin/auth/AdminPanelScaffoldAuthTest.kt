@@ -1,10 +1,12 @@
 package id.nearyou.app.admin.auth
 
 import com.zaxxer.hikari.HikariDataSource
+import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -37,7 +39,8 @@ class AdminPanelScaffoldAuthTest : StringSpec({
     fun seedAdmin(): AdminAuthTestSupport.SeededAdmin = AdminAuthTestSupport.seedAdmin(dataSource).also { seeded.add(it.id) }
 
     "authenticated GET /admin/ renders the frame-2 shell: nav, identity box, top bar, no footer" {
-        val admin = seedAdmin()
+        // A moderator: the owner-only Admin accounts item (admin-account-management) is absent.
+        val admin = AdminAuthTestSupport.seedAdmin(dataSource, role = "moderator").also { seeded.add(it.id) }
         val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
             val res =
@@ -88,8 +91,10 @@ class AdminPanelScaffoldAuthTest : StringSpec({
             // - Konfigurasi: Feature flags (admin-feature-flags), Reserved
             //   usernames (admin-reserved-usernames-editor), Username oversight
             //   (admin-premium-username-oversight).
-            // - Sistem: Audit log (admin-actions-log-viewer).
+            // - Sistem: Audit log (admin-actions-log-viewer); Admin accounts
+            //   (admin-account-management) for owners only.
             Regex("class=\"nitem").findAll(body).count() shouldBe 17
+            body shouldNotContain "href=\"/admin/admin-accounts\""
             body shouldContain "Moderasi"
             body shouldContain "Anti-abuse &amp; keamanan"
             body shouldContain "Lifecycle"
@@ -109,7 +114,7 @@ class AdminPanelScaffoldAuthTest : StringSpec({
 
             // Identity box: role chip + display name + session line.
             body shouldContain "rolechip"
-            body shouldContain "OWNER"
+            body shouldContain "MODERATOR"
             body shouldContain "Session idle 30 m"
             body shouldContain "UTC"
 
@@ -121,6 +126,26 @@ class AdminPanelScaffoldAuthTest : StringSpec({
             // and renders the CSRF info banner.
             (body.contains("User moderation")) shouldBe false
             body shouldContain "banner info"
+        }
+    }
+
+    "Admin accounts nav item renders for owners only" {
+        for (role in listOf("owner", "admin", "moderator", "read_only")) {
+            val admin = AdminAuthTestSupport.seedAdmin(dataSource, role = role).also { seeded.add(it.id) }
+            val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+            AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+                val body =
+                    client.get("/admin/") { header(HttpHeaders.Cookie, "${AdminAuthProvider.COOKIE_NAME}=$token") }.bodyAsText()
+                withClue(role) {
+                    if (role == "owner") {
+                        Regex("class=\"nitem").findAll(body).count() shouldBe 18
+                        body shouldContain "href=\"/admin/admin-accounts\"><svg class=\"ic\" data-icon=\"key\""
+                    } else {
+                        Regex("class=\"nitem").findAll(body).count() shouldBe 17
+                        body shouldNotContain "href=\"/admin/admin-accounts\""
+                    }
+                }
+            }
         }
     }
 

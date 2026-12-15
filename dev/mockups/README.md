@@ -10,7 +10,7 @@ building.
 
 ## Files
 
-- **`nearyou-admin-mockup.html`** — the 25-frame **admin panel** board (desktop frames, light-only),
+- **`nearyou-admin-mockup.html`** — the 26-frame **admin panel** board (desktop frames, light-only),
   the canonical UI/UX reference for ALL admin features — shipped and planned, no known gap (the
   appeal-review workflow, docs/08 § Open Decisions #2, is frame 23). Five sections:
   - *A · Shell, akses & dasbor* (1–3): login (Argon2id + TOTP), app shell + sidebar nav + session
@@ -21,8 +21,8 @@ building.
     Audit Log, Post Edit History, Chat Redaction, Appeal Review (approve = unban / reject keeps
     the action). The Flag for review control (`admin-flag-for-review`, the `admin_flag` writer)
     appears on 4c, 6, 8 and 9.
-  - *C · Anti-abuse & keamanan* (10–14): Rejected Identifiers (+ clear action #190), Attestation
-    Review, Block Registry, CSAM Log + handler + Kominfo workflow, Account Security (WebAuthn + sessions).
+  - *C · Anti-abuse & keamanan* (10–14, 24): Rejected Identifiers (+ clear action #190), Attestation
+    Review, Block Registry, CSAM Log + handler + Kominfo workflow, Account Security (WebAuthn + sessions), Admin Accounts (owner-only create + enrollment link, deactivate/reactivate, role change).
   - *D · Lifecycle & UU PDP* (15–17): Hard Delete Queue, Data Export Queue, Privacy Flip Monitor.
   - *E · Premium, growth & konfigurasi* (18–22): Subscription Grace, Referral Manual Grant, Feature
     Flags, Reserved Usernames Editor, Premium Username Change Oversight.

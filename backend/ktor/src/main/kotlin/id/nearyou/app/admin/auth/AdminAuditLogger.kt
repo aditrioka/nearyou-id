@@ -1156,6 +1156,40 @@ class AdminAuditLogger(
     }
 
     /**
+     * Audit row for an admin-account action (`admin-account-management`): create,
+     * enrollment re-issue, deactivate, reactivate, role change — and enrollment
+     * completion, whose actor ([adminId]) is the enrolling account itself. Joins the
+     * caller's [conn] so the row commits with the `admin_users` / `admin_sessions`
+     * writes. `targetType = 'admin_user'`, `targetId` = the account UUID. The
+     * states carry only `{email, display_name, role, is_active}` subsets plus
+     * `sessions_revoked` / `enrollment_expires_at` — never a password, hash, TOTP
+     * secret, enrollment token or token hash (the callers build them; design D13).
+     */
+    fun logAdminAccountAction(
+        conn: Connection,
+        action: AdminAccountAction,
+        adminId: UUID,
+        targetAdminId: UUID,
+        beforeState: JsonElement?,
+        afterState: JsonElement?,
+        ip: String,
+        userAgent: String?,
+    ) {
+        insertWithConnection(
+            conn = conn,
+            actionType = action.code,
+            adminId = adminId,
+            targetType = "admin_user",
+            targetId = targetAdminId.toString(),
+            reason = null,
+            beforeState = beforeState,
+            afterState = afterState,
+            ip = ip,
+            userAgent = userAgent,
+        )
+    }
+
+    /**
      * Own-connection audit write for the standalone login / logout / CSRF
      * events — opens, writes, and (via `use`) closes its own connection.
      * There is nothing to be atomic against on those paths, so each is a
@@ -1246,6 +1280,16 @@ class AdminAuditLogger(
         TOTP_MISMATCH("totp_mismatch"),
         INACTIVE_ADMIN("inactive_admin"),
         TOTP_SECRET_MISSING("totp_secret_missing"),
+    }
+
+    /** `admin_actions_log.action_type` values of `admin-account-management`. */
+    enum class AdminAccountAction(val code: String) {
+        CREATED("admin_account_created"),
+        ENROLLMENT_REISSUED("admin_account_enrollment_reissued"),
+        DEACTIVATED("admin_account_deactivated"),
+        REACTIVATED("admin_account_reactivated"),
+        ROLE_CHANGED("admin_account_role_changed"),
+        ENROLLED("admin_account_enrolled"),
     }
 
     enum class CsrfViolationReason(val code: String) {

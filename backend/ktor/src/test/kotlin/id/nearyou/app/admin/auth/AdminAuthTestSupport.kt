@@ -9,6 +9,7 @@ import id.nearyou.app.admin.AdminStaticAssets
 import id.nearyou.app.admin.admin
 import id.nearyou.app.common.AppJson
 import id.nearyou.app.common.installAppStatusPages
+import id.nearyou.app.common.installCallLogging
 import id.nearyou.app.common.installRequestBodyLimit
 import id.nearyou.app.core.domain.ratelimit.RateLimiter
 import id.nearyou.app.infra.redis.NoOpRateLimiter
@@ -154,6 +155,8 @@ object AdminAuthTestSupport {
         lastActiveAt: Instant = Instant.now(),
         revokedAt: Instant? = null,
         ip: String = "127.0.0.1",
+        // null → the DB's NOW() (admin-account-management's "last sign-in" reads it).
+        createdAt: Instant? = null,
     ): String {
         val sessionToken = generateOpaqueToken()
         val sessionTokenHash = HashUtil.sha256Hex(sessionToken)
@@ -165,16 +168,21 @@ object AdminAuthTestSupport {
                 INSERT INTO admin_sessions (
                     admin_id, session_token_hash, csrf_token_hash, ip,
                     created_at, last_active_at, expires_at, revoked_at
-                ) VALUES (?, ?, ?, ?::inet, NOW(), ?, ?, ?)
+                ) VALUES (?, ?, ?, ?::inet, COALESCE(?, NOW()), ?, ?, ?)
                 """.trimIndent(),
             ).use { ps ->
                 ps.setObject(1, adminId)
                 ps.setString(2, sessionTokenHash)
                 ps.setString(3, csrfTokenHash)
                 ps.setString(4, ip)
-                ps.setObject(5, Timestamp.from(lastActiveAt))
-                ps.setObject(6, Timestamp.from(expiresAt))
-                ps.setObject(7, revokedAt?.let { Timestamp.from(it) })
+                if (createdAt != null) {
+                    ps.setTimestamp(5, Timestamp.from(createdAt))
+                } else {
+                    ps.setNull(5, java.sql.Types.TIMESTAMP_WITH_TIMEZONE)
+                }
+                ps.setObject(6, Timestamp.from(lastActiveAt))
+                ps.setObject(7, Timestamp.from(expiresAt))
+                ps.setObject(8, revokedAt?.let { Timestamp.from(it) })
                 ps.executeUpdate()
             }
         }
@@ -351,11 +359,16 @@ object AdminAuthTestSupport {
         loginRateLimiter: RateLimiter = NoOpRateLimiter(),
         // The login credential-check gate (#532 D11); null → the module's default.
         loginCredentialGate: Semaphore? = null,
+        // `ktor.environment` (admin-account-management's create guard is an allowlist).
+        environmentName: String = TEST_ENVIRONMENT_NAME,
+        // The production per-request log line (CallLogging), for log-leak tests.
+        callLogging: Boolean = false,
         block: suspend ApplicationTestBuilder.(client: HttpClient) -> Unit,
     ) {
         testApplication {
             application {
                 installTestClientIpDefault()
+                if (callLogging) installCallLogging()
                 if (productionBodyLimit) {
                     // The StatusPages envelope is a JSON map — production negotiates it via the
                     // global ContentNegotiation(AppJson).
@@ -387,7 +400,7 @@ object AdminAuthTestSupport {
                     dataSource = adminDataSource,
                     aesKeyProvider = aesKeyOverride ?: { FIXED_AES_KEY },
                     csrfHmacKeyProvider = { FIXED_CSRF_HMAC_KEY },
-                    environmentName = TEST_ENVIRONMENT_NAME,
+                    environmentName = environmentName,
                     loginRateLimiter = loginRateLimiter,
                     loginCredentialGate = loginCredentialGate ?: Semaphore(AdminLoginRoutes.CREDENTIAL_CHECK_PERMITS),
                     remoteConfigPublisher = remoteConfigPublisher,

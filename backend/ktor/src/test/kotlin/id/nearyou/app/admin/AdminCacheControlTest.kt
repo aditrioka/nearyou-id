@@ -141,6 +141,24 @@ class AdminCacheControlTest : StringSpec({
         }
     }
 
+    "the enrollment routes answer no-store on every path, including the invalid-link 404" {
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            val unknown = "A".repeat(43)
+            val get = client.request("/admin/enroll/$unknown")
+            val post =
+                client.request("/admin/enroll/$unknown") {
+                    method = HttpMethod.Post
+                    contentType(ContentType.Application.FormUrlEncoded)
+                    setBody(listOf("password" to "x").formUrlEncode())
+                }
+            val malformed = client.request("/admin/enroll/not-a-token")
+            for (res in listOf(get, post, malformed)) {
+                res.status shouldBe HttpStatusCode.NotFound
+                res.cacheControl() shouldBe listOf(AdminAuthProvider.NO_STORE)
+            }
+        }
+    }
+
     "the bare /admin redirect and the static assets keep their caching" {
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
             val bare = client.request("/admin")
@@ -197,7 +215,7 @@ class AdminCacheControlTest : StringSpec({
                 .filter { file -> file.readLines().any { it.isCode() && CACHE_CONTROL_CODE.containsMatchIn(it) } }
                 .map { it.name }
                 .toList()
-        setters.sorted() shouldBe listOf("AdminAuthPlugin.kt", "AdminStaticAssets.kt")
+        setters.sorted() shouldBe listOf("AdminAuthPlugin.kt", "AdminEnrollmentRoutes.kt", "AdminStaticAssets.kt")
     }
 })
 
@@ -212,7 +230,16 @@ private data class Endpoint(val method: HttpMethod, val template: String, val re
  * The login page is neither required nor forbidden to carry `no-store`.
  */
 private val UNGATED_ADMIN_ROUTES =
-    setOf("GET /admin", "GET /admin/login", "POST /admin/login", "GET /admin/static/{...}")
+    setOf(
+        "GET /admin",
+        "GET /admin/login",
+        "POST /admin/login",
+        "GET /admin/static/{...}",
+        // admin-account-management: the single-use enrollment link. It shows a TOTP
+        // secret, so it sets its own no-store (asserted below), not the gate's.
+        "GET /admin/enroll/{token}",
+        "POST /admin/enroll/{token}",
+    )
 
 /**
  * A code reference to `Cache-Control`: `HttpHeaders.CacheControl`, a header literal, Ktor's

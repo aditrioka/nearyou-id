@@ -4,6 +4,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {# Per-page head additions, before any asset request (the enrollment page sets
+       a no-referrer policy here so its token path never travels in a Referer). #}
+    {% block head %}{% endblock %}
     <title>{% block title %}NearYouID Admin{% endblock %}</title>
     {% if csrfToken is not null %}
     {# CSRF meta tag — surfaces the per-session CSRF token to client-side JS.
@@ -73,6 +76,10 @@
         <a class="nitem{% if activePath == "/admin/username-oversight" %} active{% endif %}" href="/admin/username-oversight">{{ icon("alternate_email") }}Username oversight</a>
         <span class="ngroup">Sistem</span>
         <a class="nitem{% if activePath == "/admin/actions-log" %} active{% endif %}" href="/admin/actions-log">{{ icon("receipt_long") }}Audit log</a>
+        {% if adminRole == "owner" %}
+        {# Owner-only (admin-account-management): every other role gets 403 there. #}
+        <a class="nitem{% if activePath == "/admin/admin-accounts" %} active{% endif %}" href="/admin/admin-accounts">{{ icon("key") }}Admin accounts</a>
+        {% endif %}
         {# Identity box (design.md D5): role chip + display name + the
            session line (idle window + the sooner of idle-deadline /
            absolute-cap expiry, HH:mm UTC) + logout. #}

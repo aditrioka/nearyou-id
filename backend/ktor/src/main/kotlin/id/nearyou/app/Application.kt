@@ -1693,7 +1693,7 @@ private val RETRY_TOLERATED_FLYWAY_ERRORS =
         setOf(CoreErrorCode.RESOLVED_VERSIONED_MIGRATION_NOT_APPLIED, CoreErrorCode.RESOLVED_REPEATABLE_MIGRATION_NOT_APPLIED)
 
 /** Local environments: may boot without the OIDC caller allowlist (deny-all + WARN), the admin_app pool or the main_app slot. */
-private val LOCAL_KTOR_ENVIRONMENTS = setOf("test", "dev", "development")
+internal val LOCAL_KTOR_ENVIRONMENTS = setOf("test", "dev", "development")
 
 private fun csvConfigSet(
     config: io.ktor.server.config.ApplicationConfig,

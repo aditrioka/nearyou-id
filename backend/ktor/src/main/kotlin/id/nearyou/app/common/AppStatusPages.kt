@@ -19,7 +19,6 @@ import io.ktor.server.application.Application
 import io.ktor.server.application.install
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.httpMethod
-import io.ktor.server.request.path
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
 
@@ -253,12 +252,14 @@ internal fun Application.installAppStatusPages() {
             // Fixed message — echoing cause.message leaks Hikari/PSQL/Lettuce
             // internals to clients (docs/11 §3.3). This handler is also the ONLY
             // place the 500's stack trace reaches the logs (CallLogging records
-            // the status line only). Path (no query string — nearby-timeline
-            // queries carry coordinates) + method give the correlation handle.
+            // the status line only). The route template (never the raw path: a path
+            // parameter can be a credential, e.g. the admin enrollment token; never the
+            // query string: nearby-timeline queries carry coordinates) + method give the
+            // correlation handle.
             org.slf4j.LoggerFactory.getLogger("id.nearyou.app.Application").error(
                 "event=unhandled_exception method={} path={}",
                 call.request.httpMethod.value,
-                call.request.path(),
+                loggableTarget(call),
                 cause,
             )
             call.respond(
