@@ -75,6 +75,7 @@ import id.nearyou.app.admin.usernameoversight.UsernameOversightService
 import id.nearyou.app.admin.wordlist.WordlistEditRateLimiter
 import id.nearyou.app.admin.wordlist.WordlistEditorService
 import id.nearyou.app.core.domain.ratelimit.RateLimiter
+import id.nearyou.app.health.HealthCheck
 import id.nearyou.app.infra.remoteconfig.NoOpRemoteConfigPublisher
 import id.nearyou.app.infra.remoteconfig.RemoteConfigPublisher
 import id.nearyou.app.infra.repo.JdbcModerationQueueRepository
@@ -206,6 +207,10 @@ fun Application.admin(
     // `revenuecat-secret-api-key` slot); standalone admin wiring (tests) defaults
     // to the fail-soft NoOp (audit row still written, RC call skipped).
     referralEntitlementGranter: ReferralEntitlementGranter = NoOpReferralEntitlementGranter,
+    // The `/health/ready` probe runner, for the dashboard's health-check card
+    // (admin-operational-dashboard "Health-check status widget"). Production binds
+    // the SAME probe beans `/health/ready` uses; the default (no checks) omits the card.
+    readinessCheck: suspend () -> List<HealthCheck> = { emptyList() },
 ) {
     val adminUserRepository = AdminUserRepository(dataSource)
     val sessionRepository = SessionRepository(dataSource)
@@ -390,7 +395,7 @@ fun Application.admin(
                 // Unmapped state-changing paths (e.g. POST /admin/) correctly
                 // surface as routing-layer 405s because no handler runs.
                 logoutRoute.install(this)
-                adminIndex(layout, indexStatsRepository)
+                adminIndex(layout, indexStatsRepository, readinessCheck)
                 adminActionsLog(actionsLogRepository, layout)
                 adminRejectedIdentifiers(rejectedIdentifiersRepository, auditLogger, layout)
                 adminBlockRegistry(blockRegistryRepository, layout)

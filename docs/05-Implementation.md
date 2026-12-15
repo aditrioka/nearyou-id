@@ -143,7 +143,7 @@ CREATE INDEX refresh_tokens_expires_idx ON refresh_tokens (expires_at) WHERE rev
 
 ### Cleanup + Global Revocation
 
-Cleanup (Cloud Scheduler `/internal/cleanup`): daily `WHERE expires_at < NOW() - INTERVAL '1 day'`; weekly `WHERE last_used_at < NOW() - INTERVAL '90 days'`. Rotated token deleted immediately on successful rotation.
+Cleanup (Cloud Scheduler `/internal/cleanup`, one daily run): `WHERE expires_at < NOW() - INTERVAL '1 day' OR last_used_at < NOW() - INTERVAL '90 days'`. A rotated token is kept with `used_at` set, so a later replay is recognised as reuse; the cleanup reaps it with the rest of its family.
 
 > **Status: shipped** (`scheduled-retention-cleanup`, 2026-06; no migration — table + `refresh_tokens_expires_idx` in V2). The `POST /internal/cleanup` worker (OIDC-gated on its own subtree, mirrors `PrivacyFlipWorker`) runs this sweep. Two deliberate amendments of the wording above (design D2): (1) the daily expired-by-`expires_at` query and the (formerly weekly) stale-by-`last_used_at` query are merged into ONE idempotent run, `DELETE FROM refresh_tokens WHERE expires_at < NOW() - INTERVAL '1 day' OR last_used_at < NOW() - INTERVAL '90 days'`, executed **daily** (running an idempotent threshold DELETE daily rather than weekly is equally correct and removes a second Scheduler job); (2) the sweep is NOT filtered by `revoked_at`, so a revoked row past either threshold is reaped too. `last_used_at` is nullable — a never-used token (`last_used_at IS NULL`) is governed solely by the `expires_at` branch (a NULL comparison is UNKNOWN, never true).
 
@@ -153,7 +153,7 @@ Instant global revocation: JWT carries `token_version`; every authenticated requ
 
 | Use Case | Action | Latency |
 |----------|--------|---------|
-| Logout single device | Revoke refresh token row + delete the device's `user_fcm_tokens` row (optional `fcm_token` in the request) | ≤15 min (access token expires naturally — deliberate: no `token_version` bump so other devices stay signed in); pushes to the device stop immediately |
+| Logout single device | Revoke refresh token row (a token first used more than 30 s ago is left as is: it can no longer rotate, and a replay still trips reuse detection) + delete the device's `user_fcm_tokens` row (optional `fcm_token` in the request) | ≤15 min (access token expires naturally — deliberate: no `token_version` bump so other devices stay signed in); pushes to the device stop immediately |
 | Log out of all devices | ONE transaction: delete all refresh tokens + increment token_version + delete ALL `user_fcm_tokens` rows; invalidate cache | Instant (≤5 min cache); all pushes stop immediately |
 | Ban / suspend / delete account | Update flag + increment token_version + delete tokens | Instant |
 | Refresh token reuse detected | Revoke family + increment + force re-auth | Instant |

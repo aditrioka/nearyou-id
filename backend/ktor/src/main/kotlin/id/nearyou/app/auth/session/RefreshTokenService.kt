@@ -90,6 +90,11 @@ class RefreshTokenService(
         val now = nowProvider()
         val existing = tokens.findByHash(sha256Hex(rawToken)) ?: return
         if (existing.userId != callerUserId) return
+        // A token first used more than the overlap window ago can no longer rotate. Left
+        // unrevoked, a later replay still trips reuse detection (family revoke + token_version
+        // bump), and the dashboard's reuse count stays exact: only reuse revokes a used row.
+        val usedAt = existing.usedAt
+        if (usedAt != null && ChronoUnit.SECONDS.between(usedAt, now) > REFRESH_OVERLAP_SECONDS) return
         tokens.revoke(existing.id, now)
     }
 

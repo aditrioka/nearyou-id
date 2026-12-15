@@ -129,8 +129,12 @@ private fun Routing.healthReadyRoute(
  * datasource has a 30 s `socketTimeout` backstop for black-holed sockets. Returns the
  * checks in deterministic declaration order regardless of completion order:
  * postgres, redis, supabase_realtime.
+ *
+ * `internal` so the admin Operational Dashboard's health-check card runs the SAME
+ * probes, budgets and cap in-process (admin-operational-dashboard "Health-check
+ * status widget") instead of calling `/health/ready` over HTTP.
  */
-private suspend fun runReadyProbes(
+internal suspend fun runReadyProbes(
     postgresProbe: PostgresProbe,
     redisProbe: RedisProbe,
     supabaseProbe: SupabaseRealtimeProbe,

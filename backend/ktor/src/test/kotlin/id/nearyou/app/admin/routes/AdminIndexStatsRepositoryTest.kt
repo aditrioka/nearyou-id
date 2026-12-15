@@ -5,8 +5,12 @@ import id.nearyou.app.admin.auth.AdminAuthTestSupport
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldNotContain
+import java.lang.reflect.Proxy
+import java.sql.Connection
 import java.sql.Timestamp
 import java.time.Instant
 import java.time.LocalDate
@@ -135,7 +139,320 @@ class AdminIndexStatsRepositoryTest : StringSpec({
         size.shouldNotBeNull()
         (size > 0L) shouldBe true
     }
+
+    fun token(
+        userId: UUID,
+        createdAt: Instant,
+        familyId: UUID = UUID.randomUUID(),
+        usedAt: Instant? = null,
+        revokedAt: Instant? = null,
+    ) = seedRefreshToken(dataSource, userId, familyId, createdAt, usedAt, revokedAt)
+
+    "active users count a user with several rotations once (DAU 1, MAU 2)" {
+        val active = user()
+        val family = UUID.randomUUID()
+        repeat(3) { token(active, fixedNow.minusSeconds(3600L * (it + 1)), familyId = family) }
+        token(user(), fixedNow.minusSeconds(10L * 24 * 3600))
+
+        val stats = repo.load()
+        stats.activeUsers24h shouldBe 1L
+        stats.activeUsers30d shouldBe 2L
+    }
+
+    "active users exclude a row issued 31 days ago" {
+        token(user(), fixedNow.minusSeconds(31L * 24 * 3600))
+
+        val stats = repo.load()
+        stats.activeUsers24h shouldBe 0L
+        stats.activeUsers30d shouldBe 0L
+    }
+
+    "active users count a shadow-banned user (session activity, not visibility)" {
+        token(user(shadowBanned = true), fixedNow.minusSeconds(3600L))
+
+        val stats = repo.load()
+        stats.activeUsers24h shouldBe 1L
+        stats.activeUsers30d shouldBe 1L
+    }
+
+    "active users exclude a soft-deleted user's sessions" {
+        val gone = user().also { setSubscriptionStatus(dataSource, it, "free", softDeleted = true) }
+        token(gone, fixedNow.minusSeconds(3600L))
+
+        val stats = repo.load()
+        stats.activeUsers24h shouldBe 0L
+        stats.activeUsers30d shouldBe 0L
+    }
+
+    "active users and token reuse render zero with no rows in the window" {
+        val stats = repo.load()
+        stats.activeUsers24h shouldBe 0L
+        stats.activeUsers30d shouldBe 0L
+        stats.tokenReuseFamilies24h shouldBe 0L
+    }
+
+    "a reuse-revoked three-row family counts once" {
+        // Shape revokeFamily leaves: two used rows + the current unused one, all
+        // revoked together 2 min after the reused row's first use, 1 h ago.
+        val owner = user()
+        val family = UUID.randomUUID()
+        val revokedAt = fixedNow.minusSeconds(3600)
+        val t0 = revokedAt.minusSeconds(3 * 3600)
+        token(owner, t0, family, usedAt = revokedAt.minusSeconds(120), revokedAt = revokedAt)
+        token(owner, t0.plusSeconds(900), family, usedAt = revokedAt.minusSeconds(60), revokedAt = revokedAt)
+        token(owner, t0.plusSeconds(1800), family, revokedAt = revokedAt)
+
+        repo.load().tokenReuseFamilies24h shouldBe 1L
+    }
+
+    "a sign-out revoke of the current unused token is not a reuse" {
+        val owner = user()
+        val family = UUID.randomUUID()
+        val t0 = fixedNow.minusSeconds(5 * 3600)
+        token(owner, t0, family, usedAt = t0.plusSeconds(900)) // rotated, never revoked
+        token(owner, t0.plusSeconds(900), family, revokedAt = fixedNow.minusSeconds(3600)) // sign-out
+
+        repo.load().tokenReuseFamilies24h shouldBe 0L
+    }
+
+    "a reuse revoked 25 h ago is outside the window" {
+        val owner = user()
+        val revokedAt = fixedNow.minusSeconds(25 * 3600)
+        token(owner, revokedAt.minusSeconds(3600), usedAt = revokedAt.minusSeconds(120), revokedAt = revokedAt)
+
+        repo.load().tokenReuseFamilies24h shouldBe 0L
+    }
+
+    "a use revoked inside the overlap window is not a reuse" {
+        // Overlap bound comes from REFRESH_OVERLAP_SECONDS (30 s): rotate() only
+        // revokes the family once the first use is older than that.
+        val owner = user()
+        val revokedAt = fixedNow.minusSeconds(3600)
+        token(owner, revokedAt.minusSeconds(3600), usedAt = revokedAt.minusSeconds(10), revokedAt = revokedAt)
+
+        repo.load().tokenReuseFamilies24h shouldBe 0L
+    }
+
+    "a sign-out revoke 30.5 s after first use is not a reuse (whole-second overlap)" {
+        // rotate() and revokeSingle truncate to whole seconds: 30.5 s is still inside the overlap,
+        // so sign-out may revoke it there, and reuse detection only fires from 31 s.
+        val owner = user()
+        val revokedAt = fixedNow.minusSeconds(3600)
+        token(owner, revokedAt.minusSeconds(3600), usedAt = revokedAt.minusMillis(30_500), revokedAt = revokedAt)
+
+        repo.load().tokenReuseFamilies24h shouldBe 0L
+    }
+
+    "a revoke 31 s after first use is a reuse (where reuse detection fires)" {
+        val owner = user()
+        val revokedAt = fixedNow.minusSeconds(3600)
+        token(owner, revokedAt.minusSeconds(3600), usedAt = revokedAt.minusSeconds(31), revokedAt = revokedAt)
+
+        repo.load().tokenReuseFamilies24h shouldBe 1L
+    }
+
+    "DB growth is omitted, not the page, when db_size_snapshots cannot be read (grant not yet applied)" {
+        snapshot(dataSource, LocalDate.of(2099, 6, 8), 1_000_000L)
+        snapshot(dataSource, LocalDate.of(2099, 6, 15), 4_500_000L)
+        val denied = failingDataSource(dataSource, "db_size_snapshots")
+
+        val stats = AdminIndexStatsRepository(denied, clock = { fixedNow }).load()
+        stats.dbGrowthBytesPerDay.shouldBeNull()
+        (stats.dbSizeBytes != null) shouldBe true
+    }
+
+    "the dashboard queries none of the deferred-cluster tables" {
+        // Spec negative guard: these tables exist, but their widgets stay deferred (#303).
+        val seen = mutableListOf<String>()
+        AdminIndexStatsRepository(recordingDataSource(dataSource, seen), clock = { fixedNow }).load()
+
+        seen.isNotEmpty() shouldBe true
+        seen.forEach { sql ->
+            listOf("granted_entitlements", "csam_detection_archive")
+                .forEach { table -> sql shouldNotContain table }
+        }
+    }
+
+    fun premiumUser(
+        status: String = "premium_active",
+        softDeleted: Boolean = false,
+        shadowBanned: Boolean = false,
+    ): UUID = user(shadowBanned = shadowBanned).also { setSubscriptionStatus(dataSource, it, status, softDeleted) }
+
+    fun event(
+        userId: UUID,
+        type: String,
+        source: String,
+        at: Instant,
+        eventTime: Instant? = null,
+    ) = seedSubscriptionEvent(dataSource, userId, type, source, at, eventTime)
+
+    "premium users split by the source of each user's latest purchase, renewal or grant" {
+        // Status has no time window, so other suites' premium users are in the totals: assert deltas.
+        val before = repo.load()
+        val day = 24L * 3600
+        premiumUser().also { event(it, "initial_purchase", "paid", fixedNow.minusSeconds(day)) }
+        premiumUser().also { event(it, "grant", "referral", fixedNow.minusSeconds(day)) }
+        premiumUser("premium_billing_retry").also {
+            event(it, "renewal", "paid", fixedNow.minusSeconds(3 * day))
+            event(it, "billing_issue", "paid", fixedNow.minusSeconds(day)) // not an activating event
+        }
+        premiumUser().also {
+            event(it, "initial_purchase", "paid", fixedNow.minusSeconds(10 * day))
+            event(it, "grant", "referral", fixedNow.minusSeconds(day)) // latest wins → referral
+        }
+        premiumUser().also {
+            // Delivered out of order: the older purchase was processed after the grant. Event time wins → referral.
+            event(it, "grant", "referral", fixedNow.minusSeconds(3 * day), eventTime = fixedNow.minusSeconds(2 * day))
+            event(it, "initial_purchase", "paid", fixedNow.minusSeconds(day), eventTime = fixedNow.minusSeconds(10 * day))
+        }
+        premiumUser().also {
+            event(it, "grant", "referral", fixedNow.minusSeconds(3 * day))
+            event(it, "cancellation", "paid", fixedNow.minusSeconds(day)) // not activating: stays referral
+        }
+        premiumUser().also { event(it, "grant", "manual_admin", fixedNow.minusSeconds(day)) } // manual_admin → referral
+        premiumUser(shadowBanned = true).also { event(it, "initial_purchase", "paid", fixedNow.minusSeconds(day)) }
+        premiumUser() // status set with no event: total only
+        user().also { event(it, "initial_purchase", "paid", fixedNow.minusSeconds(day)) } // free: not counted
+        premiumUser(softDeleted = true).also { event(it, "initial_purchase", "paid", fixedNow.minusSeconds(day)) }
+
+        val after = repo.load()
+        (after.premiumActive - before.premiumActive) shouldBe 9L
+        (after.premiumPaid - before.premiumPaid) shouldBe 3L
+        (after.premiumReferral - before.premiumReferral) shouldBe 5L
+    }
+
+    "DB growth averages the snapshots in the last 7 days per day" {
+        snapshot(dataSource, LocalDate.of(2099, 6, 1), 0L) // outside the window
+        snapshot(dataSource, LocalDate.of(2099, 6, 8), 1_000_000L)
+        snapshot(dataSource, LocalDate.of(2099, 6, 11), 1_500_000L)
+        snapshot(dataSource, LocalDate.of(2099, 6, 15), 4_500_000L)
+
+        repo.load().dbGrowthBytesPerDay shouldBe 500_000L
+    }
+
+    "DB growth is null with fewer than two snapshots in the window" {
+        snapshot(dataSource, LocalDate.of(2099, 6, 1), 0L) // outside the window
+        snapshot(dataSource, LocalDate.of(2099, 6, 15), 1_000_000L)
+
+        repo.load().dbGrowthBytesPerDay.shouldBeNull()
+    }
 })
+
+private fun snapshot(
+    dataSource: DataSource,
+    day: LocalDate,
+    sizeBytes: Long,
+) {
+    dataSource.connection.use { conn ->
+        conn.prepareStatement("INSERT INTO db_size_snapshots (snapshot_date, size_bytes) VALUES (?, ?)").use { ps ->
+            ps.setObject(1, day)
+            ps.setLong(2, sizeBytes)
+            ps.executeUpdate()
+        }
+    }
+}
+
+private fun setSubscriptionStatus(
+    dataSource: DataSource,
+    userId: UUID,
+    status: String,
+    softDeleted: Boolean,
+) {
+    dataSource.connection.use { conn ->
+        conn.prepareStatement(
+            "UPDATE users SET subscription_status = ?, deleted_at = CASE WHEN ? THEN NOW() END WHERE id = ?",
+        ).use { ps ->
+            ps.setString(1, status)
+            ps.setBoolean(2, softDeleted)
+            ps.setObject(3, userId)
+            ps.executeUpdate()
+        }
+    }
+}
+
+private fun seedSubscriptionEvent(
+    dataSource: DataSource,
+    userId: UUID,
+    type: String,
+    source: String,
+    at: Instant,
+    eventTime: Instant?,
+) {
+    dataSource.connection.use { conn ->
+        conn.prepareStatement(
+            "INSERT INTO subscription_events (user_id, event_type, source, created_at, entitlement_start) VALUES (?, ?, ?, ?, ?)",
+        ).use { ps ->
+            ps.setObject(1, userId)
+            ps.setString(2, type)
+            ps.setString(3, source)
+            ps.setTimestamp(4, Timestamp.from(at))
+            ps.setTimestamp(5, eventTime?.let(Timestamp::from))
+            ps.executeUpdate()
+        }
+    }
+}
+
+/** A DataSource whose connections throw on any statement whose SQL contains [needle] (a missing grant). */
+private fun failingDataSource(
+    delegate: DataSource,
+    needle: String,
+): DataSource =
+    Proxy.newProxyInstance(DataSource::class.java.classLoader, arrayOf(DataSource::class.java)) { _, method, args ->
+        val result = method.invoke(delegate, *(args ?: emptyArray()))
+        if (method.name != "getConnection") return@newProxyInstance result
+        val conn = result as Connection
+        Proxy.newProxyInstance(Connection::class.java.classLoader, arrayOf(Connection::class.java)) { _, m, a ->
+            if (m.name == "prepareStatement" && (a[0] as String).contains(needle)) {
+                throw java.sql.SQLException("permission denied for table $needle")
+            }
+            m.invoke(conn, *(a ?: emptyArray()))
+        }
+    } as DataSource
+
+/** A DataSource whose connections record every `prepareStatement` SQL string into [seen]. */
+private fun recordingDataSource(
+    delegate: DataSource,
+    seen: MutableList<String>,
+): DataSource =
+    Proxy.newProxyInstance(DataSource::class.java.classLoader, arrayOf(DataSource::class.java)) { _, method, args ->
+        val result = method.invoke(delegate, *(args ?: emptyArray()))
+        if (method.name != "getConnection") return@newProxyInstance result
+        val conn = result as Connection
+        Proxy.newProxyInstance(Connection::class.java.classLoader, arrayOf(Connection::class.java)) { _, m, a ->
+            if (m.name == "prepareStatement") seen += a[0] as String
+            m.invoke(conn, *(a ?: emptyArray()))
+        }
+    } as DataSource
+
+private fun seedRefreshToken(
+    dataSource: DataSource,
+    userId: UUID,
+    familyId: UUID,
+    createdAt: Instant,
+    usedAt: Instant?,
+    revokedAt: Instant?,
+) {
+    dataSource.connection.use { conn ->
+        conn.prepareStatement(
+            """
+            INSERT INTO refresh_tokens (id, family_id, user_id, token_hash, created_at, used_at, last_used_at, revoked_at, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+        ).use { ps ->
+            ps.setObject(1, UUID.randomUUID())
+            ps.setObject(2, familyId)
+            ps.setObject(3, userId)
+            ps.setString(4, "dash-rt-${UUID.randomUUID()}")
+            ps.setTimestamp(5, Timestamp.from(createdAt))
+            ps.setTimestamp(6, usedAt?.let(Timestamp::from))
+            ps.setTimestamp(7, usedAt?.let(Timestamp::from))
+            ps.setTimestamp(8, revokedAt?.let(Timestamp::from))
+            ps.setTimestamp(9, Timestamp.from(createdAt.plusSeconds(30L * 24 * 3600)))
+            ps.executeUpdate()
+        }
+    }
+}
 
 private fun seedUser(
     dataSource: DataSource,
@@ -272,6 +589,17 @@ private fun cleanup(
                 ps.executeUpdate()
             }
         }
+        // refresh_tokens.user_id and subscription_events.user_id reference users (no ON DELETE) → delete first.
+        userIds.forEach { id ->
+            listOf("refresh_tokens", "subscription_events").forEach { table ->
+                conn.prepareStatement("DELETE FROM $table WHERE user_id = ?").use { ps ->
+                    ps.setObject(1, id)
+                    ps.executeUpdate()
+                }
+            }
+        }
+        // Only the far-future days the trend tests seed; a real run's rows are left alone.
+        conn.prepareStatement("DELETE FROM db_size_snapshots WHERE snapshot_date >= DATE '2099-01-01'").use { it.executeUpdate() }
         userIds.forEach { id ->
             conn.prepareStatement("DELETE FROM users WHERE id = ?").use { ps ->
                 ps.setObject(1, id)

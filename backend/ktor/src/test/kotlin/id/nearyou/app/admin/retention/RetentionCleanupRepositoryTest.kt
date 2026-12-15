@@ -43,6 +43,7 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
+import io.kotest.matchers.longs.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -422,6 +423,8 @@ class RetentionCleanupRepositoryTest : StringSpec({
                 override suspend fun deleteOldSoftDeletedPosts(): Int = error("not reached — sweep 2 failed first")
 
                 override suspend fun deleteOldPostEdits(): Int = error("not reached — sweep 2 failed first")
+
+                override suspend fun recordDbSizeSnapshot(): Unit = error("not reached — sweep 2 failed first")
 
                 override suspend fun findExpiredExportArchives(): List<ExpiredExportArchive> = error("not reached — sweep 2 failed first")
 
@@ -1008,4 +1011,60 @@ class RetentionCleanupRepositoryTest : StringSpec({
             cleanup(dataSource, listOf(u))
         }
     }
+
+    // ----- DB-size snapshot (spec: Each run records the day's database size) -----
+
+    "a run records today's DB size and a same-day re-run overwrites the one row" {
+        try {
+            // A stale reading for today: only an upsert that overwrites replaces it (a plain INSERT
+            // or DO NOTHING would leave 1, the worker swallowing the failure).
+            execSql(
+                dataSource,
+                "INSERT INTO db_size_snapshots (snapshot_date, size_bytes) VALUES ($UTC_TODAY, 1) " +
+                    "ON CONFLICT (snapshot_date) DO UPDATE SET size_bytes = 1",
+            )
+            worker.execute()
+            worker.execute()
+            val sizes = todaySnapshotSizes(dataSource)
+            sizes.size shouldBe 1
+            sizes.single() shouldBeGreaterThan 1L
+        } finally {
+            execSql(dataSource, "DELETE FROM db_size_snapshots WHERE snapshot_date = $UTC_TODAY")
+        }
+    }
+
+    "a failed DB-size snapshot does not fail the run" {
+        val t = tag()
+        val u = seedUser(dataSource, t)
+        val key = "exports/rc_$t/after-snapshot.zip"
+        val request = seedExportRequest(dataSource, u, "ready", Instant.now().minus(1, ChronoUnit.HOURS), key)
+        val failingSnapshot =
+            object : RetentionCleanupRepository by repository {
+                override suspend fun recordDbSizeSnapshot(): Unit = throw SQLException("simulated snapshot failure")
+            }
+        try {
+            // The export step runs after the snapshot, so its row expiring proves the run carried on.
+            RetentionCleanupWorker(failingSnapshot, FakeObjectStore()).execute()
+            exportRow(dataSource, request) shouldBe ("expired" to null)
+        } finally {
+            cleanup(dataSource, listOf(u))
+        }
+    }
 })
+
+// The writer's own UTC-date expression, so the test agrees with it across a midnight crossing.
+private const val UTC_TODAY = "(NOW() AT TIME ZONE 'UTC')::date"
+
+private fun execSql(
+    dataSource: javax.sql.DataSource,
+    sql: String,
+) {
+    dataSource.connection.use { conn -> conn.prepareStatement(sql).use { it.executeUpdate() } }
+}
+
+private fun todaySnapshotSizes(dataSource: javax.sql.DataSource): List<Long> =
+    dataSource.connection.use { conn ->
+        conn.prepareStatement("SELECT size_bytes FROM db_size_snapshots WHERE snapshot_date = $UTC_TODAY").use { ps ->
+            ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getLong(1)) } }
+        }
+    }

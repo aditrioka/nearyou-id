@@ -2,6 +2,7 @@ package id.nearyou.app.auth.routes
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.admin.routes.AdminIndexStatsRepository
 import id.nearyou.app.auth.AuthRateLimiter
 import id.nearyou.app.auth.configureUserJwt
 import id.nearyou.app.auth.jwt.JwtIssuer
@@ -22,9 +23,11 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
@@ -169,6 +172,20 @@ class LogoutRoutesTest : StringSpec({
             }
         }
 
+    /** Moves a used token's first use [seconds] into the past, i.e. past the rotation overlap window. */
+    fun ageFirstUse(
+        tokenId: UUID,
+        seconds: Long,
+    ) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("UPDATE refresh_tokens SET used_at = used_at - (? * INTERVAL '1 second') WHERE id = ?").use { ps ->
+                ps.setLong(1, seconds)
+                ps.setObject(2, tokenId)
+                ps.executeUpdate()
+            }
+        }
+    }
+
     suspend fun withApp(block: suspend ApplicationTestBuilder.() -> Unit) {
         testApplication {
             application {
@@ -273,6 +290,72 @@ class LogoutRoutesTest : StringSpec({
             refreshCounts(userId) shouldBe (1 to 1)
             // The no-bump deferral holds on the without-fcm_token path too.
             tokenVersion(userId) shouldBe 0
+        } finally {
+            cleanup(userId)
+        }
+    }
+
+    "logout with a token used inside the overlap window still revokes it" {
+        val (userId, access) = seedUser()
+        try {
+            val recent = refreshService.issue(userId, null)
+            refreshService.rotate(recent.rawToken, null)
+
+            withApp {
+                val client = createClient { install(ClientCN) { json() } }
+                val response =
+                    client.post("/api/v1/auth/logout") {
+                        bearerAuth(access)
+                        contentType(ContentType.Application.Json)
+                        setBody(LogoutRequest(refreshToken = recent.rawToken))
+                    }
+                response.status shouldBe HttpStatusCode.NoContent
+            }
+
+            // Inside the overlap the old token could still rotate, so logout revokes it.
+            refreshCounts(userId) shouldBe (2 to 1)
+            tokenVersion(userId) shouldBe 0
+        } finally {
+            cleanup(userId)
+        }
+    }
+
+    "logout leaves a token used over 30 s ago; the reuse count is unchanged and a replay still trips reuse" {
+        val (userId, access) = seedUser()
+        val dashboard = AdminIndexStatsRepository(dataSource)
+        try {
+            val stale = refreshService.issue(userId, null)
+            refreshService.rotate(stale.rawToken, null)
+            ageFirstUse(stale.row.id, seconds = 60)
+            val reuseBefore = dashboard.load().tokenReuseFamilies24h
+
+            withApp {
+                val client = createClient { install(ClientCN) { json() } }
+                val logout =
+                    client.post("/api/v1/auth/logout") {
+                        bearerAuth(access)
+                        contentType(ContentType.Application.Json)
+                        setBody(LogoutRequest(refreshToken = stale.rawToken))
+                    }
+                logout.status shouldBe HttpStatusCode.NoContent
+
+                // Nothing revoked, so the admin dashboard does not count a reuse.
+                refreshCounts(userId) shouldBe (2 to 0)
+                dashboard.load().tokenReuseFamilies24h shouldBe reuseBefore
+
+                val replay =
+                    client.post("/api/v1/auth/refresh") {
+                        contentType(ContentType.Application.Json)
+                        setBody(RefreshRequest(refreshToken = stale.rawToken))
+                    }
+                replay.status shouldBe HttpStatusCode.Unauthorized
+                replay.bodyAsText() shouldContain "token_reuse_detected"
+            }
+
+            // The replay revoked the whole family and bumped token_version, and now it counts.
+            refreshCounts(userId) shouldBe (2 to 2)
+            tokenVersion(userId) shouldBe 1
+            dashboard.load().tokenReuseFamilies24h shouldBe reuseBefore + 1
         } finally {
             cleanup(userId)
         }

@@ -76,6 +76,9 @@ GRANT SELECT, INSERT ON admin_actions_log TO admin_app;
 -- Reference data: SELECT only (admin_regions is DDL-managed via V11/V12).
 GRANT SELECT ON admin_regions TO admin_app;
 
+-- Dashboard DB-size trend (db_size_snapshots): SELECT only; the retention worker writes it on the main pool.
+GRANT SELECT ON db_size_snapshots TO admin_app;
+
 -- Views: SELECT only (shadow-ban-aware reads).
 GRANT SELECT ON visible_posts TO admin_app;
 GRANT SELECT ON visible_users TO admin_app;

@@ -1,5 +1,6 @@
 package id.nearyou.app.admin.routes
 
+import id.nearyou.app.health.HealthCheck
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -46,6 +47,18 @@ class AdminDashboardTemplateTest : StringSpec({
             put("topCities", emptyList<Any>())
             put("dbSizePresent", true)
             put("dbSize", "12.3 MB")
+            put("dbGrowthPresent", false)
+            put("activeUsers24h", 0L)
+            put("activeUsers30d", 0L)
+            put("tokenReuse24h", 0L)
+            put("premiumActive", 0L)
+            put("premiumPaid", 0L)
+            put("premiumReferral", 0L)
+            put("premiumUnattributedPresent", false)
+            put("premiumUnattributed", 0L)
+            put("healthPresent", false)
+            put("healthAllOk", true)
+            put("healthChecks", emptyList<Any>())
             putAll(overrides)
         }
 
@@ -62,13 +75,86 @@ class AdminDashboardTemplateTest : StringSpec({
         }
     }
 
+    "renders the 7-day DB growth row only when a trend exists" {
+        renderIndex(model(mapOf("dbGrowthPresent" to true, "dbGrowth" to "+18.0 MB/day"))) { body ->
+            body shouldContain "<dt>Growth · 7 d</dt><dd>+18.0 MB/day</dd>"
+        }
+        renderIndex(model()) { body ->
+            body shouldContain "Database size"
+            body shouldNotContain "Growth · 7 d"
+        }
+    }
+
+    "renders the premium card split into paid and referral" {
+        val counts = mapOf("premiumActive" to 214L, "premiumPaid" to 178L, "premiumReferral" to 36L)
+        renderIndex(model(counts)) { body ->
+            body shouldContain "Premium</h4>"
+            body shouldContain "<dt>Active</dt><dd>214</dd><dt>Paid</dt><dd>178</dd><dt>Referral</dt><dd>36</dd>"
+            body shouldNotContain "No billing event"
+        }
+        renderIndex(model(counts + mapOf("premiumUnattributedPresent" to true, "premiumUnattributed" to 3L))) { body ->
+            body shouldContain "<dt>No billing event</dt><dd>3</dd>"
+        }
+    }
+
     "does not render any deferred-cluster widget" {
         renderIndex(model()) { body ->
-            // Data-source-absent widgets are deferred (spec negative guard).
+            // Deferred widgets (spec negative guard; #303 tracks the cluster).
             listOf(
-                "Subscription", "CSAM", "Attestation", "DAU", "MAU",
-                "RevenueCat", "Sentry", "Amplitude", "Resend", "Realtime",
+                "Subscription", "CSAM", "Attestation", "RevenueCat",
+                "Sentry", "Amplitude", "Resend", "Realtime", "Anomaly",
             ).forEach { body shouldNotContain it }
+        }
+    }
+
+    "renders the active-users card as a labelled sign-in-or-refresh count" {
+        renderIndex(model(mapOf("activeUsers24h" to 12L, "activeUsers30d" to 345L))) { body ->
+            body shouldContain "Active users"
+            body shouldContain "<dt>DAU · 24 h</dt><dd>12</dd>"
+            body shouldContain "<dt>MAU · 30 d</dt><dd>345</dd>"
+            body shouldContain "Users with a sign-in or session refresh"
+        }
+    }
+
+    "renders the token-reuse count" {
+        renderIndex(model(mapOf("tokenReuse24h" to 2L))) { body ->
+            body shouldContain "Token reuse"
+            body shouldContain "<dt>Last 24 h</dt><dd>2</dd>"
+        }
+    }
+
+    "health check shows ALL GREEN with one row per probe" {
+        val checks =
+            listOf("postgres" to 4L, "redis" to 1L, "supabase_realtime" to 120L)
+                .map { (name, ms) -> healthRow(HealthCheck(name, ok = true, latencyMs = ms)) }
+        renderIndex(model(mapOf("healthPresent" to true, "healthAllOk" to true, "healthChecks" to checks))) { body ->
+            body shouldContain "Health check"
+            body shouldContain "<span class=\"st ok\">ALL GREEN</span>"
+            body shouldContain "<dt>postgres</dt><dd>ok · 4 ms</dd>"
+            body shouldContain "<dt>redis</dt><dd>ok · 1 ms</dd>"
+            body shouldContain "<dt>supabase_realtime</dt><dd>ok · 120 ms</dd>"
+            body shouldNotContain "DEGRADED"
+        }
+    }
+
+    "health check shows DEGRADED and the failing probe's error code" {
+        val checks =
+            listOf(
+                healthRow(HealthCheck("postgres", ok = true, latencyMs = 4)),
+                healthRow(HealthCheck("redis", ok = true, latencyMs = 1)),
+                healthRow(HealthCheck("supabase_realtime", ok = false, latencyMs = 1500, error = "timeout")),
+            )
+        renderIndex(model(mapOf("healthPresent" to true, "healthAllOk" to false, "healthChecks" to checks))) { body ->
+            body shouldContain "<span class=\"st err\">DEGRADED</span>"
+            body shouldContain "<dt>supabase_realtime</dt><dd>timeout</dd>"
+            body shouldNotContain "ALL GREEN"
+        }
+    }
+
+    "omits the health-check card when no probe runner is wired" {
+        renderIndex(model(mapOf("healthPresent" to false))) { body ->
+            body shouldNotContain "Health check"
+            body shouldNotContain "ALL GREEN"
         }
     }
 

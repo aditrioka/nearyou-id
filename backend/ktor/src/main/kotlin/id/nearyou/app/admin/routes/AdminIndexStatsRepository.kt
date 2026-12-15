@@ -1,6 +1,7 @@
 package id.nearyou.app.admin.routes
 
 import id.nearyou.app.admin.moderationqueue.ModerationQueueListRepository
+import id.nearyou.app.auth.session.REFRESH_OVERLAP_SECONDS
 import java.sql.Connection
 import java.sql.Timestamp
 import java.time.Instant
@@ -80,13 +81,32 @@ class AdminIndexStatsRepository(
         val topCities: List<CityCount>,
         /** Current DB size in bytes; null when `pg_database_size` is unavailable to the role. */
         val dbSizeBytes: Long?,
+        /** Distinct users with a `refresh_tokens` row issued in the last 24 h (sign-in or refresh). */
+        val activeUsers24h: Long,
+        /** Same over the last 30 days. */
+        val activeUsers30d: Long,
+        /** Refresh-token families revoked by reuse detection in the last 24 h. */
+        val tokenReuseFamilies24h: Long,
+        /** Live users whose `subscription_status` reads premium (active or billing retry). */
+        val premiumActive: Long,
+        /** Of those, users whose latest purchase / renewal / grant event is `source = 'paid'`. */
+        val premiumPaid: Long,
+        /** Of those, users whose latest such event is a referral or manual-admin grant. */
+        val premiumReferral: Long,
+        /**
+         * Average daily growth in bytes over the last 7 days of `db_size_snapshots`; null with
+         * fewer than two readings or when the table is unreadable to the role.
+         */
+        val dbGrowthBytesPerDay: Long?,
     )
 
     fun load(): IndexStats {
         val now = clock()
         val last24hStart = now.minusSeconds(24L * 60 * 60)
         val last7dStart = now.minusSeconds(7L * 24 * 60 * 60)
-        val utcDayStart = LocalDate.ofInstant(now, ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant()
+        val last30dStart = now.minusSeconds(30L * 24 * 60 * 60)
+        val utcToday = LocalDate.ofInstant(now, ZoneOffset.UTC)
+        val utcDayStart = utcToday.atStartOfDay(ZoneOffset.UTC).toInstant()
         // 24 hourly buckets ending at the current (partial) hour.
         val firstHour = now.truncatedTo(ChronoUnit.HOURS).minusSeconds(23L * 60 * 60)
 
@@ -180,6 +200,40 @@ class AdminIndexStatsRepository(
             val topCities = topCities(conn, last7dStart)
             val dbSizeBytes = dbSizeBytes(conn)
 
+            var activeUsers24h = 0L
+            var activeUsers30d = 0L
+            conn.prepareStatement(SQL_ACTIVE_USERS).use { ps ->
+                ps.setTimestamp(1, Timestamp.from(last24hStart))
+                ps.setTimestamp(2, Timestamp.from(last30dStart))
+                ps.executeQuery().use { rs ->
+                    rs.next()
+                    activeUsers24h = rs.getLong("dau")
+                    activeUsers30d = rs.getLong("mau")
+                }
+            }
+            val tokenReuseFamilies24h =
+                conn.prepareStatement(SQL_TOKEN_REUSE_FAMILIES).use { ps ->
+                    ps.setTimestamp(1, Timestamp.from(last24hStart))
+                    ps.setLong(2, REFRESH_OVERLAP_SECONDS)
+                    ps.executeQuery().use { rs ->
+                        rs.next()
+                        rs.getLong(1)
+                    }
+                }
+
+            var premiumActive = 0L
+            var premiumPaid = 0L
+            var premiumReferral = 0L
+            conn.prepareStatement(SQL_PREMIUM_BY_SOURCE).use { ps ->
+                ps.executeQuery().use { rs ->
+                    rs.next()
+                    premiumActive = rs.getLong("total")
+                    premiumPaid = rs.getLong("paid")
+                    premiumReferral = rs.getLong("referral")
+                }
+            }
+            val dbGrowthBytesPerDay = dbGrowthPerDay(conn, utcToday)
+
             return IndexStats(
                 pendingReports = pendingReports,
                 oldestPendingAt = oldestPendingAt,
@@ -198,6 +252,13 @@ class AdminIndexStatsRepository(
                 reportsByHour = reportsByHour,
                 topCities = topCities,
                 dbSizeBytes = dbSizeBytes,
+                activeUsers24h = activeUsers24h,
+                activeUsers30d = activeUsers30d,
+                tokenReuseFamilies24h = tokenReuseFamilies24h,
+                premiumActive = premiumActive,
+                premiumPaid = premiumPaid,
+                premiumReferral = premiumReferral,
+                dbGrowthBytesPerDay = dbGrowthBytesPerDay,
             )
         }
     }
@@ -264,7 +325,38 @@ class AdminIndexStatsRepository(
             }
         }.getOrNull()
 
+    /**
+     * Average daily growth across the `db_size_snapshots` readings (one per UTC day,
+     * written by the retention worker) in the last [TREND_DAYS] days: newest minus oldest,
+     * over the days between them. Null with fewer than two readings, or when the role
+     * cannot read the table (the `admin_app` grant not yet applied on an environment): the
+     * trend row is then omitted, as [dbSizeBytes] is.
+     */
+    private fun dbGrowthPerDay(
+        conn: Connection,
+        today: LocalDate,
+    ): Long? =
+        runCatching {
+            conn.prepareStatement(SQL_DB_SIZE_TREND).use { ps ->
+                ps.setObject(1, today.minusDays(TREND_DAYS))
+                ps.setObject(2, today)
+                ps.executeQuery().use { rs ->
+                    val points = buildList { while (rs.next()) add(rs.getObject(1, LocalDate::class.java) to rs.getLong(2)) }
+                    if (points.size < 2) {
+                        null
+                    } else {
+                        val (firstDay, firstSize) = points.first()
+                        val (lastDay, lastSize) = points.last()
+                        (lastSize - firstSize) / ChronoUnit.DAYS.between(firstDay, lastDay)
+                    }
+                }
+            }
+        }.getOrNull()
+
     private companion object {
+        /** Window of the DB-size trend, in days. */
+        const val TREND_DAYS = 7L
+
         /** 24 hourly buckets ending at the current (partial) hour. */
         const val HOURLY_BUCKETS = 24
 
@@ -288,5 +380,66 @@ class AdminIndexStatsRepository(
             "SELECT city_name, COUNT(*) AS c FROM posts " +
                 "WHERE created_at >= ? AND city_name IS NOT NULL " +
                 "GROUP BY city_name ORDER BY COUNT(*) DESC, city_name ASC LIMIT 10"
+
+        // DAU / MAU as a labelled session-activity count (design D2): every sign-in,
+        // sign-up and rotation inserts a refresh_tokens row and the access token lives
+        // 15 min, so an active user issues a row inside any rolling window. Retention
+        // keeps every row younger than 31 days, so the 30-day window is complete.
+        // Soft-deleted users are excluded (account-hard-delete-worker spec).
+        // Binds: 1 = 24 h start, 2 = 30 d start.
+        // ponytail: seq scan (no created_at index); add one when prod row counts slow the page.
+        const val SQL_ACTIVE_USERS =
+            "SELECT COUNT(DISTINCT rt.user_id) FILTER (WHERE rt.created_at >= ?) AS dau, " +
+                "COUNT(DISTINCT rt.user_id) AS mau FROM refresh_tokens rt " +
+                "JOIN users u ON u.id = rt.user_id AND u.deleted_at IS NULL WHERE rt.created_at >= ?"
+
+        // Reuse-detection families (design D3). RefreshTokenService.rotate's reuse branch
+        // is the ONLY caller of revokeFamily, and it fires on a row whose first use
+        // (used_at, kept by markUsed's COALESCE) is older than the overlap window;
+        // sign-out (revokeSingle) never revokes a row used more than the overlap ago.
+        // So "a used row revoked after used_at + overlap" is exactly a reuse event; one
+        // revoked family can hold several used rows, hence DISTINCT family_id.
+        // rotate() and revokeSingle compare whole seconds (SECONDS.between truncates), so a reuse
+        // revoke lands at least overlap + 1 s after first use and a sign-out revoke before that.
+        // Binds: 1 = window start, 2 = REFRESH_OVERLAP_SECONDS.
+        // ponytail: derived from the revoke trace, exact only while revokeFamily is reuse-only and
+        // sign-out skips rows used past the overlap; a new writer that revokes them inflates it. Upgrade:
+        // a refresh_tokens.revoked_reason column (migration) — see RefreshTokenRepository KDoc.
+        const val SQL_TOKEN_REUSE_FAMILIES =
+            "SELECT COUNT(DISTINCT family_id) FROM refresh_tokens " +
+                "WHERE revoked_at >= ? AND used_at IS NOT NULL " +
+                "AND revoked_at >= used_at + ((? + 1) * INTERVAL '1 second')"
+
+        // Premium users split by where their entitlement came from (design D6): the source of
+        // each user's latest activating event (purchase, renewal or referral GRANT echo).
+        // Premium = active or billing retry (only EXPIRATION flips to free). Users with no
+        // such event (e.g. a status set by hand on staging) count in total only.
+        // "Latest" is by event time (entitlement_start = RevenueCat purchased_at), falling back to
+        // processing time, so a late-delivered webhook cannot flip the split.
+        // Rides users_subscription_idx (partial, deleted_at IS NULL) + subscription_events_user_idx.
+        // ponytail: a paying subscriber whose latest event is a referral grant counts as referral
+        // until the next renewal; split on entitlement windows if that skew ever matters.
+        const val SQL_PREMIUM_BY_SOURCE =
+            """
+            SELECT COUNT(*) AS total,
+                   COUNT(*) FILTER (WHERE latest.source = 'paid') AS paid,
+                   COUNT(*) FILTER (WHERE latest.source IN ('referral', 'manual_admin')) AS referral
+              FROM users u
+              LEFT JOIN LATERAL (
+                   SELECT se.source
+                     FROM subscription_events se
+                    WHERE se.user_id = u.id
+                      AND se.event_type IN ('initial_purchase', 'renewal', 'grant')
+                    ORDER BY COALESCE(se.entitlement_start, se.created_at) DESC NULLS LAST, se.id DESC
+                    LIMIT 1
+                   ) latest ON TRUE
+             WHERE u.subscription_status IN ('premium_active', 'premium_billing_retry')
+               AND u.deleted_at IS NULL
+            """
+
+        // Binds: 1 = oldest day in the window, 2 = today (UTC).
+        const val SQL_DB_SIZE_TREND =
+            "SELECT snapshot_date, size_bytes FROM db_size_snapshots " +
+                "WHERE snapshot_date >= ? AND snapshot_date <= ? ORDER BY snapshot_date"
     }
 }

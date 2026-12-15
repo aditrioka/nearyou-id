@@ -8,7 +8,7 @@ import javax.sql.DataSource
 
 /**
  * The retention sweeps that the `scheduled-retention-cleanup` worker
- * (`POST /internal/cleanup`) runs on each invocation. Each method is one
+ * (`POST /internal/cleanup`) runs on each invocation. Each sweep is one
  * idempotent threshold `DELETE` returning the number of rows it reclaimed
  * (`executeUpdate()`), per `docs/05-Implementation.md` §§112/582/750/1120 and
  * `docs/06` § Retention Policy.
@@ -20,6 +20,9 @@ import javax.sql.DataSource
  * `DELETE`: its object lives in object storage, so the worker
  * ([RetentionCleanupWorker]) lists the rows here ([findExpiredExportArchives]),
  * deletes each object, and only then marks the row ([markExportArchiveExpired]).
+ *
+ * [recordDbSizeSnapshot] is not a sweep: it upserts the day's database size
+ * into `db_size_snapshots`, which this feature owns (docs/11 §3.1).
  */
 interface RetentionCleanupRepository {
     /**
@@ -105,6 +108,13 @@ interface RetentionCleanupRepository {
     suspend fun deleteOldPostEdits(): Int
 
     /**
+     * Upsert today's (UTC) `db_size_snapshots` row with `pg_database_size(current_database())`,
+     * the admin dashboard's DB-size trend source. Not a sweep: a same-day re-run
+     * overwrites that day's reading.
+     */
+    suspend fun recordDbSizeSnapshot()
+
+    /**
      * The `data_export_requests` rows whose archive is due for removal: `ready`,
      * past `download_expires_at`, still carrying an object key. Oldest deadline first.
      */
@@ -159,6 +169,14 @@ class JdbcRetentionCleanupRepository(
     override suspend fun deleteOldSoftDeletedPosts(): Int = executeDelete(SQL_SOFT_DELETED_POSTS)
 
     override suspend fun deleteOldPostEdits(): Int = executeDelete(SQL_POST_EDITS)
+
+    override suspend fun recordDbSizeSnapshot() {
+        withContext(dbDispatcher) {
+            dataSource.connection.use { conn ->
+                conn.prepareStatement(SQL_DB_SIZE_SNAPSHOT).use { it.executeUpdate() }
+            }
+        }
+    }
 
     override suspend fun findExpiredExportArchives(): List<ExpiredExportArchive> =
         withContext(dbDispatcher) {
@@ -317,6 +335,12 @@ class JdbcRetentionCleanupRepository(
              WHERE pe.edited_at < NOW() - INTERVAL '1 year'
                AND ${notUnderModeration("pe.post_id")}
             """
+
+        // One reading per UTC day; the date is UTC whatever the session timezone.
+        private const val SQL_DB_SIZE_SNAPSHOT =
+            "INSERT INTO db_size_snapshots (snapshot_date, size_bytes) " +
+                "VALUES ((NOW() AT TIME ZONE 'UTC')::date, pg_database_size(current_database())) " +
+                "ON CONFLICT (snapshot_date) DO UPDATE SET size_bytes = EXCLUDED.size_bytes"
 
         // Ready exports past their download window that still point at an object.
         // ponytail: unbounded; exports are rare (one active per user, 5 per worker run), so a
