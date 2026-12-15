@@ -39,7 +39,7 @@ class SoftwarePasskey(
         ES384("EC", ECGenParameterSpec("secp384r1"), "SHA384withECDSA", byteArrayOf(0x38, 0x22)),
     }
 
-    private val keyPair = KeyPairGenerator.getInstance(algorithm.keyType).apply { initialize(algorithm.keySpec) }.generateKeyPair()
+    private val keyPair = KeyPairGenerator.getInstance(algorithm.keyType).also { it.initialize(algorithm.keySpec) }.generateKeyPair()
 
     fun registrationJson(
         challenge: ByteArray,

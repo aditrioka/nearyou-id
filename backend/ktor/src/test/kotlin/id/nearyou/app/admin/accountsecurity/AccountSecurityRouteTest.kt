@@ -23,6 +23,7 @@ import id.nearyou.app.admin.auth.AdminAppRole
 import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminAuthTestSupport
 import id.nearyou.app.admin.auth.AesGcmCipher
+import id.nearyou.app.admin.routes.agentLabel
 import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec

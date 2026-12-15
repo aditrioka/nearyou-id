@@ -116,7 +116,7 @@ class PasskeyCeremonies(
             val credential = authenticatorData?.attestedCredentialData ?: return null
             NewPasskey(
                 credentialId = credential.credentialId,
-                publicKey = converter.cborConverter.writeValueAsBytes(credential.coseKey),
+                publicKey = converter.cborMapper.writeValueAsBytes(credential.coseKey),
                 signCount = authenticatorData.signCount,
             )
         }
@@ -136,7 +136,7 @@ class PasskeyCeremonies(
         passkey: StoredPasskey,
     ): Long? =
         rejectInvalid {
-            val coseKey = converter.cborConverter.readValue(passkey.publicKey, COSEKey::class.java) ?: return null
+            val coseKey = converter.cborMapper.readValue(passkey.publicKey, COSEKey::class.java) ?: return null
             // V16 stores neither the AAGUID nor the backup / user-verification
             // history; the library skips the checks whose stored value is null.
             val record =

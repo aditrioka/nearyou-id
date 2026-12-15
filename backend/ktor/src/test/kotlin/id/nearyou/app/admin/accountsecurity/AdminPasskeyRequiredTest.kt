@@ -137,6 +137,7 @@ class AdminPasskeyRequiredTest : StringSpec({
 })
 
 private const val ORIGIN = "https://api.nearyou.id"
+private const val REQUIRED_NOTE = "Register a passkey to use the panel."
 
 /** The routes mounted under [ADMIN_ENROLLING_AUTH_NAME]: what an admin can do before registering a required passkey. */
 private val OPEN_WITHOUT_A_PASSKEY =
