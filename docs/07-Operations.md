@@ -300,7 +300,7 @@ gcloud secrets versions access latest --secret=staging-cloudflare-origin-secret 
 
 **Order matters.** Have the rule in place before (or together with) the first deploy that maps the slot. With the slot set but no rule, every Cloudflare-proxied request fails the check and is keyed on a Cloudflare edge IP, so many users share one limiter bucket.
 
-**Before a rotation or a rollback, turn the admin IP allowlist off** (below). A mismatch makes every admin look like a Cloudflare edge address, which the allowlist refuses, and an unset secret lets a client choose the address the allowlist checks.
+**Before a rotation or a rollback, turn the admin IP allowlist off** (below). A mismatch makes every admin look like a Cloudflare edge address, which the allowlist refuses, and an unset secret lets a client choose the address the allowlist checks. After a rotation, turn it back on once the step 7 smoke passes. After a rollback, leave it off until the secret is set again.
 
 **Rotation (no mismatch window).**
 1. Add a version holding `NEW,OLD` without printing either value. The subshell keeps both values out of your shell afterwards:
@@ -334,11 +334,17 @@ gcloud secrets add-iam-policy-binding staging-admin-ip-allowlist --project=neary
     --role=roles/secretmanager.secretAccessor
 ```
 
-**Before turning it on, check all four:**
-1. The Cloudflare origin secret is set and matches the Transform Rule (above). Without it a client can choose the address the allowlist checks.
+**Before turning it on, check all five:**
+1. The Cloudflare origin secret is set and matches the Transform Rule: the smoke in step 7 above passes. Without it a client can choose the address the allowlist checks.
 2. The ranges cover a network you control, such as a VPN exit address. Do not list the address you happen to have now: behind CGNAT it can change with every connection.
 3. Both families are listed if your network has IPv4 and IPv6. The browser picks one by itself.
 4. No Cloudflare range is listed. Those addresses belong to every Cloudflare customer.
+5. No other revision carries a traffic tag: it keeps its own URL and its own list. Remove any `tag` this shows with `gcloud run services update-traffic … --remove-tags=<tag>`:
+
+```bash
+gcloud run services describe nearyou-backend-staging --project=nearyou-staging \
+    --region=asia-southeast1 --format='yaml(status.traffic)'
+```
 
 **Turn it on, or change the ranges.** An instance reads the slot when it starts, so a new version takes effect at the next cold start, even without a deploy. Force a new revision to apply it now:
 
@@ -346,25 +352,27 @@ gcloud secrets add-iam-policy-binding staging-admin-ip-allowlist --project=neary
 printf '<range>,<range>' | gcloud secrets versions add staging-admin-ip-allowlist \
     --project=nearyou-staging --data-file=-
 gcloud run services update nearyou-backend-staging --project=nearyou-staging \
-    --region=asia-southeast1 --update-labels=admin-ip-allowlist="$(date +%s)"
+    --region=asia-southeast1 --update-secrets=ADMIN_IP_ALLOWLIST=staging-admin-ip-allowlist:latest
 gcloud run services update-traffic nearyou-backend-staging --project=nearyou-staging \
     --region=asia-southeast1 --to-latest
 ```
 
-Then check Cloud Logging for `event=admin_ip_allowlist state=on ranges=<n> invalid_entries=0`. Each `event=admin_ip_allowlist_invalid_entry slot=admin-ip-allowlist position=<n>` line is an entry that was skipped. If every entry is invalid, the allowlist is on with an empty list and refuses everyone; the rest of the API is not affected.
+Then check Cloud Logging for `event=admin_ip_allowlist state=on ranges=<n> invalid_entries=0`. Each `event=admin_ip_allowlist_invalid_entry slot=admin-ip-allowlist position=<n>` line is an entry that was skipped. If every entry is invalid, the allowlist is on with an empty list and refuses everyone; the API outside the admin surfaces is not affected.
 
-**Break-glass (locked out of the panel).** Run the same three commands with `off` as the value. This needs GCP access only: no admin session, no database write, and it works from any address.
+**Break-glass (locked out of the panel).** The panel answers `403` with "Access to the admin panel is restricted to approved networks." Run the same three commands with `off` as the value. This needs GCP access only: no admin session, no database write, and it works from any address.
 
 ```bash
 printf 'off' | gcloud secrets versions add staging-admin-ip-allowlist \
     --project=nearyou-staging --data-file=-
 gcloud run services update nearyou-backend-staging --project=nearyou-staging \
-    --region=asia-southeast1 --update-labels=admin-ip-allowlist="$(date +%s)"
+    --region=asia-southeast1 --update-secrets=ADMIN_IP_ALLOWLIST=staging-admin-ip-allowlist:latest
 gcloud run services update-traffic nearyou-backend-staging --project=nearyou-staging \
     --region=asia-southeast1 --to-latest
 ```
 
-Do not skip the last command. A service pinned to a named revision, for example after a `--no-traffic` deploy, ignores new revisions. Do not delete the slot or disable its latest version either: instances then fail to start.
+Then check Cloud Logging for `event=admin_ip_allowlist state=off`, and that `/admin/login` loads.
+
+Run all three. The second one binds the variable to `latest` again, in case a test left it on a numbered version; the new revision would otherwise read that version and not your `off`. The third one matters because a service pinned to a named revision, for example after a `--no-traffic` deploy, ignores new revisions. Do not delete the slot or disable its latest version either: instances then fail to start.
 
 **Why was I refused?** Each refusal logs `event=admin_ip_allowlist_denied client_ip=<address>` with the address the backend saw:
 - an address of yours outside the list: add its range, or connect through the VPN;

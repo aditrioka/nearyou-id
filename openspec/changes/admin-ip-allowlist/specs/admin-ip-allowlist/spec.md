@@ -91,7 +91,7 @@ A malformed entry SHALL be skipped. The system SHALL log `event=admin_ip_allowli
 - **GIVEN** the value `not-an-address`
 - **WHEN** a client sends `GET /admin/login`
 - **THEN** the response SHALL be `403`
-- **AND** a route outside `/admin` SHALL answer as usual
+- **AND** a route outside `/admin` that does not authenticate an admin session SHALL answer as usual
 
 ### Requirement: While on, the allowlist refuses other addresses before any admin code runs
 
@@ -209,7 +209,7 @@ The comparison and the insert SHALL be serialised across instances by a transact
 
 When revisions with different allowlists run side by side on one database, each start that finds another revision's state SHALL record its own. Alternating rows are expected then, and `reason` tells the revisions apart.
 
-The recording SHALL NOT delay startup, and SHALL NOT run when `ktor.environment` is `test`. If it fails, the system SHALL log `event=admin_ip_allowlist_audit_failed` at ERROR, and the allowlist SHALL stay enforced.
+The recording SHALL NOT delay startup, and SHALL NOT run when `ktor.environment` is `test`. It SHALL be tried up to three times per start, because it can be the first use of the admin database pool. If every try fails, the system SHALL log `event=admin_ip_allowlist_audit_failed` once at ERROR, and the allowlist SHALL stay enforced.
 
 #### Scenario: The default state writes nothing
 - **GIVEN** no `admin_ip_allowlist_changed` row exists and the allowlist is off
@@ -244,6 +244,11 @@ The recording SHALL NOT delay startup, and SHALL NOT run when `ktor.environment`
 - **GIVEN** the database is unreachable when the recording runs
 - **THEN** the recording SHALL NOT throw AND one ERROR line `event=admin_ip_allowlist_audit_failed` SHALL be logged
 
+#### Scenario: A slow first connection does not lose the change
+- **GIVEN** the first two tries to reach the database fail
+- **WHEN** the third one succeeds
+- **THEN** the change SHALL be recorded once AND no `event=admin_ip_allowlist_audit_failed` line SHALL be logged
+
 #### Scenario: The row is written with the admin module's own grants
 - **WHEN** the recording runs on a connection as `admin_app`
 - **THEN** the row SHALL be written
@@ -254,7 +259,8 @@ The operator SHALL be able to turn the allowlist off by adding a version that ho
 
 `docs/07-Operations.md` SHALL document how to create the slot, turn the allowlist on, break glass, and find who changed the slot. It SHALL state that:
 - a new slot version takes effect at the next instance start, without a deploy;
-- the break-glass ends with `update-traffic --to-latest`, because a service pinned to a named revision ignores new ones;
+- the break-glass binds the variable to the slot's `latest` version again, because a test may have left it on a numbered one, and ends with `update-traffic --to-latest`, because a service pinned to a named revision ignores new ones;
+- no other revision carries a traffic tag while the allowlist is on, because a tagged revision keeps its own URL and its own list;
 - a Cloudflare origin secret that is set and matches the Cloudflare rule is a precondition, and the allowlist is turned off before that secret is rotated or rolled back;
 - both address families of a dual-stack client are listed, and Cloudflare's own ranges never are.
 
@@ -265,4 +271,4 @@ The operator SHALL be able to turn the allowlist off by adding a version that ho
 
 #### Scenario: The runbook covers the break-glass
 - **WHEN** `docs/07-Operations.md` is read
-- **THEN** it SHALL contain the allowlist runbook with the slot name, the break-glass commands including `--to-latest`, and the origin-secret precondition
+- **THEN** it SHALL contain the allowlist runbook with the slot name, the break-glass commands including the `latest` binding and `--to-latest`, the refusal text an operator would search for, and the origin-secret precondition

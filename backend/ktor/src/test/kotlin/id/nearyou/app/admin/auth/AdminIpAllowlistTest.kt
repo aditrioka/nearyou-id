@@ -143,7 +143,7 @@ class AdminIpAllowlistTest : StringSpec({
         }
         Regex(
             """if \(ktorEnv != "test"\) \{\s*@OptIn\([^)]*\)\s*""" +
-                """kotlinx\.coroutines\.GlobalScope\.launch\(kotlinx\.coroutines\.Dispatchers\.IO\) \{\s*""" +
+                """kotlinx\.coroutines\.GlobalScope\.launch\(dbDispatchers\.db\) \{\s*""" +
                 """recordAdminIpAllowlistChange\(adminDataSource, adminIpAllowlist, System\.getenv\("K_REVISION"\)\)""",
         ).findAll(src).count() shouldBe 1
     }
@@ -177,10 +177,14 @@ class AdminIpAllowlistTest : StringSpec({
         val breakGlass = runbook.substringAfter("**Break-glass", missingDelimiterValue = "").substringBefore("**Why was I refused?**")
         breakGlass shouldContain "printf 'off' | gcloud secrets versions add staging-admin-ip-allowlist"
         breakGlass shouldContain "gcloud run services update nearyou-backend-staging"
+        // Rebinds a variable that a test left on a numbered slot version.
+        breakGlass shouldContain "--update-secrets=ADMIN_IP_ALLOWLIST=staging-admin-ip-allowlist:latest"
+        breakGlass shouldContain "Access to the admin panel is restricted to approved networks."
         breakGlass shouldContain "--to-latest"
         runbook shouldContain "The Cloudflare origin secret is set and matches the Transform Rule"
         runbook shouldContain "Both families are listed"
         runbook shouldContain "No Cloudflare range is listed"
+        runbook shouldContain "No other revision carries a traffic tag"
         runbook shouldContain "takes effect at the next cold start, even without a deploy"
         runbook shouldContain "SecretManagerService.AddSecretVersion"
     }

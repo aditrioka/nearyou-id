@@ -209,7 +209,7 @@ jobs:
       # pool connects with, as the scoped admin_app role; boot fails in staging/production
       # without it. Grants: dev/scripts/admin-app-grants.sql via provision-admin-app-staging.sh.
       # ADMIN_IP_ALLOWLIST (live below) is `off` or a list of address ranges allowed to reach
-      # /admin. It is a slot and not an env var because this file and its run logs are public.
+      # /admin or use an admin session. It is a slot and not an env var because this file and its run logs are public.
       # Turn it on or off, and break-glass: docs/07 § Secret Management Runbook → Admin IP allowlist.
       # REVENUECAT_SECRET_API_KEY (live below) is the server-side RevenueCat secret REST key for
       # promotional grants. Never point it at staging-revenuecat-test-api-key: that slot holds the

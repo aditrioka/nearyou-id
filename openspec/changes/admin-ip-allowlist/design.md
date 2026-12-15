@@ -35,7 +35,7 @@ Alternatives:
 
 ### D2. Off means "no entries", and the guard is then not installed
 
-The value is off when it is missing, when it is `off` (any case), or when it holds no entry at all after splitting on commas and trimming. The last case includes a lone comma, which the neighbouring Cloudflare runbook uses as its "unset" value. When off, the plugin is not installed, so "no behaviour change" is structural.
+The value is off when it is missing, when it is `off` (any case), or when it holds no entry at all after splitting on commas and trimming. The last case includes a lone comma, which the neighbouring Cloudflare runbook uses as its "unset" value. When off, the plugin is not installed, so "no behaviour change" under `/admin` is structural. The CSAM webhook asks the allowlist on its cookie path either way, and an allowlist that is off admits everyone.
 
 The allowlist is on as soon as the value holds one non-empty entry.
 
@@ -89,7 +89,7 @@ The process cannot observe a slot edit, only the value it starts with. At startu
 
 The row is a direct insert in the same file, like the scheduled workers' audit rows, so `AdminAuditLogger` is unchanged. It uses the V18 system actor, with `before_state` and `after_state` holding `enabled`, the canonical `ranges` and, when present, the count of skipped entries. The ranges are the same class of data as the `ip` column that every admin role already sees, so the viewer's owner/admin state mask is not extended.
 
-A failure to write is logged at ERROR and does not affect enforcement or startup. The next start retries, because the last recorded state still differs.
+The recording may be the first use of the admin pool, whose connection timeout is 1.5 s, so it is tried three times. If all fail, it is logged at ERROR and does not affect enforcement or startup. The next start tries again, because the last recorded state still differs; a list that was changed back before then leaves no row, only the ERROR line and the slot's Cloud Audit Logs.
 
 Who changed the slot is in GCP Cloud Audit Logs, not in the panel. `AddSecretVersion` is an `ADMIN_WRITE` method ([Secret Manager audit logging](https://docs.cloud.google.com/secret-manager/docs/audit-logging)), so it goes to the Admin Activity log. That log is always written and cannot be disabled ([Cloud Audit Logs overview](https://docs.cloud.google.com/logging/docs/audit)), and its retention is fixed at 400 days ([quotas](https://docs.cloud.google.com/logging/quotas)). Verified 2026-12-15. The runbook gives the query.
 
@@ -102,12 +102,13 @@ The recording is skipped when `KTOR_ENV=test`, like the neighbouring boot-time p
 
 ## Risks / Trade-offs
 
-- **[The operator locks the panel]** → Break-glass: add an `off` version, force a new revision, and route traffic to it with `--to-latest`. The commands need only GCP access and are in the runbook. The last one matters when an earlier `--no-traffic` deploy has pinned the service to a named revision: without it the new revision would serve nobody.
+- **[The operator locks the panel]** → Break-glass: add an `off` version, force a new revision bound to `latest`, and route traffic to it with `--to-latest`. The commands need only GCP access and are in the runbook. The binding matters while the staging demonstration has the variable on version 1. The last command matters when an earlier `--no-traffic` deploy has pinned the service to a named revision: without it the new revision would serve nobody.
 - **[CGNAT rotates the operator out of range mid-session]** → Allowlist a VPN exit address or a provider range, not the current address. The default stays off.
 - **[The origin-secret gate is unset]** → `CF-Connecting-IP` is then spoofable and the allowlist can be bypassed. `event=client_ip_origin_secret_unset` already fires at ERROR on staging and production. The runbook makes a set origin secret a precondition for turning the control on.
 - **[The origin secret and the Cloudflare rule disagree]** → `call.clientIp` becomes a Cloudflare edge address and everyone is refused. The denial line shows the edge address. The origin-secret runbook gains a step: turn the allowlist off before a rotation or a rollback. Cloudflare ranges must never be allowlisted.
 - **[A dual-stack client is allowlisted on one family only]** → The browser may connect over the other one and be refused. The runbook says to list both families.
 - **[Two revisions with different values run side by side]** → Alternating audit rows, accepted in D7. A tagged test revision is removed when the test ends.
+- **[A tagged revision keeps serving `/admin` with its own list]** → The deploy workflow creates no tags. The runbook checks for leftover ones before the control is turned on.
 - **[A scanner floods the panel while the control is on]** → One WARN line per refused request, the same shape and ceiling as the login-throttle line.
 
 ## Migration Plan
@@ -122,7 +123,7 @@ The recording is skipped when `KTOR_ENV=test`, like the neighbouring boot-time p
    - bind the variable to `latest` again, which creates a clean revision;
    - `update-traffic --to-latest`;
    - check that the serving revision is the new one and answers `200` on the login page;
-   - remove the tag and disable slot version 1.
+   - remove the tag and disable the slot version that holds the test range. Identify it by its value, not its number: disabling the latest version stops new instances of the whole API from starting.
 
 Rollback: revert the commit. The slot can stay; nothing reads it.
 

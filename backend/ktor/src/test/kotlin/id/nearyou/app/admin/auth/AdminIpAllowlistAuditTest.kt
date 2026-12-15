@@ -179,6 +179,18 @@ class AdminIpAllowlistAuditTest : StringSpec({
         error.formattedMessage shouldNotContain "203.0.113"
     }
 
+    "a database that answers at the third try records the change without an error" {
+        var tries = 0
+        val slow =
+            object : DataSource by dataSource {
+                override fun getConnection(): Connection = if (++tries < 3) throw SQLException("timed out") else dataSource.connection
+            }
+        val (_, lines) = capturingAllowlistLogs { start("203.0.113.0/24", on = slow) }
+        lines.none { it.level == Level.ERROR } shouldBe true
+        rows() shouldHaveSize 1
+        tries shouldBe 3
+    }
+
     "a failed insert is rolled back and the next start records the change" {
         withFailingConstraint("admin_actions_log", "zzz_fail_allowlist_audit", "action_type <> '$ACTION'") {
             val (_, lines) = capturingAllowlistLogs { start("203.0.113.0/24") }

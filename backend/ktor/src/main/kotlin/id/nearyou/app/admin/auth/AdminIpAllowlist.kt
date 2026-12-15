@@ -1,7 +1,6 @@
 package id.nearyou.app.admin.auth
 
 import id.nearyou.app.admin.SuspensionUnbanWorker
-import id.nearyou.app.common.UNKNOWN_CLIENT_IP
 import id.nearyou.app.common.clientIp
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -53,10 +52,7 @@ class AdminIpAllowlist private constructor(
     internal fun admits(call: ApplicationCall): Boolean {
         if (allows(call.clientIp)) return true
         // Never the path: /admin/enroll/{token} carries a live credential.
-        log.warn(
-            "event=admin_ip_allowlist_denied client_ip={}",
-            InetSanitizer.orFallback(call.clientIp, UNKNOWN_CLIENT_IP),
-        )
+        log.warn("event=admin_ip_allowlist_denied client_ip={}", call.clientIp)
         return false
     }
 
@@ -133,7 +129,8 @@ internal fun adminIpAllowlistGuard(allowlist: AdminIpAllowlist): RouteScopedPlug
 /**
  * Records the active state in `admin_actions_log` as the system actor when it differs from the
  * last recorded one (no row = off). The process cannot see a slot edit, only the value it starts
- * with, so this runs at every startup. Fail-soft: the next start retries.
+ * with, so this runs at every startup. Fail-soft after [AUDIT_ATTEMPTS] tries: the next start
+ * tries again, but a list that is changed back before then leaves no row.
  *
  * [revision] is Cloud Run's `K_REVISION`. Two live revisions with different lists each record
  * their own state, so rows can alternate; the revision in `reason` tells them apart.
@@ -143,20 +140,25 @@ internal fun recordAdminIpAllowlistChange(
     allowlist: AdminIpAllowlist,
     revision: String?,
 ) {
-    try {
-        dataSource.connection.use { conn ->
-            conn.autoCommit = false
-            try {
-                recordChange(conn, allowlist.auditState, revision)
-                conn.commit()
-            } catch (e: Exception) {
-                runCatching { conn.rollback() }
-                throw e
+    // ponytail: no delay between tries. They cover a slow first connection of the pool, and the pool
+    // already waits out its own connection timeout each time.
+    repeat(AUDIT_ATTEMPTS) { attempt ->
+        try {
+            dataSource.connection.use { conn ->
+                conn.autoCommit = false
+                try {
+                    recordChange(conn, allowlist.auditState, revision)
+                    conn.commit()
+                } catch (e: Exception) {
+                    runCatching { conn.rollback() }
+                    throw e
+                }
             }
+            return
+        } catch (e: Exception) {
+            // The class only: a Postgres error detail can quote the row, i.e. the operator's ranges.
+            if (attempt == AUDIT_ATTEMPTS - 1) log.error("event=admin_ip_allowlist_audit_failed reason={}", e.javaClass.simpleName)
         }
-    } catch (e: Exception) {
-        // The class only: a Postgres error detail can quote the row, i.e. the operator's ranges.
-        log.error("event=admin_ip_allowlist_audit_failed reason={}", e.javaClass.simpleName)
     }
 }
 
@@ -236,6 +238,7 @@ private fun ByteArray.masked(prefix: Int): ByteArray =
     }
 
 private const val IPV4_BYTES = 4
+private const val AUDIT_ATTEMPTS = 3
 private const val ACTION_TYPE = "admin_ip_allowlist_changed"
 private const val DENIED_BODY = "Access to the admin panel is restricted to approved networks."
 

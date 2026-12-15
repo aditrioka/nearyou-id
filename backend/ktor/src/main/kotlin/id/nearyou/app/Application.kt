@@ -1505,7 +1505,7 @@ fun Application.module() {
     // tests that boot the full module: they would write rows into the shared test database.
     if (ktorEnv != "test") {
         @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
-        kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        kotlinx.coroutines.GlobalScope.launch(dbDispatchers.db) {
             recordAdminIpAllowlistChange(adminDataSource, adminIpAllowlist, System.getenv("K_REVISION"))
         }
     }
