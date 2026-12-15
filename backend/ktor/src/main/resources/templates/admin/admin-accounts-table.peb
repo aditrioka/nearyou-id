@@ -7,7 +7,7 @@
 {% import "icons.peb" %}
 <div id="admin-accounts-table">
 {% if message is not null %}
-    <p class="outcome-message">{{ message }}</p>
+    <p class="outcome-message{% if refused %} muted{% endif %}">{{ message }}</p>
 {% endif %}
 {% if link is not null %}
     <div class="banner ok" role="status">{{ icon("key") }}
