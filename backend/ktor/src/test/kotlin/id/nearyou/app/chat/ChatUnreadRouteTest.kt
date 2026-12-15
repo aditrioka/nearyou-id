@@ -2,6 +2,7 @@ package id.nearyou.app.chat
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.TestDb
 import id.nearyou.app.auth.configureUserJwt
 import id.nearyou.app.auth.jwt.JwtIssuer
 import id.nearyou.app.auth.jwt.RsaKeyLoader
@@ -496,7 +497,8 @@ class ChatUnreadRouteTest : StringSpec({
         // whole history per list row. Plan the real list SELECT with seq scans off, inside a rolled-back txn.
         // On a near-empty table (CI) the planner may cost the sender index lower, which says nothing about the query
         // shape; drop that competitor inside the txn so the plan shows whether the conversation index carries the bound.
-        dataSource.connection.use { conn ->
+        // DROP INDEX needs the owner: the migrator, not the suite DB_USER (main_app in CI, #657).
+        TestDb.migratorConnection().use { conn ->
             conn.autoCommit = false
             try {
                 conn.createStatement().use {

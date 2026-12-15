@@ -283,7 +283,7 @@ OTel foundation shipped 2026-05-07 via PR #66 `observability-otel-foundation`: `
   - [x] `GCP_SA_KEY` (service account untuk deploy ke Cloud Run) — wired; staging deploy workflow runs success consistently (5/5 most-recent)
   - [x] `GCP_PROJECT_ID` + `GCP_REGION` — wired (referenced in `deploy-staging.yml` for Artifact Registry + Cloud Run target); not in original checklist, tracked for completeness
   - [ ] `SENTRY_AUTH_TOKEN` (upload ProGuard/dSYM) — **deferred** until mobile release build pipeline (Phase 3); full reasoning § 3.6 + § 4.2
-  - [ ] `SUPABASE_DB_URL_STAGING` (untuk Flyway migrate staging) — **NOT NEEDED**: Flyway runs on Cloud Run startup via `RUN_FLYWAY_ON_STARTUP=true` using the `staging-db-*` Secret Manager slots, no separate GH Actions secret required; strike if/when prod confirms same pattern
+  - [ ] `SUPABASE_DB_URL_STAGING` (untuk Flyway migrate staging) — **NOT NEEDED**: Flyway runs in the pre-deploy Cloud Run Job `nearyou-migrate-staging` using the `staging-db-*` Secret Manager slots (#657), no separate GH Actions secret required; strike if/when prod confirms same pattern
   - [ ] `SUPABASE_DB_URL_PROD` — same as above; deferred + likely obsolete
   - [ ] Tokens lain sesuai kebutuhan
 - [x] Setup branch protection untuk `main` — **GitHub Ruleset `main-protection` (id 16164557) active 2026-05-09**; targets `~DEFAULT_BRANCH` (= `main`), no bypass list; verified via `gh api repos/aditrioka/nearyou-id/rulesets/16164557`. 6 rules: `creation`, `deletion`, `non_fast_forward`, `required_linear_history`, `pull_request` (squash-only, 0 required approvals — solo dev), `required_status_checks` (contexts `lint`, `test`, `migrate-supabase-parity`; `strict_required_status_checks_policy=false` = up-to-date branch not required). Local pre-push hook (per `CLAUDE.md`) stays as defense-in-depth; the ruleset is the server-side authoritative gate surviving compromised-local / future-collaborator scenarios. Caveat from config time: docs-only PRs bypass checks cleanly (`paths-ignore` workflow-skip), but job-level `if:` skips on mixed PRs may report heavy jobs `skipped` and block merge — workaround: 1 no-op code commit or "Re-run all jobs"; accepted for solo velocity, revisit if friction.
@@ -327,10 +327,12 @@ Semua masuk GCP Secret Manager dengan namespace `prod-*` dan `staging-*`. **Sing
 
 ### 4.2 Third-Party Secrets (simpan hasil dari section 3 di atas)
 
-**Supabase + DB connection secrets** (all 7 wired since the 2026-04-22 staging buildout; consumed by HikariCP main pool + Flyway + `:infra:supabase`; prod equivalents pending for all 7):
-- [~] `staging-db-url` v1 — Postgres direct connection, wired as `DB_URL`; granted
-- [~] `staging-db-user` v1 — wired as `DB_USER`
-- [~] `staging-db-password` v1 — wired as `DB_PASSWORD`
+**Supabase + DB connection secrets** (all 7 wired since the 2026-04-22 staging buildout; consumed by the `main_app` HikariCP pool, the Flyway migrate job (`staging-db-*`) and `:infra:supabase`; prod equivalents pending for all 7):
+- [~] `staging-db-url` v1 — Postgres direct connection, wired as `DB_URL`; granted. Since #657 the three `staging-db-*` slots are the migrator (owner) credentials, bound only to the pre-deploy migrate job, not to the service. Read access goes to the `nearyou-migrate-staging` SA, which runs that job and the owner-slot dev jobs
+- [~] `staging-db-user` v1 — wired as `DB_USER` (migrate job)
+- [~] `staging-db-password` v1 — wired as `DB_PASSWORD` (migrate job)
+- [ ] After the first deploy that runs the migrate job as `nearyou-migrate-staging` (the #657 merge), revoke the runtime SA's access to the owner password, so a serving revision cannot fetch it. Not before: the revision serving until then still binds `DB_PASSWORD`. `gcloud secrets remove-iam-policy-binding staging-db-password --project=nearyou-staging --member=serviceAccount:27815942904-compute@developer.gserviceaccount.com --role=roles/secretmanager.secretAccessor`. An older revision then cannot start new instances, so a rollback redeploys an earlier commit through the workflow, not a traffic switch.
+- [ ] `staging-main-app-db-password` + `staging-main-app-db-connection-string` (#657) — the `main_app` runtime login; the connection string is wired into the service as `MAIN_APP_DB_CONNECTION_STRING`. Created, granted and synced to the role by `dev/scripts/provision-main-app-staging.sh` (operator-run, idempotent; values never printed). The same script creates the `nearyou-migrate-staging` SA and grants it the three `staging-db-*` slots and the `main_app` password slot; the runtime SA gets the connection string only
 - [~] `staging-supabase-url` v1 — wired as `SUPABASE_URL` (centralized via Secret Manager though the URL itself isn't cryptographically secret — rationale in deploy workflow comment)
 - [~] `staging-supabase-jwt-secret` v1 — wired as `SUPABASE_JWT_SECRET`
 - [~] `staging-supabase-service-role-key` v1 — wired as `SUPABASE_SERVICE_ROLE_KEY`
@@ -360,8 +362,8 @@ Semua masuk GCP Secret Manager dengan namespace `prod-*` dan `staging-*`. **Sing
 
 - [~] `prod-amplitude-api-key` (pending) dan `staging-amplitude-api-key` v1 — done 2026-05-09: 32 bytes alphanumeric (Amplitude standard format); granted; not yet wired (consumer `:infra:amplitude` SDK init, per Phase 1 line 89 schedule); clipboard-pipe upload (`pbpaste | tr -d '\n\r ' | gcloud secrets create`) — plaintext never touched disk or shell history
 - [ ] `prod-admin-app-db-connection-string` (DB role `admin_app`, separate dari main API)
-- [ ] `prod-main-app-db-connection-string` (DB role `main_app`)
-- [ ] `prod-flyway-db-connection-string` (DB role `flyway_migrator`, DDL rights)
+- [ ] `prod-main-app-db-connection-string` (DB role `main_app`, #657; production refuses to boot without it). Actual slot name is unprefixed in production, `main-app-db-connection-string`, per `secretKey(env, name)`
+- [ ] the production migrator slots (`db-url` / `db-user` / `db-password`; `flyway_migrator` logically, = `postgres` on Supabase), bound only to the production migrate job (Bucket 2)
 - [ ] `prod-cf-worker-csam-secret` (kalau pilih Cloudflare Worker auto-forward path untuk CSAM)
 
 **Admin login key slots** (added by `admin-login-argon2-totp` / Admin #3; both 256-bit, read via the bare-slot `secrets.resolve(...)` (slot names via `secretKey(env, name)` for diagnostics), provisioned together by `dev/scripts/admin-totp-key-bootstrap.sh`):

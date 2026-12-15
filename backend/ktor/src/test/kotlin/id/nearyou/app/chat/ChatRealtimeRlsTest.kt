@@ -1,6 +1,6 @@
 package id.nearyou.app.chat
 
-import id.nearyou.app.admin.auth.AdminAuthTestSupport
+import id.nearyou.app.TestDb
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
@@ -34,7 +34,9 @@ import java.util.UUID
 @Tags("database")
 class ChatRealtimeRlsTest : StringSpec({
 
-    val dataSource = autoClose(AdminAuthTestSupport.hikari())
+    // Builds Supabase's realtime schema, roles and V45 in a rolled-back txn, then SET ROLE authenticated:
+    // owner work, so the migrator, not the suite DB_USER (main_app in CI, #657).
+    val dataSource = autoClose(TestDb.migratorPool(maxPoolSize = 4))
 
     val v45Sql =
         ChatRealtimeRlsTest::class.java.classLoader

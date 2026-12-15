@@ -467,7 +467,6 @@ class ReportResolutionRepositoryTest : StringSpec({
         val queue = seedQueue("post", post)
 
         withFailingConstraint(
-            dataSource,
             "admin_actions_log",
             "zzz_fail_mod_queue_resolved_audit",
             "action_type <> 'moderation_queue_resolved'",

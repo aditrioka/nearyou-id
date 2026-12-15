@@ -225,7 +225,6 @@ class UserModerationRepositoryTest : StringSpec({
         val admin = seedAdmin()
         val uid = seedUser(isBanned = false)
         withFailingConstraint(
-            dataSource,
             "admin_actions_log",
             "zzz_fail_user_suspended_audit",
             "action_type <> 'user_suspended'",
@@ -243,7 +242,6 @@ class UserModerationRepositoryTest : StringSpec({
         val admin = seedAdmin()
         val uid = seedUser(isBanned = false)
         withFailingConstraint(
-            dataSource,
             "notifications",
             "zzz_fail_account_action_notif",
             "type <> 'account_action_applied'",
@@ -405,7 +403,6 @@ class UserModerationRepositoryTest : StringSpec({
         // body_data.action_type = 'warning'); the audit INSERT precedes it, so a
         // rollback proves atomicity.
         withFailingConstraint(
-            dataSource,
             "notifications",
             "zzz_fail_warn_notif",
             "NOT (type = 'account_action_applied' AND body_data->>'action_type' = 'warning')",
@@ -605,7 +602,7 @@ class UserModerationRepositoryTest : StringSpec({
     "ban: audit-insert failure rolls back the ban (no state change, no audit, no notification)" {
         val admin = seedAdmin()
         val uid = seedUser(isBanned = false)
-        withFailingConstraint(dataSource, "admin_actions_log", "zzz_fail_user_banned_audit", "action_type <> 'user_banned'") {
+        withFailingConstraint("admin_actions_log", "zzz_fail_user_banned_audit", "action_type <> 'user_banned'") {
             shouldThrow<Exception> { repo.permanentBan(uid, admin, reason = null, ip = ip, userAgent = ua) }
             UserModerationTestSupport.loadUser(dataSource, uid).isBanned shouldBe false
             UserModerationTestSupport.auditRowsForTarget(dataSource, uid) shouldHaveSize 0
@@ -616,7 +613,7 @@ class UserModerationRepositoryTest : StringSpec({
     "ban: notification-insert failure (last write) rolls back the user update AND the audit row" {
         val admin = seedAdmin()
         val uid = seedUser(isBanned = false)
-        withFailingConstraint(dataSource, "notifications", "zzz_fail_ban_notif", "type <> 'account_action_applied'") {
+        withFailingConstraint("notifications", "zzz_fail_ban_notif", "type <> 'account_action_applied'") {
             shouldThrow<Exception> { repo.permanentBan(uid, admin, reason = null, ip = ip, userAgent = ua) }
             UserModerationTestSupport.loadUser(dataSource, uid).isBanned shouldBe false
             UserModerationTestSupport.auditRowsForTarget(dataSource, uid, "user_banned") shouldHaveSize 0

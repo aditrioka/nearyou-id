@@ -284,11 +284,11 @@ class CsamWebhookRoutesTest : StringSpec({
     afterSpec {
         dataSource.connection.use { conn ->
             if (seededUserIds.isNotEmpty()) {
-                conn.withAuditLogImmutabilityBypassed {
-                    conn.prepareStatement(
+                withAuditLogImmutabilityBypassed { owner ->
+                    owner.prepareStatement(
                         "DELETE FROM admin_actions_log WHERE action_type = 'csam_takedown' AND target_id = ANY(?)",
                     ).use { ps ->
-                        ps.setArray(1, conn.createArrayOf("text", seededUserIds.map { it.toString() }.toTypedArray()))
+                        ps.setArray(1, owner.createArrayOf("text", seededUserIds.map { it.toString() }.toTypedArray()))
                         ps.executeUpdate()
                     }
                 }

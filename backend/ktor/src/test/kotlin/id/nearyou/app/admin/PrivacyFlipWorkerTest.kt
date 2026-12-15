@@ -2,6 +2,7 @@ package id.nearyou.app.admin
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.TestDb
 import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import io.kotest.assertions.throwables.shouldThrowAny
 import io.kotest.core.annotation.Tags
@@ -65,9 +66,9 @@ class PrivacyFlipWorkerTest : StringSpec({
     fun cleanup(vararg ids: UUID) {
         if (ids.isEmpty()) return
         dataSource.connection.use { conn ->
-            conn.withAuditLogImmutabilityBypassed {
-                conn.prepareStatement("DELETE FROM admin_actions_log WHERE target_id = ANY(?)").use { ps ->
-                    ps.setArray(1, conn.createArrayOf("text", ids.map { it.toString() }.toTypedArray()))
+            withAuditLogImmutabilityBypassed { owner ->
+                owner.prepareStatement("DELETE FROM admin_actions_log WHERE target_id = ANY(?)").use { ps ->
+                    ps.setArray(1, owner.createArrayOf("text", ids.map { it.toString() }.toTypedArray()))
                     ps.executeUpdate()
                 }
             }
@@ -213,8 +214,8 @@ class PrivacyFlipWorkerTest : StringSpec({
         val u = seedUser(privateProfile = true, scheduledAt = Instant.now().minusSeconds(3600))
         // A BEFORE-INSERT trigger that rejects exactly this worker's audit rows, so the
         // single CTE throws and the whole transaction (flip + audit) rolls back. Scoped +
-        // dropped in finally so it cannot leak into other specs.
-        dataSource.connection.use { conn ->
+        // dropped in finally so it cannot leak into other specs. Trigger DDL needs the owner (#657).
+        TestDb.migratorConnection().use { conn ->
             conn.createStatement().use { st ->
                 st.execute(
                     """
@@ -239,7 +240,7 @@ class PrivacyFlipWorkerTest : StringSpec({
             loadScheduledIsNull(u) shouldBe false // deadline still set
             countAudit(u) shouldBe 0
         } finally {
-            dataSource.connection.use { conn ->
+            TestDb.migratorConnection().use { conn ->
                 conn.createStatement().use { st ->
                     st.execute("DROP TRIGGER IF EXISTS test_block_privacy_audit_trg ON admin_actions_log;")
                     st.execute("DROP FUNCTION IF EXISTS test_block_privacy_audit();")

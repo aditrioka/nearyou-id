@@ -314,7 +314,7 @@ private fun cleanStatTables(dataSource: DataSource) {
             st.executeUpdate("DELETE FROM reports")
             st.executeUpdate("DELETE FROM moderation_queue")
             st.executeUpdate("DELETE FROM rejected_identifiers")
-            conn.withAuditLogImmutabilityBypassed { st.executeUpdate("DELETE FROM admin_actions_log") }
+            withAuditLogImmutabilityBypassed { owner -> owner.createStatement().use { it.executeUpdate("DELETE FROM admin_actions_log") } }
         }
     }
 }

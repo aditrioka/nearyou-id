@@ -11,9 +11,9 @@
 # Copies only the installDist output + resources; no Gradle / source / test code
 # ships in the final image.
 #
-# `RUN_FLYWAY_ON_STARTUP=true` in Cloud Run tells the app to run Flyway migrations
-# before serving requests (staging-simplified bootstrap). Prod will split this into
-# a dedicated Cloud Run Job per docs/04-Architecture.md.
+# Migrations don't run in the serving container (#657): the deploy runs this image as a
+# Cloud Run Job with the `migrate` argument (`/app/bin/ktor migrate`) and the owner
+# credentials, then deploys the service, which connects as `main_app` only.
 
 # Base-image pin: the two literal `FROM` tags below (builder JDK + runtime JRE)
 # MUST move together; tracked in docs/09-Versions.md. Kept as literal tags rather
@@ -112,5 +112,6 @@ USER ktor
 EXPOSE 8080
 
 # `bin/ktor` is the Gradle-generated launcher script that wires the full classpath
-# and calls `io.ktor.server.netty.EngineMain`.
+# and calls `id.nearyou.app.ApplicationKt`: `migrate` runs Flyway and exits, anything
+# else starts `io.ktor.server.netty.EngineMain`.
 ENTRYPOINT ["/app/bin/ktor"]

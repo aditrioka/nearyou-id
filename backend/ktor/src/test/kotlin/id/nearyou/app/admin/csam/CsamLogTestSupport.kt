@@ -300,12 +300,12 @@ object CsamLogTestSupport {
             // uploader id (takedown). Delete both keyings.
             val auditTargets = (archiveIds.map { it.toString() } + userIds.map { it.toString() }).toTypedArray()
             if (auditTargets.isNotEmpty()) {
-                conn.withAuditLogImmutabilityBypassed {
-                    conn.prepareStatement(
+                withAuditLogImmutabilityBypassed { owner ->
+                    owner.prepareStatement(
                         "DELETE FROM admin_actions_log WHERE action_type IN " +
                             "('csam_takedown','csam_kominfo_reported','csam_metadata_decrypted') AND target_id = ANY(?)",
                     ).use { ps ->
-                        ps.setArray(1, conn.createArrayOf("text", auditTargets))
+                        ps.setArray(1, owner.createArrayOf("text", auditTargets))
                         ps.executeUpdate()
                     }
                 }

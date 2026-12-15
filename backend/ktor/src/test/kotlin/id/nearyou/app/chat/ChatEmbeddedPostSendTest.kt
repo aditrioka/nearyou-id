@@ -2,6 +2,7 @@ package id.nearyou.app.chat
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.TestDb
 import id.nearyou.app.account.AccountHardDeleteWorker
 import id.nearyou.app.auth.configureUserJwt
 import id.nearyou.app.auth.jwt.JwtIssuer
@@ -274,6 +275,10 @@ class ChatEmbeddedPostSendTest : StringSpec({
 
     fun exec(sql: String) {
         dataSource.connection.use { conn -> conn.createStatement().use { it.execute(sql) } }
+    }
+
+    fun ownerExec(sql: String) {
+        TestDb.migratorConnection().use { conn -> conn.createStatement().use { it.execute(sql) } }
     }
 
     fun count(
@@ -1053,12 +1058,13 @@ class ChatEmbeddedPostSendTest : StringSpec({
                 val mid = send(tok, conv, """{"embedded_post_id":"$post"}""").messageId()
                 val before = embedColumns(mid).second
                 val origUsername = identityOf(author).first
-                exec(
+                // Trigger DDL needs the owner: the migrator, not the suite DB_USER (main_app in CI, #657).
+                ownerExec(
                     "CREATE FUNCTION $fn() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN " +
                         "IF NEW.user_id = '$author' THEN RAISE EXCEPTION 'injected failure'; END IF; " +
                         "RETURN NEW; END $$",
                 )
-                exec("CREATE TRIGGER $fn BEFORE INSERT ON deletion_log FOR EACH ROW EXECUTE FUNCTION $fn()")
+                ownerExec("CREATE TRIGGER $fn BEFORE INSERT ON deletion_log FOR EACH ROW EXECUTE FUNCTION $fn()")
                 val req = seedDueDeletion(author)
                 worker.executeImmediate(req) shouldBe false
                 embedColumns(mid).second shouldBe before
@@ -1066,8 +1072,8 @@ class ChatEmbeddedPostSendTest : StringSpec({
                 count("SELECT count(*) FROM deletion_requests WHERE id = ? AND executed_at IS NULL", req) shouldBe 1
             }
         } finally {
-            exec("DROP TRIGGER IF EXISTS $fn ON deletion_log")
-            exec("DROP FUNCTION IF EXISTS $fn()")
+            ownerExec("DROP TRIGGER IF EXISTS $fn ON deletion_log")
+            ownerExec("DROP FUNCTION IF EXISTS $fn()")
             cleanup(sender, recipient, author)
         }
     }

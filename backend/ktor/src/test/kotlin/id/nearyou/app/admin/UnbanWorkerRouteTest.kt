@@ -131,12 +131,10 @@ class UnbanWorkerRouteTest : StringSpec({
     // AdminActionsLogRouteTest pagination/content assertions). Only the worker
     // writes this action_type, so the filter is exact + safe.
     afterSpec {
-        dataSource.connection.use { conn ->
-            conn.withAuditLogImmutabilityBypassed {
-                conn.prepareStatement(
-                    "DELETE FROM admin_actions_log WHERE action_type = 'system_unban_applied'",
-                ).use { ps -> ps.executeUpdate() }
-            }
+        withAuditLogImmutabilityBypassed { conn ->
+            conn.prepareStatement(
+                "DELETE FROM admin_actions_log WHERE action_type = 'system_unban_applied'",
+            ).use { ps -> ps.executeUpdate() }
         }
     }
 

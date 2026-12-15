@@ -63,6 +63,9 @@ set -euo pipefail
 PROJECT="${PROJECT_OVERRIDE:-nearyou-staging}"
 REGION="${REGION_OVERRIDE:-asia-southeast1}"
 JOB_NAME="dev-provision-admin-app"
+# The job runs as the migrate SA, the only SA that reads the owner slots (#657); created by
+# dev/scripts/provision-main-app-staging.sh, run that first.
+MIGRATE_SA="nearyou-migrate-staging@${PROJECT}.iam.gserviceaccount.com"
 
 PASSWORD_SLOT="${PASSWORD_SLOT:-staging-admin-app-db-password}"
 URL_SLOT="${URL_SLOT:-staging-db-url}"
@@ -91,17 +94,16 @@ if ! gcloud secrets describe "$PASSWORD_SLOT" --project="$PROJECT" >/dev/null 2>
     exit 2
 fi
 
-# Cloud Run Job CREATE requires the runtime SA to have secretAccessor on
+# Cloud Run Job CREATE requires the job's SA to have secretAccessor on
 # every slot bound via --set-secrets — at create time, not execute time
 # (gcloud validates the IAM upfront per docs/07-Operations.md § Secret
-# Management Runbook). The flyway_migrator password slot was granted long
-# ago in Pre-Phase 1; the admin_app password slot was just created and
-# needs the grant here so the job below can bind it.
-RUNTIME_SA="27815942904-compute@developer.gserviceaccount.com"
-echo "==> Pre-flight: granting secretAccessor on $PASSWORD_SLOT to $RUNTIME_SA..."
+# Management Runbook). The migrate SA reads the owner slots
+# (provision-main-app-staging.sh); the admin_app password slot needs the
+# grant here so the job below can bind it.
+echo "==> Pre-flight: granting secretAccessor on $PASSWORD_SLOT to $MIGRATE_SA..."
 gcloud secrets add-iam-policy-binding "$PASSWORD_SLOT" \
     --project="$PROJECT" \
-    --member="serviceAccount:$RUNTIME_SA" \
+    --member="serviceAccount:$MIGRATE_SA" \
     --role=roles/secretmanager.secretAccessor \
     --quiet >/dev/null 2>&1 || {
     echo "WARNING: IAM bind on $PASSWORD_SLOT failed — verify slot exists + caller has secretmanager.admin role" >&2
@@ -166,6 +168,7 @@ gcloud run jobs create "$JOB_NAME" \
     --image=postgres:16-alpine \
     --region="$REGION" \
     --project="$PROJECT" \
+    --service-account="$MIGRATE_SA" \
     --command=sh \
     --args="-c" \
     --args="PGOPTIONS=\"-c admin_app.password=\$ADMIN_APP_PW\" psql \"\$DSN\" -v ON_ERROR_STOP=1 -v SHOW_CONTEXT=never -v VERBOSITY=terse -c \"\$SQL\"" \

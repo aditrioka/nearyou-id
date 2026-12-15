@@ -5,6 +5,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.TestDb
 import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import id.nearyou.app.infra.oidc.GoogleOidcTokenVerifier
 import id.nearyou.app.infra.r2.ObjectStore
@@ -185,6 +186,9 @@ class DataExportWorkerTest : StringSpec({
         }
     }
 
+    // Test-only triggers need the owner: the migrator, not the suite DB_USER (main_app in CI, #657).
+    fun ownerExec(sql: String) = TestDb.migratorConnection().use { conn -> conn.createStatement().use { it.execute(sql) } }
+
     /** A bare user with an email (for the delivery-email path). */
     fun seedUser(
         emailAddr: String? = "export@example.com",
@@ -350,8 +354,8 @@ class DataExportWorkerTest : StringSpec({
                 }
             }
             seededAdmins.forEach { id ->
-                conn.withAuditLogImmutabilityBypassed {
-                    conn.prepareStatement("DELETE FROM admin_actions_log WHERE admin_id = ?").use {
+                withAuditLogImmutabilityBypassed { owner ->
+                    owner.prepareStatement("DELETE FROM admin_actions_log WHERE admin_id = ?").use {
                         it.setObject(1, id)
                         it.executeUpdate()
                     }
@@ -583,7 +587,7 @@ class DataExportWorkerTest : StringSpec({
         val uid = seedUser()
         val reqId = seedPendingRequest(uid)
         // Fail only this request's `ready` UPDATE (a function scoped to its id; dropped in finally).
-        exec(
+        ownerExec(
             """
             CREATE OR REPLACE FUNCTION de_test_fail_ready() RETURNS trigger LANGUAGE plpgsql AS '
             BEGIN
@@ -594,7 +598,7 @@ class DataExportWorkerTest : StringSpec({
             END'
             """.trimIndent(),
         )
-        exec(
+        ownerExec(
             "CREATE TRIGGER de_test_fail_ready BEFORE UPDATE ON data_export_requests " +
                 "FOR EACH ROW EXECUTE FUNCTION de_test_fail_ready()",
         )
@@ -605,8 +609,8 @@ class DataExportWorkerTest : StringSpec({
             statusOf(reqId) shouldBe "failed"
             store.deletes shouldBe listOf("exports/$uid/$reqId.zip")
         } finally {
-            exec("DROP TRIGGER IF EXISTS de_test_fail_ready ON data_export_requests")
-            exec("DROP FUNCTION IF EXISTS de_test_fail_ready()")
+            ownerExec("DROP TRIGGER IF EXISTS de_test_fail_ready ON data_export_requests")
+            ownerExec("DROP FUNCTION IF EXISTS de_test_fail_ready()")
         }
     }
 

@@ -4,7 +4,7 @@
 
 Defines the Flyway migration scaffold on `:backend:ktor`, the file-naming convention for migrations, the env-namespaced secret-resolution helper used to derive DB connection secret keys, and the smoke-test harness pattern for migrations.
 
-See `docs/04-Architecture.md § Flyway Migration Deployment` for the production deployment design (Cloud Run Jobs `nearyou-migrate-*`, deferred to a future change).
+See `docs/04-Architecture.md § Flyway Migration Deployment` for the deployment design: Cloud Run Jobs `nearyou-migrate-*` run the backend image's `migrate` entry point before each deploy (staging since #657; production with the production bootstrap). The runtime contract is in `database-role-separation`.
 ## Requirements
 ### Requirement: Flyway plugin wired to backend module
 

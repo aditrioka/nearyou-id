@@ -2,13 +2,13 @@ package id.nearyou.app
 
 import io.kotest.core.config.AbstractProjectConfig
 import org.flywaydb.core.Flyway
-import java.sql.DriverManager
 
 /**
  * Project-wide test bootstrap. Runs once at the start of the test JVM; idempotent.
  *
- * 1. **Postgres / Flyway** — runs Flyway V1..V16 migrations if a reachable Postgres
- *    is on `DB_URL` (falling back to the local dev compose default). Individual
+ * 1. **Postgres / Flyway** — runs the Flyway migrations as the migrator ([TestDb]) if a
+ *    reachable Postgres is on `DB_URL` (falling back to the local dev compose default), then
+ *    gives the V47 `main_app` role its local test login. Individual
  *    integration tests assume a previously-migrated schema and `INSERT INTO users`
  *    directly without running Flyway themselves; in CI with a fresh service
  *    container, nothing has ever run Flyway, so those `INSERT`s blow up. Flyway
@@ -36,24 +36,25 @@ class KotestProjectConfig : AbstractProjectConfig() {
     }
 
     private fun bootstrapPostgres() {
-        val url = System.getenv("DB_URL") ?: "jdbc:postgresql://localhost:5433/nearyou_dev"
-        val user = System.getenv("DB_USER") ?: "postgres"
-        val password = System.getenv("DB_PASSWORD") ?: "postgres"
-
-        // Probe: if no Postgres is reachable, skip bootstrap entirely so unit-
-        // only test runs don't fail at project startup.
+        // Probe and migrate as the migrator (the owner, #657): the suites themselves may connect
+        // as main_app (CI), which cannot run DDL.
         try {
-            DriverManager.getConnection(url, user, password).use { it.isValid(2) }
+            TestDb.migratorConnection().use { it.isValid(2) }
         } catch (_: Exception) {
+            // No Postgres reachable: skip so unit-only test runs don't fail at project startup.
             return
         }
 
         Flyway
             .configure()
-            .dataSource(url, user, password)
+            .dataSource(TestDb.url, TestDb.migratorUser, TestDb.migratorPassword)
             .locations("classpath:db/migration")
             .load()
             .migrate()
+
+        // V47 creates main_app NOLOGIN; give it the test login so CI's DB_USER=main_app (and
+        // MigrationV47SmokeTest locally) can connect. Never on a non-local DB_URL.
+        if (TestDb.isLocal) TestDb.ensureMainAppLogin()
     }
 
     /**

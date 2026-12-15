@@ -57,7 +57,6 @@ class UsernameOversightServiceTest : StringSpec({
         val flagId = UsernameOversightTestSupport.seedQueueRow(dataSource, u, candidate = "atomiccand")
 
         withFailingConstraint(
-            dataSource,
             "admin_actions_log",
             "zzz_fail_username_flag_resolved_audit",
             "action_type <> 'username_flag_resolved'",
@@ -85,7 +84,6 @@ class UsernameOversightServiceTest : StringSpec({
             )
 
         withFailingConstraint(
-            dataSource,
             "admin_actions_log",
             "zzz_fail_username_hold_released_audit",
             "action_type <> 'username_hold_released'",
