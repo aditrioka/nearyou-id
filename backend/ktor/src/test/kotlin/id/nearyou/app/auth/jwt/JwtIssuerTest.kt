@@ -6,6 +6,7 @@ import com.auth0.jwt.exceptions.TokenExpiredException
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import java.time.Instant
 import java.util.UUID
 
@@ -26,6 +27,16 @@ class JwtIssuerTest : StringSpec({
         decoded.getClaim("token_version").asInt() shouldBe 7
         decoded.keyId shouldBe "test-1"
         (decoded.expiresAtAsInstant.epochSecond - decoded.issuedAtAsInstant.epochSecond) shouldBe 900L
+    }
+
+    "guest token: anonymous claims only, 24 h lifetime, a fresh jti each time" {
+        val decoded = verifier.verify(issuer.issueGuestToken())
+
+        decoded.claims.keys shouldBe setOf("scope", "jti", "iat", "exp")
+        decoded.getClaim("scope").asString() shouldBe "guest"
+        decoded.keyId shouldBe "test-1"
+        (decoded.expiresAtAsInstant.epochSecond - decoded.issuedAtAsInstant.epochSecond) shouldBe 86_400L
+        UUID.fromString(decoded.id) shouldNotBe UUID.fromString(verifier.verify(issuer.issueGuestToken()).id)
     }
 
     "expired token rejected" {

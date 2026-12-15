@@ -99,6 +99,10 @@ import id.nearyou.app.follow.followRoutes
 import id.nearyou.app.follow.userSocialRoutes
 import id.nearyou.app.guard.ContentLengthGuard
 import id.nearyou.app.guard.installContentLengthGuard
+import id.nearyou.app.guest.GuestSessionRateLimiter
+import id.nearyou.app.guest.GuestTimelineService
+import id.nearyou.app.guest.guestSessionRoutes
+import id.nearyou.app.guest.guestTimelineRoutes
 import id.nearyou.app.health.JdbcPostgresProbe
 import id.nearyou.app.health.KtorSupabaseRealtimeProbe
 import id.nearyou.app.health.healthRoutes
@@ -152,6 +156,7 @@ import id.nearyou.app.infra.repo.JdbcPostReplyRepository
 import id.nearyou.app.infra.repo.JdbcPostRepository
 import id.nearyou.app.infra.repo.JdbcPostsFollowingRepository
 import id.nearyou.app.infra.repo.JdbcPostsGlobalRepository
+import id.nearyou.app.infra.repo.JdbcPostsGuestRepository
 import id.nearyou.app.infra.repo.JdbcPostsTimelineRepository
 import id.nearyou.app.infra.repo.JdbcProfilePostsRepository
 import id.nearyou.app.infra.repo.JdbcRefreshTokenRepository
@@ -1088,6 +1093,7 @@ fun Application.module() {
     val singlePostRepository: SinglePostRepository = JdbcSinglePostRepository(dataSource)
     val postReadService = PostReadService(singlePostRepository, readImageDeliveryUrls, dbDispatchers.db)
     val globalTimelineService = GlobalTimelineService(postsGlobalRepository, dbDispatchers.db)
+    val guestTimelineService = GuestTimelineService(JdbcPostsGuestRepository(dataSource), dbDispatchers.db)
     // profile-post-tabs: the profile post lists (no timeline read limiter, operator decision 2026-12-06).
     val profilePostsService = ProfilePostsService(JdbcProfilePostsRepository(dataSource), dbDispatchers.db)
     // Per `timeline-read-rate-limit` capability: shared across all three timeline
@@ -1382,6 +1388,8 @@ fun Application.module() {
     timelineRoutes(nearbyTimelineService, timelineReadRateLimiter, readImageDeliveryUrls)
     followingTimelineRoutes(followingTimelineService, timelineReadRateLimiter, readImageDeliveryUrls)
     globalTimelineRoutes(globalTimelineService, timelineReadRateLimiter, readImageDeliveryUrls)
+    guestSessionRoutes(jwtIssuer, GuestSessionRateLimiter(rateLimiter, dbDispatchers.db))
+    guestTimelineRoutes(guestTimelineService, timelineReadRateLimiter, readImageDeliveryUrls)
     profilePostsRoutes(profilePostsService, readImageDeliveryUrls)
     reportRoutes(reportService)
     searchRoutes(searchService)
