@@ -39,6 +39,57 @@
         });
     }
 
+    // Passkeys (admin-account-security, admin-login "The passkey step completes
+    // the sign-in"): a data-passkey button runs the browser's WebAuthn prompt with
+    // the options its form carries, puts the answer in the form's `credential`
+    // field and submits. Delegated, so it survives HTMX swaps. The browser's own
+    // JSON methods do all base64url work; one that lacks them gets a message.
+    document.addEventListener('click', function (evt) {
+        var button = evt.target.closest && evt.target.closest('[data-passkey]');
+        if (!button) {
+            return;
+        }
+        var form = button.form;
+        var status = document.querySelector('[data-passkey-status]');
+        var create = button.dataset.passkey === 'create';
+        var api = window.PublicKeyCredential;
+        var parse = api && (create ? api.parseCreationOptionsFromJSON : api.parseRequestOptionsFromJSON);
+        if (!parse || !api.prototype.toJSON) {
+            status.textContent = 'This browser does not support passkeys. Use a current Chrome, Edge, Firefox or Safari.';
+            return;
+        }
+        button.disabled = true;
+        Promise.resolve().then(function () {
+            var options = { publicKey: parse.call(api, JSON.parse(form.dataset.options)) };
+            return create ? navigator.credentials.create(options) : navigator.credentials.get(options);
+        }).then(function (credential) {
+            form.elements.credential.value = JSON.stringify(credential);
+            form.requestSubmit();
+        }).catch(function (err) {
+            button.disabled = false;
+            status.textContent = err.name === 'InvalidStateError'
+                ? 'This device already has a passkey for your account.'
+                : 'The passkey prompt was cancelled or failed. Try again.';
+        });
+    });
+
+    // The sign-in page answers POST /admin/login: as a GET entry, Back and reload
+    // neither resend the password nor return to a used challenge.
+    if (document.querySelector('[data-passkey="get"]')) {
+        window.history.replaceState(null, '', '/admin/login');
+    }
+
+    // HTMX swaps no error answer, so a failed finishing post would leave the
+    // confirm button disabled and silent.
+    ['htmx:responseError', 'htmx:sendError'].forEach(function (name) {
+        document.addEventListener(name, function (evt) {
+            var status = document.querySelector('[data-passkey-status]');
+            if (status && evt.target.querySelector('[data-passkey]')) {
+                status.textContent = 'The passkey could not be registered. Reload the page and start again.';
+            }
+        });
+    });
+
     // Back/forward cache: a page restored from it never reaches the server, so
     // an admin page kept from before logout or a server-side revocation could
     // reappear. Reload every restored page; the session gate then answers it

@@ -213,7 +213,7 @@ form.filters {
    `.field .ctl` look (in-row reason inputs included — they used to render
    with browser defaults); :where() keeps the specificity at 0 so any
    context rule (width / height) still wins */
-:where(body.shell > main) :where(input[type='text'], input[type='search'], input[type='number'], input[type='date'], select, textarea) {
+:where(body.shell > main) :where(input[type='text'], input[type='email'], input[type='search'], input[type='number'], input[type='date'], select, textarea) {
   height: 34px;
   min-width: 130px;
   padding: 0 12px;

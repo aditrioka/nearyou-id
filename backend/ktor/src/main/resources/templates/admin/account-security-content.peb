@@ -1,0 +1,103 @@
+{# Swappable account-security fragment: rendered standalone for HTMX requests and
+   {% include %}d by account-security.peb. Every value is Pebble-autoescaped (no
+   `raw`): labels and user agents are client-supplied text. No public key and no
+   token hash is in the model. CSRF: the full-page render carries `csrfToken` for
+   the `_csrf` fields; the HTMX render relies on the X-CSRF-Token header hook.
+
+   admin.js wires the data-passkey="create" button: it reads the WebAuthn options
+   from the form, runs the browser prompt, fills `credential` and submits. #}
+{% import "icons.peb" %}
+<div id="account-security">
+{% if message is not null %}
+    <p class="outcome-message{% if not applied %} muted{% endif %}" role="status">{{ message }}</p>
+{% endif %}
+{% if restricted %}
+    <p class="banner warn" role="status">{{ icon("security") }}<span><b>Register a passkey to use the panel.</b> Until then only this page and Logout are available.</span></p>
+{% endif %}
+<div class="two-col">
+    <div class="cardlet">
+        <h4>{{ icon("passkey") }}Passkeys</h4>
+        <p class="note" data-testid="sign-in-method">You sign in with <b>{% if passkeys is empty %}password + TOTP code{% else %}password + passkey{% endif %}</b>.</p>
+        {% if passkeys is empty %}
+        <p class="empty-state">No passkey yet</p>
+        {% else %}
+        <div class="tbl-wrap">
+        <table class="tbl">
+            <thead><tr><th>Name</th><th class="col-ts">Added</th><th class="col-ts">Last used</th><th></th></tr></thead>
+            <tbody>
+            {% for key in passkeys %}
+                <tr>
+                    <td>{{ key.label }}</td>
+                    <td>{{ key.addedAt }}</td>
+                    <td>{{ key.lastUsedAt }}</td>
+                    <td>
+                        <form action="{{ key.removeAction }}" method="POST"
+                              hx-post="{{ key.removeAction }}" hx-target="#account-security" hx-swap="outerHTML"
+                              hx-confirm="Remove this passkey? It stops working and your other sessions are signed out.">
+                            <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
+                            <button type="submit" class="btn dangert sm" aria-label="Remove {{ key.label }}">Remove</button>
+                        </form>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+        {% endif %}
+        {% if pending is not null %}
+        <form class="filters" action="/admin/security/passkeys" method="POST"
+              hx-post="/admin/security/passkeys" hx-target="#account-security" hx-swap="outerHTML"
+              data-options="{{ pending.options }}">
+            <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
+            <input type="hidden" name="challenge_id" value="{{ pending.challengeId }}">
+            <input type="hidden" name="label" value="{{ pending.label }}">
+            <input type="hidden" name="credential">
+            <button type="button" class="btn filled" data-passkey="create" autofocus>{{ icon("passkey") }}Confirm “{{ pending.label }}” on this device</button>
+        </form>
+        <p class="note" data-passkey-status role="status">Your browser asks for your fingerprint, face, PIN or security key. You have 5 minutes.</p>
+        {% else %}
+        <form class="filters" action="/admin/security/passkeys/challenge" method="POST"
+              hx-post="/admin/security/passkeys/challenge" hx-target="#account-security" hx-swap="outerHTML">
+            <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
+            <label class="field">
+                <span>Name</span>
+                <input type="text" name="label" maxlength="{{ labelMax }}" pattern="(?=.*\S)\P{Cc}+" title="1 to {{ labelMax }} characters, no tabs" placeholder="Work laptop" required>
+            </label>
+            <button type="submit" class="btn tonal">{{ icon("add") }}Register passkey</button>
+        </form>
+        <p class="note">Registering signs out your other sessions. After that your TOTP code no longer signs you in.</p>
+        {% endif %}
+        {% if passkeys | length == 1 %}
+        <p class="banner info">{{ icon("info") }}<span>Register a second passkey on another device, so losing this one does not lock you out.</span></p>
+        {% endif %}
+    </div>
+    <div class="cardlet">
+        <h4>{{ icon("devices") }}Active sessions</h4>
+        <div class="tbl-wrap">
+        <table class="tbl">
+            <thead><tr><th class="col-ts">Started</th><th>IP</th><th>Browser</th><th></th></tr></thead>
+            <tbody>
+            {% for s in sessions %}
+                <tr>
+                    <td>{{ s.startedAt }}{% if s.current %}<span class="sub">current</span>{% endif %}</td>
+                    <td><span class="code">{{ s.ip }}</span></td>
+                    <td><span class="sub" title="{{ s.agentFull }}">{{ s.agent }}</span></td>
+                    <td>
+                    {% if s.current %}—{% else %}
+                        <form action="{{ s.revokeAction }}" method="POST"
+                              hx-post="{{ s.revokeAction }}" hx-target="#account-security" hx-swap="outerHTML"
+                              hx-confirm="Revoke this session? That browser is signed out at once.">
+                            <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
+                            <button type="submit" class="btn dangert sm">Revoke</button>
+                        </form>
+                    {% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+        <p class="note">A session ends after {{ idleMinutes }} minutes without activity and at most 8 hours after sign-in. Do not recognise one? Revoke it and tell an owner.</p>
+    </div>
+</div>
+</div>

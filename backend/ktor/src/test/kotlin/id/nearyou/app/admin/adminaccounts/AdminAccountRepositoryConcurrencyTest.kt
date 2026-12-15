@@ -4,6 +4,7 @@ import com.zaxxer.hikari.HikariDataSource
 import id.nearyou.app.admin.adminaccounts.AdminAccountTestSupport.withOnlyOwners
 import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminAuthTestSupport
+import id.nearyou.app.admin.auth.SessionRepository
 import id.nearyou.app.admin.ratelimit.AdminAccountActionRateLimiter
 import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Tags
@@ -11,6 +12,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import java.time.Duration
 import java.util.UUID
@@ -45,7 +47,11 @@ class AdminAccountRepositoryConcurrencyTest : StringSpec({
 
     fun owner(): UUID = AdminAuthTestSupport.seedAdmin(ds, role = "owner").id.also { seeded += it }
 
-    fun actor(id: UUID) = Actor(id, "127.0.0.1", "race-test")
+    /** [id] acting through a fresh live session. */
+    fun actor(id: UUID): Actor {
+        val session = AdminAuthTestSupport.sessionByTokenHash(ds, AdminAuthTestSupport.seedSession(ds, id))!!.id
+        return Actor(id, session, "127.0.0.1", "race-test")
+    }
 
     /** Run [a] and [b] released together; both outcomes, or the first exception either threw. */
     fun <T> race(
@@ -81,7 +87,8 @@ class AdminAccountRepositoryConcurrencyTest : StringSpec({
         withOnlyOwners(ds, setOf(o1, o2)) {
             repeat(RUNS) { run ->
                 restoreOwners(o1, o2)
-                val outcomes = race({ repo.changeRole(o1, "admin", actor(o1)) }, { repo.deactivate(o2, actor(o2)) })
+                val (by1, by2) = listOf(actor(o1), actor(o2))
+                val outcomes = race({ repo.changeRole(o1, "admin", by1) }, { repo.deactivate(o2, by2) })
                 withClue("run $run: $outcomes") {
                     outcomes.map { it::class } shouldContainExactlyInAnyOrder
                         listOf(MutationOutcome.Applied::class, MutationOutcome.LastOwner::class)
@@ -97,7 +104,8 @@ class AdminAccountRepositoryConcurrencyTest : StringSpec({
         withOnlyOwners(ds, setOf(o1, o2)) {
             repeat(RUNS) { run ->
                 restoreOwners(o1, o2)
-                val outcomes = race({ repo.changeRole(o2, "admin", actor(o1)) }, { repo.changeRole(o1, "admin", actor(o2)) })
+                val (by1, by2) = listOf(actor(o1), actor(o2))
+                val outcomes = race({ repo.changeRole(o2, "admin", by1) }, { repo.changeRole(o1, "admin", by2) })
                 withClue("run $run: $outcomes") {
                     outcomes.map { it::class } shouldContainExactlyInAnyOrder
                         listOf(MutationOutcome.Applied::class, MutationOutcome.ActorNotOwner::class)
@@ -107,24 +115,57 @@ class AdminAccountRepositoryConcurrencyTest : StringSpec({
         }
     }
 
-    /** Every owner write by [actorId] is refused under the lock and changes nothing. */
-    fun assertCannotWrite(actorId: UUID) {
+    fun reset(
+        target: UUID,
+        by: Actor,
+    ) = repo.resetSignIn(target, "placeholder", EnrollmentTokens.mint().hash, by)
+
+    "two owners resetting each other apply one reset; the other owner can still sign in" {
+        repeat(RUNS) { run ->
+            val o1 = owner()
+            val o2 = owner()
+            val (by1, by2) = listOf(actor(o1), actor(o2))
+            val outcomes = race({ reset(o2, by = by1) }, { reset(o1, by = by2) })
+            withClue("run $run: $outcomes") {
+                outcomes.map { it::class } shouldContainExactlyInAnyOrder
+                    listOf(MutationOutcome.Applied::class, MutationOutcome.ActorNotOwner::class)
+                listOf(o1, o2).count { AdminAccountTestSupport.account(ds, it)!!.totpSecretEncrypted != null } shouldBe 1
+            }
+        }
+    }
+
+    "the last active owner cannot be reset" {
+        val last = owner()
+        val cookie = AdminAuthTestSupport.seedSession(ds, last)
+        withOnlyOwners(ds, setOf(last)) { reset(last, by = actor(last)) shouldBe MutationOutcome.LastOwner }
+        AdminAccountTestSupport.account(ds, last)!!.totpSecretEncrypted.shouldNotBeNull()
+        AdminAccountTestSupport.revokedAt(ds, cookie).shouldBeNull()
+        AdminAccountTestSupport.accountActionCount(ds, last) shouldBe 0
+    }
+
+    /** Every owner write by [actor] is refused under the lock and changes nothing. */
+    fun assertCannotWrite(actor: Actor) {
         val target = AdminAuthTestSupport.seedAdmin(ds, role = "moderator").id.also { seeded += it }
+        val cookie = AdminAuthTestSupport.seedSession(ds, target)
         val gone = AdminAuthTestSupport.seedAdmin(ds, role = "moderator", isActive = false).id.also { seeded += it }
         val email = "stale+${UUID.randomUUID().toString().take(8)}@nearyou.id"
-        repo.create(email, "Stale", "moderator", "placeholder", EnrollmentTokens.mint().hash, actor(actorId)) shouldBe
+        repo.create(email, "Stale", "moderator", "placeholder", EnrollmentTokens.mint().hash, actor) shouldBe
             CreateOutcome.ActorNotOwner
-        repo.deactivate(target, actor(actorId)) shouldBe MutationOutcome.ActorNotOwner
-        repo.reactivate(gone, actor(actorId)) shouldBe MutationOutcome.ActorNotOwner
-        repo.changeRole(target, "read_only", actor(actorId)) shouldBe MutationOutcome.ActorNotOwner
-        repo.reissueEnrollment(target, EnrollmentTokens.mint().hash, actor(actorId)) shouldBe ReissueOutcome.ActorNotOwner
+        repo.deactivate(target, actor) shouldBe MutationOutcome.ActorNotOwner
+        repo.reactivate(gone, actor) shouldBe MutationOutcome.ActorNotOwner
+        repo.changeRole(target, "read_only", actor) shouldBe MutationOutcome.ActorNotOwner
+        repo.signOutEverywhere(target, actor) shouldBe MutationOutcome.ActorNotOwner
+        repo.reissueEnrollment(target, EnrollmentTokens.mint().hash, actor) shouldBe MutationOutcome.ActorNotOwner
+        repo.resetSignIn(target, "placeholder", EnrollmentTokens.mint().hash, actor) shouldBe MutationOutcome.ActorNotOwner
         AdminAccountTestSupport.idByEmail(ds, email).shouldBeNull()
         with(AdminAccountTestSupport.account(ds, target)!!) {
             isActive shouldBe true
             role shouldBe "moderator"
+            totpSecretEncrypted.shouldNotBeNull()
         }
         AdminAccountTestSupport.account(ds, gone)!!.isActive shouldBe false
-        AdminAccountTestSupport.accountActionCount(ds, actorId) shouldBe 0
+        AdminAccountTestSupport.revokedAt(ds, cookie).shouldBeNull()
+        AdminAccountTestSupport.accountActionCount(ds, actor.id) shouldBe 0
     }
 
     fun setOwnerColumn(
@@ -142,13 +183,19 @@ class AdminAccountRepositoryConcurrencyTest : StringSpec({
     "an actor demoted after the route gate cannot write" {
         val o1 = owner()
         setOwnerColumn(o1, "role = 'admin'")
-        assertCannotWrite(o1)
+        assertCannotWrite(actor(o1))
     }
 
     "an actor deactivated after the route gate cannot write" {
         val o1 = owner()
         setOwnerColumn(o1, "is_active = FALSE")
-        assertCannotWrite(o1)
+        assertCannotWrite(actor(o1))
+    }
+
+    "an actor whose session was revoked after the route gate cannot write" {
+        val actor = actor(owner())
+        SessionRepository(ds).revoke(actor.sessionId)
+        assertCannotWrite(actor)
     }
 
     "an expired link cannot be completed even after the route's own check passed" {

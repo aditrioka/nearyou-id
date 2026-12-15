@@ -1499,6 +1499,7 @@ fun Application.module() {
         // The dashboard's health-check card runs the SAME probes, budgets and cap as
         // /health/ready, in-process (admin-operational-dashboard design D1).
         readinessCheck = { runReadyProbes(postgresProbe, redisProbe, supabaseProbe) },
+        webauthnOrigin = environment.config.propertyOrNull("admin.webauthnOrigin")?.getString(),
     )
 
     // Audit a changed admin IP allowlist, in the background so it never delays startup. Skipped in

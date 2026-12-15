@@ -811,9 +811,9 @@ CREATE INDEX admin_webauthn_challenges_admin_idx ON admin_webauthn_challenges(ad
 CREATE INDEX admin_webauthn_challenges_cleanup_idx ON admin_webauthn_challenges(expires_at) WHERE consumed_at IS NULL;
 ```
 
-Solo admin period: Oka's row with `webauthn_enrolled = FALSE` (TOTP required). Before the second admin onboards in production, Oka's row MUST have `webauthn_enrolled = TRUE` plus at least one `admin_webauthn_credentials` row. Session timeout 30 min idle (via `last_active_at`).
+**Passkeys (`admin-account-security-passkeys`).** An account signs in with password + TOTP until it has a row in `admin_webauthn_credentials`; from then on only with password + passkey. `webauthn_enrolled` is a display copy of "has at least one credential", written in the same transaction as every passkey change; sign-in and the session gate read the credentials table. Outside `test` / `dev` / `development` / `staging`, a session of an admin without a passkey reaches only Account security and Logout. Session timeout 30 min idle (via `last_active_at`).
 
-**Panel-created admins (V48, `admin-account-management`).** V48 adds `enrollment_token_hash TEXT` and `enrollment_expires_at TIMESTAMPTZ` to `admin_users`: both NULL or both set (`admin_users_enrollment_pair_check`), with a partial unique index on the hash. An owner creates an account from `/admin/admin-accounts`. The row starts with no usable credential (`totp_secret_encrypted` NULL, the password hash of a discarded random secret) and a single-use enrollment link valid for 24 h; only the SHA-256 hex of its 256-bit token is stored. The new admin opens `/admin/enroll/<token>` and sets their own password and TOTP; one conditional UPDATE consumes the link. Deactivation and role change revoke every live `admin_sessions` row of the account in the same transaction. Accounts are never hard-deleted, and the last sign-in-capable owner (active, `role = 'owner'`, TOTP enrolled) cannot be deactivated or demoted. Panel create and re-issue are refused outside `test` / `dev` / `development` / `staging` until WebAuthn enrollment ships (#707), so the production rule above holds. The bootstrap script remains the way to create the first owner.
+**Panel-created admins (V48, `admin-account-management`).** V48 adds `enrollment_token_hash TEXT` and `enrollment_expires_at TIMESTAMPTZ` to `admin_users`: both NULL or both set (`admin_users_enrollment_pair_check`), with a partial unique index on the hash. An owner creates an account from `/admin/admin-accounts`. The row starts with no usable credential (`totp_secret_encrypted` NULL, the password hash of a discarded random secret) and a single-use enrollment link valid for 24 h; only the SHA-256 hex of its 256-bit token is stored. The new admin opens `/admin/enroll/<token>` and sets their own password and TOTP; one conditional UPDATE consumes the link. Deactivation and role change revoke every live `admin_sessions` row of the account in the same transaction. Accounts are never hard-deleted, and the last sign-in-capable owner (active, `role = 'owner'`, TOTP enrolled) cannot be deactivated or demoted. An owner's **sign-in reset** deletes the account's passkeys, clears its TOTP secret and password, revokes its sessions and issues a new link, all in one transaction; nobody can reset their own account, so the last owner is never reset. The bootstrap script remains the way to create the first owner.
 
 ### Admin Session Cookie + WebAuthn
 
@@ -822,8 +822,22 @@ Classic server-side sessions (not JWT), since the Admin Panel is a stateful Ktor
 - **Cookie** `__Host-admin_session` with `Secure; HttpOnly; SameSite=Strict; Path=/` (NO `Domain` attribute — the `__Host-` name prefix per RFC 6265bis §4.1.3.2 locks the cookie host-only to the origin that sets it; any `Domain` attribute makes the browser reject the `Set-Cookie`); value = opaque 256-bit random token, base64url encoded. SHA256 stored in `admin_sessions.session_token_hash` (lookup by hash, plain never persisted).
 - **CSRF**: second 256-bit token per session, returned in login response body, SHA256 stored in `admin_sessions.csrf_token_hash`. State-changing requests must include `X-CSRF-Token`; mismatch → 403 + audit log `admin_csrf_violation`. Regenerated on every successful login.
 - **Privilege-escalation rotation**: any change to `admin_users.role` rotates the affected admin's session cookies.
+- **Two auth providers** read that cookie: `admin` for the panel, and `admin-enrolling` for Account security and Logout, which also admits an admin who still has to register a required passkey. `POST /internal/csam-webhook` reads the session outside both and applies the same rule itself.
 
-WebAuthn challenge: inserted with `expires_at = NOW() + INTERVAL '5 minutes'`; on verify, marked `consumed_at = NOW()`; re-use rejected via `consumed_at IS NOT NULL`. Weekly cleanup deletes rows where `expires_at < NOW() - INTERVAL '1 day' AND consumed_at IS NULL`.
+**WebAuthn ceremonies.** Both are two ordinary form posts; `admin.js` runs the browser prompt in between.
+
+| Ceremony | Step 1 | Step 2 |
+|----------|--------|--------|
+| Registration (signed in, session at most 15 min old) | `POST /admin/security/passkeys/challenge` | `POST /admin/security/passkeys` |
+| Sign-in | `POST /admin/login` with the correct password | `POST /admin/login/passkey` |
+
+- The relying party is the exact origin in `ADMIN_WEBAUTHN_ORIGIN`, never the request's `Host` header; its host is the RP ID. Unset, or not a plain lower-case `https` origin outside local environments, means passkeys are unavailable: an `ERROR` line at startup (`event=admin_webauthn_unavailable`), and registration and passkey sign-in are refused.
+- A challenge is 32 random bytes, inserted with `expires_at = NOW() + INTERVAL '5 minutes'`. One conditional `UPDATE` sets `consumed_at = NOW()` **before** anything is verified, so a challenge allows one attempt, whether it succeeds or fails.
+- Checked: ceremony type, challenge, origin, RP ID, user verification (required), signature, signature counter, and that the passkey and any returned user handle belong to the admin of the challenge. Attestation is `none`. A counter that does not increase is refused and logged as `event=admin_passkey_counter_regression`.
+- Every sign-in, and every write from Account security or Admin accounts, first locks the admin's row `FOR NO KEY UPDATE` and re-checks it and the acting session, so a sign-in or a pending change cannot outlive a reset that commits meanwhile.
+- `public_key` is the COSE key as CBOR; `credential_id` is the raw bytes.
+
+Weekly cleanup deletes rows where `expires_at < NOW() - INTERVAL '1 day' AND consumed_at IS NULL`.
 
 ---
 
@@ -1523,6 +1537,8 @@ Hash tag `{scope:<value>}` ensures same-scope keys land on the same Redis slot (
 > 2. **Three sliding tiers** on the shared `RateLimiter.tryAcquireByKey`, evaluated in order. The first exhausted tier answers with `429` + `Retry-After` and logs `event=admin_login_throttled`; no audit row is written, since there is no actor pre-lookup.
 >
 > **Only failed attempts count.** A successful login hands its slot back in every tier.
+>
+> **Passkey step** (`admin-account-security-passkeys`): `POST /admin/login/passkey` takes one more slot from the per-IP tier before touching the database. A completed sign-in returns that slot and the two per-email ones. The password step's per-IP slot stays taken, so a passkey sign-in costs one of the ten; an abandoned or failed passkey step counts as a failed attempt.
 >
 > | Tier | Key | Limit | Window |
 > |------|-----|-------|--------|

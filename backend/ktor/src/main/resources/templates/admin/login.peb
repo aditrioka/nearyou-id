@@ -19,6 +19,18 @@
     {% if errorMessage is not null %}
     <p class="error" role="alert">{{ icon("error") }}<span>{{ errorMessage }}</span></p>
     {% endif %}
+    {% if passkeyStep is not null %}
+    {# admin-login "The passkey step completes the sign-in": shown after a correct
+       password. admin.js runs the browser prompt with the form's options, fills
+       `credential` and submits. #}
+    <form action="/admin/login/passkey" method="POST" data-options="{{ passkeyStep.options }}">
+        <input type="hidden" name="challenge_id" value="{{ passkeyStep.challengeId }}">
+        <input type="hidden" name="credential">
+        <p class="hint" data-passkey-status role="status">Confirm with the passkey of this account: fingerprint, face, PIN or security key. You have 5 minutes.</p>
+        <button type="button" class="btn filled block" data-passkey="get" autofocus>{{ icon("passkey") }}Use passkey</button>
+    </form>
+    <p class="hint"><a href="/admin/login">Back to sign in</a></p>
+    {% else %}
     <form action="/admin/login" method="POST">
         <label class="fld" for="email">
             <span>Email</span>
@@ -30,12 +42,13 @@
         </label>
         <label class="fld" for="totp">
             <span>TOTP code</span>
-            <span class="inp-wrap">{{ icon("timer") }}<input type="text" name="totp" id="totp" pattern="\d{6}" maxlength="6" minlength="6" required
+            <span class="inp-wrap">{{ icon("timer") }}<input type="text" name="totp" id="totp" pattern="\d{6}" maxlength="6" minlength="6"
                    autocomplete="one-time-code" inputmode="numeric" placeholder="6-digit code"></span>
-            <span class="hint">From your authenticator app. Required every login.</span>
+            <span class="hint">From your authenticator app. Leave empty if you sign in with a passkey.</span>
         </label>
         <button type="submit" class="btn filled block">Login</button>
     </form>
+    {% endif %}
 </div>
 {# The #pw-toggle wiring lives in the vendored admin.js (CSP 'self'). #}
 {% endblock %}

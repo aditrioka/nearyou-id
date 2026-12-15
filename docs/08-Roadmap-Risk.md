@@ -202,8 +202,8 @@ KMP code is ~70% shared; iOS incremental ~1.3-1.5x.
 
 1. Ktor + HTMX admin panel (uses `admin-app-db-connection-string` from GCP Secret Manager, scoped role)
 2. Admin panel deployment: IAP primary OR Cloud Armor + VPN fallback (per Pre-Phase 1 decision), subdomain `admin.nearyou.id`
-3. Admin login via `admin_users` + Argon2id password + TOTP mandatory (solo admin period)
-4. WebAuthn infrastructure (~5 days of work: backend 1.5d + frontend 1d + enrollment UI 0.5d + recovery path 1d + cross-browser testing 1d). Ready for the second admin hire; TOTP enforced during the solo admin period.
+3. Admin login via `admin_users` + Argon2id password + TOTP (until the account has a passkey, item 4)
+4. WebAuthn (passkey) sign-in — **SHIPPED** (`admin-account-security-passkeys`): password, then passkey, once an account has one. Outside local and staging, an admin without a passkey reaches only Account security and Logout.
 5. Admin session management via `admin_sessions` with 30-minute idle timeout
 6. Hard delete worker (Cloud Scheduler calls `/internal/account-hard-delete-worker` OIDC-authed) + **deletion log write to R2**; consumes `deletion_requests` _(SHIPPED as `account-hard-delete-worker`; the `/internal/cleanup` name is now the `scheduled-retention-cleanup` retention sweeps)_
 7. Tombstone + cascade delete worker logic (chat messages preserved, sender tombstoned)
@@ -329,7 +329,7 @@ KMP code is ~70% shared; iOS incremental ~1.3-1.5x.
    - **Apple S2S immediate delete test**: simulated `account-delete` exercises the full Phase 4 item 7 path (immediate `deletion_requests` row, synchronous tombstone+cascade before response, daily backstop pickup if the sync path fails); separately `consent-revoked` → `source = 'apple_s2s_consent_revoked'` + 30-day grace (user-cancellable).
    - **Admin session cookie test**: login sets `__Host-admin_session` with correct attributes (Secure, HttpOnly, SameSite=Strict, Path=/, and NO Domain attribute — the `__Host-` prefix is host-locked per RFC 6265bis §4.1.3.2); state-changing request without `X-CSRF-Token` returns 403; request with mismatched token returns 403 + audit log `admin_csrf_violation`; session cookie rotates on role escalation.
    - **Admin CSAM handler authorization test**: read-only admin cannot invoke `/internal/csam-webhook` via Admin Panel (role check rejects); `admin` role succeeds with valid CSRF token; replay of the same CSRF token in a different session rejected.
-   - **WebAuthn challenge replay test**: challenge marked `consumed_at = NOW()` on successful ceremony; second attempt with the same challenge rejected; expired challenge (>5 min) rejected.
+   - **WebAuthn challenge replay test**: the challenge is claimed (`consumed_at = NOW()`) before verification, so a failed ceremony uses it up too; second attempt with the same challenge rejected; expired challenge (>5 min) rejected.
    - **Chat message redaction test**: admin redacts a message → `redacted_at` + `redacted_by` both set (atomicity CHECK enforces); client renders "Pesan ini telah dihapus oleh moderator."; recipient receives `chat_message_redacted` notification; audit log entry `admin_chat_redaction`.
    - **CSAM archive dedup test**: same `image_hash` submitted via admin_manual → first insert succeeds with `source = 'admin_manual'`; later CF Worker invocation for the same hash → ON CONFLICT enriches `cf_match_id` without resetting `source`; UNIQUE constraint prevents double-archive.
    - **Notifications type enum test**: inserting a row with `type = 'chat_message_redacted'` / `'privacy_flip_warning'` / `'username_release_scheduled'` / `'apple_relay_email_changed'` succeeds; unknown type rejected by CHECK.
@@ -439,7 +439,7 @@ Go live on **Play Store** (Android-first, 2026-10-03); the App Store release fol
 | Cloud Run cold start | First request slow | Monitor P99, min-instance post-swap |
 | Supabase JWT secret leak | Auth bypass | Incident rotation runbook, TTL 1 hour, anomaly detection |
 | Cross-cloud latency misses p95 target | Degraded UX | Plan B Day 1 (CTE batching mandatory, Neon/Railway migration scaffolded) |
-| Admin account compromise via TOTP phishing | Mass abuse | WebAuthn mandatory before second admin, YubiKey is trivially cheap |
+| Admin account compromise via TOTP phishing | Mass abuse | Passkey mandatory for every production admin (shipped, `admin-account-security-passkeys`), YubiKey is trivially cheap |
 | Play Integrity quota exceeded (>10k verdicts/day default) | Signup blocked | Pre-Phase 1 request for 100k/day quota increase, monitor, judicious use pattern |
 | CF Images delivery escalation | Budget miss | Variant reduction + stricter lazy-load from Phase 4 |
 | CF Images custom subdomain URL structure unverified | Delivery broken at launch | Pre-Phase 1 verification; fallback to standard `imagedelivery.net` hostname |

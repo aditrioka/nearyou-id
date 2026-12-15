@@ -2,6 +2,10 @@ package id.nearyou.app.admin
 
 import id.nearyou.app.account.DataExportProcessOutcome
 import id.nearyou.app.account.DataExportSingleProcessor
+import id.nearyou.app.admin.accountsecurity.AccountSecurityRepository
+import id.nearyou.app.admin.accountsecurity.PasskeyCeremonies
+import id.nearyou.app.admin.accountsecurity.RelyingParty
+import id.nearyou.app.admin.accountsecurity.passkeyRequired
 import id.nearyou.app.admin.actionslog.AdminActionsLogRepository
 import id.nearyou.app.admin.adminaccounts.AdminAccountRepository
 import id.nearyou.app.admin.appealreview.AppealReviewRepository
@@ -47,6 +51,7 @@ import id.nearyou.app.admin.reportqueue.ReportResolutionRepository
 import id.nearyou.app.admin.reservedusernames.ReservedUsernamesRepository
 import id.nearyou.app.admin.routes.AdminIndexStatsRepository
 import id.nearyou.app.admin.routes.AdminLayout
+import id.nearyou.app.admin.routes.accountSecurity
 import id.nearyou.app.admin.routes.adminAccounts
 import id.nearyou.app.admin.routes.adminActionsLog
 import id.nearyou.app.admin.routes.adminAppealReview
@@ -119,7 +124,10 @@ import javax.sql.DataSource
 // Route layout:
 //   /admin             — GET → 302 /admin/ — UNAUTHENTICATED (no content)
 //   /admin/login       — GET (form) + POST (auth) — UNAUTHENTICATED
-//   /admin/logout      — POST — AUTHENTICATED + CSRF-required
+//   /admin/login/passkey — POST — UNAUTHENTICATED, CSRF-exempt; the second step of
+//                       an account with a passkey, authorized by its single-use challenge
+//   /admin/logout, /admin/security/... — AUTHENTICATED + CSRF-required, and reachable
+//                       without the passkey an environment requires (ADMIN_ENROLLING_AUTH_NAME)
 //   /admin/enroll/{token} — GET + POST — UNAUTHENTICATED, CSRF-exempt; the
 //                       single-use enrollment link is the credential
 //   /admin/static/...  — public vendored assets (HTMX); templates link them with
@@ -127,7 +135,7 @@ import javax.sql.DataSource
 //   /admin/...         — ALL OTHER routes — AUTHENTICATED + CSRF-required
 // AdminSecurityHeaders (strict CSP 'self' etc.) goes on every response the host serves.
 // The session gate adds Cache-Control: no-store to every authenticated response
-// (#660). The six routes outside it are a closed, reviewed list: a new one must
+// (#660). The seven routes outside it are a closed, reviewed list: a new one must
 // be added to AdminCacheControlTest's UNGATED_ADMIN_ROUTES on purpose. The two
 // enrollment routes set their own no-store (the page shows a TOTP secret).
 //
@@ -216,6 +224,10 @@ fun Application.admin(
     // (admin-operational-dashboard "Health-check status widget"). Production binds
     // the SAME probe beans `/health/ready` uses; the default (no checks) omits the card.
     readinessCheck: suspend () -> List<HealthCheck> = { emptyList() },
+    // `ADMIN_WEBAUTHN_ORIGIN`: the one origin admin passkeys are bound to
+    // (admin-account-security "The relying party comes from one setting and fails
+    // closed"). Null = the local default in a local environment, unavailable elsewhere.
+    webauthnOrigin: String? = null,
 ) {
     val adminUserRepository = AdminUserRepository(dataSource)
     val sessionRepository = SessionRepository(dataSource)
@@ -282,10 +294,18 @@ fun Application.admin(
         DataExportQueueRepository(dataSource, auditLogger, dataExportTriggerRateLimiter, dataExportProcessor)
     val csamKominfoReportRateLimiter = CsamKominfoReportRateLimiter(dataSource)
     val csamMetadataDecryptRateLimiter = CsamMetadataDecryptRateLimiter(dataSource)
+    // admin-account-security: own passkeys + sessions, and the passkey sign-in. The
+    // relying party is resolved once, so a missing or invalid origin logs its ERROR
+    // line at startup.
+    val accountSecurityRepository = AccountSecurityRepository(dataSource, auditLogger)
+    val passkeyCeremonies = RelyingParty.resolve(environmentName, webauthnOrigin)?.let(::PasskeyCeremonies)
+    val needsPasskey = passkeyRequired(environmentName)
     val loginRoutes =
         AdminLoginRoutes(
             adminUserRepository = adminUserRepository,
             sessionRepository = sessionRepository,
+            accountSecurity = accountSecurityRepository,
+            passkeys = passkeyCeremonies,
             auditLogger = auditLogger,
             aesKeyProvider = aesKeyProvider,
             csrfHmacKeyProvider = csrfHmacKeyProvider,
@@ -356,6 +376,13 @@ fun Application.admin(
             this.sessionRepository = sessionRepository
             this.adminUserRepository = adminUserRepository
             this.idleTimeout = sessionIdleTimeout
+            this.passkeyRequired = needsPasskey
+        }
+        adminAuth(ADMIN_ENROLLING_AUTH_NAME) {
+            this.sessionRepository = sessionRepository
+            this.adminUserRepository = adminUserRepository
+            this.idleTimeout = sessionIdleTimeout
+            this.passkeyRequired = false
         }
     }
 
@@ -390,6 +417,20 @@ fun Application.admin(
                 modify { resource, call -> staticAssets.markVersionMismatch(call, resource.path.substringAfterLast('/')) }
             }
 
+            // The only routes an admin without a required passkey can use: the page that
+            // registers one, and logout. Mount anything else in the block below.
+            authenticate(ADMIN_ENROLLING_AUTH_NAME) {
+                logoutRoute.install(this)
+                accountSecurity(
+                    accountSecurityRepository,
+                    passkeyCeremonies,
+                    auditLogger,
+                    layout,
+                    needsPasskey,
+                    sessionIdleTimeout,
+                )
+            }
+
             authenticate(ADMIN_AUTH_NAME) {
                 // CSRF gating is performed PER STATE-CHANGING HANDLER via an
                 // explicit `AdminCsrfGate.validateCsrf(call, auditLogger)`
@@ -403,7 +444,6 @@ fun Application.admin(
                 // MUST call it first (GET/HEAD/OPTIONS short-circuit to true).
                 // Unmapped state-changing paths (e.g. POST /admin/) correctly
                 // surface as routing-layer 405s because no handler runs.
-                logoutRoute.install(this)
                 adminIndex(layout, indexStatsRepository, readinessCheck)
                 adminActionsLog(actionsLogRepository, layout)
                 adminRejectedIdentifiers(rejectedIdentifiersRepository, auditLogger, layout)
@@ -442,7 +482,6 @@ fun Application.admin(
                     adminAccountActionRateLimiter,
                     auditLogger,
                     layout,
-                    environmentName,
                     sessionIdleTimeout,
                 )
                 adminReservedUsernames(
@@ -499,3 +538,6 @@ fun Application.admin(
 }
 
 const val ADMIN_AUTH_NAME = "admin"
+
+/** The session gate without the passkey rule, for the routes that let an admin register one. */
+const val ADMIN_ENROLLING_AUTH_NAME = "admin-enrolling"

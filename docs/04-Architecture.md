@@ -558,7 +558,7 @@ The Admin Panel is a stateful Ktor + HTMX application, not an SPA. Sessions use 
 - Separate CSRF token issued per session (SHA256 at rest in `admin_sessions.csrf_token_hash`), verified via the `X-CSRF-Token` header on every state-changing request
 - Session timeout 30 min idle via `last_active_at`; cookie rotates on role escalation
 
-Full mechanism + enforcement paths: see `05-Implementation.md` Admin Session Cookie Mechanism. WebAuthn ceremony state lives in `admin_webauthn_challenges` with a 5-min TTL and a consumed-guard against replay.
+Full mechanism + enforcement paths: see `05-Implementation.md` Admin Session Cookie Mechanism. Second factor: a passkey once the admin has one, else TOTP. WebAuthn ceremony state lives in `admin_webauthn_challenges` with a 5-min TTL and a consumed-guard against replay.
 
 ### Database Role Separation
 

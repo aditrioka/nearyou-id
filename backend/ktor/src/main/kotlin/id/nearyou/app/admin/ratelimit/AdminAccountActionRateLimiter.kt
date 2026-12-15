@@ -8,7 +8,8 @@ import javax.sql.DataSource
 /**
  * Per-owner rate limiter for the admin-account writes (`admin-account-management`
  * design D9): at most [ADMIN_ACCOUNT_ACTION_CAP] create / re-issue / deactivate /
- * reactivate / role-change actions per acting owner per trailing hour.
+ * reactivate / role-change / sign-in-reset / sign-out-everywhere actions per acting
+ * owner per trailing hour.
  *
  * Another instantiation of the audit-log-COUNT soft-cap pattern from
  * [DestructiveActionRateLimiter] (same shape as [ReservedUsernameActionRateLimiter]):

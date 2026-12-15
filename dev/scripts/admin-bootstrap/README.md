@@ -8,8 +8,8 @@ Later admins are created by an owner in the panel (`/admin/admin-accounts`,
 `admin-account-management`): the owner gets a single-use enrollment link and
 the new admin sets their own password and TOTP, so nobody else ever sees
 either. Use this script for the first owner and for recovery (for example when
-no owner can sign in). In production the panel's create and re-issue stay off
-until WebAuthn enrollment ships (#707).
+no owner can sign in). Outside local and staging, an admin without a passkey
+can sign in but reaches only Account security and Logout until they register one.
 
 ## What it produces
 
@@ -63,6 +63,30 @@ The script prompts for the password (hidden input), then prints on stdout:
 Apply the SQL to the target database (staging: Supabase SQL editor; production:
 once the prod key slot is provisioned). **Do not** redirect the script output
 to a file or commit it.
+
+## Recovery: the last owner lost every passkey
+
+Register at least two passkeys, so this stays unnecessary. If the last owner has
+none left, nobody in the panel can help them. Run this as the database owner
+(Supabase SQL editor), with the owner's email in place of `<email>`:
+
+```sql
+BEGIN;
+CREATE TEMP TABLE recovered ON COMMIT DROP AS
+  SELECT id FROM admin_users WHERE email = '<email>' AND is_active FOR UPDATE;
+DELETE FROM admin_webauthn_credentials WHERE admin_id IN (SELECT id FROM recovered);
+UPDATE admin_users SET webauthn_enrolled = FALSE WHERE id IN (SELECT id FROM recovered);
+UPDATE admin_sessions SET revoked_at = NOW()
+  WHERE admin_id IN (SELECT id FROM recovered) AND revoked_at IS NULL;
+INSERT INTO admin_actions_log (admin_id, action_type, target_type, target_id, reason)
+  SELECT id, 'admin_passkeys_cleared_by_sql', 'admin_user', id::text, 'last owner lost every passkey'
+  FROM recovered;  -- must report INSERT 0 1; anything else: ROLLBACK
+COMMIT;
+```
+
+The owner then signs in with password + TOTP and registers new passkeys on
+Account security. If they also lost their authenticator app or password, create
+a new owner with the script above and deactivate the old account from the panel.
 
 ## Security invariants (tested)
 

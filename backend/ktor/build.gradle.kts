@@ -53,6 +53,8 @@ dependencies {
     // decryption uses JCA built-ins (no third-party).
     implementation(libs.password4j)
     implementation(libs.samstevens.totp)
+    // Admin passkeys (`admin-account-security-passkeys`): WebAuthn verification.
+    implementation(libs.webauthn4j.core)
     implementation(libs.ktor.clientCore)
     implementation(libs.ktor.clientCio)
     implementation(libs.ktor.clientContentNegotiation)

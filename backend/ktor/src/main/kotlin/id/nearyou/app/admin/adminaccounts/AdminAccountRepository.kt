@@ -4,6 +4,7 @@ import id.nearyou.app.admin.SuspensionUnbanWorker
 import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminAuditLogger.AdminAccountAction
 import id.nearyou.app.admin.auth.AdminRoleGate
+import id.nearyou.app.admin.auth.sessionUnrevoked
 import id.nearyou.app.admin.ratelimit.AdminAccountActionRateLimiter
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -33,11 +34,13 @@ import javax.sql.DataSource
  * when two last owners step down together the second sees one owner and gets the
  * in-band last-owner refusal; when two owners demote each other the second fails
  * the actor re-check (403). `NO KEY UPDATE` still conflicts with itself but not
- * with the `KEY SHARE` lock a foreign-key insert takes, so a concurrent login
- * session or audit row for a locked owner does not wait on it. A pending (unenrolled)
+ * with the `KEY SHARE` lock a foreign-key insert takes, so a concurrent audit row
+ * for a locked owner does not wait on it; a sign-in does wait, because it takes the
+ * same lock (`AccountSecurityRepository`). A pending (unenrolled)
  * owner cannot sign in, so it never counts toward the last-owner guard. The acting
- * owner is re-checked under the lock, so a request already past the route's role
- * gate cannot act after its owner was demoted or deactivated.
+ * owner and their session are re-checked under the lock, so a request already past
+ * the route's role gate cannot act after its owner was demoted, deactivated, reset or
+ * signed out.
  *
  * `password_hash`, `totp_secret_encrypted` and `enrollment_token_hash` are never
  * selected by a read here (the enrollment lookup filters on the hash, it does not
@@ -71,6 +74,7 @@ class AdminAccountRepository(
                                     createdAt = rs.getTimestamp("created_at").toInstant(),
                                     lastSignInAt = rs.getTimestamp("last_sign_in_at")?.toInstant(),
                                     liveSessions = rs.getInt("live_sessions"),
+                                    passkeys = rs.getInt("passkeys"),
                                 ),
                             )
                         }
@@ -116,7 +120,7 @@ class AdminAccountRepository(
     ): CreateOutcome =
         inTransaction { conn ->
             val locked = lockAccounts(conn, actor.id, actor.id)
-            if (!locked.actorIsActiveOwner(actor.id)) return@inTransaction CreateOutcome.ActorNotOwner
+            if (!locked.actorMayWrite(conn, actor)) return@inTransaction CreateOutcome.ActorNotOwner
             if (emailTaken(conn, email)) return@inTransaction CreateOutcome.DuplicateEmail
             if (rateLimiter.isAtOrOverCap(conn, actor.id)) return@inTransaction CreateOutcome.RateLimited
             val (id, expiresAt) =
@@ -144,44 +148,73 @@ class AdminAccountRepository(
         targetId: UUID,
         tokenHash: String,
         actor: Actor,
-    ): ReissueOutcome =
-        inTransaction { conn ->
-            if (targetId == SuspensionUnbanWorker.SYSTEM_ACTOR_ID) return@inTransaction ReissueOutcome.NotFound
-            val locked = lockAccounts(conn, targetId, actor.id)
-            if (!locked.actorIsActiveOwner(actor.id)) return@inTransaction ReissueOutcome.ActorNotOwner
-            val target = locked.firstOrNull { it.id == targetId } ?: return@inTransaction ReissueOutcome.NotFound
-            if (!target.isActive || target.enrolled) return@inTransaction ReissueOutcome.NotPending
-            if (rateLimiter.isAtOrOverCap(conn, actor.id)) return@inTransaction ReissueOutcome.RateLimited
-            val expiresAt =
-                conn.prepareStatement(
-                    """
-                    UPDATE admin_users
-                       SET enrollment_token_hash = ?,
-                           enrollment_expires_at = NOW() + make_interval(hours => ?)
-                     WHERE id = ?
-                    RETURNING enrollment_expires_at
-                    """.trimIndent(),
-                ).use { ps ->
-                    ps.setString(1, tokenHash)
-                    ps.setInt(2, EnrollmentTokens.TTL_HOURS)
-                    ps.setObject(3, targetId)
-                    ps.executeQuery().use { rs ->
-                        check(rs.next()) { "locked row vanished" }
-                        rs.getTimestamp(1).toInstant()
-                    }
-                }
-            val after = buildJsonObject { put("enrollment_expires_at", JsonPrimitive(expiresAt.toString())) }
+    ): MutationOutcome =
+        mutate(targetId, actor) { conn, target, _ ->
+            if (!target.isActive || target.enrolled) return@mutate MutationOutcome.NoOp
+            if (rateLimiter.isAtOrOverCap(conn, actor.id)) return@mutate MutationOutcome.RateLimited
+            val expiresAt = storeEnrollmentLink(conn, targetId, tokenHash)
             auditLogger.logAdminAccountAction(
                 conn,
                 AdminAccountAction.ENROLLMENT_REISSUED,
                 actor.id,
                 targetId,
                 null,
-                after,
+                buildJsonObject { put("enrollment_expires_at", JsonPrimitive(expiresAt.toString())) },
                 actor.ip,
                 actor.userAgent,
             )
-            Commit(ReissueOutcome.Reissued(target.email, expiresAt))
+            MutationOutcome.Applied(sessionsRevoked = 0, link = IssuedLink(target.email, expiresAt))
+        }
+
+    /**
+     * Reset how an active, enrolled admin signs in: passkeys, TOTP secret and
+     * password go together, every session ends, and a new enrollment link is the
+     * only way back in. A request of theirs already past the session gate, or a
+     * sign-in in flight, re-checks the account under the same row lock and fails.
+     */
+    fun resetSignIn(
+        targetId: UUID,
+        placeholderPasswordHash: String,
+        tokenHash: String,
+        actor: Actor,
+    ): MutationOutcome =
+        mutate(targetId, actor) { conn, target, signInOwners ->
+            if (!target.isActive || !target.enrolled) return@mutate MutationOutcome.NoOp
+            if (target.isSignInOwner && signInOwners <= 1) return@mutate MutationOutcome.LastOwner
+            if (rateLimiter.isAtOrOverCap(conn, actor.id)) return@mutate MutationOutcome.RateLimited
+            val passkeys =
+                conn.prepareStatement("DELETE FROM admin_webauthn_credentials WHERE admin_id = ?").use { ps ->
+                    ps.setObject(1, targetId)
+                    ps.executeUpdate()
+                }
+            conn.prepareStatement(
+                """
+                UPDATE admin_users
+                   SET password_hash = ?, totp_secret_encrypted = NULL, webauthn_enrolled = FALSE
+                 WHERE id = ?
+                """.trimIndent(),
+            ).use { ps ->
+                ps.setString(1, placeholderPasswordHash)
+                ps.setObject(2, targetId)
+                ps.executeUpdate()
+            }
+            val expiresAt = storeEnrollmentLink(conn, targetId, tokenHash)
+            val revoked = revokeSessions(conn, targetId)
+            auditLogger.logAdminAccountAction(
+                conn,
+                AdminAccountAction.SIGN_IN_RESET,
+                actor.id,
+                targetId,
+                null,
+                buildJsonObject {
+                    put("passkeys_removed", JsonPrimitive(passkeys))
+                    put("sessions_revoked", JsonPrimitive(revoked))
+                    put("enrollment_expires_at", JsonPrimitive(expiresAt.toString()))
+                },
+                actor.ip,
+                actor.userAgent,
+            )
+            MutationOutcome.Applied(revoked, IssuedLink(target.email, expiresAt))
         }
 
     /** Deactivate: `is_active = FALSE`, void the enrollment link, revoke every session. */
@@ -277,6 +310,28 @@ class AdminAccountRepository(
             MutationOutcome.Applied(revoked)
         }
 
+    /** Revoke every session of another admin; nothing else about the account changes. */
+    fun signOutEverywhere(
+        targetId: UUID,
+        actor: Actor,
+    ): MutationOutcome =
+        mutate(targetId, actor) { conn, _, _ ->
+            if (rateLimiter.isAtOrOverCap(conn, actor.id)) return@mutate MutationOutcome.RateLimited
+            val revoked = revokeSessions(conn, targetId)
+            if (revoked == 0) return@mutate MutationOutcome.NoOp
+            auditLogger.logAdminAccountAction(
+                conn,
+                AdminAccountAction.SESSIONS_REVOKED,
+                actor.id,
+                targetId,
+                null,
+                buildJsonObject { put("sessions_revoked", JsonPrimitive(revoked)) },
+                actor.ip,
+                actor.userAgent,
+            )
+            MutationOutcome.Applied(revoked)
+        }
+
     /**
      * Enrollment completion (design D4): one conditional UPDATE guarded by the
      * token hash, the expiry, `is_active` and a NULL TOTP secret, plus the
@@ -328,7 +383,7 @@ class AdminAccountRepository(
 
     // ---- Internals ---------------------------------------------------------
 
-    /** Lock + actor check + not-found for the three target-state mutations. */
+    /** Lock + actor check + not-found for the writes on an existing account. */
     private fun mutate(
         targetId: UUID,
         actor: Actor,
@@ -337,7 +392,7 @@ class AdminAccountRepository(
         inTransaction { conn ->
             if (targetId == SuspensionUnbanWorker.SYSTEM_ACTOR_ID) return@inTransaction MutationOutcome.NotFound
             val locked = lockAccounts(conn, targetId, actor.id)
-            if (!locked.actorIsActiveOwner(actor.id)) return@inTransaction MutationOutcome.ActorNotOwner
+            if (!locked.actorMayWrite(conn, actor)) return@inTransaction MutationOutcome.ActorNotOwner
             val target = locked.firstOrNull { it.id == targetId } ?: return@inTransaction MutationOutcome.NotFound
             val outcome = block(conn, target, locked.count { it.isSignInOwner })
             if (outcome is MutationOutcome.Applied) Commit(outcome) else outcome
@@ -408,7 +463,10 @@ class AdminAccountRepository(
             }
         }
 
-    private fun List<LockedAccount>.actorIsActiveOwner(actorId: UUID): Boolean = any { it.id == actorId && it.isSignInOwner }
+    private fun List<LockedAccount>.actorMayWrite(
+        conn: Connection,
+        actor: Actor,
+    ): Boolean = any { it.id == actor.id && it.isSignInOwner } && sessionUnrevoked(conn, actor.sessionId, actor.id)
 
     private fun emailTaken(
         conn: Connection,
@@ -448,6 +506,30 @@ class AdminAccountRepository(
             }
         }
 
+    /** Store [tokenHash] as the account's only enrollment link; returns when it expires. */
+    private fun storeEnrollmentLink(
+        conn: Connection,
+        adminId: UUID,
+        tokenHash: String,
+    ): Instant =
+        conn.prepareStatement(
+            """
+            UPDATE admin_users
+               SET enrollment_token_hash = ?,
+                   enrollment_expires_at = NOW() + make_interval(hours => ?)
+             WHERE id = ?
+            RETURNING enrollment_expires_at
+            """.trimIndent(),
+        ).use { ps ->
+            ps.setString(1, tokenHash)
+            ps.setInt(2, EnrollmentTokens.TTL_HOURS)
+            ps.setObject(3, adminId)
+            ps.executeQuery().use { rs ->
+                check(rs.next()) { "locked row vanished" }
+                rs.getTimestamp(1).toInstant()
+            }
+        }
+
     private fun revokeSessions(
         conn: Connection,
         adminId: UUID,
@@ -484,7 +566,8 @@ class AdminAccountRepository(
                      WHERE s.admin_id = u.id
                        AND s.revoked_at IS NULL
                        AND s.expires_at > NOW()
-                       AND s.last_active_at > NOW() - make_interval(secs => ?)) AS live_sessions
+                       AND s.last_active_at > NOW() - make_interval(secs => ?)) AS live_sessions,
+                   (SELECT COUNT(*) FROM admin_webauthn_credentials c WHERE c.admin_id = u.id) AS passkeys
               FROM admin_users u
              WHERE u.id <> ?
              ORDER BY u.created_at, u.id
@@ -492,8 +575,8 @@ class AdminAccountRepository(
     }
 }
 
-/** The acting owner of a write, with the request's audit context. */
-class Actor(val id: UUID, val ip: String, val userAgent: String?)
+/** The admin behind a write and the session it came through, with the request's audit context. */
+class Actor(val id: UUID, val sessionId: UUID, val ip: String, val userAgent: String?)
 
 data class AdminAccountRow(
     val id: UUID,
@@ -506,6 +589,7 @@ data class AdminAccountRow(
     val createdAt: Instant,
     val lastSignInAt: Instant?,
     val liveSessions: Int,
+    val passkeys: Int,
 )
 
 class PendingEnrollment(val id: UUID, val email: String)
@@ -520,20 +604,12 @@ sealed interface CreateOutcome {
     data object ActorNotOwner : CreateOutcome
 }
 
-sealed interface ReissueOutcome {
-    data class Reissued(val email: String, val expiresAt: Instant) : ReissueOutcome
-
-    data object NotFound : ReissueOutcome
-
-    data object NotPending : ReissueOutcome
-
-    data object RateLimited : ReissueOutcome
-
-    data object ActorNotOwner : ReissueOutcome
-}
+/** A fresh enrollment link of the account with [email]. */
+data class IssuedLink(val email: String, val expiresAt: Instant)
 
 sealed interface MutationOutcome {
-    data class Applied(val sessionsRevoked: Int) : MutationOutcome
+    /** [link] is set by the writes that issue one (re-issue, sign-in reset). */
+    data class Applied(val sessionsRevoked: Int, val link: IssuedLink? = null) : MutationOutcome
 
     data object NotFound : MutationOutcome
 

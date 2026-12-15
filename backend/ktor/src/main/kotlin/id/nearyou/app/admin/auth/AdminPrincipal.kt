@@ -1,6 +1,7 @@
 package id.nearyou.app.admin.auth
 
 import io.ktor.server.auth.Principal
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -21,8 +22,11 @@ import java.util.UUID
  *  - [role]: the admin's role (`owner`, `admin`, `moderator`, `read_only`)
  *    per V16 schema. Used by future admin routes that gate destructive
  *    actions by role; rendered as the layout identity-box role chip.
+ *  - [email]: the admin's sign-in email, the account name a passkey is saved under.
  *  - [displayName]: the admin's `display_name`, rendered in the layout
  *    identity box + the index greeting (admin-mockup-parity design.md D5).
+ *  - [sessionCreatedAt]: when the admin signed in; changes to how the account
+ *    signs in need a recent one (`admin-account-security`).
  *  - [expiresAt]: the session's absolute 8h cap, for diagnostics + future
  *    UI surfacing.
  *  - [lastActiveAt]: the value AT request-arrival time, BEFORE the
@@ -34,7 +38,21 @@ data class AdminPrincipal(
     val sessionId: UUID,
     val csrfTokenHash: String,
     val role: String,
+    val email: String,
     val displayName: String,
+    val sessionCreatedAt: Instant,
     val expiresAt: Instant,
     val lastActiveAt: Instant,
-) : Principal
+) : Principal {
+    /**
+     * Whether this session is recent enough for an action that changes how an
+     * account signs in or gives someone access, so a stolen or unattended session
+     * cannot (`admin-account-security` "Adding or removing a passkey needs a recent
+     * sign-in", `admin-account-management` "Account writes are CSRF-gated and owner-gated").
+     */
+    fun signedInRecently(now: Instant = Instant.now()): Boolean = sessionCreatedAt.isAfter(now.minus(RECENT_SIGN_IN))
+
+    private companion object {
+        val RECENT_SIGN_IN: Duration = Duration.ofMinutes(15)
+    }
+}

@@ -326,16 +326,18 @@
           <div class="inp"><span class="ms">key</span>••••••••••••••<span class="ms" style="margin-left:auto;">visibility</span></div></div>
         <div class="fld"><label>TOTP code</label>
           <div class="inp"><span class="ms">timer</span><span class="ph">6-digit code</span></div>
-          <div class="hint">From your authenticator app. Required every login.</div></div>
+          <div class="hint">From your authenticator app. Leave empty if you sign in with a passkey.</div></div>
         <div class="btn filled" style="width:100%;height:44px;margin-top:22px;">Login</div>
       </div>
     </div>
   </div>
   <div class="cap">
     <h3>1 · Login <span class="path">— GET/POST /admin/login</span></h3>
-    <p>Mirror <code>login.peb</code>: email + password + TOTP 6 digit (wajib, solo-admin period), slot
+    <p>Mirror <code>login.peb</code>: email + password + TOTP 6 digit. Akun yang punya passkey mengosongkan
+    TOTP: setelah password benar, kartu yang sama menampilkan tombol <b>Use passkey</b>
+    (<code>POST /admin/login/passkey</code>) dan TOTP tidak lagi berlaku untuk akun itu. Slot
     <code>errorMessage</code> generik (tanpa membocorkan field mana yang salah). Argon2id verify +
-    TOTP → cookie <code>__Host-admin_session</code> (Secure, HttpOnly, SameSite=Strict) + CSRF per
+    TOTP atau passkey → cookie <code>__Host-admin_session</code> (Secure, HttpOnly, SameSite=Strict) + CSRF per
     session; idle-timeout 30 menit (predicate di SessionRepository). Halaman login TIDAK memuat meta
     CSRF. Sudah login → redirect <code>/admin/</code>. Spec: <code>admin-login</code>; roadmap #40.</p>
     <span class="tag ada">Sudah ada</span>
@@ -376,7 +378,7 @@
         <div class="ngroup">Sistem</div>
         <a class="nitem"><span class="ms">receipt_long</span>Audit log<span class="dot ada"></span></a>
         <a class="nitem"><span class="ms">key</span>Admin accounts<span class="dot ada"></span></a>
-        <a class="nitem"><span class="ms">security</span>Account security<span class="dot usul"></span></a>
+        <a class="nitem"><span class="ms">security</span>Account security<span class="dot ada"></span></a>
         <div class="session">
           <div style="display:flex;align-items:center;gap:8px;">
             <span class="rolechip owner">OWNER</span><b>oka</b></div>
@@ -1443,44 +1445,51 @@ after:  { is_banned: true,
       <div class="admchip"><span class="av">O</span>oka<span class="rolechip owner">OWNER</span></div></div>
     <div class="main">
       <div class="pg">Account security</div>
-      <p class="pg-sub">Per-admin credentials &amp; sessions — admin_users, admin_webauthn_credentials, admin_sessions (V16)</p>
+      <p class="pg-sub">How you sign in to this panel, and where you are signed in now</p>
       <div class="two-col">
-        <div class="cardlet" style="margin-top:14px;"><h4><span class="ms">passkey</span>WebAuthn keys</h4>
+        <div class="cardlet" style="margin-top:14px;"><h4><span class="ms">passkey</span>Passkeys</h4>
+          <div style="font-size:12px;margin-top:8px;">You sign in with <b>password + passkey</b>.</div>
           <table class="tbl" style="margin-top:10px;">
-            <thead><tr><th>Label</th><th>Added</th><th>Last used</th><th></th></tr></thead>
+            <thead><tr><th>Name</th><th>Added</th><th>Last used</th><th></th></tr></thead>
             <tbody>
-              <tr><td>YubiKey 5C (laptop)</td><td>2026-06-01</td><td>—</td>
+              <tr><td>YubiKey 5C (laptop)</td><td>2026-06-01 09:12</td><td>2026-06-11 07:55</td>
                 <td><div class="btn dangert sm">Remove</div></td></tr>
             </tbody>
           </table>
-          <div class="btn tonal sm" style="margin-top:10px;"><span class="ms">add</span>Register new key</div>
+          <div class="filters" style="margin-top:10px;">
+            <div class="field"><label>Name</label><div class="ctl" style="min-width:160px;"><span class="ph">Work laptop</span></div></div>
+            <div class="btn tonal"><span class="ms">add</span>Register passkey</div>
+          </div>
           <div style="font-size:11px;color:var(--on-surface-variant);margin-top:8px;">
-            Challenge TTL 5 min, consumed-guard anti-replay (admin_webauthn_challenges).
-            TOTP tetap wajib selama solo-admin; WebAuthn siap untuk admin kedua.</div></div>
+            Registering signs out your other sessions. After that your TOTP code no longer signs you in.</div>
+          <div class="banner info" style="margin-top:10px;"><span class="ms">info</span>
+            <span>Register a second passkey on another device, so losing this one does not lock you out.</span></div></div>
         <div class="cardlet" style="margin-top:14px;"><h4><span class="ms">devices</span>Active sessions</h4>
           <table class="tbl" style="margin-top:10px;">
-            <thead><tr><th>Started</th><th>IP</th><th>Agent</th><th></th></tr></thead>
+            <thead><tr><th>Started</th><th>IP</th><th>Browser</th><th></th></tr></thead>
             <tbody>
-              <tr><td>07:55 UTC<span class="sub">current</span></td><td><span class="code">203.0.113.41</span></td>
+              <tr><td>2026-06-11 07:55<span class="sub">current</span></td><td><span class="code">203.0.113.41</span></td>
                 <td><span class="sub">Chrome 137 · macOS</span></td><td>—</td></tr>
-              <tr><td>2026-06-09<span class="sub">14:02 UTC</span></td><td><span class="code">203.0.113.87</span></td>
+              <tr><td>2026-06-11 02:02</td><td><span class="code">203.0.113.87</span></td>
                 <td><span class="sub">Safari 19 · iPadOS</span></td>
                 <td><div class="btn dangert sm">Revoke</div></td></tr>
             </tbody>
           </table>
           <div style="font-size:11px;color:var(--on-surface-variant);margin-top:8px;">
-            Idle timeout 30 m · cookie __Host-admin_session · CSRF rotates per login ·
-            session rotates on role escalation.</div></div>
+            A session ends after 30 minutes without activity and at most 8 hours after sign-in.
+            Do not recognise one? Revoke it and tell an owner.</div></div>
       </div>
     </div>
   </div>
   <div class="cap">
-    <h3>14 · Admin account security — WebAuthn + sesi <span class="path">— GET /admin/security</span></h3>
-    <p>docs/08 Phase 3.5 #4–#5 + roadmap #40–#41: enrollment WebAuthn (±5 hari kerja; tabel V16 sudah
-    ada), daftar sesi aktif + revoke, status TOTP. Catatan tampil sebagai kontrak: idle 30 menit
-    (sudah live di SessionRepository), rotasi CSRF per login, rotasi sesi saat eskalasi role.
-    Weekly cleanup worker challenge kedaluwarsa (Phase 3.5 #13).</p>
-    <span class="tag usulan">Usulan</span>
+    <h3>14 · Admin account security — passkey + sesi <span class="path">— GET /admin/security · POST /admin/security/passkeys/challenge · /passkeys · /passkeys/{id}/remove · /sessions/{id}/revoke</span></h3>
+    <p>Spec <code>admin-account-security</code> (STG-25): tiap admin mengelola passkey dan sesinya sendiri. Punya
+    passkey berarti login = password + passkey; TOTP ditolak untuk akun itu. Daftar dan hapus passkey butuh login
+    kurang dari 15 menit, dan keduanya mencabut sesi lain. Challenge 5 menit, sekali pakai. Di production, admin tanpa
+    passkey hanya bisa membuka halaman ini dan Logout (banner "Register a passkey to use the panel"). Passkey hilang:
+    owner lain memakai <b>Reset sign-in</b> (frame 24); owner terakhir lewat SQL di
+    <code>dev/scripts/admin-bootstrap/README.md</code>.</p>
+    <span class="tag ada">Sudah ada</span>
   </div>
 </div>
 
@@ -1510,36 +1519,39 @@ after:  { is_banned: true,
         <div style="font-size:11px;color:var(--on-surface-variant);margin-top:8px;">
           The new admin sets their own password and TOTP from the link (24 h, single use). You never see either.</div></div>
       <table class="tbl" style="margin-top:14px;">
-        <thead><tr><th>Admin</th><th>Role</th><th>Status</th><th>Last sign-in (UTC)</th><th>Sessions</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Admin</th><th>Role</th><th>Status</th><th>Last sign-in (UTC)</th><th>Passkeys</th><th>Sessions</th><th>Actions</th></tr></thead>
         <tbody>
           <tr><td><b>oka</b><span class="sub">oka@nearyou.id</span></td><td><span class="rolechip owner">OWNER</span></td>
-            <td><span class="st ok">Active</span></td><td>2026-06-11 07:55</td><td>1</td>
+            <td><span class="st ok">Active</span></td><td>2026-06-11 07:55</td><td>2</td><td>1</td>
             <td><span class="sub">Last active owner — cannot be removed</span></td></tr>
           <tr><td><b>Raka</b><span class="sub">raka@nearyou.id</span></td><td><span class="rolechip admin">ADMIN</span></td>
-            <td><span class="st ok">Active</span></td><td>2026-06-10 14:02</td><td>0</td>
-            <td><div style="display:flex;gap:6px;align-items:center;"><div class="field"><div class="ctl sel" style="height:28px;min-width:110px;">admin</div></div>
-              <div class="btn tonal sm">Change role</div><div class="btn dangert sm">Deactivate</div></div></td></tr>
+            <td><span class="st ok">Active</span></td><td>2026-06-10 14:02</td><td>1</td><td>1</td>
+            <td><div style="display:flex;flex-wrap:wrap;max-width:340px;gap:6px;align-items:center;"><div class="field"><div class="ctl sel" style="height:28px;min-width:110px;">admin</div></div>
+              <div class="btn tonal sm">Change role</div><div class="btn dangert sm">Reset sign-in</div><div class="btn tonal sm">Sign out everywhere</div><div class="btn dangert sm">Deactivate</div></div></td></tr>
           <tr><td><b>Dewi</b><span class="sub">dewi@nearyou.id</span></td><td><span class="rolechip moderator">MODERATOR</span></td>
-            <td><span class="st pend">Pending enrollment</span></td><td>—</td><td>0</td>
+            <td><span class="st pend">Pending enrollment</span></td><td>—</td><td>0</td><td>0</td>
             <td><div style="display:flex;gap:6px;"><div class="btn tonal sm">Re-issue link</div><div class="btn dangert sm">Deactivate</div></div></td></tr>
           <tr><td><b>Tono</b><span class="sub">tono@nearyou.id</span></td><td><span class="rolechip">READ_ONLY</span></td>
-            <td><span class="st neut">Deactivated</span></td><td>2026-05-02 10:11</td><td>0</td>
+            <td><span class="st neut">Deactivated</span></td><td>2026-05-02 10:11</td><td>0</td><td>0</td>
             <td><div class="btn tonal sm">Reactivate</div></td></tr>
         </tbody>
       </table>
       <div style="font-size:11px;color:var(--on-surface-variant);margin-top:8px;">
         Deactivate and role change revoke the account's live sessions at once (role change = session rotation).
-        Every action asks for confirmation and writes one audit row.</div>
+        Reset sign-in is for an admin who lost their passkey or authenticator app: it voids both and their password, and shows a new link.
+        Every action writes one audit row. Actions that give access need a sign-in from the last 15 minutes.</div>
     </div>
   </div>
   <div class="cap">
-    <h3>24 · Admin accounts — kelola akun admin <span class="path">— GET/POST /admin/admin-accounts · POST …/{id}/deactivate · /reactivate · /role · /reissue-enrollment · GET/POST /admin/enroll/{token}</span></h3>
+    <h3>24 · Admin accounts — kelola akun admin <span class="path">— GET/POST /admin/admin-accounts · POST …/{id}/deactivate · /reactivate · /role · /reissue-enrollment · /reset-sign-in · /revoke-sessions · GET/POST /admin/enroll/{token}</span></h3>
     <p>Spec <code>admin-account-management</code> (STG-26): khusus owner (GET juga; role lain 403, item nav hanya untuk
     owner). Buat admin = baris <code>admin_users</code> tanpa TOTP + link enrollment sekali pakai (24 jam, hanya
     SHA-256 disimpan, V48) yang ditampilkan sekali; admin baru mengatur password + TOTP sendiri di
     <code>/admin/enroll/{token}</code> (layout tanpa shell seperti frame 1). Nonaktifkan / ubah role mencabut semua
     sesi target dalam satu transaksi; owner aktif terakhir tidak bisa dicopot; tidak ada hapus permanen. CSRF, kuota
-    10 aksi/jam/owner, satu baris audit per aksi. Di production, buat admin dan terbitkan ulang link ditolak sampai WebAuthn (frame 14) ada.</p>
+    10 aksi/jam/owner, satu baris audit per aksi. STG-25 menambah <b>Reset sign-in</b> (hapus passkey,
+    TOTP dan password, cabut semua sesi, tampilkan link baru; tidak untuk akun sendiri) dan <b>Sign out everywhere</b>.
+    Aksi yang memberi akses butuh login kurang dari 15 menit.</p>
     <span class="tag ada">Sudah ada</span>
   </div>
 </div>

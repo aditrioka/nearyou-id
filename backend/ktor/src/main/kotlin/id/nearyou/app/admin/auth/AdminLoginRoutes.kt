@@ -1,5 +1,11 @@
 package id.nearyou.app.admin.auth
 
+import id.nearyou.app.admin.accountsecurity.AccountSecurityRepository
+import id.nearyou.app.admin.accountsecurity.Ceremony
+import id.nearyou.app.admin.accountsecurity.PasskeyCeremonies
+import id.nearyou.app.admin.accountsecurity.SignInOutcome
+import id.nearyou.app.admin.auth.AdminAuditLogger.LoginFailureReason
+import id.nearyou.app.admin.auth.AdminAuditLogger.SecondFactor
 import id.nearyou.app.common.clientIp
 import id.nearyou.app.common.rateLimitIpHash
 import id.nearyou.app.core.domain.ratelimit.RateLimiter
@@ -20,13 +26,16 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
 import java.security.SecureRandom
+import java.sql.Connection
 import java.time.Duration
 import java.time.Instant
 import java.util.Base64
+import java.util.UUID
 
 /**
- * Login routes — `GET /admin/login` (render form) + `POST /admin/login`
- * (verify credentials + create session).
+ * Login routes — `GET /admin/login` (render form), `POST /admin/login`
+ * (verify credentials + create session) and `POST /admin/login/passkey` (the second
+ * step of an account that has a passkey).
  *
  * Per `admin-login-argon2-totp` spec Req "Login form GET renders the
  * unauthenticated login page" + Req "Login POST verifies Argon2id password
@@ -60,6 +69,9 @@ import java.util.Base64
 class AdminLoginRoutes(
     private val adminUserRepository: AdminUserRepository,
     private val sessionRepository: SessionRepository,
+    private val accountSecurity: AccountSecurityRepository,
+    // Null when ADMIN_WEBAUTHN_ORIGIN is unusable: passkey accounts then cannot sign in.
+    private val passkeys: PasskeyCeremonies?,
     private val auditLogger: AdminAuditLogger,
     private val aesKeyProvider: () -> ByteArray,
     private val csrfHmacKeyProvider: () -> ByteArray,
@@ -74,6 +86,7 @@ class AdminLoginRoutes(
     fun install(route: Route) {
         route.get("/login") { handleGet() }
         route.post("/login") { handlePost() }
+        route.post("/login/passkey") { handlePasskeyPost() }
     }
 
     private suspend fun io.ktor.server.routing.RoutingContext.handleGet() {
@@ -87,6 +100,7 @@ class AdminLoginRoutes(
     }
 
     private suspend fun io.ktor.server.routing.RoutingContext.handlePost() {
+        if (refusedAsCrossSite()) return
         val params = call.receiveParameters()
         val email = params[FORM_EMAIL].orEmpty()
         val password = params[FORM_PASSWORD].orEmpty()
@@ -208,6 +222,20 @@ class AdminLoginRoutes(
             return renderError()
         }
 
+        // An account with a passkey signs in with that; its TOTP code no longer counts.
+        if (admin.hasPasskey) {
+            if (passkeys != null) return respondPasskeyStep(passkeys, admin.id, ip, userAgent)
+            // Never fall back to TOTP. Same response and timing as a wrong password.
+            TotpVerifier.verifyAgainstSentinel(totp)
+            auditLogger.logFailure(
+                adminId = admin.id,
+                reason = AdminAuditLogger.LoginFailureReason.PASSKEY_UNAVAILABLE,
+                ip = ip,
+                userAgent = userAgent,
+            )
+            return renderError()
+        }
+
         // Verify TOTP.
         val totpSecret =
             try {
@@ -248,59 +276,156 @@ class AdminLoginRoutes(
             return renderError()
         }
 
-        // Success path: generate fresh session token; derive CSRF
-        // deterministically (per HashUtil.deriveCsrfFromSessionToken — see
-        // design.md D6 + HashUtil rationale); INSERT admin_sessions; set
-        // cookie; audit row; HX-Redirect.
-        val now = clockSource()
-        val expiresAt = now.plus(sessionLifetime)
-        val sessionToken = tokenGenerator()
-        val csrfToken = HashUtil.deriveCsrfFromSessionToken(sessionToken, csrfHmacKeyProvider())
-        val sessionTokenHash = HashUtil.sha256Hex(sessionToken)
-        val csrfTokenHash = HashUtil.sha256Hex(csrfToken)
-
-        val sessionId =
-            sessionRepository.insert(
-                adminId = admin.id,
-                sessionTokenHash = sessionTokenHash,
-                csrfTokenHash = csrfTokenHash,
-                ip = ip,
-                userAgent = userAgent,
-                expiresAt = expiresAt,
-            )
-
-        call.response.cookies.append(
-            buildSessionCookie(
-                value = sessionToken,
-                maxAgeSeconds = sessionLifetime.seconds.toInt(),
-            ),
-        )
-
-        auditLogger.logSuccess(
-            adminId = admin.id,
-            sessionId = sessionId,
-            expiresAt = expiresAt,
-            lastActiveAt = now,
-            ip = ip,
-            userAgent = userAgent,
-        )
+        val signedIn =
+            openSession(admin.id, SecondFactor.TOTP, ip, userAgent) { insertSession ->
+                accountSecurity.signInWithTotp(admin.id, admin.passwordHash, insertSession)
+            }
+        if (!signedIn) return renderError()
 
         // Only FAILED attempts count (design D5): a successful login hands back the
         // slot it took in every tier, so the operator's own logins and the staging
         // smoke scripts never burn throttle budget, and the counters reveal nothing
         // about legitimate activity on an address.
         tiers.forEach { rateLimiter.releaseMostRecent(admin.id, it.key) }
+        respondSignedIn()
+    }
 
-        // Dual-mode navigation on success:
-        //  - HTMX-driven submit (HX-Request: true) → 200 + HX-Redirect, the
-        //    canonical HTMX redirect (HTMX reads the header + full-reloads).
-        //  - Plain browser form POST (no HX-Request) → 303 See Other +
-        //    Location, the standard POST-redirect-GET. HX-Redirect is an
-        //    HTMX-only header a plain browser ignores, so without this a
-        //    real browser login would land on a blank 200 body despite the
-        //    cookie being set. login.peb is a plain form (progressive
-        //    enhancement: login works without JS), so the 303 path is the
-        //    normal one; the HX-Redirect path serves any future hx-post.
+    /**
+     * The password was right and the account has a passkey: ask for it
+     * (`admin-login` "The passkey step completes the sign-in"). No session yet, and
+     * the throttle slots stay taken until the passkey step hands them back.
+     */
+    private suspend fun io.ktor.server.routing.RoutingContext.respondPasskeyStep(
+        passkeys: PasskeyCeremonies,
+        adminId: UUID,
+        ip: String,
+        userAgent: String?,
+    ) {
+        val challenge = PasskeyCeremonies.newChallenge()
+        val challengeId = accountSecurity.issueChallenge(adminId, Ceremony.AUTHENTICATION, challenge)
+        val options = passkeys.requestOptionsJson(challenge, accountSecurity.passkeys(adminId).map { it.credentialId })
+        auditLogger.logPasskeyPending(adminId, ip, userAgent)
+        val step = mapOf("challengeId" to challengeId.toString(), "options" to options)
+        call.respond(PebbleContent("login.peb", model = mapOf<String, Any>("passkeyStep" to step)))
+    }
+
+    /**
+     * `POST /admin/login/passkey`. Pre-session and CSRF-exempt like the password step:
+     * the single-use challenge names the admin, and the authenticator's signature over
+     * it is the credential. Every refusal renders the same page.
+     */
+    private suspend fun io.ktor.server.routing.RoutingContext.handlePasskeyPost() {
+        if (refusedAsCrossSite()) return
+        val params = call.receiveParameters()
+        val ip = call.clientIp
+        val userAgent = call.request.headers[HttpHeaders.UserAgent]
+        firstExhausted(listOf(ipTier(ip)))?.let { return respondThrottled(it, email = null, ip, userAgent) }
+
+        val challenge =
+            params[FORM_CHALLENGE_ID]
+                ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                ?.let { accountSecurity.claimChallenge(it, Ceremony.AUTHENTICATION) }
+        if (challenge == null) {
+            auditLogger.logPasskeyChallengeInvalid(ip, userAgent)
+            return renderError(PASSKEY_ERROR_MESSAGE)
+        }
+        val credential = params[FORM_CREDENTIAL].orEmpty()
+        val credentialId = passkeys?.credentialIdOf(credential)
+        val signedIn =
+            openSession(challenge.adminId, SecondFactor.PASSKEY, ip, userAgent) { insertSession ->
+                when {
+                    passkeys == null -> SignInOutcome.Refused(LoginFailureReason.PASSKEY_UNAVAILABLE)
+                    credentialId == null -> SignInOutcome.Refused(LoginFailureReason.PASSKEY_FAILED)
+                    else ->
+                        accountSecurity.signInWithPasskey(
+                            challenge.adminId,
+                            credentialId,
+                            verify = { passkeys.verifyAssertion(credential, challenge.challenge, challenge.adminId, it) },
+                            insertSession,
+                        )
+                }
+            }
+        if (!signedIn) return renderError(PASSKEY_ERROR_MESSAGE)
+
+        // This step's own IP slot and the password step's two email slots. The password
+        // step's IP slot stays: the address can change in between, and popping the new
+        // address's bucket twice would erase someone else's failed attempt.
+        adminUserRepository.findById(challenge.adminId)?.let { admin ->
+            throttleTiers(ip, admin.email).forEach { rateLimiter.releaseMostRecent(admin.id, it.key) }
+        }
+        respondSignedIn()
+    }
+
+    /**
+     * The end both second factors share: [signIn] opens the session in its own
+     * transaction with the INSERT it is handed, then the cookie and the audit row
+     * follow. False = refused, with the reason audited.
+     *
+     * Fresh session token; CSRF derived deterministically from it (per
+     * HashUtil.deriveCsrfFromSessionToken — see design.md D6 + HashUtil rationale).
+     */
+    private fun io.ktor.server.routing.RoutingContext.openSession(
+        adminId: UUID,
+        method: SecondFactor,
+        ip: String,
+        userAgent: String?,
+        signIn: (insertSession: (Connection) -> UUID) -> SignInOutcome,
+    ): Boolean {
+        val now = clockSource()
+        val expiresAt = now.plus(sessionLifetime)
+        val sessionToken = tokenGenerator()
+        val csrfToken = HashUtil.deriveCsrfFromSessionToken(sessionToken, csrfHmacKeyProvider())
+        val outcome =
+            signIn { conn ->
+                sessionRepository.insert(
+                    conn,
+                    adminId = adminId,
+                    sessionTokenHash = HashUtil.sha256Hex(sessionToken),
+                    csrfTokenHash = HashUtil.sha256Hex(csrfToken),
+                    ip = ip,
+                    userAgent = userAgent,
+                    expiresAt = expiresAt,
+                )
+            }
+        return when (outcome) {
+            is SignInOutcome.Refused -> {
+                auditLogger.logFailure(adminId, outcome.reason, ip, userAgent)
+                false
+            }
+            is SignInOutcome.SignedIn -> {
+                call.response.cookies.append(
+                    buildSessionCookie(
+                        value = sessionToken,
+                        maxAgeSeconds = sessionLifetime.seconds.toInt(),
+                    ),
+                )
+                auditLogger.logSuccess(
+                    adminId = adminId,
+                    sessionId = outcome.sessionId,
+                    method = method,
+                    expiresAt = expiresAt,
+                    lastActiveAt = now,
+                    ip = ip,
+                    userAgent = userAgent,
+                )
+                true
+            }
+        }
+    }
+
+    /**
+     * Dual-mode navigation on success:
+     *  - HTMX-driven submit (HX-Request: true) → 200 + HX-Redirect, the
+     *    canonical HTMX redirect (HTMX reads the header + full-reloads).
+     *  - Plain browser form POST (no HX-Request) → 303 See Other +
+     *    Location, the standard POST-redirect-GET. HX-Redirect is an
+     *    HTMX-only header a plain browser ignores, so without this a
+     *    real browser login would land on a blank 200 body despite the
+     *    cookie being set. login.peb is a plain form (progressive
+     *    enhancement: login works without JS), so the 303 path is the
+     *    normal one; the HX-Redirect path serves any future hx-post.
+     */
+    private suspend fun io.ktor.server.routing.RoutingContext.respondSignedIn() {
         if (call.request.headers[HX_REQUEST_HEADER] == "true") {
             call.response.header(HX_REDIRECT_HEADER, "/admin/")
             call.respond(HttpStatusCode.OK)
@@ -310,12 +435,23 @@ class AdminLoginRoutes(
         }
     }
 
-    private suspend fun io.ktor.server.routing.RoutingContext.renderError() {
+    /**
+     * 403 when the browser says another site sent this POST, so a page elsewhere cannot
+     * sign a visitor into an account of its choosing. These two POSTs have no CSRF token
+     * to check, since no session exists yet. Clients without the header are served.
+     */
+    private suspend fun io.ktor.server.routing.RoutingContext.refusedAsCrossSite(): Boolean {
+        val crossSite = call.request.headers[SEC_FETCH_SITE_HEADER] in OTHER_SITES
+        if (crossSite) call.respond(HttpStatusCode.Forbidden)
+        return crossSite
+    }
+
+    private suspend fun io.ktor.server.routing.RoutingContext.renderError(message: String = GENERIC_ERROR_MESSAGE) {
         call.respond(
             HttpStatusCode.OK,
             PebbleContent(
                 "login.peb",
-                model = mapOf<String, Any>("errorMessage" to GENERIC_ERROR_MESSAGE),
+                model = mapOf<String, Any>("errorMessage" to message),
             ),
         )
     }
@@ -330,13 +466,17 @@ class AdminLoginRoutes(
         ip: String,
         email: String,
     ): List<Tier> {
-        val hashedIp = rateLimitIpHash(ip)
         val emailHash = AdminAuditLogger.sha256Base64Url(email)
         return listOf(
-            Tier(AXIS_IP, "{scope:rate_admin_login}:{ip:$hashedIp}", IP_CAP, BURST_WINDOW),
+            ipTier(ip),
             Tier(AXIS_EMAIL, "{scope:rate_admin_login}:{email:$emailHash}", EMAIL_CAP, BURST_WINDOW),
             Tier(AXIS_EMAIL_LOCKOUT, "{scope:rate_admin_login_lockout}:{email:$emailHash}", LOCKOUT_CAP, LOCKOUT_WINDOW),
         )
+    }
+
+    private fun ipTier(ip: String): Tier {
+        val hashedIp = rateLimitIpHash(ip)
+        return Tier(AXIS_IP, "{scope:rate_admin_login}:{ip:$hashedIp}", IP_CAP, BURST_WINDOW)
     }
 
     /**
@@ -355,7 +495,7 @@ class AdminLoginRoutes(
     /** 429 + `Retry-After` + the login page with the throttle banner; WARN-logged, no audit row. */
     private suspend fun io.ktor.server.routing.RoutingContext.respondThrottled(
         throttle: Throttle,
-        email: String,
+        email: String?,
         ip: String,
         userAgent: String?,
     ) {
@@ -387,9 +527,14 @@ class AdminLoginRoutes(
         const val FORM_EMAIL = "email"
         const val FORM_PASSWORD = "password"
         const val FORM_TOTP = "totp"
+        const val FORM_CHALLENGE_ID = "challenge_id"
+        const val FORM_CREDENTIAL = "credential"
         const val HX_REQUEST_HEADER = "HX-Request"
         const val HX_REDIRECT_HEADER = "HX-Redirect"
         const val GENERIC_ERROR_MESSAGE = "Email, password, or code is incorrect."
+        const val PASSKEY_ERROR_MESSAGE = "Passkey sign-in failed or expired. Sign in again."
+        private const val SEC_FETCH_SITE_HEADER = "Sec-Fetch-Site"
+        private val OTHER_SITES = setOf("cross-site", "same-site")
 
         /** Max accepted length for a login form field (generous vs RFC 5321's
          *  320-char email cap); oversized fields are 400-rejected pre-DB. */

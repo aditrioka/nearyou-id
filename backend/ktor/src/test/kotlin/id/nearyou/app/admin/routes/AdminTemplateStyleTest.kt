@@ -58,6 +58,15 @@ class AdminTemplateStyleTest : StringSpec({
             .shouldBeEmpty()
     }
 
+    "every table sits in the scroll wrapper" {
+        // admin.css gives table.tbl a minimum width on a narrow window; without the
+        // wrapper its last column, the action buttons, is cut off.
+        templates
+            .filter { UNWRAPPED_TABLE.containsMatchIn(it.readText()) }
+            .map { it.name }
+            .shouldBeEmpty()
+    }
+
     "every frame-family class used by an admin template has an admin.css rule" {
         templates
             .flatMap { f ->
@@ -78,6 +87,8 @@ private val CLASS_ATTR = Regex("""class="([^"]*)"""")
 private val PEBBLE_TAG = Regex("""\{%.*?%}|\{\{.*?}}""")
 private val CSS_COMMENT = Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL)
 private val CSS_CLASS = Regex("""\.([a-zA-Z][\w-]*)""")
+
+private val UNWRAPPED_TABLE = Regex("""(?<!<div class="tbl-wrap">\s{0,40})<table class="tbl""")
 
 private val BANNER_WITHOUT_GLYPH = Regex("""<div class="banner[^"]*">(?!\s*\{\{\s*icon\()""")
 

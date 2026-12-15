@@ -75,5 +75,5 @@ Key cross-references for topics spanning multiple files:
 - **Month N**: Calendar month post Public Launch (Month 1 = Public Launch month).
 - **Pre-swap period**: Month 1 through Month 14, before the chat realtime swap from Supabase Broadcast to Ktor WebSocket + Redis Streams.
 - **Post-swap**: Month 15+.
-- **Solo admin period**: Period before the second admin hire. Authentication = email + password + TOTP mandatory.
-- **Multi-admin period**: From the second admin onward. WebAuthn mandatory.
+- **Solo admin period**: Period before the second admin hire. Authentication = email + password + passkey (TOTP until the first passkey is registered).
+- **Multi-admin period**: From the second admin onward. Same sign-in: in production a passkey is mandatory for every admin, from the first.

@@ -75,7 +75,7 @@ class AdminPanelScaffoldAuthTest : StringSpec({
             body shouldContain "data-icon=\"article\""
             body shouldContain "data-icon=\"download\""
             body shouldContain "data-icon=\"redeem\""
-            // EXACTLY seventeen nav items, under their six group headings (each
+            // EXACTLY eighteen nav items, under their six group headings (each
             // item's owning capability in parentheses):
             // - Moderasi: Dashboard (admin-operational-dashboard), Reports
             //   (admin-report-queue), Moderation queue (admin-moderation-queue),
@@ -92,8 +92,9 @@ class AdminPanelScaffoldAuthTest : StringSpec({
             //   usernames (admin-reserved-usernames-editor), Username oversight
             //   (admin-premium-username-oversight).
             // - Sistem: Audit log (admin-actions-log-viewer); Admin accounts
-            //   (admin-account-management) for owners only.
-            Regex("class=\"nitem").findAll(body).count() shouldBe 17
+            //   (admin-account-management) for owners only; Account security
+            //   (admin-account-security).
+            Regex("class=\"nitem").findAll(body).count() shouldBe 18
             body shouldNotContain "href=\"/admin/admin-accounts\""
             body shouldContain "Moderasi"
             body shouldContain "Anti-abuse &amp; keamanan"
@@ -129,7 +130,7 @@ class AdminPanelScaffoldAuthTest : StringSpec({
         }
     }
 
-    "Admin accounts nav item renders for owners only" {
+    "Admin accounts nav item renders for owners only, Account security last for every role" {
         for (role in listOf("owner", "admin", "moderator", "read_only")) {
             val admin = AdminAuthTestSupport.seedAdmin(dataSource, role = role).also { seeded.add(it.id) }
             val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
@@ -137,11 +138,13 @@ class AdminPanelScaffoldAuthTest : StringSpec({
                 val body =
                     client.get("/admin/") { header(HttpHeaders.Cookie, "${AdminAuthProvider.COOKIE_NAME}=$token") }.bodyAsText()
                 withClue(role) {
+                    val last = body.substringAfterLast("class=\"nitem")
+                    last shouldContain "href=\"/admin/security\"><svg class=\"ic\" data-icon=\"security\""
                     if (role == "owner") {
-                        Regex("class=\"nitem").findAll(body).count() shouldBe 18
+                        Regex("class=\"nitem").findAll(body).count() shouldBe 19
                         body shouldContain "href=\"/admin/admin-accounts\"><svg class=\"ic\" data-icon=\"key\""
                     } else {
-                        Regex("class=\"nitem").findAll(body).count() shouldBe 17
+                        Regex("class=\"nitem").findAll(body).count() shouldBe 18
                         body shouldNotContain "href=\"/admin/admin-accounts\""
                     }
                 }

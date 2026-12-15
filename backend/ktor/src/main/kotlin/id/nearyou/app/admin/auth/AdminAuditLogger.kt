@@ -22,7 +22,8 @@ import javax.sql.DataSource
  * cookie, and writes audit row":
  *
  *  - Successful login          → INSERT admin_actions_log (action_type=admin_login_success)
- *  - Failed login (matched)    → INSERT admin_actions_log (action_type=admin_login_failure, reason=∈{password_mismatch, totp_mismatch, inactive_admin, totp_secret_missing})
+ *  - Failed login (matched)    → INSERT admin_actions_log (action_type=admin_login_failure, reason=∈{password_mismatch, totp_mismatch, inactive_admin, totp_secret_missing, passkey_failed, passkey_unavailable})
+ *  - Password ok, passkey next → INSERT admin_actions_log (action_type=admin_login_passkey_pending)
  *  - Email-not-found attempt   → structured INFO log line at application logger (NOT admin_actions_log; V16 schema's admin_id NOT NULL forbids unowned rows — see D14)
  *  - Logout                    → INSERT admin_actions_log (action_type=admin_logout)
  *  - CSRF violation            → INSERT admin_actions_log (action_type=admin_csrf_violation, target_type='csrf', reason=∈{missing_token, header_mismatch, form_field_mismatch})
@@ -41,6 +42,7 @@ class AdminAuditLogger(
     fun logSuccess(
         adminId: UUID,
         sessionId: UUID,
+        method: SecondFactor,
         expiresAt: Instant,
         lastActiveAt: Instant,
         ip: String,
@@ -51,6 +53,7 @@ class AdminAuditLogger(
                 put("session_id", JsonPrimitive(sessionId.toString()))
                 put("expires_at", JsonPrimitive(expiresAt.toString()))
                 put("last_active_at", JsonPrimitive(lastActiveAt.toString()))
+                put("method", JsonPrimitive(method.code))
             }
         insert(
             actionType = "admin_login_success",
@@ -81,6 +84,41 @@ class AdminAuditLogger(
             afterState = null,
             ip = ip,
             userAgent = userAgent,
+        )
+    }
+
+    /**
+     * A correct password for an account with a passkey: neither a success nor a
+     * failure yet. Written so a leaked password stays visible when nobody completes
+     * the passkey step.
+     */
+    fun logPasskeyPending(
+        adminId: UUID,
+        ip: String,
+        userAgent: String?,
+    ) {
+        insert(
+            actionType = "admin_login_passkey_pending",
+            adminId = adminId,
+            targetType = null,
+            targetId = null,
+            reason = null,
+            beforeState = null,
+            afterState = null,
+            ip = ip,
+            userAgent = userAgent,
+        )
+    }
+
+    /** A passkey step whose challenge is unknown, expired or used: no admin actor, so no audit row (design D14). */
+    fun logPasskeyChallengeInvalid(
+        ip: String,
+        userAgent: String?,
+    ) {
+        log.info(
+            "event=admin_login_passkey_challenge_invalid ip={} user_agent={}",
+            logQuoted(ip),
+            logQuoted(userAgent.orEmpty()),
         )
     }
 
@@ -117,10 +155,11 @@ class AdminAuditLogger(
      * email-not-found line so the two correlate; never the plaintext email, password
      * or TOTP. One line per throttled request (ponytail: ~300 B each; sample or
      * first-per-window suppress if a flood ever makes the log volume matter).
+     * The passkey step carries no email: its line has an empty `email_hash`.
      */
     fun logLoginThrottled(
         axis: String,
-        submittedEmail: String,
+        submittedEmail: String?,
         ip: String,
         userAgent: String?,
         retryAfterSeconds: Long,
@@ -128,7 +167,7 @@ class AdminAuditLogger(
         log.warn(
             "event=admin_login_throttled axis={} email_hash={} ip={} user_agent={} retry_after_s={}",
             axis,
-            sha256Base64Url(submittedEmail),
+            submittedEmail?.let(::sha256Base64Url).orEmpty(),
             logQuoted(ip),
             logQuoted(userAgent.orEmpty()),
             retryAfterSeconds,
@@ -1157,12 +1196,12 @@ class AdminAuditLogger(
 
     /**
      * Audit row for an admin-account action (`admin-account-management`): create,
-     * enrollment re-issue, deactivate, reactivate, role change — and enrollment
-     * completion, whose actor ([adminId]) is the enrolling account itself. Joins the
+     * enrollment re-issue, deactivate, reactivate, role change, sign-in reset, sign-out
+     * everywhere — and enrollment completion, whose actor ([adminId]) is the enrolling account itself. Joins the
      * caller's [conn] so the row commits with the `admin_users` / `admin_sessions`
      * writes. `targetType = 'admin_user'`, `targetId` = the account UUID. The
      * states carry only `{email, display_name, role, is_active}` subsets plus
-     * `sessions_revoked` / `enrollment_expires_at` — never a password, hash, TOTP
+     * `sessions_revoked` / `passkeys_removed` / `enrollment_expires_at` — never a password, hash, TOTP
      * secret, enrollment token or token hash (the callers build them; design D13).
      */
     fun logAdminAccountAction(
@@ -1181,6 +1220,36 @@ class AdminAuditLogger(
             adminId = adminId,
             targetType = "admin_user",
             targetId = targetAdminId.toString(),
+            reason = null,
+            beforeState = beforeState,
+            afterState = afterState,
+            ip = ip,
+            userAgent = userAgent,
+        )
+    }
+
+    /**
+     * Audit row for an admin's change to their own sign-in (`admin-account-security`):
+     * passkey registered / removed, own session revoked. Joins the caller's [conn].
+     * [targetId] is the row's UUID and the states carry only the passkey's label and a
+     * session count: never a credential id, public key, challenge or token.
+     */
+    fun logAccountSecurityAction(
+        conn: Connection,
+        action: AccountSecurityAction,
+        adminId: UUID,
+        targetId: UUID,
+        beforeState: JsonElement?,
+        afterState: JsonElement?,
+        ip: String,
+        userAgent: String?,
+    ) {
+        insertWithConnection(
+            conn = conn,
+            actionType = action.code,
+            adminId = adminId,
+            targetType = action.targetType,
+            targetId = targetId.toString(),
             reason = null,
             beforeState = beforeState,
             afterState = afterState,
@@ -1280,6 +1349,14 @@ class AdminAuditLogger(
         TOTP_MISMATCH("totp_mismatch"),
         INACTIVE_ADMIN("inactive_admin"),
         TOTP_SECRET_MISSING("totp_secret_missing"),
+        PASSKEY_FAILED("passkey_failed"),
+        PASSKEY_UNAVAILABLE("passkey_unavailable"),
+    }
+
+    /** `after_state.method` of `admin_login_success`. */
+    enum class SecondFactor(val code: String) {
+        TOTP("totp"),
+        PASSKEY("passkey"),
     }
 
     /** `admin_actions_log.action_type` values of `admin-account-management`. */
@@ -1289,7 +1366,16 @@ class AdminAuditLogger(
         DEACTIVATED("admin_account_deactivated"),
         REACTIVATED("admin_account_reactivated"),
         ROLE_CHANGED("admin_account_role_changed"),
+        SIGN_IN_RESET("admin_account_sign_in_reset"),
+        SESSIONS_REVOKED("admin_account_sessions_revoked"),
         ENROLLED("admin_account_enrolled"),
+    }
+
+    /** `admin_actions_log.action_type` + `target_type` values of `admin-account-security`. */
+    enum class AccountSecurityAction(val code: String, val targetType: String) {
+        PASSKEY_REGISTERED("admin_passkey_registered", "admin_passkey"),
+        PASSKEY_REMOVED("admin_passkey_removed", "admin_passkey"),
+        SESSION_REVOKED("admin_session_revoked", "admin_session"),
     }
 
     enum class CsrfViolationReason(val code: String) {
