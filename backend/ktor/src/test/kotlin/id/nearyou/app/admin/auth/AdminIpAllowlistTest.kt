@@ -138,7 +138,7 @@ class AdminIpAllowlistTest : StringSpec({
         for (surface in listOf("admin", "csamWebhookRoutes")) {
             withClue(surface) {
                 src.substringAfter("\n    $surface(\n", missingDelimiterValue = "").substringBefore("\n    )\n") shouldContain
-                    "\n        ipAllowlist = adminIpAllowlist,\n"
+                    "\n        ipAllowlist = adminIpAllowlist,"
             }
         }
         Regex(
