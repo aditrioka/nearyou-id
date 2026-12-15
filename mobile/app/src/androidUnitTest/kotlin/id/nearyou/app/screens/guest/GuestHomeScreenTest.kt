@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeDown
@@ -90,7 +92,8 @@ class GuestHomeScreenTest {
 
     /** Every account-only collaborator the composition asked for; asking is already the defect. */
     private val resolved = mutableListOf<String>()
-    private var backStack: List<NavKey> = emptyList()
+    private var liveBackStack: List<NavKey> = emptyList()
+    private val backStack get() = liveBackStack.toList()
 
     private fun installKoin() {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
@@ -122,7 +125,7 @@ class GuestHomeScreenTest {
     private fun onGuestHome(block: ComposeUiTest.() -> Unit) {
         installKoin()
         runComposeUiTest {
-            setContent { KoinContext { TestNavHost(GuestHomeRoute, onBackStack = { backStack = it.toList() }) } }
+            setContent { KoinContext { TestNavHost(GuestHomeRoute, onBackStack = { liveBackStack = it }) } }
             waitForIdle()
             block()
         }
@@ -133,8 +136,13 @@ class GuestHomeScreenTest {
         onNodeWithText("Beranda").assertIsSelected()
     }
 
-    private fun ComposeUiTest.assertLoginOpensSignIn(button: SemanticsNodeInteraction) {
-        button.performClick()
+    /**
+     * Presses a button in the sheet. Robolectric never delivers a simulated touch to the window of a
+     * `ModalBottomSheet`, so this runs the click action; the device run covers the touch.
+     */
+    private fun ComposeUiTest.pressInSheet(text: String) = onNodeWithText(text).performSemanticsAction(SemanticsActions.OnClick)
+
+    private fun ComposeUiTest.assertSignInOpened() {
         waitForIdle()
         onNodeWithText(SIGNIN_CTA).assertExists()
         assertEquals(listOf(GuestHomeRoute, SignInRoute), backStack)
@@ -185,7 +193,7 @@ class GuestHomeScreenTest {
                 trigger().performClick()
                 waitForIdle()
                 onNodeWithText(title).assertExists()
-                onNodeWithText(LATER).performClick()
+                pressInSheet(LATER)
                 waitForIdle()
                 onNodeWithText(title).assertDoesNotExist()
                 assertGlobalAndBerandaSelected()
@@ -203,7 +211,7 @@ class GuestHomeScreenTest {
             val top = topOf("Postingan nomor 7")
             val closings: List<() -> Unit> =
                 listOf(
-                    { onNodeWithText(LATER).performClick() },
+                    { pressInSheet(LATER) },
                     // The sheet is its own window, so the system back goes to its dispatcher.
                     { runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() } },
                 )
@@ -225,7 +233,8 @@ class GuestHomeScreenTest {
         onGuestHome {
             onNodeWithContentDescription("Posting").performClick()
             waitForIdle()
-            assertLoginOpensSignIn(onNodeWithText(LOGIN))
+            pressInSheet(LOGIN)
+            assertSignInOpened()
 
             onNodeWithContentDescription("Kembali").performClick()
             waitForIdle()
@@ -239,7 +248,8 @@ class GuestHomeScreenTest {
     fun endOfFeedButton_opensSignIn() =
         onGuestHome {
             onNodeWithTag(GUEST_FEED_LIST_TAG).performScrollToNode(hasText(LOGIN_FOR_MORE))
-            assertLoginOpensSignIn(onNodeWithText(LOGIN_FOR_MORE))
+            onNodeWithText(LOGIN_FOR_MORE).performClick()
+            assertSignInOpened()
         }
 
     private fun assertStateOffersLogin(
@@ -251,7 +261,8 @@ class GuestHomeScreenTest {
         onGuestHome {
             onNodeWithText(message).assertExists()
             onAllNodesWithText(RETRY).assertCountEquals(if (retryable) 1 else 0)
-            assertLoginOpensSignIn(onNodeWithText(LOGIN))
+            onNodeWithText(LOGIN).performClick()
+            assertSignInOpened()
         }
     }
 

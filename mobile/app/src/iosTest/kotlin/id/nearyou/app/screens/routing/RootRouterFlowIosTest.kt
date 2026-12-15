@@ -29,7 +29,7 @@ import kotlin.test.assertEquals
 
 // "Beranda" (section_home) is on both homes, so each case also asserts the back stack.
 private const val HOME_MARKER = "Beranda"
-private const val GUEST_MARKER = "Login untuk lihat lebih banyak"
+private const val GUEST_MARKER = "Halo dari Global"
 
 /**
  * iOS counterpart to the Robolectric [RootRouterScreenTest] — the auth-gated start-destination
@@ -42,7 +42,8 @@ private const val GUEST_MARKER = "Login untuk lihat lebih banyak"
 @Suppress("DEPRECATION")
 @OptIn(ExperimentalTestApi::class)
 class RootRouterFlowIosTest {
-    private var backStack: List<NavKey> = emptyList()
+    private var liveBackStack: List<NavKey> = emptyList()
+    private val backStack get() = liveBackStack.toList()
 
     private fun installKoin(authFlow: AuthFlow) {
         startFlowTestKoin(
@@ -83,7 +84,7 @@ class RootRouterFlowIosTest {
     fun authenticated_routesToHome() {
         installKoin(FakeAuthFlow(authenticated = true))
         runComposeUiTest {
-            setContent { KoinContext { TestNavHost(RootRoute, onBackStack = { backStack = it.toList() }) } }
+            setContent { KoinContext { TestNavHost(RootRoute, onBackStack = { liveBackStack = it }) } }
             waitUntil(timeoutMillis = 5_000) {
                 onAllNodesWithText(HOME_MARKER).fetchSemanticsNodes().isNotEmpty()
             }
@@ -96,11 +97,11 @@ class RootRouterFlowIosTest {
     fun unauthenticated_routesToGuestHome() {
         installKoin(FakeAuthFlow(authenticated = false))
         runComposeUiTest {
-            setContent { KoinContext { TestNavHost(RootRoute, onBackStack = { backStack = it.toList() }) } }
-            waitUntil(timeoutMillis = 5_000) { backStack == listOf<NavKey>(GuestHomeRoute) }
+            setContent { KoinContext { TestNavHost(RootRoute, onBackStack = { liveBackStack = it }) } }
             waitUntil(timeoutMillis = 5_000) {
                 onAllNodesWithText(GUEST_MARKER).fetchSemanticsNodes().isNotEmpty()
             }
+            assertEquals(listOf<NavKey>(GuestHomeRoute), backStack)
         }
     }
 }

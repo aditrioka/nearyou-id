@@ -43,7 +43,7 @@ class GuestHomeFlowIosTest {
             },
         )
         runComposeUiTest {
-            setContent { KoinContext { TestNavHost(GuestHomeRoute, onBackStack = { backStack = it.toList() }) } }
+            setContent { KoinContext { TestNavHost(GuestHomeRoute, onBackStack = { backStack = it }) } }
             waitForIdle()
             onNodeWithText("Halo dari Global").performClick()
             waitForIdle()

@@ -1,5 +1,6 @@
 package id.nearyou.app.screens.routing
 
+import android.os.Looper
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsOff
@@ -53,6 +54,7 @@ import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -65,7 +67,7 @@ import kotlin.test.assertNull
 // — robust across the feed's gate/loading/empty states (the redundant Nearby header is removed).
 private const val HOME_MARKER = "Beranda"
 private const val SIGNIN_MARKER = "Masuk dengan Google" // SignInScreen CTA — unique to SignIn
-private const val GUEST_MARKER = "Login untuk lihat lebih banyak" // the guest feed's button — unique to the guest home
+private const val GUEST_MARKER = "Halo dari Global" // the guest feed's fake post
 private const val BACK_DESC = "Kembali" // BackNavigationIcon (cta_back)
 private const val CONSENT_MARKER = "Simpan & lanjutkan" // ConsentScreen CTA (consent_cta_continue)
 private const val LOGO_DESC = "NearYouID" // brand-logo contentDescription (app_name)
@@ -89,7 +91,8 @@ private const val LOGO_DESC = "NearYouID" // brand-logo contentDescription (app_
 @OptIn(ExperimentalTestApi::class)
 class RootRouterScreenTest {
     // "Beranda" is on both homes, so the guest-home cases assert the back stack.
-    private var backStack: List<NavKey> = emptyList()
+    private var liveBackStack: List<NavKey> = emptyList()
+    private val backStack get() = liveBackStack.toList()
 
     private fun installKoin(
         authFlow: AuthFlow,
@@ -200,11 +203,18 @@ class RootRouterScreenTest {
     }
 
     private fun ComposeUiTest.hostRouter(vararg start: NavKey) {
-        setContent { KoinContext { TestNavHost(*start, onBackStack = { backStack = it.toList() }) } }
+        setContent { KoinContext { TestNavHost(*start, onBackStack = { liveBackStack = it }) } }
     }
 
     private fun ComposeUiTest.waitForText(text: String) =
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+
+    // A wait on plain state has to run the main looper itself (docs/11 § 2.7).
+    private fun ComposeUiTest.waitForBackStack(only: NavKey) =
+        waitUntil(timeoutMillis = 5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            backStack == listOf(only)
+        }
 
     // 6.8b + 6.8f — unauthenticated (incl. post-Banned restart: store cleared ⇒ read()==null
     // ⇒ isAuthenticated()==false) routes to the guest home. The empty consent store shows that this branch
@@ -226,7 +236,7 @@ class RootRouterScreenTest {
         installKoin(FakeAuthFlow(authenticated = true))
         runComposeUiTest {
             hostRouter(GuestHomeRoute)
-            waitUntil(timeoutMillis = 5_000) { backStack == listOf<NavKey>(HomeRoute) }
+            waitForBackStack(HomeRoute)
         }
     }
 
@@ -242,7 +252,7 @@ class RootRouterScreenTest {
             waitUntil(timeoutMillis = 5_000) { authFlow.signInInvocationCount == 1 }
             authFlow.authenticated = true
             onNodeWithContentDescription(BACK_DESC).performClick()
-            waitUntil(timeoutMillis = 5_000) { backStack == listOf<NavKey>(HomeRoute) }
+            waitForBackStack(HomeRoute)
         }
     }
 
@@ -279,7 +289,7 @@ class RootRouterScreenTest {
         installKoin(FakeAuthFlow(authenticated = false))
         runComposeUiTest {
             hostRouter(GuestHomeRoute, SignInRoute, AgeGateRoute)
-            waitUntil(timeoutMillis = 5_000) { backStack == listOf<NavKey>(SignInRoute) }
+            waitForBackStack(SignInRoute)
             waitForText(SIGNIN_MARKER)
             onNodeWithContentDescription(BACK_DESC).assertDoesNotExist()
         }
