@@ -44,18 +44,18 @@
 
 ## 7. Docs
 
-- [ ] 7.1 `docs/05`: § Admin Users Schema (passkey rule replaces the guard), § Admin Session Cookie + WebAuthn (ceremonies, claim-before-verify, two providers), rate-limit table (passkey step)
-- [ ] 7.2 `docs/07`: Account security in Core Features, Admin Accounts bullet, login throttle, the Cache-Control bullet (seven routes outside the gate), Layer 2 (no TOTP once a passkey exists, guard removed); `docs/08` Phase 3.5 item 4 shipped and the replay-test line; `docs/09` `webauthn4j-core` row; `docs/11` § 3.6 second provider
-- [ ] 7.3 `docs/10`: `ADMIN_WEBAUTHN_ORIGIN` for production and the order of first sign-in
+- [x] 7.1 `docs/05`: § Admin Users Schema (passkey rule replaces the guard), § Admin Session Cookie + WebAuthn (ceremonies, claim-before-verify, two providers), rate-limit table (passkey step)
+- [x] 7.2 `docs/07`: Account security in Core Features, Admin Accounts bullet, login throttle, the Cache-Control bullet (seven routes outside the gate), Layer 2 (no TOTP once a passkey exists, guard removed); `docs/08` Phase 3.5 item 4 shipped and the replay-test line; `docs/09` `webauthn4j-core` row; `docs/11` § 3.6 second provider
+- [x] 7.3 `docs/10`: `ADMIN_WEBAUTHN_ORIGIN` for production and the order of first sign-in
 - [x] 7.4 `dev/scripts/admin-bootstrap/README.md`: last-owner recovery SQL (passkeys, flag, sessions, audit row in one transaction); remove the production note
-- [ ] 7.5 Mockup board frame 14 as built (+ frame 1 hint, frame 24 controls and guard caption), tag "Sudah ada"; `dev/mockups/README.md`; frame counts in `CLAUDE.md` and `openspec/project.md`
+- [x] 7.5 Mockup board frame 14 as built (+ frame 1 hint, frame 24 controls and guard caption), tag "Sudah ada"; `dev/mockups/README.md`; frame counts in `CLAUDE.md` and `openspec/project.md`
 - [ ] 7.6 At archive, update the Purpose text of `admin-login` and `admin-account-management` (a delta cannot)
 
 ## 8. Verification and delivery
 
 - [ ] 8.1 Gate after the hub's go, on fresh containers as `main_app`: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :backend:ktor:installDist -Dkotest.tags='!network' --no-daemon`
 - [ ] 8.2 Local E2E in slot B with a virtual authenticator in Chrome: register, sign in with passkey, second passkey, remove, revoke, owner reset through the new link, sign-out-everywhere, production restriction, cancelled prompt, Back after a passkey sign-in and reload of the passkey page, both tables on a narrow window, browser without the WebAuthn JSON methods; before/after evidence outside the repo
-- [ ] 8.3 Four-lens review, at most two sub-agents at once; `Review findings applied` in the PR body
+- [x] 8.3 Four-lens review, at most two sub-agents at once; `Review findings applied` in the PR body
 - [ ] 8.4 Staging branch deploy in the hub's slot; smoke the page, session list and revoke with the staging smoke admin
 - [ ] 8.5 **Human-required:** the operator registers and uses a passkey on staging in their own browser, from the written steps
 - [ ] 8.6 `/opsx:archive`, CI green, close #707 from the PR body, report `ready <SHA>` to the hub (no merge)

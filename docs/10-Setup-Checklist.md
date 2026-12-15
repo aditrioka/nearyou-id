@@ -373,6 +373,8 @@ Semua masuk GCP Secret Manager dengan namespace `prod-*` dan `staging-*`. **Sing
 - [x] (done 2026-05-29, task 1.5) Both slots grant `secretAccessor` to Cloud Run runtime SA. **Operational — not part of the change PR.** Run the bootstrap script (default = both staging slots).
 - [x] **Staging-test admin row** (done 2026-05-29, task 1.8) — provision via `dev/scripts/admin-bootstrap/admin-bootstrap.sh` for the pre-archive smoke (`dev/scripts/smoke-admin-login-argon2-totp.sh`); store the staging-test email + password + base32 TOTP secret in the operator's password manager — NOT in this repo / PR
 - [ ] `admin-totp-secret-aes-key` + `admin-csrf-hmac-key` (production, unprefixed) — **deferred to the production-bootstrap milestone**. Run once per slot: `PROJECT_OVERRIDE=nearyou-production SLOT_OVERRIDE=admin-totp-secret-aes-key RUNTIME_SA_OVERRIDE=<prod-sa> dev/scripts/admin-totp-key-bootstrap.sh` (then again with `SLOT_OVERRIDE=admin-csrf-hmac-key`).
+- [ ] `ADMIN_WEBAUTHN_ORIGIN=https://admin.nearyou.id` (production, plain env var, not a secret) — set it in the first production deploy, exactly as admins type it: `https`, lower case, no trailing slash. Without it nobody can register the passkey that production requires, so the panel stays limited to Account security. Staging is set in `deploy-staging.yml`
+- [ ] First production sign-in, in this order: deploy with `ADMIN_WEBAUTHN_ORIGIN` → the first owner signs in with password + TOTP → registers **two** passkeys under Account security → creates the other admins
 
 ---
 

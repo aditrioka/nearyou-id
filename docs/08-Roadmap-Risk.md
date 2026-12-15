@@ -202,7 +202,7 @@ KMP code is ~70% shared; iOS incremental ~1.3-1.5x.
 
 1. Ktor + HTMX admin panel (uses `admin-app-db-connection-string` from GCP Secret Manager, scoped role)
 2. Admin panel deployment: IAP primary OR Cloud Armor + VPN fallback (per Pre-Phase 1 decision), subdomain `admin.nearyou.id`
-3. Admin login via `admin_users` + Argon2id password + TOTP mandatory (solo admin period)
+3. Admin login via `admin_users` + Argon2id password + TOTP (until the account has a passkey, item 4)
 4. WebAuthn (passkey) sign-in — **SHIPPED** (`admin-account-security-passkeys`): password, then passkey, once an account has one. Outside local and staging, an admin without a passkey reaches only Account security and Logout.
 5. Admin session management via `admin_sessions` with 30-minute idle timeout
 6. Hard delete worker (Cloud Scheduler calls `/internal/account-hard-delete-worker` OIDC-authed) + **deletion log write to R2**; consumes `deletion_requests` _(SHIPPED as `account-hard-delete-worker`; the `/internal/cleanup` name is now the `scheduled-retention-cleanup` retention sweeps)_
@@ -439,7 +439,7 @@ Go live on **Play Store** (Android-first, 2026-10-03); the App Store release fol
 | Cloud Run cold start | First request slow | Monitor P99, min-instance post-swap |
 | Supabase JWT secret leak | Auth bypass | Incident rotation runbook, TTL 1 hour, anomaly detection |
 | Cross-cloud latency misses p95 target | Degraded UX | Plan B Day 1 (CTE batching mandatory, Neon/Railway migration scaffolded) |
-| Admin account compromise via TOTP phishing | Mass abuse | WebAuthn mandatory before second admin, YubiKey is trivially cheap |
+| Admin account compromise via TOTP phishing | Mass abuse | Passkey mandatory for every production admin (shipped, `admin-account-security-passkeys`), YubiKey is trivially cheap |
 | Play Integrity quota exceeded (>10k verdicts/day default) | Signup blocked | Pre-Phase 1 request for 100k/day quota increase, monitor, judicious use pattern |
 | CF Images delivery escalation | Budget miss | Variant reduction + stricter lazy-load from Phase 4 |
 | CF Images custom subdomain URL structure unverified | Delivery broken at launch | Pre-Phase 1 verification; fallback to standard `imagedelivery.net` hostname |
