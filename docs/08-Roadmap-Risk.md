@@ -39,7 +39,7 @@ Development phases, dev tooling with CI lint rules, risk register. Related files
 29. RLS policy setup on `realtime.messages` with **regex-guarded `split_part` pattern** + mandatory test cases (including malformed/SQL-injection topics)
 30. **RevenueCat webhook secrets generated** (bearer + optional HMAC) in GCP Secret Manager
 31. Abstraction layer scaffolding (`:core:domain`, `:core:data`, `:shared:distance`, `:shared:resources`, `:infra:*` modules including `:infra:attestation`, `:infra:otel`, `:infra:sentry`, `:infra:amplitude`, `:infra:resend`, `:infra:remote-config`, `:infra:postgres-neon` backup path)
-32. R2 backup bucket `nearyou-backups` + deletion-log object prefix `deletion-log/` + Cloud Run Jobs project scaffold (backup + migration, not a Ktor endpoint)
+32. R2 backup bucket `nearyou-backups-prod` + deletion-log object prefix `deletion-log/` + Cloud Run Jobs project scaffold (backup + migration, not a Ktor endpoint)
 33. **iOS `PrivacyInfo.xcprivacy` draft** with data types + Required Reasons API declarations
 34. **Staging environment bootstrap**:
     - Separate Supabase project `nearyou-staging` (Free tier)
@@ -48,7 +48,7 @@ Development phases, dev tooling with CI lint rules, risk register. Related files
     - Separate Firebase project `nearyou-staging` (FCM + Remote Config)
     - Separate RevenueCat sandbox environment
     - Subdomain DNS: `api-staging.nearyou.id`, `admin-staging.nearyou.id`, `img-staging.nearyou.id`
-    - GCP Secret Manager namespace migration: existing production secrets renamed to reflect implicit `prod-*` prefix going forward (or documented convention); new `staging-*` secret slots created for each category (`staging-ktor-rsa-private-key`, `staging-supabase-jwt-secret`, `staging-supabase-service-role-key`, `staging-revenuecat-webhook-secret`, `staging-jitter-secret`, `staging-age-private-key`, `staging-csam-archive-aes-key`, `staging-admin-app-db-connection-string`, `staging-firebase-admin-sa`, `staging-apns-key-p8`, `staging-resend-api-key`)
+    - GCP Secret Manager namespace migration: existing production secrets renamed to reflect implicit `prod-*` prefix going forward (or documented convention); new `staging-*` secret slots created for each category (`staging-ktor-rsa-private-key`, `staging-supabase-jwt-secret`, `staging-supabase-service-role-key`, `staging-revenuecat-webhook-secret`, `staging-jitter-secret`, `staging-backup-age-private-key`, `staging-csam-archive-aes-key`, `staging-admin-app-db-connection-string`, `staging-firebase-admin-sa`, `staging-apns-key-p8`, `staging-resend-api-key`)
     - CI/CD branching rule: `main` branch auto-deploys staging; git tag `v*` deploys prod (manual approval gate)
     - Mobile build flavors wired: Android `staging` vs `production`, iOS `Staging` vs `Production` xcconfig schemes
     - Staging attestation default: `attestation_mode=off` in the staging Firebase Remote Config (QA accounts bypass enforcement)
@@ -408,7 +408,7 @@ Go live on **Play Store** (Android-first, 2026-10-03); the App Store release fol
 | CSAM scope miss (only CF CDN, not Images) | Legal + reputation | Serve via `img.nearyou.id` subdomain under CSAM-enabled zone; verify in Pre-Phase 1 |
 | Under-18 user signs up without gate | UU PDP + platform policy violation | Mandatory DOB input at signup + 18+ age gate + DB CHECK constraint + `rejected_identifiers` anti-bypass |
 | DOB-shop bypass (under-18 user retries with different DOB) | Under-18 user slips through | `rejected_identifiers` blocklist check pre-insert; only identifier hash stored, no DOB |
-| Backup restore re-introduces deleted PII | UU PDP breach | Append-only deletion log R2 + post-restore reconciliation mandatory; both shipped and exercised monthly (#534) |
+| Backup restore re-introduces deleted PII | UU PDP breach | Append-only deletion log R2 + post-restore reconciliation mandatory; both shipped (#534), exercised monthly once the jobs are provisioned |
 | `openssl enc` streams AES-GCM unsafely | Backup corruption or unverifiable integrity | Use `age` CLI (ChaCha20-Poly1305 AEAD) for stream encryption; `age` keypair managed in GCP Secret Manager |
 | CSAM archive metadata plaintext | PII leak if DB compromised | AES-256-GCM with `csam-archive-aes-key` from GCP Secret Manager; decrypt only via admin panel helper + audit log |
 | Redis Pub/Sub message loss | Unreliable chat post-swap | Redis Streams with consumer group + XAUTOCLAIM, not Pub/Sub |

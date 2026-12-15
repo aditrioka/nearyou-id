@@ -16,6 +16,18 @@ A standalone job (not an HTTP endpoint) SHALL dump the application schemas (`pub
 - **WHEN** one of the named schemas or extensions does not exist
 - **THEN** the job fails instead of storing an incomplete dump
 
+### Requirement: The decryption key is never replaced by accident
+
+The operator script SHALL create the private key once, in a Secret Manager slot that only the restore side can read, and SHALL tell the operator to keep a second copy outside Google Cloud. Running the script again MUST NOT change the key, because every earlier backup can be read with that key only. The script MUST NOT print the key, place it in a command line or write it to disk.
+
+#### Scenario: The script runs again
+- **WHEN** the operator runs the script while the key slot exists
+- **THEN** the slot keeps its version and no new key is created
+
+#### Scenario: The slot exists but cannot be seen
+- **WHEN** reading the slot fails, for example for lack of permission
+- **THEN** the script stops with an error and the key is unchanged
+
 ### Requirement: The backup role can read and nothing else
 
 The backup job SHALL connect as a dedicated login (`backup_app`) whose only privilege is membership in `pg_read_all_data`. It MUST NOT be able to write rows, run DDL, create roles or bypass row-level security. The operator script MUST NOT print its password, place it in a command line or write it to disk.
@@ -82,7 +94,7 @@ Error output MUST NOT contain row data.
 
 ### Requirement: The restore is exercised on a schedule and in CI
 
-A monthly job SHALL restore the newest backup into a throwaway database inside its own container, reconcile it, and run smoke checks (schema version, row counts, index validity, a spatial query). It MUST fail when the newest backup is older than 8 days. It MUST NOT hold a credential for any live database or one that can write to object storage. CI SHALL run the full cycle (migrate, back up, delete an account, restore, reconcile) against throwaway containers.
+A monthly job SHALL restore the newest backup into a throwaway database inside its own container, reconcile it, and run smoke checks (schema version, row counts, index validity, a spatial query). It MUST fail when the newest backup is older than 8 days. It MUST NOT hold a credential for any live database or one that can write to object storage. CI SHALL run the full cycle (migrate, back up, delete an account, restore, reconcile) against throwaway containers on every pull request that changes the backup code, a migration, the hard-delete worker or the CI workflow.
 
 #### Scenario: The backup job has silently stopped
 - **WHEN** the newest `weekly/` object is older than 8 days
