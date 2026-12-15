@@ -34,6 +34,6 @@
 ## 6. Verification
 
 - [x] 6.1 Local drill passes, log captured.
-- [ ] 6.2 Gate: `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :backend:ktor:installDist` on fresh containers as `main_app`.
+- [x] 6.2 Gate: `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :backend:ktor:installDist` on fresh containers as `main_app`.
 - [x] 6.3 Review: four lenses (secrets, encryption, migration), two at a time.
 - [ ] 6.4 Staging drill after 0.3 and 0.4; timings recorded in the runbook.
