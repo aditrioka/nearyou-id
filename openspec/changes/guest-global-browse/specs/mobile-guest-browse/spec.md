@@ -6,7 +6,7 @@ The app SHALL provide a `@Serializable` `GuestHomeRoute` (registered in `AppNavS
 
 The guest home SHALL look like the signed-in home: the brand top bar with the chat and search actions, the Sekitar / Mengikuti / Global tab row, the feed, the composer button, and the Beranda / Notifikasi / Profil bottom bar. **Global** and **Beranda** are selected and stay selected; no gated tap changes the selection. The chrome SHALL reuse the shell's composables rather than copy them.
 
-While the guest home is shown, the app MUST NOT register a push token, read notifications, load ads, request location or notification permission, or call any endpoint other than the two guest endpoints.
+While the guest home is shown, the app MUST NOT register a push token, read notifications, load ads, request location or notification permission, or call any API endpoint other than the two guest endpoints. Post images still load from the image host.
 
 `GuestHomeRoute` SHALL count as an auth route for post-re-auth destination capture: it is never captured or restored.
 
@@ -39,10 +39,10 @@ The guest feed SHALL be loaded by an entry-scoped `GuestFeedViewModel` that expo
 |---|---|---|
 | Loading | First load | The shared loading skeleton |
 | Content | Posts returned | Post cards plus the end-of-feed login button |
-| Empty | No posts | An empty message |
+| Empty | No posts | An empty message plus a login button |
 | Limit reached | `upsell.hard = true` | `timeline_limit_hard` plus a login button |
 | Network limited | HTTP 429 on session issuance | "Terlalu banyak permintaan dari jaringan ini, coba WiFi lain atau login" plus retry and login buttons |
-| Error | Anything else (no connection, 5xx, unreadable body) | The connection message plus retry |
+| Error | Anything else (no connection, 5xx, unreadable body) | The connection message plus retry and login buttons |
 
 Pull-to-refresh SHALL work from every state except Loading, SHALL keep the current content visible while it runs, and SHALL never show two progress indicators. Returning from the sign-in screen SHALL NOT reload the feed.
 
@@ -61,9 +61,9 @@ Cards SHALL be the shared `mobile-post-card` in `PostFeedList`, without a kebab,
 - **WHEN** the guest scrolls past the last post
 - **THEN** a button labelled "Login untuk lihat lebih banyak" is shown AND tapping it opens the sign-in screen
 
-#### Scenario: Limit and network states offer login
+#### Scenario: Every state without posts offers login
 
-- **WHEN** the Limit reached or Network limited state is shown
+- **WHEN** the Empty, Limit reached, Network limited or Error state is shown
 - **THEN** a login button is shown AND it opens the sign-in screen
 
 #### Scenario: Refresh keeps content
@@ -134,6 +134,11 @@ The sheet SHALL have a primary button that opens the sign-in screen and a second
 
 - **WHEN** the guest taps the primary button
 - **THEN** the sheet closes AND the sign-in screen opens on top of the guest home
+
+#### Scenario: The sheet explains every gated card action
+
+- **WHEN** the guest taps a card body to read its replies
+- **THEN** the sheet opens with the open-post title AND no post-detail request is made
 
 #### Scenario: The open sheet survives recreation
 

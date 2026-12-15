@@ -38,4 +38,4 @@ Their continued non-hiding is intentional (declared per docs/12 §3), not a gap 
 
 #### Scenario: No other new private-hiding field or endpoint is introduced
 - **WHEN** this change ships
-- **THEN** no read endpoint other than the profile post list, the profile-read `locationCity` field and the liked list gains a private-hiding behavior AND the self-only `is_private` projection in `user-profile-read` is unchanged
+- **THEN** no read endpoint other than the profile post list, the profile-read `locationCity` field, the liked list and the guest feed gains a private-hiding behavior AND the self-only `is_private` projection in `user-profile-read` is unchanged

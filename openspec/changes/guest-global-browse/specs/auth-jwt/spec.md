@@ -16,6 +16,11 @@ The guest realm SHALL be mounted on `GET /api/v1/guest/timeline/global` only. Ev
 - **WHEN** a guest token is sent to a user-realm route or an appeal-realm route, as `Bearer` or as `Guest`
 - **THEN** the response is HTTP 401 and no `UserPrincipal` is populated
 
+#### Scenario: Guest token with the wrong scheme
+
+- **WHEN** a valid guest token is sent to a guest-realm route as `Authorization: Bearer`
+- **THEN** the response is HTTP 401
+
 #### Scenario: User token on the guest route
 
 - **WHEN** a valid user access token or appeal token is sent to a guest-realm route, as `Guest` or as `Bearer`

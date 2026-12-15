@@ -6,6 +6,8 @@ The mobile app SHALL ship a composable `SignInScreen` (file: `mobile/app/src/com
 
 When the screen sits on top of another entry (opened from the guest home, `mobile-guest-browse`), it SHALL also show the shared `BackNavigationIcon` at the top start, which pops back to that entry. When it is the only entry (after sign-out, an expired session, or the age-gate exit), no back control is shown.
 
+While a sign-in is in flight, the back control SHALL be disabled and the system back gesture SHALL be ignored. Leaving at that moment would cancel the flow after the session is stored but before the app navigates, which would strand a signed-in user on the guest home.
+
 #### Scenario: Initial render shows the Google Sign-In CTA
 
 - **WHEN** a `commonTest` runs `runComposeUiTest { setContent { NearYouTheme { SignInScreen(...) } } }` against a fresh composition with no in-flight auth state
@@ -37,6 +39,12 @@ When the screen sits on top of another entry (opened from the guest home, `mobil
 - **GIVEN** the back stack `[GuestHomeRoute, SignInRoute]`
 - **WHEN** the user taps the back control
 - **THEN** `SignInRoute` is popped and the guest home is shown
+
+#### Scenario: Back is ignored while a sign-in is in flight
+
+- **GIVEN** the back stack `[GuestHomeRoute, SignInRoute]` AND a sign-in that has started but not finished
+- **WHEN** the user taps the back control or uses the system back gesture
+- **THEN** the sign-in screen stays AND when the sign-in succeeds the visible entry is `HomeRoute`
 
 #### Scenario: No back control as the only entry
 

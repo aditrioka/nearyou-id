@@ -35,6 +35,8 @@ The endpoint SHALL evaluate three sliding-window limits through the shared `Rate
 
 An exhausted limit SHALL answer HTTP 429 with a positive `Retry-After` header in seconds and the standard error envelope with code `rate_limited`. No token SHALL be issued.
 
+When the global limit rejects a request, the slots it took in the two per-IP buckets SHALL be released. Each rejection SHALL log one structured line that names the limit and carries no IP value.
+
 When the limiter is the NoOp implementation or Redis is unreachable, the request SHALL be admitted, matching every shipped limiter.
 
 #### Scenario: Hourly network limit
@@ -52,7 +54,7 @@ When the limiter is the NoOp implementation or Redis is unreachable, the request
 
 - **GIVEN** the global bucket is full
 - **WHEN** a client IP with room in both of its own buckets requests a guest session
-- **THEN** the response is HTTP 429
+- **THEN** the response is HTTP 429 AND both per-IP buckets hold as many entries as before the request
 
 #### Scenario: A blocked network does not use the global budget
 
@@ -80,6 +82,8 @@ When the limiter is the NoOp implementation or Redis is unreachable, the request
 
 The endpoint SHALL NOT page. The response MUST NOT contain a cursor, and query parameters (including `cursor`) SHALL be ignored. The page size SHALL NOT be configurable by the client. This is the 10-posts-per-session soft cap.
 
+The page is identical for every guest. The backend SHALL serve it from an in-process copy that is at most 5 seconds old, and SHALL run at most one feed query at a time per instance. Authentication and the hourly cap SHALL still be evaluated on every request.
+
 #### Scenario: No token
 
 - **WHEN** the endpoint is called without an `Authorization` header
@@ -101,6 +105,17 @@ The endpoint SHALL NOT page. The response MUST NOT contain a cursor, and query p
 
 - **WHEN** a guest calls the endpoint with `?cursor=<a valid signed-in cursor>` or any other query parameter
 - **THEN** the response is the same first page AND it contains no cursor field
+
+#### Scenario: Reads within five seconds share one query
+
+- **WHEN** several guests read the feed at the same moment, and again within 5 seconds
+- **THEN** one feed query runs AND every response holds the same posts
+
+#### Scenario: The copy expires
+
+- **GIVEN** a guest has read the feed
+- **WHEN** a post on that page is auto-hidden and a guest reads the feed more than 5 seconds after the first read
+- **THEN** the post is absent
 
 #### Scenario: Empty feed
 
