@@ -5,6 +5,7 @@ import id.nearyou.app.admin.accountsecurity.AccountSecurityRepository
 import id.nearyou.app.admin.accountsecurity.Ceremony
 import id.nearyou.app.admin.accountsecurity.PasskeyCeremonies
 import id.nearyou.app.admin.accountsecurity.RemoveOutcome
+import id.nearyou.app.admin.adminaccounts.Actor
 import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminCsrfGate
 import id.nearyou.app.admin.auth.AdminLoginRoutes
@@ -75,7 +76,7 @@ fun Route.accountSecurity(
                 ?: return@post view.respond(call, MSG_INVALID_LABEL, status = HttpStatusCode.BadRequest)
         if (ceremonies == null) return@post view.respond(call, MSG_UNAVAILABLE)
         val claimed =
-            parseUuid(body[FIELD_CHALLENGE_ID])?.let { repo.claimChallenge(it, Ceremony.REGISTRATION, actor.adminId) }
+            parseUuid(body[FIELD_CHALLENGE_ID])?.let { repo.claimChallenge(it, Ceremony.REGISTRATION, actor.id) }
         val passkey = claimed?.let { ceremonies.verifyRegistration(body[FIELD_CREDENTIAL].orEmpty(), it.challenge) }
         if (passkey != null && repo.addPasskey(actor, label, passkey)) {
             view.respondApplied(call, MSG_REGISTERED)
