@@ -41,7 +41,8 @@ fun Application.installCallLogging() {
     install(CallLogging) {
         callIdMdc("call_id")
         format { call ->
-            "${call.response.status() ?: "Unhandled"}: ${call.request.httpMethod.value} ${loggableTarget(call)} in ${call.processingTimeMillis()}ms"
+            val status = call.response.status() ?: "Unhandled"
+            "$status: ${call.request.httpMethod.value} ${loggableTarget(call)} in ${call.processingTimeMillis()}ms"
         }
     }
 }

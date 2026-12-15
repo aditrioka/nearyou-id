@@ -99,10 +99,11 @@ class AdminAccountsRouteTest : StringSpec({
         csrf: Boolean = true,
         clientIp: String? = null,
         userAgent: String? = null,
-        base: String = "",
+        host: String? = null,
     ): HttpResponse =
-        post("$base$path") {
+        post(path) {
             header(HttpHeaders.Cookie, "${AdminAuthProvider.COOKIE_NAME}=$token")
+            host?.let { header(HttpHeaders.Host, it) }
             if (htmx) header("HX-Request", "true")
             clientIp?.let { header("CF-Connecting-IP", it) }
             userAgent?.let { header(HttpHeaders.UserAgent, it) }
@@ -382,8 +383,8 @@ class AdminAccountsRouteTest : StringSpec({
                 actionType shouldBe "admin_account_created"
                 targetType shouldBe "admin_user"
                 afterState!! shouldContain email.lowercase()
-                afterState!! shouldContain "New Mod"
-                afterState!! shouldContain "moderator"
+                afterState shouldContain "New Mod"
+                afterState shouldContain "moderator"
                 ip shouldBe "203.0.113.7"
                 userAgent shouldBe "account-test/1"
                 allColumns shouldNotContain link
@@ -587,7 +588,7 @@ class AdminAccountsRouteTest : StringSpec({
         audit.actionType shouldBe "admin_account_role_changed"
         audit.beforeState!! shouldContain "\"role\": \"moderator\""
         audit.afterState!! shouldContain "\"role\": \"admin\""
-        audit.afterState!! shouldContain "\"sessions_revoked\": 1"
+        audit.afterState shouldContain "\"sessions_revoked\": 1"
     }
 
     "the same role is a no-op and an invalid role is a 400" {
@@ -743,7 +744,7 @@ class AdminAccountsRouteTest : StringSpec({
         val (_, token) = ownerSession()
         val email = uniqueEmail("public.host")
         AdminAuthTestSupport.withAdminApp(ds) { client ->
-            val body = client.form(PATH, token, create(email), base = "https://admin-staging.nearyou.id").bodyAsText()
+            val body = client.form(PATH, token, create(email), host = "admin-staging.nearyou.id").bodyAsText()
             track(email.lowercase())
             val link = ENROLL_LINK.find(body).shouldNotBeNull().groupValues[1]
             body shouldContain "https://admin-staging.nearyou.id/admin/enroll/$link"

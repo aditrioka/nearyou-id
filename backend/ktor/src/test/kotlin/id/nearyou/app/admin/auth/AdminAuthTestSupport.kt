@@ -9,6 +9,7 @@ import id.nearyou.app.admin.AdminStaticAssets
 import id.nearyou.app.admin.admin
 import id.nearyou.app.common.AppJson
 import id.nearyou.app.common.installAppStatusPages
+import id.nearyou.app.common.installCallLogging
 import id.nearyou.app.common.installRequestBodyLimit
 import id.nearyou.app.core.domain.ratelimit.RateLimiter
 import id.nearyou.app.infra.redis.NoOpRateLimiter
@@ -367,7 +368,7 @@ object AdminAuthTestSupport {
         testApplication {
             application {
                 installTestClientIpDefault()
-                if (callLogging) id.nearyou.app.common.installCallLogging()
+                if (callLogging) installCallLogging()
                 if (productionBodyLimit) {
                     // The StatusPages envelope is a JSON map — production negotiates it via the
                     // global ContentNegotiation(AppJson).

@@ -321,7 +321,7 @@ class AdminEnrollmentRoutesTest : StringSpec({
         val appLogger = LoggerFactory.getLogger("id.nearyou") as ch.qos.logback.classic.Logger
         val previous = appLogger.level
         val appender = ListAppender<ILoggingEvent>().apply { start() }
-        appLogger.level = Level.ALL
+        appLogger.level = Level.TRACE
         rootLogger.addAppender(appender)
         val secrets = mutableListOf(password)
         try {
