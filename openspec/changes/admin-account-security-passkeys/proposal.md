@@ -6,16 +6,17 @@ The admin panel signs in with a password and a TOTP code. TOTP can be phished: a
 
 D1–D4 are recommendations sent to the operator; their confirmation is pending (`design.md`).
 
-- **New page `GET /admin/security` "Account security"** (new capability `admin-account-security`, mockup frame 14), for every role, showing only the signed-in admin's own data: their passkeys (label, added, last used, Remove) and their live sessions (started, IP, agent, Revoke; the current one is marked and is ended with Logout).
-- **Register a passkey**: name it, then confirm with the device. Several passkeys per admin are allowed. Adding or removing a passkey needs a sign-in from the last 15 minutes.
+- **New page `GET /admin/security` "Account security"** (new capability `admin-account-security`, mockup frame 14), for every role, showing only the signed-in admin's own data: their current way to sign in, their passkeys (label, added, last used, Remove) and their live sessions (started, IP, agent, Revoke; the current one is marked and is ended with Logout).
+- **Register a passkey**: name it, then confirm with the device. Several passkeys per admin are allowed. Adding or removing a passkey needs a sign-in from the last 15 minutes and ends the admin's other sessions.
 - **Sign in with a passkey** (D1): an account with a passkey signs in with password, then passkey. Its TOTP code no longer works. An account without a passkey keeps password + TOTP.
 - **Passkey required in production** (D2): outside local and staging, an admin without a passkey can sign in with password + TOTP but reaches only Account security and Logout until they register one.
-- **Production guard on admin creation removed.** Creating an admin and re-issuing a link work in every environment, because the new admin cannot use the panel in production without a passkey. Closes #707.
-- **Lost passkey** (D3): another passkey of the same admin, or an owner's **Reset passkeys** on Admin accounts (deletes the passkeys, ends every session, returns the account to password + TOTP). The last owner's recovery is a documented SQL step next to the bootstrap script.
+- **Production guard on admin creation removed.** Creating an admin and re-issuing a link work in every environment, because the new admin cannot use the panel in production without a passkey. Because the guard goes, the owner writes that give access (create, re-issue, reactivate, role change, reset) now need a sign-in from the last 15 minutes. Closes #707.
+- **Lost passkey** (D3): another passkey of the same admin, or an owner's **Reset sign-in** on Admin accounts (clears passkeys, TOTP and password, ends every session, shows a new enrollment link). The last owner's recovery is a documented SQL step next to the bootstrap script.
 - **Owner action "Sign out everywhere"** (D4) on Admin accounts, for another admin's sessions.
-- **Audit rows** for passkey registered / removed, session revoked, passkeys reset and sessions revoked by an owner; login rows record the method. The two owner actions count toward the existing 10-per-hour account quota.
+- **Audit rows** for passkey registered / removed, session revoked, sign-in reset and sessions revoked by an owner, and a correct password that reached the passkey page; login rows record the method. The two owner actions count toward the existing 10-per-hour account quota.
 - **New non-secret setting `ADMIN_WEBAUTHN_ORIGIN`**: the exact admin origin passkeys are bound to. Unset outside local environments, passkeys are unavailable and the panel fails closed.
 - **New dependency `webauthn4j-core`** in `:backend:ktor`.
+- **Both sign-in posts refuse requests from another site** (`Sec-Fetch-Site`).
 - **No Flyway migration and no grant change.**
 
 ## Capabilities
@@ -34,6 +35,6 @@ D1–D4 are recommendations sent to the operator; their confirmation is pending 
 - **Templates and static:** new `account-security.peb` + fragment and `login-passkey.peb`; `layout.peb`, `login.peb`, `admin-accounts*.peb`, `icons.peb`; `admin.js` (one ceremony hook); SHA256SUMS re-pin.
 - **Deploy:** `deploy-staging.yml` sets `ADMIN_WEBAUTHN_ORIGIN=https://api-staging.nearyou.id`. Production sets `https://admin.nearyou.id` at go-live (`docs/10`).
 - **Cross-layer (`docs/12`):** the vertical slice is backend + admin panel and is complete here. Mobile is not applicable: admins have no mobile surface and no API response changes.
-- **Docs:** `docs/05` § Admin Users Schema, § Admin Session Cookie + WebAuthn and the rate-limit table; `docs/07` Core Features + Layer 2 ("TOTP backup only" becomes "TOTP only after an owner reset"); `docs/08` Phase 3.5 item 4; `docs/10` production checklist; `dev/scripts/admin-bootstrap/README.md`; mockup board frame 14 and README; frame counts in `CLAUDE.md` and `openspec/project.md`.
+- **Docs:** `docs/05` § Admin Users Schema, § Admin Session Cookie + WebAuthn and the rate-limit table; `docs/07` Core Features (Account security, Admin Accounts bullet, login throttle) + Layer 2 ("TOTP backup only" becomes "no TOTP once a passkey exists"); `docs/08` Phase 3.5 item 4 and the replay-test line; `docs/09` library row; `docs/11` § 3.6 (second provider); `docs/10` production checklist; `dev/scripts/admin-bootstrap/README.md`; mockup board frame 14 and README; frame counts in `CLAUDE.md` and `openspec/project.md`.
 - **Invariants:** every session still has a `csrf_token_hash`; client IP comes from `call.clientIp`; limiter keys keep the `{scope:…}:{ip:…}` shape; parameterized JDBC; no vendor SDK (webauthn4j is a protocol library, design D2).
 - **Out of scope:** usernameless sign-in, attestation/authenticator allowlists, password or TOTP change for an enrolled admin, viewing another admin's individual sessions.

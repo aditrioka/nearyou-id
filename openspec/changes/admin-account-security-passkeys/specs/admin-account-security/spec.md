@@ -7,6 +7,8 @@ The system SHALL serve `GET /admin/security` to every authenticated admin role a
 - **Passkeys**: label, added date, last-used date (an em dash when never used) and a Remove control for each `admin_webauthn_credentials` row, oldest first, plus the form that starts a registration. With no passkey the card SHALL say so. With exactly one it SHALL advise registering a second.
 - **Active sessions**: started time, IP and user agent of each live `admin_sessions` row (`revoked_at IS NULL AND expires_at > NOW() AND last_active_at > NOW() - 30 minutes`), newest first. The session serving the request SHALL be marked `current` and SHALL have no Revoke control (Logout ends it); every other one SHALL have one.
 
+The page SHALL name the account's current way to sign in: password + TOTP without a passkey, password + passkey with one.
+
 An `HX-Request` SHALL receive the `#account-security` fragment alone; any other request the full page. The route SHALL write nothing except the session's activity refresh, SHALL use parameterized JDBC, and SHALL NOT render a credential public key, a session token hash or a CSRF token hash. Labels and user agents SHALL pass through Pebble autoescape.
 
 #### Scenario: An admin sees their own passkeys and sessions only
@@ -38,6 +40,11 @@ An `HX-Request` SHALL receive the `#account-security` fragment alone; any other 
 - **WHEN** an admin with exactly one passkey opens the page
 - **THEN** the page SHALL advise registering a second passkey, and with two passkeys it SHALL NOT
 
+#### Scenario: The page names the current sign-in method
+
+- **WHEN** an admin without a passkey opens the page, registers one and opens it again
+- **THEN** the page SHALL first say password + TOTP, then password + passkey
+
 #### Scenario: Markup in a label or a user agent is escaped
 
 - **GIVEN** a passkey labelled `<script>x</script>` and a session whose user agent is `<img src=x>`
@@ -54,7 +61,7 @@ An `HX-Request` SHALL receive the `#account-security` fragment alone; any other 
 
 `POST /admin/security/passkeys/challenge` (CSRF-gated) SHALL accept `label`, trimmed, 1–60 characters, with no control character; an invalid label SHALL be a 400-class in-band message with no write. For a valid label it SHALL insert one `admin_webauthn_challenges` row with `ceremony = 'registration'`, the admin's id, a 32-byte `SecureRandom` challenge and `expires_at = NOW() + 5 minutes`, and SHALL render the confirm step carrying the WebAuthn creation options: the configured relying party, `user.id` = the admin's UUID as 16 bytes, `user.name` = the admin's email, algorithms ES256 and RS256, `residentKey: "preferred"`, `userVerification: "required"`, `attestation: "none"`, and `excludeCredentials` listing the admin's existing credential ids.
 
-`POST /admin/security/passkeys` (CSRF-gated) SHALL accept `challenge_id`, `label` and `credential` (the browser's registration response as JSON). It SHALL claim the challenge, verify the response with user verification required against the claimed challenge and the configured origin and RP ID, and then in one transaction insert the credential (raw credential id, COSE public key, signature counter, label), set `admin_users.webauthn_enrolled = TRUE` and write one audit row. Any failure SHALL be an in-band message with no credential and no audit row. The credential SHALL always belong to the session's admin; no request field can name another.
+`POST /admin/security/passkeys` (CSRF-gated) SHALL accept `challenge_id`, `label` (validated by the same rule, before the claim) and `credential` (the browser's registration response as JSON). It SHALL claim the challenge, verify the response with user verification required and only ES256 or RS256 accepted, against the claimed challenge and the configured origin and RP ID. Then in one transaction it SHALL lock the admin's row, refuse if the requesting session is revoked or the admin inactive, insert the credential (raw credential id, COSE public key, signature counter, label), set `admin_users.webauthn_enrolled = TRUE`, revoke every other session of the admin, and write one audit row that records how many. The other sessions end because they were opened without the new passkey: without this, a session opened with phished TOTP would gain the whole panel when its owner registers. Any failure SHALL be an in-band message with no credential and no audit row. The credential SHALL always belong to the session's admin; no request field can name another.
 
 #### Scenario: A passkey is registered
 
@@ -62,6 +69,18 @@ An `HX-Request` SHALL receive the `#account-security` fragment alone; any other 
 - **WHEN** the admin starts a registration labelled `Laptop` and posts a valid authenticator response
 - **THEN** one `admin_webauthn_credentials` row SHALL exist for the admin with that credential id, label `Laptop` and a non-empty `public_key`
 - **AND** `admin_users.webauthn_enrolled` SHALL be TRUE and the page SHALL list `Laptop`
+
+#### Scenario: Registering signs the admin's other sessions out
+
+- **GIVEN** an admin with the current session and two other live sessions
+- **WHEN** the admin registers a passkey
+- **THEN** the two other sessions' next requests SHALL be a 302 to `/admin/login`, the current session SHALL keep working, and the audit row SHALL record 2 sessions
+
+#### Scenario: A registration that outlives its session writes nothing
+
+- **GIVEN** a registration challenge issued to a session
+- **WHEN** that session is revoked, or the admin deactivated, after the session gate admitted the finishing request and before its transaction starts
+- **THEN** no credential and no audit row SHALL be written
 
 #### Scenario: The options carry the required parameters
 
@@ -82,7 +101,7 @@ An `HX-Request` SHALL receive the `#account-security` fragment alone; any other 
 
 - **GIVEN** a registration challenge issued to admin B
 - **WHEN** admin A posts a response with B's `challenge_id`
-- **THEN** nothing SHALL be written for A or B
+- **THEN** nothing SHALL be written for A or B, and B's challenge SHALL stay unconsumed
 
 #### Scenario: A credential id that is already registered is refused
 
@@ -98,16 +117,17 @@ An `HX-Request` SHALL receive the `#account-security` fragment alone; any other 
 #### Scenario: Malformed input is refused without a server error
 
 - **WHEN** `challenge_id` is not a UUID, or `credential` is empty, not JSON, or JSON of another shape
-- **THEN** the response SHALL be the in-band failure message and nothing SHALL be written
+- **THEN** the response SHALL be the in-band failure message, and no credential and no audit row SHALL be written
 
 #### Scenario: An invalid label is refused
 
 - **WHEN** the label is blank, 61 characters long, or contains a control character
 - **THEN** the response SHALL carry a 400-class status and no challenge row SHALL be inserted
+- **AND** the same label on the finishing step SHALL be refused the same way, with no credential and the challenge unconsumed
 
 ### Requirement: WebAuthn challenges are single-use, short-lived and bound
 
-Every ceremony SHALL use a fresh 32-byte `SecureRandom` challenge stored with its admin, its ceremony and a 5-minute expiry. A finishing request SHALL claim its challenge with one conditional UPDATE that sets `consumed_at` and matches only an unconsumed, unexpired row of the same ceremony, before verifying the response. A claimed challenge SHALL stay consumed whether or not verification succeeds. A challenge SHALL NOT be accepted for the other ceremony or for another admin.
+Every ceremony SHALL use a fresh 32-byte `SecureRandom` challenge stored with its admin, its ceremony and a 5-minute expiry. A finishing request SHALL claim its challenge with one conditional UPDATE that sets `consumed_at` and matches only an unconsumed, unexpired row of the same ceremony, before verifying the response. A claimed challenge SHALL stay consumed whether or not verification succeeds. A registration claim SHALL also match the session's admin, so nobody can consume another admin's challenge. A challenge SHALL NOT be accepted for the other ceremony or for another admin.
 
 #### Scenario: A challenge works once
 
@@ -149,13 +169,20 @@ Starting a registration and removing a passkey SHALL be refused, with no write a
 
 ### Requirement: An admin removes their own passkey
 
-`POST /admin/security/passkeys/{id}/remove` (CSRF-gated) SHALL delete the credential only when it belongs to the session's admin, set `webauthn_enrolled` to whether a credential remains, and write one audit row, in one transaction. Removing the last passkey SHALL be allowed: the account returns to password + TOTP, and where a passkey is required the session becomes restricted at its next request. An id that does not exist or belongs to another admin SHALL give the same in-band "not found" with no write; a malformed id SHALL be a 400. The current session SHALL stay signed in.
+`POST /admin/security/passkeys/{id}/remove` (CSRF-gated) SHALL delete the credential only when it belongs to the session's admin, set `webauthn_enrolled` to whether a credential remains, revoke every other session of the admin, and write one audit row, in one transaction that first refuses a revoked session or an inactive admin. The other sessions end because one of them may have been opened with the removed passkey. Where a passkey is required, removing the last one SHALL be refused in-band with no write, so an account never returns to password + TOTP there by itself; elsewhere it SHALL be allowed and the account returns to password + TOTP. An id that does not exist or belongs to another admin SHALL give the same in-band "not found" with no write; a malformed id SHALL be a 400. The current session SHALL stay signed in.
 
 #### Scenario: Removing one of two passkeys
 
 - **GIVEN** an admin with two passkeys
 - **WHEN** they remove one
 - **THEN** one row SHALL remain, `webauthn_enrolled` SHALL stay TRUE, and the removed passkey SHALL no longer sign in
+- **AND** the admin's other sessions SHALL be revoked and the current one SHALL stay live
+
+#### Scenario: The last passkey stays where one is required
+
+- **GIVEN** environment `production` and an admin with one passkey
+- **WHEN** they remove it, or two requests remove the last two at the same time
+- **THEN** one credential row SHALL remain and the refused request SHALL write no audit row
 
 #### Scenario: Removing the last passkey returns the account to TOTP
 
@@ -190,7 +217,7 @@ Starting a registration and removing a passkey SHALL be refused, with no write a
 
 ### Requirement: A passkey is required outside local and staging environments
 
-Unless `ktor.environment` is exactly one of `test`, `dev`, `development` or `staging` (compared case-sensitively), a session whose admin has no `admin_webauthn_credentials` row SHALL be restricted: it SHALL reach only the Account security routes and `POST /admin/logout`. Every other route behind the session gate SHALL answer such a session with a 302 to `/admin/security` before its handler runs, whatever the method. The page SHALL explain that a passkey is needed to use the panel. The restriction SHALL be evaluated on every request, so registering a passkey lifts it and losing the last one restores it without a new sign-in. In the four named environments no session SHALL be restricted.
+Unless `ktor.environment` is exactly one of `test`, `dev`, `development` or `staging` (compared case-sensitively), a session whose admin has no `admin_webauthn_credentials` row SHALL be restricted: it SHALL reach only the Account security routes and `POST /admin/logout`. Every other route behind the session gate SHALL answer such a session with a 302 to `/admin/security` before its handler runs, whatever the method. The page SHALL explain that a passkey is needed to use the panel. The restriction SHALL be evaluated on every request, so registering a passkey lifts it without a new sign-in. That 302 SHALL carry `Cache-Control: no-store`. In the four named environments no session SHALL be restricted.
 
 #### Scenario: Production without a passkey reaches only Account security
 
@@ -248,7 +275,7 @@ The origin and RP ID of every ceremony SHALL come from `admin.webauthnOrigin` (e
 
 ### Requirement: Account security actions are audited without secrets
 
-Each applied action SHALL write exactly one `admin_actions_log` row in the transaction of its mutation, with the acting admin, the client IP and the user agent: `admin_passkey_registered` and `admin_passkey_removed` (`target_type = 'admin_passkey'`, `target_id` = the credential row's UUID, the label in `after_state` or `before_state`), and `admin_session_revoked` (`target_type = 'admin_session'`, `target_id` = the session UUID). Refused, invalid, expired and not-found requests SHALL write none, except the CSRF gate's own `admin_csrf_violation` row. No audit column and no application log line SHALL contain a challenge, a credential id, a public key, a signature, the posted credential JSON or a session token.
+Each applied action SHALL write exactly one `admin_actions_log` row in the transaction of its mutation, with the acting admin, the client IP and the user agent: `admin_passkey_registered` and `admin_passkey_removed` (`target_type = 'admin_passkey'`, `target_id` = the credential row's UUID, the label in `after_state` or `before_state`, `sessions_revoked` in `after_state`), and `admin_session_revoked` (`target_type = 'admin_session'`, `target_id` = the session UUID). Refused, invalid, expired and not-found requests SHALL write none, except the CSRF gate's own `admin_csrf_violation` row. No audit column and no application log line SHALL contain a challenge, a credential id, a public key, a signature, the posted credential JSON or a session token.
 
 #### Scenario: One row per applied action
 

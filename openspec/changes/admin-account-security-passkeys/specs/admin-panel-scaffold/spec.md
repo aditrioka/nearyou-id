@@ -78,7 +78,7 @@ Session-derived sections (sidebar nav, identity box) SHALL likewise render only 
 
 ### Requirement: Authenticated admin responses are never stored by the browser
 
-The system SHALL send `Cache-Control: no-store` on every response served by a route inside an admin `authenticate(…)` block: `ADMIN_AUTH_NAME`, or the second provider that also admits a session still missing its required passkey (`admin-account-security`). Below, "the `authenticate(ADMIN_AUTH_NAME)` block" means both. That includes:
+The system SHALL send `Cache-Control: no-store` on every response served by a route inside an admin `authenticate(…)` block: `ADMIN_AUTH_NAME`, or the second provider that also admits a session still missing its required passkey (`admin-account-security`). Below, "the `authenticate(ADMIN_AUTH_NAME)` block" means both. That includes the 302 to `/admin/security` that a session without its required passkey receives, and:
 - full pages and HTMX fragments;
 - 4xx responses from the CSRF gate, the role gates and input validation;
 - the `POST /admin/logout` redirect.
