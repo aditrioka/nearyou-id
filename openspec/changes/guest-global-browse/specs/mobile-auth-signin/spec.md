@@ -2,11 +2,9 @@
 
 ### Requirement: SignInScreen renders Google Sign-In entry point
 
-The mobile app SHALL ship a composable `SignInScreen` (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/auth/SignInScreen.kt`), mapped from the `SignInRoute` `NavKey` by the `entryProvider`, that renders the unauthenticated entry surface. The screen SHALL display: (a) the brand logo via `painterResource(Res.drawable.logo_brand_{light,dark})` (theme-aware per `isSystemInDarkTheme()` consistent with [`HomeScreen`](../../../../mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/home/HomeScreen.kt)), rendered large (96dp per mockup frame 13) as the screen's sole header — as of `mobile-mockup-visual-conformance` the screen renders NO text title (mockup frame 13: "Logo brand tanpa teks"); the `signin_screen_title` string REMAINS in the `:shared:resources` catalog (retained-in-catalog pattern) but is not rendered by this screen; (b) a primary call-to-action button consumed via `stringResource(Res.string.cta_signin_google)`; (c) a footnote consumed via `stringResource(Res.string.account_separation_disclosure)`. No hardcoded UI string literals SHALL appear in the screen source.
+The mobile app SHALL ship a composable `SignInScreen` (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/auth/SignInScreen.kt`), mapped from the `SignInRoute` `NavKey` by the `entryProvider`, that renders the sign-in surface. The screen SHALL display: (a) the brand logo via `painterResource(Res.drawable.logo_brand_{light,dark})` (theme-aware per `isSystemInDarkTheme()` consistent with [`HomeScreen`](../../../../mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/home/HomeScreen.kt)), rendered large (96dp per mockup frame 13) as the screen's sole header — as of `mobile-mockup-visual-conformance` the screen renders NO text title (mockup frame 13: "Logo brand tanpa teks"); the `signin_screen_title` string REMAINS in the `:shared:resources` catalog (retained-in-catalog pattern) but is not rendered by this screen; (b) a primary call-to-action button consumed via `stringResource(Res.string.cta_signin_google)`; (c) a footnote consumed via `stringResource(Res.string.account_separation_disclosure)`. No hardcoded UI string literals SHALL appear in the screen source.
 
-When the screen sits on top of another entry (opened from the guest home, `mobile-guest-browse`), it SHALL also show the shared `BackNavigationIcon` at the top start, which pops back to that entry. When it is the only entry (after sign-out, an expired session, or the age-gate exit), no back control is shown.
-
-While a sign-in is in flight, the back control SHALL be disabled and the system back gesture SHALL be ignored. Leaving at that moment would cancel the flow after the session is stored but before the app navigates, which would strand a signed-in user on the guest home.
+When the screen sits on top of another entry (opened from the guest home, `mobile-guest-browse`), it SHALL also show the shared `BackNavigationIcon` at the top start, which pops back to that entry. When it is the only entry (after sign-out, an expired session, or the age-gate exit), no back control is shown. Going back while a sign-in is in flight cancels it. If the session was already stored by then, the guest home hands over to the signed-in app (`mobile-guest-browse` § "The guest home never shows for a stored session").
 
 #### Scenario: Initial render shows the Google Sign-In CTA
 
@@ -39,12 +37,6 @@ While a sign-in is in flight, the back control SHALL be disabled and the system 
 - **GIVEN** the back stack `[GuestHomeRoute, SignInRoute]`
 - **WHEN** the user taps the back control
 - **THEN** `SignInRoute` is popped and the guest home is shown
-
-#### Scenario: Back is ignored while a sign-in is in flight
-
-- **GIVEN** the back stack `[GuestHomeRoute, SignInRoute]` AND a sign-in that has started but not finished
-- **WHEN** the user taps the back control or uses the system back gesture
-- **THEN** the sign-in screen stays AND when the sign-in succeeds the visible entry is `HomeRoute`
 
 #### Scenario: No back control as the only entry
 
@@ -95,3 +87,19 @@ While the `read()` is in-flight, the screen SHALL render a splash composition (b
 - **GIVEN** a previous flow ended in `SignInOutcome.Banned` AND no token was persisted (per the `Banned` scenario, `SecureTokenStore.write` is NOT called) AND the user kills the app
 - **WHEN** the app relaunches with `RootRoute` as the seeded start destination
 - **THEN** `SecureTokenStore.read()` returns `null` AND the routing decision is `GuestHomeRoute`; the previous `Banned` UI state is NOT restored across process death (which is correct — the Banned state is composition-local; the user MUST re-attempt sign-in from the guest home to get the up-to-date banned status from the backend)
+
+### Requirement: Involuntary logout shows a session-expired notice on SignInScreen
+
+When the app routes to `SignInScreen` because of an **involuntary** session invalidation (terminal 401), the screen SHALL display a session-expired notice sourced from CMP Resources (a new key, e.g. `signin_session_expired` = "Sesi kamu berakhir. Masuk lagi untuk lanjut."). The notice MUST be distinct from the connectivity-error string (`signin_error_network`) and MUST NOT appear when the user opens the screen from the guest home. All copy via `stringResource` — no hardcoded UI text (per the mobile-strings invariant). The involuntary-entry signal SHALL be carried to the screen without persistence (a NavKey argument or the in-memory re-auth holder), not inferred from token state alone.
+
+#### Scenario: involuntary re-route renders the session-expired notice
+- **GIVEN** `SignInScreen` is entered via a terminal-401 re-route
+- **THEN** the rendered tree contains a node whose text matches `stringResource(Res.string.signin_session_expired)` AND does NOT contain `stringResource(Res.string.signin_error_network)`
+
+#### Scenario: opening sign-in from the guest home shows no session-expired notice
+- **GIVEN** `SignInScreen` is opened from the guest home (not via an involuntary re-route)
+- **THEN** the session-expired notice is NOT rendered
+
+#### Scenario: no hardcoded session-expired string in source
+- **WHEN** scanning `SignInScreen` source (comments stripped)
+- **THEN** the session-expired copy appears only via `stringResource(Res.string.signin_session_expired)`, with no inline string literal

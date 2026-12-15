@@ -11,7 +11,7 @@ This capability SHALL add ONLY the user-facing opt-in writer and the Settings to
   - other authors' posts in the caller's liked list (`GET /api/v1/user/liked-posts`);
 - the guest feed (`GET /api/v1/guest/timeline/global`, `guest-global-feed`): a guest follows nobody, so posts by every effectively private author are excluded.
 
-Every gate uses the canonical effective-private formula, including the 72 h grace term. The `premium-search` gate gains that term in this change: it previously omitted it, which `profile-post-tabs` fixed as a found-while divergence.
+Every gate uses the canonical effective-private formula, including the 72 h grace term. The `premium-search` gate gained that term in `profile-post-tabs`.
 
 It SHALL NOT add private-profile read-hiding to any other surface. These SHALL be unchanged:
 

@@ -20,6 +20,6 @@ The verified Google `id_token` is held in the in-memory `PendingSignupIdentity` 
 
 #### Scenario: Restored back stack on AgeGateRoute with absent identity re-routes to SignInScreen
 
-- **GIVEN** a back stack restored to `[RootRoute, SignInRoute, AgeGateRoute]` after process death, with the in-memory `PendingSignupIdentity` holder now empty (it did not survive the process death)
+- **GIVEN** a back stack restored to `[GuestHomeRoute, SignInRoute, AgeGateRoute]` after process death, with the in-memory `PendingSignupIdentity` holder now empty (it did not survive the process death)
 - **WHEN** `AgeGateScreen` is composed for the restored `AgeGateRoute` entry
-- **THEN** `AgeGateScreen` detects the absent pending identity and emits a one-shot re-route to `SignInRoute`; the signup form is NOT rendered without an identity, and no crash and no indefinite splash occurs
+- **THEN** `AgeGateScreen` detects the absent pending identity and emits a one-shot re-route to `SignInRoute`, the only entry on the resulting back stack; the signup form is NOT rendered without an identity, and no crash and no indefinite splash occurs

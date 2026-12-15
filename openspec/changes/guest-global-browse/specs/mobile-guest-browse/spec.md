@@ -31,6 +31,28 @@ While the guest home is shown, the app MUST NOT register a push token, read noti
 - **WHEN** a terminal session expiry is handled while `GuestHomeRoute` is on top
 - **THEN** no destination is captured
 
+### Requirement: The guest home never shows for a stored session
+
+Each time the guest home becomes the resumed screen, the app SHALL check whether a session is stored and, if so, SHALL replace the back stack with `RootRoute`, which applies the normal cold-start routing (consent check included). This covers a user who left the sign-in screen, or whose app was killed, after the session was stored but before the app navigated.
+
+#### Scenario: Back during the last step of a sign-in
+
+- **GIVEN** the back stack `[GuestHomeRoute, SignInRoute]` AND a sign-in that has stored its session but not navigated yet
+- **WHEN** the user goes back
+- **THEN** the app ends on `HomeRoute`, the only entry on the back stack
+
+#### Scenario: Restored after process death
+
+- **GIVEN** a restored back stack `[GuestHomeRoute]` AND a stored session
+- **WHEN** the app starts
+- **THEN** the app ends on `HomeRoute`
+
+#### Scenario: Back during an unfinished sign-in keeps the guest home
+
+- **GIVEN** the back stack `[GuestHomeRoute, SignInRoute]` AND a sign-in that has not stored a session
+- **WHEN** the user goes back
+- **THEN** the guest home is shown with its loaded feed
+
 ### Requirement: Guest feed states
 
 The guest feed SHALL be loaded by an entry-scoped `GuestFeedViewModel` that exposes one state, and SHALL map every fetch result to exactly one of:
@@ -46,7 +68,7 @@ The guest feed SHALL be loaded by an entry-scoped `GuestFeedViewModel` that expo
 
 Pull-to-refresh SHALL work from every state except Loading, SHALL keep the current content visible while it runs, and SHALL never show two progress indicators. Returning from the sign-in screen SHALL NOT reload the feed.
 
-The app SHALL send one feed request when the guest home is first entered (a cold start included), one per pull-to-refresh, and one per retry. Nothing else SHALL request the feed, because each request uses the hourly cap. When a refresh reaches the cap, the Limit reached state replaces the list.
+The app SHALL load the feed once when the guest home is first entered (a cold start included), once per pull-to-refresh, and once per retry. Nothing else SHALL load it, because each load uses the hourly cap. One load is one feed request, plus the single repeat after a 401 (§ "Guest token lifecycle on the device"). A refresh or retry gesture while a load is running SHALL be ignored. When a refresh reaches the cap or fails, the matching state replaces the list, as on the signed-in Global feed.
 
 Cards SHALL be the shared `mobile-post-card` in `PostFeedList`, without a kebab, a send action, or ads. Like SHALL render as not liked.
 
@@ -77,6 +99,17 @@ Cards SHALL be the shared `mobile-post-card` in `PostFeedList`, without a kebab,
 - **GIVEN** a loaded feed
 - **WHEN** the guest refreshes and the server answers with `upsell.hard = true`
 - **THEN** the Limit reached state with its login button replaces the list
+
+#### Scenario: Failed refresh
+
+- **GIVEN** a loaded feed
+- **WHEN** the guest refreshes and the request fails
+- **THEN** the Error state with its retry and login buttons replaces the list
+
+#### Scenario: Repeated gestures send one request
+
+- **WHEN** the guest refreshes twice before the first refresh ends
+- **THEN** one feed request is sent
 
 #### Scenario: Retry from an error
 
@@ -130,10 +163,16 @@ The sheet SHALL have a primary button that opens the sign-in screen and a second
 - **WHEN** the guest taps the secondary button
 - **THEN** the sheet closes AND the feed keeps its posts and scroll position
 
+#### Scenario: System back closes the sheet
+
+- **GIVEN** the sheet is open
+- **WHEN** the guest uses the system back gesture
+- **THEN** the sheet closes AND the guest home stays
+
 #### Scenario: Continuing to sign in
 
 - **WHEN** the guest taps the primary button
-- **THEN** the sheet closes AND the sign-in screen opens on top of the guest home
+- **THEN** the sign-in screen opens on top of the guest home AND the sheet is still closed after going back
 
 #### Scenario: The sheet explains every gated card action
 
@@ -183,6 +222,12 @@ Guest requests SHALL go through an HTTP client without the account bearer plugin
 - **GIVEN** no stored token AND a server that answers the session request with 429
 - **WHEN** the feed is loaded
 - **THEN** no feed request is sent AND the state is Network limited
+
+#### Scenario: Expired token on a limited network
+
+- **GIVEN** a stored token that the server rejects with 401 AND a server that answers the session request with 429
+- **WHEN** the feed is loaded
+- **THEN** the state is Network limited AND the rejected token is no longer stored
 
 #### Scenario: No account token on guest calls
 

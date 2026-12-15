@@ -58,8 +58,13 @@ When the limiter is the NoOp implementation or Redis is unreachable, the request
 
 #### Scenario: A blocked network does not use the global budget
 
-- **WHEN** a request is rejected by a per-IP limit
-- **THEN** the global bucket is not consulted
+- **WHEN** two requests in a row are rejected by a per-IP limit
+- **THEN** both return HTTP 429 AND the global bucket is not consulted AND no slot is released
+
+#### Scenario: A rejection is logged without the address
+
+- **WHEN** any limit rejects a request
+- **THEN** one log line names that limit AND it contains neither the raw IP nor its hash
 
 #### Scenario: Addresses in one IPv6 /64 share a bucket
 
@@ -116,6 +121,12 @@ The page is identical for every guest. The backend SHALL serve it from an in-pro
 - **GIVEN** a guest has read the feed
 - **WHEN** a post on that page is auto-hidden and a guest reads the feed more than 5 seconds after the first read
 - **THEN** the post is absent
+
+#### Scenario: A cancelled or failed load does not affect others
+
+- **GIVEN** several guests waiting for the same load
+- **WHEN** the request that started it is cancelled, or the load fails once
+- **THEN** the remaining requests get a page from a new load AND no failure is kept
 
 #### Scenario: Empty feed
 
@@ -178,7 +189,7 @@ The reply count SHALL use the same expression as the signed-in feed: replies by 
 - **WHEN** a guest reads the feed
 - **THEN** its `reply_count` is 1
 
-### Requirement: Guest post wire shape carries no identifiers of people or places
+### Requirement: Guest post wire shape carries no author id or coordinates
 
 Each post SHALL be serialized from a dedicated guest DTO with exactly these keys:
 

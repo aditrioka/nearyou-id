@@ -93,7 +93,7 @@ So a guest gets three full loads per rolling hour. What they see:
 
 All three slide. The IP value is `rateLimitIpHash(call.clientIp)`, so an IPv6 client is bucketed by /64. Per-IP tiers come first so that a blocked network does not use up the global budget. The 24 h tier avoids a `_day` scope because it is an abuse window, not a user quota with a midnight reset (precedent: the admin login lockout). The limiter runs before anything else in the handler, on the bounded dispatcher because the Redis calls block, and fails soft without Redis, like every shipped limiter.
 
-When tier 3 rejects, the slots just taken in tiers 1 and 2 are handed back with `releaseMostRecent` (precedent: the admin login throttle). Otherwise retries during a global block would use up a shared network's 24 h allowance. Each rejection logs `event=guest_issue_throttled tier=<hour|day|global>` without the IP.
+When tier 3 rejects, the slots just taken in tiers 1 and 2 are handed back with `releaseMostRecent` (precedent: the admin login throttle). Its `userId` argument is log context only, and a guest has none, so the all-zero UUID is passed; the interface stays as it is. Otherwise retries during a global block would use up a shared network's 24 h allowance. Each rejection logs `event=guest_issue_throttled tier=<hour|day|global>` without the IP.
 
 **The fingerprint limit in `docs/05` (tier 1c, 5 per hour) is deferred with attestation, not shipped as best effort.** The value comes from the client. Without attestation a script sends a new one per request and gets a fresh bucket each time, while an honest phone already needs only one token per 24 h. It would also collect a device identifier before any consent, for no protection. Until #714 the endpoint reads no body, so a sent or a missing fingerprint makes no difference.
 
@@ -120,7 +120,9 @@ The page is the same for every guest, so the service keeps it in memory for 5 se
 
 A nullable saved enum, `GuestWallAction`, drives one `ModalBottomSheet`. Each action maps to its own title string. "Masuk" pushes `SignInRoute` on top of `GuestHomeRoute`, so back returns to the feed that is already loaded. A successful sign-in clears the stack to `HomeRoute`, as it does today.
 
-Until now the sign-in screen was always the only entry, so back left the app. With an entry below it, back during a sign-in would pop the screen and cancel its ViewModel after the tokens are stored but before navigation. Back is therefore ignored while a sign-in is in flight, with `NavigationBackHandler` from the `navigationevent-compose` library that `navigation3-ui` already exposes.
+Until now the sign-in screen was always the only entry, so back left the app. With an entry below it, back during a sign-in would pop the screen and cancel its ViewModel after the tokens are stored but before navigation. The same gap exists if the app is killed at that point. One check covers both: whenever the guest home is the resumed screen, a stored session sends the app to `RootRoute`. Nav3 resumes an entry only after the pop has settled, so the check runs after a late token write.
+
+*Alternative:* ignore back while a sign-in is in flight. Rejected: it can hold the user for a full request timeout and does not cover a killed app.
 
 Opening a post is gated too: reading a post with its replies needs a guest read path of its own, and `docs/05` limits guests to the Global list.
 
