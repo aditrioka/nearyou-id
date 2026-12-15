@@ -51,5 +51,5 @@
 - [x] 7.1 Gate after the hub's go: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test -Dkotest.tags='!network' --no-daemon`
 - [x] 7.2 Local admin E2E (`verify-loop`, slot B: Ktor 8182, PG 54332, Redis 63792): bootstrap owner + TOTP → create moderator → enroll via link → moderator signs in → role change kicks the session → deactivate kicks it → reactivate → last-owner refusal; Indonesian SEBELUM/SESUDAH panels to the evidence folder (never committed)
 - [x] 7.3 Four-lens review (general, security-and-invariant, OpenSpec/code-correctness, test-coverage; one sub-agent at a time); record `Review findings applied` in the PR body
-- [ ] 7.4 Staging branch deploy (V48, operator-approved via the hub) + read-only smoke (owner page renders, non-owner 403); a temp admin only with operator approval, deactivated afterwards, never deleted
-- [ ] 7.5 `/opsx:archive`, CI green, report "ready <SHA>" to the hub (no merge)
+- [x] 7.4 Staging branch deploy (V48, operator-approved via the hub) + read-only smoke (owner page renders, non-owner 403); a temp admin only with operator approval, deactivated afterwards, never deleted — deploy run 49465920644 green at 5f6ba598 (V48 installed_rank 47, `/health/ready` 200); `dev/scripts/smoke-admin-account-management.sh` passed all six checks. No temp admin (operator chose read-only), so the non-owner 403 is pinned by `AdminAccountsRouteTest` and the local E2E instead
+- [x] 7.5 `/opsx:archive`, CI green, report "ready <SHA>" to the hub (no merge)
