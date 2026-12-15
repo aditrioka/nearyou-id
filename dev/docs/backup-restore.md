@@ -214,10 +214,17 @@ dumps made so far need it. Delete the slot `staging-backup-age-private-key`, run
 which creates a new key, and run the backup job right away. If the old key leaked, whoever can also read
 the bucket can open the old dumps. Both R2 tokens can read it, so replace both.
 
-**Not tried yet:** the restore into a real Supabase project, and steps 1 to 3 and 6 to 10. The drills cover the dump, the
-encryption, the restore and the reconciliation.
+**Not tried yet:**
+
+- The restore into a real Supabase project, and steps 1 to 3 and 6 to 10. The drills cover the dump, the
+  encryption, the restore and the reconciliation.
+- Replaying a real deletion on staging. Nobody has been deleted there, so the API has not written an
+  off-site copy yet and the staging drill replayed an empty log. The local drill does replay deletions.
+  After the first real deletion, look for `event=deletion_log_publish status=ok` in the API logs, then run
+  the drill again and expect `log_entries=1`. If the copy is missing after two days, the monthly check fails.
 
 ## Drill record
 
 | Date | Where | Dump | Backup | Restore + reconcile | Result |
 |---|---|---|---|---|---|
+| 2026-12-15 | staging | 24 MB, 51 MB database, schema V49 | 18 s | 18 s | Passed on the first run, 2.5 minutes with both job starts. 7 users, 111 posts, 180 chat messages restored; deletion log empty. |

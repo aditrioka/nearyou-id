@@ -3,7 +3,7 @@
 - [x] 0.1 Confirm #534 is still open, unclaimed and not built, and check staging read-only (PG version, size, extensions, roles, RLS, existing jobs, slots, schedulers, service accounts).
 - [x] 0.2 Send the operator steps (R2 bucket, lifecycle and lock rules, tokens; provisioning script; drill) and the decisions (schedule, staging RPO, dropping layer 3, migration number) to the orchestrator.
 - [x] 0.3 **Human-required:** operator creates the bucket, its rules and the two tokens in the Cloudflare dashboard (runbook § One-time setup).
-- [ ] 0.4 **Human-required:** operator runs `dev/scripts/provision-backup-staging.sh`, then `--drill`.
+- [x] 0.4 **Human-required:** operator runs `dev/scripts/provision-backup-staging.sh`, then `--drill`.
 
 ## 1. Backup and restore image (`dev/backup/`)
 
@@ -36,4 +36,4 @@
 - [x] 6.1 Local drill passes, log captured.
 - [x] 6.2 Gate: `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :backend:ktor:installDist` on fresh containers as `main_app`.
 - [x] 6.3 Review: four lenses (secrets, encryption, migration), two at a time.
-- [ ] 6.4 Staging drill after 0.3 and 0.4; timings recorded in the runbook.
+- [x] 6.4 Staging drill after 0.3 and 0.4; timings recorded in the runbook.
