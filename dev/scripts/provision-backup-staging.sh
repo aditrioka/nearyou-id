@@ -3,19 +3,23 @@
 # Runbook: dev/docs/backup-restore.md.
 #
 # BEFORE running it, in the Cloudflare dashboard (runbook § One-time setup): create the private R2
-# bucket `nearyou-backups-staging` with its lifecycle and lock rules, and an R2 API token with
-# "Object Read & Write" on that bucket only. This script asks for the token's two values.
+# bucket `nearyou-backups-staging` with its lifecycle and lock rules, and two R2 API tokens: one that
+# writes to that bucket, one that only reads it and the deletion log. This script asks for their values.
 #
 # WHAT it does (idempotent, safe to re-run; re-run it after any change under dev/backup/):
 #   1. Builds dev/backup/ for linux/amd64 and pushes it to Artifact Registry. Needs Docker running.
 #   2. Creates the secret slots that are absent and keeps the ones that exist:
-#        staging-r2-backup-access-key-id, staging-r2-backup-secret-access-key  (hidden prompt)
+#        staging-r2-backup-access-key-id, staging-r2-backup-secret-access-key            (hidden prompt)
+#        staging-r2-backup-read-access-key-id, staging-r2-backup-read-secret-access-key  (hidden prompt)
 #        staging-backup-app-db-password                                        (openssl rand)
 #        staging-backup-age-private-key                                        (age-keygen)
 #      Values go through pipes: never printed, in argv or on disk.
+#      A RE-RUN NEVER REPLACES THE AGE KEY: every earlier backup can be read with that key only. The
+#      script only ever creates the slot and has no command that adds a version to it, so if the slot
+#      exists but could not be seen, creating it fails and the script stops.
 #   3. Creates two service accounts, so that no single job can both write and read backups:
-#        nearyou-backup-staging   R2 backup token + backup_app password. Cannot decrypt.
-#        nearyou-restore-staging  age private key + R2 tokens. No database password.
+#        nearyou-backup-staging   writing R2 token + backup_app password. Cannot decrypt.
+#        nearyou-restore-staging  reading R2 token + age private key. No database password, no write.
 #   4. Runs a one-shot Cloud Run Job as the migrate SA that creates the `backup_app` login
 #      (dev/backup/backup-role.sql): read-only through pg_read_all_data, no write, no DDL.
 #   5. Deploys the jobs nearyou-backup-staging and nearyou-backup-verify-staging.
@@ -26,8 +30,8 @@
 # log lines with the timings. Nothing is restored into staging; the verify job restores into a
 # throwaway Postgres inside its own container.
 #
-# COST: R2 stays in its free tier. Google Cloud: four secret versions ($0.06 each a month), two
-# Scheduler jobs ($0.10 each a month; the three free ones are taken), image storage: about $0.50 a
+# COST: R2 stays in its free tier. Google Cloud: six secret versions ($0.06 each a month), two
+# Scheduler jobs ($0.10 each a month; the three free ones are taken), image storage: about $0.60 a
 # month in all. --no-schedule saves the $0.20.
 #
 # WHO can run it: Owner on nearyou-staging, or secretmanager.admin, iam.serviceAccountAdmin,
@@ -55,11 +59,11 @@ INVOKER_SA="scheduler-invoker-$ENV_NAME@$SA_DOMAIN"
 
 R2_ID_SLOT=staging-r2-backup-access-key-id
 R2_SECRET_SLOT=staging-r2-backup-secret-access-key
+R2_READ_ID_SLOT=staging-r2-backup-read-access-key-id
+R2_READ_SECRET_SLOT=staging-r2-backup-read-secret-access-key
 DB_PASSWORD_SLOT=staging-backup-app-db-password
 AGE_SLOT=staging-backup-age-private-key
-# The deletion log is written by the API into its own bucket, with the token it already has.
-LOG_ID_SLOT=staging-r2-access-key-id
-LOG_SECRET_SLOT=staging-r2-secret-access-key
+# The API writes the deletion log into its own bucket, with the token it already has.
 LOG_BUCKET_SLOT=staging-r2-bucket-name
 
 SCHEDULE=true
@@ -104,6 +108,25 @@ docker push --quiet "$IMAGE"
 
 echo "==> 2/6 Secret slots"
 create_slot() { gc secrets create "$1" --replication-policy=automatic --data-file=- >/dev/null; }
+# A new SA and its bindings can take a minute to be usable.
+retry() {
+    local attempt
+    for attempt in 1 2 3 4 5; do
+        "$@" >/dev/null 2>&1 && return
+        echo "    refused (attempt $attempt), retrying in 20s"
+        sleep 20
+    done
+    "$@" >/dev/null # shows the error
+}
+age_key_reminder() {
+    echo
+    echo "IMPORTANT: save the new age private key in your password manager too. Without it no backup"
+    echo "can be read if this Google Cloud project is lost. This puts it on the clipboard, not the screen:"
+    echo "  gcloud secrets versions access latest --secret=$AGE_SLOT --project=$PROJECT | pbcopy"
+    echo "Once it is saved, clear the clipboard (and the history of a clipboard manager, if you use one):"
+    echo "  pbcopy </dev/null"
+    echo
+}
 prompt_slot() { # slot, label, expected length
     if slot_exists "$1"; then echo "    $1 exists, kept"; return; fi
     local value
@@ -112,8 +135,10 @@ prompt_slot() { # slot, label, expected length
     printf '%s' "$value" | create_slot "$1"
     echo "    $1 created"
 }
-prompt_slot "$R2_ID_SLOT" "R2 token: Access Key ID" 32
-prompt_slot "$R2_SECRET_SLOT" "R2 token: Secret Access Key" 64
+prompt_slot "$R2_ID_SLOT" "Backup token (read & write): Access Key ID" 32
+prompt_slot "$R2_SECRET_SLOT" "Backup token (read & write): Secret Access Key" 64
+prompt_slot "$R2_READ_ID_SLOT" "Restore token (read only): Access Key ID" 32
+prompt_slot "$R2_READ_SECRET_SLOT" "Restore token (read only): Secret Access Key" 64
 if slot_exists "$DB_PASSWORD_SLOT"; then
     echo "    $DB_PASSWORD_SLOT exists, kept"
 else
@@ -124,9 +149,13 @@ NEW_AGE_KEY=false
 if slot_exists "$AGE_SLOT"; then
     echo "    $AGE_SLOT exists, kept"
 else
-    docker run --rm --platform linux/amd64 "$IMAGE" age-keygen 2>/dev/null | grep '^AGE-SECRET-KEY-' | tr -d '\n' | create_slot "$AGE_SLOT"
+    # Checked before the slot is created, so a failed keygen cannot leave an empty slot behind.
+    AGE_IDENTITY="$(docker run --rm --platform linux/amd64 "$IMAGE" age-keygen 2>/dev/null | grep '^AGE-SECRET-KEY-')"
+    printf '%s' "$AGE_IDENTITY" | create_slot "$AGE_SLOT"
+    unset AGE_IDENTITY
     NEW_AGE_KEY=true
     echo "    $AGE_SLOT created"
+    age_key_reminder # here as well as at the end: a later step may fail, and the re-run finds the slot
 fi
 AGE_RECIPIENT="$(read_slot "$AGE_SLOT" | docker run --rm -i --platform linux/amd64 "$IMAGE" age-keygen -y -)"
 [[ "$AGE_RECIPIENT" == age1* ]] || { echo "ERROR: $AGE_SLOT does not hold an age identity" >&2; exit 2; }
@@ -141,18 +170,12 @@ allow() { # service account, slots…
     local sa="$1"; shift
     local slot
     for slot in "$@"; do
-        # A new SA can take a minute to be usable as a member.
-        for ATTEMPT in 1 2 3 4 5 6; do
-            gc secrets add-iam-policy-binding "$slot" --member="serviceAccount:$sa" \
-                --role=roles/secretmanager.secretAccessor >/dev/null 2>&1 && break
-            [[ $ATTEMPT -lt 6 ]] || { echo "ERROR: could not grant $slot to $sa" >&2; exit 4; }
-            sleep 15
-        done
+        retry gc secrets add-iam-policy-binding "$slot" --member="serviceAccount:$sa" --role=roles/secretmanager.secretAccessor
         echo "    $slot -> ${sa%%@*}"
     done
 }
 allow "$BACKUP_SA" "$R2_ID_SLOT" "$R2_SECRET_SLOT" "$DB_PASSWORD_SLOT"
-allow "$RESTORE_SA" "$R2_ID_SLOT" "$R2_SECRET_SLOT" "$AGE_SLOT" "$LOG_ID_SLOT" "$LOG_SECRET_SLOT"
+allow "$RESTORE_SA" "$R2_READ_ID_SLOT" "$R2_READ_SECRET_SLOT" "$AGE_SLOT"
 allow "$MIGRATE_SA" "$DB_PASSWORD_SLOT"
 
 echo "==> 4/6 Database login backup_app"
@@ -168,12 +191,12 @@ SQL="$(cat dev/backup/backup-role.sql)"
 [[ "$DB_HOST$DB_USER$SQL" != *"~"* ]] || { echo "ERROR: '~' collides with the env-vars delimiter" >&2; exit 3; }
 gc run jobs delete "$ROLE_JOB" --region="$REGION" >/dev/null 2>&1 || true
 # shellcheck disable=SC2016  # expanded inside the job, not here
-gc run jobs create "$ROLE_JOB" --region="$REGION" --image="$IMAGE" --service-account="$MIGRATE_SA" \
+retry gc run jobs create "$ROLE_JOB" --region="$REGION" --image="$IMAGE" --service-account="$MIGRATE_SA" \
     --command=sh --args=-c \
     --args='PGOPTIONS="-c backup_app.password=$BACKUP_APP_PW" psql -X -v ON_ERROR_STOP=1 -v SHOW_CONTEXT=never -v VERBOSITY=terse -c "$SQL"' \
     --set-env-vars="^~^PGHOST=$DB_HOST~PGPORT=$DB_PORT~PGDATABASE=$DB_NAME~PGUSER=$DB_USER~PGSSLMODE=require~SQL=$SQL" \
     --set-secrets="PGPASSWORD=staging-db-password:latest,BACKUP_APP_PW=$DB_PASSWORD_SLOT:latest" \
-    --max-retries=0 --task-timeout=120s >/dev/null
+    --max-retries=0 --task-timeout=120s
 STATUS=0
 gc run jobs execute "$ROLE_JOB" --region="$REGION" --wait >/dev/null 2>&1 || STATUS=$?
 sleep 10
@@ -185,17 +208,17 @@ echo "==> 5/6 Cloud Run Jobs"
 ACCOUNT_ID="$(read_slot staging-r2-account-id)"
 LOG_BUCKET="$(read_slot "$LOG_BUCKET_SLOT")"
 R2_ENDPOINT="https://$ACCOUNT_ID.r2.cloudflarestorage.com"
-gc run jobs deploy "$BACKUP_JOB" --region="$REGION" --image="$IMAGE" --service-account="$BACKUP_SA" \
+retry gc run jobs deploy "$BACKUP_JOB" --region="$REGION" --image="$IMAGE" --service-account="$BACKUP_SA" \
     --command=/backup/backup.sh \
     --set-env-vars="BACKUP_ENV=$ENV_NAME,BACKUP_BUCKET=$BACKUP_BUCKET,AGE_RECIPIENT=$AGE_RECIPIENT,AWS_ENDPOINT_URL=$R2_ENDPOINT,PGHOST=$DB_HOST,PGPORT=$DB_PORT,PGDATABASE=$DB_NAME,PGUSER=backup_app,PGSSLMODE=require" \
     --set-secrets="PGPASSWORD=$DB_PASSWORD_SLOT:latest,AWS_ACCESS_KEY_ID=$R2_ID_SLOT:latest,AWS_SECRET_ACCESS_KEY=$R2_SECRET_SLOT:latest" \
-    --memory=512Mi --cpu=1 --max-retries=1 --task-timeout=1800s >/dev/null
+    --memory=512Mi --cpu=1 --max-retries=1 --task-timeout=1800s
 echo "    $BACKUP_JOB"
-gc run jobs deploy "$VERIFY_JOB" --region="$REGION" --image="$IMAGE" --service-account="$RESTORE_SA" \
+retry gc run jobs deploy "$VERIFY_JOB" --region="$REGION" --image="$IMAGE" --service-account="$RESTORE_SA" \
     --command=/backup/restore-reconcile.sh \
     --set-env-vars="BACKUP_BUCKET=$BACKUP_BUCKET,DELETION_LOG_BUCKET=$LOG_BUCKET,AWS_ENDPOINT_URL=$R2_ENDPOINT" \
-    --set-secrets="AGE_IDENTITY=$AGE_SLOT:latest,AWS_ACCESS_KEY_ID=$R2_ID_SLOT:latest,AWS_SECRET_ACCESS_KEY=$R2_SECRET_SLOT:latest,DELETION_LOG_ACCESS_KEY_ID=$LOG_ID_SLOT:latest,DELETION_LOG_SECRET_ACCESS_KEY=$LOG_SECRET_SLOT:latest" \
-    --memory=2Gi --cpu=1 --max-retries=0 --task-timeout=1800s >/dev/null
+    --set-secrets="AGE_IDENTITY=$AGE_SLOT:latest,AWS_ACCESS_KEY_ID=$R2_READ_ID_SLOT:latest,AWS_SECRET_ACCESS_KEY=$R2_READ_SECRET_SLOT:latest" \
+    --memory=2Gi --cpu=1 --max-retries=0 --task-timeout=1800s
 echo "    $VERIFY_JOB"
 
 echo "==> 6/6 Cloud Scheduler"
@@ -218,9 +241,5 @@ fi
 
 echo
 echo "Done."
-if $NEW_AGE_KEY; then
-    echo "IMPORTANT: save the new age private key in your password manager too. Without it no backup"
-    echo "can be read if this Google Cloud project is lost. This puts it on the clipboard, not the screen:"
-    echo "  gcloud secrets versions access latest --secret=$AGE_SLOT --project=$PROJECT | pbcopy"
-fi
+if $NEW_AGE_KEY; then age_key_reminder; fi
 echo "Next, the drill: dev/scripts/provision-backup-staging.sh --drill"

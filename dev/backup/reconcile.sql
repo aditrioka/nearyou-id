@@ -51,6 +51,13 @@ UPDATE deletion_requests d
   FROM resurrected r
  WHERE d.user_id = r.id AND d.executed_at IS NULL AND d.cancelled_at IS NULL;
 
+-- Requests still in their grace period start it again. The dump cannot know who cancelled afterwards,
+-- and the worker would delete that person for good on its first run. Apple's account-deleted events
+-- have no grace period and stay due.
+UPDATE deletion_requests
+   SET scheduled_hard_delete_at = GREATEST(scheduled_hard_delete_at, now() + INTERVAL '30 days')
+ WHERE executed_at IS NULL AND cancelled_at IS NULL AND source <> 'apple_s2s_account_delete';
+
 INSERT INTO deletion_log (id, user_id, executed_at, source)
 SELECT id, user_id, executed_at, source FROM restored_deletion_log
 ON CONFLICT (id) DO NOTHING;

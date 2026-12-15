@@ -9,6 +9,9 @@ ENV AWS_REGION=auto \
     AWS_REQUEST_CHECKSUM_CALCULATION=when_required \
     AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
 COPY backup.sh restore-reconcile.sh reconcile.sql /backup/
+# The drill restores as a role without superuser (restore-reconcile.sh), as on Supabase. pg_trgm and
+# btree_gist are already "trusted", which lets such a role create them.
+RUN echo 'trusted = true' >>/usr/local/share/postgresql/extension/postgis.control
 USER postgres
 ENTRYPOINT []
 CMD ["/backup/backup.sh"]

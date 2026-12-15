@@ -87,7 +87,9 @@ INSERT INTO chat_messages (conversation_id, sender_id, embedded_post_id, embedde
     ('c0000000-0000-4000-8000-000000000001', :'budi', 'f0570000-0000-4000-8000-000000000001', :'dina',
      '{"content": "post dina", "authorUsername": "dina_drill", "authorDisplayName": "Dina Drill"}');
 -- The 30-day grace was still running when the dump was taken.
-INSERT INTO deletion_requests (user_id, scheduled_hard_delete_at, source) VALUES (:'dina', now() + interval '1 hour', 'user');
+-- budi asks for deletion too and cancels after the dump, which the dump cannot know.
+INSERT INTO deletion_requests (user_id, scheduled_hard_delete_at, source) VALUES
+    (:'dina', now() + interval '1 hour', 'user'), (:'budi', now() - interval '1 minute', 'user');
 -- An older deletion, already in the dump and in the off-site log.
 INSERT INTO deletion_log (id, user_id, executed_at, source) VALUES
     ('10900000-0000-4000-8000-000000000000', gen_random_uuid(), now() - interval '3 days', 'user');
@@ -120,12 +122,12 @@ LOG_LINE="{\"id\":\"10900000-0000-4000-8000-000000000001\",\"user_id\":\"$DINA\"
 # Two objects holding the same entry: the worker republishes a trailing window on every run.
 for N in 1 2; do printf '%s\n' "$OLD_LINE" "$LOG_LINE" | s3 s3 cp - "s3://media/deletion-log/2026/01/0$N/run.jsonl"; done
 
-RESTORE_ENV=(-e "AGE_IDENTITY=$AGE_IDENTITY" -e BACKUP_BUCKET=backups -e DELETION_LOG_BUCKET=media
-    -e DELETION_LOG_ACCESS_KEY_ID=drilluser -e DELETION_LOG_SECRET_ACCESS_KEY=drillpassword)
+RESTORE_ENV=(-e "AGE_IDENTITY=$AGE_IDENTITY" -e BACKUP_BUCKET=backups -e DELETION_LOG_BUCKET=media)
 run_restore() { docker run --rm --network "$NET" "${PLATFORM[@]}" "${S3_ENV[@]}" "${RESTORE_ENV[@]}" "$@" "$IMAGE" /backup/restore-reconcile.sh; }
 
 step "Drill mode: restore into a throwaway Postgres inside the container"
-run_restore
+run_restore | tee "$WORK/out"
+grep -q 'target=throwaway superuser=f' "$WORK/out" || fail "the throwaway restore ran as superuser"
 
 step "Restore into an empty server, then check the people"
 docker run -d --name "$TARGET" --network "$NET" "${PLATFORM[@]}" -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=app "$POSTGRES_IMAGE" >/dev/null
@@ -165,6 +167,10 @@ SQL
 [[ "$KEPT" == 7 ]] || fail "expected 7 rows to be kept, found $KEPT"
 echo "kept: budi's account and session, dina's post (anonymised), the chat message, both deletion_log rows"
 
+[[ "$(t -At -c "SELECT scheduled_hard_delete_at > now() + interval '29 days' FROM deletion_requests WHERE user_id = '$BUDI'")" == t ]] ||
+    fail "budi's cancelled request is due: the worker would delete the account"
+echo "budi's request starts its 30 days again, so the worker does not delete the account"
+
 step "The restored runtime role still has its grants"
 t -x <dev/scripts/main-app-role-check.sql | grep -E '^ok'
 [[ "$(t -At -x <dev/scripts/main-app-role-check.sql | grep '^ok|')" == "ok|t" ]] || fail "main_app grants differ after the restore"
@@ -189,6 +195,11 @@ docker run --rm --network "$NET" "${PLATFORM[@]}" "${S3_ENV[@]}" "$IMAGE" sh -ec
     truncate -s 40000 /tmp/d && aws s3 cp --only-show-errors /tmp/d s3://backups/broken/truncated.dump.age"
 if run_restore -e BACKUP_KEY=broken/truncated.dump.age 2>"$WORK/err"; then fail "a truncated backup restored"; fi
 grep -oE 'unexpected EOF|last chunk is empty|failed to decrypt[^"]*' "$WORK/err" | head -1
+FUTURE="weekly/nearyou-drill-29990101T000000Z.dump.age"
+s3 s3 cp --only-show-errors "s3://backups/$KEY" "s3://backups/$FUTURE"
+if run_restore 2>"$WORK/err"; then fail "an object dated in the future was restored"; fi
+grep -o 'is dated in the future' "$WORK/err"
+s3 s3 rm --only-show-errors "s3://backups/$FUTURE"
 if run_restore -e DELETION_LOG_BUCKET=no-such-bucket >"$WORK/out" 2>"$WORK/err"; then fail "an unreadable off-site log passed"; fi
 grep -o 'NoSuchBucket' "$WORK/err"
 [[ "$(grep -c 'step=' "$WORK/out" || true)" == 0 ]] || fail "data was handled before the off-site log was read"
