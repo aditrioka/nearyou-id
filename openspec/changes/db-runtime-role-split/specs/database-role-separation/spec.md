@@ -81,7 +81,7 @@ V47 SHALL grant `main_app` nothing outside schema `public`. It SHALL be re-runna
 
 `Application.module()` SHALL build the main API pool, the Koin `DataSource` that every main-module repository uses, from the secret resolved via `SecretResolver.resolve("main-app-db-connection-string")`:
 
-- The env var is `MAIN_APP_DB_CONNECTION_STRING`. The deploy binds it from `staging-main-app-db-connection-string` in staging and `main-app-db-connection-string` in production.
+- The env var is `MAIN_APP_DB_CONNECTION_STRING`. The staging deploy binds it from `staging-main-app-db-connection-string`. The production binding from `main-app-db-connection-string` is deferred (see "Production provisioning is deferred").
 - The value is a libpq URI. It SHALL be parsed by `DbConfig.fromPostgresUri` with the pool size from `db.maxPoolSize`, and parse errors SHALL NOT echo the value.
 - When the secret is unset or blank, boot SHALL fail unless `ktor.environment` is one of the local environments `test`, `dev` or `development`. The error SHALL name the slot. An unset environment counts as production, and a typo also fails.
 - In a local environment the pool SHALL fall back to `db.url` / `db.user` / `db.password` and log `event=main_pool_fallback` at WARN.
@@ -116,7 +116,7 @@ The admin module keeps its own `admin_app` pool, unchanged.
 The application entry point SHALL accept a single `migrate` argument. With it, the application SHALL:
 
 - run Flyway (`classpath:db/migration`) against the migrator credentials, using Flyway's own connections and not a Hikari pool;
-- on a validation failure, log `event=flyway_validate_failed` at ERROR. When the history holds a FAILED migration, `repair()` and migrate again. Otherwise (checksum drift, or a same-version row from another branch's deploy) fail without `repair()`, so the history is not realigned and the deploy stops;
+- on a validation failure, log `event=flyway_validate_failed` at ERROR. When at least one validation error is a FAILED migration and every other one is a pending migration, `repair()` and migrate again. Any other error (checksum drift, also next to a FAILED row, or a same-version row from another branch's deploy) SHALL fail the run without `repair()`, so the history is not realigned and the deploy stops;
 - exit without starting the HTTP server: non-zero when migration fails, zero otherwise.
 
 Without the argument it SHALL start the server exactly as before.
@@ -131,7 +131,7 @@ The staging deploy SHALL:
 
 The service SHALL bind `MAIN_APP_DB_CONNECTION_STRING` and SHALL NOT bind `DB_URL`, `DB_USER`, `DB_PASSWORD` or `RUN_FLYWAY_ON_STARTUP`.
 
-Read access to `staging-db-password` SHALL belong to the migrate service account, not to the service's runtime service account. The runtime account's access SHALL be revoked by an operator step after the first deploy that runs the migrate job as the migrate account, and not before: until then the serving revision binds `DB_PASSWORD`. After that step, code running in a serving container cannot fetch the owner password.
+Read access to `staging-db-password` SHALL belong to the migrate service account, not to the service's runtime service account. The runtime account's access SHALL be revoked by an operator step after the first deploy that runs the migrate job as the migrate account, and not before: until then the serving revision binds `DB_PASSWORD`. After that step, code running in a serving container cannot read `staging-db-password` directly. An indirect path remains while the runtime account holds project `roles/editor` (it can act as other service accounts); a least-privilege runtime account is tracked in #710.
 
 #### Scenario: The migrate argument applies migrations and exits
 - **GIVEN** a database with pending migrations and the migrator credentials in `DB_URL` / `DB_USER` / `DB_PASSWORD`
@@ -150,10 +150,16 @@ Read access to `staging-db-password` SHALL belong to the migrate service account
 - **THEN** it SHALL fail with a validation error
 - **AND** the recorded checksum SHALL be unchanged
 
-#### Scenario: A FAILED migration is repaired and retried
-- **GIVEN** a migration recorded as FAILED whose SQL can now apply
+#### Scenario: Drift next to a FAILED migration still fails without repair
+- **GIVEN** an applied migration whose recorded checksum differs from its file, and another migration recorded as FAILED
 - **WHEN** the migrate routine runs
-- **THEN** the FAILED row SHALL be removed and the migration applied again, leaving no failed row
+- **THEN** it SHALL fail with a validation error
+- **AND** the recorded checksum and the FAILED row SHALL be unchanged
+
+#### Scenario: A FAILED migration is repaired and retried
+- **GIVEN** a migration recorded as FAILED whose SQL can now apply, with or without pending migrations after it
+- **WHEN** the migrate routine runs
+- **THEN** the FAILED row SHALL be removed and the migrations applied, leaving no failed row
 
 #### Scenario: A failed migration fails the job
 - **WHEN** the migrate run cannot apply a migration
@@ -201,7 +207,7 @@ Suites whose subject is schema or owner behaviour SHALL use migrator connections
 `dev/scripts/provision-main-app-staging.sh` SHALL be idempotent and SHALL never print, pass on a command line or write to disk the password or the connection string. It SHALL:
 
 - create the `staging-main-app-db-password` slot from a random hex value when it is absent;
-- add a `staging-main-app-db-connection-string` version built in a pipe from the `staging-db-url` host, port and parameters, the user `main_app` and the password slot;
+- add a `staging-main-app-db-connection-string` version built in a pipe from the `staging-db-url` host, port and database, with `sslmode=require`, the user `main_app` and the password slot;
 - create the `nearyou-migrate-staging` service account when it is absent, and grant it `roles/secretmanager.secretAccessor` on `staging-db-url`, `staging-db-user`, `staging-db-password` and the `main_app` password slot;
 - grant the Cloud Run runtime service account `roles/secretmanager.secretAccessor` on the connection-string slot only;
 - run a one-shot Cloud Run Job, as the migrate service account and the migrator role, that creates `main_app` with LOGIN and the slot's password, or alters an existing `main_app` to LOGIN with that password.
@@ -219,7 +225,11 @@ Suites whose subject is schema or owner behaviour SHALL use migrator connections
 
 ### Requirement: Production provisioning is deferred
 
-The production `main_app` login, the `main-app-db-connection-string` slot and a production migrate job are deferred to the production bootstrap (Bucket 2, `docs/08` Open Decision #36). This change SHALL NOT add a production deploy workflow. Until production is provisioned, a production revision SHALL refuse to boot without the slot (see the main-pool requirement); that refusal is the gate.
+When production is provisioned, the production deploy SHALL run the same split as staging: a pre-deploy Cloud Run Job `nearyou-migrate-prod`, running as its own service account with the unprefixed `db-url` / `db-user` / `db-password` slots and the `migrate` argument, then the service binding `MAIN_APP_DB_CONNECTION_STRING` from `main-app-db-connection-string` and no `DB_*`, with the production `main_app` login provisioned like staging's.
+
+Until then this change SHALL NOT add a production deploy workflow, and a production revision SHALL refuse to boot without the slot (see the main-pool requirement); that refusal is the gate.
+
+Blocker category (c), a product decision pending with the operator: production spend is gated behind the feature-complete-on-staging checklist (`docs/08` Open Decision #36, #556). Tracked in #554 (production environment and `deploy-production.yml`).
 
 #### Scenario: Production without the slot does not serve
 - **GIVEN** `ktor.environment` is `production`

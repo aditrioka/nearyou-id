@@ -285,7 +285,7 @@ import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.launch
 import org.flywaydb.core.Flyway
-import org.flywaydb.core.api.MigrationState
+import org.flywaydb.core.api.CoreErrorCode
 import org.flywaydb.core.api.exception.FlywayValidateException
 import org.koin.dsl.module
 import org.koin.ktor.plugin.Koin
@@ -1667,9 +1667,11 @@ internal fun runMigrations(
     try {
         flyway.migrate()
     } catch (e: FlywayValidateException) {
-        // ponytail: repair() also realigns any drift next to the FAILED row; PostgreSQL rolls a failed
-        // transactional migration back without a row, so FAILED needs a non-transactional one.
-        val retryable = flyway.info().all().any { it.state == MigrationState.FAILED }
+        // Repair only when every validation error is a FAILED migration or a pending one: repair()
+        // would also realign any drift next to the FAILED row. PostgreSQL rolls a failed transactional
+        // migration back without a row, so FAILED needs a non-transactional one.
+        val codes = flyway.validateWithResult().invalidMigrations.map { it.errorDetails?.errorCode }
+        val retryable = codes.any { it in REPAIRABLE_FLYWAY_ERRORS } && codes.all { it in RETRY_TOLERATED_FLYWAY_ERRORS }
         org.slf4j.LoggerFactory.getLogger("id.nearyou.app.Application").error(
             "event=flyway_validate_failed action={} message={}",
             if (retryable) "repair_failed_and_retry" else "abort",
@@ -1680,6 +1682,14 @@ internal fun runMigrations(
         flyway.migrate()
     }
 }
+
+private val REPAIRABLE_FLYWAY_ERRORS =
+    setOf(CoreErrorCode.FAILED_VERSIONED_MIGRATION, CoreErrorCode.FAILED_REPEATABLE_MIGRATION)
+
+/** A FAILED row plus pending migrations (the deploy that ships the fix) still retries; nothing else does. */
+private val RETRY_TOLERATED_FLYWAY_ERRORS =
+    REPAIRABLE_FLYWAY_ERRORS +
+        setOf(CoreErrorCode.RESOLVED_VERSIONED_MIGRATION_NOT_APPLIED, CoreErrorCode.RESOLVED_REPEATABLE_MIGRATION_NOT_APPLIED)
 
 /** Local environments: may boot without the OIDC caller allowlist (deny-all + WARN), the admin_app pool or the main_app slot. */
 private val LOCAL_KTOR_ENVIRONMENTS = setOf("test", "dev", "development")

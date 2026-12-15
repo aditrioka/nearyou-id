@@ -9,7 +9,7 @@ Migration `V43__admin_actions_log_immutable.sql` SHALL install on `admin_actions
 
 Both SHALL execute a function that raises an exception (SQLSTATE `P0001`) whose message contains `admin_actions_log is append-only`. The guard SHALL NOT depend on the connecting role: it binds the table owner (the migrator role), the main API's `main_app` role, `admin_app`, and any future role. INSERT SHALL remain unaffected.
 
-The migration SHALL contain no `GRANT` or `REVOKE` (role grants stay operational), and SHALL be idempotent (`CREATE OR REPLACE FUNCTION`, `DROP TRIGGER IF EXISTS` before each `CREATE TRIGGER`), so a staging branch deploy can re-apply it.
+The migration SHALL contain no `GRANT` or `REVOKE` (`admin_app`'s grants stay operational; `main_app`'s are in V47), and SHALL be idempotent (`CREATE OR REPLACE FUNCTION`, `DROP TRIGGER IF EXISTS` before each `CREATE TRIGGER`), so a staging branch deploy can re-apply it.
 
 The only sanctioned bypasses SHALL be:
 

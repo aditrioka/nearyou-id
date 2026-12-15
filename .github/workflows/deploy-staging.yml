@@ -80,12 +80,11 @@ jobs:
       # owner (migrator) credentials are bound: same image, `migrate` argument
       # (Application.kt main) — Flyway validate-first, non-zero exit on failure, so
       # the service below is never deployed onto an unmigrated schema and the old
-      # revision keeps serving. Runs as the default compute SA (secretAccessor on
-      # staging-db-*). `jobs deploy` creates or updates; the deploy-staging
+      # revision keeps serving. `jobs deploy` creates or updates; the deploy-staging
       # concurrency group keeps two runs from migrating at once.
       # The job runs as its own SA of the same name (dev/scripts/provision-main-app-staging.sh):
-      # only that SA reads the staging-db-* owner slots, so the serving revision's runtime SA
-      # cannot fetch the owner password (#657).
+      # once the post-merge revoke has run, only that SA reads staging-db-password, so the
+      # serving revision's runtime SA cannot read it directly (#657; roles/editor residue: #710).
       - name: Migrate (Cloud Run Job)
         run: |
           gcloud run jobs deploy "${MIGRATE_JOB}" \

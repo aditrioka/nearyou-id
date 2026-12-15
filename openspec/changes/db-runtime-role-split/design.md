@@ -43,7 +43,7 @@ Read-only checks on staging (2026-12-14):
 
 - `admin_app` keeps its grants in a hand-applied file because the admin module touches a fixed, small set of tables.
 - The main API touches almost every new table. A hand-applied file would make the runtime fail on every deploy that adds a table until someone re-ran the script. So V47 grants on what exists and sets the migrating role's default privileges for what comes next.
-- The role must exist for the grants to land, so V47 creates it NOLOGIN when it is absent: cluster-wide, idempotent, guarded with `IF NOT EXISTS`. That also works on the plain-Postgres test lane, which removes #546's reason for keeping grants out of Flyway.
+- The role must exist for the grants to land, so V47 creates it NOLOGIN when it is absent: cluster-wide, idempotent, its `CREATE ROLE` guarded by an exception handler for `duplicate_object` / `unique_violation` (two concurrent first runs). That also works on the plain-Postgres test lane, which removes #546's reason for keeping grants out of Flyway.
 - LOGIN and the password stay operational: the provisioning script sets them from Secret Manager.
 
 The grant loops follow V44's shape: only objects `current_user` owns, extension members skipped. On Supabase this leaves out the PostGIS objects that `supabase_admin` owns; locally it leaves out `spatial_ref_sys`. Specifics:

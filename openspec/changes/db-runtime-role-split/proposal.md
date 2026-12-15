@@ -22,7 +22,7 @@ Only a source scan stops application code from issuing either. A SQL injection o
   - It is required in every environment except local dev/test, which fall back to `DB_*` with a WARN. This is the same rule and shape as the `admin_app` pool (#546).
 - **Flyway leaves the serving process.**
   - `DB_URL` / `DB_USER` / `DB_PASSWORD` become the migrator (table owner) credentials.
-  - The image gains a `migrate` argument (`/app/bin/ktor migrate`): it runs Flyway validate-first, repairs and retries only a FAILED migration, fails on checksum drift, then exits.
+  - The image gains a `migrate` argument (`/app/bin/ktor migrate`): it runs Flyway validate-first, repairs and retries only a FAILED migration (alone or with pending ones), fails on checksum drift even next to a FAILED row, then exits.
   - `deploy-staging.yml` runs that as a Cloud Run Job (`nearyou-migrate-staging`) before `gcloud run deploy`. The service no longer binds `DB_*` or `RUN_FLYWAY_ON_STARTUP`, so the owner password is not in the serving container. The job runs as its own SA, `nearyou-migrate-staging`, the only SA that may read the owner slots (design D8).
   - `RUN_FLYWAY_ON_STARTUP` stays as a local verification switch and now runs on the migrator config, never the main pool.
 - **The migrator stays `postgres` on Supabase.** On Supabase, `flyway_migrator` is the logical name for the `staging-db-*` / `db-*` slots.

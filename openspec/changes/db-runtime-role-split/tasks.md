@@ -29,7 +29,7 @@
 - [x] 2.1 `Application.kt`:
   - `resolveMainDbConfig`: the slot is required outside local envs, with a WARN fallback to `db.*`;
   - the main pool is built from it;
-  - `runMigrations(DbConfig)`: validate first; repair-and-retry only when history holds a FAILED migration, else fail (no blind repair of drift); on Flyway's own connections;
+  - `runMigrations(DbConfig)`: validate first; repair-and-retry only when the validation errors are a FAILED migration plus at most pending ones, else fail (no blind repair of drift, also next to a FAILED row); on Flyway's own connections;
   - `RUN_FLYWAY_ON_STARTUP` uses the migrator config;
   - `main`: `migrate` runs `runMigrations` on the HOCON `db.*` and returns; anything else calls `EngineMain`.
 - [x] 2.2 `backend/ktor/build.gradle.kts`: the main class becomes `id.nearyou.app.ApplicationKt`. Update the Dockerfile comment.
@@ -64,7 +64,7 @@
   - docs/05: `SECURITY DEFINER` functions go in `private`.
 
 - [x] 4.7 General-lens hardening:
-  - `runMigrations` repairs only a FAILED migration and fails on checksum drift; `RunMigrationsTest` covers a no-op re-run, a failed connection, drift (no repair) and FAILED (repair + retry) in a scratch database with probe migrations;
+  - `runMigrations` repairs only a FAILED migration and fails on checksum drift; `RunMigrationsTest` covers a no-op re-run, a failed connection, drift (no repair, also next to a FAILED row), FAILED alone and FAILED plus pending (repair + retry) in a scratch database with probe migrations;
   - the V47 smoke checks each privilege on its own (a privilege list is any-of) and that a re-apply keeps the password;
   - the main-app user check accepts the Supavisor pooler form `main_app.<project-ref>`;
   - stale "Flyway at startup" lines in docs/04, docs/07, docs/08, docs/10 and the migration-pipeline Purpose.
@@ -96,6 +96,7 @@
   - the branch deploy runs the migrate job (V47 applied), then the service starts as `main_app`;
   - check `pg_stat_activity`;
   - run the rolled-back D7 smoke;
+  - read-only catalog checks on Supabase's extra schemas (`extensions`, `graphql`, `storage`, `realtime`, …): `main_app` has CREATE on no schema and on no database, is a member of no role, and has no elevated attribute;
   - run `supabase-api-roles-check` → `ok = t`;
   - smoke the API and admin.
-- [ ] 6.5 Archive. Confirm CI is green, including `migrate-supabase-parity`. Report "ready <sha>".
+- [ ] 6.5 Archive. Fill the new `database-role-separation` spec's Purpose from the proposal (the CLI writes "TBD - created by archiving"). Confirm CI is green, including `migrate-supabase-parity`. Report "ready <sha>".

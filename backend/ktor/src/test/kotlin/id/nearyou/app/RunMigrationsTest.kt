@@ -13,8 +13,8 @@ import java.util.UUID
 /**
  * The pre-deploy migrate job's routine, [runMigrations] (database-role-separation § "Migrations run
  * under the migrator credentials, outside the serving process", #657): a re-run is a no-op, a failed
- * connection fails the run, checksum drift fails the run without touching history, and only a
- * FAILED migration is repaired and retried. Drift and FAILED run two probe migrations
+ * connection fails the run, checksum drift fails the run without touching history (also next to a
+ * FAILED row), and a FAILED migration, alone or with pending ones, is repaired and retried. Drift and FAILED run two probe migrations
  * (`db/runmigrations-probe`, test resources) in a scratch database on the test server, dropped
  * afterwards, so the shared test database's history is never edited.
  */
@@ -61,7 +61,7 @@ class RunMigrationsTest : StringSpec({
         shouldThrow<FlywayException> { runMigrations(migrator.copy(user = "no_such_role_657")) }
     }
 
-    "checksum drift fails the run untouched; a FAILED migration is repaired and retried" {
+    "checksum drift fails the run untouched, even next to a FAILED row; a FAILED migration is repaired and retried" {
         check(TestDb.isLocal) { "creates a scratch database: local test servers only" }
         val name = "runmigrations_" + UUID.randomUUID().toString().replace("-", "").take(12)
         val probe = "classpath:db/runmigrations-probe"
@@ -78,10 +78,21 @@ class RunMigrationsTest : StringSpec({
             val drifted = query(scratch.url, checksum) { it.getInt(1) }
             shouldThrow<FlywayValidateException> { runMigrations(scratch, probe) }
             query(scratch.url, checksum) { it.getInt(1) } shouldBe drifted
+
+            // FAILED next to drift: repair() would realign the drift too, so the run fails untouched.
+            exec(scratch.url, "UPDATE flyway_schema_history SET success = false WHERE version = '2'")
+            shouldThrow<FlywayValidateException> { runMigrations(scratch, probe) }
+            query(scratch.url, checksum) { it.getInt(1) } shouldBe drifted
+            query(scratch.url, history) { it.getString(1) } shouldBe "1:2"
             exec(scratch.url, "UPDATE flyway_schema_history SET checksum = checksum - 1 WHERE version = '1'")
 
-            // FAILED: repaired (the failed row removed), then re-applied.
-            exec(scratch.url, "UPDATE flyway_schema_history SET success = false WHERE version = '2'")
+            // FAILED alone: repaired (the failed row removed), then re-applied.
+            runMigrations(scratch, probe)
+            query(scratch.url, history) { it.getString(1) } shouldBe "0:2"
+
+            // FAILED next to a pending migration (the deploy that ships the fix): repaired, then both applied.
+            exec(scratch.url, "DELETE FROM flyway_schema_history WHERE version = '2'")
+            exec(scratch.url, "UPDATE flyway_schema_history SET success = false WHERE version = '1'")
             runMigrations(scratch, probe)
             query(scratch.url, history) { it.getString(1) } shouldBe "0:2"
         } finally {
