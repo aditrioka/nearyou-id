@@ -207,6 +207,11 @@ Each action below SHALL open one modal bottom sheet and SHALL do nothing else: n
 
 The sheet SHALL have a primary button that opens the sign-in screen and a secondary button that closes the sheet. Dismissing it by swipe, scrim tap or system back SHALL behave like the secondary button. The guest stays where they were in the feed.
 
+#### Scenario: A sideways swipe is not a tap
+
+- **WHEN** the guest swipes sideways over a post card
+- **THEN** no sheet opens AND the Global tab stays selected
+
 #### Scenario: Every gated action opens the sheet with its own title
 
 - **WHEN** each trigger in the table is tapped in turn

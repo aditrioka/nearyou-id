@@ -63,7 +63,7 @@
 
 - [x] 8.1 Local gate on fresh containers (docs/13 §5), mobile unit tests in both variants, iOS simulator tests and framework link
 - [x] 8.2 Four-lens code review in two waves; apply fixes; update the review line in the PR body
-- [ ] 8.3 Local end-to-end run on Android against a local backend: first open, every wall trigger, both sheet buttons by a real touch (Robolectric cannot deliver one to the sheet), end-of-feed button, hourly cap, blocked network, sign-in and back, rotation (no request), kill and relaunch (no second session request), large font, TalkBack on the sheet, dark theme; before/after evidence
+- [x] 8.3 Local end-to-end run on Android against a local backend: first open, every wall trigger, both sheet buttons by a real touch (Robolectric cannot deliver one to the sheet), end-of-feed button, hourly cap, blocked network, sign-in and back, rotation (no request), kill and relaunch (no second session request), large font, TalkBack on the sheet, dark theme; before/after evidence
 - [ ] 8.4 Staging branch deploy and smoke: session issuance, guest feed, guest token refused elsewhere, hourly cap, the issuance limit over one connection (proves the key uses the real client address behind Cloudflare; blocks that network for guests for up to an hour), and the app against staging
 - [ ] 8.5 Archive on the same PR; CI green
 

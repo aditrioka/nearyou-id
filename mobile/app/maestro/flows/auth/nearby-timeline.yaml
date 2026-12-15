@@ -6,8 +6,9 @@ tags:
   - auth-gated
 ---
 - runFlow: ../_auth/test-login.yaml   # Phase 2: dev test-login (auth bypass)
-# Reached the authenticated Nearby host (its header). Asserting actual post items / the
+# Reached the authenticated Nearby tab: the sub-flow declined location, so the tab shows its
+# location prompt. Asserting actual post items / the
 # `nearbyTimelineList` id needs a reachable backend + seeded nearby data + granted location
 # (a separate "state" prerequisite) AND testTagsAsResourceId for id: selectors — see README "Selectors".
-- assertVisible: "Post dari lokasi ini"
+- assertVisible: "Aktifkan lokasi untuk lihat postingan sekitar"
 - takeScreenshot: nearby

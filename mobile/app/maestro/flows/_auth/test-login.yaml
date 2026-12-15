@@ -33,3 +33,9 @@ appId: ${APP_ID}
 - tapOn: "Notifikasi"
 - assertNotVisible: "Masuk untuk melihat notifikasi"
 - tapOn: "Beranda"
+# Coming back to the Nearby tab raises the location dialog again.
+- runFlow:
+    when:
+      visible: "Batal"
+    commands:
+      - tapOn: "Batal"

@@ -27,6 +27,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.ads.AdFeedController
 import id.nearyou.app.ads.fakeAdFeedController
@@ -201,6 +203,15 @@ class GuestHomeScreenTest {
             assertEquals(listOf<NavKey>(GuestHomeRoute), backStack)
             assertEquals(1, flow.loadCount)
             assertEquals(emptyList(), resolved)
+        }
+
+    @Test
+    fun swipingSidewaysOverACard_isNotATapOnIt() =
+        onGuestHome {
+            onNodeWithText("Postingan nomor 1").performTouchInput { swipeRight() }
+            onNodeWithText("Postingan nomor 1").performTouchInput { swipeLeft() }
+            waitForIdle()
+            onNodeWithText("Masuk untuk membuka postingan").assertDoesNotExist()
         }
 
     @Test

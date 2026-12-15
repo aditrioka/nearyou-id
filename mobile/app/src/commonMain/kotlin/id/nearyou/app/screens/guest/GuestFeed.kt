@@ -1,5 +1,8 @@
 package id.nearyou.app.screens.guest
 
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +15,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.ListMessageContent
@@ -44,7 +48,12 @@ internal fun GuestFeed(
     onGatedAction: (GuestWallAction) -> Unit,
     onLogin: () -> Unit,
 ) {
-    PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = onReload, modifier = Modifier.fillMaxSize()) {
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onReload,
+        // There is no tab pager here to take a sideways swipe, so without this it counts as a tap on the card under it.
+        modifier = Modifier.fillMaxSize().draggable(rememberDraggableState {}, Orientation.Horizontal),
+    ) {
         when (uiState) {
             GuestFeedUiState.Loading ->
                 ListLoadingState(
@@ -70,7 +79,7 @@ internal fun GuestFeed(
                     cardTag = GUEST_POST_CARD_TAG,
                     footer = {
                         Button(onClick = onLogin, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            Text(text = stringResource(Res.string.guest_feed_login_for_more))
+                            Text(text = stringResource(Res.string.guest_feed_login_for_more), textAlign = TextAlign.Center)
                         }
                     },
                 )
