@@ -2,7 +2,7 @@
 
 - [x] 0.1 Confirm #534 is still open, unclaimed and not built, and check staging read-only (PG version, size, extensions, roles, RLS, existing jobs, slots, schedulers, service accounts).
 - [x] 0.2 Send the operator steps (R2 bucket, lifecycle and lock rules, tokens; provisioning script; drill) and the decisions (schedule, staging RPO, dropping layer 3, migration number) to the orchestrator.
-- [ ] 0.3 **Human-required:** operator creates the bucket, its rules and the two tokens in the Cloudflare dashboard (runbook § One-time setup).
+- [x] 0.3 **Human-required:** operator creates the bucket, its rules and the two tokens in the Cloudflare dashboard (runbook § One-time setup).
 - [ ] 0.4 **Human-required:** operator runs `dev/scripts/provision-backup-staging.sh`, then `--drill`.
 
 ## 1. Backup and restore image (`dev/backup/`)
