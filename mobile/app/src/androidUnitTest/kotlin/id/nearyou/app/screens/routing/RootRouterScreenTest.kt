@@ -70,6 +70,7 @@ private const val HOME_MARKER = "Beranda"
 private const val SIGNIN_MARKER = "Masuk dengan Google" // SignInScreen CTA — unique to SignIn
 private const val GUEST_MARKER = "Halo dari Global" // the guest feed's fake post
 private const val AGE_GATE_MARKER = "Buat akun" // AgeGateScreen CTA (cta_create_account)
+private const val SESSION_EXPIRED = "Sesi kamu berakhir. Masuk lagi untuk lanjut." // signin_session_expired
 private const val BACK_DESC = "Kembali" // BackNavigationIcon (cta_back)
 private const val CONSENT_MARKER = "Simpan & lanjutkan" // ConsentScreen CTA (consent_cta_continue)
 private const val LOGO_DESC = "NearYouID" // brand-logo contentDescription (app_name)
@@ -243,20 +244,96 @@ class RootRouterScreenTest {
         }
     }
 
+    // mobile-auth-signin § "opening sign-in from the guest home shows no session-expired notice": on Android the
+    // process, and the holder in it, can outlive the Activity that left the sign-in screen.
+    @Test
+    fun signInFromTheGuestHome_afterAnEarlierExpiry_showsNoNotice() = startAfterAnEarlierExpiry(refused = false)
+
+    @Test
+    fun startOnSignIn_afterAnEarlierExpiry_showsNoNotice() = startAfterAnEarlierExpiry(refused = true)
+
+    private fun startAfterAnEarlierExpiry(refused: Boolean) {
+        installKoin(FakeAuthFlow(authenticated = false, guestBrowsingClosed = refused))
+        val pendingReturn = KoinPlatformTools.defaultContext().get().get<PendingReturnDestination>()
+        pendingReturn.capture(HomeRoute)
+        runComposeUiTest {
+            hostRouter(RootRoute)
+            if (!refused) {
+                waitForText(GUEST_MARKER)
+                runOnUiThread { liveBackStack.add(SignInRoute) }
+            }
+            waitForText(SIGNIN_MARKER)
+            onNodeWithText(SESSION_EXPIRED).assertDoesNotExist()
+            assertNull(pendingReturn.peek())
+        }
+    }
+
     @Test
     fun backFromTheAgeGate_afterARefusedSignUp_leavesSignInAsTheOnlyEntry() = backFromTheAgeGate(refused = true)
 
     @Test
     fun backFromTheAgeGate_withoutARefusal_keepsTheGuestHomeBelow() = backFromTheAgeGate(refused = false)
 
+    // The refusal was answered only after the user had already gone back to the guest home.
+    @Test
+    fun guestHome_whileBrowsingIsClosed_movesToSignIn() {
+        installKoin(FakeAuthFlow(authenticated = false, guestBrowsingClosed = true))
+        runComposeUiTest {
+            hostRouter(GuestHomeRoute)
+            waitForBackStack(SignInRoute)
+        }
+    }
+
+    // A second back pops the sign-in screen while its check is still reading; the check then must not remove the
+    // guest home, the only entry left (NavDisplay throws on an empty stack).
+    @Test
+    fun backWhileTheRefusalIsRead_neverEmptiesTheStack() {
+        val closed = CompletableDeferred<Boolean>()
+        installKoin(
+            object : AuthFlow by FakeAuthFlow(authenticated = false) {
+                override suspend fun isGuestBrowsingClosed() = closed.await()
+            },
+        )
+        runComposeUiTest {
+            hostRouter(GuestHomeRoute, SignInRoute)
+            waitForText(SIGNIN_MARKER)
+            mainClock.autoAdvance = false
+            runOnUiThread { liveBackStack.removeLastOrNull() }
+            repeat(2) { mainClock.advanceTimeByFrame() }
+            runOnUiThread { closed.complete(true) }
+            mainClock.autoAdvance = true
+            waitForBackStack(SignInRoute)
+        }
+    }
+
+    @Test
+    fun backFromAFrameThatStillHadTheGuestHomeBelow_keepsSignIn() {
+        installKoin(FakeAuthFlow(authenticated = false))
+        runComposeUiTest {
+            hostRouter(GuestHomeRoute, SignInRoute)
+            waitForText(SIGNIN_MARKER)
+            val back = onNodeWithContentDescription(BACK_DESC).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            runOnUiThread {
+                liveBackStack.remove(GuestHomeRoute)
+                back()
+            }
+            waitForBackStack(SignInRoute)
+        }
+    }
+
     private fun backFromTheAgeGate(refused: Boolean) {
-        installKoin(FakeAuthFlow(authenticated = false, guestBrowsingClosed = refused))
+        val authFlow = FakeAuthFlow(authenticated = false)
+        installKoin(authFlow)
         KoinPlatformTools.defaultContext().get().get<PendingSignupIdentity>().set("g-id")
         runComposeUiTest {
-            hostRouter(GuestHomeRoute, SignInRoute, AgeGateRoute)
+            hostRouter(GuestHomeRoute, SignInRoute)
+            waitForText(SIGNIN_MARKER)
+            runOnUiThread { liveBackStack.add(AgeGateRoute) }
             waitForText(AGE_GATE_MARKER)
             assertEquals(listOf(GuestHomeRoute, SignInRoute, AgeGateRoute), backStack)
 
+            // The refusal lands here, after the sign-in screen has already been shown once.
+            authFlow.guestBrowsingClosed = refused
             runOnUiThread { liveBackStack.removeLastOrNull() }
             waitForText(SIGNIN_MARKER)
             if (refused) {

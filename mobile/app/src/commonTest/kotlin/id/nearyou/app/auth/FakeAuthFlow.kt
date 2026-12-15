@@ -22,7 +22,7 @@ class FakeAuthFlow(
     private val signUpOutcome: SignUpOutcome = SignUpOutcome.Success,
     var authenticated: Boolean = false,
     var gate: CompletableDeferred<Unit>? = null,
-    private val guestBrowsingClosed: Boolean = false,
+    var guestBrowsingClosed: Boolean = false,
 ) : AuthFlow {
     var signInInvocationCount: Int = 0
         private set

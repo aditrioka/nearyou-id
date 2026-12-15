@@ -40,6 +40,7 @@ class GuestTimelineRoutesTest : StringSpec({
 
     class App(private val builder: ApplicationTestBuilder) {
         var reads = 0
+        var limit = 0
 
         suspend fun read(
             token: String,
@@ -66,6 +67,7 @@ class GuestTimelineRoutesTest : StringSpec({
             guestTimelineRoutes(
                 GuestTimelineService({
                     app.reads++
+                    app.limit = it
                     rows
                 }),
                 TimelineReadRateLimiter(limiter),
@@ -97,8 +99,10 @@ class GuestTimelineRoutesTest : StringSpec({
     "a cursor and other parameters change nothing" {
         withFeed {
             val token = issuer.issueGuestToken()
-            val plain = read(token)
-            read(token, query = "?cursor=eyJjIjoiMjAyNi0xMi0xNVQwMzowMDowMFoifQ&limit=100") shouldBe plain
+            // First, so that this read fills the page every guest gets.
+            val withParameters = read(token, query = "?cursor=eyJjIjoiMjAyNi0xMi0xNVQwMzowMDowMFoifQ&limit=100")
+            limit shouldBe 10
+            withParameters shouldBe read(token)
         }
     }
 

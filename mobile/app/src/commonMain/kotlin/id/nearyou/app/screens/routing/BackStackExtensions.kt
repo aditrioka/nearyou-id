@@ -16,6 +16,14 @@ fun NavBackStack<NavKey>.replaceAll(key: NavKey) {
 }
 
 /**
+ * Pops the top entry, but never the last one: `NavDisplay` throws on an empty stack, and a back press can still
+ * arrive from a frame that was drawn while there was an entry below.
+ */
+fun NavBackStack<NavKey>.popUnlessLast() {
+    if (size > 1) removeLastOrNull()
+}
+
+/**
  * The auth/sign-in-flow routes (the guest home included) — the destinations that MUST NOT be captured as a post-re-auth return
  * target (restoring into the auth flow makes no sense) and MUST NOT host the session-expired notice
  * (mobile-session-expiry-and-proactive-refresh, design D5). `SessionExpiryEffect` falls back to

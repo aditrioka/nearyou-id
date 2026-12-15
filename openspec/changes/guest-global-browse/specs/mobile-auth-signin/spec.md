@@ -97,7 +97,7 @@ When the app routes to `SignInScreen` because of an **involuntary** session inva
 - **THEN** the rendered tree contains a node whose text matches `stringResource(Res.string.signin_session_expired)` AND does NOT contain `stringResource(Res.string.signin_error_network)`
 
 #### Scenario: opening sign-in from the guest home shows no session-expired notice
-- **GIVEN** `SignInScreen` is opened from the guest home (not via an involuntary re-route)
+- **GIVEN** `SignInScreen` is opened from the guest home (not via an involuntary re-route), including when an earlier involuntary re-route in the same process ended without a sign-in
 - **THEN** the session-expired notice is NOT rendered
 
 #### Scenario: no hardcoded session-expired string in source

@@ -26,6 +26,7 @@ import id.nearyou.app.privateprofile.PrivateProfileState
 import id.nearyou.app.profile.FakeProfileFlow
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.push.fakeFcmTokenRegistrar
+import id.nearyou.app.screens.routing.PendingReturnDestination
 import id.nearyou.app.screens.username.FakeSelfUserIdProvider
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
@@ -74,6 +75,8 @@ private val flowTestDefaults =
         single<ConsentFlow> { FakeConsentFlow() }
         // The sign-in screen observes the appeal-token holder (its banned state lasts while a token is held).
         single { AppealSession() }
+        // The start screen and the sign-in screen share the session-expiry holder.
+        single { PendingReturnDestination() }
         // The shell's unread badge + the push-tap effect.
         single<NotificationsFlow> { FakeNotificationsFlow() }
         // No token → registers nothing, issues no HTTP (the shell's push-token seam).

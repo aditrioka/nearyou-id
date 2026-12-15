@@ -15,7 +15,7 @@ import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldNotContain
-import io.kotest.matchers.comparables.shouldBeGreaterThanOrEqualTo
+import io.kotest.matchers.longs.shouldBeInRange
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldMatch
@@ -78,9 +78,10 @@ class GuestSessionRoutesTest : StringSpec({
         window: Duration,
     ) = repeat(slots) { tryAcquireByKey(key, slots, window) }
 
-    suspend fun HttpResponse.shouldBeThrottled() {
+    // The wait tells the tiers apart: a window of the wrong length passes every other assertion.
+    suspend fun HttpResponse.shouldBeThrottled(retryAfter: LongRange = 1L..86_400L) {
         status shouldBe HttpStatusCode.TooManyRequests
-        headers[HttpHeaders.RetryAfter]!!.toLong() shouldBeGreaterThanOrEqualTo 1L
+        headers[HttpHeaders.RetryAfter]!!.toLong() shouldBeInRange retryAfter
         val body = bodyAsText()
         body shouldContain "\"code\":\"rate_limited\""
         body shouldNotContain "guest_token"
@@ -112,7 +113,7 @@ class GuestSessionRoutesTest : StringSpec({
             repeat(60) { session().status shouldBe HttpStatusCode.OK }
             limiter.acquired.clear()
 
-            repeat(2) { session().shouldBeThrottled() }
+            repeat(2) { session().shouldBeThrottled(retryAfter = 3_000L..3_600L) }
             limiter.acquired.toList() shouldBe listOf(hourKey, hourKey)
             limiter.released.shouldBeEmpty()
 
@@ -124,7 +125,7 @@ class GuestSessionRoutesTest : StringSpec({
         val limiter = RecordingRateLimiter()
         limiter.fill(dayKey, slots = 300, window = Duration.ofHours(24))
         withRoute(limiter) {
-            session().shouldBeThrottled()
+            session().shouldBeThrottled(retryAfter = 80_000L..86_400L)
             limiter.acquired shouldNotContain GuestSessionRateLimiter.GLOBAL_KEY
         }
     }
@@ -136,7 +137,7 @@ class GuestSessionRoutesTest : StringSpec({
         limiter.fill(dayKey, slots = 299, window = Duration.ofHours(24))
         limiter.fill(GuestSessionRateLimiter.GLOBAL_KEY, slots = 10_000, window = Duration.ofMinutes(1))
         withRoute(limiter) {
-            repeat(2) { session().shouldBeThrottled() }
+            repeat(2) { session().shouldBeThrottled(retryAfter = 1L..60L) }
             // One slot is left in each per-IP bucket, so this passes only if both rejections returned theirs.
             now = now.plusSeconds(61)
             session().status shouldBe HttpStatusCode.OK

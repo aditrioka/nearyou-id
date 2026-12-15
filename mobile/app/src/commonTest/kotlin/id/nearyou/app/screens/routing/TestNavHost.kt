@@ -33,7 +33,7 @@ fun TestNavHost(
         val entryProvider = remember(backStack) { appEntryProvider(backStack) }
         NavDisplay(
             backStack = backStack,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = backStack::popUnlessLast,
             entryDecorators =
                 listOf(
                     rememberSaveableStateHolderNavEntryDecorator(),

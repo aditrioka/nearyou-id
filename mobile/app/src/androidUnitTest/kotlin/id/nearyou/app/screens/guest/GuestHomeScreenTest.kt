@@ -306,6 +306,24 @@ class GuestHomeScreenTest {
             onNodeWithText("Postingan nomor 1").assertDoesNotExist()
         }
 
+    // Neither state has a retry button, so the pull is the only way to load again.
+    @Test
+    fun pullToRefresh_worksFromTheEmptyState() = assertPullReloads(GuestFeedOutcome.Loaded(emptyList()))
+
+    @Test
+    fun pullToRefresh_worksFromTheCappedState() = assertPullReloads(GuestFeedOutcome.LimitReached)
+
+    private fun assertPullReloads(outcome: GuestFeedOutcome) {
+        val page = flow.outcome
+        flow.outcome = outcome
+        onGuestHome {
+            flow.outcome = page
+            onNodeWithTag(GUEST_FEED_LIST_TAG).performTouchInput { swipeDown() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Postingan nomor 1").fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(2, flow.loadCount)
+        }
+    }
+
     // Recreation is simulated as in PostDetailScreenTest: leave and re-enter the same if-branch with the
     // saved values (the junit4 StateRestorationTester is not on this classpath).
     @Test

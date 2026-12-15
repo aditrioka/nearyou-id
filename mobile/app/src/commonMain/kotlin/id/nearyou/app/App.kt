@@ -17,6 +17,7 @@ import id.nearyou.app.screens.routing.RootRoute
 import id.nearyou.app.screens.routing.SessionExpiryEffect
 import id.nearyou.app.screens.routing.appEntryProvider
 import id.nearyou.app.screens.routing.navSavedStateConfiguration
+import id.nearyou.app.screens.routing.popUnlessLast
 import id.nearyou.app.theme.NearYouTheme
 
 /**
@@ -68,7 +69,7 @@ fun App() {
         val entryProvider = remember(backStack) { appEntryProvider(backStack) }
         NavDisplay(
             backStack = backStack,
-            onBack = { backStack.removeLastOrNull() },
+            onBack = backStack::popUnlessLast,
             entryDecorators =
                 listOf(
                     rememberSaveableStateHolderNavEntryDecorator(),

@@ -66,7 +66,10 @@ When `POST /api/v1/auth/signup` answers HTTP `403`, the app SHALL remember on th
 While guest browsing is closed and no session is stored:
 
 - a cold start SHALL open `SignInRoute` instead of `GuestHomeRoute`;
-- when `SignInRoute` is shown above `GuestHomeRoute`, `GuestHomeRoute` SHALL leave the back stack, so no back control is shown and back leaves the app.
+- when `SignInRoute` is shown above `GuestHomeRoute`, `GuestHomeRoute` SHALL leave the back stack, so no back control is shown and back leaves the app;
+- each time `GuestHomeRoute` becomes the resumed screen, the app SHALL replace the back stack with `RootRoute`. This covers a refusal that is answered after the user went back.
+
+Back presses during any of this MUST NOT empty the back stack.
 
 #### Scenario: Cold start after a refused sign-up
 
@@ -85,6 +88,18 @@ While guest browsing is closed and no session is stored:
 - **GIVEN** the back stack `[GuestHomeRoute, SignInRoute, AgeGateRoute]` AND no refused sign-up on this device
 - **WHEN** the user goes back
 - **THEN** the back stack is `[GuestHomeRoute, SignInRoute]`
+
+#### Scenario: The refusal is answered after the user went back
+
+- **GIVEN** the guest home is shown AND guest browsing was closed on this device in the meantime
+- **WHEN** the guest home becomes the resumed screen
+- **THEN** the app ends on `SignInRoute`, the only entry on the back stack
+
+#### Scenario: Two quick backs after a refusal
+
+- **GIVEN** the back stack `[GuestHomeRoute, SignInRoute, AgeGateRoute]` AND a sign-up that was just refused with `403`
+- **WHEN** the user goes back twice, the second time before the app has removed `GuestHomeRoute` or redrawn without it
+- **THEN** the app does not crash AND ends on `SignInRoute`, the only entry on the back stack
 
 #### Scenario: A successful sign-in opens guest browsing again
 

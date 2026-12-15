@@ -218,6 +218,7 @@ class AuthRepositoryTest {
                 repository(
                     FakeGoogleSignInGateway(GoogleSignInResult.Success("g-id", null, null)),
                     appealSession = session,
+                    guestTokenStore = InMemoryGuestTokenStore(),
                 ) {
                     respond(
                         """{"error":{"code":"account_banned","message":"Account is banned."},"appeal_token":"appeal-tok-1"}""",
@@ -227,6 +228,7 @@ class AuthRepositoryTest {
                 }
             assertEquals(SignInOutcome.Banned(suspendedUntil = null), repo.signInWithGoogle())
             assertEquals("appeal-tok-1", session.peek(), "the limited appeal token is stashed for the appeal screen")
+            assertEquals(false, repo.isGuestBrowsingClosed(), "only a refused sign-up closes guest browsing")
         }
 
     // signin-banned-cta-recheck (#648): a re-check from the banned screen is a second sign-in on the same

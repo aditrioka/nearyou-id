@@ -58,6 +58,7 @@ class GuestRealmTest : StringSpec({
     val user = userRow()
     var userReads = 0
     var signedInReads = 0
+    var guestReads = 0
     val users =
         object : UserRepository by InMemoryUsers(listOf(user)) {
             override fun findById(id: UUID): UserRow? = user.takeIf { it.id == id }.also { userReads++ }
@@ -75,6 +76,7 @@ class GuestRealmTest : StringSpec({
     beforeTest {
         userReads = 0
         signedInReads = 0
+        guestReads = 0
     }
 
     fun guestToken(
@@ -92,7 +94,7 @@ class GuestRealmTest : StringSpec({
                 install(ContentNegotiation) { json(AppJson) }
                 installAuth(keys, users)
                 val limiter = TimelineReadRateLimiter(InMemoryRateLimiter())
-                guestTimelineRoutes(GuestTimelineService(PostsGuestRepository { listOf(guestRow()) }), limiter)
+                guestTimelineRoutes(GuestTimelineService(PostsGuestRepository { listOf(guestRow()).also { guestReads++ } }), limiter)
                 globalTimelineRoutes(GlobalTimelineService(signedInPosts), limiter, ImageDeliveryUrls { null })
                 routing { authenticate(AUTH_PROVIDER_APPEAL) { get(APPEAL_ROUTE) { call.respondText("ok") } } }
             }
@@ -114,6 +116,7 @@ class GuestRealmTest : StringSpec({
         withRealms {
             read(GUEST_FEED, "Guest ${issuer.issueGuestToken()}").status shouldBe HttpStatusCode.OK
             userReads shouldBe 0
+            guestReads shouldBe 1
         }
     }
 
@@ -125,6 +128,7 @@ class GuestRealmTest : StringSpec({
                 read(GUEST_FEED, "$scheme ${issuer.issueAccessToken(user.id, 0)}").shouldBeRejected("user token as $scheme")
                 read(GUEST_FEED, "$scheme ${issuer.issueAppealToken(user.id, 0)}").shouldBeRejected("appeal token as $scheme")
             }
+            guestReads shouldBe 0
         }
     }
 

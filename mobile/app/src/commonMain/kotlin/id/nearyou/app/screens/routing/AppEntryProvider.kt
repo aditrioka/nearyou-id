@@ -50,8 +50,8 @@ import org.koin.compose.koinInject
  *  - [RootRoute] → [RootRouterScreen] — token-presence routing → `replaceAll(HomeRoute/GuestHomeRoute)`;
  *    an authenticated user with no consent snapshot is re-gated → `replaceAll(ConsentRoute)`
  *    (`consent-rootrouter-regate`, #199). After a refused sign-up, no session → `replaceAll(SignInRoute)`.
- *  - [GuestHomeRoute] → [GuestHomeScreen] — login → `add(SignInRoute)`; a stored session on resume →
- *    `replaceAll(RootRoute)`.
+ *  - [GuestHomeRoute] → [GuestHomeScreen] — login → `add(SignInRoute)`; a stored session or a refused
+ *    sign-up on resume → `replaceAll(RootRoute)`.
  *  - [SignInRoute] → [SignInScreen] — success → `replaceAll(HomeRoute)`; 404 no-account → `add(AgeGateRoute)`.
  *  - [HomeRoute] → [AppShellScreen] — the bottom-nav section shell (Home / Notifikasi / Profil); the Home
  *    section hosts the feed tab host + composer FAB → `add(PostCreationRoute)`, and a feed card tap →
@@ -77,21 +77,28 @@ fun appEntryProvider(
 ): (NavKey) -> NavEntry<NavKey> =
     entryProvider {
         entry<RootRoute> {
+            val pendingReturnDestination = koinInject<PendingReturnDestination>()
+            // A start without a session: what an earlier session expiry left in this process no longer applies.
+            val startSignedOut = { route: NavKey ->
+                pendingReturnDestination.clear()
+                backStack.replaceAll(route)
+            }
             RootRouterScreen(
                 onAuthenticated = { backStack.replaceAll(HomeRoute) },
-                onUnauthenticated = { backStack.replaceAll(GuestHomeRoute) },
+                onUnauthenticated = { startSignedOut(GuestHomeRoute) },
                 onConsentPending = { backStack.replaceAll(ConsentRoute) },
-                onGuestBrowsingClosed = { backStack.replaceAll(SignInRoute) },
+                onGuestBrowsingClosed = { startSignedOut(SignInRoute) },
             )
         }
         entry<GuestHomeRoute> {
             // Going back from the sign-in screen can leave a session stored but never navigated to, and a
-            // restored guest home can hold one. RootRoute applies the normal cold-start routing to it.
+            // restored guest home can hold one. A refused sign-up can also be answered after the user went back.
+            // RootRoute applies the normal cold-start routing to both.
             val authFlow = koinInject<AuthFlow>()
             val lifecycleOwner = LocalLifecycleOwner.current
             LaunchedEffect(lifecycleOwner) {
                 lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                    if (authFlow.isAuthenticated()) backStack.replaceAll(RootRoute)
+                    if (authFlow.isAuthenticated() || authFlow.isGuestBrowsingClosed()) backStack.replaceAll(RootRoute)
                 }
             }
             GuestHomeScreen(onLogin = { if (backStack.lastOrNull() != SignInRoute) backStack.add(SignInRoute) })
@@ -106,7 +113,7 @@ fun appEntryProvider(
             val onTop = { backStack.lastOrNull() == SignInRoute }
             // Back from an age gate that refused the sign-up: guest browsing is closed, so nothing stays below.
             val authFlow = koinInject<AuthFlow>()
-            LaunchedEffect(authFlow) { if (authFlow.isGuestBrowsingClosed()) backStack.remove(GuestHomeRoute) }
+            LaunchedEffect(authFlow) { if (authFlow.isGuestBrowsingClosed() && onTop()) backStack.remove(GuestHomeRoute) }
             SignInScreen(
                 onSignedIn = {
                     val destination = pendingReturnDestination.peek()
@@ -118,7 +125,7 @@ fun appEntryProvider(
                 // AppealSession (AuthRepository) and surfaces this entry → push the appeal surface.
                 onOpenAppeal = { if (onTop()) backStack.add(AppealRoute) },
                 // Only when opened from the guest home; as the only entry there is nothing to go back to.
-                onBack = if (backStack.indexOf(SignInRoute) > 0) ({ if (onTop()) backStack.removeLastOrNull() }) else null,
+                onBack = if (backStack.indexOf(SignInRoute) > 0) ({ if (onTop()) backStack.popUnlessLast() }) else null,
             )
         }
         entry<HomeRoute> {
