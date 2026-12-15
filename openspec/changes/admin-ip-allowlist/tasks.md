@@ -14,19 +14,21 @@
 - [ ] 2.1 `AdminModule.kt`: a required `ipAllowlist` parameter; install the guard on `route("/admin")` when it is on.
 - [ ] 2.2 `Application.kt`: resolve the bare slot, pass it to `admin(...)`, run the recording in the background on the admin pool, except when `ktor.environment` is `test`.
 - [ ] 2.3 `deploy-staging.yml`: map `ADMIN_IP_ALLOWLIST=staging-admin-ip-allowlist:latest`.
-- [ ] 2.4 `withAdminApp` and `AdminCsrfMiddlewareTest`: pass an allowlist (off by default).
+- [ ] 2.4 `CsamWebhookRoutes.kt`: a required `ipAllowlist` parameter; in the cookie branch only, refuse an address outside the list with `403` before the session lookup. `Application.kt` passes the same allowlist.
+- [ ] 2.5 `withAdminApp` and `AdminCsrfMiddlewareTest`: pass an allowlist (off by default).
 
 ## 3. Tests
 
 - [ ] 3.1 `AdminIpAllowlistTest` (no database): the off values, IPv4 and IPv6 boundaries, bare addresses, host bits, zero prefix, IPv4-mapped clients, malformed entries and their log lines, the startup line and its level, and the wiring, deploy and runbook pins.
 - [ ] 3.2 `AdminIpAllowlistGuardTest` (database): every registered admin route refused, session untouched, login spends no throttle budget and writes no row, allowed address, normalised paths, `unknown` address, spoofed headers, unmapped paths and methods, routes outside `/admin`, all-malformed value, reopening with `off`, the denial line without the path.
 - [ ] 3.3 `AdminIpAllowlistAuditTest` (database): default writes nothing, on, reorder, change, off, concurrent starts with the same and with different states, the revision in `reason`, unreachable database, running as `admin_app`.
-- [ ] 3.4 `AdminCacheControlTest`: add `AdminIpAllowlist.kt` to the reviewed `Cache-Control` writers.
+- [ ] 3.4 `CsamWebhookRoutesTest` (database): a cookie request from a refused address (valid and unknown session), from an allowed address, and a Worker request with the allowlist on. `AdminIpAllowlistTest`: no other file outside the admin module looks up an admin session.
+- [ ] 3.5 `AdminCacheControlTest`: add `AdminIpAllowlist.kt` to the reviewed `Cache-Control` writers.
 
 ## 4. Docs
 
 - [ ] 4.1 `docs/07`: replace the Layer 2 bullet with the shipped control and add the runbook (create the slot, turn on, break-glass with `--to-latest`, who changed it, the preconditions and lockout causes). In the origin-secret runbook, correct the "only shows as spurious 429s" note and add the allowlist step to rotation and rollback.
-- [ ] 4.2 `docs/05`: the slot list, the `call.clientIp` consumers and the Pseudo IPv4 warning in § Client IP Extraction. `docs/04` slot list; `docs/10` production slot checklist.
+- [ ] 4.2 `docs/05`: the slot list, the `call.clientIp` consumers and the Pseudo IPv4 warning in § Client IP Extraction. `docs/04` slot list; `docs/06` the CSAM webhook's admin path; `docs/10` production slot checklist.
 
 ## 5. Verification
 

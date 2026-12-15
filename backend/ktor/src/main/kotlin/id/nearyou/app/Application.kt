@@ -1357,6 +1357,7 @@ fun Application.module() {
             encryptor = csamMetadataEncryptor,
             auditLogger = AdminAuditLogger(dataSource),
         )
+    val adminIpAllowlist = AdminIpAllowlist.load(secrets.resolve("admin-ip-allowlist"), ktorEnv)
     csamWebhookRoutes(
         service = csamDetectionService,
         sessionRepository = SessionRepository(dataSource),
@@ -1364,6 +1365,7 @@ fun Application.module() {
         rateLimiter = rateLimiter,
         secrets = secrets,
         env = ktorEnv,
+        ipAllowlist = adminIpAllowlist,
     )
     postRoutes(createPostService)
     imageRoutes(imageUploadService)
@@ -1443,7 +1445,6 @@ fun Application.module() {
                 DataSourceFactory.create(DbConfig.fromPostgresUri(uri, maxPoolSize = ADMIN_DB_POOL_SIZE)),
             )
         }
-    val adminIpAllowlist = AdminIpAllowlist.load(secrets.resolve("admin-ip-allowlist"), ktorEnv)
     admin(
         dataSource = adminDataSource,
         aesKeyProvider = {

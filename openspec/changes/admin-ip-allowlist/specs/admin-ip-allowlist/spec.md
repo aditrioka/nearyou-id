@@ -105,7 +105,7 @@ The refusal SHALL have a fixed plain-text body that names neither the client add
 
 Each refusal SHALL log `event=admin_ip_allowlist_denied` at WARN with the client address. That line SHALL NOT carry the request path or query: the enrollment path holds a live credential.
 
-Routes outside `/admin` SHALL NOT be affected. The guard sees only requests that match an admin route, so these answers stay as they are while the allowlist is on:
+Routes outside `/admin` SHALL NOT be affected, except the admin-session path of the CSAM webhook (next requirement). The guard sees only requests that match an admin route, so these answers stay as they are while the allowlist is on:
 - the routing layer's `404` or `405` for an admin path or method with no route;
 - the application-wide body limit's `413`;
 - a static asset that the CDN serves from its cache.
@@ -150,7 +150,7 @@ Routes outside `/admin` SHALL NOT be affected. The guard sees only requests that
 
 #### Scenario: Routes outside /admin are unaffected
 - **GIVEN** the allowlist is on and does not contain the client's address
-- **WHEN** the client requests a route outside `/admin`
+- **WHEN** the client requests a route outside `/admin` that does not authenticate an admin session
 - **THEN** the response SHALL be the same as with the allowlist off
 
 #### Scenario: A refusal is logged with the client address and without the path
@@ -162,6 +162,35 @@ Routes outside `/admin` SHALL NOT be affected. The guard sees only requests that
 - **GIVEN** the allowlist is on and does not contain the client's address
 - **WHEN** the client sends `GET /admin/nonexistent-page` and `PUT /admin/login`
 - **THEN** the responses SHALL be `404` and `405`, as with the allowlist off
+
+### Requirement: The allowlist covers admin sessions used outside /admin
+
+`POST /internal/csam-webhook` is mounted outside `/admin` and accepts the admin session cookie on one of its two paths (`internal-endpoint-auth`). While the allowlist is on, a request that carries that cookie and whose `call.clientIp` matches no entry SHALL be answered `403` with the route's own error envelope (code `forbidden`). The check SHALL run before the session lookup, so the answer does not depend on whether the session is valid, and SHALL log the same `event=admin_ip_allowlist_denied` line as a refusal under `/admin`.
+
+The allowlist SHALL NOT apply to the Cloudflare Worker path of that route, which is a request without the cookie: its client address is Cloudflare's, and a takedown must never depend on the admin network.
+
+`csamWebhookRoutes(...)` SHALL require the allowlist as an explicit argument. No other code outside the admin module SHALL authenticate an admin session without the same check.
+
+#### Scenario: A cookie request from a refused address gets 403 and starts no takedown
+- **GIVEN** the allowlist is on and does not contain the client's address
+- **WHEN** the client sends `POST /internal/csam-webhook` with a valid owner session cookie and its CSRF token
+- **THEN** the response SHALL be `403` AND no takedown SHALL run
+- **AND** the response SHALL be `403`, not `401`, when the cookie names no session
+- **AND** each refusal SHALL log one `event=admin_ip_allowlist_denied` line with the client address
+
+#### Scenario: A cookie request from an allowed address works as before
+- **GIVEN** the allowlist is on and contains the client's address
+- **WHEN** the client sends `POST /internal/csam-webhook` with a valid owner session cookie and its CSRF token
+- **THEN** the response SHALL be `200` AND the takedown SHALL run
+
+#### Scenario: A Worker request passes while the allowlist is on
+- **GIVEN** the allowlist is on and does not contain the Worker's address, or has no valid entry at all
+- **WHEN** the Worker sends `POST /internal/csam-webhook` with a valid Bearer token and body signature and no admin cookie
+- **THEN** the response SHALL be `200` AND the takedown SHALL run
+
+#### Scenario: No unreviewed code authenticates an admin session outside the admin module
+- **WHEN** the backend sources outside the admin module are scanned for the admin-session lookup
+- **THEN** `CsamWebhookRoutes.kt` SHALL be the only file that calls it
 
 ### Requirement: Every allowlist change is recorded in the admin audit log
 

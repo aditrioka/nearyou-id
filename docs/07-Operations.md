@@ -112,7 +112,7 @@ Direct SQL console access is never exposed to admin users — every administrati
   - Rationale: TOTP is phishable (evilginx2 + fake login page); admins have destructive capability
   - `webauthn4j` library + WebAuthn JS API (~5 days: backend 1.5d, frontend 1d, enrollment UI 0.5d, recovery path 1d, cross-browser testing 1d)
 - **Panel enrollment — SHIPPED** (`admin-account-management`): later admins are created from `/admin/admin-accounts` and enroll through a single-use link (`/admin/enroll/<token>`: outside the session gate, CSRF-exempt, per-IP 10/15 min, `no-store`, Argon2id inside the login concurrency gate). The bootstrap script stays the path for the first owner and for recovery. Panel create and re-issue are refused in production until WebAuthn enrollment ships ([#707](https://github.com/aditrioka/nearyou-id/issues/707)), which keeps the multi-admin rule above.
-- **IP allowlist — SHIPPED, off by default** (`admin-ip-allowlist`). When on, every `/admin` route answers `403` to a client address outside the configured IPv4/IPv6 ranges, before the session gate, the login throttle and every handler. It is configured by the `admin-ip-allowlist` slot, never from the panel, and each change writes an `admin_ip_allowlist_changed` row to the audit log. Runbook, with the break-glass: § Secret Management Runbook → Admin IP allowlist.
+- **IP allowlist — SHIPPED, off by default** (`admin-ip-allowlist`). When on, every `/admin` route answers `403` to a client address outside the configured IPv4/IPv6 ranges, before the session gate, the login throttle and every handler. The admin-session path of `/internal/csam-webhook` is refused the same way; its Cloudflare Worker path never is. It is configured by the `admin-ip-allowlist` slot, never from the panel, and each change writes an `admin_ip_allowlist_changed` row to the audit log. Runbook, with the break-glass: § Secret Management Runbook → Admin IP allowlist.
 - Session timeout 30 minutes idle (enforced via `admin_sessions.last_active_at`)
 - **Login throttle — SHIPPED** (#532, `admin-security-headers-and-login-throttle`). Before any lookup or Argon2id verify, `POST /admin/login` passes:
   - a per-instance concurrency gate: 2 credential checks at once; anything waiting more than 2 s is shed;
@@ -320,7 +320,7 @@ gcloud secrets versions access latest --secret=staging-cloudflare-origin-secret 
 
 ### Admin IP allowlist (`admin-ip-allowlist`)
 
-The slot holds `off`, or comma-separated IPv4/IPv6 addresses and CIDR ranges. The backend reads it once per instance start. While it is on, every `/admin` route answers `403` to any other address. The examples use staging; production uses the unprefixed slot.
+The slot holds `off`, or comma-separated IPv4/IPv6 addresses and CIDR ranges. The backend reads it once per instance start. While it is on, every `/admin` route and the admin-session path of `/internal/csam-webhook` answer `403` to any other address. The examples use staging; production uses the unprefixed slot.
 
 `gcloud run` needs Python 3.10 or newer. If it crashes with `CommandLoadFailure`, point `CLOUDSDK_PYTHON` at one.
 

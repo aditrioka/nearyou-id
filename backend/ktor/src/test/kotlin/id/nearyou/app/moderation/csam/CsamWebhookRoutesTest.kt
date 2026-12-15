@@ -10,8 +10,10 @@ import com.zaxxer.hikari.HikariDataSource
 import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminAuthProvider
 import id.nearyou.app.admin.auth.AdminAuthTestSupport
+import id.nearyou.app.admin.auth.AdminIpAllowlist
 import id.nearyou.app.admin.auth.AdminUserRepository
 import id.nearyou.app.admin.auth.SessionRepository
+import id.nearyou.app.admin.auth.capturingAllowlistLogs
 import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import id.nearyou.app.config.SecretResolver
 import id.nearyou.app.core.domain.oidc.OidcTokenVerifier
@@ -63,6 +65,7 @@ import java.util.Date as UtilDate
  *      (c) CF path rate-limited → 429.
  *      (d) admin path: owner session + CSRF → 200; read_only role → 403; cross-session
  *          CSRF replay → 403.
+ *      (admin IP allowlist) applies to the cookie path only, never to the CF path.
  *      (purge) missing OIDC → 401; valid OIDC → 200.
  *
  * Security-critical: the auth assertions are exact status codes; no over-broad matchers.
@@ -187,6 +190,7 @@ class CsamWebhookRoutesTest : StringSpec({
      */
     suspend fun withApp(
         rateLimiter: RateLimiter = allowRateLimiter,
+        ipAllowlist: AdminIpAllowlist = AdminIpAllowlist.OFF,
         block: suspend ApplicationTestBuilder.() -> Unit,
     ) {
         testApplication {
@@ -202,6 +206,7 @@ class CsamWebhookRoutesTest : StringSpec({
                     rateLimiter = rateLimiter,
                     secrets = secrets,
                     env = "test",
+                    ipAllowlist = ipAllowlist,
                 )
                 routing {
                     route("/internal") {
@@ -533,6 +538,57 @@ class CsamWebhookRoutesTest : StringSpec({
             resp.status shouldBe HttpStatusCode.Forbidden
         }
         archiveCount(hash) shouldBe 0
+    }
+
+    // ---------- admin IP allowlist (admin-ip-allowlist) ----------
+    // testClientIpPlugin makes every client 203.0.113.9.
+
+    "admin path — an address outside the IP allowlist → 403 before the session is looked up; an address inside → 200" {
+        val admin = AdminAuthTestSupport.seedAdmin(dataSource, role = "owner")
+        seededAdminIds += admin.id
+        val sessionToken = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        val (body, hash) = freshBody()
+
+        suspend fun ApplicationTestBuilder.postAsAdmin(token: String) =
+            client.post(webhookPath) {
+                header(HttpHeaders.Cookie, "${AdminAuthProvider.COOKIE_NAME}=$token")
+                header("X-CSRF-Token", AdminAuthTestSupport.csrfFor(token))
+                setBody(body)
+            }
+
+        val outside = AdminIpAllowlist.load("198.51.100.0/24", "test")
+        val (_, lines) =
+            capturingAllowlistLogs {
+                withApp(ipAllowlist = outside) {
+                    postAsAdmin(sessionToken).status shouldBe HttpStatusCode.Forbidden
+                    // 401 with the allowlist off: the refusal comes before the session check.
+                    postAsAdmin("not-a-session").status shouldBe HttpStatusCode.Forbidden
+                }
+            }
+        lines.map { it.formattedMessage } shouldBe List(2) { "event=admin_ip_allowlist_denied client_ip=203.0.113.9" }
+        archiveCount(hash) shouldBe 0
+
+        withApp(ipAllowlist = AdminIpAllowlist.load("203.0.113.0/24", "test")) {
+            postAsAdmin("not-a-session").status shouldBe HttpStatusCode.Unauthorized
+            postAsAdmin(sessionToken).status shouldBe HttpStatusCode.OK
+        }
+        archiveCount(hash) shouldBe 1
+    }
+
+    "CF path — the admin IP allowlist never applies, even when it matches no address" {
+        for (raw in listOf("198.51.100.0/24", "not-an-address")) {
+            val (body, hash) = freshBody()
+            withApp(ipAllowlist = AdminIpAllowlist.load(raw, "test")) {
+                val resp =
+                    client.post(webhookPath) {
+                        header(HttpHeaders.Authorization, "Bearer $cfSecret")
+                        header("X-CSAM-Signature", hmacHex(cfSecret, body))
+                        setBody(body)
+                    }
+                resp.status shouldBe HttpStatusCode.OK
+            }
+            archiveCount(hash) shouldBe 1
+        }
     }
 
     // ---------- purge route OIDC gate ----------

@@ -132,15 +132,32 @@ class AdminIpAllowlistTest : StringSpec({
 
     // --- Production wiring pins (source scan) ---
 
-    "Application.kt loads the bare slot, passes it to admin() and records changes outside tests" {
+    "Application.kt loads the bare slot, passes it to both admin surfaces and records changes outside tests" {
         val src = File("src/main/kotlin/id/nearyou/app/Application.kt").readText()
         src shouldContain """val adminIpAllowlist = AdminIpAllowlist.load(secrets.resolve("admin-ip-allowlist"), ktorEnv)"""
-        src shouldContain "ipAllowlist = adminIpAllowlist,"
+        for (surface in listOf("admin", "csamWebhookRoutes")) {
+            withClue(surface) {
+                src.substringAfter("\n    $surface(\n", missingDelimiterValue = "").substringBefore("\n    )\n") shouldContain
+                    "\n        ipAllowlist = adminIpAllowlist,\n"
+            }
+        }
         Regex(
             """if \(ktorEnv != "test"\) \{\s*@OptIn\([^)]*\)\s*""" +
                 """kotlinx\.coroutines\.GlobalScope\.launch\(kotlinx\.coroutines\.Dispatchers\.IO\) \{\s*""" +
                 """recordAdminIpAllowlistChange\(adminDataSource, adminIpAllowlist, System\.getenv\("K_REVISION"\)\)""",
         ).findAll(src).count() shouldBe 1
+    }
+
+    // The /admin guard covers its own subtree only. A new reader of admin sessions elsewhere has to
+    // check the allowlist itself, as the CSAM webhook does, before it is added here.
+    "only the CSAM webhook authenticates an admin session outside the admin module, and it checks the allowlist" {
+        val main = File("src/main/kotlin/id/nearyou/app")
+        val readers =
+            main.walkTopDown()
+                .filter { it.extension == "kt" && !it.startsWith(main.resolve("admin")) && "findBySessionHash(" in it.readText() }
+                .toList()
+        readers.map { it.name } shouldBe listOf("CsamWebhookRoutes.kt")
+        readers.single().readText() shouldContain "!ipAllowlist.admits(call)"
     }
 
     "deploy-staging.yml binds ADMIN_IP_ALLOWLIST to the latest version of the staging slot" {

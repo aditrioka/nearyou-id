@@ -6,6 +6,7 @@ import id.nearyou.app.common.clientIp
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.RouteScopedPlugin
 import io.ktor.server.application.createRouteScopedPlugin
 import io.ktor.server.application.hooks.CallSetup
@@ -23,8 +24,10 @@ import java.sql.Connection
 import javax.sql.DataSource
 
 /**
- * The admin IP allowlist (`admin-ip-allowlist`): while on, every `/admin` route answers 403 to
- * a client address outside the configured ranges.
+ * The admin IP allowlist (`admin-ip-allowlist`): while on, every request made with the admin
+ * panel's credentials is answered 403 from a client address outside the configured ranges. That is
+ * the whole `/admin` subtree ([adminIpAllowlistGuard]) and the admin-session path of the CSAM
+ * webhook, which is mounted outside it and calls [admits] itself.
  *
  * Configured by the `admin-ip-allowlist` Secret Manager slot, read once at startup: `off`
  * (the default), or comma-separated IPv4/IPv6 addresses and CIDR ranges. It is never edited
@@ -44,6 +47,17 @@ class AdminIpAllowlist private constructor(
         if (!enabled) return true
         val address = addressBytes(clientIp) ?: return false
         return ranges.any { it.contains(address) }
+    }
+
+    /** [allows] for a live request. A refusal is logged; the caller answers the 403. */
+    internal fun admits(call: ApplicationCall): Boolean {
+        if (allows(call.clientIp)) return true
+        // Never the path: /admin/enroll/{token} carries a live credential.
+        log.warn(
+            "event=admin_ip_allowlist_denied client_ip={}",
+            InetSanitizer.orFallback(call.clientIp, UNKNOWN_CLIENT_IP),
+        )
+        return false
     }
 
     /** What the audit row stores. Canonical and sorted, so reordering the slot's entries is not a change. */
@@ -109,12 +123,7 @@ class AdminIpAllowlist private constructor(
 internal fun adminIpAllowlistGuard(allowlist: AdminIpAllowlist): RouteScopedPlugin<Unit> =
     createRouteScopedPlugin("AdminIpAllowlistGuard") {
         on(CallSetup) { call ->
-            if (allowlist.allows(call.clientIp)) return@on
-            // Never the path: /admin/enroll/{token} carries a live credential.
-            log.warn(
-                "event=admin_ip_allowlist_denied client_ip={}",
-                InetSanitizer.orFallback(call.clientIp, UNKNOWN_CLIENT_IP),
-            )
+            if (allowlist.admits(call)) return@on
             // Cloudflare caches /admin/static/* by extension; a cached 403 would reach allowed admins.
             call.response.header(HttpHeaders.CacheControl, AdminAuthProvider.NO_STORE)
             call.respondText(DENIED_BODY, ContentType.Text.Plain, HttpStatusCode.Forbidden)

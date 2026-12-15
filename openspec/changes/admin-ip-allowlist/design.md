@@ -18,7 +18,7 @@
 - Replacing IAP as the primary network layer (`docs/08` Open Decision #13 stands).
 - A management UI.
 - Per-admin or per-role ranges.
-- Allowlisting `/internal/*` (OIDC-gated) or the public API.
+- Allowlisting the public API or the machine callers of `/internal/*` (the OIDC workers, the vendor webhooks, the CSAM webhook's Worker path).
 
 ## Decisions
 
@@ -60,9 +60,15 @@ Three answers never reach the guard, and all three are accepted:
 - An oversize body gets `413` from the application-wide body limit, which runs before routing.
 - Cloudflare may serve a cached `/admin/static/*` asset without asking the origin. The assets are public files.
 
+**The one admin path outside the subtree.** `POST /internal/csam-webhook` runs its own admin-session check when the request carries the admin cookie, because it must sit outside both `/admin` and the OIDC gate. It can ban an account and remove its posts, so leaving it out would leave a destructive admin action reachable from any address with a stolen cookie. The handler therefore calls the allowlist itself, in the cookie branch, before the session lookup. A plugin on the route would be wrong: it would also refuse the Cloudflare Worker, whose address is Cloudflare's, and a takedown must not depend on the admin network. The panel's own takedown form runs in-process from `/admin/csam/takedown`, so the guard already covers it.
+
+A source scan in the tests fails when any other file outside the admin module looks up an admin session, so the next such path is a reviewed decision.
+
 ### D5. The refusal is `403`, plain text, `no-store`
 
 `403` rather than `404`: the panel's existence is already public through the login page whenever the control is off, and an operator who hits it needs to recognise it. The body is one fixed sentence with no address and no configuration detail.
+
+The CSAM webhook answers JSON, so its refusal uses that route's own `forbidden` envelope. Its `403` carries no `no-store`: a `POST` response is not cached.
 
 The denial line logs the client address and nothing else from the request. `/admin/enroll/{token}` carries a live credential in its path, and a refusal does not consume it.
 
