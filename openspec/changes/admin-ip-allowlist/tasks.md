@@ -5,35 +5,35 @@
 
 ## 1. Allowlist
 
-- [ ] 1.1 Add `admin/auth/AdminIpAllowlist.kt`: parse the slot value (off rules, commas, skipped entries logged by position), range matching for IPv4 and IPv6, canonical ranges, and the startup line.
-- [ ] 1.2 Add the route-scoped guard plugin: `403`, fixed plain-text body, `Cache-Control: no-store`, WARN line with the client address.
-- [ ] 1.3 `AdminAuditLogger`: the `admin_ip_allowlist_changed` action type and its transactional writer, attributed to the system actor.
-- [ ] 1.4 Add the startup recording: advisory lock, read the newest row, insert when the state differs, fail-soft with an ERROR line.
+- [ ] 1.1 Add `admin/auth/AdminIpAllowlist.kt`: parse the slot value (off rules, commas, strict prefix digits, mapped entries refused, skipped entries logged by position), range matching for IPv4 and IPv6, canonical ranges, and the startup line (ERROR when unset on staging or production).
+- [ ] 1.2 Add the route-scoped guard plugin: `403`, fixed plain-text body, `Cache-Control: no-store`, WARN line with the client address and no path.
+- [ ] 1.3 Add the startup recording: advisory lock, read the newest row in a second statement, insert as the system actor with `clock_timestamp()` and the revision when the state differs, fail-soft with an ERROR line.
 
 ## 2. Wiring
 
 - [ ] 2.1 `AdminModule.kt`: a required `ipAllowlist` parameter; install the guard on `route("/admin")` when it is on.
-- [ ] 2.2 `Application.kt`: resolve the bare slot, pass it to `admin(...)`, run the recording in the background on the admin pool.
+- [ ] 2.2 `Application.kt`: resolve the bare slot, pass it to `admin(...)`, run the recording in the background on the admin pool, except when `ktor.environment` is `test`.
 - [ ] 2.3 `deploy-staging.yml`: map `ADMIN_IP_ALLOWLIST=staging-admin-ip-allowlist:latest`.
 - [ ] 2.4 `withAdminApp` and `AdminCsrfMiddlewareTest`: pass an allowlist (off by default).
 
 ## 3. Tests
 
-- [ ] 3.1 `AdminIpAllowlistTest` (no database): the off values, IPv4 and IPv6 boundaries, bare addresses, host bits, zero prefix, IPv4-mapped clients, malformed entries and their log lines, the startup line, and the wiring and deploy pins.
-- [ ] 3.2 `AdminIpAllowlistGuardTest` (database): every registered admin route refused, session untouched, login spends no throttle budget and writes no row, allowed address, normalised paths, `unknown` address, spoofed headers, routes outside `/admin`, all-malformed value, reopening with `off`, the denial line.
-- [ ] 3.3 `AdminIpAllowlistAuditTest` (database): default writes nothing, on, reorder, change, off, concurrent starts, unreachable database, running as `admin_app`.
+- [ ] 3.1 `AdminIpAllowlistTest` (no database): the off values, IPv4 and IPv6 boundaries, bare addresses, host bits, zero prefix, IPv4-mapped clients, malformed entries and their log lines, the startup line and its level, and the wiring, deploy and runbook pins.
+- [ ] 3.2 `AdminIpAllowlistGuardTest` (database): every registered admin route refused, session untouched, login spends no throttle budget and writes no row, allowed address, normalised paths, `unknown` address, spoofed headers, unmapped paths and methods, routes outside `/admin`, all-malformed value, reopening with `off`, the denial line without the path.
+- [ ] 3.3 `AdminIpAllowlistAuditTest` (database): default writes nothing, on, reorder, change, off, concurrent starts with the same and with different states, the revision in `reason`, unreachable database, running as `admin_app`.
 - [ ] 3.4 `AdminCacheControlTest`: add `AdminIpAllowlist.kt` to the reviewed `Cache-Control` writers.
 
 ## 4. Docs
 
-- [ ] 4.1 `docs/07`: replace the Layer 2 bullet with the shipped control and add the runbook (create the slot, turn on, break-glass, who changed it, origin-secret precondition).
-- [ ] 4.2 `docs/05` and `docs/04` slot lists; `docs/10` production slot checklist.
+- [ ] 4.1 `docs/07`: replace the Layer 2 bullet with the shipped control and add the runbook (create the slot, turn on, break-glass with `--to-latest`, who changed it, the preconditions and lockout causes). In the origin-secret runbook, correct the "only shows as spurious 429s" note and add the allowlist step to rotation and rollback.
+- [ ] 4.2 `docs/05`: the slot list, the `call.clientIp` consumers and the Pseudo IPv4 warning in § Client IP Extraction. `docs/04` slot list; `docs/10` production slot checklist.
 
 ## 5. Verification
 
 - [ ] 5.1 Local gate, CI-equivalent, on fresh containers.
-- [ ] 5.2 Local end-to-end run: off, on and refused, on and allowed, break-glass, and the audit-log rows, with before/after evidence.
+- [ ] 5.2 Local end-to-end run: off, on and refused, on and allowed, break-glass, and the audit-log rows, with before/after evidence. Evidence shows documentation or loopback addresses only.
 - [ ] 5.3 Four-lens review; apply the findings.
-- [ ] 5.4 Operator: create the staging slot holding `off` and grant the runtime service account access. The orchestrator relays the commands.
+- [ ] 5.4 Operator, before any deploy maps the slot: create it with version 1 = `192.0.2.0/24` and version 2 = `off`, and grant the runtime service account access. The orchestrator relays the commands.
 - [ ] 5.5 Staging: deploy the branch and confirm that the panel is unchanged with the allowlist off.
-- [ ] 5.6 Staging, with operator approval: a tagged revision with 0 % traffic and the allowlist on answers `403`; the live revision stays off; remove the tag afterwards.
+- [ ] 5.6 Staging, with operator approval: a tagged `--no-traffic` revision bound to slot version 1 answers `403` while the live revision stays off. The approval request names the two audit rows this writes.
+- [ ] 5.7 Clean up 5.6 (design § Migration Plan step 4): bind `latest` again, `update-traffic --to-latest`, check the serving revision, remove the tag, disable slot version 1.

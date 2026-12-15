@@ -13,7 +13,7 @@ Otherwise it SHALL be **on**.
 
 While the allowlist is off, every `/admin` response SHALL be the same as without this capability, whatever the client address.
 
-At startup the system SHALL log `event=admin_ip_allowlist` with the state (`on` or `off`) and, when on, the number of active ranges and of skipped entries.
+At startup the system SHALL log `event=admin_ip_allowlist` with the state (`on` or `off`) and, when on, the number of active ranges and of skipped entries. When `ktor.environment` is `staging` or `production` and the value is unset or blank, that line SHALL be ERROR with `reason=unset`, because the deploy binds the slot there. In every other case it SHALL be INFO.
 
 `Application.module()` SHALL pass the resolved allowlist to `admin(...)`, and `admin(...)` SHALL require it as an explicit argument, so wiring that forgets it does not compile.
 
@@ -21,6 +21,12 @@ At startup the system SHALL log `event=admin_ip_allowlist` with the state (`on` 
 - **GIVEN** the slot resolves to null, `""`, `"  "`, `","`, `"off"`, `" OFF\n"`
 - **WHEN** a client at any address sends `GET /admin/login`
 - **THEN** the response SHALL be `200` with the login form for each value
+
+#### Scenario: A lost slot binding is reported on staging and production
+- **GIVEN** the value is unset
+- **WHEN** the application starts with `ktor.environment` `staging` or `production`
+- **THEN** the startup line SHALL be ERROR with `state=off` and `reason=unset`
+- **AND** with any other environment, or with the value `off`, it SHALL be INFO
 
 #### Scenario: One entry turns the allowlist on
 - **GIVEN** the slot resolves to `203.0.113.0/24`
@@ -34,7 +40,7 @@ At startup the system SHALL log `event=admin_ip_allowlist` with the state (`on` 
 
 ### Requirement: Entries are IPv4 or IPv6 addresses and CIDR ranges
 
-An entry SHALL be an IPv4 or IPv6 literal, optionally followed by `/` and a decimal prefix length. The prefix SHALL be 0 to 32 for IPv4 and 0 to 128 for IPv6. An entry without a prefix SHALL match that one address. Host bits in an entry SHALL be ignored.
+An entry SHALL be an IPv4 or IPv6 literal, optionally followed by `/` and a prefix length of one to three ASCII digits. The prefix SHALL be 0 to 32 for IPv4 and 0 to 128 for IPv6. An IPv4-mapped IPv6 literal (`::ffff:a.b.c.d`, or its hexadecimal form) SHALL be malformed as an entry: an IPv4 range is written in IPv4 form. An entry without a prefix SHALL match that one address. Host bits in an entry SHALL be ignored.
 
 A client address SHALL match an entry only when both are of the same address family and the client's leading prefix bits equal the entry's. An IPv4-mapped IPv6 client address (`::ffff:a.b.c.d`) SHALL be matched as `a.b.c.d`.
 
@@ -74,10 +80,11 @@ A malformed entry SHALL be skipped. The system SHALL log `event=admin_ip_allowli
 - **THEN** `::ffff:203.0.113.9` SHALL match
 
 #### Scenario: Malformed entries are skipped and reported without their text
-- **GIVEN** the value `203.0.113.0/24, admin.example.test, 198.51.100.0/33, 2001:db8::/129, 198.51.100.0/, 198.51.100.0/-1, 203.0.113.0/24/8`
+- **GIVEN** the value `203.0.113.0/24` followed by `admin.example.test`, `198.51.100.0/33`, `2001:db8::/129`, `198.51.100.0/`, `198.51.100.0/-1`, `198.51.100.0/-0`, `198.51.100.0/+24`, `203.0.113.0/24/8`, `::ffff:198.51.100.0/120`, `::ffff:c633:6400`
 - **WHEN** the application starts
-- **THEN** it SHALL start, with one active range and six skipped entries
-- **AND** six ERROR lines `event=admin_ip_allowlist_invalid_entry` SHALL name positions 2 to 7
+- **THEN** it SHALL start, with one active range and ten skipped entries
+- **AND** ten ERROR lines `event=admin_ip_allowlist_invalid_entry` SHALL name positions 2 to 11
+- **AND** no address outside `203.0.113.0/24` SHALL match
 - **AND** no log line SHALL contain the text of a skipped entry
 
 #### Scenario: A value with no valid entry denies everyone and keeps the API up
@@ -96,9 +103,12 @@ The check SHALL take the address from `call.clientIp` only (`client-ip-extractio
 
 The refusal SHALL have a fixed plain-text body that names neither the client address nor the configured ranges, SHALL carry `Cache-Control: no-store`, and SHALL carry the host-wide security headers (`admin-panel-scaffold`).
 
-Each refusal SHALL log `event=admin_ip_allowlist_denied` at WARN with the client address.
+Each refusal SHALL log `event=admin_ip_allowlist_denied` at WARN with the client address. That line SHALL NOT carry the request path or query: the enrollment path holds a live credential.
 
-Routes outside `/admin` SHALL NOT be affected. An unmapped `/admin` path has no route to guard and keeps the routing layer's `404`.
+Routes outside `/admin` SHALL NOT be affected. The guard sees only requests that match an admin route, so these answers stay as they are while the allowlist is on:
+- the routing layer's `404` or `405` for an admin path or method with no route;
+- the application-wide body limit's `413`;
+- a static asset that the CDN serves from its cache.
 
 #### Scenario: A refused address gets 403 on every registered admin route
 - **GIVEN** the allowlist is on and does not contain the client's address
@@ -143,9 +153,15 @@ Routes outside `/admin` SHALL NOT be affected. An unmapped `/admin` path has no 
 - **WHEN** the client requests a route outside `/admin`
 - **THEN** the response SHALL be the same as with the allowlist off
 
-#### Scenario: A refusal is logged with the client address
-- **WHEN** a request is refused
+#### Scenario: A refusal is logged with the client address and without the path
+- **WHEN** `GET /admin/enroll/<token>?next=x` is refused
 - **THEN** one WARN line `event=admin_ip_allowlist_denied` SHALL carry the client's address
+- **AND** that line SHALL NOT contain the token, the path or the query
+
+#### Scenario: Unmapped paths and methods keep the routing answer
+- **GIVEN** the allowlist is on and does not contain the client's address
+- **WHEN** the client sends `GET /admin/nonexistent-page` and `PUT /admin/login`
+- **THEN** the responses SHALL be `404` and `405`, as with the allowlist off
 
 ### Requirement: Every allowlist change is recorded in the admin audit log
 
@@ -153,13 +169,18 @@ At startup the system SHALL compare the active allowlist state with the newest `
 - `admin_id` = the `system` sentinel (`system-actor`);
 - `action_type` = `admin_ip_allowlist_changed`;
 - `before_state` = the previously recorded state and `after_state` = the active state;
+- `reason` = `revision=<K_REVISION>` when Cloud Run sets that variable, else NULL;
 - `target_type`, `target_id`, `ip` and `user_agent` NULL.
+
+The revision SHALL NOT take part in the comparison, so a deploy that keeps the same allowlist writes no row.
 
 A state SHALL hold `enabled` and, when enabled, `ranges`: the active entries in canonical form, without duplicates and in a stable order, so reordering the slot's entries is not a change. It SHALL also hold `invalid_entries`, the number of skipped entries, when that number is not zero. It SHALL NOT hold the text of a skipped entry.
 
-The comparison and the insert SHALL be serialised across instances, so instances that start together record one change once.
+The comparison and the insert SHALL be serialised across instances by a transaction-scoped advisory lock, so instances that start together with the same state record one change once. `created_at` SHALL be taken after the lock is held, so the newest row by `created_at` is always the last one recorded.
 
-The recording SHALL NOT delay startup. If it fails, the system SHALL log `event=admin_ip_allowlist_audit_failed` at ERROR, and the allowlist SHALL stay enforced.
+When revisions with different allowlists run side by side on one database, each start that finds another revision's state SHALL record its own. Alternating rows are expected then, and `reason` tells the revisions apart.
+
+The recording SHALL NOT delay startup, and SHALL NOT run when `ktor.environment` is `test`. If it fails, the system SHALL log `event=admin_ip_allowlist_audit_failed` at ERROR, and the allowlist SHALL stay enforced.
 
 #### Scenario: The default state writes nothing
 - **GIVEN** no `admin_ip_allowlist_changed` row exists and the allowlist is off
@@ -181,6 +202,15 @@ The recording SHALL NOT delay startup. If it fails, the system SHALL log `event=
 - **WHEN** several instances run the recording at the same time with the same active state
 - **THEN** exactly one new row SHALL exist
 
+#### Scenario: Concurrent starts with different states keep an unbroken chain
+- **WHEN** several instances run the recording at the same time with different active states
+- **THEN** ordered by `created_at`, each new row's `before_state` SHALL equal the previous row's `after_state`
+
+#### Scenario: The row names the revision, and a new revision alone is not a change
+- **GIVEN** an instance of revision `svc-00001-abc` recorded the active state
+- **WHEN** an instance of revision `svc-00002-def` starts with the same allowlist
+- **THEN** the existing row's `reason` SHALL be `revision=svc-00001-abc` AND no new row SHALL be written
+
 #### Scenario: A failed recording leaves the allowlist enforced
 - **GIVEN** the database is unreachable when the recording runs
 - **THEN** the recording SHALL NOT throw AND one ERROR line `event=admin_ip_allowlist_audit_failed` SHALL be logged
@@ -189,11 +219,15 @@ The recording SHALL NOT delay startup. If it fails, the system SHALL log `event=
 - **WHEN** the recording runs on a connection as `admin_app`
 - **THEN** the row SHALL be written
 
-### Requirement: The allowlist can be turned off without the panel, the database or a fixed address
+### Requirement: The allowlist can be turned off without the panel, a database write or a fixed address
 
-The operator SHALL be able to turn the allowlist off by adding a version that holds `off` to the Secret Manager slot and starting a new revision. This SHALL NOT need a request to `/admin`, a database write, or any particular client address.
+The operator SHALL be able to turn the allowlist off by adding a version that holds `off` to the Secret Manager slot and routing traffic to a new revision. This SHALL NOT need a request to `/admin`, a database write, or any particular client address.
 
-`docs/07-Operations.md` SHALL document how to create the slot, turn the allowlist on, break glass, and find who changed the slot. It SHALL state that a set Cloudflare origin secret is a precondition for turning the allowlist on.
+`docs/07-Operations.md` SHALL document how to create the slot, turn the allowlist on, break glass, and find who changed the slot. It SHALL state that:
+- a new slot version takes effect at the next instance start, without a deploy;
+- the break-glass ends with `update-traffic --to-latest`, because a service pinned to a named revision ignores new ones;
+- a Cloudflare origin secret that is set and matches the Cloudflare rule is a precondition, and the allowlist is turned off before that secret is rotated or rolled back;
+- both address families of a dual-stack client are listed, and Cloudflare's own ranges never are.
 
 #### Scenario: A restart with off reopens the panel
 - **GIVEN** an instance that refuses the client's address
@@ -202,4 +236,4 @@ The operator SHALL be able to turn the allowlist off by adding a version that ho
 
 #### Scenario: The runbook covers the break-glass
 - **WHEN** `docs/07-Operations.md` is read
-- **THEN** it SHALL contain the allowlist runbook with the slot name, the break-glass commands and the origin-secret precondition
+- **THEN** it SHALL contain the allowlist runbook with the slot name, the break-glass commands including `--to-latest`, and the origin-secret precondition
