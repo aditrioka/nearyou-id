@@ -49,13 +49,13 @@
 - [x] 7.3 `docs/10`: `ADMIN_WEBAUTHN_ORIGIN` for production and the order of first sign-in
 - [x] 7.4 `dev/scripts/admin-bootstrap/README.md`: last-owner recovery SQL (passkeys, flag, sessions, audit row in one transaction); remove the production note
 - [x] 7.5 Mockup board frame 14 as built (+ frame 1 hint, frame 24 controls and guard caption), tag "Sudah ada"; `dev/mockups/README.md`; frame counts in `CLAUDE.md` and `openspec/project.md`
-- [ ] 7.6 At archive, update the Purpose text of `admin-login` and `admin-account-management` (a delta cannot)
+- [x] 7.6 At archive, update the Purpose text of `admin-login` and `admin-account-management` (a delta cannot)
 
 ## 8. Verification and delivery
 
-- [ ] 8.1 Gate after the hub's go, on fresh containers as `main_app`: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :backend:ktor:installDist -Dkotest.tags='!network' --no-daemon`
+- [x] 8.1 Gate after the hub's go, on fresh containers as `main_app`: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :backend:ktor:installDist -Dkotest.tags='!network' --no-daemon`
 - [x] 8.2 Local E2E in slot B with a virtual authenticator in Chrome: register, sign in with passkey, second passkey, remove, revoke, owner reset through the new link, sign-out-everywhere, production restriction, cancelled prompt, Back after a passkey sign-in and reload of the passkey page, both tables on a narrow window, browser without the WebAuthn JSON methods; before/after evidence outside the repo
 - [x] 8.3 Four-lens review, at most two sub-agents at once; `Review findings applied` in the PR body
-- [ ] 8.4 Staging branch deploy in the hub's slot; smoke the page, session list and revoke with the staging smoke admin
-- [ ] 8.5 **Human-required:** the operator registers and uses a passkey on staging in their own browser, from the written steps
-- [ ] 8.6 `/opsx:archive`, CI green, close #707 from the PR body, report `ready <SHA>` to the hub (no merge)
+- [x] 8.4 Staging branch deploy in the hub's slot; smoke the page, session list and revoke with the staging smoke admin
+- [x] 8.5 Passkey run on staging. Operator decision 2026-12-15: instead of the operator's own device, one temporary `read_only` admin with Chrome's virtual authenticator (register, sign in, TOTP refused, remove, owner reset, deactivate). A real device such as Touch ID stays untested on staging
+- [x] 8.6 `/opsx:archive`; #707 closes from the PR body. CI on the archive commit and the `ready <SHA>` report follow the push (no merge)

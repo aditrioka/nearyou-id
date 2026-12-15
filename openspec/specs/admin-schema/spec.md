@@ -181,7 +181,7 @@ CREATE INDEX admin_webauthn_challenges_admin_idx   ON admin_webauthn_challenges(
 CREATE INDEX admin_webauthn_challenges_cleanup_idx ON admin_webauthn_challenges(expires_at) WHERE consumed_at IS NULL;
 ```
 
-`admin_id` is intentionally nullable to support the registration ceremony's pre-binding phase (a challenge is created before the registering admin's row is committed; the challenge is bound to the admin upon successful verification). `consumed_at` is the replay-guard: a challenge MUST be marked consumed in the same transaction that verifies it; subsequent verification attempts with `consumed_at IS NOT NULL` MUST be rejected at the application layer.
+`admin_id` is nullable at the schema level; both ceremonies that shipped with `admin-account-security` know their admin and set it when the challenge is issued. `consumed_at` is the replay-guard: a challenge MUST be marked consumed by one conditional UPDATE before its response is verified, and MUST stay consumed whether or not verification succeeds, so it allows a single attempt; attempts with `consumed_at IS NOT NULL` MUST be rejected at the application layer.
 
 The `admin_webauthn_challenges_cleanup_idx` partial index uses `WHERE consumed_at IS NULL` — an immutable predicate suitable for the weekly cleanup query (`DELETE FROM admin_webauthn_challenges WHERE expires_at < NOW() - INTERVAL '1 day' AND consumed_at IS NULL`).
 
@@ -200,10 +200,10 @@ The `admin_webauthn_challenges_cleanup_idx` partial index uses `WHERE consumed_a
 - **WHEN** the integration-test Kotest spec queries `pg_indexes WHERE indexname = 'admin_webauthn_challenges_cleanup_idx'`
 - **THEN** the returned `indexdef` includes `WHERE (consumed_at IS NULL)`
 
-#### Scenario: admin_id nullability supports pre-binding
+#### Scenario: admin_id is nullable
 
 - **WHEN** an INSERT into `admin_webauthn_challenges` is attempted with `admin_id` omitted, `challenge` set, `ceremony = 'registration'`, `expires_at = NOW() + INTERVAL '5 minutes'`
-- **THEN** the insert succeeds (admin_id NULL is valid for registration pre-binding)
+- **THEN** the insert succeeds (the schema allows a NULL `admin_id`; no shipped ceremony writes one)
 
 #### Scenario: ceremony NOT NULL rejects NULL inserts
 

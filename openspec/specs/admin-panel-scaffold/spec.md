@@ -51,7 +51,7 @@ The system SHALL expose an admin-panel route subtree under the `/admin/*` URL na
 
 The system SHALL provide a base layout template under `src/main/resources/templates/admin/` in the Pebble templating engine's format that admin pages extend. The layout SHALL render the app shell per the admin mockup board frame 2 (`dev/mockups/nearyou-admin-mockup.html` `#f02`, per [`docs/11-Engineering-Standards.md`](../../../../../docs/11-Engineering-Standards.md) § 3.6):
 
-- a **grouped sidebar** containing the brand logo and the shipped pages only, each nav item with a leading vendored inline-SVG icon (every icon `<svg>` carries a `data-icon="<name>"` attribute identifying the glyph, so tests can assert icon identity): the sidebar SHALL render the nav items below under six group headings (seventeen for every role, plus the owner-only eighteenth) — group "Moderasi" → Dashboard (`/admin/`, icon `dashboard`), Reports (`/admin/reports`, `flag`), Moderation queue (`/admin/moderation-queue`, `gavel`), Appeals (`/admin/appeals`, `article`), Users (`/admin/users`, `group`); group "Anti-abuse & keamanan" → Rejected identifiers (`/admin/rejected-identifiers`, `block`), Block registry (`/admin/blocks`, `group`), CSAM detection log (`/admin/csam`, `gpp_maybe`); group "Lifecycle" → Privacy flips (`/admin/privacy-flips`, `timer`), Hard delete queue (`/admin/deletion-requests`, `auto_delete`), Data export queue (`/admin/data-exports`, `download`); group "Premium" → Subscription grace (`/admin/subscriptions/grace`, `credit_card`), Referral grants (`/admin/referral-grants`, `redeem`); group "Konfigurasi" → Feature flags (`/admin/feature-flags`, `toggle_on`), Reserved usernames (`/admin/reserved-usernames`, `badge`), Username oversight (`/admin/username-oversight`, `alternate_email`); group "Sistem" → Audit log (`/admin/actions-log`, `receipt_long`), and — rendered ONLY when the session's admin role is `owner` — Admin accounts (`/admin/admin-accounts`, `key`), so an owner session renders eighteen nav items and every other role seventeen. A change that ships (or removes) an admin page's nav item SHALL carry a MODIFIED delta of this requirement updating this list. Unshipped ("Usulan") mockup menu items SHALL NOT be rendered (no dead links, no disabled placeholders), and the mockup's per-item status dots SHALL NOT be rendered (they are mockup-board annotations, not product UI). The nav item whose path matches the current page SHALL carry an active-state style.
+- a **grouped sidebar** containing the brand logo and the shipped pages only, each nav item with a leading vendored inline-SVG icon (every icon `<svg>` carries a `data-icon="<name>"` attribute identifying the glyph, so tests can assert icon identity): the sidebar SHALL render the nav items below under six group headings (eighteen for every role, plus the owner-only nineteenth) — group "Moderasi" → Dashboard (`/admin/`, icon `dashboard`), Reports (`/admin/reports`, `flag`), Moderation queue (`/admin/moderation-queue`, `gavel`), Appeals (`/admin/appeals`, `article`), Users (`/admin/users`, `group`); group "Anti-abuse & keamanan" → Rejected identifiers (`/admin/rejected-identifiers`, `block`), Block registry (`/admin/blocks`, `group`), CSAM detection log (`/admin/csam`, `gpp_maybe`); group "Lifecycle" → Privacy flips (`/admin/privacy-flips`, `timer`), Hard delete queue (`/admin/deletion-requests`, `auto_delete`), Data export queue (`/admin/data-exports`, `download`); group "Premium" → Subscription grace (`/admin/subscriptions/grace`, `credit_card`), Referral grants (`/admin/referral-grants`, `redeem`); group "Konfigurasi" → Feature flags (`/admin/feature-flags`, `toggle_on`), Reserved usernames (`/admin/reserved-usernames`, `badge`), Username oversight (`/admin/username-oversight`, `alternate_email`); group "Sistem" → Audit log (`/admin/actions-log`, `receipt_long`), then — rendered ONLY when the session's admin role is `owner` — Admin accounts (`/admin/admin-accounts`, `key`), then Account security (`/admin/security`, `security`), so an owner session renders nineteen nav items and every other role eighteen. A change that ships (or removes) an admin page's nav item SHALL carry a MODIFIED delta of this requirement updating this list. Unshipped ("Usulan") mockup menu items SHALL NOT be rendered (no dead links, no disabled placeholders), and the mockup's per-item status dots SHALL NOT be rendered (they are mockup-board annotations, not product UI). The nav item whose path matches the current page SHALL carry an active-state style.
 - a **sidebar footer identity box** on authenticated pages showing the authenticated admin's role as an uppercase role chip, the admin's display name, a session line of the form `Session idle {idle-timeout} · expires {HH:mm} UTC` where the displayed expiry is the sooner of (last-activity + idle-timeout) and the session's absolute expiry, and the Logout control (existing POST + CSRF semantics unchanged).
 - a **top bar** showing the current page title and an environment chip with the uppercased deployment environment name (e.g. `STAGING`), sourced from the existing deployment-environment configuration (tests assert the test-config value).
 
@@ -75,7 +75,7 @@ Session-derived sections (sidebar nav, identity box) SHALL likewise render only 
 
 - **GIVEN** an authenticated `moderator` session
 - **WHEN** `GET /admin/` is served
-- **THEN** the rendered HTML SHALL contain the grouped sidebar with exactly the seventeen shipped nav items under their six group headings (Moderasi, Anti-abuse & keamanan, Lifecycle, Premium, Konfigurasi, Sistem), each with an inline-SVG icon identified by its `data-icon` attribute per the list above
+- **THEN** the rendered HTML SHALL contain the grouped sidebar with exactly the eighteen shipped nav items under their six group headings (Moderasi, Anti-abuse & keamanan, Lifecycle, Premium, Konfigurasi, Sistem), each with an inline-SVG icon identified by its `data-icon` attribute per the list above
 - **AND** the rendered HTML SHALL NOT contain nav items for unshipped pages (e.g. no "Post edit history", "Attestation review") and no board-annotation status dots
 - **AND** the rendered HTML SHALL contain the identity box with the admin's role chip, display name, and a `Session idle … · expires … UTC` line
 - **AND** the rendered HTML SHALL contain the top bar with the page title and the environment chip
@@ -116,6 +116,12 @@ Session-derived sections (sidebar nav, identity box) SHALL likewise render only 
 - **WHEN** each requests `GET /admin/`
 - **THEN** the owner's sidebar SHALL contain the Admin accounts item (`/admin/admin-accounts`, icon `key`) under the Sistem group after Audit log
 - **AND** the admin's sidebar SHALL NOT contain any link to `/admin/admin-accounts`
+
+#### Scenario: Account security nav item renders for every role
+
+- **GIVEN** authenticated sessions of the roles `owner`, `admin`, `moderator` and `read_only`
+- **WHEN** each requests `GET /admin/`
+- **THEN** each sidebar SHALL contain the Account security item (`/admin/security`, icon `security`) last in the Sistem group
 
 ### Requirement: HTMX is available as the client interaction layer
 
@@ -297,22 +303,23 @@ The backend test harness SHALL create an `admin_app` role on the test database f
 
 ### Requirement: Authenticated admin responses are never stored by the browser
 
-The system SHALL send `Cache-Control: no-store` on every response served by a route inside the `authenticate(ADMIN_AUTH_NAME)` block. That includes:
+The system SHALL send `Cache-Control: no-store` on every response served by a route inside an admin `authenticate(…)` block: `ADMIN_AUTH_NAME`, or the second provider that also admits a session still missing its required passkey (`admin-account-security`). Below, "the `authenticate(ADMIN_AUTH_NAME)` block" means both. That includes the 302 to `/admin/security` that a session without its required passkey receives, and:
 - full pages and HTMX fragments;
 - 4xx responses from the CSRF gate, the role gates and input validation;
 - the `POST /admin/logout` redirect.
 
-Each such response SHALL carry exactly one `Cache-Control` header, with the value `no-store`. No admin handler SHALL set its own `Cache-Control`, except the enrollment routes below. The admin IP allowlist guard (`admin-ip-allowlist`) also sets `no-store`, on its own `403` only; it answers before the session gate and before any handler, so a refused request still carries exactly one `Cache-Control` header. The header is attached on the success path of the `admin-login` session middleware, after the session validates, so it covers exactly the authenticated subtree.
+Each such response SHALL carry exactly one `Cache-Control` header, with the value `no-store`. No admin handler SHALL set its own `Cache-Control`, except the enrollment routes below. The admin IP allowlist guard (`admin-ip-allowlist`) also sets `no-store`, on its own `403` only; it answers before the session gate and before any handler, so a refused request still carries exactly one `Cache-Control` header. The header is attached by the `admin-login` session middleware once the session validates, before it decides whether to admit it, so it covers exactly the authenticated subtree and the 302 to `/admin/security`.
 
 Without it, a browser can restore a previous admin's page from its back/forward or HTTP cache after logout, without asking the server, which bypasses every role gate.
 
-The admin routes mounted outside the session gate SHALL be exactly these six:
+The admin routes mounted outside the session gate SHALL be exactly these seven:
 - `GET /admin`, the redirect to `/admin/`, which carries no content;
 - `GET /admin/login` and `POST /admin/login`, whose form renders no per-admin data;
+- `POST /admin/login/passkey`, the second step of a passkey sign-in (`admin-login`). The passkey page it follows carries a single-use 5-minute challenge and public credential ids, nothing secret, and browsers do not store a POST response without explicit freshness;
 - `GET /admin/static/{...}`, the public vendored assets;
 - `GET /admin/enroll/{token}` and `POST /admin/enroll/{token}`, the single-use enrollment link (`admin-account-management`). Its page shows a TOTP secret, so these two handlers SHALL set their own `Cache-Control: no-store` on every response, the invalid-link 404 included.
 
-None of the first four is required to carry `no-store`. The bare redirect and the static assets SHALL NOT carry it, so the assets stay cacheable. (A refusal by the IP allowlist guard is not a response of those routes.) The one exception is a static asset request that names an asset version other than the current one: it is answered `no-store` per "Admin static asset URLs carry a content version". A new admin route outside the gate SHALL be added to this list deliberately. The unauthenticated 302 to `/admin/login` carries no content and is not required to carry the header.
+None of the first five is required to carry `no-store`. The bare redirect and the static assets SHALL NOT carry it, so the assets stay cacheable. (A refusal by the IP allowlist guard is not a response of those routes.) The one exception is a static asset request that names an asset version other than the current one: it is answered `no-store` per "Admin static asset URLs carry a content version". A new admin route outside the gate SHALL be added to this list deliberately. The unauthenticated 302 to `/admin/login` carries no content and is not required to carry the header.
 
 Some browsers can still restore a page from the back/forward cache despite `no-store`, and a session revoked on the server leaves the cookie in place. As a backstop, the vendored panel script SHALL reload any admin page the browser restores from its back/forward cache, so the session gate answers the page again.
 
@@ -341,7 +348,7 @@ Some browsers can still restore a page from the back/forward cache despite `no-s
 #### Scenario: Only the reviewed admin routes sit outside the session gate
 
 - **WHEN** the registered `/admin` routes are enumerated
-- **THEN** the routes outside the `authenticate(ADMIN_AUTH_NAME)` block SHALL be exactly `GET /admin`, `GET /admin/login`, `POST /admin/login`, `GET /admin/static/{...}`, `GET /admin/enroll/{token}` and `POST /admin/enroll/{token}`
+- **THEN** the routes outside the `authenticate(ADMIN_AUTH_NAME)` block SHALL be exactly `GET /admin`, `GET /admin/login`, `POST /admin/login`, `POST /admin/login/passkey`, `GET /admin/static/{...}`, `GET /admin/enroll/{token}` and `POST /admin/enroll/{token}`
 
 #### Scenario: The enrollment routes answer no-store, including the invalid-link 404
 
@@ -368,6 +375,12 @@ Some browsers can still restore a page from the back/forward cache despite `no-s
 - **WHEN** a client sends `GET /.well-known/jwks.json`
 - **THEN** the response SHALL NOT carry `Cache-Control: no-store` (its cacheable header stays as `auth-jwt` sets it)
 
+#### Scenario: The redirect to Account security carries no-store
+
+- **GIVEN** a session without the passkey its environment requires
+- **WHEN** it requests `GET /admin/`
+- **THEN** the response SHALL be `302` with `Location: /admin/security` and exactly one `Cache-Control` header, with the value `no-store`
+
 ### Requirement: Admin static asset URLs carry a content version
 
 The system SHALL link every vendored asset that an admin template loads (`admin.css`, `htmx.min.js` and `admin.js`) by a URL of the form `/admin/static/<file>?v=<version>`.
@@ -383,7 +396,7 @@ A request for an asset SHALL be answered with the asset's current bytes whatever
 #### Scenario: Every rendered admin page links its assets by the current versioned URL
 
 - **GIVEN** an authenticated session
-- **WHEN** the client requests every GET route inside the `authenticate(ADMIN_AUTH_NAME)` block, as a full page and as an HTMX fragment, and `GET /admin/login` without a session
+- **WHEN** the client requests every GET route inside both admin `authenticate(…)` blocks, as a full page and as an HTMX fragment, and `GET /admin/login` and the passkey page of `POST /admin/login` without a session
 - **THEN** every `/admin/static/` reference in each response body SHALL be one of `/admin/static/admin.css?v=<v1>`, `/admin/static/htmx.min.js?v=<v2>` or `/admin/static/admin.js?v=<v3>`, where each version is computed from that asset's served bytes
 - **AND** the login page SHALL reference all three
 
