@@ -39,8 +39,9 @@ jobs:
   # rebase, incl. Dependabot's) — the heavy lane runs at least once for any
   # code-touching PR. If `git diff` itself fails, the heavy jobs run.
   #
-  # NOTE: this is a hand-rolled `git diff + grep` filter with one axis: `code`
-  # (per-push docs-only skip). Its second axis, `ios`, went away with the
+  # NOTE: this is a hand-rolled `git diff + grep` filter with two axes: `code`
+  # (per-push docs-only skip) and `backup` (does the PR as a whole touch what the
+  # backup drill covers). An earlier axis, `ios`, went away with the
   # `ios-test` lane, which is now the manual `ios-test.yml` workflow (STG-42).
   # If we need MORE axes (e.g. "skip android tests when only backend changed"
   # / "skip backend tests when only mobile changed"), switch to
@@ -53,6 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      backup: ${{ steps.filter.outputs.backup }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -89,6 +91,15 @@ jobs:
           else
             echo "code=false" >> "$GITHUB_OUTPUT"
             echo "→ Only docs paths changed; skipping heavy jobs."
+          fi
+          # The backup drill (#534) builds an image and downloads packages, so it runs only for PRs that
+          # touch it, the schema or the worker it mirrors. The whole PR counts, not this push: a
+          # cancelled run must not let the next push skip it. Fail closed here too.
+          PR_FILES=$(git diff --name-only '${{ github.event.pull_request.base.sha }}'..."$AFTER") || PR_FILES="dev/backup/"
+          if echo "$PR_FILES" | grep -qE '^(dev/backup/|dev/supabase-parity-init\.sql$|backend/ktor/src/main/resources/db/migration/|\.github/workflows/ci\.yml$)|/AccountHardDeleteWorker\.kt$'; then
+            echo "backup=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "backup=false" >> "$GITHUB_OUTPUT"
           fi
 
   # `readme-sync` is a fast warning-only check (no Java / Gradle setup required).
@@ -402,6 +413,7 @@ jobs:
       # Back up, delete an account after the dump, restore, replay the deletion log (#534). Fails when a
       # migration adds a schema, extension or role the dump or the restore does not know about.
       - name: Run the backup and restore drill
+        if: needs.changes.outputs.backup == 'true'
         run: dev/backup/local-drill.sh
 
   # Single required-status-check that the `main-protection` ruleset blocks on.

@@ -74,8 +74,8 @@ On staging. It runs the backup job and then the restore check, and prints their 
 dev/scripts/provision-backup-staging.sh --drill
 ```
 
-On your machine, with throwaway containers and keys only. CI runs the same script on every pull request
-that touches code:
+On your machine, with throwaway containers and keys only. CI runs the same script on
+pull requests that change `dev/backup/`, a migration, the hard-delete worker or `ci.yml`:
 
 ```bash
 dev/backup/local-drill.sh
