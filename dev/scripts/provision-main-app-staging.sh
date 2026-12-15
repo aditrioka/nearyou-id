@@ -35,7 +35,7 @@
 # the revision serving until then still binds DB_PASSWORD.
 #
 # Verify afterwards with the rolled-back smoke in
-# openspec/changes/db-runtime-role-split/design.md D7 (no password handling).
+# openspec/changes/archive/2026-12-15-db-runtime-role-split/design.md D7 (no password handling).
 # Production: deferred to the production bootstrap (Bucket 2); same script with PROJECT_OVERRIDE
 # and unprefixed slot names once that project exists.
 

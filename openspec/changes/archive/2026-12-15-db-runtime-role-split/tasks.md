@@ -43,7 +43,8 @@
   - update the `max-instances` comment.
 - [x] 3.2 Add a deploy-workflow pin test for the order and the secret sets.
 - [x] 3.3 Add `dev/scripts/provision-main-app-staging.sh` (D6).
-- [ ] 3.4 Operator: run the provisioning script on staging (O1), then run it a second time to confirm it converges. The orchestrator relays the command.
+- [x] 3.4 Operator: run the provisioning script on staging (O1), then run it a second time to confirm it converges. The orchestrator relays the command.
+  - Done 2026-12-15. The first run stopped at the job step: the operator's gcloud ran on Python 3.9 (fixed with `CLOUDSDK_PYTHON` set to Python 3.12). The second run converged the first three steps (password kept, connection string re-added as version 2, the SA and its bindings already present) and created `main_app` LOGIN. The ALTER path for an existing role was not re-run on staging.
 - [x] 3.5 Dedicated migrate SA (D8, operator decision option A): the migrate job and the owner-slot dev scripts run as `nearyou-migrate-staging`; the provisioning script creates it and its grants; the runtime SA gets the connection-string slot only. The workflow pin test asserts the job's `--service-account`. `roles/editor` residual filed as #710.
 - [ ] 3.6 Operator, after the merge deploy is serving: revoke the compute SA's `secretAccessor` on `staging-db-password` (docs/10). The orchestrator relays the command. Then read `gcloud secrets get-iam-policy staging-db-password`: the migrate SA is listed and the compute SA is not.
 
@@ -96,13 +97,14 @@
   - command: `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test -Dkotest.tags='!network'`;
   - environment: `DB_USER=main_app`, `DB_MIGRATOR_USER=postgres`.
   - Done 2026-12-15 on fresh slot D. Main: Flyway in the server process, all 10 pool sessions `postgres`, every bypass passes. Branch: `migrate` applies V47 and exits 0 with no port (exit 1 on bad credentials); the service boots with no `DB_*`, all 10 sessions `main_app`, every bypass refused; on `KTOR_ENV=staging` boot fails without the slot, with a `postgres` slot, and with `RUN_FLYWAY_ON_STARTUP`. Evidence stays outside the repo.
-  - Gate: 3249 tests, 0 failed, as `main_app`; ktlint, detekt and detekt-rules tests green.
-- [ ] 6.3 Four-lens review (general, security-and-invariant, OpenSpec, test-coverage), one sub-agent at a time.
-- [ ] 6.4 Staging, using the orchestrator's slot and with approval:
+  - Gate: 3253 tests, 0 failed (1 CI-only test skipped), as `main_app`; ktlint, detekt and detekt-rules tests green.
+- [x] 6.3 Four-lens review (general, security-and-invariant, OpenSpec, test-coverage), one sub-agent at a time.
+- [x] 6.4 Staging, using the orchestrator's slot and with approval:
   - the branch deploy runs the migrate job (V47 applied), then the service starts as `main_app`;
   - check `pg_stat_activity`;
   - run the rolled-back D7 smoke (`SET LOCAL ROLE main_app`; supautils may judge `session_user`, so a refusal that passes here is also confirmed by the live `main_app` sessions);
   - run `dev/scripts/main-app-role-check.sql` read-only → `ok = t`; it covers Supabase's extra schemas (`extensions`, `graphql`, `storage`, `realtime`, …) for CREATE, and memberships and attributes;
   - run `supabase-api-roles-check` → `ok = t`;
   - smoke the API and admin.
-- [ ] 6.5 Archive. Fill the new `database-role-separation` spec's Purpose from the proposal (the CLI writes "TBD - created by archiving"). Confirm CI is green, including `migrate-supabase-parity`. Report "ready <sha>".
+  - Done 2026-12-15, deploy run 49450445099. V47 applied by the migrate job (rank 46, success). The service has no `DB_*`; 10 pool sessions are `main_app`, none `postgres`. `/health/ready` 200 with postgres, redis and realtime ok; `/admin/` redirects to the login page. D7, rolled back: DML on `posts` and SELECT on the audit log work; the replica bypass, DISABLE TRIGGER, CREATE in `public` and reading the Flyway history fail with 42501. supautils refused the replica bypass even though `session_user` was `postgres`. `SET ROLE` is judged on `session_user`, so D7 checks that `main_app` is a member of no role instead of trying it. `main-app-role-check.sql` and `supabase-api-roles-check.sql` both return `ok = t`. Authenticated API calls were not exercised: they need a session write, which is outside the smoke.
+- [x] 6.5 Archive. Fill the new `database-role-separation` spec's Purpose from the proposal (the CLI writes "TBD - created by archiving"). Confirm CI is green, including `migrate-supabase-parity`. Report "ready <sha>".
