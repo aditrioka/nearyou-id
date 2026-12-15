@@ -238,10 +238,11 @@ class AdminIpAllowlistGuardTest : StringSpec({
         }
         for (raw in listOf("off", " OFF\n", "", ",")) {
             AdminAuthTestSupport.withAdminApp(dataSource, ipAllowlist = allow(raw)) { client ->
+                val login = client.get("/admin/login")
+                val body = login.bodyAsText()
                 withClue("raw=[$raw]") {
-                    val login = client.get("/admin/login")
                     login.status shouldBe HttpStatusCode.OK
-                    login.bodyAsText() shouldContain "action=\"/admin/login\""
+                    body shouldContain "action=\"/admin/login\""
                 }
             }
         }
