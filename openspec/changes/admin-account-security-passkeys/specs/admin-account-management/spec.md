@@ -35,6 +35,12 @@ Everything is reset together because one lost phone usually holds both the passk
 - **WHEN** an `admin`-role session posts a reset for another account
 - **THEN** the response SHALL be 403 and that account SHALL be unchanged
 
+#### Scenario: Two owners reset each other at the same time
+
+- **GIVEN** two active, enrolled owners
+- **WHEN** each resets the other's sign-in at the same time
+- **THEN** exactly one reset SHALL be applied, and the owner it did not reach SHALL still be able to sign in
+
 ### Requirement: An owner signs another admin out everywhere
 
 `POST /admin/admin-accounts/{id}/revoke-sessions` SHALL, in one transaction, set `revoked_at = NOW()` on every session of the target with `revoked_at IS NULL` and write one `admin_account_sessions_revoked` row whose `after_state` records the number revoked. The target's password, TOTP, passkeys, role and active state SHALL be unchanged. The acting owner as target SHALL be refused in-band, pointing to Account security. A target with no unrevoked session SHALL be an in-band no-op with no write.

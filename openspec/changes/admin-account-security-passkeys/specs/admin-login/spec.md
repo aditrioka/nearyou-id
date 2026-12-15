@@ -4,7 +4,7 @@
 
 After a correct password for an account with a passkey, the system SHALL insert one `authentication` challenge for that admin and render a page in the login layout that carries the WebAuthn request options (the configured RP ID, the challenge, `allowCredentials` = that admin's credential ids, `userVerification: "required"`), a button that starts the browser's passkey prompt, and a link back to `/admin/login`. Cancelling the prompt SHALL leave the button usable without a server request.
 
-`POST /admin/login/passkey` SHALL accept `challenge_id` and `credential` (the browser's assertion as JSON). It SHALL create a session only when all of these hold: the challenge is claimed (`admin-account-security` "WebAuthn challenges are single-use, short-lived and bound"); its admin is still active; the credential belongs to that admin; a returned user handle equals that admin's UUID; and the assertion verifies against the stored public key, the claimed challenge, the configured origin and RP ID, with user verification. A signature counter that does not increase SHALL be refused unless both the stored and the received counter are 0. Verification, the update of `sign_count` and `last_used_at`, and the session INSERT SHALL run in one transaction that first locks the admin's row, so a session is either created before an owner's reset or sign-out and revoked by it, or not created at all. A refused counter SHALL also emit one WARN line `event=admin_passkey_counter_regression` with the `admin_id`, the sign of a cloned authenticator. Session, cookie, audit row and navigation SHALL be exactly those of "Login POST verifies Argon2id password and TOTP and creates a session on success".
+`POST /admin/login/passkey` SHALL accept `challenge_id` and `credential` (the browser's assertion as JSON). It SHALL create a session only when all of these hold: the challenge is claimed (`admin-account-security` "WebAuthn challenges are single-use, short-lived and bound"); its admin is still active; the credential belongs to that admin; a returned user handle equals that admin's UUID; and the assertion verifies against the stored public key, the claimed challenge, the configured origin and RP ID, with user verification. A signature counter that does not increase SHALL be refused unless both the stored and the received counter are 0. Verification, the update of `sign_count` and `last_used_at`, and the session INSERT SHALL run in one transaction that first locks the admin's row, so a session is either created before an owner's reset and revoked by it, or not created at all, and two assertions cannot both pass against one stored counter. A refused counter SHALL also emit one WARN line `event=admin_passkey_counter_regression` with the `admin_id`, the sign of a cloned authenticator. Session, cookie, audit row and navigation SHALL be exactly those of "Login POST verifies Argon2id password and TOTP and creates a session on success".
 
 Every failure SHALL answer HTTP 200 with the login page and one fixed message, `Passkey sign-in failed or expired. Sign in again.`, whatever the cause, with no cookie and no session. An unknown, expired or already used challenge identifies no admin, so it SHALL write no audit row and SHALL emit one structured INFO line `event=admin_login_passkey_challenge_invalid` with `ip` and `user_agent`.
 
@@ -31,18 +31,20 @@ Every failure SHALL answer HTTP 200 with the login page and one fixed message, `
 
 #### Scenario: A phished or altered response is refused
 
-- **WHEN** the assertion was made for another origin, another RP ID or another challenge, has a broken signature, or lacks user verification
+- **GIVEN** a passkey that has just signed its admin in
+- **WHEN** it answers fresh challenges with exactly one thing wrong each time: another origin, another RP ID, another challenge, a broken signature, or no user verification
 - **THEN** each response SHALL be the login page with the fixed message, and no session SHALL be created
 
-#### Scenario: A mismatched user handle is refused
+#### Scenario: The user handle is checked when present
 
 - **WHEN** a valid assertion carries a user handle that is not the admin's UUID
 - **THEN** no session SHALL be created
+- **AND** a valid assertion without a user handle SHALL sign in
 
 #### Scenario: A counter that goes back is refused
 
 - **GIVEN** a credential with stored `sign_count = 10`
-- **WHEN** a valid assertion with counter 10 or 9 is posted
+- **WHEN** a valid assertion with counter 10, 9 or 0 is posted
 - **THEN** no session SHALL be created, `sign_count` SHALL stay 10, and one WARN line with `event=admin_passkey_counter_regression` SHALL be captured
 
 #### Scenario: An admin deactivated between the steps is refused
@@ -63,22 +65,39 @@ Every failure SHALL answer HTTP 200 with the login page and one fixed message, `
 - **WHEN** an owner resets that admin's sign-in and a valid assertion is posted afterwards
 - **THEN** no session SHALL be created
 
+#### Scenario: A sign-in racing a reset leaves no live session
+
+- **GIVEN** a verified sign-in and an owner's reset of the same admin started at the same time (exercised at the repository level, many rounds)
+- **WHEN** both have finished
+- **THEN** the admin SHALL have no live session, whichever came first
+
+#### Scenario: Two assertions cannot both pass against one counter value
+
+- **GIVEN** a credential with stored `sign_count = 10` and two open challenges
+- **WHEN** two valid assertions with counter 11, one per challenge, arrive at the same time
+- **THEN** exactly one session SHALL be created
+
 #### Scenario: Another site cannot post either sign-in step
 
-- **WHEN** a valid password post, and a valid passkey post, each carry `Sec-Fetch-Site: cross-site`
-- **THEN** each response SHALL be 403, the challenge SHALL stay unconsumed and no session SHALL be created
+- **WHEN** a valid password post, and a valid passkey post, each carry `Sec-Fetch-Site: cross-site`, and then `same-site`
+- **THEN** each response SHALL be 403, the challenge SHALL stay unconsumed, no throttle slot SHALL be taken and no session SHALL be created
 - **AND** the same posts with `Sec-Fetch-Site: same-origin`, or without the header, SHALL succeed
 
 #### Scenario: Every failure looks the same
 
-- **WHEN** the step is posted with an unknown `challenge_id`, a malformed one, an expired challenge, an invalid assertion, and a `credential` that is not JSON
+- **WHEN** the step is posted with an unknown `challenge_id`, a malformed one, an expired and an already used challenge, an invalid assertion, a counter that goes back, a removed passkey, a deactivated admin, and a `credential` that is not JSON
 - **THEN** every response SHALL have the same status, headers and body
+
+#### Scenario: A challenge nobody owns writes no audit row
+
+- **WHEN** the step is posted with an unknown, an expired and an already used `challenge_id`
+- **THEN** each SHALL emit one INFO line with `event=admin_login_passkey_challenge_invalid`, and none SHALL write an `admin_actions_log` row
 
 #### Scenario: The page works under the panel's CSP
 
 - **WHEN** the passkey page is served
 - **THEN** it SHALL contain no inline `<script>` and no inline `style`, and the prompt SHALL be started by `/admin/static/admin.js`
-- **AND** that script SHALL show a "not supported" message when the browser lacks the WebAuthn JSON methods
+- **AND** in a browser without the WebAuthn JSON methods that script SHALL show a "not supported" message, and after a cancelled prompt the button SHALL work again (both checked in a browser)
 
 ## MODIFIED Requirements
 
@@ -148,9 +167,9 @@ The error banner SHALL remain a single generic slot whose rendered bytes are ide
 
 The system SHALL accept `POST /admin/login` with form-encoded `email`, `password`, and `totp` fields.
 
-**Account with a passkey.** When the admin exists, is active, the password matches and the admin has at least one `admin_webauthn_credentials` row, the system SHALL ignore the `totp` field, SHALL NOT create a session, and SHALL answer HTTP 200 with the passkey page of Requirement "The passkey step completes the sign-in". A correct TOTP code SHALL NOT sign such an account in, in any environment.
+**Account with a passkey.** When the admin exists, is active, the password matches and the admin has at least one `admin_webauthn_credentials` row, then, unless passkeys are unavailable (`admin-account-security` "The relying party comes from one setting and fails closed"), the system SHALL ignore the `totp` field, SHALL NOT create a session, and SHALL answer HTTP 200 with the passkey page of Requirement "The passkey step completes the sign-in". A correct TOTP code SHALL NOT sign such an account in, in any environment; while passkeys are unavailable it gets the generic error page.
 
-**Account without a passkey.** On successful verification (admin exists AND `is_active = TRUE` AND password matches AND TOTP code matches AND `totp_secret_encrypted IS NOT NULL`), the system SHALL:
+**Account without a passkey.** On successful verification (admin exists AND `is_active = TRUE` AND password matches AND TOTP code matches AND `totp_secret_encrypted IS NOT NULL`), the system SHALL create the session in one transaction that first locks the admin's row and re-checks that the admin is still active, still has the password hash that was verified, and still has no passkey; if not, the attempt SHALL be answered as a credential failure. It SHALL:
 
 1. INSERT a row into `admin_sessions` populating `admin_id` (the matched admin's UUID), `session_token_hash` (SHA-256 of a newly-generated 256-bit random session token), `csrf_token_hash` (SHA-256 of the per-session CSRF token — see the amendment note below), `ip` (from `call.clientIp` per the `client-ip-extraction` capability — sanitized to a valid IP literal or the `0.0.0.0` sentinel so a non-literal resolved IP cannot throw at the `INET` cast), `user_agent` (from the request's `User-Agent` header, NULL if absent), `expires_at` (= NOW() + INTERVAL '8 hours'), `last_active_at` (= NOW()). `revoked_at` SHALL be left NULL.
 
@@ -227,11 +246,17 @@ Password verification SHALL use Argon2id via the `com.password4j:password4j` lib
 - **WHEN** the client POSTs the correct email and password with an empty `totp`
 - **THEN** the response SHALL be the generic error page and no session SHALL be created
 
+#### Scenario: A sign-in that overlaps a reset or a first passkey creates no session
+
+- **GIVEN** a password + TOTP sign-in whose credentials were verified but whose session is not inserted yet
+- **WHEN** the admin's first passkey is registered, an owner resets the sign-in, or the admin is deactivated, and that change commits first (exercised at the repository level)
+- **THEN** no session SHALL be created, and the response SHALL be the generic error page
+
 ### Requirement: Login POST returns no-enumeration response on every failure path
 
 The system SHALL return the SAME response shape for every login failure mode — wrong email (admin not found), wrong password, wrong TOTP code, `is_active = FALSE`, or `totp_secret_encrypted IS NULL`. The response SHALL be HTTP 200 with the login form re-rendered, displaying the generic error message: `"Email, password, or code is incorrect."` (the exact wording is normative; implementation MAY translate to Bahasa Indonesia in a future change, but the no-distinguishing-marker contract is the spec invariant). The response SHALL NOT include any header, body marker, or status difference that would let the requester distinguish which failure mode occurred. An empty TOTP code, and a correct password for a passkey account while passkeys are unavailable (`admin-account-security`), are failure modes of this kind.
 
-The passkey page is shown only after a correct password, so for an account with a passkey it confirms that the password is right. That is the accepted property of a two-step sign-in (`design.md` D14): the password alone no longer signs in. A wrong password for a passkey account SHALL stay indistinguishable from every other failure, so nobody without the password can learn that an account has a passkey.
+The passkey page is shown only after a correct password, so for an account with a passkey it confirms that the password is right. That is the accepted property of a two-step sign-in: the password alone no longer signs in. A wrong password for a passkey account SHALL stay indistinguishable from every other failure, so nobody without the password can learn that an account has a passkey.
 
 To prevent timing-side-channel enumeration, the login handler SHALL ALWAYS run Argon2id verify regardless of whether the email exists. When the email is not found in `admin_users`, the handler SHALL verify the submitted password against a fixed sentinel Argon2id hash (a hardcoded valid hash with the same tuned parameters as production hashes, generated once at proposal time). When the password verification step fails (wrong password OR sentinel match against a non-existent admin), the handler SHALL ALSO run a TOTP verify against a fixed sentinel TOTP secret so the wall-time profile of `password_mismatch` matches `totp_mismatch`.
 
@@ -353,6 +378,12 @@ The `email_not_found` failure mode (the submitted email did not resolve to any `
 
 - **WHEN** a correct password leads to the passkey page and nothing follows
 - **THEN** exactly one `admin_login_passkey_pending` row SHALL exist for that admin, with the IP and user agent, and no `admin_login_success` or `admin_login_failure` row
+
+#### Scenario: A sign-in while passkeys are unavailable is audited
+
+- **GIVEN** an admin with a passkey, in an environment where `ADMIN_WEBAUTHN_ORIGIN` is unusable
+- **WHEN** the correct password is posted
+- **THEN** the response SHALL equal the one for a wrong password, and one `admin_login_failure` row SHALL carry `reason = 'passkey_unavailable'`
 
 ### Requirement: Session middleware validates the cookie on every authenticated request
 
@@ -543,7 +574,7 @@ The system SHALL throttle `POST /admin/login` through the shared `RateLimiter.tr
 2. **Per submitted email (burst)**: at most 5 attempts per rolling 15 minutes, keyed `{scope:rate_admin_login}:{email:<email-hash>}`, where `<email-hash>` is the SHA-256 base64url hash of the exact submitted `email` field (the same `email_hash` the email-not-found log line carries; no case folding, since the admin lookup is an exact match).
 3. **Per submitted email (sustained lockout)**: at most 20 attempts per rolling 24 hours, keyed `{scope:rate_admin_login_lockout}:{email:<email-hash>}`.
 
-The first tier that is exhausted SHALL answer, and later tiers SHALL NOT be consulted for that attempt. So a throttled attempt has used one slot in each earlier tier and none in any later tier. Only failed attempts SHALL count: when the credential checks succeed and a session is created, the attempt SHALL hand back the slot it took in each of the three tiers. For an account with a passkey, the password step SHALL keep its three slots when it shows the passkey page, and they are handed back only when the passkey step creates the session. That way the operator's own logins and the staging smoke scripts never consume throttle budget, and the counters say nothing about legitimate activity on an address. None of the keys is a daily-quota key (no `_day` scope suffix): they are rolling windows, not WIB-staggered calendar-day resets.
+The first tier that is exhausted SHALL answer, and later tiers SHALL NOT be consulted for that attempt. So a throttled attempt has used one slot in each earlier tier and none in any later tier. Only failed attempts SHALL count: when the credential checks succeed and a session is created, the attempt SHALL hand back the slot it took in each of the three tiers. That way password + TOTP sign-ins by the operator and the staging smoke scripts never consume throttle budget. An account with a passkey is the one exception: its password step SHALL keep its three slots when it shows the passkey page, and the passkey step hands back only the two per-email ones, when it creates the session (below). A completed passkey sign-in therefore leaves one entry in the IP tier. None of the keys is a daily-quota key (no `_day` scope suffix): they are rolling windows, not WIB-staggered calendar-day resets.
 
 `POST /admin/login/passkey` SHALL take one slot in tier 1 (per client IP) before any database access, and a throttled passkey step SHALL get the same 429 answer and WARN line (`axis=ip`, with the fields it has; it carries no email). When it creates a session it SHALL hand back that slot and the two per-email slots of the password step; when it fails, all of them stay counted. The password step's IP slot SHALL stay counted until its window passes: the client IP can change between the steps, and returning a slot from the new address would erase someone else's failed attempt.
 
@@ -674,6 +705,18 @@ The throttle SHALL fail open, consistent with `rate-limit-infrastructure`. When 
 - **GIVEN** an admin with a passkey
 - **WHEN** the correct password is posted 5 times within 15 minutes and no passkey step follows
 - **THEN** the 6th password POST for that email SHALL be answered 429
+
+#### Scenario: A failed passkey step keeps every slot
+
+- **GIVEN** an admin at the passkey page
+- **WHEN** a response that does not verify is posted
+- **THEN** the IP bucket SHALL hold two entries, and the email-burst and email-lockout buckets one each
+
+#### Scenario: An address change between the steps erases nobody's entry
+
+- **GIVEN** the password step posted from IP A, and IP B holding one failed attempt by someone else
+- **WHEN** the passkey step completes from IP B
+- **THEN** IP A SHALL hold one entry and IP B SHALL still hold its one failed attempt
 
 #### Scenario: The passkey step is throttled per IP before the database
 

@@ -1,6 +1,6 @@
 ## Why
 
-The admin panel signs in with a password and a TOTP code. TOTP can be phished: a fake login page relays the code within its 90-second window, and an admin session can ban users, redact messages and export data. `docs/07` Layer 2 therefore makes WebAuthn mandatory before a second admin works in production, and [#704](https://github.com/aditrioka/nearyou-id/pull/704) shipped admin creation with a production guard that only this change can lift ([#707](https://github.com/aditrioka/nearyou-id/issues/707)). Admins also have no way to see where they are signed in or to end a session they do not recognise. Mockup frame 14 covers both. The tables have existed since V16; nothing reads or writes them.
+The admin panel signs in with a password and a TOTP code. TOTP can be phished: a fake login page relays the code within its 90-second window, and an admin session can ban users, redact messages and export data. `docs/07` Layer 2 therefore makes WebAuthn mandatory before a second admin works in production, and [#704](https://github.com/aditrioka/nearyou-id/pull/704) shipped admin creation with a production guard that only this change can lift ([#707](https://github.com/aditrioka/nearyou-id/issues/707)). Admins also have no way to see where they are signed in or to end a session they do not recognise. Mockup frame 14 covers both. The tables have existed since V16, but no sign-in code uses them.
 
 ## What Changes
 
@@ -17,6 +17,8 @@ D1–D4 are recommendations sent to the operator; their confirmation is pending 
 - **New non-secret setting `ADMIN_WEBAUTHN_ORIGIN`**: the exact admin origin passkeys are bound to. Unset outside local environments, passkeys are unavailable and the panel fails closed.
 - **New dependency `webauthn4j-core`** in `:backend:ktor`.
 - **Both sign-in posts refuse requests from another site** (`Sec-Fetch-Site`).
+- **`POST /internal/csam-webhook`** accepts an admin session outside the panel's gate, so it applies the passkey requirement itself.
+- **A password + TOTP sign-in re-checks the account under a row lock** before it creates the session, so one already in flight cannot outlive a reset or a first passkey.
 - **No Flyway migration and no grant change.**
 
 ## Capabilities
@@ -27,11 +29,13 @@ D1–D4 are recommendations sent to the operator; their confirmation is pending 
 ### Modified Capabilities
 - `admin-login`: login page (TOTP optional on the form), login POST (passkey branch), no-enumeration contract, audit row, session middleware (restricted session, ungated route list), CSRF exemption list, throttle; new requirement for the passkey step `POST /admin/login/passkey`.
 - `admin-account-management`: list (passkey count, two owner controls), account writes, hourly cap, audit; the production guard requirement is removed and replaced by "create and re-issue work in every environment"; new requirements for the two owner actions.
-- `admin-panel-scaffold`: the Sistem nav group gains Account security for every role; the list of ungated admin routes gains `POST /admin/login/passkey`.
+- `admin-panel-scaffold`: the Sistem nav group gains Account security for every role; the list of ungated admin routes gains `POST /admin/login/passkey`; the `no-store` and asset-version rules cover both session gates.
+- `admin-schema`: the WebAuthn challenge rule becomes claim-before-verify, and both ceremonies set `admin_id` (text only, no schema change).
+- `internal-endpoint-auth`: the admin path of `/internal/csam-webhook` refuses a session without a required passkey.
 
 ## Impact
 
-- **Code:** new `backend/ktor/.../admin/accountsecurity/` (passkey ceremony service, repository) and `admin/routes/AccountSecurityRoute.kt`; changes in `admin/auth/` (`AdminLoginRoutes`, `AdminAuthPlugin`, `SessionRepository`, `AdminUserRepository`, `AdminAuditLogger`), `admin/adminaccounts/AdminAccountRepository.kt`, `admin/routes/AdminAccountsRoute.kt`, `admin/ratelimit/AdminAccountActionRateLimiter.kt`, `AdminModule.kt`, `Application.kt`, `application.conf`.
+- **Code:** new `backend/ktor/.../admin/accountsecurity/` (passkey ceremony service, repository) and `admin/routes/AccountSecurityRoute.kt`; changes in `admin/auth/` (`AdminLoginRoutes`, `AdminAuthPlugin`, `SessionRepository`, `AdminUserRepository`, `AdminAuditLogger`), `admin/adminaccounts/AdminAccountRepository.kt`, `admin/routes/AdminAccountsRoute.kt`, `admin/ratelimit/AdminAccountActionRateLimiter.kt`, `AdminModule.kt`, `Application.kt`, `application.conf`, `moderation/csam/CsamWebhookRoutes.kt`.
 - **Templates and static:** new `account-security.peb` + fragment and `login-passkey.peb`; `layout.peb`, `login.peb`, `admin-accounts*.peb`, `icons.peb`; `admin.js` (one ceremony hook); SHA256SUMS re-pin.
 - **Deploy:** `deploy-staging.yml` sets `ADMIN_WEBAUTHN_ORIGIN=https://api-staging.nearyou.id`. Production sets `https://admin.nearyou.id` at go-live (`docs/10`).
 - **Cross-layer (`docs/12`):** the vertical slice is backend + admin panel and is complete here. Mobile is not applicable: admins have no mobile surface and no API response changes.

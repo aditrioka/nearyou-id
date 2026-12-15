@@ -10,14 +10,14 @@
 
 - [ ] 2.1 `accountsecurity/PasskeyCeremonies.kt`: creation and request options JSON, registration and assertion verification through webauthn4j (user verification required, ES256 + RS256, attestation none), COSE key to and from CBOR
 - [ ] 2.2 `accountsecurity/AccountSecurityRepository.kt`: challenge insert and single-statement claim; list own passkeys and live sessions; register / remove passkey (ending the other sessions) and revoke session, each one transaction that locks the admin row `FOR NO KEY UPDATE`, re-checks session and admin, keeps `webauthn_enrolled` in step and writes the audit row; passkey sign-in locks the same row, verifies, stores `sign_count` / `last_used_at` and inserts the session in one transaction
-- [ ] 2.3 `AdminUserRepository`: `hasPasskey` on the admin row (EXISTS on the credentials table); `SessionRepository` + `AdminPrincipal`: session `createdAt`
+- [ ] 2.3 `AdminUserRepository`: `hasPasskey` on the admin row (EXISTS on the credentials table); `SessionRepository` + `AdminPrincipal`: session `createdAt`; session INSERT for password + TOTP in a transaction that locks the admin row and re-checks active, password hash and no passkey
 - [ ] 2.4 `AdminAuditLogger`: passkey registered / removed, session revoked, sign-in reset, sessions revoked, passkey pending; login success `method`; failure reasons `passkey_failed`, `passkey_unavailable`
 
 ## 3. Backend: sign-in and session gate
 
 - [ ] 3.1 `AdminLoginRoutes`: extract session creation into one function used by both steps; passkey branch after a correct password (challenge, passkey page, keep throttle slots, pending audit row); empty TOTP = generic failure; `Sec-Fetch-Site` check on both posts
 - [ ] 3.2 `POST /admin/login/passkey`: IP slot before the database, claim, verify, session, hand back its own slot and the per-email ones, fixed failure message
-- [ ] 3.3 `AdminAuthProvider`: `passkeyRequired` + second provider that admits a session without a passkey; mount Account security + Logout under it and everything else under the strict one; `no-store` on the 302 to `/admin/security`
+- [ ] 3.3 `AdminAuthProvider`: `passkeyRequired` + second provider that admits a session without a passkey; mount Account security + Logout under it and everything else under the strict one; `no-store` on the 302 to `/admin/security`; the same rule in `CsamWebhookRoutes.authenticateAdminInternal`
 - [ ] 3.4 `AdminModule.kt` wiring and the reviewed list of ungated routes in its comment
 
 ## 4. Backend: account surfaces
@@ -35,17 +35,17 @@
 
 ## 6. Tests (every spec scenario)
 
-- [ ] 6.1 Test support: a software authenticator (`SoftwarePasskey`, JDK-only ES256) with switches for origin, RP ID, flags, counter, user handle and key; `withAdminApp(webauthnOrigin = …)`; `seedPasskey`; `seedSession(createdAt)`
+- [ ] 6.1 Test support: a software authenticator (`SoftwarePasskey`, JDK-only ES256) with switches for origin, RP ID, flags, counter, user handle and key, plus an RS256 and an unoffered algorithm; `withAdminApp(webauthnOrigin = …)`; `seedPasskey`; `seedSession(userAgent)`
 - [ ] 6.2 `PasskeyCeremoniesTest`, `RelyingPartyTest` (no database) and `AccountSecurityRouteTest`: `admin-account-security` page, register, remove, revoke, other sessions ended, revoked session mid-request, recent sign-in, audit, log capture, escaping, CSRF
-- [ ] 6.3 `AdminPasskeyLoginTest`: every `admin-login` passkey scenario incl. identical failure responses, concurrent use of one challenge, counter, synced passkey, throttle slots, cross-site posts, reset during sign-in
-- [ ] 6.4 `AdminPasskeyRequiredTest`: production / misnamed / staging environments; enumerate every gated route in production without a passkey; lifting after registration; missing and non-https origin
-- [ ] 6.5 `AdminAccountsRouteTest`: reset (through to a new sign-in by link), sign-out-everywhere, list controls, cap, older owner session; replace the production-guard tests; production create end to end
+- [ ] 6.3 `AdminPasskeyLoginTest`: every `admin-login` passkey scenario incl. identical failure responses, concurrent use of one challenge, counter (and two assertions at once), synced passkey, throttle slots, cross-site posts. Repository level with its own pool (the `admin_app` test pool has 2 connections): sign-in racing a reset, password + TOTP overlapping a reset / first passkey / deactivation
+- [ ] 6.4 `AdminPasskeyRequiredTest`: production / misnamed / staging environments; enumerate every gated route in production without a passkey; lifting after registration; missing, malformed and non-https origin; hand-edited flag. Extract the route walker of `AdminCacheControlTest` for it. `CsamWebhookRoutesTest`: production owner without and with a passkey
+- [ ] 6.5 `AdminAccountsRouteTest`: reset (through to a new sign-in by link), sign-out-everywhere, list controls, cap, older owner session; replace the production-guard tests (seed a passkey where a production owner must act, keep the empty-name case); production create end to end. `AdminAccountRepositoryConcurrencyTest`: both new writes in `assertCannotWrite`, two owners resetting each other
 - [ ] 6.6 Update `AdminLoginRouteTest`, `AdminLoginThrottleTest`, `AdminPanelScaffoldAuthTest` (nav 19 / 18), `AdminCacheControlTest` (seven ungated routes, both providers), `AdminStaticAssetsTest`, `AdminTemplateStyleTest`
 
 ## 7. Docs
 
 - [ ] 7.1 `docs/05`: § Admin Users Schema (passkey rule replaces the guard), § Admin Session Cookie + WebAuthn (ceremonies, claim-before-verify, two providers), rate-limit table (passkey step)
-- [ ] 7.2 `docs/07`: Account security in Core Features, Admin Accounts bullet, login throttle, Layer 2 (no TOTP once a passkey exists, guard removed); `docs/08` Phase 3.5 item 4 shipped and the replay-test line; `docs/09` `webauthn4j-core` row; `docs/11` § 3.6 second provider
+- [ ] 7.2 `docs/07`: Account security in Core Features, Admin Accounts bullet, login throttle, the Cache-Control bullet (seven routes outside the gate), Layer 2 (no TOTP once a passkey exists, guard removed); `docs/08` Phase 3.5 item 4 shipped and the replay-test line; `docs/09` `webauthn4j-core` row; `docs/11` § 3.6 second provider
 - [ ] 7.3 `docs/10`: `ADMIN_WEBAUTHN_ORIGIN` for production and the order of first sign-in
 - [ ] 7.4 `dev/scripts/admin-bootstrap/README.md`: last-owner recovery SQL (passkeys, flag, sessions, audit row in one transaction); remove the production note
 - [ ] 7.5 Mockup board frame 14 as built (+ frame 1 hint, frame 24 controls and guard caption), tag "Sudah ada"; `dev/mockups/README.md`; frame counts in `CLAUDE.md` and `openspec/project.md`
@@ -54,7 +54,7 @@
 ## 8. Verification and delivery
 
 - [ ] 8.1 Gate after the hub's go, on fresh containers as `main_app`: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :backend:ktor:installDist -Dkotest.tags='!network' --no-daemon`
-- [ ] 8.2 Local E2E in slot B with a virtual authenticator in Chrome: register, sign in with passkey, second passkey, remove, revoke, owner reset through the new link, sign-out-everywhere, production restriction; before/after evidence outside the repo
+- [ ] 8.2 Local E2E in slot B with a virtual authenticator in Chrome: register, sign in with passkey, second passkey, remove, revoke, owner reset through the new link, sign-out-everywhere, production restriction, cancelled prompt, browser without the WebAuthn JSON methods; before/after evidence outside the repo
 - [ ] 8.3 Four-lens review, at most two sub-agents at once; `Review findings applied` in the PR body
 - [ ] 8.4 Staging branch deploy in the hub's slot; smoke the page, session list and revoke with the staging smoke admin
 - [ ] 8.5 **Human-required:** the operator registers and uses a passkey on staging in their own browser, from the written steps
