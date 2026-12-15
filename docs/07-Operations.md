@@ -336,10 +336,22 @@ gcloud secrets add-iam-policy-binding staging-admin-ip-allowlist --project=neary
 
 **Before turning it on, check all five:**
 1. The Cloudflare origin secret is set and matches the Transform Rule: the smoke in step 7 above passes. Without it a client can choose the address the allowlist checks.
-2. The ranges cover a network you control, such as a VPN exit address. Do not list the address you happen to have now: behind CGNAT it can change with every connection.
+2. You reach the panel from a fixed egress address, and the ranges cover it, such as a VPN exit address. **Do not turn the allowlist on from a network without one.** Do not list the address you happen to have now: behind CGNAT it can change with every connection. Run check 2 below, then compare with the addresses of your past logins in the panel's audit log. More than one address of the same family in either place means the network is not fixed. A single address is not proof: confirm with the VPN or network provider that it is reserved for you.
 3. Both families are listed if your network has IPv4 and IPv6. The browser picks one by itself.
 4. No Cloudflare range is listed. Those addresses belong to every Cloudflare customer.
-5. No other revision carries a traffic tag: it keeps its own URL and its own list. Remove any `tag` this shows with `gcloud run services update-traffic … --remove-tags=<tag>`:
+5. No other revision carries a traffic tag: it keeps its own URL and its own list. Remove any `tag` that check 5 below shows with `gcloud run services update-traffic … --remove-tags=<tag>`.
+
+Check 2, ten connections per address family. Expect one line per family you use:
+
+```bash
+for family in -4 -6; do
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        curl "$family" -s https://api-staging.nearyou.id/cdn-cgi/trace | grep '^ip='
+    done | sort | uniq -c
+done
+```
+
+Check 5, no entry has a `tag`:
 
 ```bash
 gcloud run services describe nearyou-backend-staging --project=nearyou-staging \

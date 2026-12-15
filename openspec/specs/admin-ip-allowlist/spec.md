@@ -266,6 +266,7 @@ The operator SHALL be able to turn the allowlist off by adding a version that ho
 - the break-glass runs `update-traffic --to-latest` before it creates the new revision, because a service pinned to a named revision retires a new one without starting it, and then binds the variable to the slot's `latest` version again, because a test may have left it on a numbered one;
 - no other revision carries a traffic tag while the allowlist is on, because a tagged revision keeps its own URL and its own list;
 - a Cloudflare origin secret that is set and matches the Cloudflare rule is a precondition, and the allowlist is turned off before that secret is rotated or rolled back;
+- the allowlist is not turned on from a network without a fixed egress address, and how to check that first;
 - both address families of a dual-stack client are listed, and Cloudflare's own ranges never are.
 
 #### Scenario: A restart with off reopens the panel

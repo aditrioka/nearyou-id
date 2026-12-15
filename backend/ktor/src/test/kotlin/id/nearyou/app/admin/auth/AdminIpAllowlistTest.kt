@@ -183,6 +183,8 @@ class AdminIpAllowlistTest : StringSpec({
         // Unpin first: a pinned service retires a new revision unstarted, and LATEST means the latest ready one.
         breakGlass.substringBefore("--update-secrets=") shouldContain "--to-latest"
         runbook shouldContain "The Cloudflare origin secret is set and matches the Transform Rule"
+        runbook shouldContain "Do not turn the allowlist on from a network without one"
+        runbook shouldContain "/cdn-cgi/trace"
         runbook shouldContain "Both families are listed"
         runbook shouldContain "No Cloudflare range is listed"
         runbook shouldContain "No other revision carries a traffic tag"
