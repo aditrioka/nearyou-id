@@ -1,6 +1,6 @@
 ## 1. Gate before code
 
-- [ ] 1.1 Operator answers the five decisions in `design.md` § Operator decisions; amend the artifacts where an answer differs from the recommended option, and re-validate
+- [x] 1.1 Operator decisions in `design.md` § Operator decisions (2026-12-15, all as recommended)
 - [ ] 1.2 Re-check the preflight report; rebase on `origin/main`
 
 ## 2. Backend: token and realm
@@ -14,14 +14,14 @@
 
 - [ ] 3.1 `guest/GuestSessionRateLimiter.kt`: the three tiers in order (modelled on `AuthRateLimiter`)
 - [ ] 3.2 `guest/GuestSessionRoutes.kt`: `POST /api/v1/guest/session`, limiter first, 200 body, 429 with `Retry-After`
-- [ ] 3.3 Tests: issued without body or header (also the negative guard for #714: no attestation payload needed); 61st in an hour → 429 with positive `Retry-After` and no token; full 24 h bucket → 429; full global bucket → 429; a per-IP rejection does not consult the global bucket; IPv6 /64 sharing; key shape and hashed IP; NoOp limiter admits
+- [ ] 3.3 Tests: issued without body or header (also the negative guards for #714: no attestation payload needed, a sent fingerprint has no effect); 61st in an hour → 429 with positive `Retry-After` and no token; full 24 h bucket → 429; full global bucket → 429; a per-IP rejection does not consult the global bucket; IPv6 /64 sharing; key shape and hashed IP; NoOp limiter admits
 
 ## 4. Backend: guest feed
 
 - [ ] 4.1 `JdbcPostsGuestRepository` in `:infra:supabase`: `visible_posts` + `visible_users`, `effectivePrivateSql` exclusion, shared reply-count and edited expressions, `LIMIT 10`, `@AllowMissingBlockJoin` with the no-viewer reason
 - [ ] 4.2 `TimelineReadRateLimiter`: guest pre-check and post-increment on the `jti` key through `tryAcquireByKey`
 - [ ] 4.3 `guest/GuestTimelineRoutes.kt`: route, service, `GuestPostDto`, response body; wiring in `Application.kt`
-- [ ] 4.4 Tests (`GuestTimelineServiceTest`, database): 401 without a token; 10 newest of 12; stable order for equal `created_at`; `cursor` and unknown params ignored; empty feed; shadow-banned, auto-hidden, deleted post, deleted account, Premium-private and grace-window authors absent; Free author with opt-in present; reply count skips hidden repliers
+- [ ] 4.4 Tests (`GuestTimelineServiceTest`, database): 401 without a token; 10 newest of 12; stable order for equal `created_at`; `cursor` and unknown params ignored; empty feed; shadow-banned, auto-hidden, deleted post, deleted account, Premium-private and flip-window authors absent; Free author with opt-in and lapsed author after the window present; reply count skips hidden repliers
 - [ ] 4.5 Tests (wire shape): exact key set for a plain post; `imageUrl` and `editedAt` when set; raw body holds no author UUID, coordinate key, distance key or like key
 - [ ] 4.6 Tests (cap): cap reached → `upsell.hard`, no query; a 10-post page takes 10 slots and adds no `upsell`; fourth full page refused; empty page takes one slot; tokens are independent; signed-in bucket scopes never acquired; NoOp limiter admits
 - [ ] 4.7 Test (`private-profile` delta): the signed-in Global feed returns a private author's post to a non-follower while the guest feed does not
@@ -52,7 +52,7 @@
 
 ## 7. Docs
 
-- [ ] 7.1 `docs/05`: guest flow as built (no attestation yet, #714), issuance table and key names, no compound per-minute limit, `jti` key name, token not cleared at sign-in, Supabase third-party-auth note
+- [ ] 7.1 `docs/05`: guest flow as built (no attestation yet, #714), issuance table (60 and 300 until #714, then 10 and 50 again) and key names, tier 1c deferred, no compound per-minute limit, `jti` key name, token not cleared at sign-in, Supabase third-party-auth note
 - [ ] 7.2 `docs/02` status line, `docs/03` first-open and login-wall text, `docs/01` read-limit note (the soft cap is one page), `docs/08` items 24 and 25 and the key-format test line
 - [ ] 7.3 At archive: refresh the Purpose text of `global-timeline`, `timeline-read-rate-limit` and `mobile-global-timeline`, which say guest access is deferred
 

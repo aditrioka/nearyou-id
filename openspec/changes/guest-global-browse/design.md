@@ -30,9 +30,9 @@ The app has no guest path. `RootRouterScreen` sends a user without a stored toke
 
 ## Operator decisions
 
-Sent to the operator on 2026-12-15 with a recommendation for each. The artifacts describe the recommended option. **Implementation starts only after the answer arrives**, and the artifacts change if an answer differs.
+Decided by the operator on 2026-12-15, all as recommended. The operator was also told that guests browse before the 18+ check and raised no objection.
 
-| # | Question | Written here as |
+| # | Question | Decision |
 |---|---|---|
 | 1 | Guest identity | Anonymous 24 h token, so each phone has its own hourly cap |
 | 2 | Issuance per network | 60 per hour and 300 per 24 h (`docs/05` says 10 and 50) |
@@ -40,7 +40,7 @@ Sent to the operator on 2026-12-15 with a recommendation for each. The artifacts
 | 4 | Authors with a private profile | Hidden from guests |
 | 5 | Login wall form | Bottom sheet that names the action |
 
-On decision 2: the documented 10 per hour assumed a fingerprint exception for shared networks. Without the fingerprint, the eleventh phone behind one carrier or campus address would be locked out, so the numbers are raised until #714 lands.
+On decision 2: the documented 10 per hour assumed a fingerprint exception for shared networks. Without the fingerprint, the eleventh phone behind one carrier or campus address would be locked out, so the numbers are raised until #714 lands. #714 brings the documented 10 and 50 back together with that exception.
 
 ## Decisions
 
@@ -69,6 +69,20 @@ The endpoint returns at most 10 posts and has no cursor and no `nextCursor` fiel
 
 `TimelineReadRateLimiter` gains a guest pre-check and post-increment on `{scope:rate_timeline_rolling_guest}:{jti:<jti>}`, 30 per 1 h sliding, through `tryAcquireByKey`. Same order as signed-in reads: pre-check, query, then best-effort increments for the remaining posts. At the cap the response is HTTP 200 with no posts and `upsell.hard = true`, and the query does not run.
 
+What uses the counter, with full 10-post pages:
+
+| Event | Slots |
+|---|---|
+| First open, or reopening the app after it was closed | 10 |
+| Pull-to-refresh, or a retry that succeeds | 10 |
+| A feed read that finds no posts | 1 |
+| Coming back from the sign-in screen, rotating, opening or closing the login wall | 0 (no request) |
+
+So a guest gets three full loads per rolling hour. What they see:
+
+- **After the 10th post:** the button "Login untuk lihat lebih banyak". This shows on every load and uses no slot.
+- **On the fourth load within the hour:** the limit message with a login button replaces the list. The feed works again as the oldest slots leave the hour window.
+
 `docs/05` also lists a 100-requests-per-minute limit on token plus IP. It is not built: every request already takes a slot in the 30-slot bucket, so one token causes at most 30 queries per hour, and past the cap a request costs one Redis call with or without the extra limiter. `docs/05` is amended.
 
 ### D5. Issuance limiter, in this order
@@ -78,6 +92,8 @@ The endpoint returns at most 10 posts and has no cursor and no `nextCursor` fiel
 3. `{scope:rate_guest_issue_global}:{global:1}`: 10,000 per 1 min
 
 All three slide. The IP value is `rateLimitIpHash(call.clientIp)`, so an IPv6 client is bucketed by /64. Per-IP tiers come first so that a blocked network does not use up the global budget. The 24 h tier avoids a `_day` scope because it is an abuse window, not a user quota with a midnight reset (precedent: the admin login lockout). The limiter runs before anything else in the handler and fails soft without Redis, like every shipped limiter.
+
+**The fingerprint limit in `docs/05` (tier 1c, 5 per hour) is deferred with attestation, not shipped as best effort.** The value comes from the client. Without attestation a script sends a new one per request and gets a fresh bucket each time, while an honest phone already needs only one token per 24 h. It would also collect a device identifier before any consent, for no protection. Until #714 the endpoint reads no body, so a sent or a missing fingerprint makes no difference.
 
 ### D6. Guest query: views only, one arm
 
@@ -139,4 +155,4 @@ Builds on these docs/11 § Pattern Registry patterns, with no deviation and no n
 
 ## Open Questions
 
-- The five operator decisions above.
+None.

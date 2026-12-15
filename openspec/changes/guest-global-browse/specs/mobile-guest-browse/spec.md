@@ -46,6 +46,8 @@ The guest feed SHALL be loaded by an entry-scoped `GuestFeedViewModel` that expo
 
 Pull-to-refresh SHALL work from every state except Loading, SHALL keep the current content visible while it runs, and SHALL never show two progress indicators. Returning from the sign-in screen SHALL NOT reload the feed.
 
+The app SHALL send one feed request when the guest home is first entered (a cold start included), one per pull-to-refresh, and one per retry. Nothing else SHALL request the feed, because each request uses the hourly cap. When a refresh reaches the cap, the Limit reached state replaces the list.
+
 Cards SHALL be the shared `mobile-post-card` in `PostFeedList`, without a kebab, a send action, or ads. Like SHALL render as not liked.
 
 #### Scenario: Each result maps to one state
@@ -69,6 +71,12 @@ Cards SHALL be the shared `mobile-post-card` in `PostFeedList`, without a kebab,
 - **GIVEN** a loaded feed
 - **WHEN** the guest pulls to refresh
 - **THEN** the posts stay visible until the new result arrives AND only the refresh indicator is shown
+
+#### Scenario: Refresh reaches the hourly cap
+
+- **GIVEN** a loaded feed
+- **WHEN** the guest refreshes and the server answers with `upsell.hard = true`
+- **THEN** the Limit reached state with its login button replaces the list
 
 #### Scenario: Retry from an error
 

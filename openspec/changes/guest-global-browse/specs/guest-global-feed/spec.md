@@ -127,11 +127,23 @@ The reply count SHALL use the same expression as the signed-in feed: replies by 
 - **WHEN** a guest reads the feed
 - **THEN** both are absent
 
-#### Scenario: Author with a private profile
+#### Scenario: Premium author with a private profile
 
-- **GIVEN** a Premium author with `private_profile_opt_in = TRUE`, and a lapsed author whose `privacy_flip_scheduled_at` is in the future
+- **GIVEN** an author with `private_profile_opt_in = TRUE` whose `subscription_status` is `premium_active` or `premium_billing_retry`
 - **WHEN** a guest reads the feed
-- **THEN** posts by both authors are absent
+- **THEN** the author's posts are absent
+
+#### Scenario: Lapsed author inside the 72-hour flip window
+
+- **GIVEN** an author whose Premium has ended and whose `privacy_flip_scheduled_at` is in the future
+- **WHEN** a guest reads the feed
+- **THEN** the author's posts are absent
+
+#### Scenario: Lapsed author after the flip window
+
+- **GIVEN** an author whose Premium has ended and whose `privacy_flip_scheduled_at` is in the past or null
+- **WHEN** a guest reads the feed
+- **THEN** the author's posts are present
 
 #### Scenario: Opt-in without Premium does not hide
 
@@ -188,7 +200,9 @@ The response body SHALL be `{ "posts": [...] }`, plus `"upsell": { "hard": true 
 
 ### Requirement: Guest issuance gains device attestation and a fingerprint limit later
 
-Guest session issuance SHALL later require a verified device attestation payload (Play Integrity on Android, App Attest on iOS), SHALL answer HTTP 403 when verification fails, and SHALL add a per-device-fingerprint issuance limit of 5 tokens per hour together with the shared-network exception in `docs/05-Implementation.md` § CGNAT mitigation.
+Guest session issuance SHALL later require a verified device attestation payload (Play Integrity on Android, App Attest on iOS), SHALL answer HTTP 403 when verification fails, and SHALL add a per-device-fingerprint issuance limit of 5 tokens per hour together with the shared-network exception in `docs/05-Implementation.md` § CGNAT mitigation. With that exception in place the per-IP limits SHALL return to 10 per hour and 50 per 24 hours.
+
+Until then the endpoint SHALL ignore any fingerprint or attestation value a client sends: an unverified fingerprint is chosen by the client and limits nobody.
 
 This layer is deferred. Blocker categories (docs/12 §3): **(c)** attestation was set aside by operator decision on 2026-12-03; **(d)** App Attest belongs to the `apple-paid` lane. Tracking issue: [#714](https://github.com/aditrioka/nearyou-id/issues/714).
 
@@ -196,3 +210,8 @@ This layer is deferred. Blocker categories (docs/12 §3): **(c)** attestation wa
 
 - **WHEN** `POST /api/v1/guest/session` is called without any attestation payload or device fingerprint, below the issuance limits
 - **THEN** a guest token is issued
+
+#### Scenario: A sent fingerprint has no effect yet
+
+- **WHEN** six guest sessions are requested within an hour with the same fingerprint value in the body, below the issuance limits
+- **THEN** all six are issued

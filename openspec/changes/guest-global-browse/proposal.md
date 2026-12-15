@@ -20,7 +20,7 @@ The documented first-open flow lets a new user browse before signing in: the app
 
 **Deferred, as an explicit requirement**
 
-- Device attestation and the device-fingerprint issuance limit ([#714](https://github.com/aditrioka/nearyou-id/issues/714)). Attestation was set aside by the operator on 2026-12-03.
+- Device attestation and the device-fingerprint issuance limit ([#714](https://github.com/aditrioka/nearyou-id/issues/714)). Attestation was set aside by the operator on 2026-12-03, and a fingerprint limits nobody without it. The stricter per-network numbers in `docs/05` (10 per hour, 50 per day) return with it.
 
 **Docs**
 
