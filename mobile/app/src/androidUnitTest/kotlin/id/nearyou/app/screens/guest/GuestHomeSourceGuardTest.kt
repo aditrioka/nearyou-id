@@ -1,0 +1,26 @@
+package id.nearyou.app.screens.guest
+
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/**
+ * `mobile-design-system` § "The app shell owns a single Scaffold and window insets", guest part: one
+ * Scaffold under `screens/guest/`, and no top bar of the guest screens' own. Comments are stripped first.
+ */
+class GuestHomeSourceGuardTest {
+    private val sources =
+        File("src/commonMain/kotlin/id/nearyou/app/screens/guest")
+            .listFiles()
+            .orEmpty()
+            .associate { file ->
+                val withoutBlocks = Regex("""/\*[\s\S]*?\*/""").replace(file.readText(), " ")
+                file.name to withoutBlocks.lineSequence().joinToString("\n") { it.substringBefore("//") }
+            }
+
+    @Test
+    fun onlyGuestHomeScreenDeclaresAScaffold() {
+        assertEquals(setOf("GuestHomeScreen.kt"), sources.filterValues { it.contains("Scaf" + "fold(") }.keys)
+        assertEquals(emptySet(), sources.filterValues { Regex("""\bTop""" + "AppBar").containsMatchIn(it) }.keys)
+    }
+}

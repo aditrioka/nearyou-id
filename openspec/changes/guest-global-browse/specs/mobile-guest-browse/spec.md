@@ -189,7 +189,7 @@ The sheet SHALL have a primary button that opens the sign-in screen and a second
 
 The app SHALL request a guest token only when it has none, SHALL send it as `Authorization: Guest <token>` on guest feed requests only, and SHALL persist it so that a restart reuses it. The token MUST NOT be stored in `SecureTokenStore`, MUST NOT be logged, and MUST NOT be sent to any other endpoint.
 
-When the guest feed answers HTTP 401, the app SHALL drop the stored token, request one new token, and retry the feed once. A second 401 SHALL map to the Error state. A guest 401 MUST NOT trigger session invalidation or the session-expired notice.
+When the guest feed answers HTTP 401 to a stored token, the app SHALL drop that token, request one new token, and retry the feed once. HTTP 401 to a token that was just issued SHALL map to the Error state. A guest 401 MUST NOT trigger session invalidation or the session-expired notice.
 
 Guest requests SHALL go through an HTTP client without the account bearer plugin.
 
@@ -213,7 +213,7 @@ Guest requests SHALL go through an HTTP client without the account bearer plugin
 
 #### Scenario: Repeated 401 does not loop
 
-- **GIVEN** a server that answers every guest feed request with 401
+- **GIVEN** a stored token AND a server that answers every guest feed request with 401
 - **WHEN** the feed is loaded
 - **THEN** exactly one session request and two feed requests are sent AND the state is Error AND no session-expired notice is shown
 

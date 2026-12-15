@@ -109,23 +109,10 @@ fun HomeScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            PrimaryTabRow(selectedTabIndex = pagerState.currentPage) {
-                HomeFeedTab(
-                    selected = pagerState.currentPage == Tab.Nearby.ordinal,
-                    onSelect = { scope.launch { pagerState.animateScrollToPage(Tab.Nearby.ordinal) } },
-                    label = stringResource(Res.string.tab_nearby),
-                )
-                HomeFeedTab(
-                    selected = pagerState.currentPage == Tab.Following.ordinal,
-                    onSelect = { scope.launch { pagerState.animateScrollToPage(Tab.Following.ordinal) } },
-                    label = stringResource(Res.string.tab_following),
-                )
-                HomeFeedTab(
-                    selected = pagerState.currentPage == Tab.Global.ordinal,
-                    onSelect = { scope.launch { pagerState.animateScrollToPage(Tab.Global.ordinal) } },
-                    label = stringResource(Res.string.tab_global),
-                )
-            }
+            HomeFeedTabRow(
+                selected = Tab.entries[pagerState.currentPage],
+                onSelect = { tab -> scope.launch { pagerState.animateScrollToPage(tab.ordinal) } },
+            )
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize().testTag(HOME_FEED_PAGER_TAG),
@@ -167,18 +154,50 @@ fun HomeScreen(
                 }
             }
         }
-        // Icon-only composer FAB (design D10 / mobile-post-creation): the `+` glyph, NO visible text label
-        // (a FloatingActionButton, not an ExtendedFloatingActionButton), `contentDescription = cta_post`.
-        // Rendered in this inset-free body's bottom-end overlay (NOT a nested Scaffold).
-        FloatingActionButton(
-            onClick = onOpenComposer,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-        ) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_action_compose),
-                contentDescription = stringResource(Res.string.cta_post),
-            )
-        }
+        ComposerFab(onClick = onOpenComposer, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))
+    }
+}
+
+/**
+ * Icon-only composer FAB (design D10 / mobile-post-creation): the `+` glyph, NO visible text label
+ * (a FloatingActionButton, not an ExtendedFloatingActionButton), `contentDescription = cta_post`. The host
+ * places it in its inset-free body's bottom-end overlay (NOT a nested Scaffold). Shared with the guest home.
+ */
+@Composable
+internal fun ComposerFab(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    FloatingActionButton(onClick = onClick, modifier = modifier) {
+        Icon(
+            painter = painterResource(Res.drawable.ic_action_compose),
+            contentDescription = stringResource(Res.string.cta_post),
+        )
+    }
+}
+
+/** The Sekitar / Mengikuti / Global tab row, shared with the guest home (`mobile-guest-browse`). */
+@Composable
+internal fun HomeFeedTabRow(
+    selected: Tab,
+    onSelect: (Tab) -> Unit,
+) {
+    PrimaryTabRow(selectedTabIndex = selected.ordinal) {
+        HomeFeedTab(
+            selected = selected == Tab.Nearby,
+            onSelect = { onSelect(Tab.Nearby) },
+            label = stringResource(Res.string.tab_nearby),
+        )
+        HomeFeedTab(
+            selected = selected == Tab.Following,
+            onSelect = { onSelect(Tab.Following) },
+            label = stringResource(Res.string.tab_following),
+        )
+        HomeFeedTab(
+            selected = selected == Tab.Global,
+            onSelect = { onSelect(Tab.Global) },
+            label = stringResource(Res.string.tab_global),
+        )
     }
 }
 

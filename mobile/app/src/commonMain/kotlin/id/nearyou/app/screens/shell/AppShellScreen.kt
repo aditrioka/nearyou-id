@@ -185,37 +185,12 @@ fun AppShellScreen(
             }
         },
         bottomBar = {
-            NavigationBar {
-                SectionItem(
-                    selected = selectedSection == Section.Home,
-                    onSelect = { selectedSection = Section.Home },
-                    label = stringResource(Res.string.section_home),
-                    iconOutlined = Res.drawable.ic_nav_home,
-                    iconFilled = Res.drawable.ic_nav_home_filled,
-                    iconDescription = stringResource(Res.string.section_home_icon_description),
-                    badgeContentDescription = null,
-                )
-                SectionItem(
-                    selected = selectedSection == Section.Notifikasi,
-                    onSelect = { selectedSection = Section.Notifikasi },
-                    label = stringResource(Res.string.section_notifications),
-                    iconOutlined = Res.drawable.ic_nav_notifications,
-                    iconFilled = Res.drawable.ic_nav_notifications_filled,
-                    iconDescription = stringResource(Res.string.section_notifications_icon_description),
-                    // Badge shown only when there are unread notifications (shellState.showBadge ⇔ count > 0).
-                    badgeContentDescription =
-                        if (shellState.showBadge) stringResource(Res.string.notifications_badge) else null,
-                )
-                SectionItem(
-                    selected = selectedSection == Section.Profil,
-                    onSelect = { selectedSection = Section.Profil },
-                    label = stringResource(Res.string.section_profile),
-                    iconOutlined = Res.drawable.ic_nav_profile,
-                    iconFilled = Res.drawable.ic_nav_profile_filled,
-                    iconDescription = stringResource(Res.string.section_profile_icon_description),
-                    badgeContentDescription = null,
-                )
-            }
+            SectionBar(
+                selected = selectedSection,
+                onSelect = { selectedSection = it },
+                // Badge shown only when there are unread notifications (shellState.showBadge ⇔ count > 0).
+                showNotificationBadge = shellState.showBadge,
+            )
         },
     ) { padding ->
         // The shell Scaffold applied the system-bar insets once (via `padding`); consume them so the
@@ -302,11 +277,12 @@ const val SHELL_SEARCH_ACTION_TAG: String = "shellSearchAction"
  * As of `mobile-search`, the `actions` slot carries a trailing **search action icon** (a Material
  * search glyph, `contentDescription = search_icon_cd`) invoking the hoisted [onOpenSearch] — the
  * `appEntryProvider` call site pushes `SearchRoute` onto the root stack. Home-section only (this app
- * bar renders only on Home, mirroring the Home-only composer FAB).
+ * bar renders only on Home, mirroring the Home-only composer FAB). The guest home reuses this bar with
+ * both actions opening the login wall.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HomeBrandTopBar(
+internal fun HomeBrandTopBar(
     onOpenChat: () -> Unit,
     onOpenSearch: () -> Unit,
 ) {
@@ -366,6 +342,44 @@ fun nearYouNavigationBarItemColors(): NavigationBarItemColors =
         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+
+/** The Beranda / Notifikasi / Profil bottom bar, shared with the guest home (`mobile-guest-browse`). */
+@Composable
+internal fun SectionBar(
+    selected: Section,
+    onSelect: (Section) -> Unit,
+    showNotificationBadge: Boolean = false,
+) {
+    NavigationBar {
+        SectionItem(
+            selected = selected == Section.Home,
+            onSelect = { onSelect(Section.Home) },
+            label = stringResource(Res.string.section_home),
+            iconOutlined = Res.drawable.ic_nav_home,
+            iconFilled = Res.drawable.ic_nav_home_filled,
+            iconDescription = stringResource(Res.string.section_home_icon_description),
+            badgeContentDescription = null,
+        )
+        SectionItem(
+            selected = selected == Section.Notifikasi,
+            onSelect = { onSelect(Section.Notifikasi) },
+            label = stringResource(Res.string.section_notifications),
+            iconOutlined = Res.drawable.ic_nav_notifications,
+            iconFilled = Res.drawable.ic_nav_notifications_filled,
+            iconDescription = stringResource(Res.string.section_notifications_icon_description),
+            badgeContentDescription = if (showNotificationBadge) stringResource(Res.string.notifications_badge) else null,
+        )
+        SectionItem(
+            selected = selected == Section.Profil,
+            onSelect = { onSelect(Section.Profil) },
+            label = stringResource(Res.string.section_profile),
+            iconOutlined = Res.drawable.ic_nav_profile,
+            iconFilled = Res.drawable.ic_nav_profile_filled,
+            iconDescription = stringResource(Res.string.section_profile_icon_description),
+            badgeContentDescription = null,
+        )
+    }
+}
 
 /**
  * One bottom-nav section destination. The icon is a real Material glyph (bundled vector drawable,

@@ -1,0 +1,328 @@
+package id.nearyou.app.screens.guest
+
+import androidx.activity.ComponentDialog
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.swipeDown
+import androidx.navigation3.runtime.NavKey
+import id.nearyou.app.ads.AdFeedController
+import id.nearyou.app.ads.fakeAdFeedController
+import id.nearyou.app.appeal.AppealSession
+import id.nearyou.app.auth.AuthFlow
+import id.nearyou.app.auth.FakeAuthFlow
+import id.nearyou.app.chat.ChatFlow
+import id.nearyou.app.chat.FakeChatFlow
+import id.nearyou.app.data.guest.FakeGuestFeedFlow
+import id.nearyou.app.data.guest.GuestFeedFlow
+import id.nearyou.app.data.guest.GuestFeedOutcome
+import id.nearyou.app.data.guest.fakeGuestPost
+import id.nearyou.app.location.FakeLocationPermissionController
+import id.nearyou.app.location.LocationPermissionController
+import id.nearyou.app.notifications.FakeNotificationsFlow
+import id.nearyou.app.notifications.NotificationsFlow
+import id.nearyou.app.push.FcmTokenRegistrar
+import id.nearyou.app.push.fakeFcmTokenRegistrar
+import id.nearyou.app.screens.routing.GuestHomeRoute
+import id.nearyou.app.screens.routing.PendingReturnDestination
+import id.nearyou.app.screens.routing.PendingSignupIdentity
+import id.nearyou.app.screens.routing.SignInRoute
+import id.nearyou.app.screens.routing.TestNavHost
+import id.nearyou.app.theme.NearYouTheme
+import id.nearyou.app.ui.components.POST_CARD_IDENTITY_TAG
+import id.nearyou.app.ui.components.POST_CARD_KEBAB_TAG
+import id.nearyou.app.ui.components.POST_CARD_LIKE_ACTION_TAG
+import id.nearyou.app.ui.components.POST_CARD_REPLY_ACTION_TAG
+import id.nearyou.app.ui.components.POST_CARD_SEND_ACTION_TAG
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.runner.RunWith
+import org.koin.compose.KoinContext
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
+import org.koin.mp.KoinPlatformTools
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+// Canonical copy (byte-identical to strings.xml).
+private const val LOGIN_FOR_MORE = "Login untuk lihat lebih banyak"
+private const val LOGIN = "Masuk"
+private const val LATER = "Nanti saja"
+private const val RETRY = "Coba lagi"
+private const val SIGNIN_CTA = "Masuk dengan Google"
+private const val EMPTY = "Belum ada postingan baru. Cek lagi nanti ya."
+private const val LIMIT_REACHED = "Kamu sudah mencapai batas baca untuk jam ini. Coba lagi sebentar lagi ya."
+private const val NETWORK_LIMITED = "Terlalu banyak permintaan dari jaringan ini, coba WiFi lain atau login"
+private const val ERROR_NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
+private const val TITLE_CREATE_POST = "Masuk untuk membuat postingan"
+
+/** `mobile-guest-browse`, hosted in the real `appEntryProvider` so a login opens the real sign-in screen. */
+@Suppress("DEPRECATION")
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], qualifiers = "w360dp-h891dp")
+@OptIn(ExperimentalTestApi::class)
+class GuestHomeScreenTest {
+    private val flow = FakeGuestFeedFlow(GuestFeedOutcome.Loaded((1..10).map { fakeGuestPost("p$it", "Postingan nomor $it") }))
+
+    /** Every account-only collaborator the composition asked for; asking is already the defect. */
+    private val resolved = mutableListOf<String>()
+    private var backStack: List<NavKey> = emptyList()
+
+    private fun installKoin() {
+        if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
+        startKoin {
+            modules(
+                module {
+                    single<GuestFeedFlow> { flow }
+                    single<AuthFlow> { FakeAuthFlow(authenticated = false) }
+                    single { PendingSignupIdentity() }
+                    single { PendingReturnDestination() }
+                    single { AppealSession() }
+                    single<FcmTokenRegistrar> { fakeFcmTokenRegistrar().also { resolved += "push" } }
+                    single<NotificationsFlow> { FakeNotificationsFlow().also { resolved += "notifications" } }
+                    single<AdFeedController> { fakeAdFeedController(enabled = true).also { resolved += "ads" } }
+                    single<ChatFlow> { FakeChatFlow().also { resolved += "chat" } }
+                    single<LocationPermissionController> {
+                        FakeLocationPermissionController().also { resolved += "location permission" }
+                    }
+                },
+            )
+        }
+    }
+
+    @AfterTest
+    fun tearDown() {
+        if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
+    }
+
+    private fun onGuestHome(block: ComposeUiTest.() -> Unit) {
+        installKoin()
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(GuestHomeRoute, onBackStack = { backStack = it.toList() }) } }
+            waitForIdle()
+            block()
+        }
+    }
+
+    private fun ComposeUiTest.assertGlobalAndBerandaSelected() {
+        onNodeWithText("Global").assertIsSelected()
+        onNodeWithText("Beranda").assertIsSelected()
+    }
+
+    private fun ComposeUiTest.assertLoginOpensSignIn(button: SemanticsNodeInteraction) {
+        button.performClick()
+        waitForIdle()
+        onNodeWithText(SIGNIN_CTA).assertExists()
+        assertEquals(listOf(GuestHomeRoute, SignInRoute), backStack)
+    }
+
+    private fun ComposeUiTest.topOf(text: String) = onNodeWithText(text).fetchSemanticsNode().positionInRoot.y
+
+    @Test
+    fun firstOpen_loadsGlobalWithoutATap_andAsksForNothingElse() =
+        onGuestHome {
+            assertGlobalAndBerandaSelected()
+            onNodeWithText("Postingan nomor 1").assertExists()
+            assertEquals(1, flow.loadCount)
+            assertEquals(emptyList(), resolved, "a guest starts no push, notification, ad, chat or permission work")
+        }
+
+    @Test
+    fun cardsOfferNoKebabOrSend() =
+        onGuestHome {
+            onAllNodesWithTag(POST_CARD_KEBAB_TAG, useUnmergedTree = true).assertCountEquals(0)
+            onAllNodesWithTag(POST_CARD_SEND_ACTION_TAG, useUnmergedTree = true).assertCountEquals(0)
+        }
+
+    @Test
+    fun everyGatedAction_opensTheSheetWithItsOwnTitle_andDoesNothingElse() =
+        onGuestHome {
+            val triggers: Map<String, () -> SemanticsNodeInteraction> =
+                mapOf(
+                    "Masuk untuk melihat postingan di sekitar kamu" to { onNodeWithText("Sekitar") },
+                    "Masuk untuk melihat postingan dari yang kamu ikuti" to { onNodeWithText("Mengikuti") },
+                    "Masuk untuk menyukai postingan" to
+                        { onAllNodesWithTag(POST_CARD_LIKE_ACTION_TAG, useUnmergedTree = true).onFirst() },
+                    "Masuk untuk membalas" to
+                        { onAllNodesWithTag(POST_CARD_REPLY_ACTION_TAG, useUnmergedTree = true).onFirst() },
+                    "Masuk untuk membuka postingan" to { onNodeWithText("Postingan nomor 1") },
+                    "Masuk untuk melihat profil" to
+                        { onAllNodesWithTag(POST_CARD_IDENTITY_TAG, useUnmergedTree = true).onFirst() },
+                    TITLE_CREATE_POST to { onNodeWithContentDescription("Posting") },
+                    "Masuk untuk mengirim pesan" to { onNodeWithContentDescription("Pesan") },
+                    "Masuk untuk mencari" to { onNodeWithContentDescription("Cari") },
+                    "Masuk untuk melihat notifikasi" to { onNodeWithText("Notifikasi") },
+                    "Masuk untuk membuka profil kamu" to { onNodeWithText("Profil") },
+                )
+            assertEquals(GuestWallAction.entries.size, triggers.size)
+
+            for ((title, trigger) in triggers) {
+                onNodeWithText(title).assertDoesNotExist()
+                trigger().performClick()
+                waitForIdle()
+                onNodeWithText(title).assertExists()
+                onNodeWithText(LATER).performClick()
+                waitForIdle()
+                onNodeWithText(title).assertDoesNotExist()
+                assertGlobalAndBerandaSelected()
+            }
+            assertEquals(listOf<NavKey>(GuestHomeRoute), backStack)
+            assertEquals(1, flow.loadCount)
+            assertEquals(emptyList(), resolved)
+        }
+
+    @Test
+    fun closingTheSheet_keepsThePostsAndTheScrollPosition() =
+        onGuestHome {
+            onNodeWithTag(GUEST_FEED_LIST_TAG).performScrollToNode(hasText("Postingan nomor 7"))
+            waitForIdle()
+            val top = topOf("Postingan nomor 7")
+            val closings: List<() -> Unit> =
+                listOf(
+                    { onNodeWithText(LATER).performClick() },
+                    // The sheet is its own window, so the system back goes to its dispatcher.
+                    { runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() } },
+                )
+            for (close in closings) {
+                onNodeWithContentDescription("Posting").performClick()
+                waitForIdle()
+                onNodeWithText(TITLE_CREATE_POST).assertExists()
+                close()
+                waitForIdle()
+                onNodeWithText(TITLE_CREATE_POST).assertDoesNotExist()
+                assertEquals(listOf<NavKey>(GuestHomeRoute), backStack)
+                assertEquals(top, topOf("Postingan nomor 7"))
+            }
+            assertEquals(1, flow.loadCount)
+        }
+
+    @Test
+    fun loginFromTheSheet_opensSignIn_andBackReturnsToTheLoadedFeedWithoutTheSheet() =
+        onGuestHome {
+            onNodeWithContentDescription("Posting").performClick()
+            waitForIdle()
+            assertLoginOpensSignIn(onNodeWithText(LOGIN))
+
+            onNodeWithContentDescription("Kembali").performClick()
+            waitForIdle()
+            assertEquals(listOf<NavKey>(GuestHomeRoute), backStack)
+            onNodeWithText("Postingan nomor 1").assertExists()
+            onNodeWithText(TITLE_CREATE_POST).assertDoesNotExist()
+            assertEquals(1, flow.loadCount, "coming back must not use the hourly cap")
+        }
+
+    @Test
+    fun endOfFeedButton_opensSignIn() =
+        onGuestHome {
+            onNodeWithTag(GUEST_FEED_LIST_TAG).performScrollToNode(hasText(LOGIN_FOR_MORE))
+            assertLoginOpensSignIn(onNodeWithText(LOGIN_FOR_MORE))
+        }
+
+    private fun assertStateOffersLogin(
+        outcome: GuestFeedOutcome,
+        message: String,
+        retryable: Boolean,
+    ) {
+        flow.outcome = outcome
+        onGuestHome {
+            onNodeWithText(message).assertExists()
+            onAllNodesWithText(RETRY).assertCountEquals(if (retryable) 1 else 0)
+            assertLoginOpensSignIn(onNodeWithText(LOGIN))
+        }
+    }
+
+    @Test
+    fun emptyState_offersLogin() = assertStateOffersLogin(GuestFeedOutcome.Loaded(emptyList()), EMPTY, retryable = false)
+
+    @Test
+    fun hourlyCap_offersLogin() = assertStateOffersLogin(GuestFeedOutcome.LimitReached, LIMIT_REACHED, retryable = false)
+
+    @Test
+    fun networkLimited_offersRetryAndLogin() = assertStateOffersLogin(GuestFeedOutcome.NetworkLimited, NETWORK_LIMITED, retryable = true)
+
+    @Test
+    fun error_offersRetryAndLogin() = assertStateOffersLogin(GuestFeedOutcome.Error, ERROR_NETWORK, retryable = true)
+
+    @Test
+    fun retryFromAnError_showsThePosts() {
+        val page = flow.outcome
+        flow.outcome = GuestFeedOutcome.Error
+        onGuestHome {
+            flow.outcome = page
+            onNodeWithText(RETRY).performClick()
+            waitForIdle()
+            onNodeWithText("Postingan nomor 1").assertExists()
+            assertEquals(2, flow.loadCount)
+        }
+    }
+
+    @Test
+    fun pullToRefresh_keepsThePostsUntilTheCapReplacesThem() =
+        onGuestHome {
+            val gate = CompletableDeferred<Unit>()
+            flow.gate = gate
+            flow.outcome = GuestFeedOutcome.LimitReached
+            onNodeWithTag(GUEST_FEED_LIST_TAG).performTouchInput { swipeDown() }
+            waitUntil(timeoutMillis = 5_000) { flow.loadCount == 2 }
+            onNodeWithText("Postingan nomor 1").assertExists()
+
+            gate.complete(Unit)
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(LIMIT_REACHED).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Postingan nomor 1").assertDoesNotExist()
+        }
+
+    // Recreation is simulated as in PostDetailScreenTest: leave and re-enter the same if-branch with the
+    // saved values (the junit4 StateRestorationTester is not on this classpath).
+    @Test
+    fun theOpenSheetSurvivesRecreation() {
+        installKoin()
+        runComposeUiTest {
+            var saved: Map<String, List<Any?>>? = null
+            var registry: SaveableStateRegistry? = null
+            var generation by mutableStateOf(0)
+            setContent {
+                if (generation != -1) {
+                    val current = remember(generation) { SaveableStateRegistry(saved, canBeSaved = { true }) }
+                    registry = current
+                    CompositionLocalProvider(LocalSaveableStateRegistry provides current) {
+                        KoinContext { NearYouTheme { GuestHomeScreen(onLogin = {}) } }
+                    }
+                }
+            }
+            waitForIdle()
+            onNodeWithContentDescription("Posting").performClick()
+            waitForIdle()
+            runOnIdle { saved = registry!!.performSave() }
+            runOnIdle { generation = -1 }
+            waitForIdle()
+            onNodeWithText(TITLE_CREATE_POST).assertDoesNotExist()
+            runOnIdle { generation = 1 }
+            waitForIdle()
+            onNodeWithText(TITLE_CREATE_POST).assertExists()
+        }
+    }
+}

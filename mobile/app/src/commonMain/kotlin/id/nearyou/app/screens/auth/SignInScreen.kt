@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +29,7 @@ import id.nearyou.app.appeal.AppealSession
 import id.nearyou.app.auth.AuthFlow
 import id.nearyou.app.screens.routing.PendingReturnDestination
 import id.nearyou.app.screens.routing.PendingSignupIdentity
+import id.nearyou.app.ui.components.BackNavigationIcon
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.account_separation_disclosure
 import id.nearyou.resources.generated.resources.app_name
@@ -74,6 +76,8 @@ fun SignInScreen(
     // content-moderation-appeal: opens the appeal surface from the banned/suspended state. Defaulted so
     // existing call sites / tests are unaffected; appEntryProvider wires it to `add(AppealRoute)`.
     onOpenAppeal: () -> Unit = {},
+    // mobile-guest-browse: non-null when an entry (the guest home) is below this screen.
+    onBack: (() -> Unit)? = null,
 ) {
     val authFlow = koinInject<AuthFlow>()
     val pendingSignupIdentity = koinInject<PendingSignupIdentity>()
@@ -123,74 +127,78 @@ fun SignInScreen(
         if (uiState.navigation != null) viewModel.onNavigationHandled()
     }
 
-    Column(
+    Box(
         modifier =
             Modifier
                 .background(MaterialTheme.colorScheme.background)
                 .safeContentPadding()
-                .fillMaxSize()
-                .padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+                .fillMaxSize(),
     ) {
-        // Frame 13: the large brand logo is the screen's sole header — no text title
-        // (mobile-mockup-visual-conformance; signin_screen_title stays in the catalog).
-        Image(
-            painter = painterResource(logo),
-            contentDescription = stringResource(Res.string.app_name),
-            modifier = Modifier.size(96.dp),
-        )
-        // Involuntary-logout notice (mobile-session-expiry-and-proactive-refresh, D5). Informational tone
-        // (onSurfaceVariant, NOT the error color) and a DISTINCT string from signin_error_network — it is
-        // not a connectivity failure. Shown only on an involuntary re-route; never on a fresh launch.
-        if (uiState.sessionExpired) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            // Frame 13: the large brand logo is the screen's sole header — no text title
+            // (mobile-mockup-visual-conformance; signin_screen_title stays in the catalog).
+            Image(
+                painter = painterResource(logo),
+                contentDescription = stringResource(Res.string.app_name),
+                modifier = Modifier.size(96.dp),
+            )
+            // Involuntary-logout notice (mobile-session-expiry-and-proactive-refresh, D5). Informational tone
+            // (onSurfaceVariant, NOT the error color) and a DISTINCT string from signin_error_network — it is
+            // not a connectivity failure. Shown only on an involuntary re-route; never on a fresh launch.
+            if (uiState.sessionExpired) {
+                Text(
+                    text = stringResource(Res.string.signin_session_expired),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+            }
+            if (bannerText != null) {
+                Text(
+                    text = bannerText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+            }
+            // content-moderation-appeal: every banned user (suspension OR permanent ban — #503) gets an "Ajukan
+            // banding" entry that opens the appeal surface (which reads the limited appeal token AuthRepository
+            // stashed from the 403 body).
+            if (uiState.showAppealEntry) {
+                TextButton(
+                    onClick = { if (viewModel.onAppealOpened()) onOpenAppeal() },
+                    modifier = Modifier.padding(top = 8.dp).testTag(SIGNIN_APPEAL_TAG),
+                ) {
+                    Text(text = stringResource(Res.string.appeal_title))
+                }
+            }
+            Button(
+                onClick = {
+                    // Defense-in-depth: reject taps when the CTA is logically disabled (in flight),
+                    // even if a synthetic click slips past `enabled`. A banned state keeps it enabled:
+                    // the tap re-checks the account (#648).
+                    if (!uiState.ctaEnabled) return@Button
+                    viewModel.onSignInClick()
+                },
+                enabled = uiState.ctaEnabled,
+                modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
+            ) {
+                Text(text = ctaText)
+            }
             Text(
-                text = stringResource(Res.string.signin_session_expired),
-                style = MaterialTheme.typography.bodyMedium,
+                text = stringResource(Res.string.account_separation_disclosure),
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 16.dp),
+                modifier = Modifier.padding(top = 24.dp),
             )
         }
-        if (bannerText != null) {
-            Text(
-                text = bannerText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 16.dp),
-            )
-        }
-        // content-moderation-appeal: every banned user (suspension OR permanent ban — #503) gets an "Ajukan
-        // banding" entry that opens the appeal surface (which reads the limited appeal token AuthRepository
-        // stashed from the 403 body).
-        if (uiState.showAppealEntry) {
-            TextButton(
-                onClick = { if (viewModel.onAppealOpened()) onOpenAppeal() },
-                modifier = Modifier.padding(top = 8.dp).testTag(SIGNIN_APPEAL_TAG),
-            ) {
-                Text(text = stringResource(Res.string.appeal_title))
-            }
-        }
-        Button(
-            onClick = {
-                // Defense-in-depth: reject taps when the CTA is logically disabled (in flight),
-                // even if a synthetic click slips past `enabled`. A banned state keeps it enabled:
-                // the tap re-checks the account (#648).
-                if (!uiState.ctaEnabled) return@Button
-                viewModel.onSignInClick()
-            },
-            enabled = uiState.ctaEnabled,
-            modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
-        ) {
-            Text(text = ctaText)
-        }
-        Text(
-            text = stringResource(Res.string.account_separation_disclosure),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 24.dp),
-        )
+        if (onBack != null) BackNavigationIcon(onBack = onBack, modifier = Modifier.align(Alignment.TopStart))
     }
 }

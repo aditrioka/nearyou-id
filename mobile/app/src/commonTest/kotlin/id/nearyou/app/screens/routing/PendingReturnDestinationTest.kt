@@ -57,6 +57,7 @@ class PendingReturnDestinationTest {
     @Test
     fun isAuthRoute_classifiesAuthFlowRoutes() {
         assertTrue(RootRoute.isAuthRoute())
+        assertTrue(GuestHomeRoute.isAuthRoute())
         assertTrue(SignInRoute.isAuthRoute())
         assertTrue(AgeGateRoute.isAuthRoute())
         assertTrue(ConsentRoute.isAuthRoute())

@@ -20,11 +20,15 @@ import kotlinx.serialization.Serializable
  * lives only in the in-memory PendingSignupIdentity holder, never in the serialized back stack.
  */
 
-/** Start destination. Reads token presence once, then `replaceAll`s to [HomeRoute] or [SignInRoute]. */
+/** Start destination. Reads token presence once, then `replaceAll`s to [HomeRoute] or [GuestHomeRoute]. */
 @Serializable
 data object RootRoute : NavKey
 
-/** Unauthenticated entry surface (Google Sign-In). */
+/** The read-only Global feed shown at cold start without a session (`mobile-guest-browse`). */
+@Serializable
+data object GuestHomeRoute : NavKey
+
+/** Google Sign-In: pushed from [GuestHomeRoute], or the only entry after a sign-out or an expired session. */
 @Serializable
 data object SignInRoute : NavKey
 

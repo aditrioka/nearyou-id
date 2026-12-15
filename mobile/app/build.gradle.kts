@@ -464,6 +464,7 @@ tasks.withType<Test>().configureEach {
             "**/AppealScreenTest*",
             "**/SignInScreenTest*",
             "**/RootRouterScreenTest*",
+            "**/GuestHomeScreenTest*",
             "**/AgeGateScreenTest*",
             "**/NearbyTimelineScreenTest*",
             "**/NearbyLocationGateScreenTest*",

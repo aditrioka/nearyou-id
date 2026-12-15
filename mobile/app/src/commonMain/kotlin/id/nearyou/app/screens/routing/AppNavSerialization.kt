@@ -23,6 +23,7 @@ val navSavedStateConfiguration: SavedStateConfiguration =
             SerializersModule {
                 polymorphic(NavKey::class) {
                     subclass(RootRoute::class, RootRoute.serializer())
+                    subclass(GuestHomeRoute::class, GuestHomeRoute.serializer())
                     subclass(SignInRoute::class, SignInRoute.serializer())
                     subclass(HomeRoute::class, HomeRoute.serializer())
                     subclass(AgeGateRoute::class, AgeGateRoute.serializer())

@@ -112,7 +112,7 @@ The page is the same for every guest, so the service keeps it in memory for 5 se
 
 ### D8. Mobile: a separate `GuestHomeRoute`, not a flag on the shell
 
-`AppShellScreen` starts push registration, the unread badge and ads, and injects report, block and chat flows. None may run for a guest. The guest home is therefore its own screen that reuses the visual pieces: the brand top bar, the section items, the feed tab and `PostFeedList`. Those private composables become `internal`. The bottom bar and the composer button are inline today, so they are first extracted into shared composables. Nothing is copied.
+`AppShellScreen` starts push registration, the unread badge and ads, and injects report, block and chat flows. None may run for a guest. The guest home is therefore its own screen that reuses the visual pieces: the brand top bar, the section items, the feed tab and `PostFeedList`. The top bar becomes `internal`. The bottom bar, the tab row and the composer button are inline today, so they are first extracted into `internal` composables in the same files. Nothing is copied.
 
 `PostFeedList` gets one optional `footer` slot for the end-of-feed login button.
 

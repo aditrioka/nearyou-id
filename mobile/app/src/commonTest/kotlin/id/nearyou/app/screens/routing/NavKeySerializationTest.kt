@@ -27,6 +27,7 @@ class NavKeySerializationTest {
         val routes: List<NavKey> =
             listOf(
                 RootRoute,
+                GuestHomeRoute,
                 SignInRoute,
                 HomeRoute,
                 AgeGateRoute,

@@ -2,13 +2,15 @@ package id.nearyou.app.screens.routing
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.auth.AuthFlow
 import id.nearyou.app.auth.FakeAuthFlow
 import id.nearyou.app.data.consent.ConsentSnapshot
 import id.nearyou.app.data.consent.ConsentSnapshotStore
 import id.nearyou.app.data.consent.InMemoryConsentSnapshotStore
+import id.nearyou.app.data.guest.FakeGuestFeedFlow
+import id.nearyou.app.data.guest.GuestFeedFlow
 import id.nearyou.app.location.FakeLocationPermissionController
 import id.nearyou.app.location.LocationPermissionController
 import id.nearyou.app.location.LocationPermissionStatus
@@ -23,12 +25,11 @@ import org.koin.compose.KoinContext
 import org.koin.dsl.module
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
-// The authenticated route lands on the shell, whose always-present "Beranda" bottom-nav label
-// (section_home) is the unique-to-Home marker (the redundant Nearby header is removed); SignInScreen's
-// Google CTA is the unique-to-SignIn marker.
+// "Beranda" (section_home) is on both homes, so each case also asserts the back stack.
 private const val HOME_MARKER = "Beranda"
-private const val SIGNIN_MARKER = "Masuk dengan Google"
+private const val GUEST_MARKER = "Login untuk lihat lebih banyak"
 
 /**
  * iOS counterpart to the Robolectric [RootRouterScreenTest] — the auth-gated start-destination
@@ -41,6 +42,8 @@ private const val SIGNIN_MARKER = "Masuk dengan Google"
 @Suppress("DEPRECATION")
 @OptIn(ExperimentalTestApi::class)
 class RootRouterFlowIosTest {
+    private var backStack: List<NavKey> = emptyList()
+
     private fun installKoin(authFlow: AuthFlow) {
         startFlowTestKoin(
             module {
@@ -53,11 +56,8 @@ class RootRouterFlowIosTest {
                         write(ConsentSnapshot(analytics = false, crash = true, adsPersonalization = false))
                     }
                 }
-                // The unauthenticated route lands on SignInScreen, which koinInjects a
-                // PendingSignupIdentity (the in-memory id_token holder) + a PendingReturnDestination
-                // (the involuntary-entry flag / return-destination holder, D5).
-                single { PendingSignupIdentity() }
-                single { PendingReturnDestination() }
+                // The unauthenticated route lands on GuestHomeScreen.
+                single<GuestFeedFlow> { FakeGuestFeedFlow() }
                 // Authenticated route lands on Home → NearbyTimelineScreen, which koinInjects a
                 // NearbyTimelineFlow + a LocationPermissionController; a fast GRANTED fake lets the
                 // route reach the feed (its top-bar title is the HOME_MARKER).
@@ -83,26 +83,24 @@ class RootRouterFlowIosTest {
     fun authenticated_routesToHome() {
         installKoin(FakeAuthFlow(authenticated = true))
         runComposeUiTest {
-            setContent { KoinContext { TestNavHost(RootRoute) } }
+            setContent { KoinContext { TestNavHost(RootRoute, onBackStack = { backStack = it.toList() }) } }
             waitUntil(timeoutMillis = 5_000) {
                 onAllNodesWithText(HOME_MARKER).fetchSemanticsNodes().isNotEmpty()
             }
-            onNodeWithText(HOME_MARKER).assertExists()
-            onNodeWithText(SIGNIN_MARKER).assertDoesNotExist()
+            assertEquals(listOf<NavKey>(HomeRoute), backStack)
         }
     }
 
-    // Unauthenticated state routes to SignInScreen.
+    // Unauthenticated state routes to the guest home.
     @Test
-    fun unauthenticated_routesToSignIn() {
+    fun unauthenticated_routesToGuestHome() {
         installKoin(FakeAuthFlow(authenticated = false))
         runComposeUiTest {
-            setContent { KoinContext { TestNavHost(RootRoute) } }
+            setContent { KoinContext { TestNavHost(RootRoute, onBackStack = { backStack = it.toList() }) } }
+            waitUntil(timeoutMillis = 5_000) { backStack == listOf<NavKey>(GuestHomeRoute) }
             waitUntil(timeoutMillis = 5_000) {
-                onAllNodesWithText(SIGNIN_MARKER).fetchSemanticsNodes().isNotEmpty()
+                onAllNodesWithText(GUEST_MARKER).fetchSemanticsNodes().isNotEmpty()
             }
-            onNodeWithText(SIGNIN_MARKER).assertExists()
-            onNodeWithText(HOME_MARKER).assertDoesNotExist()
         }
     }
 }

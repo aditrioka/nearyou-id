@@ -717,5 +717,27 @@
     <string name="referral_progress_heading">Referral berhasil</string>
     <string name="referral_progress" formatted="true">%1$d dari %2$d</string>
     <string name="referral_reward_unlocked">Hadiah inviter sudah kamu klaim. Terima kasih sudah mengajak teman!</string>
+
+    <!-- guest-global-browse: the guest home and its login wall (docs/03 § First App Open + § Login Wall, mockup
+         frames 21 and 22). guest_feed_login_for_more and guest_feed_network_limited are canonical in docs/03;
+         the hourly cap reuses timeline_limit_hard and the connection error signin_error_network + cta_retry.
+         The other copy is derived, FLAGGED FOR UX REVIEW. -->
+    <string name="guest_feed_login_for_more">Login untuk lihat lebih banyak</string>
+    <string name="guest_feed_network_limited">Terlalu banyak permintaan dari jaringan ini, coba WiFi lain atau login</string>
+    <string name="guest_feed_empty">Belum ada postingan baru. Cek lagi nanti ya.</string>
+    <string name="login_wall_title_nearby">Masuk untuk melihat postingan di sekitar kamu</string>
+    <string name="login_wall_title_following">Masuk untuk melihat postingan dari yang kamu ikuti</string>
+    <string name="login_wall_title_like">Masuk untuk menyukai postingan</string>
+    <string name="login_wall_title_reply">Masuk untuk membalas</string>
+    <string name="login_wall_title_open_post">Masuk untuk membuka postingan</string>
+    <string name="login_wall_title_open_profile">Masuk untuk melihat profil</string>
+    <string name="login_wall_title_create_post">Masuk untuk membuat postingan</string>
+    <string name="login_wall_title_chat">Masuk untuk mengirim pesan</string>
+    <string name="login_wall_title_search">Masuk untuk mencari</string>
+    <string name="login_wall_title_notifications">Masuk untuk melihat notifikasi</string>
+    <string name="login_wall_title_own_profile">Masuk untuk membuka profil kamu</string>
+    <string name="login_wall_body">Tanpa akun, kamu tetap bisa membaca postingan terbaru di Global.</string>
+    <string name="login_wall_cta_login">Masuk</string>
+    <string name="login_wall_cta_later">Nanti saja</string>
 </resources>
 

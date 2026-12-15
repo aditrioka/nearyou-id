@@ -32,7 +32,7 @@ import org.koin.compose.koinInject
  * settings reconcile (never a V2-default read into an empty mirror, so a never-confirmed account stays
  * gated), and cleared at every new session (`consent-read-reconcile`). The router itself never reads
  * the server. On `null`, [onConsentPending] interposes `ConsentRoute` instead of Home. The [appEntryProvider] wires
- * these lambdas to `backStack.replaceAll(HomeRoute)` / `replaceAll(SignInRoute)` /
+ * these lambdas to `backStack.replaceAll(HomeRoute)` / `replaceAll(GuestHomeRoute)` /
  * `replaceAll(ConsentRoute)`. Renders the branded
  * [NearYouLoader] (the mark itself is the activity indicator — no separate static logo or
  * spinner) while the read is in flight; no routing decision is made before the read completes.

@@ -1,7 +1,7 @@
 ## 1. Gate before code
 
 - [x] 1.1 Operator decisions in `design.md` § Operator decisions (2026-12-15, all as recommended)
-- [ ] 1.2 Re-check the preflight report; rebase on `origin/main`
+- [x] 1.2 Re-check the preflight report; rebase on `origin/main`
 
 ## 2. Backend: token and realm
 
@@ -21,10 +21,10 @@
 - [ ] 4.1 `JdbcPostsGuestRepository` in `:infra:supabase`: `visible_posts` + `visible_users`, `effectivePrivateSql` exclusion, shared reply-count and edited expressions, `LIMIT 10`, `@AllowMissingBlockJoin` with the no-viewer reason
 - [ ] 4.2 `TimelineReadRateLimiter`: guest pre-check and post-increment on the `jti` key through `tryAcquireByKey`
 - [ ] 4.3 `guest/GuestTimelineRoutes.kt`: route, service with the 5-second single-flight page, `GuestPostDto`, response body; wiring in `Application.kt`
-- [ ] 4.4 Tests (`GuestTimelineServiceTest`, database; a fresh service per case so the 5-second copy never carries over, and a visible control post in every "absent" case): 401 without a token; 10 newest of 12; stable order for equal `created_at` (ids compared unsigned, as Postgres does); `cursor` and unknown params ignored; empty feed (fake repository, the test database is shared); shadow-banned, auto-hidden, deleted post, deleted account, Premium-private and flip-window authors absent; Free author with opt-in and lapsed author after the window present; reply count skips hidden repliers
+- [ ] 4.4 Tests (`JdbcPostsGuestRepositoryTest`, database, with a visible control post in every "absent" case; `GuestTimelineRoutesTest` with a fake repository and a fresh service per case): 10 newest of 12; stable order for equal `created_at` (ids compared unsigned, as Postgres does); `cursor` and unknown params ignored; empty feed; shadow-banned, auto-hidden, deleted post, deleted account, Premium-private and flip-window authors absent; Free author with opt-in and lapsed author after the window present; reply count skips hidden repliers
 - [ ] 4.5 Tests (wire shape): exact key set for a plain post; `imageUrl` and `editedAt` when set; raw body holds no author UUID, coordinate key, distance key or like key
 - [ ] 4.6 Tests (cap): cap reached → `upsell.hard`, no query; a 10-post page takes 10 slots and adds no `upsell`; fourth full page refused; empty page takes one slot; tokens are independent; signed-in bucket scopes never acquired; NoOp limiter admits
-- [ ] 4.7 Tests (shared page): concurrent and repeated reads run one query; an auto-hidden post disappears after the copy expires (injected clock); a cancelled or failed first load leaves the waiting readers with a page
+- [ ] 4.7 Tests (`GuestTimelineServiceTest`, shared page): concurrent and repeated reads run one query; an auto-hidden post disappears after the copy expires (injected clock); a cancelled or failed first load leaves the waiting readers with a page
 - [ ] 4.8 Test (`private-profile` delta): the signed-in Global feed returns a private author's post to a non-follower while the guest feed does not
 - [ ] 4.9 Test (`global-timeline` delta): the signed-in route answers 401 with code `token_revoked` without a token and with a guest token; existing signed-in Global tests stay green unchanged
 
@@ -37,9 +37,9 @@
 
 ## 6. Mobile: guest home
 
-- [ ] 6.0 Mockup board first: frames 21 (guest home) and 22 (login wall) in `nearyou-screens-mockup.html`, and the list in `dev/mockups/README.md`
+- [x] 6.0 Mockup board first: frames 21 (guest home) and 22 (login wall) in `nearyou-screens-mockup.html`, and the list in `dev/mockups/README.md`
 - [ ] 6.1 `GuestHomeRoute` with serializer registration, `isAuthRoute()`, the cold-start branch in `appEntryProvider`, and the stored-session check on resume
-- [ ] 6.2 Share the shell chrome: make `HomeBrandTopBar` and `HomeFeedTab` `internal`, extract the bottom bar and the composer button into shared composables (point `ShellAndTimelineSourceGuardTest` at the new file), and add the optional `footer` slot to `PostFeedList`
+- [ ] 6.2 Share the shell chrome: make `HomeBrandTopBar` `internal`, extract the bottom bar, the tab row and the composer button into shared composables in the same files, and add the optional `footer` slot to `PostFeedList`
 - [ ] 6.3 `GuestFeedViewModel` with one sealed state and a pure projection
 - [ ] 6.4 `GuestHomeScreen` (the one `Scaffold`), the feed content with all six states and the end-of-feed button
 - [ ] 6.5 `GuestWallAction` and `LoginWallSheet`; wire all eleven triggers
@@ -53,10 +53,10 @@
 
 ## 7. Docs
 
-- [ ] 7.1 `docs/05`: guest flow as built (no attestation yet, #714; the client renews an expired token itself), the "guest access is deferred" and "Layers 1 / 3 / 4 remain future work" lines, issuance table (60 and 300 until #714, then 10 and 50 again) and key names, tier 1c deferred, no compound per-minute limit, `jti` key name, token not cleared at sign-in, Supabase third-party-auth note
-- [ ] 7.2 `docs/02` status line and login-wall list (opening a post included), `docs/03` first-open, login-wall and shared-network error text, the `GlobalTimelineService` KDoc, `docs/01` read-limit note (the soft cap is one page), `docs/08` items 24 and 25 and the key-format test line
-- [ ] 7.3 `docs/06` § Known Leak Surfaces: a row for the guest feed as a moderation hint
-- [ ] 7.4 `docs/11` § 2.6: the unauthenticated client and its two callers; the login-wall bottom sheet
+- [x] 7.1 `docs/05`: guest flow as built (no attestation yet, #714; the client renews an expired token itself), the "guest access is deferred" and "Layers 1 / 3 / 4 remain future work" lines, issuance table (60 and 300 until #714, then 10 and 50 again) and key names, tier 1c deferred, no compound per-minute limit, `jti` key name, token not cleared at sign-in, Supabase third-party-auth note
+- [x] 7.2 `docs/02` status line and login-wall list (opening a post included), `docs/03` first-open, login-wall and shared-network error text, the `GlobalTimelineService` KDoc, `docs/01` read-limit note (the soft cap is one page), `docs/08` items 24 and 25 and the key-format test line
+- [x] 7.3 `docs/06` § Known Leak Surfaces: a row for the guest feed as a moderation hint
+- [x] 7.4 `docs/11` § 2.6: the unauthenticated client and its two callers; the login-wall bottom sheet
 - [ ] 7.5 At archive, refresh the Purpose text of `global-timeline`, `timeline-read-rate-limit` and `mobile-global-timeline` (guest access "deferred"), `private-profile` (listed gates), `auth-jwt` (revocation check on "every" request) and `mobile-design-system` (the only `Scaffold`), and write real Purpose texts for `guest-global-feed` and `mobile-guest-browse`
 
 ## 8. Verify and ship
