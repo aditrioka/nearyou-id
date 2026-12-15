@@ -41,6 +41,7 @@
 - [x] 4.12 Route over `admin_app`: Premium card and growth row render (proves the grant line)
 - [ ] 4.13 Review fixes: a soft-deleted user is excluded from DAU/MAU; the Premium split orders by event time (an out-of-order webhook does not flip a user)
 - [ ] 4.14 Logout (`auth-session` MODIFIED, operator-approved): a token used inside the overlap is still revoked; one used past it is left, the reuse count is unchanged, and a later replay still revokes the family and bumps `token_version`
+- [ ] 4.15 Review fixes (test-coverage lens): upsert overwrite, growth omitted on a read failure, Premium non-activating event + `manual_admin` + shadow-banned, remainder arithmetic over `admin_app`, snapshot-failure WARN line, reuse boundary at 31 s, `revokeSingle` whole-second boundary, shadow-banned DAU
 
 ## 5. Docs
 

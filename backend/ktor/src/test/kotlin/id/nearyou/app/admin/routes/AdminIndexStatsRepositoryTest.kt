@@ -167,6 +167,14 @@ class AdminIndexStatsRepositoryTest : StringSpec({
         stats.activeUsers30d shouldBe 0L
     }
 
+    "active users count a shadow-banned user (session activity, not visibility)" {
+        token(user(shadowBanned = true), fixedNow.minusSeconds(3600L))
+
+        val stats = repo.load()
+        stats.activeUsers24h shouldBe 1L
+        stats.activeUsers30d shouldBe 1L
+    }
+
     "active users exclude a soft-deleted user's sessions" {
         val gone = user().also { setSubscriptionStatus(dataSource, it, "free", softDeleted = true) }
         token(gone, fixedNow.minusSeconds(3600L))
@@ -235,6 +243,24 @@ class AdminIndexStatsRepositoryTest : StringSpec({
         repo.load().tokenReuseFamilies24h shouldBe 0L
     }
 
+    "a revoke 31 s after first use is a reuse (where reuse detection fires)" {
+        val owner = user()
+        val revokedAt = fixedNow.minusSeconds(3600)
+        token(owner, revokedAt.minusSeconds(3600), usedAt = revokedAt.minusSeconds(31), revokedAt = revokedAt)
+
+        repo.load().tokenReuseFamilies24h shouldBe 1L
+    }
+
+    "DB growth is omitted, not the page, when db_size_snapshots cannot be read (grant not yet applied)" {
+        snapshot(dataSource, LocalDate.of(2099, 6, 8), 1_000_000L)
+        snapshot(dataSource, LocalDate.of(2099, 6, 15), 4_500_000L)
+        val denied = failingDataSource(dataSource, "db_size_snapshots")
+
+        val stats = AdminIndexStatsRepository(denied, clock = { fixedNow }).load()
+        stats.dbGrowthBytesPerDay.shouldBeNull()
+        (stats.dbSizeBytes != null) shouldBe true
+    }
+
     "the dashboard queries none of the deferred-cluster tables" {
         // Spec negative guard: these tables exist, but their widgets stay deferred (#303).
         val seen = mutableListOf<String>()
@@ -250,7 +276,8 @@ class AdminIndexStatsRepositoryTest : StringSpec({
     fun premiumUser(
         status: String = "premium_active",
         softDeleted: Boolean = false,
-    ): UUID = user().also { setSubscriptionStatus(dataSource, it, status, softDeleted) }
+        shadowBanned: Boolean = false,
+    ): UUID = user(shadowBanned = shadowBanned).also { setSubscriptionStatus(dataSource, it, status, softDeleted) }
 
     fun event(
         userId: UUID,
@@ -279,14 +306,20 @@ class AdminIndexStatsRepositoryTest : StringSpec({
             event(it, "grant", "referral", fixedNow.minusSeconds(3 * day), eventTime = fixedNow.minusSeconds(2 * day))
             event(it, "initial_purchase", "paid", fixedNow.minusSeconds(day), eventTime = fixedNow.minusSeconds(10 * day))
         }
+        premiumUser().also {
+            event(it, "grant", "referral", fixedNow.minusSeconds(3 * day))
+            event(it, "cancellation", "paid", fixedNow.minusSeconds(day)) // not activating: stays referral
+        }
+        premiumUser().also { event(it, "grant", "manual_admin", fixedNow.minusSeconds(day)) } // manual_admin → referral
+        premiumUser(shadowBanned = true).also { event(it, "initial_purchase", "paid", fixedNow.minusSeconds(day)) }
         premiumUser() // status set with no event: total only
         user().also { event(it, "initial_purchase", "paid", fixedNow.minusSeconds(day)) } // free: not counted
         premiumUser(softDeleted = true).also { event(it, "initial_purchase", "paid", fixedNow.minusSeconds(day)) }
 
         val after = repo.load()
-        (after.premiumActive - before.premiumActive) shouldBe 6L
-        (after.premiumPaid - before.premiumPaid) shouldBe 2L
-        (after.premiumReferral - before.premiumReferral) shouldBe 3L
+        (after.premiumActive - before.premiumActive) shouldBe 9L
+        (after.premiumPaid - before.premiumPaid) shouldBe 3L
+        (after.premiumReferral - before.premiumReferral) shouldBe 5L
     }
 
     "DB growth averages the snapshots in the last 7 days per day" {
@@ -359,6 +392,23 @@ private fun seedSubscriptionEvent(
         }
     }
 }
+
+/** A DataSource whose connections throw on any statement whose SQL contains [needle] (a missing grant). */
+private fun failingDataSource(
+    delegate: DataSource,
+    needle: String,
+): DataSource =
+    Proxy.newProxyInstance(DataSource::class.java.classLoader, arrayOf(DataSource::class.java)) { _, method, args ->
+        val result = method.invoke(delegate, *(args ?: emptyArray()))
+        if (method.name != "getConnection") return@newProxyInstance result
+        val conn = result as Connection
+        Proxy.newProxyInstance(Connection::class.java.classLoader, arrayOf(Connection::class.java)) { _, m, a ->
+            if (m.name == "prepareStatement" && (a[0] as String).contains(needle)) {
+                throw java.sql.SQLException("permission denied for table $needle")
+            }
+            m.invoke(conn, *(a ?: emptyArray()))
+        }
+    } as DataSource
 
 /** A DataSource whose connections record every `prepareStatement` SQL string into [seen]. */
 private fun recordingDataSource(

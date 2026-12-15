@@ -6,6 +6,27 @@ import io.kotest.matchers.shouldBe
 import java.time.Instant
 
 class RefreshRotationTest : StringSpec({
+    "sign-out revokes a token used 30.999 s ago and leaves one used 31 s ago (whole-second overlap)" {
+        val tokens = InMemoryRefreshTokens()
+        val user = userRow()
+        val users = InMemoryUsers(listOf(user))
+        var now = Instant.parse("2026-04-20T10:00:00Z")
+        val service = RefreshTokenService(tokens, users, nowProvider = { now })
+        val inside = service.issue(user.id, deviceFingerprintHash = null)
+        val past = service.issue(user.id, deviceFingerprintHash = null)
+        service.rotate(inside.rawToken, deviceFingerprintHash = null)
+        service.rotate(past.rawToken, deviceFingerprintHash = null)
+
+        now = now.plusMillis(30_999)
+        service.revokeSingle(user.id, inside.rawToken)
+        tokens.rows[inside.row.id]!!.revokedAt shouldBe now
+
+        // Reuse detection fires from here, so sign-out leaves the token for it.
+        now = now.plusMillis(1)
+        service.revokeSingle(user.id, past.rawToken)
+        tokens.rows[past.row.id]!!.revokedAt shouldBe null
+    }
+
     "happy rotation produces a new token in the same family and marks the old as used" {
         val tokens = InMemoryRefreshTokens()
         val user = userRow()

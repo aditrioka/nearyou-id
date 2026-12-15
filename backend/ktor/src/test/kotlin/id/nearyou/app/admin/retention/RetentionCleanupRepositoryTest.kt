@@ -50,8 +50,6 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import java.sql.SQLException
 import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -1016,21 +1014,22 @@ class RetentionCleanupRepositoryTest : StringSpec({
 
     // ----- DB-size snapshot (spec: Each run records the day's database size) -----
 
-    "a run records today's DB size and a same-day re-run keeps one row" {
-        val today = LocalDate.now(ZoneOffset.UTC)
+    "a run records today's DB size and a same-day re-run overwrites the one row" {
         try {
+            // A stale reading for today: only an upsert that overwrites replaces it (a plain INSERT
+            // or DO NOTHING would leave 1, the worker swallowing the failure).
+            execSql(
+                dataSource,
+                "INSERT INTO db_size_snapshots (snapshot_date, size_bytes) VALUES ($UTC_TODAY, 1) " +
+                    "ON CONFLICT (snapshot_date) DO UPDATE SET size_bytes = 1",
+            )
             worker.execute()
             worker.execute()
-            val sizes = snapshotSizes(dataSource, today)
+            val sizes = todaySnapshotSizes(dataSource)
             sizes.size shouldBe 1
-            sizes.single() shouldBeGreaterThan 0L
+            sizes.single() shouldBeGreaterThan 1L
         } finally {
-            dataSource.connection.use { conn ->
-                conn.prepareStatement("DELETE FROM db_size_snapshots WHERE snapshot_date = ?").use { ps ->
-                    ps.setObject(1, today)
-                    ps.executeUpdate()
-                }
-            }
+            execSql(dataSource, "DELETE FROM db_size_snapshots WHERE snapshot_date = $UTC_TODAY")
         }
     }
 
@@ -1053,13 +1052,19 @@ class RetentionCleanupRepositoryTest : StringSpec({
     }
 })
 
-private fun snapshotSizes(
+// The writer's own UTC-date expression, so the test agrees with it across a midnight crossing.
+private const val UTC_TODAY = "(NOW() AT TIME ZONE 'UTC')::date"
+
+private fun execSql(
     dataSource: javax.sql.DataSource,
-    day: LocalDate,
-): List<Long> =
+    sql: String,
+) {
+    dataSource.connection.use { conn -> conn.prepareStatement(sql).use { it.executeUpdate() } }
+}
+
+private fun todaySnapshotSizes(dataSource: javax.sql.DataSource): List<Long> =
     dataSource.connection.use { conn ->
-        conn.prepareStatement("SELECT size_bytes FROM db_size_snapshots WHERE snapshot_date = ?").use { ps ->
-            ps.setObject(1, day)
+        conn.prepareStatement("SELECT size_bytes FROM db_size_snapshots WHERE snapshot_date = $UTC_TODAY").use { ps ->
             ps.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getLong(1)) } }
         }
     }

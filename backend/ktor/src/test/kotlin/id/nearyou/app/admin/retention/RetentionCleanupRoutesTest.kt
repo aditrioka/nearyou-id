@@ -389,6 +389,30 @@ class RetentionCleanupRoutesTest : StringSpec({
         }
     }
 
+    "a failed DB-size snapshot logs one WARN with the error class only; the run still answers 200 with its INFO line" {
+        val token = rcSignedJwt(privKey, pubKey)
+        val failing =
+            object : RetentionCleanupRepository by repository {
+                override suspend fun recordDbSizeSnapshot(): Unit = throw java.sql.SQLException("host=db.internal secret-detail")
+            }
+        withLogCapture("id.nearyou.app.admin.retention.RetentionCleanupWorker") { appender ->
+            withRoute(customWorker = RetentionCleanupWorker(failing, FakeObjectStore())) {
+                val resp =
+                    client.post("/internal/cleanup") {
+                        header(HttpHeaders.Authorization, "Bearer $token")
+                    }
+                resp.status shouldBe HttpStatusCode.OK
+            }
+            val warn =
+                appender.list.filter { it.level == Level.WARN }
+                    .map { it.formattedMessage }
+                    .filter { it.contains("db_size_snapshot") }
+            warn shouldBe listOf("event=db_size_snapshot_failed error_class=SQLException")
+            appender.list.none { it.formattedMessage.contains("secret-detail") || it.throwableProxy != null } shouldBe true
+            appender.list.count { it.level == Level.INFO && it.formattedMessage.contains("event=retention_cleanup") } shouldBe 1
+        }
+    }
+
     "the database sweeps run in order, then the DB-size snapshot, all before the export-archive removal" {
         val calls = mutableListOf<String>()
         val archive = ExpiredExportArchive(UUID.randomUUID(), "exports/rc-order/a.zip")

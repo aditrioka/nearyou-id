@@ -337,6 +337,14 @@ class AdminIndexStatsRouteTest : StringSpec({
         // trend row is silently omitted, so this asserts the grant as much as the render.
         val admin = seedAdmin()
         val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
+        // A premium user with no billing event, so the remainder row must render.
+        val noEvent = UserModerationTestSupport.seedUser(dataSource).also { seededUsers.add(it) }
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("UPDATE users SET subscription_status = 'premium_active' WHERE id = ?").use { ps ->
+                ps.setObject(1, noEvent)
+                ps.executeUpdate()
+            }
+        }
         val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
         val days = listOf(today.minusDays(6), today.minusDays(1))
         dataSource.connection.use { conn ->
@@ -363,6 +371,13 @@ class AdminIndexStatsRouteTest : StringSpec({
                 body shouldContain "<dt>Paid</dt>"
                 body shouldContain "<dt>Referral</dt>"
                 body shouldContain "<dt>Growth · 7 d</dt>"
+                val card = body.substringAfter("Premium</h4>").substringBefore("</dl>")
+
+                fun kv(label: String): Long = Regex("<dt>$label</dt><dd>(\\d+)</dd>").find(card)!!.groupValues[1].toLong()
+
+                val remainder = kv("No billing event")
+                remainder shouldBe kv("Active") - kv("Paid") - kv("Referral")
+                (remainder >= 1L) shouldBe true
             }
         } finally {
             dataSource.connection.use { conn ->
