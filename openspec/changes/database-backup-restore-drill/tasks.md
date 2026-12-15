@@ -9,7 +9,7 @@
 
 - [x] 1.1 `Dockerfile`, `backup.sh`, `restore-reconcile.sh`, `reconcile.sql`, `backup-role.sql`.
 - [x] 1.2 `local-drill.sh`: the full cycle against throwaway containers (PG 17, MinIO, throwaway age key), with these guards: `backup_app` cannot write, a failed dump uploads nothing, ciphertext only, non-empty target, stale backup, foreign key, truncated object, incomplete off-site log.
-- [ ] 1.3 Run it in `ci.yml` (`migrate-supabase-parity` job).
+- [x] 1.3 Run it in `ci.yml` (`migrate-supabase-parity` job).
 
 ## 2. Worker
 
@@ -27,8 +27,8 @@
 
 ## 5. Docs
 
-- [ ] 5.1 Runbook `dev/docs/backup-restore.md`: one-time setup, drill, disaster recovery steps, what a restore does not bring back, drill record.
-- [ ] 5.2 docs/04 § Backup Strategy, docs/05 secrets line, docs/06 retention row, docs/07 schedules, docs/08 items, docs/10 checklist, docs/13 test map, `openspec/project.md`.
+- [x] 5.1 Runbook `dev/docs/backup-restore.md`: one-time setup, drill, disaster recovery steps, what a restore does not bring back, drill record.
+- [x] 5.2 docs/04 § Backup Strategy, docs/05 secrets line, docs/06 retention row, docs/07 schedules, docs/08 items, docs/10 checklist, docs/13 test map, `openspec/project.md`.
 
 ## 6. Verification
 

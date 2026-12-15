@@ -399,6 +399,10 @@ jobs:
           out="$(probe 00000000-0000-0000-0000-000000000000)"
           echo "$out"
           echo "$out" | grep -Eq '^allowed +\| f$'
+      # Back up, delete an account after the dump, restore, replay the deletion log (#534). Fails when a
+      # migration adds a schema, extension or role the dump or the restore does not know about.
+      - name: Run the backup and restore drill
+        run: dev/backup/local-drill.sh
 
   # Single required-status-check that the `main-protection` ruleset blocks on.
   # Always runs (`if: always()`) so docs-only PRs — where `lint`/`test`/

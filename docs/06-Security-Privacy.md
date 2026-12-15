@@ -329,7 +329,8 @@ Neither path bumps `token_version` or deletes refresh tokens — the `token_vers
 | `rejected_identifiers` (under-18 bypass list) | Indefinite (anti-abuse, only identifier hash stored) |
 | `username_history` entries | Indefinite (audit); the `released_at > NOW()` guard enforces a 30-day claim-block window for the old handle |
 | Data export archive (R2 ZIP, `account-data-export`) | 24 h signed URL (a re-read never presigns past the window); the next `/internal/cleanup` run after the deadline deletes the R2 object and persists `expired` (`retention-sweeps-posts-edits-exports`). No bucket lifecycle rule is relied on |
-| Deletion log (R2) | 7 years (backup integrity) — **writer not implemented yet** (part of the unbuilt backup pipeline, `docs/04` § Backup Strategy) |
+| Deletion log (R2, `deletion-log/`) | 7 years (backup integrity); write-once objects from the hard-delete worker, protected by a bucket lock rule (`docs/04` § Backup Strategy) |
+| Encrypted database dumps (R2) | 84 days weekly, 1 year monthly, 5 years yearly; a deleted account inside a dump is deleted again by every restore (`docs/04` § Post-restore reconciliation) |
 | Email sent via Resend | 30-day log retention in Resend dashboard |
 | Amplitude event data | 5 years (default tier retention) |
 | Sentry error data | 90 days (default tier) |

@@ -22,7 +22,7 @@ Development phases, dev tooling with CI lint rules, risk register. Related files
 12. **JWT strategy finalized**: RS256 primary for REST, HS256 companion for Supabase WSS
 13. **Generate RSA key pair** for Ktor REST JWT, store in GCP Secret Manager, draft JWKS endpoint spec
 14. **Generate JITTER_SECRET** (256-bit random) for coordinate fuzzing, store in GCP Secret Manager
-15. **Generate backup `age` keypair** for `pg_dump` stream encryption (public key baked into backup image, private key in GCP Secret Manager `backup-age-private-key`)
+15. **Generate backup `age` keypair** for `pg_dump` stream encryption (created by the provisioning script; private key in GCP Secret Manager `backup-age-private-key` and the operator's password manager)
 16. **Generate `csam-archive-aes-key`** (AES-256) for encrypting `csam_detection_archive.encrypted_metadata`, store in GCP Secret Manager
 17. **Set up Resend account** + verify sending domain `nearyou.id` + store API key in GCP Secret Manager
 18. **Set up Firebase Remote Config** + draft initial flags (`image_upload_enabled=false`, `attestation_mode=enforce`, `search_enabled=true`, `perspective_api_enabled=true`)
@@ -213,12 +213,7 @@ KMP code is ~70% shared; iOS incremental ~1.3-1.5x.
 11. Notifications purge worker (>90 days) — **SHIPPED** (`scheduled-retention-cleanup`, daily via `/internal/cleanup`)
 12. Moderation queue + reports archival worker (resolved rows >1 year) — **shipped** by `retention-cleanup-deferred-sweeps` as retention-enforcing DELETE sweeps in the `/internal/cleanup` worker (no archive table — the audit trail is `admin_actions_log`; runs each daily invocation, a superset of the weekly cadence)
 13. **WebAuthn challenge cleanup worker** (deletes `admin_webauthn_challenges` rows where `expires_at < NOW() - INTERVAL '1 day' AND consumed_at IS NULL`) — **shipped** by `retention-cleanup-deferred-sweeps` in the `/internal/cleanup` worker (runs each daily invocation)
-13. **Backup via Cloud Run Jobs**:
-    - Container image build (`postgres:alpine` + `age` CLI + `aws-cli` + `jq`)
-    - Cloud Scheduler triggers
-    - Weekly logical dump encrypted via `age` stream + daily schema-only + monthly verify test
-    - **Post-restore reconciliation script with `age -d` decrypt step**
-    - Slack webhook for failures
+13. **Backup via Cloud Run Jobs** — **built** by `database-backup-restore-drill` (#534); on staging the operator creates the jobs with `dev/scripts/provision-backup-staging.sh`: weekly encrypted dump, off-site deletion log, monthly restore check with reconciliation, local and CI drill ([`dev/docs/backup-restore.md`](../dev/docs/backup-restore.md)). Production provisioning and failure alerts come with the production bootstrap (Bucket 2)
 14. **Flyway migration Cloud Run Job** `nearyou-migrate` runnable pre-deploy: **staging shipped** by #657 (`nearyou-migrate-staging`, the backend image's `migrate` entry point, its own SA); production comes with the production bootstrap (Bucket 2)
 15. Data export endpoint + async job (scope matrix implementation) + Resend email delivery
 16. Audit log infrastructure (`admin_actions_log` append-only: V43 triggers reject UPDATE/DELETE/TRUNCATE for every role; `admin_app` also holds only SELECT + INSERT per `dev/scripts/admin-app-grants.sql`)
@@ -302,7 +297,7 @@ KMP code is ~70% shared; iOS incremental ~1.3-1.5x.
    - NSE iOS preview toggle tested on a physical device
    - **Jitter reversibility impossibility test** (unit test: same `post_id` always produces the same `display_location`; without JITTER_SECRET, cannot derive `actual_location`)
    - **`renderDistance` test matrix** (4.5km fuzz+floor+round = "5km"; 7.4km = "7km"; 7.6km = "8km")
-   - **Backup `age` decrypt + restore reconciliation test** (dump decrypt + apply deletion log + verify no tombstoned resurrected)
+   - **Backup `age` decrypt + restore reconciliation test** (dump decrypt + apply deletion log + verify no tombstoned resurrected) — automated in CI and as a monthly staging job (#534); run it once against production before launch
    - **Age gate tests**: DOB <18 rejected, DOB exactly 18 years old accepted, DOB change attempts blocked, DB CHECK constraint rejects direct insert of under-18 DOB
    - **Under-18 bypass prevention test**: reject then retry same Google ID with different DOB then still rejected via `rejected_identifiers`
    - **Suspension unban worker test**: time-bound `suspended_until` elapses then `is_banned = FALSE`; permanent ban with `suspended_until IS NULL` untouched
@@ -413,7 +408,7 @@ Go live on **Play Store** (Android-first, 2026-10-03); the App Store release fol
 | CSAM scope miss (only CF CDN, not Images) | Legal + reputation | Serve via `img.nearyou.id` subdomain under CSAM-enabled zone; verify in Pre-Phase 1 |
 | Under-18 user signs up without gate | UU PDP + platform policy violation | Mandatory DOB input at signup + 18+ age gate + DB CHECK constraint + `rejected_identifiers` anti-bypass |
 | DOB-shop bypass (under-18 user retries with different DOB) | Under-18 user slips through | `rejected_identifiers` blocklist check pre-insert; only identifier hash stored, no DOB |
-| Backup restore re-introduces deleted PII | UU PDP breach | Append-only deletion log R2 + post-restore reconciliation mandatory |
+| Backup restore re-introduces deleted PII | UU PDP breach | Append-only deletion log R2 + post-restore reconciliation mandatory; both shipped and exercised monthly (#534) |
 | `openssl enc` streams AES-GCM unsafely | Backup corruption or unverifiable integrity | Use `age` CLI (ChaCha20-Poly1305 AEAD) for stream encryption; `age` keypair managed in GCP Secret Manager |
 | CSAM archive metadata plaintext | PII leak if DB compromised | AES-256-GCM with `csam-archive-aes-key` from GCP Secret Manager; decrypt only via admin panel helper + audit log |
 | Redis Pub/Sub message loss | Unreliable chat post-swap | Redis Streams with consumer group + XAUTOCLAIM, not Pub/Sub |
