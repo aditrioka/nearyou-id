@@ -34,6 +34,6 @@
 - [ ] 5.2 Local end-to-end run: off, on and refused, on and allowed, break-glass, and the audit-log rows, with before/after evidence. Evidence shows documentation or loopback addresses only.
 - [ ] 5.3 Four-lens review; apply the findings.
 - [ ] 5.4 Operator, before any deploy maps the slot: create it with version 1 = `192.0.2.0/24` and version 2 = `off`, and grant the runtime service account access. The orchestrator relays the commands.
-- [ ] 5.5 Staging: deploy the branch and confirm that the panel is unchanged with the allowlist off.
+- [ ] 5.5 Staging: deploy the branch and confirm that the panel is unchanged with the allowlist off. After the first cold start, the log has `event=admin_ip_allowlist state=off` and no `event=admin_ip_allowlist_audit_failed` (the recording may be the admin pool's first connection, with a 1.5 s limit).
 - [ ] 5.6 Staging, with operator approval: a tagged `--no-traffic` revision bound to slot version 1 answers `403` while the live revision stays off. The approval request names the two audit rows this writes.
 - [ ] 5.7 Clean up 5.6 (design § Migration Plan step 4): bind `latest` again, `update-traffic --to-latest`, check the serving revision, remove the tag, disable slot version 1.

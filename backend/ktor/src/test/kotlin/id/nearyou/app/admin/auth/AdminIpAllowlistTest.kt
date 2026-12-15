@@ -82,6 +82,8 @@ class AdminIpAllowlistTest : StringSpec({
                 "198.51.100.0/-1",
                 "198.51.100.0/-0",
                 "198.51.100.0/+24",
+                // Longer than any Int: must be skipped, not fail the boot.
+                "198.51.100.0/99999999999",
                 "203.0.113.0/24/8",
                 "::ffff:198.51.100.0/120",
                 "::ffff:c633:6400",
@@ -92,8 +94,8 @@ class AdminIpAllowlistTest : StringSpec({
         for (ip in listOf("198.51.100.0", "198.51.100.9", "8.8.8.8", "2001:db8::1", "::1")) list.allows(ip) shouldBe false
 
         val errors = lines.filter { it.level == Level.ERROR }.map { it.formattedMessage }
-        errors shouldBe (2..11).map { "event=admin_ip_allowlist_invalid_entry slot=admin-ip-allowlist position=$it" }
-        lines.last().formattedMessage shouldBe "event=admin_ip_allowlist state=on ranges=1 invalid_entries=10"
+        errors shouldBe (2..12).map { "event=admin_ip_allowlist_invalid_entry slot=admin-ip-allowlist position=$it" }
+        lines.last().formattedMessage shouldBe "event=admin_ip_allowlist state=on ranges=1 invalid_entries=11"
         for (line in lines) for (text in malformed) line.formattedMessage shouldNotContain text
     }
 
@@ -119,7 +121,7 @@ class AdminIpAllowlistTest : StringSpec({
                 }
             }
         }
-        for ((raw, env) in listOf("off" to "staging", "off" to "production", null to "dev", null to "test")) {
+        for ((raw, env) in listOf("off" to "staging", "off" to "production", "," to "staging", null to "dev", null to "test")) {
             val line = startupLine(raw, env)
             withClue("$env [$raw]") {
                 line.level shouldBe Level.INFO
@@ -142,8 +144,11 @@ class AdminIpAllowlistTest : StringSpec({
     }
 
     "deploy-staging.yml binds ADMIN_IP_ALLOWLIST to the latest version of the staging slot" {
-        val workflow = File("../../.github/workflows/deploy-staging.yml").readText()
-        Regex("""--set-secrets="([^"]+)"""").findAll(workflow).flatMap { it.groupValues[1].split(',') }.toList() shouldContain
+        // After the service deploy: the migrate job has its own --set-secrets.
+        val serviceDeploy =
+            File("../../.github/workflows/deploy-staging.yml").readText()
+                .substringAfter("gcloud run deploy \"\${SERVICE}\"", missingDelimiterValue = "")
+        Regex("""--set-secrets="([^"]+)"""").findAll(serviceDeploy).flatMap { it.groupValues[1].split(',') }.toList() shouldContain
             "ADMIN_IP_ALLOWLIST=staging-admin-ip-allowlist:latest"
     }
 

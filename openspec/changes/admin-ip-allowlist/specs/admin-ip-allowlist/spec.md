@@ -80,10 +80,10 @@ A malformed entry SHALL be skipped. The system SHALL log `event=admin_ip_allowli
 - **THEN** `::ffff:203.0.113.9` SHALL match
 
 #### Scenario: Malformed entries are skipped and reported without their text
-- **GIVEN** the value `203.0.113.0/24` followed by `admin.example.test`, `198.51.100.0/33`, `2001:db8::/129`, `198.51.100.0/`, `198.51.100.0/-1`, `198.51.100.0/-0`, `198.51.100.0/+24`, `203.0.113.0/24/8`, `::ffff:198.51.100.0/120`, `::ffff:c633:6400`
+- **GIVEN** the value `203.0.113.0/24` followed by `admin.example.test`, `198.51.100.0/33`, `2001:db8::/129`, `198.51.100.0/`, `198.51.100.0/-1`, `198.51.100.0/-0`, `198.51.100.0/+24`, `198.51.100.0/99999999999`, `203.0.113.0/24/8`, `::ffff:198.51.100.0/120`, `::ffff:c633:6400`
 - **WHEN** the application starts
-- **THEN** it SHALL start, with one active range and ten skipped entries
-- **AND** ten ERROR lines `event=admin_ip_allowlist_invalid_entry` SHALL name positions 2 to 11
+- **THEN** it SHALL start, with one active range and eleven skipped entries
+- **AND** eleven ERROR lines `event=admin_ip_allowlist_invalid_entry` SHALL name positions 2 to 12
 - **AND** no address outside `203.0.113.0/24` SHALL match
 - **AND** no log line SHALL contain the text of a skipped entry
 

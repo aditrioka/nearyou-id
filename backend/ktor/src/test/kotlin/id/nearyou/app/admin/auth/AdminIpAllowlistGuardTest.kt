@@ -10,7 +10,6 @@ import id.nearyou.app.common.ORIGIN_VERIFY_HEADER
 import id.nearyou.app.common.UNKNOWN_CLIENT_IP
 import id.nearyou.app.core.domain.ratelimit.RateLimiter
 import id.nearyou.app.infra.redis.NoOpRateLimiter
-import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
@@ -98,15 +97,15 @@ class AdminIpAllowlistGuardTest : StringSpec({
                     "GET /admin/",
                     "POST /admin/logout",
                 )
-            assertSoftly {
-                for (endpoint in endpoints) {
-                    val res =
-                        client.request(endpoint.requestPath) {
-                            method = endpoint.method
-                            session(token)
-                        }
-                    withClue(endpoint.key) { res.shouldBeRefused() }
-                }
+            // No assertSoftly here: its mode is per thread, and a suspending client call can resume
+            // on another one, leaving the first thread swallowing every later assertion.
+            for (endpoint in endpoints) {
+                val res =
+                    client.request(endpoint.requestPath) {
+                        method = endpoint.method
+                        session(token)
+                    }
+                withClue(endpoint.key) { res.shouldBeRefused() }
             }
         }
     }
@@ -164,7 +163,9 @@ class AdminIpAllowlistGuardTest : StringSpec({
             val login = client.get("/admin/login")
             login.status shouldBe HttpStatusCode.OK
             login.bodyAsText() shouldContain "action=\"/admin/login\""
-            client.get("/admin/") { session(token) }.status shouldBe HttpStatusCode.OK
+            val dashboard = client.get("/admin/") { session(token) }
+            dashboard.status shouldBe HttpStatusCode.OK
+            dashboard.bodyAsText() shouldContain "<title>Dashboard — NearYouID Admin</title>"
 
             val anonymous = client.get("/admin/")
             anonymous.status shouldBe HttpStatusCode.Found
@@ -231,10 +232,17 @@ class AdminIpAllowlistGuardTest : StringSpec({
         }
     }
 
-    "a restart with off reopens the panel for a refused address" {
-        for ((raw, expected) in listOf("203.0.113.0/24" to HttpStatusCode.Forbidden, "off" to HttpStatusCode.OK)) {
+    "a restart with any off value reopens the panel for a refused address" {
+        AdminAuthTestSupport.withAdminApp(dataSource, ipAllowlist = allow("203.0.113.0/24")) { client ->
+            client.get("/admin/login").shouldBeRefused()
+        }
+        for (raw in listOf("off", " OFF\n", "", ",")) {
             AdminAuthTestSupport.withAdminApp(dataSource, ipAllowlist = allow(raw)) { client ->
-                withClue(raw) { client.get("/admin/login").status shouldBe expected }
+                withClue("raw=[$raw]") {
+                    val login = client.get("/admin/login")
+                    login.status shouldBe HttpStatusCode.OK
+                    login.bodyAsText() shouldContain "action=\"/admin/login\""
+                }
             }
         }
     }

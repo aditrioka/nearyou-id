@@ -3,7 +3,6 @@ package id.nearyou.app.admin
 import com.zaxxer.hikari.HikariDataSource
 import id.nearyou.app.admin.auth.AdminAuthProvider
 import id.nearyou.app.admin.auth.AdminAuthTestSupport
-import io.kotest.assertions.assertSoftly
 import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
@@ -84,26 +83,24 @@ class AdminCacheControlTest : StringSpec({
             // GETs also as an HTMX fragment; state-changing verbs go without a CSRF token, so they
             // stop at the CSRF 403 (or at a 404 where the handler rejects the placeholder path id
             // first, e.g. an unknown wordlist slug) and the walk changes no state.
-            assertSoftly {
-                for (endpoint in gated) {
-                    val htmxVariants = if (endpoint.method == HttpMethod.Get) listOf(false, true) else listOf(false)
-                    for (htmx in htmxVariants) {
-                        val res =
-                            client.request(endpoint.requestPath) {
-                                method = endpoint.method
-                                header(HttpHeaders.Cookie, cookie)
-                                if (htmx) header("HX-Request", "true")
-                                if (endpoint.method != HttpMethod.Get) {
-                                    contentType(ContentType.Application.FormUrlEncoded)
-                                    setBody("")
-                                }
+            for (endpoint in gated) {
+                val htmxVariants = if (endpoint.method == HttpMethod.Get) listOf(false, true) else listOf(false)
+                for (htmx in htmxVariants) {
+                    val res =
+                        client.request(endpoint.requestPath) {
+                            method = endpoint.method
+                            header(HttpHeaders.Cookie, cookie)
+                            if (htmx) header("HX-Request", "true")
+                            if (endpoint.method != HttpMethod.Get) {
+                                contentType(ContentType.Application.FormUrlEncoded)
+                                setBody("")
                             }
-                        withClue("${endpoint.key} (htmx=$htmx) answered ${res.status}") {
-                            res.cacheControl() shouldBe listOf(AdminAuthProvider.NO_STORE)
-                            if (endpoint.method != HttpMethod.Get) res.status shouldBeIn REJECTED_BEFORE_ANY_WRITE
-                            // #671: every rendered page links its assets by versioned URL.
-                            STATIC_REF.findAll(res.bodyAsText()).forEach { it.value shouldBeIn VERSIONED_URLS }
                         }
+                    withClue("${endpoint.key} (htmx=$htmx) answered ${res.status}") {
+                        res.cacheControl() shouldBe listOf(AdminAuthProvider.NO_STORE)
+                        if (endpoint.method != HttpMethod.Get) res.status shouldBeIn REJECTED_BEFORE_ANY_WRITE
+                        // #671: every rendered page links its assets by versioned URL.
+                        STATIC_REF.findAll(res.bodyAsText()).forEach { it.value shouldBeIn VERSIONED_URLS }
                     }
                 }
             }

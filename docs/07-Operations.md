@@ -351,7 +351,7 @@ gcloud run services update-traffic nearyou-backend-staging --project=nearyou-sta
     --region=asia-southeast1 --to-latest
 ```
 
-Then check Cloud Logging for `event=admin_ip_allowlist state=on ranges=<n> invalid_entries=0`. Each `event=admin_ip_allowlist_invalid_entry position=<n>` line is an entry that was skipped. If every entry is invalid, the allowlist is on with an empty list and refuses everyone; the rest of the API is not affected.
+Then check Cloud Logging for `event=admin_ip_allowlist state=on ranges=<n> invalid_entries=0`. Each `event=admin_ip_allowlist_invalid_entry slot=admin-ip-allowlist position=<n>` line is an entry that was skipped. If every entry is invalid, the allowlist is on with an empty list and refuses everyone; the rest of the API is not affected.
 
 **Break-glass (locked out of the panel).** Run the same three commands with `off` as the value. This needs GCP access only: no admin session, no database write, and it works from any address.
 

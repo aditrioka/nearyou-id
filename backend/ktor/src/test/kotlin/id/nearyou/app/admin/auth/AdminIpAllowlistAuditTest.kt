@@ -4,6 +4,7 @@ import ch.qos.logback.classic.Level
 import com.zaxxer.hikari.HikariDataSource
 import id.nearyou.app.TestDb
 import id.nearyou.app.admin.SuspensionUnbanWorker
+import id.nearyou.app.admin.actionslog.ActionsLogTestSupport
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
@@ -37,7 +38,9 @@ class AdminIpAllowlistAuditTest : StringSpec({
 
     fun deleteRows() =
         withAuditLogImmutabilityBypassed { owner ->
-            owner.createStatement().use { it.executeUpdate("DELETE FROM admin_actions_log WHERE action_type = '$ACTION'") }
+            owner.createStatement().use {
+                it.executeUpdate("DELETE FROM admin_actions_log WHERE action_type IN ('$ACTION', '$OTHER_ACTION')")
+            }
         }
     beforeEach { deleteRows() }
     afterEach { deleteRows() }
@@ -117,6 +120,14 @@ class AdminIpAllowlistAuditTest : StringSpec({
 
     "changing the ranges and turning it off each record the previous state" {
         start("203.0.113.0/24")
+        // A newer row of another action is not the recorded state.
+        ActionsLogTestSupport.seedActionLog(
+            dataSource,
+            SuspensionUnbanWorker.SYSTEM_ACTOR_ID,
+            OTHER_ACTION,
+            createdAt = Instant.now().plusSeconds(60),
+            afterStateJson = """{"enabled": true, "ranges": ["198.51.100.7/32"]}""",
+        )
         start("198.51.100.7")
         start("off")
         start("off")
@@ -180,6 +191,7 @@ class AdminIpAllowlistAuditTest : StringSpec({
 })
 
 private const val ACTION = "admin_ip_allowlist_changed"
+private const val OTHER_ACTION = "test_unrelated_action"
 
 /** `AdminAuthTestSupport.hikari()`'s pool size: how many instances can wait for the lock at once. */
 private const val POOL = 4
