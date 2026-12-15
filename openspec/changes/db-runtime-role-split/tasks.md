@@ -83,12 +83,14 @@
 
 ## 6. Verification
 
-- [ ] 6.1 Local E2E, slot D (Ktor 8184, PG 54334, Redis 63794). Build Indonesian SEBELUM/SESUDAH panels:
+- [x] 6.1 Local E2E, slot D (Ktor 8184, PG 54334, Redis 63794). Build Indonesian SEBELUM/SESUDAH panels:
   - main: the runtime connects as the owner, so the bypasses succeed;
   - branch: `migrate`, then serve as `main_app`; DML works, and DDL, DISABLE TRIGGER, replica mode and UPDATE on the log fail with 42501.
-- [ ] 6.2 Run the full gate on fresh containers after the orchestrator's "go":
+- [x] 6.2 Run the full gate on fresh containers after the orchestrator's "go":
   - command: `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test -Dkotest.tags='!network'`;
   - environment: `DB_USER=main_app`, `DB_MIGRATOR_USER=postgres`.
+  - Done 2026-12-15 on fresh slot D. Main: Flyway in the server process, all 10 pool sessions `postgres`, every bypass passes. Branch: `migrate` applies V47 and exits 0 with no port (exit 1 on bad credentials); the service boots with no `DB_*`, all 10 sessions `main_app`, every bypass refused; on `KTOR_ENV=staging` boot fails without the slot, with a `postgres` slot, and with `RUN_FLYWAY_ON_STARTUP`. Evidence stays outside the repo.
+  - Gate: 3249 tests, 0 failed, as `main_app`; ktlint, detekt and detekt-rules tests green.
 - [ ] 6.3 Four-lens review (general, security-and-invariant, OpenSpec, test-coverage), one sub-agent at a time.
 - [ ] 6.4 Staging, using the orchestrator's slot and with approval:
   - the branch deploy runs the migrate job (V47 applied), then the service starts as `main_app`;
