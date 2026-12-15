@@ -23,6 +23,7 @@ The app's location-based nature is ambiguous between "posts from this location" 
 ### First App Open
 
 - Default tab: Global (read-only, no login); immediately shows content from Indonesia, scrollable through 10 posts
+- After a refused sign-up on this device: the sign-in screen instead, until a successful sign-in or a reinstall
 - After the last post: CTA "Login untuk lihat lebih banyak"
 - At the hourly read cap, on a limited network, on an error, or with no posts: the message for that state plus a login button
 

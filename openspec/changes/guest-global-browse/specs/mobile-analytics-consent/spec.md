@@ -17,7 +17,7 @@ The rest of the routing contract:
 
 - The re-gated `ConsentRoute` entry is the existing one (`onDone → replaceAll(HomeRoute)`), so the stack holds `[ConsentRoute]` alone and back-press cannot bypass the gate.
 - An authenticated user WITH a snapshot routes to `HomeRoute` exactly as before.
-- The unauthenticated branch (`GuestHomeRoute`, `mobile-auth-signin`) never runs the consent check, and the splash/no-decision-before-read contract is unchanged.
+- The unauthenticated branch (`GuestHomeRoute` or `SignInRoute`, `mobile-auth-signin`) never runs the consent check, and the splash/no-decision-before-read contract is unchanged.
 - A post-failure skipper never wrote a snapshot and SHALL therefore be re-gated on the next launch — the skip is a non-trapping session affordance, not a durable consent waiver.
 
 This resolves GitHub issue [#199](https://github.com/aditrioka/nearyou-id/issues/199) `mobile-analytics-consent-rootrouter-regate`.

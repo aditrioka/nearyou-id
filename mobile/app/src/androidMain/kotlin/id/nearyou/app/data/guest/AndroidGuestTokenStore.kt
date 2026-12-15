@@ -15,8 +15,15 @@ class AndroidGuestTokenStore(context: Context) : GuestTokenStore {
         withContext(Dispatchers.IO) { prefs.edit().putString(KEY_TOKEN, token).apply() }
     }
 
+    override suspend fun isClosed(): Boolean = withContext(Dispatchers.IO) { prefs.getBoolean(KEY_CLOSED, false) }
+
+    override suspend fun setClosed(closed: Boolean) {
+        withContext(Dispatchers.IO) { prefs.edit().putBoolean(KEY_CLOSED, closed).apply() }
+    }
+
     private companion object {
         const val PREFS_NAME = "nearyou_guest"
         const val KEY_TOKEN = "guest_token"
+        const val KEY_CLOSED = "guest_closed"
     }
 }

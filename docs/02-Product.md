@@ -19,7 +19,7 @@ Feature specs from the user's perspective. Schemas/algorithms/implementation: `0
 
 **18+ only at signup** (UU PDP compliance) — **mandatory date-of-birth declaration** at onboarding, not an "18+" checkbox:
 
-- **<18**: rejected; identifier added to the `rejected_identifiers` blocklist (anti-bypass); no user row created. User-facing: "Platform ini hanya tersedia untuk pengguna usia 18 tahun ke atas."
+- **<18**: rejected; identifier added to the `rejected_identifiers` blocklist (anti-bypass); no user row created. User-facing: "Platform ini hanya tersedia untuk pengguna usia 18 tahun ke atas." The device then opens on the sign-in screen instead of the guest feed until a successful sign-in or a reinstall
 - **18+**: normal flow.
 
 > Verification mechanisms (incl. the Apple Declared Age Range API, available now on iOS 18+) + the blocklist: `06-Security-Privacy.md`.
@@ -219,7 +219,7 @@ Authoritative limits table + rationale: `01-Business.md` § Freemium Tiers / § 
 Block from the profile page or a post/reply context menu.
 
 **Block effect** (symmetric):
-- Neither party sees the other's posts, replies, or profile
+- Neither party sees the other's posts, replies, or profile while signed in. **Limit:** a block cannot reach a guest, because a guest has no account. A blocked person who signs out can still read public posts in the guest Global feed; only a private profile (Premium) hides posts from guests
 - Blocked user cannot initiate a DM to the blocker; existing conversations remain visible in history, but no new messages can be sent
 - Like/reply history preserved (audit integrity) but hidden from each party's timeline/profile
 - Follow relationships (both directions) auto-removed on block

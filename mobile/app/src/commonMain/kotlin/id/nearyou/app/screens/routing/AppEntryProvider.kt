@@ -49,7 +49,7 @@ import org.koin.compose.koinInject
  *
  *  - [RootRoute] → [RootRouterScreen] — token-presence routing → `replaceAll(HomeRoute/GuestHomeRoute)`;
  *    an authenticated user with no consent snapshot is re-gated → `replaceAll(ConsentRoute)`
- *    (`consent-rootrouter-regate`, #199).
+ *    (`consent-rootrouter-regate`, #199). After a refused sign-up, no session → `replaceAll(SignInRoute)`.
  *  - [GuestHomeRoute] → [GuestHomeScreen] — login → `add(SignInRoute)`; a stored session on resume →
  *    `replaceAll(RootRoute)`.
  *  - [SignInRoute] → [SignInScreen] — success → `replaceAll(HomeRoute)`; 404 no-account → `add(AgeGateRoute)`.
@@ -81,6 +81,7 @@ fun appEntryProvider(
                 onAuthenticated = { backStack.replaceAll(HomeRoute) },
                 onUnauthenticated = { backStack.replaceAll(GuestHomeRoute) },
                 onConsentPending = { backStack.replaceAll(ConsentRoute) },
+                onGuestBrowsingClosed = { backStack.replaceAll(SignInRoute) },
             )
         }
         entry<GuestHomeRoute> {
@@ -103,6 +104,9 @@ fun appEntryProvider(
             // The guest home can sit below: a second back tap, or a result that lands after the pop, must not
             // act on it (the same guard as the PostCreationRoute entry).
             val onTop = { backStack.lastOrNull() == SignInRoute }
+            // Back from an age gate that refused the sign-up: guest browsing is closed, so nothing stays below.
+            val authFlow = koinInject<AuthFlow>()
+            LaunchedEffect(authFlow) { if (authFlow.isGuestBrowsingClosed()) backStack.remove(GuestHomeRoute) }
             SignInScreen(
                 onSignedIn = {
                     val destination = pendingReturnDestination.peek()

@@ -2,6 +2,8 @@ package id.nearyou.app.auth
 
 import id.nearyou.app.appeal.AppealSession
 import id.nearyou.app.billing.PremiumEntitlementSession
+import id.nearyou.app.data.guest.GuestTokenStore
+import id.nearyou.app.data.guest.InMemoryGuestTokenStore
 import id.nearyou.app.diagnostics.FakeCrashReporter
 import id.nearyou.app.infra.sentry.CrashReporter
 import id.nearyou.app.infra.sentry.NoOpCrashReporter
@@ -41,6 +43,7 @@ class AuthRepositoryTest {
         crashReporter: CrashReporter = NoOpCrashReporter,
         appealSession: AppealSession = AppealSession(),
         premiumEntitlement: PremiumEntitlementSession? = null,
+        guestTokenStore: GuestTokenStore? = null,
         handler: MockRequestHandler,
     ): AuthRepository {
         val sessionInvalidator = SessionInvalidator(tokenStore)
@@ -63,6 +66,7 @@ class AuthRepositoryTest {
             crashReporter = crashReporter,
             appealSession = appealSession,
             premiumEntitlement = premiumEntitlement,
+            guestTokenStore = guestTokenStore,
         )
     }
 
@@ -79,6 +83,25 @@ class AuthRepositoryTest {
 
             assertEquals(SignInOutcome.Success, outcome)
             assertEquals(TokenPair("at-1", "rt-1", 900_000L), store.read())
+        }
+
+    // mobile-guest-browse § "A refused sign-up closes guest browsing on the device".
+    @Test
+    fun `only a successful sign-in opens guest browsing again`() =
+        runTest {
+            val guestStore = InMemoryGuestTokenStore(closed = true)
+            var status = HttpStatusCode.ServiceUnavailable
+            val repo =
+                repository(FakeGoogleSignInGateway(GoogleSignInResult.Success("g-id", null, null)), guestTokenStore = guestStore) {
+                    respond(SIGNIN_OK, status, JSON_HEADERS)
+                }
+
+            repo.signInWithGoogle()
+            assertEquals(true, repo.isGuestBrowsingClosed())
+
+            status = HttpStatusCode.OK
+            assertEquals(SignInOutcome.Success, repo.signInWithGoogle())
+            assertEquals(false, repo.isGuestBrowsingClosed())
         }
 
     @Test

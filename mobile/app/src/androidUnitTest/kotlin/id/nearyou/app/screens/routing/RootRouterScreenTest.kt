@@ -69,6 +69,7 @@ import kotlin.test.assertNull
 private const val HOME_MARKER = "Beranda"
 private const val SIGNIN_MARKER = "Masuk dengan Google" // SignInScreen CTA — unique to SignIn
 private const val GUEST_MARKER = "Halo dari Global" // the guest feed's fake post
+private const val AGE_GATE_MARKER = "Buat akun" // AgeGateScreen CTA (cta_create_account)
 private const val BACK_DESC = "Kembali" // BackNavigationIcon (cta_back)
 private const val CONSENT_MARKER = "Simpan & lanjutkan" // ConsentScreen CTA (consent_cta_continue)
 private const val LOGO_DESC = "NearYouID" // brand-logo contentDescription (app_name)
@@ -92,7 +93,7 @@ private const val LOGO_DESC = "NearYouID" // brand-logo contentDescription (app_
 @OptIn(ExperimentalTestApi::class)
 class RootRouterScreenTest {
     // "Beranda" is on both homes, so the guest-home cases assert the back stack.
-    private var liveBackStack: List<NavKey> = emptyList()
+    private var liveBackStack: MutableList<NavKey> = mutableListOf()
     private val backStack get() = liveBackStack.toList()
 
     private fun installKoin(
@@ -230,6 +231,46 @@ class RootRouterScreenTest {
         }
     }
 
+    // mobile-guest-browse § "A refused sign-up closes guest browsing on the device".
+    @Test
+    fun unauthenticated_afterARefusedSignUp_routesToSignIn() {
+        installKoin(FakeAuthFlow(authenticated = false, guestBrowsingClosed = true))
+        runComposeUiTest {
+            hostRouter(RootRoute)
+            waitForText(SIGNIN_MARKER)
+            waitForBackStack(SignInRoute)
+            onNodeWithContentDescription(BACK_DESC).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun backFromTheAgeGate_afterARefusedSignUp_leavesSignInAsTheOnlyEntry() = backFromTheAgeGate(refused = true)
+
+    @Test
+    fun backFromTheAgeGate_withoutARefusal_keepsTheGuestHomeBelow() = backFromTheAgeGate(refused = false)
+
+    private fun backFromTheAgeGate(refused: Boolean) {
+        installKoin(FakeAuthFlow(authenticated = false, guestBrowsingClosed = refused))
+        KoinPlatformTools.defaultContext().get().get<PendingSignupIdentity>().set("g-id")
+        runComposeUiTest {
+            hostRouter(GuestHomeRoute, SignInRoute, AgeGateRoute)
+            waitForText(AGE_GATE_MARKER)
+            assertEquals(listOf(GuestHomeRoute, SignInRoute, AgeGateRoute), backStack)
+
+            runOnUiThread { liveBackStack.removeLastOrNull() }
+            waitForText(SIGNIN_MARKER)
+            if (refused) {
+                waitForBackStack(SignInRoute)
+                waitForIdle()
+                onNodeWithContentDescription(BACK_DESC).assertDoesNotExist()
+            } else {
+                waitForIdle()
+                assertEquals(listOf(GuestHomeRoute, SignInRoute), backStack)
+                onNodeWithContentDescription(BACK_DESC).assertExists()
+            }
+        }
+    }
+
     // mobile-guest-browse § "The guest home never shows for a stored session": the app was killed after the
     // session was stored but before it navigated.
     @Test
@@ -345,6 +386,8 @@ class RootRouterScreenTest {
                 ) = SignUpOutcome.Cancelled
 
                 override suspend fun isAuthenticated(): Boolean = gate.await()
+
+                override suspend fun isGuestBrowsingClosed() = false
 
                 override suspend fun revokeSession(fcmToken: String?) = Unit
             }

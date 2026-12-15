@@ -2,7 +2,7 @@
 
 ### Requirement: The guest home is the first screen without a session
 
-The app SHALL provide a `@Serializable` `GuestHomeRoute` (registered in `AppNavSerialization.kt`) mapped to `GuestHomeScreen` (`screens/guest/`). It is the cold-start destination when no session is stored (`mobile-auth-signin` § "RootRouterScreen routes based on token presence").
+The app SHALL provide a `@Serializable` `GuestHomeRoute` (registered in `AppNavSerialization.kt`) mapped to `GuestHomeScreen` (`screens/guest/`). It is the cold-start destination when no session is stored and guest browsing is not closed on the device (`mobile-auth-signin` § "RootRouterScreen routes based on token presence").
 
 The guest home SHALL look like the signed-in home: the brand top bar with the chat and search actions, the Sekitar / Mengikuti / Global tab row, the feed, the composer button, and the Beranda / Notifikasi / Profil bottom bar. **Global** and **Beranda** are selected and stay selected; no gated tap changes the selection. The chrome SHALL reuse the shell's composables rather than copy them.
 
@@ -58,6 +58,44 @@ Each time the guest home becomes the resumed screen, the app SHALL check whether
 - **GIVEN** the back stack `[GuestHomeRoute, SignInRoute]` AND a sign-in that has not stored a session
 - **WHEN** the user goes back
 - **THEN** the guest home is shown with its loaded feed
+
+### Requirement: A refused sign-up closes guest browsing on the device
+
+When `POST /api/v1/auth/signup` answers HTTP `403`, the app SHALL remember on the device that guest browsing is closed. This applies to every `403`, because the server gives the same answer for every reason; the app MUST NOT store, log or show a reason. The next successful sign-in or sign-up on the device SHALL clear it, and so does a reinstall. No other sign-up result changes it.
+
+While guest browsing is closed and no session is stored:
+
+- a cold start SHALL open `SignInRoute` instead of `GuestHomeRoute`;
+- when `SignInRoute` is shown above `GuestHomeRoute`, `GuestHomeRoute` SHALL leave the back stack, so no back control is shown and back leaves the app.
+
+#### Scenario: Cold start after a refused sign-up
+
+- **GIVEN** a sign-up that was refused with `403` on this device AND no stored session
+- **WHEN** the app starts
+- **THEN** the app ends on `SignInRoute`, the only entry on the back stack
+
+#### Scenario: Back from the age gate after a refusal
+
+- **GIVEN** the back stack `[GuestHomeRoute, SignInRoute, AgeGateRoute]` AND a sign-up that was just refused with `403`
+- **WHEN** the user goes back
+- **THEN** the back stack is `[SignInRoute]` AND no back control is shown
+
+#### Scenario: Back from the age gate without a refusal
+
+- **GIVEN** the back stack `[GuestHomeRoute, SignInRoute, AgeGateRoute]` AND no refused sign-up on this device
+- **WHEN** the user goes back
+- **THEN** the back stack is `[GuestHomeRoute, SignInRoute]`
+
+#### Scenario: A successful sign-in opens guest browsing again
+
+- **GIVEN** guest browsing is closed on this device
+- **WHEN** a sign-in or sign-up succeeds
+- **THEN** guest browsing is open again, so a later cold start without a session opens the guest home
+
+#### Scenario: Other failures keep guest browsing open
+
+- **WHEN** a sign-up ends with `400`, `401`, `409`, `429` or a `5xx`
+- **THEN** guest browsing stays open
 
 ### Requirement: Guest feed states
 

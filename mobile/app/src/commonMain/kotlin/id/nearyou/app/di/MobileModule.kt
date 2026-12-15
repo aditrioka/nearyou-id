@@ -241,6 +241,7 @@ val mobileModule =
                 analytics = get(),
                 premiumEntitlement = get(),
                 consentReconciler = get(),
+                guestTokenStore = get(),
             )
         }
         // Bind the AuthFlow interface to the concrete AuthRepository so screens depend on the

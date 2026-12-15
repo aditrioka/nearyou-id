@@ -48,7 +48,7 @@ When the screen sits on top of another entry (opened from the guest home, `mobil
 The navigation back stack SHALL be seeded with `RootRoute` as its start destination; `RootRoute` maps (via the `entryProvider`) to the `RootRouterScreen` composable (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/routing/RootRouterScreen.kt`). On first composition, `RootRouterScreen` SHALL read `SecureTokenStore.read()` once (in a `LaunchedEffect`-suspended scope, via `AuthRepository.isAuthenticated()`) and route via `backStack.replaceAll(...)` (the clear-and-set back-stack operation):
 
 - If `read()` returns a non-null `TokenPair`, replace-all with `HomeRoute` — unless the device holds no consent snapshot (`ConsentSnapshotStore.read() == null`), in which case the consent re-gate interposes `ConsentRoute` instead (owned by `mobile-analytics-consent` § "RootRouter re-gates token-bearing users who never completed consent"). **The token gate itself remains PRESENCE-only** — it does NOT compare `accessExpiresAtEpochMillis` against the current time. Whether the persisted access token is still fresh or already expired is decided lazily, downstream, by the Ktor `Auth` plugin: `loadTokens` attaches the persisted access token, and on the first authenticated `401` `refreshTokens` exchanges the refresh token for a new pair (or, on refresh failure, `SessionInvalidator` clears the store + re-routes to `SignInRoute`). The stored `accessExpiresAtEpochMillis` is retained on the `TokenPair` for a future pre-emptive-refresh optimization in `loadTokens`, but is intentionally NOT a routing gate (the project cannot cheaply know the refresh-token's own expiry client-side, so "a `TokenPair` exists" is the routing signal and the backend is the authority on refresh-token validity).
-- If `read()` returns `null`, replace-all with `GuestHomeRoute` (`mobile-guest-browse`). This is the cold-start rule only: sign-out, a terminal session expiry and the age-gate exit still replace-all with `SignInRoute`.
+- If `read()` returns `null`, replace-all with `GuestHomeRoute`, or with `SignInRoute` when a sign-up was refused on this device (`mobile-guest-browse` § "A refused sign-up closes guest browsing on the device"). This is the cold-start rule only: sign-out, a terminal session expiry and the age-gate exit still replace-all with `SignInRoute`.
 
 While the `read()` is in-flight, the screen SHALL render a splash composition (brand logo centered + `CircularProgressIndicator`); no token-bearing decisions are made before the read completes.
 
@@ -60,7 +60,7 @@ While the `read()` is in-flight, the screen SHALL render a splash composition (b
 
 #### Scenario: Token absent routes to the guest home
 
-- **GIVEN** `SecureTokenStore.read()` returns `null`
+- **GIVEN** `SecureTokenStore.read()` returns `null` AND no refused sign-up on this device
 - **WHEN** the app launches with `RootRoute` as the seeded start destination
 - **THEN** `backStack.replaceAll(GuestHomeRoute)` is invoked; the visible entry post-route is `GuestHomeRoute` (the `GuestHomeScreen` composable)
 

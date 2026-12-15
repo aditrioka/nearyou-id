@@ -69,6 +69,6 @@
 
 ## 9. Operator decisions 6 and 7
 
-- [ ] 9.1 Remember a refused sign-up (`403`) on the device; a successful sign-in clears it. Cold start without a session then opens the sign-in screen, and the guest home leaves the back stack at the refusal
+- [ ] 9.1 Remember a refused sign-up (`403`) on the device; a successful sign-in clears it. Cold start without a session then opens the sign-in screen, and the guest home leaves the back stack when the sign-in screen shows again
 - [ ] 9.2 Specs (`mobile-guest-browse`, `mobile-auth-signin`, `mobile-age-gate`) and tests for 9.1: both stores, the sign-up and sign-in paths, cold start, back from the age gate
-- [ ] 9.3 Docs: the guest limit on the block promise in `docs/02`, a row in `docs/06` § Known Leak Surfaces, and both risks in `design.md`
+- [x] 9.3 Docs: the guest limit on the block promise in `docs/02`, a row in `docs/06` § Known Leak Surfaces, and both risks in `design.md`

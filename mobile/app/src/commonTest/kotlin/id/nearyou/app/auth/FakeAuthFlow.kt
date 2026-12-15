@@ -22,6 +22,7 @@ class FakeAuthFlow(
     private val signUpOutcome: SignUpOutcome = SignUpOutcome.Success,
     var authenticated: Boolean = false,
     var gate: CompletableDeferred<Unit>? = null,
+    private val guestBrowsingClosed: Boolean = false,
 ) : AuthFlow {
     var signInInvocationCount: Int = 0
         private set
@@ -51,6 +52,8 @@ class FakeAuthFlow(
     }
 
     override suspend fun isAuthenticated(): Boolean = authenticated
+
+    override suspend fun isGuestBrowsingClosed(): Boolean = guestBrowsingClosed
 
     /** The `fcmToken` of each [revokeSession] call (a voluntary logout's server revoke). */
     val revokeSessionCalls: MutableList<String?> = mutableListOf()

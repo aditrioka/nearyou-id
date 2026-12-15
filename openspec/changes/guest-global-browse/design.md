@@ -154,6 +154,12 @@ Two declared points, both added to docs/11 in this PR (task 7.4):
 - **HTTP client (§ 2.6):** guest calls use `createUnauthenticated` instead of the shared bearer client. The appeal flow already does; § 2.6 gets a line that names both callers and the missing retry.
 - **Bottom sheet:** the login wall is the app's first `ModalBottomSheet`. It is the Material 3 component as it comes, and the mockup board already uses a sheet in frame 9.
 
+### D11. A refused sign-up is remembered next to the guest token
+
+The flag lives in the guest store (plain preferences), is set where `AuthRepository` maps `403` to `Blocked`, and is cleared where every new session starts. `RootRouterScreen` reads it on a cold start. The sign-in entry reads it when it is shown and drops the guest home below it, which covers back from the age gate.
+
+*Alternative:* a callback from the age gate at the moment of the refusal. Rejected: the sign-in entry's check also covers a restored back stack, and it can be tested without driving the date picker.
+
 ## Risks / Trade-offs
 
 - **Public read of user content.** → The query reads only the moderation-safe views, hides private authors, and returns a dedicated DTO without the author id or coordinates. Tests assert the exact key set.
@@ -165,6 +171,8 @@ Two declared points, both added to docs/11 in this PR (task 7.4):
 - **Redis unavailable.** → Limits are admitted, matching every shipped limiter. The shared page keeps the database load flat.
 - **The client IP can be forged by bypassing Cloudflare while the origin check is off.** → An existing limitation for every IP-keyed limiter (`docs/05` § Client IP Extraction). The global tier always holds.
 - **Guests browse before the age check.** → As documented: the 18+ gate runs at signup. Posts are already moderated for an 18+ audience, and the operator was told.
+- **A refused sign-up could go straight back to the guest feed.** → The device remembers the refusal (D11). A reinstall clears it; accepted.
+- **A blocked person can sign out and read public posts.** → An anonymous reader has no account, so no block can apply. Before this change it took a second account. A private profile is the only way to hide posts from guests. Accepted by the operator and recorded in `docs/02` § Block User and `docs/06`.
 - **Future Supabase third-party auth would trust this key.** → A guest token has no `role` and no `sub`, so it maps to the anonymous role, which has no grants. The migration note in `docs/05` gets a line about this.
 
 ## Migration Plan

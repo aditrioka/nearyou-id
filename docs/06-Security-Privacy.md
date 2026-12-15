@@ -16,7 +16,7 @@ Device attestation, content moderation, CSAM handling, privacy compliance (UU PD
 
 ### Under-18 Bypass Prevention (`rejected_identifiers`)
 
-Schema: `05-Implementation.md`. An under-18 rejection retains only the identifier hash + type — no DOB, email, or personal data. Every signup attempt pre-checks this table; a hit returns the same user-facing message without confirming the rejection reason. This blocks trivial DOB-shopping retries without creating any under-18 data store.
+Schema: `05-Implementation.md`. An under-18 rejection retains only the identifier hash + type — no DOB, email, or personal data. Every signup attempt pre-checks this table; a hit returns the same user-facing message without confirming the rejection reason. This blocks trivial DOB-shopping retries without creating any under-18 data store. The app also remembers on the device that a sign-up was refused, with no reason, and stops opening on the guest feed (`mobile-guest-browse`).
 
 ### Verification
 
@@ -251,6 +251,8 @@ Block from the profile or a post context menu. Bidirectional invisibility: neith
 Block vs shadow ban: block = user-initiated, visible friction (user-facing "Pengguna ini diblokir"), symmetric; shadow ban = admin-initiated, invisible to the banned user.
 
 > Schema + query rules + CI lint: `05-Implementation.md` (Block User Implementation).
+
+**Accepted limit: guests.** A block applies between two accounts. A blocked person who signs out reads the guest Global feed (`guest-global-feed`) with no account, so they can see the blocker's public posts there. Only a private profile (Premium) hides posts from guests.
 
 ---
 

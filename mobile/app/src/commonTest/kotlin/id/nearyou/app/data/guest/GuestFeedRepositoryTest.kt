@@ -24,14 +24,6 @@ private const val FEED_BODY =
     """{"posts":[{"id":"p1","authorUsername":"dewi.kuliner","authorDisplayName":"Dewi Lestari","content":"c",""" +
         """"city_name":"Jakarta","createdAt":"2026-12-01T10:00:00Z","reply_count":2}]}"""
 
-private class InMemoryGuestTokenStore(var token: String? = null) : GuestTokenStore {
-    override suspend fun read(): String? = token
-
-    override suspend fun write(token: String?) {
-        this.token = token
-    }
-}
-
 /** `mobile-guest-browse` § "Guest token lifecycle on the device", through the real unauthenticated client. */
 class GuestFeedRepositoryTest {
     private val requests = mutableListOf<HttpRequestData>()
