@@ -1,5 +1,6 @@
 package id.nearyou.app.infra.db
 
+import id.nearyou.app.TestDb
 import id.nearyou.app.admin.SuspensionUnbanWorker
 import id.nearyou.app.admin.auth.AdminAuthTestSupport
 import io.kotest.assertions.throwables.shouldThrow
@@ -22,7 +23,9 @@ import java.time.Instant
 @Tags("database")
 class MigrationV48SmokeTest : StringSpec({
 
-    val dataSource = autoClose(AdminAuthTestSupport.hikari())
+    // The schema is the subject: migrator connections (#657), as every MigrationV*SmokeTest.
+    // main_app cannot read flyway_schema_history or re-run the DDL.
+    val dataSource = autoClose(TestDb.migratorPool())
 
     val migrationSql =
         MigrationV48SmokeTest::class.java.classLoader
