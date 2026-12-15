@@ -57,15 +57,15 @@
 - [x] 7.2 `docs/02` status line and login-wall list (opening a post included), `docs/03` first-open, login-wall and shared-network error text, the `GlobalTimelineService` KDoc, `docs/01` read-limit note (the soft cap is one page), `docs/08` items 24 and 25 and the key-format test line
 - [x] 7.3 `docs/06` § Known Leak Surfaces: a row for the guest feed as a moderation hint
 - [x] 7.4 `docs/11` § 2.6: the unauthenticated client and its two callers; the login-wall bottom sheet
-- [ ] 7.5 At archive, refresh the Purpose text of `global-timeline`, `timeline-read-rate-limit` and `mobile-global-timeline` (guest access "deferred"), `private-profile` (listed gates), `auth-jwt` (revocation check on "every" request) and `mobile-design-system` (the only `Scaffold`), and write real Purpose texts for `guest-global-feed` and `mobile-guest-browse`
+- [x] 7.5 At archive, refresh the Purpose text of `global-timeline`, `timeline-read-rate-limit` and `mobile-global-timeline` (guest access "deferred"), `private-profile` (listed gates), `auth-jwt` (revocation check on "every" request) and `mobile-design-system` (the only `Scaffold`), and write real Purpose texts for `guest-global-feed` and `mobile-guest-browse`
 
 ## 8. Verify and ship
 
 - [x] 8.1 Local gate on fresh containers (docs/13 §5), mobile unit tests in both variants, iOS simulator tests and framework link
 - [x] 8.2 Four-lens code review in two waves; apply fixes; update the review line in the PR body
 - [x] 8.3 Local end-to-end run on Android against a local backend: first open, every wall trigger, both sheet buttons by a real touch (Robolectric cannot deliver one to the sheet), end-of-feed button, hourly cap, blocked network, sign-in and back, rotation (no request), kill and relaunch (no second session request), large font, TalkBack on the sheet, dark theme; before/after evidence
-- [ ] 8.4 Staging branch deploy and smoke: session issuance, guest feed, guest token refused elsewhere, hourly cap, the issuance limit over one connection (proves the key uses the real client address behind Cloudflare; blocks that network for guests for up to an hour), and the app against staging
-- [ ] 8.5 Archive on the same PR; CI green
+- [x] 8.4 Staging branch deploy and smoke: session issuance, guest feed, guest token refused elsewhere, hourly cap, the issuance limit over one connection (proves the key uses the real client address behind Cloudflare; blocks that network for guests for up to an hour), and the app against staging
+- [x] 8.5 Archive on the same PR; the merge waits for green CI
 
 ## 9. Operator decisions 6 and 7
 

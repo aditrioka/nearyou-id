@@ -2,15 +2,19 @@
 
 ## Purpose
 
-The global-timeline capability defines `GET /api/v1/timeline/global`, the third and final timeline tab — a chronological cross-Indonesia feed of posts. The query reads `FROM visible_posts` with the same bidirectional `user_blocks` NOT-IN exclusion + V7 likes LEFT JOIN + V8 reply-count LEFT JOIN LATERAL pattern as Nearby and Following, keyset-paginated on `(created_at DESC, id DESC)`, and adds a required `city_name` field to every item (denormalized at write time by the `posts_set_city_tg` trigger). MVP scope is authenticated-only, strictly chronological with no province / island filter or ranking; guest read access and Redis-backed session/hour scroll caps are deferred to follow-up changes.
+The global-timeline capability defines `GET /api/v1/timeline/global`, the third and final timeline tab — a chronological cross-Indonesia feed of posts. The query reads `FROM visible_posts` with the same bidirectional `user_blocks` NOT-IN exclusion + V7 likes LEFT JOIN + V8 reply-count LEFT JOIN LATERAL pattern as Nearby and Following, keyset-paginated on `(created_at DESC, id DESC)`, and adds a required `city_name` field to every item (denormalized at write time by the `posts_set_city_tg` trigger). The endpoint is for signed-in users only, strictly chronological with no province / island filter or ranking. Its read caps live in `timeline-read-rate-limit`. Guests read Global through a separate endpoint with its own token, query and response shape (`guest-global-feed`).
 ## Requirements
 ### Requirement: GET /api/v1/timeline/global endpoint exists
 
-A Ktor route SHALL be registered at `GET /api/v1/timeline/global`. The route MUST require Bearer JWT authentication via the existing `auth-jwt` plugin; an unauthenticated request MUST receive HTTP 401 with error code `unauthenticated`. The route handler MUST live under `backend/ktor/src/main/kotlin/id/nearyou/app/timeline/` alongside `NearbyTimelineService` and `FollowingTimelineService`. Guest access is explicitly NOT wired in this capability and lands with a separate rate-limit / guest-auth change.
+A Ktor route SHALL be registered at `GET /api/v1/timeline/global`. The route MUST require Bearer JWT authentication via the existing `auth-jwt` plugin; an unauthenticated request MUST receive HTTP 401 with error code `token_revoked` (the shared `auth-jwt` challenge body). The route handler MUST live under `backend/ktor/src/main/kotlin/id/nearyou/app/timeline/` alongside `NearbyTimelineService` and `FollowingTimelineService`. This route has no guest variant: a guest token is rejected with HTTP 401, and guests read the separate `GET /api/v1/guest/timeline/global` route owned by `guest-global-feed`.
 
 #### Scenario: Unauthenticated rejected
 - **WHEN** `GET /api/v1/timeline/global` is called with no `Authorization` header
-- **THEN** the response is HTTP 401 with `error.code = "unauthenticated"`
+- **THEN** the response is HTTP 401 with `error.code = "token_revoked"`
+
+#### Scenario: Guest token rejected
+- **WHEN** the request carries a valid guest token, as `Authorization: Guest` or `Authorization: Bearer`
+- **THEN** the response is HTTP 401 AND the Global query does not run
 
 #### Scenario: Authenticated routed to handler
 - **WHEN** the same request is made with a valid Bearer JWT
@@ -244,7 +248,7 @@ The `authorUsername` and `authorDisplayName` fields (added by `mobile-timeline-c
 
 ### Requirement: Global route delegates read-rate-limit accounting to `timeline-read-rate-limit`
 
-The `GET /api/v1/timeline/global` route handler SHALL delegate read-side rate-limit accounting (rolling 150-posts/hour hard cap + 50-posts/session soft cap, Free-tier only, Premium exempt) to the `timeline-read-rate-limit` capability per its full contract — for AUTHENTICATED callers only. Guest reads (when wired in a future change) are NOT covered by this requirement; guest read rate limiting (`10 posts/session + 30 posts/hour`) lands in a separate change MODIFYING `timeline-read-rate-limit` once the Layer 1 attestation-gated guest-session JWT issuance work ships (per [`docs/02-Product.md`](../../../docs/02-Product.md) + [`docs/08-Roadmap-Risk.md`](../../../docs/08-Roadmap-Risk.md) Phase 1 item 25).
+The `GET /api/v1/timeline/global` route handler SHALL delegate read-side rate-limit accounting (rolling 150-posts/hour hard cap + 50-posts/session soft cap, Free-tier only, Premium exempt) to the `timeline-read-rate-limit` capability per its full contract — for AUTHENTICATED callers only. Guest reads do not use this route. They use `GET /api/v1/guest/timeline/global`, whose cap is defined in `timeline-read-rate-limit` § "Guest feed reads are capped per guest token".
 
 The route handler MUST:
 
@@ -254,7 +258,7 @@ The route handler MUST:
 - Validate the `X-Session-Id` header per `timeline-read-rate-limit` § "X-Session-Id header validation"; substitute with `no-session` on missing or malformed values.
 - For Premium callers (`subscription_status IN ('premium_active', 'premium_billing_retry')`): SKIP both pre-checks and post-increment entirely. Run the canonical Global query and respond per the existing shape; never include the `upsell` field.
 
-The existing Global requirements (route + auth, query parameters, canonical query reading FROM visible_posts with bidirectional `user_blocks` NOT-IN exclusion + V7 likes LEFT JOIN + V8 reply-count LEFT JOIN LATERAL + V11 `city_name` projection from the trigger-populated column, keyset pagination, per-page cap of 30, response shape including `city_name` and excluding `distance_m`, and the existing integration test coverage) remain unchanged. The rate-limit gate is a NEW pre-DB short-circuit; it does NOT alter the SQL query, the response post shape, the cursor format, or any of the existing invariants. Guest read access remains explicitly out-of-scope for this change.
+The existing Global requirements (route + auth, query parameters, canonical query reading FROM visible_posts with bidirectional `user_blocks` NOT-IN exclusion + V7 likes LEFT JOIN + V8 reply-count LEFT JOIN LATERAL + V11 `city_name` projection from the trigger-populated column, keyset pagination, per-page cap of 30, response shape including `city_name` and excluding `distance_m`, and the existing integration test coverage) remain unchanged. The rate-limit gate is a NEW pre-DB short-circuit; it does NOT alter the SQL query, the response post shape, the cursor format, or any of the existing invariants.
 
 #### Scenario: Free Global read at rolling cap returns empty + upsell.hard
 - **WHEN** Free-tier caller A's rolling bucket holds 150 entries AND A issues `GET /api/v1/timeline/global`
@@ -272,9 +276,9 @@ The existing Global requirements (route + auth, query parameters, canonical quer
 - **WHEN** Free-tier caller A has read 60 posts on Nearby (2 pages of 30) + 60 on Following (2 pages of 30) + 30 on Global (1 page of 30) within the current hour AND A issues a 6th request on Global
 - **THEN** the 6th Global response is HTTP 200 with `posts = []` AND `upsell.hard = true` (the rolling cap aggregates across all three tabs per the `timeline-read-rate-limit` capability contract)
 
-#### Scenario: Guest endpoint still NOT wired in this change
-- **WHEN** searching the codebase post-change for a guest-accessible variant of `GET /api/v1/timeline/global` (i.e., a route accepting an unauthenticated request)
-- **THEN** none is found — guest access remains the deferred Phase 1 item 25 work; this change ships only the authenticated path's rate limit
+#### Scenario: Guest reads never touch the signed-in buckets
+- **WHEN** a guest reads `GET /api/v1/guest/timeline/global`
+- **THEN** no key with scope `rate_timeline_rolling` or `rate_timeline_session` is written, only the guest key
 
 #### Scenario: Global below caps — response shape unchanged
 - **WHEN** Free caller A is below both caps AND issues a Global read returning 18 posts

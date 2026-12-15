@@ -61,7 +61,7 @@ The **Home section** SHALL render a single **icon-only** `FloatingActionButton` 
 
 ### Requirement: The authenticated default tab is Nearby
 
-When the shell is first composed for an authenticated session, the selected **section** SHALL default to **Home**, and within the Home section the selected **feed tab** SHALL default to **Nearby** (preserving the pre-restructure landing). Both the selected-section value and the selected-feed-tab value SHALL be held in `rememberSaveable` so they survive configuration change and process death. (The `docs/03-UX-Design.md` "Default tab: Global" describes the deferred guest pre-login first-open, NOT the authenticated home — the authenticated landing is Nearby.)
+When the shell is first composed for an authenticated session, the selected **section** SHALL default to **Home**, and within the Home section the selected **feed tab** SHALL default to **Nearby** (preserving the pre-restructure landing). Both the selected-section value and the selected-feed-tab value SHALL be held in `rememberSaveable` so they survive configuration change and process death. (The `docs/03-UX-Design.md` "Default tab: Global" describes the guest home, `mobile-guest-browse`, NOT the authenticated home — the authenticated landing is Nearby.)
 
 #### Scenario: First composition selects Home → Nearby
 

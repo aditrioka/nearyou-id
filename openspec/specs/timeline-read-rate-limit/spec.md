@@ -2,12 +2,11 @@
 
 ## Purpose
 
-Defines the per-user Layer 2 read-side rate limit shared across the three authenticated timeline endpoints (`GET /api/v1/timeline/{nearby,following,global}`). Enforces a 150-posts/hour rolling hard cap aggregated across all three endpoints into a single per-user bucket plus a 50-posts/session soft cap that drives a non-blocking `upsell.soft` UX nudge. Premium tier (`premium_active`, `premium_billing_retry`) is unconditionally exempt — both buckets are skipped entirely. The cap counts post-deliveries (not requests) so a 30-post-per-page client hits the cap on the 6th request, not the 31st.
+Defines the Layer 2 read-side rate limits of the timelines: the per-user limit shared across the three authenticated timeline endpoints (`GET /api/v1/timeline/{nearby,following,global}`), and the per-token hourly cap of the guest feed. The per-user limit works as follows. Enforces a 150-posts/hour rolling hard cap aggregated across all three endpoints into a single per-user bucket plus a 50-posts/session soft cap that drives a non-blocking `upsell.soft` UX nudge. Premium tier (`premium_active`, `premium_billing_retry`) is unconditionally exempt — both buckets are skipped entirely. The cap counts post-deliveries (not requests) so a 30-post-per-page client hits the cap on the 6th request, not the 31st.
 
 The capability owns: the bucket-key contract (`{scope:rate_timeline_rolling}:{user:U}` and `{scope:rate_timeline_session}:{session:U__SID}` — both conforming to the `RedisHashTagRule` strict regex without modification), the cap-hit response shape (HTTP 200 with `posts: []` + `upsell.hard = true`, NOT 429), the limiter ordering (rolling pre-check → session pre-check → DB query → post-increment, with cap-hit short-circuiting before the timeline DB query), the `X-Session-Id` validation contract (`^[A-Za-z0-9-]{1,64}$` with `no-session` fallback to prevent Redis-key injection), and the over-admission tolerance bound (per-request `N - 1 ≤ 29`; concurrent same-user `K × N` bounded by the per-IP authenticated baseline).
 
-Guest read rate limiting (`10/session + 30/hour` keyed by guest JWT `jti`) is explicitly out of scope and lands in a follow-up change once the Layer 1 attestation-gated guest-session JWT issuance work (Phase 1 item 25) ships. See `docs/05-Implementation.md:799-806` + `:1159-1160` for the canonical cap values and informal key-shape references; `docs/08-Roadmap-Risk.md` Phase 1 item 30 for cap rationale; the `rate-limit-infrastructure` capability spec for the underlying `RateLimiter` interface and Detekt-rule enforcement of the hash-tag standard.
-
+Guest reads (`GET /api/v1/guest/timeline/global`, `guest-global-feed`) are capped at 30 posts per rolling hour, keyed by the guest token's `jti`. The 10-post guest session cap needs no counter, because the guest feed is a single page of at most 10 posts. Limits on issuing guest tokens belong to `guest-global-feed`. See `docs/05-Implementation.md:799-806` + `:1159-1160` for the canonical cap values and informal key-shape references; `docs/08-Roadmap-Risk.md` Phase 1 item 30 for cap rationale; the `rate-limit-infrastructure` capability spec for the underlying `RateLimiter` interface and Detekt-rule enforcement of the hash-tag standard.
 ## Requirements
 ### Requirement: Per-user rolling 150-posts-per-hour hard cap on the three authenticated timeline endpoints
 
@@ -250,14 +249,6 @@ A `is_shadow_banned = TRUE` user's timeline reads SHALL consume rate-limit bucke
 - **WHEN** caller A has `is_shadow_banned = TRUE` AND `subscription_status = 'premium_active'` AND has read 200 posts in the last hour
 - **THEN** the response is HTTP 200 with `posts.length > 0` (DB-permitting) AND no `upsell` field (Premium bypass applies regardless of shadow-ban state)
 
-### Requirement: Guest timeline read rate limit is explicitly NOT in scope
-
-This capability SHALL only cover authenticated callers. Guest reads of `GET /api/v1/timeline/global` (the future-state guest-readable endpoint per [`docs/02-Product.md`](../../../docs/02-Product.md)) MUST NOT be subject to the requirements in this spec. Guest read rate limiting (`10 posts/session + 30 posts/hour`, keyed by guest JWT `jti`) SHALL land in a follow-up change once the Layer 1 attestation-gated guest-session JWT issuance work (Phase 1 item 25) ships. That follow-up change MUST MODIFY this capability to add the guest-axis bucket; until then, the existing global timeline endpoint is authenticated-only and this capability's requirements apply only to authenticated callers.
-
-#### Scenario: Guest endpoint not yet wired — capability does not apply
-- **WHEN** the codebase does not yet expose a guest-accessible variant of `GET /api/v1/timeline/global`
-- **THEN** this capability's requirements MUST NOT add a guest-axis bucket; only the per-user buckets defined in the previous requirements apply
-
 ### Requirement: Integration test coverage
 
 `TimelineReadRateLimitTest` (tagged `database`, depending on the CI Postgres + Redis service containers) SHALL exist alongside the existing timeline-service tests at `backend/ktor/src/test/kotlin/id/nearyou/app/timeline/TimelineReadRateLimitTest.kt` and cover, at minimum, end-to-end against a real Postgres + Redis test environment (uses the `testApplication { application { module() } }` pattern shared with `LikeRateLimitTest`, `ReplyRateLimitTest`, `ChatRateLimitTest`):
@@ -298,4 +289,43 @@ This capability SHALL only cover authenticated callers. Guest reads of `GET /api
 #### Scenario: Test class discoverable
 - **WHEN** running `./gradlew :backend:ktor:test --tests '*TimelineReadRateLimitTest*'`
 - **THEN** the class is discovered AND every numbered scenario above corresponds to at least one `@Test` method
+
+### Requirement: Guest feed reads are capped per guest token
+
+`GET /api/v1/guest/timeline/global` SHALL enforce a rolling **hard** cap of 30 post deliveries per 1-hour sliding window per guest token. The key SHALL be `{scope:rate_timeline_rolling_guest}:{jti:<jti>}`, where `<jti>` is the UUID from the verified guest token, acquired through `RateLimiter.tryAcquireByKey`. The per-user rolling and session buckets above apply to signed-in callers only and MUST NOT be consulted for a guest.
+
+Accounting SHALL follow the signed-in order: one pre-check slot before the feed query, then `(N - 1).coerceAtLeast(0)` best-effort increments for a response of `N` posts. When the pre-check is rate limited, the route SHALL return HTTP 200 with `{ "posts": [], "upsell": { "hard": true } }` and SHALL NOT run the query. Over-admission is bounded by 9 posts for one request and by 30 concurrent reads per token, the same shape as § "Concurrent same-user request bound".
+
+The 10-posts-per-session soft cap SHALL be enforced by the endpoint's fixed single page (`guest-global-feed`), so there is no guest session bucket, `X-Session-Id` is ignored, and `upsell.soft` is never set for a guest.
+
+Every other requirement in this capability covers the three signed-in timeline routes only. In particular § "Upsell response object shape" (its `next_cursor` rule included) does not apply to the guest response, whose shape is defined in `guest-global-feed`.
+
+Without Redis the cap SHALL admit, matching the signed-in caps.
+
+#### Scenario: Cap reached
+- **GIVEN** a guest token whose bucket holds 30 entries
+- **WHEN** it reads the guest feed
+- **THEN** the response is HTTP 200 with `posts = []` and `upsell.hard = true` AND the feed query does not run
+
+#### Scenario: A full page takes ten slots
+- **GIVEN** a fresh guest token
+- **WHEN** it reads a page of 10 posts
+- **THEN** its bucket holds exactly 10 entries AND the response has no `upsell` key
+
+#### Scenario: Fourth full page in an hour is refused
+- **WHEN** a fresh guest token reads a 10-post page four times within an hour
+- **THEN** the first three responses hold posts AND the fourth has `upsell.hard = true`
+
+#### Scenario: An empty page takes one slot
+- **WHEN** a guest reads the feed and no post is eligible
+- **THEN** the bucket grows by exactly one entry
+
+#### Scenario: Tokens do not share a bucket
+- **GIVEN** one guest token at its cap
+- **WHEN** a different guest token reads the feed
+- **THEN** the response holds posts
+
+#### Scenario: Signed-in buckets are untouched
+- **WHEN** a guest reads the feed
+- **THEN** no key with scope `rate_timeline_rolling` or `rate_timeline_session` is acquired
 
