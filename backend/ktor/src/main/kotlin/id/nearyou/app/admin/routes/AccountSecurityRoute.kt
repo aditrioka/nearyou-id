@@ -5,7 +5,6 @@ import id.nearyou.app.admin.accountsecurity.AccountSecurityRepository
 import id.nearyou.app.admin.accountsecurity.Ceremony
 import id.nearyou.app.admin.accountsecurity.PasskeyCeremonies
 import id.nearyou.app.admin.accountsecurity.RemoveOutcome
-import id.nearyou.app.admin.accountsecurity.SessionActor
 import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminCsrfGate
 import id.nearyou.app.admin.auth.AdminLoginRoutes
@@ -118,8 +117,8 @@ private fun parseUuid(raw: String?): UUID? = raw?.let { runCatching { UUID.fromS
 
 private fun ApplicationCall.isHtmx(): Boolean = request.headers[AdminLoginRoutes.HX_REQUEST_HEADER] == "true"
 
-private fun ApplicationCall.sessionActor(): SessionActor? =
-    principal<AdminPrincipal>()?.let { SessionActor(it.adminId, it.sessionId, clientIp, request.headers[HttpHeaders.UserAgent]) }
+private fun ApplicationCall.sessionActor(): Actor? =
+    principal<AdminPrincipal>()?.let { Actor(it.adminId, it.sessionId, clientIp, request.headers[HttpHeaders.UserAgent]) }
 
 /** The confirm step of a registration: what the browser needs for its prompt. */
 private class PendingPasskey(val challengeId: UUID, val label: String, val optionsJson: String)

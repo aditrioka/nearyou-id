@@ -40,7 +40,7 @@
 - [x] 6.3 `AdminPasskeyLoginTest`: every `admin-login` passkey scenario incl. identical failure responses, concurrent use of one challenge, counter (and two assertions at once), synced passkey, throttle slots, cross-site posts. Repository level with its own pool (the `admin_app` test pool has 2 connections): sign-in racing a reset, password + TOTP overlapping a reset / first passkey / deactivation
 - [x] 6.4 `AdminPasskeyRequiredTest`: production / misnamed / staging environments; enumerate every gated route in production without a passkey; lifting after registration; missing, malformed and non-https origin; hand-edited flag. Extract the route walker of `AdminCacheControlTest` for it. `CsamWebhookRoutesTest`: production owner without and with a passkey
 - [x] 6.5 `AdminAccountsRouteTest`: reset (through to a new sign-in by link), sign-out-everywhere, list controls, cap, older owner session; replace the production-guard tests (seed a passkey where a production owner must act, keep the empty-name case); production create end to end. `AdminAccountRepositoryConcurrencyTest`: both new writes in `assertCannotWrite`, two owners resetting each other, no reset of the last owner
-- [x] 6.6 Update `AdminLoginRouteTest`, `AdminLoginThrottleTest`, `AdminPanelScaffoldAuthTest` (nav 19 / 18), `AdminCacheControlTest` (seven ungated routes, both providers), `AdminStaticAssetsTest`, `AdminTemplateStyleTest`
+- [x] 6.6 Update `AdminLoginRouteTest`, `AdminPanelScaffoldAuthTest` (nav 19 / 18), `AdminCacheControlTest` (seven ungated routes, both providers), `AdminTemplateStyleTest` (every table in the scroll wrapper). The throttle and asset-link checks of the new pages live in `AdminPasskeyLoginTest`
 
 ## 7. Docs
 
@@ -54,7 +54,7 @@
 ## 8. Verification and delivery
 
 - [ ] 8.1 Gate after the hub's go, on fresh containers as `main_app`: `./gradlew ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :backend:ktor:installDist -Dkotest.tags='!network' --no-daemon`
-- [ ] 8.2 Local E2E in slot B with a virtual authenticator in Chrome: register, sign in with passkey, second passkey, remove, revoke, owner reset through the new link, sign-out-everywhere, production restriction, cancelled prompt, browser without the WebAuthn JSON methods; before/after evidence outside the repo
+- [ ] 8.2 Local E2E in slot B with a virtual authenticator in Chrome: register, sign in with passkey, second passkey, remove, revoke, owner reset through the new link, sign-out-everywhere, production restriction, cancelled prompt, Back after a passkey sign-in and reload of the passkey page, both tables on a narrow window, browser without the WebAuthn JSON methods; before/after evidence outside the repo
 - [ ] 8.3 Four-lens review, at most two sub-agents at once; `Review findings applied` in the PR body
 - [ ] 8.4 Staging branch deploy in the hub's slot; smoke the page, session list and revoke with the staging smoke admin
 - [ ] 8.5 **Human-required:** the operator registers and uses a passkey on staging in their own browser, from the written steps

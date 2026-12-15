@@ -26,6 +26,8 @@ import javax.sql.DataSource
 /** Shared fixtures for the passkey suites: form posts, the pending ceremony, and the stored rows. */
 object AccountSecurityTestSupport {
     const val PAGE = "/admin/security"
+    const val LOGIN_IP = "203.0.113.25"
+    const val LOGIN_AGENT = "passkey-login-test"
 
     suspend fun HttpClient.adminPage(
         token: String?,
@@ -54,6 +56,39 @@ object AccountSecurityTestSupport {
             contentType(ContentType.Application.FormUrlEncoded)
             val csrfField = if (csrf) listOf("_csrf" to AdminAuthTestSupport.csrfFor(token)) else emptyList()
             setBody((fields.toList() + csrfField).formUrlEncode())
+        }
+
+    // The two sign-in steps.
+
+    suspend fun HttpClient.password(
+        admin: AdminAuthTestSupport.SeededAdmin,
+        password: String = admin.password,
+        totp: String = "",
+        ip: String = LOGIN_IP,
+        fetchSite: String? = null,
+    ): HttpResponse =
+        post("/admin/login") {
+            contentType(ContentType.Application.FormUrlEncoded)
+            header("CF-Connecting-IP", ip)
+            header(HttpHeaders.UserAgent, LOGIN_AGENT)
+            fetchSite?.let { header("Sec-Fetch-Site", it) }
+            setBody(listOf("email" to admin.email, "password" to password, "totp" to totp).formUrlEncode())
+        }
+
+    suspend fun HttpClient.passkey(
+        challengeId: String,
+        credential: String,
+        ip: String = LOGIN_IP,
+        fetchSite: String? = null,
+        htmx: Boolean = false,
+    ): HttpResponse =
+        post("/admin/login/passkey") {
+            contentType(ContentType.Application.FormUrlEncoded)
+            header("CF-Connecting-IP", ip)
+            header(HttpHeaders.UserAgent, LOGIN_AGENT)
+            fetchSite?.let { header("Sec-Fetch-Site", it) }
+            if (htmx) header("HX-Request", "true")
+            setBody(listOf("challenge_id" to challengeId, "credential" to credential).formUrlEncode())
         }
 
     /** The WebAuthn options and challenge id a page carries, as `admin.js` reads them. */

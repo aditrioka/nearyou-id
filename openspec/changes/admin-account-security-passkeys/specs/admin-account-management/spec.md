@@ -169,7 +169,7 @@ The system SHALL serve `GET /admin/admin-accounts` inside the `authenticate(ADMI
 
 Every state-changing account route (`POST /admin/admin-accounts`, `POST /admin/admin-accounts/{id}/reissue-enrollment`, `POST /admin/admin-accounts/{id}/deactivate`, `POST /admin/admin-accounts/{id}/reactivate`, `POST /admin/admin-accounts/{id}/role`, `POST /admin/admin-accounts/{id}/reset-sign-in`, `POST /admin/admin-accounts/{id}/revoke-sessions`) SHALL call `AdminCsrfGate.validateCsrf` first (mismatch → 403 + one `admin_csrf_violation` row, no other write), then the owner gate (`AdminRoleGate.requireOwner`; non-owner → 403, no write, no audit row), then validate input (invalid → 400-class in-band message, no write), then run the repository transaction. Inside that transaction the acting admin's row SHALL be re-read under the row lock; when the actor is no longer an active, enrolled `owner` (demoted or deactivated by a concurrent request) the write SHALL be refused with 403 and nothing written. A malformed `{id}` SHALL be a 400 with no write; an `{id}` naming no account, or naming the `system` actor, SHALL be an in-band "not found" with no write.
 
-The writes that give access (create, re-issue, reactivate, role change, reset sign-in) SHALL also be refused in-band, with no write and a message to sign in again, when the acting owner's session was created more than 15 minutes ago, so a stolen or unattended owner session cannot create a lasting way in. Deactivate and sign-out-everywhere take access away and SHALL NOT need a recent sign-in.
+The writes that give access (create, re-issue, reactivate, role change, reset sign-in) SHALL also be refused in-band, with no write and a message to sign in again, when the acting owner's session was created more than 15 minutes ago, so a stolen or unattended owner session cannot create a lasting way in. Deactivate and sign-out-everywhere take access away and SHALL NOT need a recent sign-in. Every write SHALL re-check, under the lock it takes on the accounts, that the acting owner's session is still unrevoked, and SHALL otherwise answer 403 with no write: an owner who was reset or signed out while the request was in flight can no longer act.
 
 #### Scenario: Missing CSRF token is rejected before the role gate
 
@@ -198,6 +198,12 @@ The writes that give access (create, re-issue, reactivate, role change, reset si
 
 - **WHEN** an owner posts `/admin/admin-accounts/not-a-uuid/deactivate` with a valid CSRF token
 - **THEN** the response SHALL be 400 and nothing SHALL be written
+
+#### Scenario: An owner whose session was revoked mid-request cannot write
+
+- **GIVEN** an owner request that passed the session gate and whose session is then revoked, the owner staying active
+- **WHEN** the write runs (each of create, re-issue, deactivate, reactivate, role change, reset sign-in and sign-out-everywhere; exercised at the repository level)
+- **THEN** nothing SHALL change, no audit row SHALL be written, and the outcome SHALL be the one the route answers with 403
 
 #### Scenario: An older owner session can take access away but not give it
 

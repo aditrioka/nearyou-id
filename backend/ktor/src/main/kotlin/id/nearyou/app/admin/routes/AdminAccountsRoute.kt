@@ -156,7 +156,7 @@ private suspend fun RoutingContext.gatedActor(auditLogger: AdminAuditLogger): Ac
     if (!AdminRoleGate.requireOwner(call)) return null
     // requireOwner already answered 403 for a missing principal.
     val principal = call.principal<AdminPrincipal>() ?: return null
-    return Actor(principal.adminId, call.clientIp, call.request.headers[HttpHeaders.UserAgent])
+    return Actor(principal.adminId, principal.sessionId, call.clientIp, call.request.headers[HttpHeaders.UserAgent])
 }
 
 /** True once "sign in again" has been sent: a write that gives access needs a recent sign-in. */

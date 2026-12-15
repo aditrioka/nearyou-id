@@ -73,6 +73,23 @@
         });
     });
 
+    // The sign-in page answers POST /admin/login: as a GET entry, Back and reload
+    // neither resend the password nor return to a used challenge.
+    if (document.querySelector('[data-passkey="get"]')) {
+        window.history.replaceState(null, '', '/admin/login');
+    }
+
+    // HTMX swaps no error answer, so a failed finishing post would leave the
+    // confirm button disabled and silent.
+    ['htmx:responseError', 'htmx:sendError'].forEach(function (name) {
+        document.addEventListener(name, function (evt) {
+            var status = document.querySelector('[data-passkey-status]');
+            if (status && evt.target.querySelector('[data-passkey]')) {
+                status.textContent = 'The passkey could not be registered. Reload the page and start again.';
+            }
+        });
+    });
+
     // Back/forward cache: a page restored from it never reaches the server, so
     // an admin page kept from before logout or a server-side revocation could
     // reappear. Reload every restored page; the session gate then answers it

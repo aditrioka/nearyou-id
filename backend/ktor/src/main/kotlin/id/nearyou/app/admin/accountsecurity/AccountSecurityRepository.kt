@@ -1,8 +1,10 @@
 package id.nearyou.app.admin.accountsecurity
 
+import id.nearyou.app.admin.adminaccounts.Actor
 import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminAuditLogger.AccountSecurityAction
 import id.nearyou.app.admin.auth.AdminAuditLogger.LoginFailureReason
+import id.nearyou.app.admin.auth.sessionUnrevoked
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -12,9 +14,6 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import javax.sql.DataSource
-
-/** The session making a request, with its audit context. */
-class SessionActor(val adminId: UUID, val sessionId: UUID, val ip: String, val userAgent: String?)
 
 /**
  * Passkeys, WebAuthn challenges and own sessions of one admin
@@ -222,7 +221,7 @@ class AccountSecurityRepository(
      * credential id is already registered.
      */
     fun addPasskey(
-        actor: SessionActor,
+        actor: Actor,
         label: String,
         passkey: NewPasskey,
     ): Boolean =
@@ -237,7 +236,7 @@ class AccountSecurityRepository(
                         RETURNING id
                         """.trimIndent(),
                     ).use { ps ->
-                        ps.setObject(1, actor.adminId)
+                        ps.setObject(1, actor.id)
                         ps.setBytes(2, passkey.credentialId)
                         ps.setBytes(3, passkey.publicKey)
                         ps.setLong(4, passkey.signCount)
@@ -247,7 +246,7 @@ class AccountSecurityRepository(
                             rs.getObject(1, UUID::class.java)
                         }
                     }
-                syncEnrolledFlag(conn, actor.adminId)
+                syncEnrolledFlag(conn, actor.id)
                 val after =
                     buildJsonObject {
                         put("label", label)
@@ -263,7 +262,7 @@ class AccountSecurityRepository(
 
     /** Remove an own passkey and end the other sessions, one of which it may have opened. */
     fun removePasskey(
-        actor: SessionActor,
+        actor: Actor,
         id: UUID,
         passkeyRequired: Boolean,
     ): RemoveOutcome =
@@ -271,7 +270,7 @@ class AccountSecurityRepository(
             if (!lockActor(conn, actor)) return@inTransaction RemoveOutcome.NOT_FOUND
             val labels =
                 conn.prepareStatement("SELECT id, device_label FROM admin_webauthn_credentials WHERE admin_id = ?").use { ps ->
-                    ps.setObject(1, actor.adminId)
+                    ps.setObject(1, actor.id)
                     ps.executeQuery().use { rs ->
                         buildMap { while (rs.next()) put(rs.getObject("id", UUID::class.java), rs.getString("device_label").orEmpty()) }
                     }
@@ -282,7 +281,7 @@ class AccountSecurityRepository(
                 ps.setObject(1, id)
                 ps.executeUpdate()
             }
-            syncEnrolledFlag(conn, actor.adminId)
+            syncEnrolledFlag(conn, actor.id)
             val before = buildJsonObject { put("label", label) }
             val after = buildJsonObject { put("sessions_revoked", revokeOtherSessions(conn, actor)) }
             audit(conn, AccountSecurityAction.PASSKEY_REMOVED, actor, id, before, after)
@@ -291,7 +290,7 @@ class AccountSecurityRepository(
 
     /** End another live session of the same admin. False when there is no such live session. */
     fun revokeSession(
-        actor: SessionActor,
+        actor: Actor,
         id: UUID,
         idleTimeout: Duration,
     ): Boolean =
@@ -302,7 +301,7 @@ class AccountSecurityRepository(
                     "UPDATE admin_sessions SET revoked_at = NOW() WHERE id = ? AND admin_id = ? AND $LIVE",
                 ).use { ps ->
                     ps.setObject(1, id)
-                    ps.setObject(2, actor.adminId)
+                    ps.setObject(2, actor.id)
                     ps.setLong(3, idleTimeout.seconds)
                     ps.executeUpdate()
                 }
@@ -319,14 +318,8 @@ class AccountSecurityRepository(
      */
     private fun lockActor(
         conn: Connection,
-        actor: SessionActor,
-    ): Boolean =
-        lockActiveAdmin(conn, actor.adminId) != null &&
-            conn.prepareStatement("SELECT 1 FROM admin_sessions WHERE id = ? AND admin_id = ? AND revoked_at IS NULL").use { ps ->
-                ps.setObject(1, actor.sessionId)
-                ps.setObject(2, actor.adminId)
-                ps.executeQuery().use { it.next() }
-            }
+        actor: Actor,
+    ): Boolean = lockActiveAdmin(conn, actor.id) != null && sessionUnrevoked(conn, actor.sessionId, actor.id)
 
     /** The password hash of the locked row, or null when there is no such active admin. */
     private fun lockActiveAdmin(
@@ -357,12 +350,12 @@ class AccountSecurityRepository(
 
     private fun revokeOtherSessions(
         conn: Connection,
-        actor: SessionActor,
+        actor: Actor,
     ): Int =
         conn.prepareStatement(
             "UPDATE admin_sessions SET revoked_at = NOW() WHERE admin_id = ? AND id <> ? AND revoked_at IS NULL",
         ).use { ps ->
-            ps.setObject(1, actor.adminId)
+            ps.setObject(1, actor.id)
             ps.setObject(2, actor.sessionId)
             ps.executeUpdate()
         }
@@ -370,11 +363,11 @@ class AccountSecurityRepository(
     private fun audit(
         conn: Connection,
         action: AccountSecurityAction,
-        actor: SessionActor,
+        actor: Actor,
         targetId: UUID,
         before: JsonObject?,
         after: JsonObject?,
-    ) = auditLogger.logAccountSecurityAction(conn, action, actor.adminId, targetId, before, after, actor.ip, actor.userAgent)
+    ) = auditLogger.logAccountSecurityAction(conn, action, actor.id, targetId, before, after, actor.ip, actor.userAgent)
 
     /** Commits whatever [block] returns: a refusal returns before its first write. */
     private fun <T> inTransaction(block: (Connection) -> T): T =

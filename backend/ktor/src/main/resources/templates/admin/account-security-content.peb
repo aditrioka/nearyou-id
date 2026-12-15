@@ -21,6 +21,7 @@
         {% if passkeys is empty %}
         <p class="empty-state">No passkey yet</p>
         {% else %}
+        <div class="tbl-wrap">
         <table class="tbl">
             <thead><tr><th>Name</th><th class="col-ts">Added</th><th class="col-ts">Last used</th><th></th></tr></thead>
             <tbody>
@@ -41,6 +42,7 @@
             {% endfor %}
             </tbody>
         </table>
+        </div>
         {% endif %}
         {% if pending is not null %}
         <form class="filters" action="/admin/security/passkeys" method="POST"
@@ -59,7 +61,7 @@
             <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
             <label class="field">
                 <span>Name</span>
-                <input type="text" name="label" maxlength="{{ labelMax }}" pattern=".*\S.*" placeholder="Work laptop" required>
+                <input type="text" name="label" maxlength="{{ labelMax }}" pattern="(?=.*\S)\P{Cc}+" title="1 to {{ labelMax }} characters, no tabs" placeholder="Work laptop" required>
             </label>
             <button type="submit" class="btn tonal">{{ icon("add") }}Register passkey</button>
         </form>
@@ -71,6 +73,7 @@
     </div>
     <div class="cardlet">
         <h4>{{ icon("devices") }}Active sessions</h4>
+        <div class="tbl-wrap">
         <table class="tbl">
             <thead><tr><th class="col-ts">Started</th><th>IP</th><th>Browser</th><th></th></tr></thead>
             <tbody>
@@ -93,6 +96,7 @@
             {% endfor %}
             </tbody>
         </table>
+        </div>
         <p class="note">A session ends after {{ idleMinutes }} minutes without activity and at most 8 hours after sign-in. Do not recognise one? Revoke it and tell an owner.</p>
     </div>
 </div>

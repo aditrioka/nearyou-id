@@ -4,6 +4,10 @@ import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.account.awaitWaiterOn
+import id.nearyou.app.account.backendPid
+import id.nearyou.app.account.inBackground
+import id.nearyou.app.account.otherSession
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.PAGE
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.adminPage
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.adminPost
@@ -11,6 +15,9 @@ import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.challenge
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.enrolled
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.finishRegistration
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.id64
+import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.passkey
+import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.password
+import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.pendingIn
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.register
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.run
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.seedPasskey
@@ -18,6 +25,7 @@ import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.single
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.startRegistration
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.storedPasskeys
 import id.nearyou.app.admin.accountsecurity.SoftwarePasskey.Companion.b64
+import id.nearyou.app.admin.adminaccounts.Actor
 import id.nearyou.app.admin.adminaccounts.AdminAccountTestSupport
 import id.nearyou.app.admin.auth.AdminAppRole
 import id.nearyou.app.admin.auth.AdminAuditLogger
@@ -219,7 +227,10 @@ class AccountSecurityRouteTest : StringSpec({
         val token = session(seededAdmin.id)
         AdminAuthTestSupport.withAdminApp(ds) { client ->
             val existing = client.register(token)
-            val pending = client.startRegistration(token, "Phone")
+            val page = client.adminPost("$PAGE/passkeys/challenge", token, "label" to "Phone").bodyAsText()
+            // What admin.js finds the button, its status line and the answer field by.
+            listOf("data-passkey=\"create\"", "data-passkey-status", "name=\"credential\"").forEach { page shouldContain it }
+            val pending = pendingIn(page)
             val options = pending.options
             options["rp"]!!.jsonObject["id"]!!.jsonPrimitive.content shouldBe "localhost"
             options["user"]!!.jsonObject["id"]!!.jsonPrimitive.content shouldBe AesGcmCipher.adminUuidAsBytes(seededAdmin.id).b64()
@@ -380,7 +391,8 @@ class AccountSecurityRouteTest : StringSpec({
         val token = session(a)
         val other = session(a)
         AdminAuthTestSupport.withAdminApp(ds) { client ->
-            client.adminPost("$PAGE/passkeys/$first/remove", token).bodyAsText() shouldContain "Passkey removed"
+            client.adminPost("$PAGE/passkeys/$first/remove", token, clientIp = "203.0.113.5", userAgent = "Test/1")
+                .bodyAsText() shouldContain "Passkey removed"
             client.adminPage(token).status shouldBe HttpStatusCode.OK
         }
         storedPasskeys(ds, a).map { it.id } shouldContainExactly listOf(second)
@@ -388,16 +400,22 @@ class AccountSecurityRouteTest : StringSpec({
         revoked(other) shouldBe true
         val audit = AdminAccountTestSupport.auditRowsFor(ds, first).single()
         audit.actionType shouldBe "admin_passkey_removed"
+        audit.ip shouldBe "203.0.113.5"
+        audit.userAgent shouldBe "Test/1"
         audit.beforeState.shouldNotBeNull() shouldContain "First"
         audit.afterState.shouldNotBeNull() shouldContain "\"sessions_revoked\": 1"
     }
 
-    "removing the last passkey clears the flag where passkeys are optional" {
-        val a = admin()
+    "removing the last passkey returns the account to password + TOTP where passkeys are optional" {
+        val account = AdminAuthTestSupport.seedAdmin(ds).also { seeded += it.id }
+        val a = account.id
         val key = seedPasskey(ds, a)
         val token = session(a)
         AdminAuthTestSupport.withAdminApp(ds, environmentName = "staging", webauthnOrigin = "https://api-staging.nearyou.id") { client ->
             client.adminPost("$PAGE/passkeys/$key/remove", token).bodyAsText() shouldContain "Passkey removed"
+            val signIn = client.password(account, totp = AdminAuthTestSupport.currentTotpCode(account.totpSecret!!))
+            signIn.status shouldBe HttpStatusCode.SeeOther
+            AdminAuthTestSupport.parseSessionCookieValue(signIn.headers.getAll(HttpHeaders.SetCookie).orEmpty()).shouldNotBeNull()
         }
         storedPasskeys(ds, a).shouldBeEmpty()
         enrolled(ds, a) shouldBe false
@@ -424,7 +442,7 @@ class AccountSecurityRouteTest : StringSpec({
             repeat(10) {
                 val a = admin()
                 val keys = listOf(seedPasskey(ds, a), seedPasskey(ds, a))
-                val actor = SessionActor(a, sessionId(session(a)), "127.0.0.1", null)
+                val actor = Actor(a, sessionId(session(a)), "127.0.0.1", null)
                 val barrier = CyclicBarrier(2)
                 val outcomes =
                     keys.map { key ->
@@ -473,7 +491,14 @@ class AccountSecurityRouteTest : StringSpec({
         val other = session(a)
         AdminAuthTestSupport.withAdminApp(ds) { client ->
             // A plain form post redirects back to the page; repeating it finds nothing live.
-            val res = client.adminPost("$PAGE/sessions/${sessionId(other)}/revoke", token, htmx = false)
+            val res =
+                client.adminPost(
+                    "$PAGE/sessions/${sessionId(other)}/revoke",
+                    token,
+                    htmx = false,
+                    clientIp = "203.0.113.5",
+                    userAgent = "Test/1",
+                )
             res.status shouldBe HttpStatusCode.SeeOther
             res.headers[HttpHeaders.Location] shouldBe PAGE
             client.adminPage(other).headers[HttpHeaders.Location] shouldBe "/admin/login"
@@ -484,6 +509,8 @@ class AccountSecurityRouteTest : StringSpec({
         audit.actionType shouldBe "admin_session_revoked"
         audit.targetType shouldBe "admin_session"
         audit.adminId shouldBe a
+        audit.ip shouldBe "203.0.113.5"
+        audit.userAgent shouldBe "Test/1"
     }
 
     // ---- The request outlives its session ----------------------------------
@@ -491,22 +518,47 @@ class AccountSecurityRouteTest : StringSpec({
     "a session revoked or an admin deactivated after the gate writes nothing" {
         val repo = AccountSecurityRepository(AdminAppRole.dataSource, AdminAuditLogger(AdminAppRole.dataSource))
         for (ending in listOf(
-            "UPDATE admin_sessions SET revoked_at = NOW() WHERE admin_id = ?",
-            "UPDATE admin_users SET is_active = FALSE WHERE id = ?",
+            "UPDATE admin_sessions SET revoked_at = NOW() WHERE id = ?",
+            "UPDATE admin_users SET is_active = FALSE WHERE id = (SELECT admin_id FROM admin_sessions WHERE id = ?)",
         )) {
             val a = admin()
             val key = seedPasskey(ds, a)
-            val actor = SessionActor(a, sessionId(session(a)), "127.0.0.1", null)
-            val other = sessionId(session(a))
-            ds.run(ending, a)
+            val actor = Actor(a, sessionId(session(a)), "127.0.0.1", null)
+            val otherToken = session(a)
+            val other = sessionId(otherToken)
+            ds.run(ending, actor.sessionId)
             withClue(ending) {
                 repo.addPasskey(actor, "Late", NewPasskey(byteArrayOf(1, 2, 3), byteArrayOf(0), 0)) shouldBe false
                 repo.removePasskey(actor, key, passkeyRequired = false) shouldBe RemoveOutcome.NOT_FOUND
                 repo.revokeSession(actor, other, java.time.Duration.ofMinutes(30)) shouldBe false
+                revoked(otherToken) shouldBe false
                 storedPasskeys(ds, a).map { it.id } shouldContainExactly listOf(key)
                 actions(a).shouldBeEmpty()
             }
         }
+    }
+
+    "a registration that waits for a reset to commit sees its session revoked" {
+        val repo = AccountSecurityRepository(ds, AdminAuditLogger(ds))
+        val a = admin()
+        val actor = Actor(a, sessionId(session(a)), "127.0.0.1", null)
+        ds.otherSession().use { writer ->
+            for (sql in listOf(
+                "SELECT 1 FROM admin_users WHERE id = ? FOR NO KEY UPDATE",
+                "UPDATE admin_sessions SET revoked_at = NOW() WHERE admin_id = ?",
+            )) {
+                writer.prepareStatement(sql).use {
+                    it.setObject(1, a)
+                    it.execute()
+                }
+            }
+            val added = inBackground { repo.addPasskey(actor, "Late", NewPasskey(byteArrayOf(1, 2, 3), byteArrayOf(0), 0)) }
+            writer.awaitWaiterOn(writer.backendPid())
+            writer.commit()
+            added.get(10, TimeUnit.SECONDS) shouldBe false
+        }
+        storedPasskeys(ds, a).shouldBeEmpty()
+        actions(a).shouldBeEmpty()
     }
 
     // ---- Relying party -----------------------------------------------------
@@ -558,8 +610,9 @@ class AccountSecurityRouteTest : StringSpec({
         revoked(other) shouldBe false
     }
 
-    "nothing from a registration reaches the logs or the audit log" {
-        val a = admin()
+    "nothing from a registration or a sign-in reaches the logs or the audit log" {
+        val account = AdminAuthTestSupport.seedAdmin(ds).also { seeded += it.id }
+        val a = account.id
         val token = session(a)
         val passkey = SoftwarePasskey()
         val rootLogger = LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME) as ch.qos.logback.classic.Logger
@@ -582,8 +635,16 @@ class AccountSecurityRouteTest : StringSpec({
                 val repeated = client.startRegistration(token)
                 val again = passkey.registrationJson(repeated.challenge)
                 client.finishRegistration(token, repeated.challengeId, again).bodyAsText() shouldContain "could not be registered"
-                secrets += listOf(bad, good, again)
-                secrets += listOf(refused, accepted, repeated).flatMap { listOf(it.challenge.b64(), it.challenge.toHexString()) }
+                val failed = pendingIn(client.password(account).bodyAsText())
+                val badSignIn = passkey.assertionJson(failed.challenge, breakSignature = true)
+                client.passkey(failed.challengeId, badSignIn).status shouldBe HttpStatusCode.OK
+                val signedIn = pendingIn(client.password(account).bodyAsText())
+                val goodSignIn = passkey.assertionJson(signedIn.challenge)
+                client.passkey(signedIn.challengeId, goodSignIn).status shouldBe HttpStatusCode.SeeOther
+                secrets += listOf(bad, good, again, badSignIn, goodSignIn)
+                secrets +=
+                    listOf(refused, accepted, repeated, failed, signedIn)
+                        .flatMap { listOf(it.challenge.b64(), it.challenge.toHexString()) }
             }
         } finally {
             rootLogger.detachAppender(appender)
@@ -593,8 +654,9 @@ class AccountSecurityRouteTest : StringSpec({
         val lines = appender.list.map { "${it.formattedMessage} ${it.throwableProxy?.message.orEmpty()}" }
         // The refusal was logged, so the capture was live.
         lines.any { "event=admin_passkey_rejected" in it } shouldBe true
+        // Registered, two password steps, one failed and one completed sign-in.
         val audit = AdminAuthTestSupport.latestAuditRows(ds, a).map { it.toString() }
-        audit shouldHaveSize 1
+        audit shouldHaveSize 5
         for (secret in secrets) (lines + audit).firstOrNull { secret in it }.shouldBeNull()
     }
 

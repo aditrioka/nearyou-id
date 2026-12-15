@@ -127,6 +127,23 @@ class SessionRepository(
 }
 
 /**
+ * Whether the session behind a request is still unrevoked. For writes that already
+ * hold the admin's row lock; every revocation except the admin's own Logout takes
+ * that lock too. Run it as its own statement after the lock, so it sees what the
+ * wait let through.
+ */
+internal fun sessionUnrevoked(
+    conn: Connection,
+    sessionId: UUID,
+    adminId: UUID,
+): Boolean =
+    conn.prepareStatement("SELECT 1 FROM admin_sessions WHERE id = ? AND admin_id = ? AND revoked_at IS NULL").use { ps ->
+        ps.setObject(1, sessionId)
+        ps.setObject(2, adminId)
+        ps.executeQuery().use { it.next() }
+    }
+
+/**
  * Row shape returned by [SessionRepository.findBySessionHash]. Caller
  * applies the active-session predicate (revoked/expires/idle) at the
  * application layer rather than in the SQL.

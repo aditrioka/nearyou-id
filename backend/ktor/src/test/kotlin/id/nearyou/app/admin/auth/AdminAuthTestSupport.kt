@@ -263,7 +263,7 @@ object AdminAuthTestSupport {
         dataSource.connection.use { conn ->
             conn.prepareStatement(
                 """
-                SELECT action_type, target_type, reason, before_state::text AS bs,
+                SELECT action_type, target_type, target_id, reason, before_state::text AS bs,
                        after_state::text AS afs, ip, user_agent
                   FROM admin_actions_log WHERE admin_id = ? ORDER BY created_at DESC
                 """.trimIndent(),
@@ -276,6 +276,7 @@ object AdminAuthTestSupport {
                                 AuditSnapshot(
                                     actionType = rs.getString("action_type"),
                                     targetType = rs.getString("target_type"),
+                                    targetId = rs.getString("target_id"),
                                     reason = rs.getString("reason"),
                                     beforeState = rs.getString("bs"),
                                     afterState = rs.getString("afs"),
@@ -485,6 +486,7 @@ object AdminAuthTestSupport {
     data class AuditSnapshot(
         val actionType: String,
         val targetType: String?,
+        val targetId: String?,
         val reason: String?,
         val beforeState: String?,
         val afterState: String?,

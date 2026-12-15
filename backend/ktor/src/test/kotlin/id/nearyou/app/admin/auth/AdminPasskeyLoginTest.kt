@@ -10,15 +10,19 @@ import id.nearyou.app.account.backendPid
 import id.nearyou.app.account.inBackground
 import id.nearyou.app.account.otherSession
 import id.nearyou.app.admin.accountsecurity.AccountSecurityRepository
+import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.Pending
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.challenges
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.id64
+import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.passkey
+import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.password
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.pendingIn
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.register
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.run
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.seedPasskey
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.single
 import id.nearyou.app.admin.accountsecurity.AccountSecurityTestSupport.storedPasskeys
+import id.nearyou.app.admin.accountsecurity.Ceremony
 import id.nearyou.app.admin.accountsecurity.PasskeyCeremonies
 import id.nearyou.app.admin.accountsecurity.RelyingParty
 import id.nearyou.app.admin.accountsecurity.SignInOutcome
@@ -49,16 +53,11 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.HttpClient
-import io.ktor.client.request.header
-import io.ktor.client.request.post
-import io.ktor.client.request.setBody
+import io.ktor.client.request.get
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
-import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.contentType
-import io.ktor.http.formUrlEncode
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -99,38 +98,11 @@ class AdminPasskeyLoginTest : StringSpec({
     val accounts = AdminAccountRepository(ds, AdminAuditLogger(ds), AdminAccountActionRateLimiter(ds))
 
     /** A fresh owner acting on another account. */
-    fun owner(): Actor = Actor(AdminAuthTestSupport.seedAdmin(ds, role = "owner").id.also { seeded += it }, IP, AGENT)
-
-    suspend fun HttpClient.password(
-        admin: AdminAuthTestSupport.SeededAdmin,
-        password: String = admin.password,
-        totp: String = "",
-        ip: String = IP,
-        fetchSite: String? = null,
-    ): HttpResponse =
-        post("/admin/login") {
-            contentType(ContentType.Application.FormUrlEncoded)
-            header("CF-Connecting-IP", ip)
-            header(HttpHeaders.UserAgent, AGENT)
-            fetchSite?.let { header("Sec-Fetch-Site", it) }
-            setBody(listOf("email" to admin.email, "password" to password, "totp" to totp).formUrlEncode())
-        }
-
-    suspend fun HttpClient.passkey(
-        challengeId: String,
-        credential: String,
-        ip: String = IP,
-        fetchSite: String? = null,
-        htmx: Boolean = false,
-    ): HttpResponse =
-        post("/admin/login/passkey") {
-            contentType(ContentType.Application.FormUrlEncoded)
-            header("CF-Connecting-IP", ip)
-            header(HttpHeaders.UserAgent, AGENT)
-            fetchSite?.let { header("Sec-Fetch-Site", it) }
-            if (htmx) header("HX-Request", "true")
-            setBody(listOf("challenge_id" to challengeId, "credential" to credential).formUrlEncode())
-        }
+    fun owner(): Actor {
+        val id = AdminAuthTestSupport.seedAdmin(ds, role = "owner").id.also { seeded += it }
+        val session = AdminAuthTestSupport.sessionByTokenHash(ds, AdminAuthTestSupport.seedSession(ds, id))!!.id
+        return Actor(id, session, IP, AGENT)
+    }
 
     /** The correct password, and the challenge its response carries. */
     suspend fun HttpClient.begin(admin: AdminAuthTestSupport.SeededAdmin): Pending = pendingIn(password(admin).bodyAsText())
@@ -188,7 +160,14 @@ class AdminPasskeyLoginTest : StringSpec({
             res.sessionCookie().shouldBeNull()
             val body = res.bodyAsText()
             body shouldContain "action=\"/admin/login/passkey\""
-            body shouldContain AdminAuthTestSupport.ADMIN_JS_TAG
+            Regex("/admin/static/[^\"]*").findAll(body).map { it.value }.toSet() shouldBe AdminAuthTestSupport.ASSET_URLS.values.toSet()
+            // The button and its status line, and the admin.js hooks that drive both passkey pages.
+            body shouldContain "data-passkey=\"get\""
+            body shouldContain "data-passkey-status"
+            val js = client.get("/admin/static/admin.js").bodyAsText()
+            js shouldContain "closest('[data-passkey]')"
+            js shouldContain "dataset.passkey === 'create'"
+            js shouldContain "querySelector('[data-passkey-status]')"
             AdminAuthTestSupport.INLINE_SCRIPT_TAG.containsMatchIn(body) shouldBe false
             body shouldNotContain " style="
             val options = pendingIn(body).options
@@ -259,10 +238,25 @@ class AdminPasskeyLoginTest : StringSpec({
                 )
             for ((clue, respond) in altered) {
                 val pending = client.begin(admin)
-                withClue(clue) { client.passkey(pending.challengeId, respond(pending.challenge)).shouldBeRefused() }
+                withClue(clue) {
+                    client.passkey(pending.challengeId, respond(pending.challenge)).shouldBeRefused()
+                    // The failed attempt used the challenge up: the genuine response comes too late.
+                    client.passkey(pending.challengeId, device.assertionJson(pending.challenge, counter = 2)).shouldBeRefused()
+                }
             }
         }
         sessions(admin) shouldBe 1
+    }
+
+    "a challenge issued for a registration does not sign in" {
+        val device = SoftwarePasskey()
+        val admin = passkeyAdmin(device)
+        val challenge = PasskeyCeremonies.newChallenge()
+        val id = AccountSecurityRepository(ds, AdminAuditLogger(ds)).issueChallenge(admin.id, Ceremony.REGISTRATION, challenge)
+        AdminAuthTestSupport.withAdminApp(ds) { client ->
+            client.passkey(id.toString(), device.assertionJson(challenge)).shouldBeRefused()
+        }
+        sessions(admin) shouldBe 0
     }
 
     "a user handle must name the admin when there is one" {
@@ -572,19 +566,85 @@ class AdminPasskeyLoginTest : StringSpec({
         }
     }
 
+    "a sign-in whose account changed under it answers the generic error" {
+        val admin = admin()
+        AdminAuthTestSupport.withAdminApp(ds) { client ->
+            ds.otherSession().use { writer ->
+                writer.prepareStatement("UPDATE admin_users SET password_hash = 'another' WHERE id = ?").use {
+                    it.setObject(1, admin.id)
+                    it.executeUpdate()
+                }
+                // The route reads and verifies the old hash, then waits for the row.
+                val response = inBackground { client.password(admin, totp = AdminAuthTestSupport.currentTotpCode(admin.totpSecret!!)) }
+                writer.awaitWaiterOn(writer.backendPid())
+                writer.commit()
+                with(response.get(10, TimeUnit.SECONDS)) {
+                    status shouldBe HttpStatusCode.OK
+                    bodyAsText() shouldContain AdminLoginRoutes.GENERIC_ERROR_MESSAGE
+                    sessionCookie().shouldBeNull()
+                }
+            }
+        }
+        sessions(admin) shouldBe 0
+    }
+
     val ceremonies = PasskeyCeremonies(RelyingParty(SoftwarePasskey.ORIGIN, SoftwarePasskey.RP_ID))
 
-    "a sign-in racing an owner's reset leaves no live session" {
-        val withPasskey = { admin: UUID, device: SoftwarePasskey ->
-            val challenge = PasskeyCeremonies.newChallenge()
-            val assertion = device.assertionJson(challenge)
-            repo.signInWithPasskey(
-                admin,
-                device.credentialId,
-                verify = { ceremonies.verifyAssertion(assertion, challenge, admin, it) },
-                insertSession(admin),
+    val withPasskey = { admin: UUID, device: SoftwarePasskey ->
+        val challenge = PasskeyCeremonies.newChallenge()
+        val assertion = device.assertionJson(challenge)
+        repo.signInWithPasskey(
+            admin,
+            device.credentialId,
+            verify = { ceremonies.verifyAssertion(assertion, challenge, admin, it) },
+            insertSession(admin),
+        )
+    }
+
+    "a passkey sign-in waiting for the account sees the passkey removed or the admin deactivated" {
+        val changes =
+            mapOf(
+                "DELETE FROM admin_webauthn_credentials WHERE admin_id = ?" to LoginFailureReason.PASSKEY_FAILED,
+                "UPDATE admin_users SET is_active = FALSE WHERE id = ?" to LoginFailureReason.INACTIVE_ADMIN,
             )
+        for ((change, reason) in changes) {
+            withClue(change) {
+                val device = SoftwarePasskey()
+                val admin = passkeyAdmin(device)
+                ds.otherSession().use { writer ->
+                    for (sql in listOf("SELECT 1 FROM admin_users WHERE id = ? FOR NO KEY UPDATE", change)) {
+                        writer.prepareStatement(sql).use {
+                            it.setObject(1, admin.id)
+                            it.execute()
+                        }
+                    }
+                    val signIn = inBackground { withPasskey(admin.id, device) }
+                    writer.awaitWaiterOn(writer.backendPid())
+                    writer.commit()
+                    signIn.get(10, TimeUnit.SECONDS).shouldBeInstanceOf<SignInOutcome.Refused>().reason shouldBe reason
+                }
+                sessions(admin) shouldBe 0
+            }
         }
+    }
+
+    "one challenge can be claimed once, also by two requests at the same time" {
+        val admin = admin()
+        repeat(RACE_RUNS) { run ->
+            val id = repo.issueChallenge(admin.id, Ceremony.AUTHENTICATION, PasskeyCeremonies.newChallenge())
+            val barrier = CyclicBarrier(2)
+            val claims =
+                List(2) {
+                    inBackground {
+                        barrier.await(10, TimeUnit.SECONDS)
+                        repo.claimChallenge(id, Ceremony.AUTHENTICATION)
+                    }
+                }.map { it.get(10, TimeUnit.SECONDS) }
+            withClue("run $run") { claims.count { it != null } shouldBe 1 }
+        }
+    }
+
+    "a sign-in racing an owner's reset leaves no live session" {
         val withTotp = { admin: UUID, _: SoftwarePasskey ->
             repo.signInWithTotp(admin, ds.single("SELECT password_hash FROM admin_users WHERE id = ?", admin), insertSession(admin))
         }
@@ -640,9 +700,9 @@ class AdminPasskeyLoginTest : StringSpec({
     }
 }) {
     private companion object {
-        const val IP = "203.0.113.25"
+        const val IP = AccountSecurityTestSupport.LOGIN_IP
         const val OTHER_IP = "198.51.100.25"
-        const val AGENT = "passkey-login-test"
+        const val AGENT = AccountSecurityTestSupport.LOGIN_AGENT
         const val RACE_RUNS = 5
 
         fun HttpResponse.sessionCookie(): String? =

@@ -58,7 +58,7 @@ data class RelyingParty(
                 } catch (_: URISyntaxException) {
                     return null
                 }
-            val host = uri.host ?: return null
+            val host = uri.host?.lowercase() ?: return null
             val schemeAllowed = uri.scheme == "https" || (allowHttp && uri.scheme == "http")
             val port = if (uri.port == -1) "" else ":${uri.port}"
             // Rebuilding the origin rejects a path, query, user info or upper case.

@@ -4,6 +4,7 @@ import id.nearyou.app.admin.SuspensionUnbanWorker
 import id.nearyou.app.admin.auth.AdminAuditLogger
 import id.nearyou.app.admin.auth.AdminAuditLogger.AdminAccountAction
 import id.nearyou.app.admin.auth.AdminRoleGate
+import id.nearyou.app.admin.auth.sessionUnrevoked
 import id.nearyou.app.admin.ratelimit.AdminAccountActionRateLimiter
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -33,11 +34,13 @@ import javax.sql.DataSource
  * when two last owners step down together the second sees one owner and gets the
  * in-band last-owner refusal; when two owners demote each other the second fails
  * the actor re-check (403). `NO KEY UPDATE` still conflicts with itself but not
- * with the `KEY SHARE` lock a foreign-key insert takes, so a concurrent login
- * session or audit row for a locked owner does not wait on it. A pending (unenrolled)
+ * with the `KEY SHARE` lock a foreign-key insert takes, so a concurrent audit row
+ * for a locked owner does not wait on it; a sign-in does wait, because it takes the
+ * same lock (`AccountSecurityRepository`). A pending (unenrolled)
  * owner cannot sign in, so it never counts toward the last-owner guard. The acting
- * owner is re-checked under the lock, so a request already past the route's role
- * gate cannot act after its owner was demoted or deactivated.
+ * owner and their session are re-checked under the lock, so a request already past
+ * the route's role gate cannot act after its owner was demoted, deactivated, reset or
+ * signed out.
  *
  * `password_hash`, `totp_secret_encrypted` and `enrollment_token_hash` are never
  * selected by a read here (the enrollment lookup filters on the hash, it does not
@@ -117,7 +120,7 @@ class AdminAccountRepository(
     ): CreateOutcome =
         inTransaction { conn ->
             val locked = lockAccounts(conn, actor.id, actor.id)
-            if (!locked.actorIsActiveOwner(actor.id)) return@inTransaction CreateOutcome.ActorNotOwner
+            if (!locked.actorMayWrite(conn, actor)) return@inTransaction CreateOutcome.ActorNotOwner
             if (emailTaken(conn, email)) return@inTransaction CreateOutcome.DuplicateEmail
             if (rateLimiter.isAtOrOverCap(conn, actor.id)) return@inTransaction CreateOutcome.RateLimited
             val (id, expiresAt) =
@@ -389,7 +392,7 @@ class AdminAccountRepository(
         inTransaction { conn ->
             if (targetId == SuspensionUnbanWorker.SYSTEM_ACTOR_ID) return@inTransaction MutationOutcome.NotFound
             val locked = lockAccounts(conn, targetId, actor.id)
-            if (!locked.actorIsActiveOwner(actor.id)) return@inTransaction MutationOutcome.ActorNotOwner
+            if (!locked.actorMayWrite(conn, actor)) return@inTransaction MutationOutcome.ActorNotOwner
             val target = locked.firstOrNull { it.id == targetId } ?: return@inTransaction MutationOutcome.NotFound
             val outcome = block(conn, target, locked.count { it.isSignInOwner })
             if (outcome is MutationOutcome.Applied) Commit(outcome) else outcome
@@ -460,7 +463,10 @@ class AdminAccountRepository(
             }
         }
 
-    private fun List<LockedAccount>.actorIsActiveOwner(actorId: UUID): Boolean = any { it.id == actorId && it.isSignInOwner }
+    private fun List<LockedAccount>.actorMayWrite(
+        conn: Connection,
+        actor: Actor,
+    ): Boolean = any { it.id == actor.id && it.isSignInOwner } && sessionUnrevoked(conn, actor.sessionId, actor.id)
 
     private fun emailTaken(
         conn: Connection,
@@ -569,8 +575,8 @@ class AdminAccountRepository(
     }
 }
 
-/** The acting owner of a write, with the request's audit context. */
-class Actor(val id: UUID, val ip: String, val userAgent: String?)
+/** The admin behind a write and the session it came through, with the request's audit context. */
+class Actor(val id: UUID, val sessionId: UUID, val ip: String, val userAgent: String?)
 
 data class AdminAccountRow(
     val id: UUID,

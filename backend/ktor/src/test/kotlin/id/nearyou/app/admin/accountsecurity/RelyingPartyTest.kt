@@ -29,6 +29,7 @@ class RelyingPartyTest : StringSpec({
             "http://admin.nearyou.id",
             "https://admin.nearyou.id/",
             "https://admin.nearyou.id/admin",
+            "https://Admin.NearYou.id",
             "https://user@admin.nearyou.id",
             "https://admin.nearyou.id?x=1",
             "admin.nearyou.id",
