@@ -28,7 +28,7 @@ Feature specs from the user's perspective. Schemas/algorithms/implementation: `0
 
 **Primary buttons** (user-facing): Android "Masuk dengan Google" (via Android Credential Manager); iOS "Masuk dengan Apple" (mandatory per App Store policy).
 
-**UX**: first app open then Global tab (read-only, no login); login wall on switching to Nearby/Following or any write action. Emulator/rooted detection then "Aplikasi tidak dapat digunakan di perangkat ini" (user-facing) + fallback manual review link.
+**UX**: first app open then Global tab (read-only, no login); login wall on switching to Nearby/Following, opening a post or profile, search, or any write action. Emulator/rooted detection then "Aplikasi tidak dapat digunakan di perangkat ini" (user-facing) + fallback manual review link.
 
 > JWT strategy, session management, refresh token rotation: `05-Implementation.md`. Device attestation & anti-spam: `06-Security-Privacy.md`.
 
@@ -169,7 +169,9 @@ Posts from all of Indonesia, chronological, no location filter; city name shown 
 - Global is the entry point; Nearby and Following are home
 - Guests: Global only, read-only, no login, capped 10 posts/session soft + 30/hour hard
 
-**Status (2026-04):** authenticated `GET /api/v1/timeline/global` shipped via `global-timeline-with-region-polygons` (V11 schema + trigger, V12 552-row OSM polygon seed) — chronological feed with per-post `city_name` populated by the `posts_set_city_tg` trigger. Guest read-only access + the session/hour caps stay deferred: they need Redis-backed rate-limit infrastructure (Phase 1 item 24) and ship with that change.
+**Status (2026-04):** authenticated `GET /api/v1/timeline/global` shipped via `global-timeline-with-region-polygons` (V11 schema + trigger, V12 552-row OSM polygon seed) — chronological feed with per-post `city_name` populated by the `posts_set_city_tg` trigger.
+
+**Status (2026-12):** guest read-only access and its caps shipped via `guest-global-browse`. Posts by authors with a private profile are hidden from guests. Device attestation for guest sessions is deferred ([#714](https://github.com/aditrioka/nearyou-id/issues/714)).
 
 ### Polygon-Based Reverse Geocoding
 

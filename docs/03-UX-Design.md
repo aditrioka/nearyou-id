@@ -23,11 +23,12 @@ The app's location-based nature is ambiguous between "posts from this location" 
 ### First App Open
 
 - Default tab: Global (read-only, no login); immediately shows content from Indonesia, scrollable through 10 posts
-- At the 11th post: CTA "Login untuk lihat lebih banyak"
+- After the last post: CTA "Login untuk lihat lebih banyak"
+- At the hourly read cap, on a limited network, on an error, or with no posts: the message for that state plus a login button
 
 ### Login Wall
 
-Switching to Nearby/Following triggers it; Post/Like/Reply/Follow/Chat and viewing a profile all require login.
+Switching to Nearby/Following triggers it; Post/Like/Reply/Follow/Chat, opening a post, viewing a profile, search, and the Notifikasi and Profil sections all require login. It is a bottom sheet whose title names the action, with "Masuk" and "Nanti saja" (mockup frames 21 and 22).
 
 ### Auth Flow
 
@@ -219,7 +220,7 @@ Toggle "Tampilkan preview pesan chat di notifikasi", default OFF; ON then body =
 **Rejection messaging**:
 - Emulator/rooted device: "Aplikasi tidak dapat digunakan di perangkat ini" + fallback manual review link
 
-**CGNAT-aware guest error** (both IP + fingerprint limits hit):
+**CGNAT-aware guest error** (the per-network guest limit is hit; with attestation, #714, both the IP and the fingerprint limit):
 > "Terlalu banyak permintaan dari jaringan ini, coba WiFi lain atau login"
 
 ---

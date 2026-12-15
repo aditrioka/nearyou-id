@@ -17,7 +17,7 @@ Two tokens, one primary key pair:
 
 **Rationale**: Supabase Realtime Authorization without paid Third-Party Auth only supports HS256 natively, so we keep two tracks (REST future-proof RS256 + WSS-compatible HS256).
 
-**Third-Party Auth migration path** (~2-3 days when MAU >10k makes it affordable): enable Third-Party Auth in Supabase Dashboard, point at the existing JWKS URL, swap WSS token generation from HS256 to RS256 (same key pair as REST). Zero REST refactor.
+**Third-Party Auth migration path** (~2-3 days when MAU >10k makes it affordable): enable Third-Party Auth in Supabase Dashboard, point at the existing JWKS URL, swap WSS token generation from HS256 to RS256 (same key pair as REST). Zero REST refactor. Guest tokens (`scope = "guest"`, no `sub`, no `role`) are signed with the same key, so before enabling it confirm that Supabase maps them to `anon`, which has no grants (V44).
 
 **Secrets** (GCP Secret Manager): `ktor-rsa-private-key` (kid rotation via versions), `supabase-jwt-secret`, `apns-key-p8`, `firebase-admin-sa`, `openai-api-key`, `invite-code-secret`, `revenuecat-webhook-secret`(+`-hmac-secret`), `resend-api-key`, `jitter-secret` (256-bit), `cloudflare-origin-secret` (the `X-Origin-Verify` value; fail-soft when unset, #530), `admin-ip-allowlist` (`off` or address ranges; `07-Operations.md` § Admin IP allowlist), `backup-age-private-key`, `admin-app-db-connection-string`, `admin-session-cookie-signing-key` (optional), `cloudflare-images-api-token`, `cloudflare-images-account-id`, `cloudflare-images-account-hash`, `gcp-vision-sa` (the last four added by `premium-image-upload-pipeline`; `:infra:cloudflare-images` + `:infra:cloud-vision` fail soft when unset, so the slots are operator-provisioned at the Month-6 launch), `content-moderation-fallback-list` (Tier 4 of the keyword-list ladder, read by `ModerationListLoader`). DESIGN-reserved: `csam-archive-aes-key`, `cf-worker-csam-secret`. Staging mirrors the list with a `staging-*` prefix.
 
@@ -1096,7 +1096,7 @@ SELECT p.*, TRUE AS liked_by_viewer, (/* Global reply counter */) AS reply_count
 
 The profile read's header fields read the same sets: `postCount` = `COUNT(*)` over `visible_posts` for the target (own: raw non-deleted posts); `locationCity` = `NULLIF(city_name, '')` of the newest row in that set, NULL when the target is effectively private and not followed; `joinedAt` = `users.created_at`.
 
-`p.city_name` is populated at INSERT by the `posts_set_city_tg` BEFORE INSERT trigger (V11) running the 4-step fallback ladder against the `admin_regions` polygon set (V12). NULL `city_name` (legacy V4 row or polygon-coverage gap) serializes as `""`. Guest Global timeline omits the `user_blocks` subqueries (no viewer identity); guest read-only access is deferred.
+`p.city_name` is populated at INSERT by the `posts_set_city_tg` BEFORE INSERT trigger (V11) running the 4-step fallback ladder against the `admin_regions` polygon set (V12). NULL `city_name` (legacy V4 row or polygon-coverage gap) serializes as `""`. Guests read a separate route, `GET /api/v1/guest/timeline/global` (`guest-global-feed`): the 10 newest posts, no cursor, no `user_blocks` subqueries (no viewer identity), authors from `visible_users` (so deleted accounts are absent), effectively private authors excluded, and a DTO without author id, coordinates or like state. The page is the same for every guest and is served from a 5-second in-process copy.
 
 ### V11 + V12 Migration History
 
@@ -1107,7 +1107,7 @@ V11 ships schema-only: table + 4 indexes + `posts_set_city_fn` PL/pgSQL + `posts
 - Client generates a `session_id` (UUID) when the app goes to foreground, sends it via the `X-Session-Id` header.
 - `timeline_offset:{user:<user_id>}:<session_id>` TTL 1 hour (soft cap, UX nudge).
 - `timeline_rolling:{user:<user_id>}` TTL 1 hour (hard cap, authoritative). Both caps reached: empty response + upsell flag.
-- Guest rolling counter: `timeline_rolling_guest:{jti:<guest_jwt_jti>}` TTL 1 hour, cap 30 posts.
+- Guest rolling counter: `{scope:rate_timeline_rolling_guest}:{jti:<guest_jwt_jti>}` TTL 1 hour, cap 30 posts (shipped, `timeline-read-rate-limit`). The 10-per-session guest soft cap needs no counter: the guest feed has one page.
 
 Key format uses hash tag `{scope:<value>}` for Upstash cluster co-location.
 
@@ -1474,10 +1474,10 @@ timeline_session:{user:<user_id>}:<session_id>
 timeline_rolling:{user:<user_id>}
 token_version:{user:<user_id>}
 rate:area:{geohash:<geohash5>}
-rate:guest_issue:{ip:<hashed-ip>}
-rate:guest_issue:{fp:<fp_hash>}
-rate:guest_issue_day:{ip:<hashed-ip>}
-rate:guest_issue_global:{global:1}
+{scope:rate_guest_issue}:{ip:<hashed-ip>}
+{scope:rate_guest_issue}:{fp:<fp_hash>}            (deferred, #714)
+{scope:rate_guest_issue_sustained}:{ip:<hashed-ip>}
+{scope:rate_guest_issue_global}:{global:1}
 stream:conv:{conv:<conversation_id>}
 remote_config:{flag:<flag_name>}
 geocode:{geocell:<lat2dp>_<lng2dp>}
@@ -1496,30 +1496,34 @@ Hash tag `{scope:<value>}` ensures same-scope keys land on the same Redis slot (
 > - Reply `POST /api/v1/posts/{post_id}/replies`: 20/day Free, unlimited Premium, daily-only (no burst per `02-Product.md`), `premium_reply_cap_override` flag, no `releaseMostRecent`.
 > - Chat send `POST /api/v1/chat/{conversation_id}/messages`: 50/day Free, unlimited Premium, daily-only, `premium_chat_send_cap_override` flag, no `releaseMostRecent`. GET endpoints + POST `/conversations` are not per-endpoint rate-limited.
 >
-> Layers 1 / 3 / 4 remain future work.
+> **Layer 1 shipped without attestation** via change `guest-global-browse` (`guest-global-feed` capability): see below. Layers 3 / 4 remain future work.
 
 ### Layer 1: Per IP + Attestation-Gated Guest Token + Pre-Issuance Rate Limits
 
-**Guest flow**: client collects Play Integrity (Android) or App Attest (iOS) on first app open → `POST /api/v1/guest/session` with attestation payload + device fingerprint hash → server verifies → attestation passes + pre-issuance limits OK → issue short-lived guest JWT (TTL 24h, with `jti` claim) → client includes `Authorization: Guest <jwt>` on guest requests → post-issuance rate limit on compound key `rate:{jti:<guest_jwt_jti>}:<ip>`, 100 req/min. JWT expiry = re-attestation (no auto-refresh). Attestation failure = 403.
+**Guest flow, as shipped** (`guest-global-browse`): `POST /api/v1/guest/session`, no body → pre-issuance limits OK → short-lived guest JWT (TTL 24h, `scope = "guest"`, `jti`, no `sub`) → client sends `Authorization: Guest <jwt>` to the guest feed only → 30 posts/hour per `jti`. The device keeps the token; when the feed answers 401 the client requests one new token and retries once. There is no extra per-minute limit on token + IP: every feed read already takes a slot in the 30-slot bucket.
+
+**Deferred with device attestation** ([#714](https://github.com/aditrioka/nearyou-id/issues/714)): the client collects Play Integrity (Android) or App Attest (iOS) and sends the payload + device fingerprint hash; the server verifies before issuing (failure = 403), and expiry means re-attestation. Until then the server ignores any fingerprint: without attestation the client chooses the value, so it limits nobody.
 
 **Pre-issuance rate limits** (defense-in-depth for attestation-bypass + CGNAT flood):
 
-| Layer | Key | Limit | TTL |
-|-------|-----|-------|-----|
-| 1a. IP hard | `rate:guest_issue:{ip:<hashed-ip>}` | 10 tokens/hour | 1 hour |
-| 1b. IP daily cap | `rate:guest_issue_day:{ip:<hashed-ip>}` | 50 tokens/day | 24 hours |
-| 1c. Device fingerprint | `rate:guest_issue:{fp:<fp_hash>}` | 5 tokens/hour | 1 hour |
-| 1d. Global circuit breaker | `rate:guest_issue_global:{global:1}` | 10k tokens/min | 1 minute |
+| Layer | Key | Limit now | With attestation (#714) | Window (sliding) |
+|-------|-----|-----------|-------------------------|-----|
+| 1a. IP hard | `{scope:rate_guest_issue}:{ip:<hashed-ip>}` | 60 tokens | 10 tokens | 1 hour |
+| 1b. IP sustained cap | `{scope:rate_guest_issue_sustained}:{ip:<hashed-ip>}` | 300 tokens | 50 tokens | 24 hours |
+| 1c. Device fingerprint | `{scope:rate_guest_issue}:{fp:<fp_hash>}` | not built | 5 tokens | 1 hour |
+| 1d. Global circuit breaker | `{scope:rate_guest_issue_global}:{global:1}` | 10k tokens | 10k tokens | 1 minute |
 
-**Device fingerprint** (in request body, hashed SHA256 client-side):
+1a and 1b are raised for now (operator decision 2026-12-15) because the fingerprint exception below does not exist yet: with 10 per hour, the eleventh phone behind one carrier or campus address would be locked out. They are evaluated in the order 1a, 1b, 1d; a 1d rejection hands back the 1a and 1b slots.
+
+**Device fingerprint** (deferred, #714; in request body, hashed SHA256 client-side):
 - Android: `Settings.Secure.ANDROID_ID` + app signature hash
 - iOS: `identifierForVendor` + bundle ID hash
 
-**CGNAT mitigation**: IP limit hit but fingerprint not yet → allow 1 token + log `cgnat_suspected=true`. Both hit → block + user-facing "terlalu banyak permintaan dari jaringan ini, coba WiFi lain atau login". Global circuit breaker prevents DDoS amplification.
+**CGNAT mitigation** (deferred, #714): IP limit hit but fingerprint not yet → allow 1 token + log `cgnat_suspected=true`. Both hit → block. Until then an IP limit alone blocks. A block shows the user-facing "terlalu banyak permintaan dari jaringan ini, coba WiFi lain atau login". Global circuit breaker prevents DDoS amplification.
 
 **Authenticated user IP baseline**: 1000 req/min/IP (measured off `call.clientIp` from the shipped `ClientIpExtractor` plugin — see § Client IP Extraction).
 
-**Guest permissions**: read Global timeline (latest 10 posts) only — no write, no profile view. **Upgrade path**: on Google/Apple sign-in + attestation, the guest token is invalidated and replaced with an authenticated JWT.
+**Guest permissions**: read Global timeline (latest 10 posts) only — no write, no post detail, no profile view. **Upgrade path**: on Google/Apple sign-in the client switches to the authenticated JWT and stops using the guest token, which expires on its own.
 
 > **Auth-endpoint app-level limiter — SHIPPED** via change `auth-endpoint-rate-limits` (`rate-limit-infrastructure` capability; audit #214 / finding 01-#16). A light, always-present in-process limiter on the three unauthenticated auth-exchange endpoints, keyed by hashed client IP (`rateLimitIpHash(call.clientIp)`, IPv6 bucketed by /64), reusing the shipped `RateLimiter.tryAcquireByKey` + `429`/`Retry-After` substrate. NoOp fail-soft parity (auth never depends on Redis). This is defense-in-depth **additive to** — not a replacement for — the still-wanted pre-launch Cloudflare rate rules + Cloud Armor allow-only-CF ingress (docs/08 #39).
 >
