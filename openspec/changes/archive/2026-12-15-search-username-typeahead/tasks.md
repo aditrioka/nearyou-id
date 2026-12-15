@@ -47,5 +47,5 @@
 
 - [x] 6.1 Gate: `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` (`!network`), `:mobile:app:ktlintCheck :mobile:app:testStagingDebugUnitTest :mobile:app:testDevReleaseUnitTest`, `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64`
 - [x] 6.2 Local E2E (slot A: Ktor 8181, PG 54331, Redis 63791) on an emulator: SEBELUM/SESUDAH light + dark + an mp4 of typing
-- [ ] 6.3 Staging branch deploy + smoke of `GET /api/v1/search/usernames` (via the hub's staging slot)
+- [x] 6.3 Staging branch deploy + smoke of `GET /api/v1/search/usernames` (via the hub's staging slot)
 - [x] 6.4 Four-lens review (general / security-and-invariant / OpenSpec / test-coverage), one sub-agent at a time
