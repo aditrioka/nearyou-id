@@ -1,9 +1,13 @@
-# signin-renders — the UNAUTHENTICATED Sign-In screen renders. No backend or auth needed.
+# signin-renders — a logged-out start shows the guest home, and its login wall opens the Sign-In screen.
+# No auth needed; without a backend the feed shows its error state, which this flow does not read.
 # clearState forces a logged-out start. Run on dev or staging flavor.
 appId: ${APP_ID}
 ---
 - launchApp:
     clearState: true
-- assertVisible:
-    text: "(?i).*(sign in|masuk|google).*"   # TODO: tighten to a testTag once SignInScreen exposes one (e.g. id: signInGoogleButton)
+- tapOn: "Profil"
+- tapOn:
+    text: "Masuk"
+    below: "Masuk untuk membuka profil kamu"   # the feed's error state has a "Masuk" button too
+- assertVisible: "Masuk dengan Google"
 - takeScreenshot: signin

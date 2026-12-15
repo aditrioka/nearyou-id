@@ -17,6 +17,11 @@ const val APPEAL_TOKEN_TTL_SECONDS = 3600L
 // confined to the ban-exempt appeal realm); the appeal realm accepts any scope.
 const val APPEAL_TOKEN_SCOPE = "appeal"
 
+// guest-global-feed: the anonymous token a signed-out app reads the guest feed with. Only the
+// guest realm accepts it; it names no user, so every other realm rejects it.
+const val GUEST_TOKEN_TTL_SECONDS = 86_400L
+const val GUEST_TOKEN_SCOPE = "guest"
+
 class JwtIssuer(
     private val keys: RsaKeyLoader,
     private val nowProvider: () -> Instant = Instant::now,
@@ -57,6 +62,21 @@ class JwtIssuer(
             .withExpiresAt(Date.from(now.plusSeconds(APPEAL_TOKEN_TTL_SECONDS)))
             .withClaim("token_version", tokenVersion)
             .withClaim("scope", APPEAL_TOKEN_SCOPE)
+            .sign(algorithm)
+    }
+
+    /**
+     * Issues an anonymous guest token (`guest-global-feed`). The random `jti` is the holder's whole
+     * identity: it keys the hourly read cap. No `sub`, no `token_version`, nothing about the client.
+     */
+    fun issueGuestToken(): String {
+        val now = nowProvider()
+        return JWT.create()
+            .withKeyId(keys.kid)
+            .withJWTId(UUID.randomUUID().toString())
+            .withIssuedAt(Date.from(now))
+            .withExpiresAt(Date.from(now.plusSeconds(GUEST_TOKEN_TTL_SECONDS)))
+            .withClaim("scope", GUEST_TOKEN_SCOPE)
             .sign(algorithm)
     }
 }

@@ -66,7 +66,7 @@ Authoritative Redis TTL implementation + WIB stagger: `05-Implementation.md` Lay
 
 Two layers on Free-tier timeline reads:
 
-1. **Per-session soft cap — 50 posts Free, 10 Guest**: same-session UX upsell trigger; resets on app close/reopen (new session_id); NOT the authoritative limit.
+1. **Per-session soft cap — 50 posts Free, 10 Guest**: same-session UX upsell trigger; resets on app close/reopen (new session_id); NOT the authoritative limit. For guests it is simply the feed's single page of 10.
 2. **Per-user rolling hard cap — 150 posts/hour Free, 30/hour Guest**: authoritative, enforced independent of session_id; on hit, return empty + upsell flag.
 
 Soft cap = conversion nudge; rolling hard cap = abuse prevention.

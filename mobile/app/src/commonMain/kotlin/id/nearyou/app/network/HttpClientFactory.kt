@@ -200,7 +200,8 @@ object HttpClientFactory {
      * The shared [create] client's bearer plugin would OVERRIDE an explicit `Authorization` header whenever
      * the token store holds a (stale) normal token — wrong for the banned caller, who must send the appeal
      * token. ContentNegotiation + the same cross-platform timeout budgets + (debug) the same
-     * Authorization-sanitizing logging; no auth, no refresh, no retry (the submit is a POST).
+     * Authorization-sanitizing logging; no auth, no refresh, no retry (the submit is a POST). The guest feed
+     * (`mobile-guest-browse`) uses it too and also relies on no retry: every read counts against the hourly cap.
      */
     fun createUnauthenticated(
         apiBaseUrl: String,

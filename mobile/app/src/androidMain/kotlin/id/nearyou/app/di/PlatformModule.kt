@@ -8,6 +8,8 @@ import id.nearyou.app.auth.SecureTokenStore
 import id.nearyou.app.auth.TokenStore
 import id.nearyou.app.data.consent.ConsentSnapshotStore
 import id.nearyou.app.data.consent.DurableConsentSnapshotStore
+import id.nearyou.app.data.guest.AndroidGuestTokenStore
+import id.nearyou.app.data.guest.GuestTokenStore
 import id.nearyou.app.image.AndroidImagePicker
 import id.nearyou.app.image.ImagePicker
 import id.nearyou.app.image.ImagePickerRequestBridge
@@ -41,6 +43,8 @@ actual val platformModule: Module =
         // (non-secret consent flags; synchronous to match the ConsentSnapshotStore interface). Read by
         // the analytics-consent gate, the Sentry crash gate, and Settings seeding.
         single<ConsentSnapshotStore> { DurableConsentSnapshotStore(androidContext()) }
+        // guest-global-browse: the anonymous guest token (non-secret, reused across restarts).
+        single<GuestTokenStore> { AndroidGuestTokenStore(androidContext()) }
         single { CurrentActivityHolder() }
         single<GoogleSignInGateway> {
             GoogleSignInClient(

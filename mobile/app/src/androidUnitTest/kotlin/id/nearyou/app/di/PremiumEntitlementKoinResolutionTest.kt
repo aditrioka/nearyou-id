@@ -12,6 +12,8 @@ import id.nearyou.app.auth.TokenStore
 import id.nearyou.app.billing.PremiumEntitlementSession
 import id.nearyou.app.data.consent.ConsentSnapshotStore
 import id.nearyou.app.data.consent.InMemoryConsentSnapshotStore
+import id.nearyou.app.data.guest.GuestTokenStore
+import id.nearyou.app.data.guest.InMemoryGuestTokenStore
 import id.nearyou.app.infra.admob.AdProvider
 import id.nearyou.app.location.FakeLocationPermissionController
 import id.nearyou.app.location.LocationPermissionController
@@ -54,6 +56,7 @@ class PremiumEntitlementKoinResolutionTest {
             module {
                 single<TokenStore> { InMemoryTokenStore() }
                 single<ConsentSnapshotStore> { InMemoryConsentSnapshotStore() }
+                single<GuestTokenStore> { InMemoryGuestTokenStore() }
                 single<GoogleSignInGateway> { FakeGoogleSignInGateway(GoogleSignInResult.UserCancelled) }
                 single<AdProvider> { FakeAdProvider() }
                 single<LocationProvider>(named("deviceLocation")) { StubLocationProvider() }
@@ -77,6 +80,7 @@ class PremiumEntitlementKoinResolutionTest {
                 module {
                     single<TokenStore> { InMemoryTokenStore() }
                     single<ConsentSnapshotStore> { InMemoryConsentSnapshotStore() }
+                    single<GuestTokenStore> { InMemoryGuestTokenStore() }
                     single<GoogleSignInGateway> { FakeGoogleSignInGateway(GoogleSignInResult.UserCancelled) }
                     single<AdProvider> { provider }
                     single<LocationProvider>(named("deviceLocation")) { StubLocationProvider() }

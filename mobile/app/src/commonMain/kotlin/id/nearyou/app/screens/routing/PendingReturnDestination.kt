@@ -21,7 +21,8 @@ import androidx.navigation3.runtime.NavKey
  *
  * Lifecycle: [capture] is invoked by `SessionExpiryEffect` BEFORE `replaceAll(SignInRoute)`; [clear]
  * is invoked on sign-in success (`appEntryProvider`'s `SignInRoute` entry) after consuming the
- * destination. [wasInvoluntary] / [peek] are NON-clearing reads (so a recomposition / config change
+ * destination, and by the `RootRoute` entry when the app starts without a session (the process can outlive the
+ * Activity). [wasInvoluntary] / [peek] are NON-clearing reads (so a recomposition / config change
  * while on `SignInScreen` keeps showing the notice).
  */
 class PendingReturnDestination {

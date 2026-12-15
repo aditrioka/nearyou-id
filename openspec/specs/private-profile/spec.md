@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The user-facing side of the Premium private-profile perk: `PATCH` / `GET /api/v1/user/private-profile` — the sanctioned `@allow-privacy-write: user_settings` writer of `users.private_profile_opt_in` (the reserved Settings-flow entry on the privacy-flag-write lint allowlist) and the state read that seeds the mobile Settings "Profil privat" toggle. The write is permitted for any tier ("write-anytime + read-gated", mirroring `hide-distance`); effectiveness is governed by the canonical effective-private formula, which this capability references but does not alter. An opt-out additionally clears any pending `privacy_flip_scheduled_at` — the docs/03 "confirm switch public" action — so toggling public mid-grace takes effect immediately. Read-hiding is limited to listed follower-only gates: the shipped `premium-search` gate and, since `profile-post-tabs` (operator decision 2026-12-06), the other-user profile post list, the profile header location, and other authors' posts in the caller's liked list. Timelines, profile identity and counts, post-detail, chat and notifications stay unhidden.
+The user-facing side of the Premium private-profile perk: `PATCH` / `GET /api/v1/user/private-profile` — the sanctioned `@allow-privacy-write: user_settings` writer of `users.private_profile_opt_in` (the reserved Settings-flow entry on the privacy-flag-write lint allowlist) and the state read that seeds the mobile Settings "Profil privat" toggle. The write is permitted for any tier ("write-anytime + read-gated", mirroring `hide-distance`); effectiveness is governed by the canonical effective-private formula, which this capability references but does not alter. An opt-out additionally clears any pending `privacy_flip_scheduled_at` — the docs/03 "confirm switch public" action — so toggling public mid-grace takes effect immediately. Read-hiding is limited to listed follower-only gates: the shipped `premium-search` gate and, since `profile-post-tabs` (operator decision 2026-12-06), the other-user profile post list, the profile header location, and other authors' posts in the caller's liked list, and, since `guest-global-browse`, the guest feed, which leaves out every effectively private author because a guest follows nobody. Signed-in timelines, profile identity and counts, post-detail, chat and notifications stay unhidden.
 ## Requirements
 ### Requirement: PATCH /api/v1/user/private-profile writes the opt-in for the authenticated caller
 
@@ -101,13 +101,14 @@ This capability SHALL add ONLY the user-facing opt-in writer and the Settings to
 - the follower-only gate on the profile post surfaces added by `profile-post-tabs` (operator decision 2026-12-06):
   - the other-user profile post list (`GET /api/v1/users/{user_id}/posts` → `403 profile_private` for a non-follower, `profile-post-lists`);
   - the profile header location (`locationCity` omitted for a non-follower, `user-profile-read`);
-  - other authors' posts in the caller's liked list (`GET /api/v1/user/liked-posts`).
+  - other authors' posts in the caller's liked list (`GET /api/v1/user/liked-posts`);
+- the guest feed (`GET /api/v1/guest/timeline/global`, `guest-global-feed`): a guest follows nobody, so posts by every effectively private author are excluded.
 
-Every gate uses the canonical effective-private formula, including the 72 h grace term. The `premium-search` gate gains that term in this change: it previously omitted it, which `profile-post-tabs` fixed as a found-while divergence.
+Every gate uses the canonical effective-private formula, including the 72 h grace term. The `premium-search` gate gained that term in `profile-post-tabs`.
 
 It SHALL NOT add private-profile read-hiding to any other surface. These SHALL be unchanged:
 
-- the Nearby / Following / Global timelines;
+- the signed-in Nearby / Following / Global timelines;
 - the profile identity and raw counts (`user-profile-read`: identity, follower / following / post counts);
 - post-detail and the single-post read;
 - the chat embedded-post card;
@@ -117,7 +118,12 @@ Their continued non-hiding is intentional (declared per docs/12 §3), not a gap 
 
 #### Scenario: Timelines and profile identity are unaffected by the opt-in
 - **WHEN** an effectively-private Premium user A's profile and posts are read via `GET /api/v1/users/{A}` and the Nearby/Following/Global timelines by a non-follower V
-- **THEN** A's profile identity, raw follower/following/post counts, and timeline posts are returned exactly as before (no new private-hiding). The gated reads are `premium-search`, A's profile post list, A's profile header location, and A's posts in V's liked list.
+- **THEN** A's profile identity, raw follower/following/post counts, and timeline posts are returned exactly as before (no new private-hiding). The gated reads are `premium-search`, A's profile post list, A's profile header location, A's posts in V's liked list, and the guest feed.
+
+#### Scenario: A guest never sees a private author's posts
+- **GIVEN** an effectively private author A with a visible post that the signed-in Global timeline returns to a non-follower
+- **WHEN** a guest reads `GET /api/v1/guest/timeline/global`
+- **THEN** A's post is absent
 
 #### Scenario: The profile post list gates non-followers
 - **WHEN** a non-follower V lists effectively-private A's posts via `GET /api/v1/users/{A}/posts`, and a follower F does the same
@@ -125,5 +131,5 @@ Their continued non-hiding is intentional (declared per docs/12 §3), not a gap 
 
 #### Scenario: No other new private-hiding field or endpoint is introduced
 - **WHEN** this change ships
-- **THEN** no read endpoint other than the profile post list, the profile-read `locationCity` field and the liked list gains a private-hiding behavior AND the self-only `is_private` projection in `user-profile-read` is unchanged
+- **THEN** no read endpoint other than the profile post list, the profile-read `locationCity` field, the liked list and the guest feed gains a private-hiding behavior AND the self-only `is_private` projection in `user-profile-read` is unchanged
 

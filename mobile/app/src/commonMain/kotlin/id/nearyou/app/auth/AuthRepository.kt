@@ -3,6 +3,7 @@ package id.nearyou.app.auth
 import id.nearyou.app.appeal.AppealSession
 import id.nearyou.app.billing.PremiumEntitlementSession
 import id.nearyou.app.consent.ConsentReconciler
+import id.nearyou.app.data.guest.GuestTokenStore
 import id.nearyou.app.infra.amplitude.AnalyticsTracker
 import id.nearyou.app.infra.amplitude.NoOpAnalyticsTracker
 import id.nearyou.app.infra.sentry.CrashReporter
@@ -44,6 +45,12 @@ interface AuthFlow {
     ): SignUpOutcome
 
     suspend fun isAuthenticated(): Boolean
+
+    /**
+     * True once the server refused a sign-up on this device, for whatever reason (`mobile-guest-browse`): the
+     * app then opens on the sign-in screen, not the guest feed. The next successful sign-in or sign-up clears it.
+     */
+    suspend fun isGuestBrowsingClosed(): Boolean
 
     /**
      * The best-effort server-side revoke for a voluntary logout (`mobile-settings` § logout,
@@ -102,6 +109,8 @@ class AuthRepository(
     // consent-read-reconcile — mirrors the account's server consent onto the device on sign-in, so a returning
     // account on a new device honors its server-side choices. Null (tests) skips it; a failure never blocks sign-in.
     private val consentReconciler: ConsentReconciler? = null,
+    // mobile-guest-browse — remembers a refused sign-up on the device. Null (tests) skips it.
+    private val guestTokenStore: GuestTokenStore? = null,
 ) : AuthFlow {
     private val signInMutex = Mutex()
     private val signUpMutex = Mutex()
@@ -149,7 +158,10 @@ class AuthRepository(
         consentReconciler?.clear()
         tokenStore.write(tokens)
         authApiClient.clearCachedBearerTokens()
+        guestTokenStore?.setClosed(false)
     }
+
+    override suspend fun isGuestBrowsingClosed(): Boolean = guestTokenStore?.isClosed() ?: false
 
     override fun clearCachedBearerTokens() = authApiClient.clearCachedBearerTokens()
 
@@ -328,7 +340,10 @@ class AuthRepository(
                     // flat bodies). Status-driven (D2): a code-based map would misroute it to the
                     // retryable fallthrough since the flat body has no parseable `error.code`. No
                     // token write, no nav; the screen shows the local age_gate_under18_blocked copy.
-                    api.status == 403 -> SignUpOutcome.Blocked
+                    api.status == 403 -> {
+                        guestTokenStore?.setClosed(true)
+                        SignUpOutcome.Blocked
+                    }
                     api.status == 409 -> SignUpOutcome.AccountExists
                     // invalid_id_token: refresh the Google token ONCE and retry; a second 401 is
                     // terminal (the inner attempt below runs with allowRetry = false).

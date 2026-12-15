@@ -49,6 +49,9 @@ import id.nearyou.app.data.block.BlockedUsersRepository
 import id.nearyou.app.data.dataexport.DataExportApiClient
 import id.nearyou.app.data.dataexport.DataExportFlow
 import id.nearyou.app.data.dataexport.DataExportRepository
+import id.nearyou.app.data.guest.GuestApiClient
+import id.nearyou.app.data.guest.GuestFeedFlow
+import id.nearyou.app.data.guest.GuestFeedRepository
 import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.profile.ProfileEditApiClient
@@ -238,6 +241,7 @@ val mobileModule =
                 analytics = get(),
                 premiumEntitlement = get(),
                 consentReconciler = get(),
+                guestTokenStore = get(),
             )
         }
         // Bind the AuthFlow interface to the concrete AuthRepository so screens depend on the
@@ -297,6 +301,16 @@ val mobileModule =
         // diagnosticLog wired to the real coordinate-free DiagnosticSink (D6), mirroring Nearby.
         single { GlobalTimelineRepository(get(), get(), diagnosticLog = get<DiagnosticSink>()::log) }
         single<GlobalTimelineFlow> { get<GlobalTimelineRepository>() }
+
+        // guest-global-browse: the guest Global feed, on the client without the bearer plugin (docs/11 § 2.6).
+        // GuestTokenStore is a platformModule binding.
+        single<GuestFeedFlow> {
+            GuestFeedRepository(
+                GuestApiClient(HttpClientFactory.createUnauthenticated(apiBaseUrl, httpClientEngine(), isDebugBuild)),
+                tokenStore = get(),
+                diagnosticLog = get<DiagnosticSink>()::log,
+            )
+        }
 
         // mobile-following-timeline-screen — the Following feed graph (mobile-home-tab-host Following
         // tab). Mirrors the Global seam EXACTLY (no LocationProvider — Following has no spatial filter).

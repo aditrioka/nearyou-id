@@ -178,25 +178,6 @@ The mobile app SHALL extend `AuthRepository` (file: `mobile/app/src/commonMain/k
 - **WHEN** the create-account CTA is tapped a second time within the same in-flight window
 - **THEN** the second invocation either (a) is silently rejected via the `isInFlight` / `Mutex.tryLock` guard (the first call completes normally; the second returns immediately without a second `/signup` call), OR (b) the CTA is in its disabled `signup_loading` state for the in-flight duration so the tap cannot dispatch — in both cases exactly ONE `/signup` call is observed and at most ONE `SecureTokenStore.write` occurs
 
-### Requirement: Process death on AgeGateScreen routes to SignInScreen on relaunch
-
-The verified Google `id_token` is held in the in-memory `PendingSignupIdentity` holder only (never persisted, never written to the serialized back stack — see § AgeGateScreen reuses the verified Google identity and design Decision 4). If the host process dies while the user is on `AgeGateScreen` (Android process death, iOS termination) before signup completes, the `id_token` is lost. Two relaunch paths SHALL both land the user on `SignInRoute` with no stale-token state, no stuck splash, and no crash:
-
-- **Cold back stack** — if the back stack is not restored, the seeded `RootRoute` re-evaluates: `RootRouterScreen` finds no persisted `TokenPair` (signup never wrote one) and routes to `SignInRoute` per `mobile-auth-signin`.
-- **Restored back stack** — because Nav3's back stack is saveable, a restored stack MAY include `AgeGateRoute`. Since the in-memory `PendingSignupIdentity` does NOT survive process death, `AgeGateScreen` SHALL detect the absent pending identity on entry and emit a one-shot re-route to `SignInRoute`; it MUST NOT render the signup form without a pending identity, MUST NOT crash, and MUST NOT hang.
-
-#### Scenario: Process death mid-signup relaunches to SignInScreen (cold back stack)
-
-- **GIVEN** the user reached `AgeGateScreen` carrying a verified Google identity but has NOT completed signup (no `201`, so `SecureTokenStore` holds no `TokenPair`)
-- **WHEN** the host process is killed (Android process death / iOS termination), the back stack is NOT restored, AND the app is relaunched with `RootRoute` re-evaluating
-- **THEN** `SecureTokenStore.read()` returns `null` AND the routing decision is `SignInRoute` (the prior `AgeGateScreen` + its identity are NOT restored — the user starts a fresh sign-in) AND no crash and no indefinite splash occurs
-
-#### Scenario: Restored back stack on AgeGateRoute with absent identity re-routes to SignInScreen
-
-- **GIVEN** a back stack restored to `[RootRoute, SignInRoute, AgeGateRoute]` after process death, with the in-memory `PendingSignupIdentity` holder now empty (it did not survive the process death)
-- **WHEN** `AgeGateScreen` is composed for the restored `AgeGateRoute` entry
-- **THEN** `AgeGateScreen` detects the absent pending identity and emits a one-shot re-route to `SignInRoute`; the signup form is NOT rendered without an identity, and no crash and no indefinite splash occurs
-
 ### Requirement: The verified id_token is never written to the serialized back stack
 
 Because Nav3's back stack is serialized on iOS (per `mobile-app-scaffold` § "Back stack uses serializable NavKey routes"), the verified Google `id_token` SHALL NOT appear in any serialized navigation state. The `id_token` SHALL be held only in the in-memory `PendingSignupIdentity` holder, and `AgeGateRoute` SHALL be a parameterless marker `NavKey` carrying no identity payload. This reproduces, under Nav3's saveable back stack, the privacy guarantee the prior Voyager (never-serialized) back stack provided for free.
@@ -248,4 +229,23 @@ Because Nav3's back stack is serialized on iOS (per `mobile-app-scaffold` § "Ba
 - **GIVEN** an `AgeGateViewModel` (identity present, DOB picked) backed by a fake `AuthFlow` that counts `signUpWithGoogle(...)` invocations and completes after a suspending delay
 - **WHEN** the create-account action is invoked twice in rapid succession before the first completes
 - **THEN** exactly one `signUpWithGoogle(...)` invocation is recorded AND while in flight `uiState.value` shows the LOADING label with the CTA disabled
+
+### Requirement: Process death on AgeGateScreen relaunches to an unauthenticated surface
+
+The verified Google `id_token` is held in the in-memory `PendingSignupIdentity` holder only (never persisted, never written to the serialized back stack — see § AgeGateScreen reuses the verified Google identity and design Decision 4). If the host process dies while the user is on `AgeGateScreen` (Android process death, iOS termination) before signup completes, the `id_token` is lost. Two relaunch paths SHALL both land the user on an unauthenticated surface with no stale-token state, no stuck splash, and no crash:
+
+- **Cold back stack** — if the back stack is not restored, the seeded `RootRoute` re-evaluates: `RootRouterScreen` finds no persisted `TokenPair` (signup never wrote one) and routes to `GuestHomeRoute`, or to `SignInRoute` if the server had refused a sign-up on this device, per `mobile-auth-signin`.
+- **Restored back stack** — because Nav3's back stack is saveable, a restored stack MAY include `AgeGateRoute`. Since the in-memory `PendingSignupIdentity` does NOT survive process death, `AgeGateScreen` SHALL detect the absent pending identity on entry and emit a one-shot re-route to `SignInRoute`; it MUST NOT render the signup form without a pending identity, MUST NOT crash, and MUST NOT hang.
+
+#### Scenario: Process death mid-signup relaunches to the guest home (cold back stack)
+
+- **GIVEN** the user reached `AgeGateScreen` carrying a verified Google identity but has NOT completed signup (no `201`, so `SecureTokenStore` holds no `TokenPair`) AND no sign-up was refused on this device
+- **WHEN** the host process is killed (Android process death / iOS termination), the back stack is NOT restored, AND the app is relaunched with `RootRoute` re-evaluating
+- **THEN** `SecureTokenStore.read()` returns `null` AND the routing decision is `GuestHomeRoute` (the prior `AgeGateScreen` + its identity are NOT restored — the user starts a fresh sign-in from there) AND no crash and no indefinite splash occurs
+
+#### Scenario: Restored back stack on AgeGateRoute with absent identity re-routes to SignInScreen
+
+- **GIVEN** a back stack restored to `[GuestHomeRoute, SignInRoute, AgeGateRoute]` after process death, with the in-memory `PendingSignupIdentity` holder now empty (it did not survive the process death)
+- **WHEN** `AgeGateScreen` is composed for the restored `AgeGateRoute` entry
+- **THEN** `AgeGateScreen` detects the absent pending identity and emits a one-shot re-route to `SignInRoute`, the only entry on the resulting back stack; the signup form is NOT rendered without an identity, and no crash and no indefinite splash occurs
 

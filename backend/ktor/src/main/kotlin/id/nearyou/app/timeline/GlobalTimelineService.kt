@@ -14,8 +14,7 @@ import java.util.UUID
  * shape to [NearbyTimelineService] / [FollowingTimelineService]).
  *
  * No envelope / radius validation — the endpoint is chronological-over-every-visible-author
- * and accepts no geo params. Guest-access rate limits (10/session, 30/hour) are explicitly
- * out of scope and land with the Redis-backed rate-limit change (Phase 1 item 24).
+ * and accepts no geo params. Guests read their own feed, `id.nearyou.app.guest.GuestTimelineService`.
  */
 class GlobalTimelineService(
     private val timeline: PostsGlobalRepository,

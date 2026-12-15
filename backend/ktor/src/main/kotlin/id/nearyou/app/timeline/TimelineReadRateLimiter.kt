@@ -45,6 +45,10 @@ import java.util.UUID
  *  6. Build the response with the optional [Upsell] field per `softCapReached` /
  *     hard-cap state.
  *
+ * **Guests** ([guestPreCheck] / [guestPostIncrement]) have their own hard cap of 30 posts per
+ * rolling hour, keyed by the guest token's `jti`. Their soft cap is the guest feed's single
+ * 10-post page, so there is no guest session bucket.
+ *
  * **Hash-tag key shape** (per the `RedisHashTagRule` strict regex
  * `^\{scope:[^{}]+}:\{[^{}:]+:[^{}]+}$`):
  *  - Rolling: `{scope:rate_timeline_rolling}:{user:<uuid>}` — single-pair shape
@@ -178,8 +182,28 @@ class TimelineReadRateLimiter(
         }
     }
 
+    /** Takes the first of a guest read's slots. `false` means the hourly cap is reached: skip the feed. */
+    suspend fun guestPreCheck(jti: UUID): Boolean =
+        withContext(dbDispatcher) {
+            rateLimiter.tryAcquireByKey(guestRollingKey(jti), GUEST_ROLLING_CAPACITY, WINDOW_TTL)
+        } is RateLimiter.Outcome.Allowed
+
+    /** Takes slots 2..[postCount], best-effort like [postIncrement]. */
+    suspend fun guestPostIncrement(
+        jti: UUID,
+        postCount: Int,
+    ) {
+        val key = guestRollingKey(jti)
+        coroutineScope {
+            (2..postCount).map {
+                async(dbDispatcher) { rateLimiter.tryAcquireByKey(key, GUEST_ROLLING_CAPACITY, WINDOW_TTL) }
+            }.awaitAll()
+        }
+    }
+
     companion object {
         const val ROLLING_CAPACITY: Int = 150
+        const val GUEST_ROLLING_CAPACITY: Int = 30
         const val SESSION_CAPACITY: Int = 50
 
         // Hourly rolling window. Both buckets share the same TTL — 1 hour from
@@ -219,6 +243,9 @@ class TimelineReadRateLimiter(
 
         /** Rolling-bucket Redis key. See class KDoc § "Hash-tag key shape". */
         fun rollingKey(userId: UUID): String = "{scope:rate_timeline_rolling}:{user:$userId}"
+
+        /** Guest rolling-bucket Redis key; [jti] is the UUID from the verified guest token. */
+        fun guestRollingKey(jti: UUID): String = "{scope:rate_timeline_rolling_guest}:{jti:$jti}"
 
         /**
          * Session-bucket Redis key. See class KDoc § "Hash-tag key shape".

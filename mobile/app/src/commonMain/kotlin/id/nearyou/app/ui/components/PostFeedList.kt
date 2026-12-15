@@ -39,6 +39,9 @@ import androidx.compose.ui.unit.dp
  * profile-post-tabs: the optional [header] slot renders items BEFORE the posts, so a host whose header must
  * scroll with the list (the profile's header, tab row and in-list state body) stays on this one list. Null for
  * the feeds (unchanged).
+ *
+ * guest-global-browse: the optional [footer] slot renders one item after the load-more footer (the guest feed's
+ * login button).
  */
 @Composable
 fun <T> PostFeedList(
@@ -69,6 +72,7 @@ fun <T> PostFeedList(
     // posts, an unresolved self id, or no ChatFlow bound). Same shape as the kebab actions above.
     sendMessageActionOf: (T) -> (() -> Unit)? = { null },
     header: (LazyListScope.() -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
     LoadMoreOnScrollEnd(listState = listState, onLoadMore = onLoadMore)
@@ -131,5 +135,6 @@ fun <T> PostFeedList(
                 onRetry = onRetryLoadMore,
             )
         }
+        if (footer != null) item(key = "footer", contentType = "footerSlot") { footer() }
     }
 }

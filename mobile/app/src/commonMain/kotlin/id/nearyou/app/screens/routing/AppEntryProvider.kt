@@ -7,10 +7,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
+import id.nearyou.app.auth.AuthFlow
 import id.nearyou.app.screens.appeal.AppealScreen
 import id.nearyou.app.screens.auth.AgeGateScreen
 import id.nearyou.app.screens.auth.SignInScreen
@@ -19,6 +23,7 @@ import id.nearyou.app.screens.chat.ConversationListScreen
 import id.nearyou.app.screens.chat.ConversationPickerScreen
 import id.nearyou.app.screens.consent.ConsentScreen
 import id.nearyou.app.screens.followlist.FollowListScreen
+import id.nearyou.app.screens.guest.GuestHomeScreen
 import id.nearyou.app.screens.home.PostDetailTarget
 import id.nearyou.app.screens.paywall.PaywallScreen
 import id.nearyou.app.screens.post.EditPostScreen
@@ -42,9 +47,11 @@ import org.koin.compose.koinInject
  * [replaceAll] (clear-and-set — no back-navigation across the boundary); in-auth transitions use
  * `add()` (push) / `removeLastOrNull()` (pop):
  *
- *  - [RootRoute] → [RootRouterScreen] — token-presence routing → `replaceAll(HomeRoute/SignInRoute)`;
+ *  - [RootRoute] → [RootRouterScreen] — token-presence routing → `replaceAll(HomeRoute/GuestHomeRoute)`;
  *    an authenticated user with no consent snapshot is re-gated → `replaceAll(ConsentRoute)`
- *    (`consent-rootrouter-regate`, #199).
+ *    (`consent-rootrouter-regate`, #199). After a refused sign-up, no session → `replaceAll(SignInRoute)`.
+ *  - [GuestHomeRoute] → [GuestHomeScreen] — login → `add(SignInRoute)`; a stored session or a refused
+ *    sign-up on resume → `replaceAll(RootRoute)`.
  *  - [SignInRoute] → [SignInScreen] — success → `replaceAll(HomeRoute)`; 404 no-account → `add(AgeGateRoute)`.
  *  - [HomeRoute] → [AppShellScreen] — the bottom-nav section shell (Home / Notifikasi / Profil); the Home
  *    section hosts the feed tab host + composer FAB → `add(PostCreationRoute)`, and a feed card tap →
@@ -70,27 +77,55 @@ fun appEntryProvider(
 ): (NavKey) -> NavEntry<NavKey> =
     entryProvider {
         entry<RootRoute> {
+            val pendingReturnDestination = koinInject<PendingReturnDestination>()
+            // A start without a session: what an earlier session expiry left in this process no longer applies.
+            val startSignedOut = { route: NavKey ->
+                pendingReturnDestination.clear()
+                backStack.replaceAll(route)
+            }
             RootRouterScreen(
                 onAuthenticated = { backStack.replaceAll(HomeRoute) },
-                onUnauthenticated = { backStack.replaceAll(SignInRoute) },
+                onUnauthenticated = { startSignedOut(GuestHomeRoute) },
                 onConsentPending = { backStack.replaceAll(ConsentRoute) },
+                onGuestBrowsingClosed = { startSignedOut(SignInRoute) },
             )
+        }
+        entry<GuestHomeRoute> {
+            // Going back from the sign-in screen can leave a session stored but never navigated to, and a
+            // restored guest home can hold one. A refused sign-up can also be answered after the user went back.
+            // RootRoute applies the normal cold-start routing to both.
+            val authFlow = koinInject<AuthFlow>()
+            val lifecycleOwner = LocalLifecycleOwner.current
+            LaunchedEffect(lifecycleOwner) {
+                lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    if (authFlow.isAuthenticated() || authFlow.isGuestBrowsingClosed()) backStack.replaceAll(RootRoute)
+                }
+            }
+            GuestHomeScreen(onLogin = { if (backStack.lastOrNull() != SignInRoute) backStack.add(SignInRoute) })
         }
         entry<SignInRoute> {
             // mobile-session-expiry-and-proactive-refresh (D5) — on sign-in success, return the user to
             // the destination captured before an involuntary terminal-401 re-route (else HomeRoute), then
             // clear the holder. A fresh-launch sign-in has no captured destination → restores HomeRoute.
             val pendingReturnDestination = koinInject<PendingReturnDestination>()
+            // The guest home can sit below: a second back tap, or a result that lands after the pop, must not
+            // act on it (the same guard as the PostCreationRoute entry).
+            val onTop = { backStack.lastOrNull() == SignInRoute }
+            // Back from an age gate that refused the sign-up: guest browsing is closed, so nothing stays below.
+            val authFlow = koinInject<AuthFlow>()
+            LaunchedEffect(authFlow) { if (authFlow.isGuestBrowsingClosed() && onTop()) backStack.remove(GuestHomeRoute) }
             SignInScreen(
                 onSignedIn = {
                     val destination = pendingReturnDestination.peek()
                     pendingReturnDestination.clear()
                     backStack.restoreAfterReauth(destination)
                 },
-                onNoAccount = { backStack.add(AgeGateRoute) },
+                onNoAccount = { if (onTop()) backStack.add(AgeGateRoute) },
                 // content-moderation-appeal: a banned/suspended sign-in stashes the appeal token in
                 // AppealSession (AuthRepository) and surfaces this entry → push the appeal surface.
-                onOpenAppeal = { backStack.add(AppealRoute) },
+                onOpenAppeal = { if (onTop()) backStack.add(AppealRoute) },
+                // Only when opened from the guest home; as the only entry there is nothing to go back to.
+                onBack = if (backStack.indexOf(SignInRoute) > 0) ({ if (onTop()) backStack.popUnlessLast() }) else null,
             )
         }
         entry<HomeRoute> {

@@ -29,3 +29,13 @@ appId: ${APP_ID}
     commands:
       - tapOn: "Batal"
 - assertVisible: "Posting"
+# The guest home has the same button and section bar, but there a tap on Notifikasi opens the login wall.
+- tapOn: "Notifikasi"
+- assertNotVisible: "Masuk untuk melihat notifikasi"
+- tapOn: "Beranda"
+# Coming back to the Nearby tab raises the location dialog again.
+- runFlow:
+    when:
+      visible: "Batal"
+    commands:
+      - tapOn: "Batal"

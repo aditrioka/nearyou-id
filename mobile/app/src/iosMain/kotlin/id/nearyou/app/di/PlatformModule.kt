@@ -6,6 +6,8 @@ import id.nearyou.app.auth.SecureTokenStore
 import id.nearyou.app.auth.TokenStore
 import id.nearyou.app.data.consent.ConsentSnapshotStore
 import id.nearyou.app.data.consent.DurableConsentSnapshotStore
+import id.nearyou.app.data.guest.GuestTokenStore
+import id.nearyou.app.data.guest.IosGuestTokenStore
 import id.nearyou.app.image.ImagePicker
 import id.nearyou.app.image.IosImagePicker
 import id.nearyou.app.infra.admob.AdProvider
@@ -33,6 +35,8 @@ actual val platformModule: Module =
         // mobile-amplitude-analytics — the durable consent snapshot (resolves #198). NSUserDefaults
         // (non-secret consent flags; synchronous to match the ConsentSnapshotStore interface).
         single<ConsentSnapshotStore> { DurableConsentSnapshotStore() }
+        // guest-global-browse: the anonymous guest token (non-secret, reused across restarts).
+        single<GuestTokenStore> { IosGuestTokenStore() }
         single<GoogleSignInGateway> { GoogleSignInClient() }
         // mobile-location-permission-flow — the real CLLocationManager-backed provider replaces the
         // StubLocationProvider as the production binding; the controller drives when-in-use authorization.

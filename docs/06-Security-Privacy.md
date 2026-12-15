@@ -16,7 +16,7 @@ Device attestation, content moderation, CSAM handling, privacy compliance (UU PD
 
 ### Under-18 Bypass Prevention (`rejected_identifiers`)
 
-Schema: `05-Implementation.md`. An under-18 rejection retains only the identifier hash + type — no DOB, email, or personal data. Every signup attempt pre-checks this table; a hit returns the same user-facing message without confirming the rejection reason. This blocks trivial DOB-shopping retries without creating any under-18 data store.
+Schema: `05-Implementation.md`. An under-18 rejection retains only the identifier hash + type — no DOB, email, or personal data. Every signup attempt pre-checks this table; a hit returns the same user-facing message without confirming the rejection reason. This blocks trivial DOB-shopping retries without creating any under-18 data store. The app also remembers on the device that a sign-up was refused, with no reason, and stops opening on the guest feed (`mobile-guest-browse`).
 
 ### Verification
 
@@ -252,6 +252,8 @@ Block vs shadow ban: block = user-initiated, visible friction (user-facing "Peng
 
 > Schema + query rules + CI lint: `05-Implementation.md` (Block User Implementation).
 
+**Accepted limit: guests.** A block applies between two accounts. A blocked person who signs out reads the guest Global feed (`guest-global-feed`) with no account, so they can see the blocker's public posts there. Only a private profile (Premium) hides posts from guests.
+
 ---
 
 ## Shadow Ban
@@ -271,6 +273,7 @@ Shadow ban is not 100% invisible across multiple devices:
 | Like counter cross-device | Device A shows +1, Device B shows real count | Client caches like state per-user-per-post TTL 5 min. Stale-consistent 5 min is acceptable. |
 | Reply visible on device A, missing on device B | Thread fetch on device B returns the canonical list | Client optimistic reply injection, no re-fetch for 30 min. Force refresh then reply "disappears". |
 | Follow count on own profile | Device A shows followed=true, device B fresh followed=false | Same 5-minute client cache per follow relationship. |
+| Guest Global feed (`guest-global-feed`) | The signed-in feeds show an author their own shadow-banned or auto-hidden post; the guest feed does not, so a new post missing from the first 10 is a hint that needs no second account | Accepted. Showing the post to guests would defeat the moderation. |
 | Chat "delivered" status | Other party not replying = suspicious | Accepted. Banned user eventually realizes via social signals. Shadow ban = friction + time-buy for admin, not eternal deception. |
 
 ### Phased Moderation

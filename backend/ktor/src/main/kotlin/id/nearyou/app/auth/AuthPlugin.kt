@@ -3,6 +3,7 @@ package id.nearyou.app.auth
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import id.nearyou.app.auth.jwt.APPEAL_TOKEN_SCOPE
+import id.nearyou.app.auth.jwt.GUEST_TOKEN_SCOPE
 import id.nearyou.app.auth.jwt.RsaKeyLoader
 import id.nearyou.app.infra.repo.UserRepository
 import id.nearyou.app.infra.repo.UserRow
@@ -32,6 +33,11 @@ const val AUTH_PROVIDER_USER = "user-jwt"
 // (a normal-token caller authenticates and is then handled by the route, e.g. a
 // non-banned caller gets 409 no_actionable_moderation).
 const val AUTH_PROVIDER_APPEAL = "appeal-jwt"
+
+// guest-global-feed: the anonymous realm, mounted ONLY on the guest feed. It takes its own
+// `Authorization: Guest <jwt>` scheme, so a user token and a guest token can never be swapped.
+const val AUTH_PROVIDER_GUEST = "guest-jwt"
+const val GUEST_AUTH_SCHEME = "Guest"
 
 val AuthFailureKey = AttributeKey<String>("auth.failure_code")
 
@@ -67,6 +73,9 @@ data class UserPrincipal(
     val hideDistanceOptIn: Boolean = false,
 )
 
+/** Anonymous caller of the guest realm. [jti] identifies the token, not a person. */
+data class GuestPrincipal(val jti: UUID)
+
 fun Application.installAuth(
     keys: RsaKeyLoader,
     users: UserRepository,
@@ -79,6 +88,7 @@ fun Application.installAuth(
     install(Authentication) {
         configureUserJwt(keys, users, nowProvider, dbDispatcher)
         configureAppealJwt(keys, users, nowProvider, dbDispatcher)
+        configureGuestJwt(keys)
     }
 }
 
@@ -134,6 +144,25 @@ internal fun AuthenticationConfig.configureAppealJwt(
                 enforceBanGates = false,
                 rejectAppealScope = false,
             )
+        }
+
+        challenge { _, _ -> call.respondAuthChallenge() }
+    }
+}
+
+// guest-global-feed: no user, so no `users` read and no revocation check. The token opens one
+// public page and expires after 24 h.
+internal fun AuthenticationConfig.configureGuestJwt(keys: RsaKeyLoader) {
+    jwt(AUTH_PROVIDER_GUEST) {
+        authSchemes(GUEST_AUTH_SCHEME)
+        verifier(JWT.require(Algorithm.RSA256(keys.publicKey, keys.privateKey)).build())
+
+        validate { credential: JWTCredential ->
+            credential.payload
+                .takeIf { it.getClaim("scope").asString() == GUEST_TOKEN_SCOPE }
+                ?.id
+                ?.let { jti -> runCatching { UUID.fromString(jti) }.getOrNull() }
+                ?.let(::GuestPrincipal)
         }
 
         challenge { _, _ -> call.respondAuthChallenge() }

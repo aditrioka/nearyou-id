@@ -8,8 +8,8 @@ import kotlinx.datetime.LocalDate
  * [SignUpOutcome] and tracks invocation counts so tests can assert (non-)entry: the banned-CTA
  * re-check scenarios assert the sign-in ceremony IS re-entered (#648), and the Mobile #4
  * age-gate tests assert `signUpWithGoogle` is NOT auto-fired on screen entry (spec § "Entering
- * AgeGateScreen does not re-invoke the Google ceremony"). `isAuthenticated()` returns a fixed
- * value for `RootRouterScreen` routing tests.
+ * AgeGateScreen does not re-invoke the Google ceremony"). `isAuthenticated()` returns
+ * [authenticated], which a test can change to model a session stored mid-sign-in.
  *
  * Pass [gate] to make `signInWithGoogle`/`signUpWithGoogle` SUSPEND until it completes — so a
  * ViewModel's single-in-flight guard can be exercised deterministically (a second tap while one is
@@ -20,8 +20,9 @@ import kotlinx.datetime.LocalDate
 class FakeAuthFlow(
     var outcome: SignInOutcome = SignInOutcome.Success,
     private val signUpOutcome: SignUpOutcome = SignUpOutcome.Success,
-    private val authenticated: Boolean = false,
+    var authenticated: Boolean = false,
     var gate: CompletableDeferred<Unit>? = null,
+    var guestBrowsingClosed: Boolean = false,
 ) : AuthFlow {
     var signInInvocationCount: Int = 0
         private set
@@ -51,6 +52,8 @@ class FakeAuthFlow(
     }
 
     override suspend fun isAuthenticated(): Boolean = authenticated
+
+    override suspend fun isGuestBrowsingClosed(): Boolean = guestBrowsingClosed
 
     /** The `fcmToken` of each [revokeSession] call (a voluntary logout's server revoke). */
     val revokeSessionCalls: MutableList<String?> = mutableListOf()

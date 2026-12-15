@@ -2,6 +2,8 @@ package id.nearyou.app.auth
 
 import id.nearyou.app.appeal.AppealSession
 import id.nearyou.app.billing.PremiumEntitlementSession
+import id.nearyou.app.data.guest.GuestTokenStore
+import id.nearyou.app.data.guest.InMemoryGuestTokenStore
 import id.nearyou.app.infra.amplitude.AnalyticsTracker
 import id.nearyou.app.infra.amplitude.NoOpAnalyticsTracker
 import id.nearyou.app.network.HttpClientFactory
@@ -47,6 +49,7 @@ class AuthRepositorySignUpTest {
         analytics: AnalyticsTracker = NoOpAnalyticsTracker,
         premiumEntitlement: PremiumEntitlementSession? = null,
         appealSession: AppealSession = AppealSession(),
+        guestTokenStore: GuestTokenStore? = null,
         handler: MockRequestHandler,
     ): AuthRepository {
         val sessionInvalidator = SessionInvalidator(tokenStore)
@@ -69,6 +72,7 @@ class AuthRepositorySignUpTest {
             analytics = analytics,
             premiumEntitlement = premiumEntitlement,
             appealSession = appealSession,
+            guestTokenStore = guestTokenStore,
         )
     }
 
@@ -165,6 +169,64 @@ class AuthRepositorySignUpTest {
 
             assertEquals(SignUpOutcome.Blocked, repo.signUpWithGoogle("g-id", DOB))
             assertNull(store.read(), "no token write on a blocked signup")
+        }
+
+    // mobile-guest-browse § "A refused sign-up closes guest browsing on the device".
+    @Test
+    fun `a refused signup closes guest browsing and keeps the guest token`() =
+        runTest {
+            val guestStore = InMemoryGuestTokenStore(token = "guest-1")
+            val repo =
+                repository(FakeGoogleSignInGateway(GoogleSignInResult.Success("g-id", null, null)), guestTokenStore = guestStore) {
+                    respond(SIGNUP_403_FLAT, HttpStatusCode.Forbidden, JSON_HEADERS)
+                }
+            assertEquals(false, repo.isGuestBrowsingClosed())
+
+            repo.signUpWithGoogle("g-id", DOB)
+
+            assertEquals(true, repo.isGuestBrowsingClosed())
+            assertEquals("guest-1", guestStore.token)
+        }
+
+    @Test
+    fun `other signup failures leave guest browsing open`() =
+        runTest {
+            listOf(
+                HttpStatusCode.BadRequest,
+                HttpStatusCode.Unauthorized,
+                HttpStatusCode.Conflict,
+                HttpStatusCode.TooManyRequests,
+                HttpStatusCode.ServiceUnavailable,
+            ).forEach { status ->
+                val repo =
+                    repository(
+                        FakeGoogleSignInGateway(GoogleSignInResult.Success("g-id", null, null)),
+                        guestTokenStore = InMemoryGuestTokenStore(),
+                    ) { respond("{}", status, JSON_HEADERS) }
+
+                repo.signUpWithGoogle("g-id", DOB)
+
+                assertEquals(false, repo.isGuestBrowsingClosed(), "status $status")
+            }
+        }
+
+    @Test
+    fun `a successful signup opens guest browsing again`() =
+        runTest {
+            val repo =
+                repository(
+                    FakeGoogleSignInGateway(GoogleSignInResult.Success("g-id", null, null)),
+                    guestTokenStore = InMemoryGuestTokenStore(closed = true),
+                ) {
+                    respond(
+                        """{"access_token":"$SUB_USER_123_JWT","refresh_token":"rt-1","expires_in":900}""",
+                        HttpStatusCode.Created,
+                        JSON_HEADERS,
+                    )
+                }
+
+            assertEquals(SignUpOutcome.Success, repo.signUpWithGoogle("g-id", DOB))
+            assertEquals(false, repo.isGuestBrowsingClosed())
         }
 
     // 7.6 — 409 user_exists → AccountExists (routes to sign-in), no token write.
@@ -374,10 +436,9 @@ class AuthRepositorySignUpTest {
             assertEquals(1, store.writeCount, "at most one token write")
         }
 
-    // 7.14 — an interrupted signup (any non-201) leaves NO persisted TokenPair, so on relaunch
-    // RootRouterScreen reads null → routes to SignInScreen (no stale token, no stuck splash). The
-    // routing half is covered by RootRouterScreenTest.unauthenticated_routesToSignIn; here we pin
-    // that the store stays empty ⇒ isAuthenticated() == false.
+    // 7.14 — an interrupted signup (any non-201) leaves NO persisted TokenPair, so a relaunch takes the
+    // unauthenticated branch (no stale token, no stuck splash). The routing half is covered by
+    // RootRouterScreenTest; here we pin that the store stays empty ⇒ isAuthenticated() == false.
     @Test
     fun `interrupted signup leaves the store empty so relaunch is unauthenticated`() =
         runTest {
