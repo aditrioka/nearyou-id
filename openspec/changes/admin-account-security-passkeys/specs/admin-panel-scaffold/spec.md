@@ -83,7 +83,7 @@ The system SHALL send `Cache-Control: no-store` on every response served by a ro
 - 4xx responses from the CSRF gate, the role gates and input validation;
 - the `POST /admin/logout` redirect.
 
-Each such response SHALL carry exactly one `Cache-Control` header, with the value `no-store`. No admin handler SHALL set its own `Cache-Control`, except the enrollment routes below. The header is attached by the `admin-login` session middleware once the session validates, before it decides whether to admit it, so it covers exactly the authenticated subtree and the 302 to `/admin/security`.
+Each such response SHALL carry exactly one `Cache-Control` header, with the value `no-store`. No admin handler SHALL set its own `Cache-Control`, except the enrollment routes below. The admin IP allowlist guard (`admin-ip-allowlist`) also sets `no-store`, on its own `403` only; it answers before the session gate and before any handler, so a refused request still carries exactly one `Cache-Control` header. The header is attached by the `admin-login` session middleware once the session validates, before it decides whether to admit it, so it covers exactly the authenticated subtree and the 302 to `/admin/security`.
 
 Without it, a browser can restore a previous admin's page from its back/forward or HTTP cache after logout, without asking the server, which bypasses every role gate.
 
@@ -94,7 +94,7 @@ The admin routes mounted outside the session gate SHALL be exactly these seven:
 - `GET /admin/static/{...}`, the public vendored assets;
 - `GET /admin/enroll/{token}` and `POST /admin/enroll/{token}`, the single-use enrollment link (`admin-account-management`). Its page shows a TOTP secret, so these two handlers SHALL set their own `Cache-Control: no-store` on every response, the invalid-link 404 included.
 
-None of the first five is required to carry `no-store`. The bare redirect and the static assets SHALL NOT carry it, so the assets stay cacheable. The one exception is a static asset request that names an asset version other than the current one: it is answered `no-store` per "Admin static asset URLs carry a content version". A new admin route outside the gate SHALL be added to this list deliberately. The unauthenticated 302 to `/admin/login` carries no content and is not required to carry the header.
+None of the first five is required to carry `no-store`. The bare redirect and the static assets SHALL NOT carry it, so the assets stay cacheable. (A refusal by the IP allowlist guard is not a response of those routes.) The one exception is a static asset request that names an asset version other than the current one: it is answered `no-store` per "Admin static asset URLs carry a content version". A new admin route outside the gate SHALL be added to this list deliberately. The unauthenticated 302 to `/admin/login` carries no content and is not required to carry the header.
 
 Some browsers can still restore a page from the back/forward cache despite `no-store`, and a session revoked on the server leaves the cookie in place. As a backstop, the vendored panel script SHALL reload any admin page the browser restores from its back/forward cache, so the session gate answers the page again.
 
@@ -140,10 +140,10 @@ Some browsers can still restore a page from the back/forward cache despite `no-s
 - **WHEN** a client fetches `/admin/static/admin.js`
 - **THEN** the script SHALL register a `pageshow` listener that reloads the page when the event's `persisted` flag is true
 
-#### Scenario: Only the session gate, the asset-version guard and the enrollment routes set Cache-Control in the admin module
+#### Scenario: Only the reviewed files set Cache-Control in the admin module
 
 - **WHEN** the admin module's main sources are scanned, outside comments, for a `Cache-Control` reference (e.g. `HttpHeaders.CacheControl`, a header literal, `cacheControl(...)`, `caching =`, `CachingOptions`, the `CachingHeaders` plugin)
-- **THEN** the only matches SHALL be the admin session middleware (`AdminAuthPlugin.kt`), the static asset version guard (`AdminStaticAssets.kt`) and the enrollment routes (`AdminEnrollmentRoutes.kt`)
+- **THEN** the only matches SHALL be the admin session middleware (`AdminAuthPlugin.kt`), the static asset version guard (`AdminStaticAssets.kt`), the enrollment routes (`AdminEnrollmentRoutes.kt`) and the IP allowlist guard (`AdminIpAllowlist.kt`)
 
 #### Scenario: The JWKS endpoint is not marked no-store
 
