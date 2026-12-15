@@ -474,8 +474,10 @@ class AdminLoginRoutes(
         )
     }
 
-    private fun ipTier(ip: String) =
-        Tier(AXIS_IP, "{scope:rate_admin_login}:{ip:${rateLimitIpHash(ip)}}", IP_CAP, BURST_WINDOW)
+    private fun ipTier(ip: String): Tier {
+        val hashedIp = rateLimitIpHash(ip)
+        return Tier(AXIS_IP, "{scope:rate_admin_login}:{ip:$hashedIp}", IP_CAP, BURST_WINDOW)
+    }
 
     /**
      * The first exhausted tier, or null when all admit. Later tiers are not consulted

@@ -147,8 +147,7 @@ class SoftwarePasskey(
         private fun flags(
             userVerified: Boolean,
             synced: Boolean,
-        ): Int =
-            FLAG_PRESENT or (if (userVerified) FLAG_VERIFIED else 0) or (if (synced) FLAG_BACKUP_ELIGIBLE_AND_STATE else 0)
+        ): Int = FLAG_PRESENT or (if (userVerified) FLAG_VERIFIED else 0) or (if (synced) FLAG_BACKUP_ELIGIBLE_AND_STATE else 0)
 
         private fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
 

@@ -27,8 +27,7 @@ class AdminUserRepository(
      * Find an active admin by [email]. Returns null when no row matches
      * OR when the matched row has `is_active = FALSE`.
      */
-    fun findActiveByEmail(email: String): AdminUserRow? =
-        findOne("email = ? AND is_active = TRUE") { it.setString(1, email) }
+    fun findActiveByEmail(email: String): AdminUserRow? = findOne("email = ? AND is_active = TRUE") { it.setString(1, email) }
 
     /**
      * Find an admin by [email] WITHOUT the `is_active` filter. Used ONLY as

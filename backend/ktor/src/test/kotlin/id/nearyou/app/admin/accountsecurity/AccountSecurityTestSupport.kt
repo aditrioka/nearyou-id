@@ -77,8 +77,7 @@ object AccountSecurityTestSupport {
         challengeId: String,
         credentialJson: String,
         label: String = "Laptop",
-    ): HttpResponse =
-        adminPost("$PAGE/passkeys", token, "challenge_id" to challengeId, "label" to label, "credential" to credentialJson)
+    ): HttpResponse = adminPost("$PAGE/passkeys", token, "challenge_id" to challengeId, "label" to label, "credential" to credentialJson)
 
     suspend fun HttpClient.register(
         token: String,
