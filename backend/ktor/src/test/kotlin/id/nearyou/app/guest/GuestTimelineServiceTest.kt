@@ -2,7 +2,6 @@ package id.nearyou.app.guest
 
 import id.nearyou.app.infra.repo.GuestPostRow
 import id.nearyou.app.infra.repo.PostsGuestRepository
-import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CancellationException
@@ -101,12 +100,15 @@ class GuestTimelineServiceTest : StringSpec({
         repository.calls.get() shouldBe 2
     }
 
-    "a failed load is not kept" {
+    "a failed load is not kept and leaves the waiting readers with a page" {
         val repository = GatedRepository { error("database down") }
         val service = GuestTimelineService(repository)
+        val first = async(Dispatchers.Default) { runCatching { service.page() } }
+        runInterruptible(Dispatchers.IO) { repository.started.await() }
+        val waiting = List(5) { async(Dispatchers.Default) { service.page() } }
         repository.release.countDown()
-        shouldThrow<IllegalStateException> { service.page() }
-        service.page() shouldBe rows
+        withTimeout(10.seconds) { waiting.awaitAll() } shouldBe List(5) { rows }
+        first.await().isFailure shouldBe true
         repository.calls.get() shouldBe 2
     }
 })
