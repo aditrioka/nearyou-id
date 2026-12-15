@@ -174,7 +174,8 @@ accounts back just the same. Do step 1, restore it in the Supabase dashboard, th
    - sign everyone out, because sessions ended after the dump work again:
      `UPDATE users SET token_version = token_version + 1; DELETE FROM refresh_tokens; DELETE FROM admin_sessions;`
    - re-apply suspensions, bans, takedowns and admin account changes made after the dump. The audit-log
-     rows about them are gone too, so use your own notes.
+     rows about them are gone too, so use your own notes. This includes admin passkeys: one removed after
+     the dump works again, so remove it again, and one added after it has to be registered again.
 9. Let traffic in again, check `https://api-staging.nearyou.id/health/ready`, sign in, then resume the jobs
    you paused:
 
