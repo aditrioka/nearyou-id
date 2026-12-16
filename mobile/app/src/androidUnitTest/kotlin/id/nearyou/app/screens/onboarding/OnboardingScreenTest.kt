@@ -69,6 +69,8 @@ private const val LOCATION_BODY =
         "perkiraan, paling dekat 5 km."
 private const val CHAT = "Ngobrol langsung 1:1"
 private const val CHAT_BODY = "Lihat postingan menarik? Kirim pesan ke penulisnya. Postingannya ikut terlampir di chat."
+private const val ART_DISTANCE = "min. 5 km"
+private const val ART_CHAT = "Warungnya masih buka jam segini?"
 private const val NEXT = "Lanjut"
 private const val SKIP = "Lewati"
 private const val START = "Mulai"
@@ -335,10 +337,10 @@ class OnboardingScreenTest {
             next()
             next()
             assertPage(LOCATION)
-            assertDrawnButNotRead("min. 5 km")
+            assertDrawnButNotRead(ART_DISTANCE)
             next()
             assertPage(CHAT)
-            assertDrawnButNotRead("Warungnya masih buka jam segini?")
+            assertDrawnButNotRead(ART_CHAT)
         }
 
     /** The unmerged tree still holds the cleared nodes; the merged tree is what a screen reader gets. */
@@ -382,6 +384,22 @@ class OnboardingScreenTest {
             // The slides scroll too.
             next()
             onNodeWithText(NEARBY_BODY).performScrollTo().assertIsDisplayed()
+        }
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun landscape_showsEachSlidesTextInsteadOfThePicture() =
+        runComposeUiTest {
+            show()
+            listOf(NEARBY to NEARBY_BODY, LOCATION to LOCATION_BODY, CHAT to CHAT_BODY).forEach { (title, body) ->
+                next()
+                val area = onNode(VERTICAL_SCROLL).fetchSemanticsNode()
+                assertEquals(0f, area.config[SemanticsProperties.VerticalScrollAxisRange].maxValue(), "$title needs no scrolling")
+                onNodeWithText(title).assertIsDisplayed()
+                onNodeWithText(body).assertIsDisplayed()
+                listOf(ART_DISTANCE, ART_CHAT).forEach { onNodeWithText(it, useUnmergedTree = true).assertDoesNotExist() }
+            }
         }
 
     @Test

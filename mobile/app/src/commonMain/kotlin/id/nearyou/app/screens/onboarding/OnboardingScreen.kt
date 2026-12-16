@@ -3,6 +3,7 @@ package id.nearyou.app.screens.onboarding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -34,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -82,14 +84,18 @@ private enum class Slide(val title: StringResource, val body: StringResource, va
     CHAT(Res.string.onboarding_chat_title, Res.string.onboarding_chat_body, { ChatArt() }),
 }
 
+// A slide's picture with the page's padding, and its text at the normal font size (one title line, three body lines).
+private val SLIDE_ART_HEIGHT = 252.dp
+private val SLIDE_TEXT_HEIGHT = 130.dp
+
 /**
  * Shown once after a sign-up (`mobile-onboarding`, mockup frames 23 and 10–12): page 0 is the username page with the
  * account disclosures, pages 1–3 are the intro slides. [username] is empty when the sign-up response had none.
  *
  * The top row, the dots and the button sit outside the pager and follow the lower of the current and the settled page,
- * so on the way forward they advance once the next page has settled. The button
- * ignores taps until then, and for at least the length of a double tap (pages change at once with animations off), so
- * a double tap can neither skip a page nor finish onboarding by accident.
+ * so on the way forward they advance once the next page has settled. The button ignores taps until then, and for at
+ * least the length of a double tap (pages change at once with animations off), so a double tap can neither skip a page
+ * nor finish onboarding by accident.
  */
 @Composable
 fun OnboardingScreen(
@@ -150,16 +156,20 @@ fun OnboardingScreen(
         }
         HorizontalPager(state = pagerState, modifier = Modifier.weight(1f).fillMaxWidth()) { index ->
             val pageSlide = Slide.entries.getOrNull(index - 1)
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = if (pageSlide == null) 24.dp else 28.dp, vertical = 16.dp),
-                horizontalAlignment = if (pageSlide == null) Alignment.Start else Alignment.CenterHorizontally,
-                verticalArrangement = if (pageSlide == null) Arrangement.Top else Arrangement.Center,
-            ) {
-                if (pageSlide == null) UsernamePage(username) else SlidePage(pageSlide)
+            BoxWithConstraints {
+                // Landscape or large text: the picture would push the slide's text out of view, so it is left out.
+                val artFits = maxHeight >= SLIDE_ART_HEIGHT + SLIDE_TEXT_HEIGHT * LocalDensity.current.fontScale
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = if (pageSlide == null) 24.dp else 28.dp, vertical = 16.dp),
+                    horizontalAlignment = if (pageSlide == null) Alignment.Start else Alignment.CenterHorizontally,
+                    verticalArrangement = if (pageSlide == null) Arrangement.Top else Arrangement.Center,
+                ) {
+                    if (pageSlide == null) UsernamePage(username) else SlidePage(pageSlide, artFits)
+                }
             }
         }
         // Always takes its height, so the button does not move between the username page and the slides.
@@ -241,8 +251,11 @@ private fun Disclosure(
 }
 
 @Composable
-private fun ColumnScope.SlidePage(slide: Slide) {
-    Box(modifier = Modifier.clearAndSetSemantics { }) { slide.art() }
+private fun ColumnScope.SlidePage(
+    slide: Slide,
+    artFits: Boolean,
+) {
+    if (artFits) Box(modifier = Modifier.clearAndSetSemantics { }) { slide.art() }
     Text(
         text = stringResource(slide.title),
         style = MaterialTheme.typography.headlineSmall,
