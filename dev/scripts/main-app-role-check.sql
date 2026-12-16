@@ -9,7 +9,8 @@
 --   * holds CREATE on no schema and on no database;
 --   * holds SELECT, INSERT, UPDATE and DELETE on every app table, SELECT on every app view,
 --     USAGE and SELECT on every app sequence and EXECUTE on every app routine;
---   * holds SELECT and INSERT only on admin_actions_log, and nothing on flyway_schema_history;
+--   * holds SELECT and INSERT only on admin_actions_log and deletion_log (V50), and nothing on
+--     flyway_schema_history;
 --   * has no TRUNCATE, REFERENCES, TRIGGER or MAINTAIN (PG17) grant on any relation, and no grant
 --     on a relation outside public;
 --   * the migrator's default privileges in public give it the same on tables, sequences and
@@ -26,7 +27,7 @@ WITH me AS (
      WHERE c.relnamespace = 'public'::regnamespace
        AND c.relowner = me.oid
        AND c.relkind IN ('r', 'p', 'v', 'm', 'S')
-       AND c.relname NOT IN ('admin_actions_log', 'flyway_schema_history')
+       AND c.relname NOT IN ('admin_actions_log', 'deletion_log', 'flyway_schema_history')
        AND NOT EXISTS (
                SELECT 1 FROM pg_depend d
                 WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e'
@@ -73,6 +74,12 @@ WITH me AS (
                      AND NOT has_table_privilege(r.oid, 'public.admin_actions_log', 'DELETE')
                      AND NOT has_table_privilege(r.oid, 'public.admin_actions_log', 'TRUNCATE')
                     FROM r), false) AS audit_log_append_only,
+        COALESCE((SELECT has_table_privilege(r.oid, 'public.deletion_log', 'SELECT')
+                     AND has_table_privilege(r.oid, 'public.deletion_log', 'INSERT')
+                     AND NOT has_table_privilege(r.oid, 'public.deletion_log', 'UPDATE')
+                     AND NOT has_table_privilege(r.oid, 'public.deletion_log', 'DELETE')
+                     AND NOT has_table_privilege(r.oid, 'public.deletion_log', 'TRUNCATE')
+                    FROM r), false) AS deletion_log_append_only,
         COALESCE((SELECT NOT (has_table_privilege(r.oid, 'public.flyway_schema_history', 'SELECT')
                               OR has_table_privilege(r.oid, 'public.flyway_schema_history', 'INSERT')
                               OR has_table_privilege(r.oid, 'public.flyway_schema_history', 'UPDATE')
@@ -100,6 +107,7 @@ SELECT
         AND sequences_missing_usage = 0
         AND routines_missing_execute = 0
         AND audit_log_append_only
+        AND deletion_log_append_only
         AND flyway_history_none
         AND excess_grants = 0
         AND default_tables IS NOT DISTINCT FROM 'DELETE,INSERT,SELECT,UPDATE'

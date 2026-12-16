@@ -21,7 +21,8 @@ import java.util.UUID
  *
  *   - V47 is applied; `main_app` has no elevated attribute and no role membership.
  *   - Every table the migrator owns in public (extension members aside) is granted DML, except
- *     admin_actions_log (SELECT + INSERT only) and flyway_schema_history (nothing); views SELECT.
+ *     admin_actions_log and, since V50, deletion_log (SELECT + INSERT only) and
+ *     flyway_schema_history (nothing); views SELECT.
  *   - As `main_app`: DML on posts works; UPDATE / DELETE / TRUNCATE on the audit log, reading the
  *     Flyway history, DDL in public, switching the V43 guard off (DISABLE / DROP TRIGGER, replacing
  *     its function) and `SET session_replication_role` are all refused with 42501.
@@ -162,7 +163,7 @@ class MigrationV47SmokeTest : StringSpec({
         }
     }
 
-    "every owned table but the audit log and Flyway history grants DML; views SELECT" {
+    "every owned table but the two append-only logs and Flyway history grants DML; views SELECT" {
         asMigrator { conn ->
             val relations = conn.strings(ownedRelations)
             relations.size shouldBeGreaterThan 30
@@ -172,7 +173,7 @@ class MigrationV47SmokeTest : StringSpec({
                     val wanted =
                         when {
                             name == "flyway_schema_history" -> return@filter false
-                            name == "admin_actions_log" -> return@filter false
+                            name == "admin_actions_log" || name == "deletion_log" -> return@filter false
                             kind == "v" || kind == "m" -> "SELECT"
                             else -> "SELECT, INSERT, UPDATE, DELETE"
                         }
@@ -267,7 +268,7 @@ class MigrationV47SmokeTest : StringSpec({
         }
     }
 
-    "re-applying the V47 file is clean and keeps the login, the password and the grants" {
+    "re-applying the V47 file is clean and keeps the login, the password and, with V50 after it, the grants" {
         asMigrator { conn ->
             // pg_authid is superuser-only: the CI and local migrator is the container's superuser.
             val passwordHash = "SELECT rolpassword FROM pg_authid WHERE rolname = 'main_app'"
@@ -279,6 +280,17 @@ class MigrationV47SmokeTest : StringSpec({
             conn.strings(
                 "SELECT has_table_privilege('main_app', 'admin_actions_log', 'UPDATE')::text",
             ) shouldBe listOf("false")
+            // V47 grants DML on deletion_log again: only V50 takes it away.
+            conn.exec(
+                MigrationV47SmokeTest::class.java.classLoader
+                    .getResourceAsStream("db/migration/V50__deletion_log_append_only.sql")!!
+                    .bufferedReader()
+                    .readText(),
+            )
+            conn.strings(
+                "SELECT has_table_privilege('main_app', 'deletion_log', p)::text " +
+                    "FROM unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) WITH ORDINALITY AS t(p, n) ORDER BY n",
+            ) shouldBe listOf("true", "true", "false", "false", "false")
         }
     }
 })

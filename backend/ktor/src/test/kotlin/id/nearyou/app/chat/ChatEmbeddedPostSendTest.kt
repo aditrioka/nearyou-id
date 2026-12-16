@@ -15,6 +15,7 @@ import id.nearyou.app.core.domain.chat.PublishResult
 import id.nearyou.app.core.domain.ratelimit.InMemoryRateLimiter
 import id.nearyou.app.core.domain.ratelimit.RateLimiter
 import id.nearyou.app.guard.ContentLengthGuard
+import id.nearyou.app.infra.r2.NoOpObjectStore
 import id.nearyou.app.infra.repo.EmbeddedPostResolver
 import id.nearyou.app.infra.repo.JdbcEmbeddedPostResolver
 import id.nearyou.app.infra.repo.JdbcUserRepository
@@ -249,7 +250,8 @@ class ChatEmbeddedPostSendTest : StringSpec({
     fun cleanup(vararg ids: UUID) {
         if (ids.isEmpty()) return
         val inList = ids.joinToString(",") { "'$it'" }
-        dataSource.connection.use { conn ->
+        // The migrator: main_app may not delete from deletion_log (V50).
+        TestDb.migratorConnection().use { conn ->
             conn.createStatement().use { st ->
                 // Conversations involving any test user — CASCADE clears participants + messages.
                 st.executeUpdate(
@@ -271,7 +273,7 @@ class ChatEmbeddedPostSendTest : StringSpec({
 
     // ---- embedded-snapshot-author-erasure helpers ------------------------------
 
-    val worker = AccountHardDeleteWorker(dataSource)
+    val worker = AccountHardDeleteWorker(dataSource, deletionLogStore = NoOpObjectStore)
 
     fun exec(sql: String) {
         dataSource.connection.use { conn -> conn.createStatement().use { it.execute(sql) } }

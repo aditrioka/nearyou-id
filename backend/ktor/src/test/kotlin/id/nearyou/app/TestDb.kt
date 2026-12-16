@@ -31,12 +31,21 @@ object TestDb {
     fun migratorConnection(): Connection = DriverManager.getConnection(url, migratorUser, migratorPassword)
 
     /** A small migrator pool; close it with the spec (`autoClose`). */
-    fun migratorPool(maxPoolSize: Int = 2): HikariDataSource =
+    fun migratorPool(maxPoolSize: Int = 2): HikariDataSource = pool(migratorUser, migratorPassword, maxPoolSize)
+
+    /** A small pool as [user], the role the code under test runs as; close it with the spec. */
+    fun runtimePool(maxPoolSize: Int = 2): HikariDataSource = pool(user, password, maxPoolSize)
+
+    private fun pool(
+        poolUser: String,
+        poolPassword: String,
+        maxPoolSize: Int,
+    ): HikariDataSource =
         HikariDataSource(
             HikariConfig().apply {
                 jdbcUrl = url
-                username = migratorUser
-                password = migratorPassword
+                username = poolUser
+                password = poolPassword
                 maximumPoolSize = maxPoolSize
                 minimumIdle = 0
                 initializationFailTimeout = -1

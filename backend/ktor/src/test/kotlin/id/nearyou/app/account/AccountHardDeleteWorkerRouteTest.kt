@@ -2,6 +2,7 @@ package id.nearyou.app.account
 
 import id.nearyou.app.core.domain.oidc.OidcTokenVerifier
 import id.nearyou.app.infra.oidc.GoogleOidcTokenVerifier
+import id.nearyou.app.infra.r2.NoOpObjectStore
 import id.nearyou.app.internal.TEST_OIDC_PRINCIPAL
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
@@ -52,7 +53,10 @@ class AccountHardDeleteWorkerRouteTest : StringSpec({
                 }
                 routing {
                     route("/internal") {
-                        accountHardDeleteWorkerRoute(AccountHardDeleteWorker(UnusedDataSource), verifier)
+                        accountHardDeleteWorkerRoute(
+                            AccountHardDeleteWorker(UnusedDataSource, deletionLogStore = NoOpObjectStore),
+                            verifier,
+                        )
                     }
                 }
             }

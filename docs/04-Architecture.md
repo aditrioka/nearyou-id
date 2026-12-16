@@ -35,7 +35,7 @@ System architecture, tech stack, module structure, deployment strategy, observab
 | Mobile + Backend Errors | Sentry — KMP SDK on mobile (Android + iOS, `:infra:sentry`), Java SDK on the backend (`:infra:sentry-jvm`); one Sentry org for a unified dashboard. dSYM (iOS) + ProGuard mappings (Android) uploaded via CI step. |
 | Product Analytics | Amplitude (free tier event quota, opt-in per UU PDP) |
 | Localization | Compose Multiplatform Resources |
-| Backup | Supabase PITR 7-day + Cloudflare R2 offsite weekly dump (AES-256-GCM via `age` CLI in the backup container) + append-only deletion log |
+| Backup | Supabase daily backups, 7 days (Pro plan, production only) + weekly `age`-encrypted dump in Cloudflare R2 + append-only deletion log (§ Backup Strategy) |
 | Text Moderation | Keyword blocklist + UU ITE categories + Google Perspective API (dev Phase 2 stopgap) |
 | Serialization | kotlinx.serialization |
 
@@ -137,7 +137,7 @@ Redis Streams provide: message persistence within the stream retention window; c
 | Module | Status | Trigger to scaffold |
 |---|---|---|
 | `:shared:resources` | shipped | Mobile #2 / #2.5 (`shared-resources-moko-bootstrap`, [PR #116](https://github.com/aditrioka/nearyou-id/pull/116) → `shared-resources-swap-to-cmp-resources`, PR [#119](https://github.com/aditrioka/nearyou-id/pull/119)) — Compose Multiplatform Resources `Res` accessors + `NearYouColorScheme` + `NearYouTypography` + `NearYouColors` CompositionLocal extension surface + brand logos + Bahasa Indonesia strings. Consumed by `:mobile:app`'s `NearYouTheme` + `HomeScreen`. |
-| `:infra:r2` | shipped | `account-data-export` ([PR #356](https://github.com/aditrioka/nearyou-id/pull/356)) — export archives + presigned URLs; also the planned backup/deletion-log bucket |
+| `:infra:r2` | shipped | `account-data-export` ([PR #356](https://github.com/aditrioka/nearyou-id/pull/356)) — export archives + presigned URLs; also the off-site deletion log (`deletion-log/`, § Backup Strategy) |
 | `:infra:cloudflare-images` | shipped | `premium-image-upload-pipeline` ([PR #325](https://github.com/aditrioka/nearyou-id/pull/325)); CSAM handling lives in `:backend:ktor` `moderation/csam` (admin-triggered, Open Decision #33) |
 | `:infra:revenuecat` | shipped | `mobile-paywall-screen` ([PR #309](https://github.com/aditrioka/nearyou-id/pull/309)); the webhook verifier is backend code in `:backend:ktor`, the v1 grant client is `:infra:revenuecat-api` ([PR #353](https://github.com/aditrioka/nearyou-id/pull/353)) |
 | `:infra:resend` | shipped | `account-data-export` ([PR #356](https://github.com/aditrioka/nearyou-id/pull/356)) — raw Ktor client (Resend has no JVM SDK) |
@@ -146,7 +146,7 @@ Redis Streams provide: message persistence within the stream retention window; c
 | `:infra:amplitude` | shipped | `mobile-amplitude-analytics` ([PR #367](https://github.com/aditrioka/nearyou-id/pull/367)) — consent-gated **client-side** Amplitude HTTP V2 wrapper (mobile-only KMP module, androidTarget + iOS). Consumed by `:mobile:app` via Koin. |
 | `:infra:attestation` | DESIGN | Play Integrity + App Attest (post-MVP) |
 | `:infra:remote-config` | shipped | `content-moderation-keyword-lists` ([PR #70](https://github.com/aditrioka/nearyou-id/pull/70)) — decided complementary: DB-backed flags stay the per-user override surface, Remote Config is the platform-wide tunable surface |
-| `:infra:postgres-neon` | ABANDONED | Plan B scaffold not pursued; backup posture = Supabase daily backups + the planned `pg_dump` job (§ Backup Strategy) |
+| `:infra:postgres-neon` | ABANDONED | Plan B scaffold not pursued; backup posture = Supabase daily backups + the weekly encrypted `pg_dump` job (§ Backup Strategy) |
 | `:infra:ktor-ws` | ABANDONED | Realtime ships via Supabase Broadcast; Ktor WS swap path retired |
 
 ### Mobile Status
@@ -279,7 +279,7 @@ Parity ~90% with prod; the main gap, cross-region latency, is not replicable loc
 
 **Subdomain map**: `api-staging.nearyou.id` (Ktor API **and, today, the Admin Panel at `/admin/*`** — a Cloud Run domain mapping to `ghs.googlehosted.com`, proxied through Cloudflare since 2026-12-04 — see § Client IP origin), `admin-staging.nearyou.id` (Admin Panel — **target**, pending the separate service + IAP per Open Decision #13; DESIGN), `img-staging.nearyou.id` (Cloudflare Images delivery).
 
-**Secret Manager namespace**: all staging secrets prefixed `staging-*` in GCP Secret Manager (e.g. `staging-ktor-rsa-private-key`, `staging-supabase-jwt-secret`, `staging-revenuecat-webhook-secret`, `staging-cloudflare-origin-secret`, `staging-admin-ip-allowlist`, `staging-jitter-secret`, `staging-age-private-key`, `staging-csam-archive-aes-key`, `staging-admin-app-db-connection-string`, `staging-firebase-admin-sa`, `staging-apns-key-p8`, `staging-resend-api-key`). Production keeps the current names (e.g. `ktor-rsa-private-key`), implicitly namespaced `prod-*` going forward; a migration script renames production slots in Pre-Phase 1.
+**Secret Manager namespace**: all staging secrets prefixed `staging-*` in GCP Secret Manager (e.g. `staging-ktor-rsa-private-key`, `staging-supabase-jwt-secret`, `staging-revenuecat-webhook-secret`, `staging-cloudflare-origin-secret`, `staging-admin-ip-allowlist`, `staging-jitter-secret`, `staging-backup-age-private-key`, `staging-csam-archive-aes-key`, `staging-admin-app-db-connection-string`, `staging-firebase-admin-sa`, `staging-apns-key-p8`, `staging-resend-api-key`). Production keeps the current names (e.g. `ktor-rsa-private-key`), implicitly namespaced `prod-*` going forward; a migration script renames production slots in Pre-Phase 1.
 
 **Staging data policy**: synthetic seed data only; no production PII ever copied to staging; the DB can be nuked + reseeded without audit-trail concerns; `rejected_identifiers` and `csam_detection_archive` always empty (reset on deploy).
 
@@ -437,44 +437,45 @@ interface CrashReporter {
 
 ## Backup Strategy (Cloud Run Jobs)
 
+Code: [`dev/backup/`](../dev/backup/). Setup, drill, disaster recovery steps and the drill record: [`dev/docs/backup-restore.md`](../dev/docs/backup-restore.md). Spec: `database-backup`.
+
 ### Layers
 
-1. **Supabase daily backups (included in Pro)**: 7 days of daily backups, automatic. **PITR is a paid add-on** (US$100/month per 7-day window, supabase.com/pricing 2026-10-03), *not* included — adopt only if an RPO under 24 h is required. **Status 2026-10-03: layers 2–5 below are designed but have zero implementation in the repo** ([`dev/audits/2026-10-03-architecture-review/REPORT.md`](../dev/audits/2026-10-03-architecture-review/REPORT.md) § 8).
+1. **Supabase daily backups (included in Pro)**: 7 days of daily backups, automatic. Staging is on the Free plan and has none. **PITR is a paid add-on** (US$100/month per 7-day window, supabase.com/pricing 2026-10-03), *not* included: adopt it only if an RPO under 24 h is required.
 
-2. **Logical dump to R2 (weekly, encrypted)**: Cloud Scheduler (Sunday 02:00 WIB) triggers Cloud Run Jobs `nearyou-backup-weekly`: `pg_dump --format=custom --compress=9` piped through the `age` CLI (`age -r <public_key>`), uploaded to R2 via `aws s3 cp`. **Why `age` not `openssl enc -aes-256-gcm`**: `openssl enc` doesn't stream AES-GCM safely across distros (CBC/CTR stream reliably; GCM needs per-chunk IV/tag handling `enc` doesn't automate); `age` (ChaCha20-Poly1305) streams natively, handles key management cleanly, and is packaged in Alpine. Recipient public key in the backup image, private key in GCP Secret Manager (`backup-age-private-key`). Runtime limit 168 hours (vs Cloud Run HTTP 60 minutes). Retention: 12 weekly (3 months) + 12 monthly (1 year) + 5 yearly. Storage: ~1-4GB/dump at 30k MAU = 12-48GB × R2 storage rate = ~Rp5-15k/month.
+2. **Logical dump to R2 (weekly, encrypted)**: Cloud Scheduler (Sunday 02:00 WIB) runs the Cloud Run Job `nearyou-backup-<env>`. `pg_dump --format=custom --compress=9` of the app's schemas goes through `age -r <public key>` into a local file, which is uploaded to a private bucket only when both finished. The job connects as `backup_app`, whose one privilege is `pg_read_all_data`. The public key is job configuration; the private key is in Secret Manager (`backup-age-private-key`) and the backup job's service account cannot read it.
+   - **Why `age`, not `openssl enc -aes-256-gcm`**: `openssl enc` has no safe streaming mode for AES-GCM. `age` (ChaCha20-Poly1305) authenticates every chunk and the end of the file, so a truncated or altered dump does not decrypt.
+   - **Retention** by prefix, enforced by R2 lifecycle rules: `weekly/` 84 days, `monthly/` 1 year, `yearly/` 5 years. Bucket lock rules on the same prefixes keep a leaked token from deleting or overwriting dumps.
+   - **Size**: staging is 51 MB; a database with only the migrations applied already dumps to 24 MB. At 30k MAU expect 1-4 GB a dump. The three prefixes hold up to 29 dumps (12 + 12 + 5), so 29-116 GB in all: about US$0.30-1.60/month at R2's US$0.015 per GB beyond 10 GB.
 
-3. **Schema-only backup (daily, unencrypted)**: separate Cloud Run Jobs, `pg_dump --schema-only` to R2; no PII so unencrypted is acceptable; fast recovery — rebuild an empty schema in minutes for disaster.
+3. **Schema**: the Flyway migrations in git. They rebuild an empty schema in minutes, and CI proves it on every PR, so there is no separate schema-only dump.
 
-4. **Append-only deletion log (PII integrity)**: the hard-delete worker writes `{user_id, deleted_at, reason, cascade_summary}` to the R2 object `deletion-log/{year}/{month}/{day}.jsonl`; retention 7 years (outlasts any backup window); object versioning enabled on the R2 bucket (tamper-evident).
+4. **Off-site deletion log (PII integrity)**: the `deletion_log` table is authoritative, but it is lost or rolled back together with the database. After its commits the hard-delete worker therefore writes the last 30 days of rows (`id`, `user_id`, `executed_at`, `source`) as one new object `deletion-log/yyyy/MM/dd/<timestamp>-<uuid>.jsonl` in the API's R2 bucket. A failed copy is repaired by the next daily run; readers de-duplicate on `id`. Retention is 7 years, longer than any backup. R2 has no object versioning, so a bucket lock rule on the prefix forbids overwriting and deleting; only a Cloudflare account admin could lift it. Runtime role `main_app` can only read and insert the table.
 
-5. **Monthly verify test + deletion reconciliation**: a Cloud Run Job downloads the latest dump, decrypts via `age -d`, restores to an ephemeral local Postgres, applies deletion-log entries [dump_timestamp, now] for reconciliation, smoke-tests (row counts, index check, verify no resurrected tombstoned users), and reports to a Slack webhook.
+5. **Monthly restore check**: the job `nearyou-backup-verify-<env>` (the 1st, 03:00 WIB) restores the newest dump into a Postgres inside its own container, replays the deletion log and runs smoke checks (schema version, row counts, index validity, a spatial query). It also fails when the newest dump is older than 8 days or the off-site log lacks a deletion the dump contains. It holds no credential for a live database, and it restores as a role without superuser, because anyone with the public key can encrypt a dump. CI runs the same cycle against throwaway containers (`dev/backup/local-drill.sh`) on PRs that change the backup code, a migration, the hard-delete worker or `ci.yml`. A failure is a failed job execution; no alert is sent until production alerting exists.
 
-6. **Disaster recovery runbook**: (1) Supabase regional outage → decrypt + restore the R2 dump to a new Postgres instance + deletion-log reconciliation, ~4h RTO; (2) accidental corruption within 7 days → Supabase PITR, <1h RTO; (3) Supabase account compromise → decrypt + restore R2 to an independent provider + deletion-log reconciliation, ~8h RTO; (4) backup encryption key compromise → rotate the `age` keypair, re-encrypt historical dumps from the PITR source (if within window) or accept loss beyond the 7-day PITR horizon.
+6. **Disaster recovery**: (1) Supabase regional outage or account compromise → restore the R2 dump into a new Postgres, ~4-8 h RTO; (2) corruption noticed within 7 days → Supabase's daily backup, then replay the deletion log, <1 h RTO; (3) lost or leaked `age` key → new key and an immediate new backup; old dumps stay readable with the old key only.
 
-### Post-restore reconciliation script (mandatory)
+### Post-restore reconciliation (mandatory)
+
+`dev/backup/restore-reconcile.sh` does this in order and stops at the first failure:
 
 ```
-1. Decrypt dump (age -d -i <private_key_file> <dump>.age > <dump>)
-2. Restore dump to new Postgres
-3. Download deletion-log objects for range [dump_timestamp, now]
-4. For each deletion entry:
-   - Re-apply tombstone (set users.deleted_at, null PII)
-   - Re-scrub embedded-post snapshot author identity (chat_messages WHERE embedded_post_author_id = user → authorUsername/authorDisplayName = tombstoned values)
-   - Re-apply cascade (delete chat tokens, follow relations, etc)
-   - Log to new audit entry with restore_reconciliation flag
-5. Verify: SELECT COUNT(*) FROM users WHERE id IN (deletion_log) AND deleted_at IS NULL = 0
-6. Only then serve traffic
+1. Read the off-site deletion log. If it cannot be read, nothing is restored.
+2. Decrypt the dump (age -d; the key is piped, never written to disk).
+3. Restore in one transaction into a database that holds no app tables.
+4. For every entry of the log whose user is live in the restored data (reconcile.sql, one transaction):
+   - tombstone the user (deleted_at, PII erased)
+   - re-scrub embedded-post snapshot author identity (chat_messages.embedded_post_author_id)
+   - delete the cascade tables (tokens, follows, blocks, push tokens, notifications, login events)
+   - put the entry back into deletion_log
+   Pending deletion requests start their 30 days again: a cancellation made after the dump is lost.
+   Then write one admin_actions_log row, action_type = restore_reconciliation
+5. Verify: no user in the log may still be live, or the transaction is rolled back.
+6. Only then serve traffic.
 ```
 
-### Dockerfile (ultra-minimal)
-
-```dockerfile
-FROM postgres:alpine
-RUN apk add --no-cache curl aws-cli jq age
-COPY backup.sh /backup.sh
-COPY restore-reconcile.sh /restore-reconcile.sh
-ENTRYPOINT ["/backup.sh"]
-```
+The whole log is replayed, not a time range: repeating an old entry is a no-op, and no clock has to be trusted. `RECONCILE_ONLY=1` runs steps 1, 4 and 5 on a database that Supabase restored. `reconcile.sql` repeats the hard-delete worker's mutations, because a restore must work without the API. `BackupReconcileParityTest` runs both and compares the result.
 
 ---
 
@@ -564,7 +565,7 @@ Full mechanism + enforcement paths: see `05-Implementation.md` Admin Session Coo
 
 Three database roles with explicit scoping, each with its credentials in distinct GCP Secret Manager slots (shipped by #546 for `admin_app` and #657 for `main_app`):
 
-- **`main_app`**: the main Ktor API pool (`main-app-db-connection-string`, env `MAIN_APP_DB_CONNECTION_STRING`; every environment except local dev/test refuses to boot without it). Owns nothing: DML on every app table the migrator owns in `public`, SELECT on views, EXECUTE on app routines; SELECT + INSERT only on `admin_actions_log`; no privilege on `flyway_schema_history`; no DDL, no `CREATE` on `public`, not a superuser or a Supabase privileged role, so it can neither switch the V43 audit-log guard off nor `SET session_replication_role`. Grants and default privileges (so a new table is covered when it is created) are in Flyway, V47; the login and password are set from Secret Manager by `dev/scripts/provision-main-app-staging.sh`. It reads `csam_detection_archive` like any app table: the CSAM list/detail/decrypt reads run on the main pool, behind the admin-only route and the audit-logged decrypt helper (`07-Operations.md` § Data Access Pattern).
+- **`main_app`**: the main Ktor API pool (`main-app-db-connection-string`, env `MAIN_APP_DB_CONNECTION_STRING`; every environment except local dev/test refuses to boot without it). Owns nothing: DML on every app table the migrator owns in `public`, SELECT on views, EXECUTE on app routines; SELECT + INSERT only on `admin_actions_log` and, since V50, `deletion_log`; no privilege on `flyway_schema_history`; no DDL, no `CREATE` on `public`, not a superuser or a Supabase privileged role, so it can neither switch the V43 audit-log guard off nor `SET session_replication_role`. Grants and default privileges (so a new table is covered when it is created) are in Flyway, V47; the login and password are set from Secret Manager by `dev/scripts/provision-main-app-staging.sh`. It reads `csam_detection_archive` like any app table: the CSAM list/detail/decrypt reads run on the main pool, behind the admin-only route and the audit-logged decrypt helper (`07-Operations.md` § Data Access Pattern).
 - **`admin_app`**: the Admin Panel's own pool. Enumerated per-table grants (`dev/scripts/admin-app-grants.sql`); no DDL; no UPDATE/DELETE/TRUNCATE on `admin_actions_log` (full schema + immutability contract: `07-Operations.md` § Admin Actions Log).
 - **`flyway_migrator`** (logical name): the role that owns the app objects and runs migrations, bound only to the pre-deploy migrate job (`staging-db-*` / `db-*` slots), which runs as its own service account (`nearyou-migrate-<env>`). Once the post-merge revoke has run (`10-Setup-Checklist.md`), the serving revision's runtime SA cannot read the owner password slot directly (it keeps the URL and user slots, which hold no password). An indirect path remains while the staging runtime SA holds project `roles/editor`; a least-privilege runtime SA is tracked in #710. On Supabase this is `postgres`: `supautils` grants policy and trigger management on `realtime.messages` to `postgres` only (V45 needs it), and whichever role migrates holds DDL anyway. It keeps DDL and, on Supabase, `SET session_replication_role`; neither credential nor capability is in a serving container.
 

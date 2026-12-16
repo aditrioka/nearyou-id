@@ -2,7 +2,6 @@
 
 ## Purpose
 Keep the serving API away from the keys to the schema. The main API pool connects as `main_app`, a role that owns nothing: it has DML on the app tables and nothing more, so it cannot run DDL, set `session_replication_role = replica` or switch off the append-only guard on `admin_actions_log`. Flyway runs outside the serving process, as the table owner (the migrator, `postgres` on Supabase), in a pre-deploy job that runs as its own service account, so the serving container does not hold the owner password. The CI test lane runs the suites as `main_app`, so a missing grant fails there rather than on staging. Origin: #657 (change `db-runtime-role-split`).
-
 ## Requirements
 ### Requirement: Migration V47 creates the `main_app` runtime role and its privileges
 
@@ -22,19 +21,28 @@ V47 SHALL set the migrating role's default privileges in schema `public`, with n
 
 V47 SHALL grant `main_app` nothing outside schema `public`. It SHALL be re-runnable without error.
 
+V50 (`V50__deletion_log_append_only.sql`) SHALL narrow one of these grants: `REVOKE UPDATE, DELETE, TRUNCATE ON deletion_log FROM main_app`, so that `main_app` holds `SELECT` and `INSERT` only on `deletion_log`.
+
 #### Scenario: main_app can read and write an app table
 - **GIVEN** V47 applied
 - **WHEN** a `main_app` connection runs SELECT, INSERT, UPDATE and DELETE on `posts`
 - **THEN** each statement SHALL succeed
 
 #### Scenario: Every owned app table is covered
-- **WHEN** the catalog is checked after V47
-- **THEN** for every table in `public` that the migrating role owns, other than `admin_actions_log` and `flyway_schema_history` and excluding extension members, `main_app` SHALL hold each of `SELECT`, `INSERT`, `UPDATE` and `DELETE`, checked one privilege at a time (`has_table_privilege` with a list is true when any one is held)
+- **WHEN** the catalog is checked after the full migration set
+- **THEN** for every table in `public` that the migrating role owns, other than `admin_actions_log`, `deletion_log` and `flyway_schema_history` and excluding extension members, `main_app` SHALL hold each of `SELECT`, `INSERT`, `UPDATE` and `DELETE`, checked one privilege at a time (`has_table_privilege` with a list is true when any one is held)
 
 #### Scenario: The audit log is append-only for main_app at the privilege layer
 - **WHEN** `main_app` runs `INSERT` and then `SELECT` on `admin_actions_log`
 - **THEN** both SHALL succeed
 - **AND WHEN** `main_app` runs `UPDATE`, `DELETE` or `TRUNCATE` on `admin_actions_log`
+- **THEN** each SHALL fail with SQLSTATE `42501`
+
+#### Scenario: The deletion log is append-only for main_app
+- **GIVEN** V50 applied
+- **WHEN** `main_app` runs `INSERT` and then `SELECT` on `deletion_log`
+- **THEN** both SHALL succeed
+- **AND WHEN** `main_app` runs `UPDATE`, `DELETE` or `TRUNCATE` on `deletion_log`
 - **THEN** each SHALL fail with SQLSTATE `42501`
 
 #### Scenario: main_app cannot read the Flyway history
@@ -61,7 +69,7 @@ V47 SHALL grant `main_app` nothing outside schema `public`. It SHALL be re-runna
 - **WHEN** the V47 file is executed again
 - **THEN** it SHALL complete without error
 - **AND** `main_app` SHALL keep LOGIN and its password
-- **AND** the grants above SHALL hold
+- **AND** once V50 is executed again after it, the grants above SHALL hold (V47 alone grants `UPDATE` and `DELETE` on `deletion_log` again; Flyway never re-applies a migration)
 
 ### Requirement: `main_app` cannot change the schema or bypass the audit-log guard
 
@@ -190,11 +198,11 @@ The backend test bootstrap SHALL:
 - probe the database and run Flyway with the migrator credentials (`DB_MIGRATOR_USER`, password `DB_MIGRATOR_PASSWORD` falling back to `DB_PASSWORD`);
 - when `DB_URL` is a localhost database, give `main_app` LOGIN with the test password (`DB_PASSWORD`), whatever `DB_USER` is, so the V47 smoke test can connect as `main_app` locally too.
 
-Suites whose subject is schema or owner behaviour SHALL use migrator connections. Those are migration smoke tests, realtime RLS run as `authenticated`, test-role provisioning, owner-only DDL and EXPLAIN checks, and the audit-log cleanup bypass. Every other suite SHALL connect as `DB_USER`, so in CI the main-module code under test runs with `main_app`'s privileges.
+Suites whose subject is schema or owner behaviour SHALL use migrator connections. Those are migration smoke tests, realtime RLS run as `authenticated`, test-role provisioning, owner-only DDL and EXPLAIN checks, the audit-log cleanup bypass, and seeding and cleanup that delete from `deletion_log`, which V50 forbids `main_app`. Every other suite SHALL connect as `DB_USER`, so in CI the main-module code under test runs with `main_app`'s privileges.
 
 #### Scenario: The Supabase-parity lane checks the runtime role
 - **WHEN** the parity lane has applied every migration
-- **THEN** `dev/scripts/main-app-role-check.sql` SHALL report `ok = t`: `main_app` has no elevated attribute, no membership, owns nothing, holds CREATE nowhere, holds V47's privileges on every app object and its default privileges, and no excess grant
+- **THEN** `dev/scripts/main-app-role-check.sql` SHALL report `ok = t`: `main_app` has no elevated attribute, no membership, owns nothing, holds CREATE nowhere, holds V47's privileges, as V50 narrows them, on every app object and its default privileges, and no excess grant
 - **AND** a stray grant such as TRUNCATE on an app table SHALL make it report `ok = f`
 
 #### Scenario: CI connects the suites as main_app

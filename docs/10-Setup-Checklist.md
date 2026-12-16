@@ -197,7 +197,8 @@ End-to-end verified 2026-04-26: Secret Manager credential → OAuth token via SA
 - [~] Create buckets:
   - [ ] `nearyou-media-prod` — pending GCP prod project setup
   - [x] `nearyou-media-staging` — done 2026-04-26; region APAC (Asia Pacific), storage class Standard, Public Access Disabled (private — served via CF Images later, never directly)
-  - [ ] `nearyou-backups` (production backup target) — pending Pre-Launch backup spec
+  - [x] `nearyou-backups-staging` — done 2026-12-15; steps, lifecycle and lock rules: [`dev/docs/backup-restore.md`](../dev/docs/backup-restore.md) § One-time setup (#534)
+  - [ ] `nearyou-backups-prod` — same steps at production bootstrap
 - [ ] Enable **Cloudflare Images** — **deferred to Phase 4** (when the media spec starts; per `08-Roadmap-Risk.md` § Development Phases): CF Images = $5/mo minimum regardless of usage, not worth burning while `image_upload_enabled = false`. At enable-time also: configure variants, register `img-staging.nearyou.id` in CF Images Custom Domains, add DNS CNAME (the DNS record alone is useless without CF Images backend registration).
   - [ ] Note account hash (buat URL structure)
   - [ ] Note delivery URL pattern (custom subdomain locked per Decision #32 in `08-Roadmap-Risk.md` — `img-staging.nearyou.id` / `img.nearyou.id`)
@@ -313,11 +314,10 @@ Semua masuk GCP Secret Manager dengan namespace `prod-*` dan `staging-*`. **Sing
   - Slot: `prod-jitter-secret`
   - ⚠️ Long-lived by design, rotation = re-fuzz semua posts
 - [x] **JITTER_SECRET** (staging) - slot `staging-jitter-secret` v1, wired as `JITTER_SECRET`
-- [ ] **age keypair** untuk backup encryption
-  - Install `age`: `brew install age` (macOS)
-  - Generate: `age-keygen -o backup-key.txt`
-  - Public key di-bake ke backup Docker image
-  - Private key simpan di `prod-backup-age-private-key`
+- [~] **age keypair** untuk backup encryption (staging done 2026-12-15, salinan private key sudah di password manager; prod belum)
+  - Dibuat otomatis oleh `dev/scripts/provision-backup-staging.sh`, langsung ke slot `staging-backup-age-private-key` (tidak pernah ke disk)
+  - Simpan salinan private key di password manager: tanpa key ini semua backup tidak bisa dibaca
+  - Prod: slot `backup-age-private-key`, saat production bootstrap
 - [~] **CSAM archive AES-256 key** - 256-bit random
   - Slot: `prod-csam-archive-aes-key` (pending) dan `staging-csam-archive-aes-key` v1 (done 2026-05-09, project `nearyou-staging`: `openssl rand -base64 32` piped directly to `gcloud secrets create --data-file=-`, plaintext never touched disk; replication=automatic; labels env=staging,purpose=csam-archive-encryption; length verified 44 bytes = base64(32); granted. NOT yet wired — wire when the CSAM archive writer module lands via OpenSpec change; no CSAM trigger path live on staging yet, secret idle until its consumer ships.)
 - [~] **Invite code secret** - 256-bit random untuk HMAC derivation
@@ -469,7 +469,7 @@ Resolved + shipped via PR [#31](https://github.com/aditrioka/nearyou-id/pull/31)
 - [ ] Firebase Remote Config flags bisa di-read dari test client
 - [ ] RevenueCat sandbox test purchase berhasil (kalau sudah ada test app)
 - [ ] GCP billing alert sudah aktif
-- [ ] Backup encryption: `age -d` berhasil decrypt test dump
+- [x] Backup: `dev/scripts/provision-backup-staging.sh --drill` sukses (dump → enkripsi → restore → rekonsiliasi) — 2026-12-15, catatan di [`dev/docs/backup-restore.md`](../dev/docs/backup-restore.md) § Drill record
 
 ---
 

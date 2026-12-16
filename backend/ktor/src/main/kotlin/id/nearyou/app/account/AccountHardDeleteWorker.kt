@@ -1,13 +1,23 @@
 package id.nearyou.app.account
 
 import id.nearyou.app.core.domain.lint.AllowMissingBlockJoin
+import id.nearyou.app.infra.r2.ObjectStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.slf4j.LoggerFactory
 import java.sql.Connection
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 import javax.sql.DataSource
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 private val logger = LoggerFactory.getLogger("id.nearyou.app.account.AccountHardDeleteWorker")
 
@@ -43,25 +53,39 @@ data class HardDeleteResult(
  * tombstone), logged, and left due (`executed_at IS NULL`) for the next run — it does
  * NOT block the rest of the batch. Re-runs skip executed rows.
  *
+ * After the commits it copies the recent `deletion_log` rows to [deletionLogStore]
+ * ([publishDeletionLog]), because a database restored from a backup has lost both the
+ * deletions made since that backup and the log of them (`database-backup`).
+ * `dev/backup/reconcile.sql` replays this worker's mutations on such a database: a change to
+ * the tombstone or the cascade below goes there too (`BackupReconcileParityTest` compares them).
+ *
  * Thread-safe: holds no state across calls; one connection per row.
  */
 class AccountHardDeleteWorker(
     private val dataSource: DataSource,
     private val dbDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    // No default: a call site that forgets it would silently stop the off-site copies.
+    private val deletionLogStore: ObjectStore,
+    private val publishTimeout: Duration = 10.seconds,
 ) {
-    suspend fun execute(): HardDeleteResult =
-        withContext(dbDispatcher) {
-            val startNanos = System.nanoTime()
-            val candidates = snapshotCandidates()
-            var deleted = 0
-            for (requestId in candidates) {
-                if (processOne(requestId)) deleted++
+    suspend fun execute(): HardDeleteResult {
+        val result =
+            withContext(dbDispatcher) {
+                val startNanos = System.nanoTime()
+                val candidates = snapshotCandidates()
+                var deleted = 0
+                for (requestId in candidates) {
+                    if (processOne(requestId)) deleted++
+                }
+                HardDeleteResult(
+                    deletedCount = deleted,
+                    durationMs = (System.nanoTime() - startNanos) / 1_000_000L,
+                )
             }
-            HardDeleteResult(
-                deletedCount = deleted,
-                durationMs = (System.nanoTime() - startNanos) / 1_000_000L,
-            )
-        }
+        // Also when nothing was due: a copy that failed on an earlier run is made up for here.
+        publishDeletionLog()
+        return result
+    }
 
     /**
      * Synchronously execute a single due deletion row by id, reusing the exact
@@ -75,7 +99,68 @@ class AccountHardDeleteWorker(
      * worker backstops it via `deletion_requests_immediate_idx`. Returns `true` iff
      * this call tombstoned the row.
      */
-    suspend fun executeImmediate(requestId: UUID): Boolean = withContext(dbDispatcher) { processOne(requestId) }
+    suspend fun executeImmediate(requestId: UUID): Boolean {
+        val tombstoned = withContext(dbDispatcher) { processOne(requestId) }
+        if (tombstoned) publishDeletionLog()
+        return tombstoned
+    }
+
+    /**
+     * Writes the `deletion_log` rows of the last 30 days as ONE new JSONL object under
+     * `deletion-log/yyyy/MM/dd/`. Every run writes a new key and repeats the window: S3 has no
+     * append, the bucket lock on that prefix forbids overwriting, and a copy that failed (or
+     * raced another run) is repaired by the next one. The reader de-duplicates on `id`.
+     *
+     * Never throws: the deletions are committed, so a failed copy must not fail the run (the
+     * Scheduler would retry it) or the `200` to Apple. Logs carry a count and an error class only.
+     */
+    private suspend fun publishDeletionLog() {
+        var entries = 0
+        val error =
+            try {
+                val lines = withContext(dbDispatcher) { recentDeletionLogLines() }
+                entries = lines.size
+                when {
+                    lines.isEmpty() -> return
+                    !deletionLogStore.isConfigured() -> "StoreUnconfigured"
+                    else -> {
+                        val bytes = lines.joinToString(separator = "\n", postfix = "\n").toByteArray()
+                        val key = DELETION_LOG_KEY.format(Instant.now()) + "-${UUID.randomUUID()}.jsonl"
+                        val stored = withTimeoutOrNull(publishTimeout) { deletionLogStore.put(key, bytes, "application/x-ndjson") }
+                        if (stored == null) "Timeout" else null
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e::class.simpleName
+            }
+        if (error == null) {
+            logger.info("event=deletion_log_publish status=ok entries={}", entries)
+        } else {
+            logger.warn("event=deletion_log_publish status=failed entries={} error_class={}", entries, error)
+        }
+    }
+
+    private fun recentDeletionLogLines(): List<String> =
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(SQL_RECENT_LOG).use { ps ->
+                ps.executeQuery().use { rs ->
+                    buildList {
+                        while (rs.next()) {
+                            add(
+                                buildJsonObject {
+                                    put("id", rs.getString("id"))
+                                    put("user_id", rs.getString("user_id"))
+                                    put("executed_at", rs.getTimestamp("executed_at").toInstant().toString())
+                                    put("source", rs.getString("source"))
+                                }.toString(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
     /** Phase 1: snapshot the due, un-cancelled, un-executed request ids (no lock held). */
     private fun snapshotCandidates(): List<UUID> {
@@ -221,6 +306,9 @@ class AccountHardDeleteWorker(
     }
 
     private companion object {
+        val DELETION_LOG_KEY: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("'deletion-log/'yyyy/MM/dd/yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC)
+
         const val SQL_CANDIDATES =
             """
             SELECT id FROM deletion_requests
@@ -297,6 +385,12 @@ class AccountHardDeleteWorker(
         // login-history (V35) — explicit (the tombstoned, un-row-deleted user never fires the
         // login_events FK ON DELETE CASCADE). Erases the departing user's IP / device / identity.
         const val SQL_DEL_LOGIN_EVENTS = "DELETE FROM login_events WHERE user_id = ?"
+        const val SQL_RECENT_LOG =
+            """
+            SELECT id, user_id, executed_at, source FROM deletion_log
+             WHERE executed_at > NOW() - INTERVAL '30 days'
+             ORDER BY executed_at
+            """
         const val SQL_INSERT_LOG = "INSERT INTO deletion_log (user_id, source) VALUES (?, ?)"
         const val SQL_MARK_EXECUTED = "UPDATE deletion_requests SET executed_at = NOW() WHERE id = ?"
     }

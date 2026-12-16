@@ -1,5 +1,6 @@
 package id.nearyou.app.admin.deletionqueue
 
+import id.nearyou.app.TestDb
 import java.sql.Date
 import java.sql.Timestamp
 import java.time.Instant
@@ -183,11 +184,14 @@ object DeletionQueueTestSupport {
         dataSource: DataSource,
         id: UUID,
     ) {
-        dataSource.connection.use { conn ->
+        // The migrator: main_app may not delete from deletion_log (V50).
+        TestDb.migratorConnection().use { conn ->
             conn.prepareStatement("DELETE FROM deletion_log WHERE user_id = ?").use { ps ->
                 ps.setObject(1, id)
                 ps.executeUpdate()
             }
+        }
+        dataSource.connection.use { conn ->
             conn.prepareStatement("DELETE FROM users WHERE id = ?").use { ps ->
                 ps.setObject(1, id)
                 ps.executeUpdate()

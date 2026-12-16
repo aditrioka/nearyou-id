@@ -7,9 +7,11 @@ import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.TestDb
 import id.nearyou.app.account.AccountDeletionRepository
 import id.nearyou.app.account.AccountHardDeleteWorker
 import id.nearyou.app.auth.provider.JwksCache
+import id.nearyou.app.infra.r2.NoOpObjectStore
 import id.nearyou.app.infra.repo.JdbcNotificationRepository
 import id.nearyou.app.infra.repo.JdbcUserRepository
 import id.nearyou.app.notifications.DbNotificationEmitter
@@ -154,7 +156,7 @@ class AppleS2SDeletionRoutesTest : StringSpec({
     val dataSource = autoClose(hikari())
     val users = JdbcUserRepository(dataSource)
     val realDeletionRepo = AccountDeletionRepository(dataSource)
-    val realWorker = AccountHardDeleteWorker(dataSource)
+    val realWorker = AccountHardDeleteWorker(dataSource, deletionLogStore = NoOpObjectStore)
 
     fun seedUser(
         sub: String,
@@ -259,7 +261,8 @@ class AppleS2SDeletionRoutesTest : StringSpec({
         }
 
     fun cleanup(vararg ids: UUID) {
-        dataSource.connection.use { conn ->
+        // The migrator: main_app may not delete from deletion_log (V50).
+        TestDb.migratorConnection().use { conn ->
             ids.forEach { id ->
                 listOf(
                     "DELETE FROM deletion_requests WHERE user_id = ?",
@@ -368,7 +371,7 @@ class AppleS2SDeletionRoutesTest : StringSpec({
     "5.3 synchronous execution failure leaves a due row + 200; daily worker backstops it" {
         val sub = "del-sub-53"
         val uid = seedUser(sub)
-        val throwingWorker = AccountHardDeleteWorker(UnusableDataSource)
+        val throwingWorker = AccountHardDeleteWorker(UnusableDataSource, deletionLogStore = NoOpObjectStore)
         try {
             // Route uses the REAL repo (row persists) + a THROWING worker (executeImmediate throws).
             runApp(worker = throwingWorker) {
@@ -570,7 +573,7 @@ class AppleS2SDeletionRoutesTest : StringSpec({
     "5.14 synchronous-execution failure logs no PII" {
         val sub = "del-sub-514"
         val uid = seedUser(sub)
-        val throwingWorker = AccountHardDeleteWorker(UnusableDataSource)
+        val throwingWorker = AccountHardDeleteWorker(UnusableDataSource, deletionLogStore = NoOpObjectStore)
         try {
             withLogCapture { appender ->
                 runApp(worker = throwingWorker) {
