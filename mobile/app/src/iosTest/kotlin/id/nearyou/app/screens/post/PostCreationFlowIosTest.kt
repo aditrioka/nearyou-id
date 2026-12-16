@@ -51,7 +51,7 @@ private const val OPEN_SETTINGS = "Buka Pengaturan"
 private const val ERR_NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
 private const val RETRY = "Coba lagi"
 private const val LOCATION_CHIP = "Lokasi saat ini"
-private const val PRIVACY_NOTE = "Lokasi kamu disamarkan hingga ±5 km sebelum tampil ke pengguna lain"
+private const val PRIVACY_NOTE = "Lokasi kamu disamarkan sebelum tampil ke pengguna lain"
 private const val POST_CAP_19M =
     "Kamu sudah membuat 10 postingan hari ini. Upgrade ke Premium untuk posting tanpa batas, atau tunggu reset dalam 19 mnt."
 

@@ -15,10 +15,11 @@ A new account lands on Home without ever learning its username, and without the 
   - then the three intro slides, with "Lewati" on the first two and "Mulai" on the last. Slide 1 carries the one-time location hint, so #204 closes.
 - If the app is closed before "Mulai" or "Lewati", the next launch opens the username page again.
 - New "Pertanyaan umum" page inside the app with five entries, opened from Pengaturan > LAINNYA and from the sign-in screen.
+- The location notes in the composer and on the edit-profile screen no longer say "±5 km". That is the smallest distance the app shows, not how far a location is moved.
 
 **Docs and mockups**
 
-- `docs/02`, `docs/03`, `docs/06` describe the flow as built. `docs/03` and `docs/08` state what happens to the account when the Apple ID is deleted. Frames 10–12 get corrected text, frames 13 and 16 get the new link and row, and two frames are added (username page, FAQ).
+- `docs/02`, `docs/03`, `docs/06` describe the flow as built. `docs/03` and `docs/08` state what happens to the account when the Apple ID is deleted. Frames 6, 8 and 10–12 get corrected text, frames 13 and 16 get the new link and row, and two frames are added (username page, FAQ).
 
 ## Capabilities
 
@@ -36,6 +37,7 @@ A new account lands on Home without ever learning its username, and without the 
 - `mobile-auth-signin`: launch routing checks for pending onboarding after the consent check; the sign-in screen links to the FAQ, hands over to launch routing when the user goes back from an age gate that has already stored a session, and forgets an expired session's destination when an account is created.
 - `mobile-settings`: a "Pertanyaan umum" row under LAINNYA.
 - `mobile-guest-browse`: a stored session found on the guest home also goes through the onboarding check.
+- `mobile-post-creation`: the composer's location note states no distance.
 - `mobile-fcm-token-registration`: the sign-up path in its list of routes is brought up to date.
 
 ## Impact

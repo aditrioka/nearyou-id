@@ -45,7 +45,15 @@ Decided by the operator on 2026-12-16, all as recommended.
 | 6 | Location hint (#204) | On slide 1 |
 | 7 | Mockup text | Corrected on slides 1, 2 and 3 |
 
-The five FAQ question headings were not part of those decisions. They are derived copy; the operator has seen them.
+The review then found three texts that said something untrue. The operator approved the corrected texts on 2026-12-17:
+
+| # | Text | Decision |
+|---|---|---|
+| 8 | Slide 2 | The text states what the app shows: "Yang terlihat di aplikasi hanya nama kota dan jarak perkiraan, paling dekat 5 km." |
+| 9 | Location notes in the composer and on the edit-profile screen | Both lose "±5 km". 5 km is the smallest distance shown, not the size of the blur. This replaces the operator's earlier choice of "hingga ±5 km" for the composer, which `mobile-post-creation` pinned |
+| 10 | Account loss | Losing a Google account deletes nothing, so "akun NearYouID ikut hilang" became "kamu tidak bisa masuk lagi ke akun NearYouID". That also holds for Apple, where deleting the Apple ID does delete the NearYouID account (`docs/06` § Apple S2S Notification Handling). Sign in with Apple adds that notice when it ships |
+
+The five FAQ question headings are derived copy. The operator has seen them and had no objection.
 
 ## Decisions
 
@@ -118,8 +126,4 @@ The backend field is additive. The staging deploy happens on merge, before any n
 
 ## Open Questions
 
-The review found three texts that say something untrue. The operator has been asked; the first two are built with the corrected text meanwhile.
-
-1. **Slide 2.** "Yang tampil hanya …" is true of the app's screens only. The text now says "Yang terlihat di aplikasi hanya …".
-2. **Account loss.** Losing a Google account deletes nothing, so "akun NearYouID ikut hilang" became "kamu tidak bisa masuk lagi ke akun NearYouID". That is also true for Apple, where deleting the Apple ID does delete the NearYouID account (`docs/06` § Apple S2S Notification Handling). Sign in with Apple adds that notice when it ships.
-3. **Composer and edit-profile notes.** Both say the location is blurred by ±5 km. That wording is pinned by `mobile-post-creation` and was an operator decision, so it stays unless the operator changes it.
+None.

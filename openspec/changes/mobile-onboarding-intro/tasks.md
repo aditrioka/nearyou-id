@@ -44,6 +44,8 @@
 - [x] 7.2 `docs/02` (account separation, account recovery, the hint, the chat disclaimer) and `docs/06` (account recovery, chat disclosure): where each disclosure now lives. `docs/08`: what deleting the Apple ID does to the account
 - [ ] 7.3 At archive, refresh the Purpose text of `mobile-analytics-consent`, `mobile-age-gate`, `mobile-auth-signin`, where it names the old route; `mobile-settings` (the list of rows) and `auth-signup` (the response)
 
+- [x] 7.4 Location notes without "±5 km" (decision 9): the two strings, the exact text in `PostCreationScreenTest`, `PostCreationFlowIosTest` and `EditProfileScreenTest`, and frames 6 and 8
+
 ## 8. Verify and ship
 
 - [x] 8.1 Local gate on fresh containers (docs/13 §5), mobile unit tests in the three variants, iOS simulator tests and framework link
