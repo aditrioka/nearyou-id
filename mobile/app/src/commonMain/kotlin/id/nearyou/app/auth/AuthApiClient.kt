@@ -60,12 +60,15 @@ data class LogoutRequest(
     @SerialName("fcm_token") val fcmToken: String? = null,
 )
 
-/** Shared 200 body for both `/signin` and `/refresh` per the auth-signin + auth-session specs. */
+/** Shared success body of `/signin`, `/refresh` and `/signup` per the auth-signin, auth-session and auth-signup specs. */
 @Serializable
 data class SignInResponse(
     @SerialName("access_token") val accessToken: String,
     @SerialName("refresh_token") val refreshToken: String,
     @SerialName("expires_in") val expiresIn: Int = ACCESS_TOKEN_TTL_SECONDS_DEFAULT,
+    // `/signup` only (mobile-onboarding). Optional: a decode failure on a 201 would read as a network error, and the
+    // retry would then hit 409.
+    val username: String? = null,
 )
 
 /** Backend error envelope: `{ "error": { "code": "user_not_found", ... } }`. */
@@ -94,7 +97,8 @@ data class ErrorEnvelope(
  * affect routing (design D2/D8 — [code] is informational only and is `null` for the flat `403`).
  */
 sealed interface SignInApiResult {
-    data class Success(val tokens: TokenPair) : SignInApiResult
+    /** [username] is the new account's handle after a `/signup`; `null` otherwise, or when the body had none. */
+    data class Success(val tokens: TokenPair, val username: String? = null) : SignInApiResult
 
     /** Non-2xx response. [code] is the backend error envelope's `error.code` when parseable
      *  (the flat `/signup` `403 user_blocked` body has no `code` → `null`; map on [status]).
@@ -254,6 +258,7 @@ class AuthApiClient(
                         refreshToken = body.refreshToken,
                         accessExpiresAtEpochMillis = nowMillis() + body.expiresIn * 1000L,
                     ),
+                    body.username,
                 )
             } catch (cause: CancellationException) {
                 throw cause

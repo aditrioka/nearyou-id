@@ -29,6 +29,8 @@ val navSavedStateConfiguration: SavedStateConfiguration =
                     subclass(AgeGateRoute::class, AgeGateRoute.serializer())
                     subclass(PostCreationRoute::class, PostCreationRoute.serializer())
                     subclass(ConsentRoute::class, ConsentRoute.serializer())
+                    subclass(OnboardingRoute::class, OnboardingRoute.serializer())
+                    subclass(FaqRoute::class, FaqRoute.serializer())
                     subclass(PostDetailRoute::class, PostDetailRoute.serializer())
                     subclass(EditPostRoute::class, EditPostRoute.serializer())
                     subclass(SettingsRoute::class, SettingsRoute.serializer())

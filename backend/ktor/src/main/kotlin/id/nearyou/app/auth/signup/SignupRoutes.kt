@@ -32,7 +32,7 @@ const val SIGNUP_USER_BLOCKED_BODY: String =
 
 // Wire field names are snake_case per the canonical auth-signup spec
 // (`{ "provider", "id_token", "date_of_birth", "device_fingerprint_hash" }` →
-// `{ "access_token", "refresh_token", "expires_in" }`). Same camelCase-vs-spec slip as the
+// `{ "access_token", "refresh_token", "expires_in", "username" }`). Same camelCase-vs-spec slip as the
 // sign-in DTOs (see AuthRoutes.kt) — explicit @SerialName is required because the app-wide Json
 // uses kotlinx's default (camelCase) naming. Pinned by AuthWireFormatTest.
 @Serializable
@@ -51,6 +51,8 @@ data class SignupTokenPairResponse(
     @SerialName("access_token") val accessToken: String,
     @SerialName("refresh_token") val refreshToken: String,
     @SerialName("expires_in") val expiresIn: Long,
+    // The generated handle: the client shows it once, right after the sign-up (mobile-onboarding).
+    val username: String,
 )
 
 @Serializable
@@ -103,6 +105,7 @@ fun Application.signupRoutes(
                         accessToken = result.accessToken,
                         refreshToken = result.refreshToken,
                         expiresIn = ACCESS_TOKEN_TTL_SECONDS,
+                        username = result.username,
                     ),
                 )
             } catch (ex: InvalidRequestException) {

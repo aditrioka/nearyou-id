@@ -57,7 +57,7 @@ When the screen sits on top of another entry (opened from the guest home, `mobil
 
 #### Scenario: The FAQ link stays reachable on a small screen
 
-- **GIVEN** a 320 × 568 dp window at font scale 2 with the session-expired notice shown
+- **GIVEN** a 568 × 320 dp (landscape) window at font scale 2 with the session-expired notice shown
 - **WHEN** the user scrolls to "Pertanyaan umum"
 - **THEN** the whole link is displayed and opens `FaqRoute`
 

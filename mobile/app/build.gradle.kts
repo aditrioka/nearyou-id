@@ -463,6 +463,8 @@ tasks.withType<Test>().configureEach {
             "**/PostCreationScreenTest*",
             "**/HomeScreenFabTest*",
             "**/ConsentScreenTest*",
+            "**/OnboardingScreenTest*",
+            "**/FaqScreenTest*",
             "**/GlobalTimelineScreenTest*",
             "**/FollowingTimelineScreenTest*",
             "**/HomeTabHostScreenTest*",

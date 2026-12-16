@@ -1,19 +1,35 @@
 package id.nearyou.app.screens.auth
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.Density
+import androidx.navigation3.runtime.NavBackStack
+import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.appeal.AppealSession
 import id.nearyou.app.auth.AuthFlow
 import id.nearyou.app.auth.FakeAuthFlow
 import id.nearyou.app.auth.SignInOutcome
+import id.nearyou.app.screens.routing.FaqRoute
 import id.nearyou.app.screens.routing.PendingReturnDestination
 import id.nearyou.app.screens.routing.PendingSignupIdentity
 import id.nearyou.app.screens.routing.SignInRoute
 import id.nearyou.app.screens.routing.TestNavHost
 import id.nearyou.app.theme.NearYouTheme
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
 import org.koin.core.context.startKoin
@@ -22,9 +38,11 @@ import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 private const val CTA_GOOGLE = "Masuk dengan Google"
@@ -41,6 +59,7 @@ private const val ERR_SUSPENDED = "Akun kamu sedang ditangguhkan sementara. Kamu
 private const val ERR_NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
 private const val SESSION_EXPIRED = "Sesi kamu berakhir. Masuk lagi untuk lanjut." // signin_session_expired
 private const val AGE_GATE_TITLE = "Verifikasi usia kamu" // AgeGateScreen title — proves the 404 navigation landed
+private const val FAQ = "Pertanyaan umum" // faq_title
 private const val APPEAL_ENTRY = "Ajukan banding" // content-moderation-appeal: the banned-state appeal entry (appeal_title)
 
 /**
@@ -289,6 +308,73 @@ class SignInScreenTest {
             onNodeWithText(CTA_GOOGLE).performClick()
             waitForIdle()
             onNodeWithText(APPEAL_ENTRY).assertDoesNotExist()
+        }
+    }
+
+    // mobile-faq: reachable for someone who cannot sign in, and back returns here, however often it is tapped.
+    @Test
+    fun faqLink_opensTheFaq_andBackReturns() {
+        installKoin(SignInOutcome.Cancelled)
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(SignInRoute, onBackStack = { backStack = it }) } }
+            onNodeWithText(FAQ).performScrollTo().performClick()
+            waitForIdle()
+            assertEquals(listOf(SignInRoute, FaqRoute), backStack.toList())
+            val back = onNodeWithContentDescription("Kembali").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            runOnUiThread {
+                back()
+                back()
+            }
+            waitForIdle()
+            assertEquals(listOf<NavKey>(SignInRoute), backStack.toList())
+            onNodeWithText(CTA_GOOGLE).assertExists()
+        }
+    }
+
+    // The sign-in result navigates only while this screen is on top, so nothing may cover it meanwhile.
+    @Test
+    fun faqLink_isDisabledDuringASignIn() {
+        installKoin(SignInOutcome.Cancelled)
+        fake.gate = CompletableDeferred()
+        var opened = 0
+        runComposeUiTest {
+            setContent {
+                KoinContext { NearYouTheme { SignInScreen(onSignedIn = {}, onNoAccount = {}, onOpenFaq = { opened++ }) } }
+            }
+            onNodeWithText(CTA_GOOGLE).performClick()
+            waitUntil(timeoutMillis = 5_000) { fake.signInInvocationCount == 1 }
+            onNodeWithText(FAQ).assertIsNotEnabled().performClick()
+            assertEquals(0, opened)
+            fake.gate!!.complete(Unit)
+            waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText(FAQ) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(FAQ).performClick()
+            assertEquals(1, opened)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w568dp-h320dp-land-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun faqLink_isReachableOnASmallLandscapeScreenWithLargeText() {
+        installKoin(SignInOutcome.Cancelled, involuntary = true)
+        var opened = 0
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                        NearYouTheme { SignInScreen(onSignedIn = {}, onNoAccount = {}, onOpenFaq = { opened++ }) }
+                    }
+                }
+            }
+            val range =
+                onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+                    .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+            assertTrue(range.maxValue() > 0f, "the content must be taller than the screen, or this test proves nothing")
+            val link = onNodeWithText(FAQ).performScrollTo().fetchSemanticsNode()
+            assertTrue(link.positionInRoot.y + link.size.height <= onRoot().fetchSemanticsNode().size.height, "the link is cut off")
+            onNodeWithText(FAQ).performClick()
+            assertEquals(1, opened)
         }
     }
 }

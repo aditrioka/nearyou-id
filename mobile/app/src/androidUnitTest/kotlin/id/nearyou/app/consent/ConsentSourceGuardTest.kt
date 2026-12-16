@@ -41,7 +41,8 @@ class ConsentSourceGuardTest {
     /**
      * 8.11 (back-stack semantics, structural) — the signup-success leg REPLACES `AgeGateRoute` with
      * `ConsentRoute` (so the back stack holds `ConsentRoute` with no `AgeGateRoute` beneath →
-     * back-press cannot re-enter the age gate), and the consent-done leg REPLACES with `HomeRoute`.
+     * back-press cannot re-enter the age gate), and the consent-done leg REPLACES with `OnboardingRoute`
+     * or `HomeRoute` through the helper it shares with `RootRoute`.
      * Both must use `replaceAll`, never `add` (push). Asserted on `AppEntryProvider` source because
      * driving the full age-gate → consent transition requires the DOB picker (impractical, per the
      * `mobile-age-gate` test limitation); `replaceAll` itself is a verified Nav3 primitive.
@@ -62,9 +63,13 @@ class ConsentSourceGuardTest {
             "ConsentRoute must be REPLACED in (not pushed onto) the stack — back-press must not reach the age gate",
         )
         assertTrue(
-            Regex("entry<ConsentRoute>.*?replaceAll\\(HomeRoute\\)", RegexOption.DOT_MATCHES_ALL)
-                .containsMatchIn(stripped),
-            "the ConsentRoute entry's onDone must replaceAll(HomeRoute)",
+            stripped.substringAfter("entry<ConsentRoute>").substringBefore("entry<")
+                .contains("onDone = { backStack.openHomeOrOnboarding(onboardingStore) }"),
+            "the ConsentRoute entry's onDone must open onboarding or Home",
+        )
+        assertTrue(
+            stripped.substringAfter("openHomeOrOnboarding(store: OnboardingStore)").substringBefore("\n\n").contains("replaceAll("),
+            "the shared helper must replace the stack",
         )
     }
 }

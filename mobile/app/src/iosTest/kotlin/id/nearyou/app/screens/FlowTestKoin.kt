@@ -10,6 +10,8 @@ import id.nearyou.app.data.consent.ConsentSnapshotStore
 import id.nearyou.app.data.consent.InMemoryConsentSnapshotStore
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.onboarding.InMemoryOnboardingStore
+import id.nearyou.app.data.onboarding.OnboardingStore
 import id.nearyou.app.data.post.FakePostDeleteBackend
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.profile.FakeProfilePostsFlow
@@ -72,6 +74,8 @@ private val flowTestDefaults =
         // profile-post-tabs: a loaded profile reads its Postingan (and the self Disukai) list through this seam.
         single<ProfilePostsFlow> { FakeProfilePostsFlow() }
         single<ConsentSnapshotStore> { InMemoryConsentSnapshotStore() }
+        // The start screen and the consent screen ask it where to go next.
+        single<OnboardingStore> { InMemoryOnboardingStore() }
         single<ConsentFlow> { FakeConsentFlow() }
         // The sign-in screen observes the appeal-token holder (its banned state lasts while a token is held).
         single { AppealSession() }

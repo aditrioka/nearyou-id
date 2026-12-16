@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.appeal.AppealSession
@@ -20,6 +21,7 @@ import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.auth.SignInOutcome
 import id.nearyou.app.auth.SignUpOutcome
 import id.nearyou.app.consent.ConsentFlow
+import id.nearyou.app.consent.ConsentOutcome
 import id.nearyou.app.consent.FakeConsentFlow
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
@@ -30,6 +32,8 @@ import id.nearyou.app.data.guest.FakeGuestFeedFlow
 import id.nearyou.app.data.guest.GuestFeedFlow
 import id.nearyou.app.data.like.FakeLikeFlow
 import id.nearyou.app.data.like.LikeFlow
+import id.nearyou.app.data.onboarding.InMemoryOnboardingStore
+import id.nearyou.app.data.onboarding.OnboardingStore
 import id.nearyou.app.data.post.FakePostDeleteBackend
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.FakeReportSubmitter
@@ -73,7 +77,10 @@ private const val AGE_GATE_MARKER = "Buat akun" // AgeGateScreen CTA (cta_create
 private const val SESSION_EXPIRED = "Sesi kamu berakhir. Masuk lagi untuk lanjut." // signin_session_expired
 private const val BACK_DESC = "Kembali" // BackNavigationIcon (cta_back)
 private const val CONSENT_MARKER = "Simpan & lanjutkan" // ConsentScreen CTA (consent_cta_continue)
+private const val CONSENT_SKIP = "Lewati untuk sekarang" // consent_skip
 private const val LOGO_DESC = "NearYouID" // brand-logo contentDescription (app_name)
+private const val ONBOARDING_MARKER = "Username kamu: @kopi_senja" // onboarding_username_title
+private const val FAQ_MARKER = "Pertanyaan umum" // faq_title
 
 /**
  * Routing coverage of `RootRouterScreen` via the Robolectric CMP UI runner (§6.8 a/b/c/f), migrated
@@ -107,6 +114,7 @@ class RootRouterScreenTest {
                 write(ConsentSnapshot(analytics = false, crash = true, adsPersonalization = false))
             },
         consentFlow: FakeConsentFlow = FakeConsentFlow(),
+        onboardingStore: OnboardingStore = InMemoryOnboardingStore(),
     ) {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
         startKoin {
@@ -114,6 +122,7 @@ class RootRouterScreenTest {
                 module {
                     single { authFlow }
                     single { consentSnapshotStore }
+                    single { onboardingStore }
                     // The re-gated route lands on ConsentScreen, which koinInjects a ConsentFlow.
                     single<ConsentFlow> { consentFlow }
                     // SignInScreen koinInjects a
@@ -203,6 +212,126 @@ class RootRouterScreenTest {
         }
         // …but the read alone never satisfies the gate: nothing is persisted until a confirmed submit.
         assertNull(store.read())
+    }
+
+    // mobile-onboarding: a new account whose onboarding was not finished, on a cold start.
+    @Test
+    fun authenticated_withAPendingOnboarding_opensIt() {
+        installKoin(FakeAuthFlow(authenticated = true), onboardingStore = InMemoryOnboardingStore("kopi_senja"))
+        runComposeUiTest {
+            hostRouter(RootRoute)
+            waitForText(ONBOARDING_MARKER)
+            assertEquals(listOf<NavKey>(OnboardingRoute), backStack)
+        }
+    }
+
+    // …and on a guest home that was restored with a session.
+    @Test
+    fun restoredGuestHome_withAPendingOnboarding_opensIt() {
+        installKoin(FakeAuthFlow(authenticated = true), onboardingStore = InMemoryOnboardingStore("kopi_senja"))
+        runComposeUiTest {
+            hostRouter(GuestHomeRoute)
+            waitForText(ONBOARDING_MARKER)
+            waitForBackStack(OnboardingRoute)
+        }
+    }
+
+    // The session ended during onboarding: its username is not shown to whoever opens the app next.
+    @Test
+    fun unauthenticated_withAPendingOnboarding_routesToGuestHome() {
+        installKoin(FakeAuthFlow(authenticated = false), onboardingStore = InMemoryOnboardingStore("kopi_senja"))
+        runComposeUiTest {
+            hostRouter(RootRoute)
+            waitForText(GUEST_MARKER)
+            assertEquals(listOf<NavKey>(GuestHomeRoute), backStack)
+            onNodeWithText(ONBOARDING_MARKER).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun consentThenOnboarding_mulaiOpensHomeAndEndsIt() {
+        val store = InMemoryOnboardingStore("kopi_senja")
+        installKoin(FakeAuthFlow(authenticated = true), InMemoryConsentSnapshotStore(), onboardingStore = store)
+        runComposeUiTest {
+            hostRouter(RootRoute)
+            waitForText(CONSENT_MARKER)
+            assertEquals(listOf<NavKey>(ConsentRoute), backStack)
+            onNodeWithText(CONSENT_MARKER).performScrollTo().performClick()
+            waitForText(ONBOARDING_MARKER)
+            assertEquals(listOf<NavKey>(OnboardingRoute), backStack)
+            repeat(3) {
+                onNodeWithText("Lanjut").performClick()
+                waitForIdle()
+            }
+            assertEquals("kopi_senja", store.username)
+            onNodeWithText("Mulai").performClick()
+            waitForBackStack(HomeRoute)
+            assertNull(store.username)
+        }
+    }
+
+    @Test
+    fun consentSkippedAfterAFailure_alsoOpensOnboarding() {
+        installKoin(
+            FakeAuthFlow(authenticated = true),
+            InMemoryConsentSnapshotStore(),
+            consentFlow = FakeConsentFlow(outcome = ConsentOutcome.RetryableError),
+            onboardingStore = InMemoryOnboardingStore("kopi_senja"),
+        )
+        runComposeUiTest {
+            hostRouter(ConsentRoute)
+            onNodeWithText(CONSENT_MARKER).performScrollTo().performClick()
+            waitForText(CONSENT_SKIP)
+            onNodeWithText(CONSENT_SKIP).performScrollTo().performClick()
+            waitForBackStack(OnboardingRoute)
+        }
+    }
+
+    // A re-gated user who already finished onboarding, or never had one on this device.
+    @Test
+    fun consent_withoutAPendingOnboarding_opensHome() {
+        installKoin(FakeAuthFlow(authenticated = true), InMemoryConsentSnapshotStore())
+        runComposeUiTest {
+            hostRouter(ConsentRoute)
+            onNodeWithText(CONSENT_MARKER).performScrollTo().performClick()
+            waitForBackStack(HomeRoute)
+        }
+    }
+
+    @Test
+    fun aLateTapOnLewati_changesNothing() {
+        val store = InMemoryOnboardingStore("kopi_senja")
+        installKoin(FakeAuthFlow(authenticated = true), onboardingStore = store)
+        runComposeUiTest {
+            hostRouter(OnboardingRoute)
+            onNodeWithText("Lanjut").performClick()
+            waitForIdle()
+            val skip = onNodeWithText("Lewati").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            runOnUiThread { skip() }
+            waitForBackStack(HomeRoute)
+            assertNull(store.username)
+            runOnUiThread {
+                liveBackStack.add(FaqRoute)
+                skip()
+            }
+            waitForText(FAQ_MARKER)
+            assertEquals(listOf(HomeRoute, FaqRoute), backStack)
+        }
+    }
+
+    // A back stack restored after the store was emptied: the disclosures still show, and it can be finished.
+    @Test
+    fun restoredOnboarding_withNothingStored_showsTheDisclosures() {
+        installKoin(FakeAuthFlow(authenticated = true))
+        runComposeUiTest {
+            hostRouter(OnboardingRoute)
+            onNodeWithText("Yang perlu kamu tahu").assertExists()
+            onNodeWithText("Username kamu", substring = true).assertDoesNotExist()
+            onNodeWithText("Lanjut").performClick()
+            waitForIdle()
+            onNodeWithText("Lewati").performClick()
+            waitForBackStack(HomeRoute)
+        }
     }
 
     private fun ComposeUiTest.hostRouter(vararg start: NavKey) {

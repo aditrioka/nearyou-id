@@ -10,11 +10,11 @@ User experience flows, copy strategy, onboarding design, empty states, and inter
 
 The app's location-based nature is ambiguous between "posts from this location" vs "people around you" — copy MUST be unambiguous at every touchpoint:
 
-- Disambiguation copy "Post dari lokasi ini" (not "Orang di sekitar kamu"): `timeline_nearby_title` stays in the catalog but is **no longer rendered as a Nearby screen header** (amended 2026-06-08, `mobile-home-shell-redesign`: with Nearby a text tab inside Home, the separate header duplicated the **Beranda** section + **Sekitar** tab and re-applied the status-bar inset — the nested-Scaffold gap). Disambiguation now lives in the onboarding hint below + the per-card "Diposting dari {city}" context; implementing the relocated hint: GitHub issue [#204](https://github.com/aditrioka/nearyou-id/issues/204) `mobile-location-disambiguation-onboarding-hint` (`follow-up`).
+- Disambiguation copy "Post dari lokasi ini" (not "Orang di sekitar kamu"): `timeline_nearby_title` stays in the catalog but is **no longer rendered as a Nearby screen header** (amended 2026-06-08, `mobile-home-shell-redesign`: with Nearby a text tab inside Home, the separate header duplicated the **Beranda** section + **Sekitar** tab and re-applied the status-bar inset — the nested-Scaffold gap). Disambiguation now lives in the onboarding hint below + the per-card "Diposting dari {city}" context; the hint shipped with `mobile-onboarding`.
 - Post detail: "Diposting dari {city_name}, {relative_time}"
 - **Relative times** (`mobile-design-system` § "Post and notification times render as relative ages"; mockup frames 1/4/7). How long ago a post, reply, edit or notification happened is a relative age: elapsed time first ("Baru saja" under a minute, then "N mnt", then "N j" under 24 hours), then the device-local calendar day ("Kemarin", "N hr" up to 6 days, then a date: "11 Jun", or "11 Jun 2025" in another year). Meta lines (post cards, reply rows, Notifikasi rows) use that compact form; a time inside a sentence uses the sentence form ("Diposting dari Jakarta Selatan, 5 menit lalu", "Diedit kemarin", "3 hari lalu"). A visible label advances each minute. Chat keeps clock/day labels ("09.12" / "Kemarin" / "Sel"), and deadlines and edit-history rows keep absolute dates.
 - Posts from an author who has since moved: NOT hidden, NOT updated — a post is a snapshot of the location at creation, forever.
-- One-time onboarding hint: "NearYouID menampilkan post berdasarkan lokasi saat post dibuat, bukan lokasi terkini penulis" — now the **primary** anti-misinterpretation surface (was secondary reinforcement of the removed header).
+- One-time onboarding hint: "NearYouID menampilkan post berdasarkan lokasi saat post dibuat, bukan lokasi terkini penulis" — the **primary** anti-misinterpretation surface (was secondary reinforcement of the removed header). It is the second sentence of the first intro slide (§ Onboarding After Sign-Up).
 
 ---
 
@@ -42,7 +42,7 @@ On first login, the attestation check (Play Integrity / App Attest) runs automat
 
 Backend verifies the ID token + attestation, issues a Ktor RS256 JWT (15 minutes) + refresh token (30 days, tagged with `family_id`) + Supabase HS256 JWT (1 hour).
 
-**Account separation disclosure** (onboarding FAQ): "Akun Google dan akun Apple terpisah. Satu identifier = satu akun NearYouID".
+**Account separation disclosure** (sign-in screen, username page, FAQ): "Akun Google dan akun Apple terpisah. Satu identifier = satu akun NearYouID".
 
 ### Age Gate Screen
 
@@ -53,7 +53,7 @@ After auth passes, before entering the app: input date of birth (date picker); a
 
 ### Analytics & Tracking Consent Screen (UU PDP)
 
-After the age gate, before location permission. Data-collected summary:
+After the age gate, before the username page (§ Onboarding After Sign-Up). Data-collected summary:
 
 - "Bantu kami perbaiki aplikasi dengan data penggunaan anonim (Amplitude)"
 - "Laporkan crash otomatis untuk perbaikan bug (Sentry)"
@@ -84,6 +84,17 @@ Generated at the register step; shown as informational (not editable at signup).
 
 **Onboarding copy**:
 > "Username kamu: @{username}. Kamu bisa mengubah username nanti dengan berlangganan Premium."
+
+### Onboarding After Sign-Up
+
+Shown once per new account, on the device that signed up, after the consent screen and before Home (`mobile-onboarding`). Never after a sign-in, an app update or a reinstall. If the app is closed before the end, the next launch returns to the first page.
+
+1. **Username page** (mockup frame 23): the copy above, then "Yang perlu kamu tahu" with three disclosures: losing the Google or Apple account, separate accounts per provider, admins can read chats. One button, "Lanjut"; it cannot be skipped.
+2. **Three intro slides** (frames 10–12): nearby posts with the one-time location hint, approximate location, 1:1 chat. "Lewati" and "Mulai" open Home.
+
+### In-App FAQ
+
+"Pertanyaan umum" (frame 24, `mobile-faq`) opens from Pengaturan > Lainnya and from the sign-in screen. It works without a session or a network. Five entries: the three disclosures above, the username release hold, and the daily quota reset.
 
 ### Empty State
 
@@ -143,7 +154,7 @@ Feature rules: `02-Product.md` § Premium Username Customization.
 
 ### 30-Day Release Hold Explanation
 
-FAQ entry: "Setelah kamu ganti username, username lama akan ditahan selama 30 hari agar tidak langsung dipakai orang lain. Ini untuk melindungi kamu dari impersonasi."
+In-app FAQ entry (§ In-App FAQ): "Setelah kamu ganti username, username lama akan ditahan selama 30 hari agar tidak langsung dipakai orang lain. Ini untuk melindungi kamu dari impersonasi."
 
 ### Downgrade Copy
 
@@ -203,7 +214,7 @@ Toggle "Tampilkan preview pesan chat di notifikasi", default OFF; ON then body =
 
 ### Rate Limit Communication (UX)
 
-- **FAQ**: "Kuota harian reset setiap hari sekitar jam 00:00-01:00 WIB. Waktu tepat bisa berbeda sedikit per akun."
+- **In-app FAQ** (§ In-App FAQ): "Kuota harian reset setiap hari sekitar jam 00:00-01:00 WIB. Waktu tepat bisa berbeda sedikit per akun."
 - **In-app modal countdown**: personalized per user, realtime to the reset moment
 - **Response header** `X-RateLimit-Reset`: user-specific reset timestamp
 - **Free like-cap modal** (10/day cap hit): "Kamu sudah menggunakan 10 like hari ini. Upgrade ke Premium untuk like tanpa batas, atau tunggu reset dalam {countdown}." CTA: "Aktifkan Premium" primary, "Tutup" secondary.
@@ -308,7 +319,7 @@ Each Pesan row with unread messages shows an unread count badge under its time l
 
 ### Account Recovery (None by Design)
 
-Onboarding + FAQ disclose explicitly: losing your Google/Apple account means losing your NearYouID account; no alternative email/phone/password recovery flow.
+The username page after sign-up and the in-app FAQ disclose explicitly: losing your Google/Apple account means losing access to your NearYouID account; no alternative email/phone/password recovery flow. Nothing is deleted: the profile and posts stay visible.
 
 ### Data Export
 

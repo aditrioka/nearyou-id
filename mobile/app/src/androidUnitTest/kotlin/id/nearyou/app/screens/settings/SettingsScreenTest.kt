@@ -55,6 +55,7 @@ import id.nearyou.app.profile.ProfileOutcome
 import id.nearyou.app.push.NotificationContentPreference
 import id.nearyou.app.screens.profileedit.editProfileSelf
 import id.nearyou.app.screens.routing.EditProfileRoute
+import id.nearyou.app.screens.routing.FaqRoute
 import id.nearyou.app.screens.routing.HomeRoute
 import id.nearyou.app.screens.routing.SettingsRoute
 import id.nearyou.app.screens.routing.TestNavHost
@@ -94,6 +95,7 @@ private const val GANTI_USERNAME = "Ganti username"
 private const val COMING_SOON = "Segera hadir"
 private const val EDIT_PROFILE_ROW = "Edit profil" // settings_row_edit_profile
 private const val INVITE_FRIENDS = "Undang teman"
+private const val FAQ_ROW = "Pertanyaan umum" // faq_title
 private const val PAYWALL_CTA = "Aktifkan Premium" // cta_activate_premium — must NOT appear (no paywall divert)
 private const val CHAT_PREVIEW = "Tampilkan preview pesan chat di notifikasi"
 private const val USERNAME_SUB = "1× per 30 hari" // settings_row_change_username_sub
@@ -614,6 +616,25 @@ class SettingsScreenTest {
             onNodeWithText(EDIT_PROFILE_ROW).performScrollTo().performClick()
             waitUntil(timeoutMillis = 5_000) { backStack.last() == EditProfileRoute }
             assertEquals(listOf(HomeRoute, SettingsRoute, EditProfileRoute), backStack.toList())
+        }
+    }
+
+    @Test
+    fun faqRow_underHost_opensTheFaqOnce() {
+        installKoin()
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(HomeRoute, SettingsRoute, onBackStack = { backStack = it }) } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(FAQ_ROW).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(COMING_SOON).assertDoesNotExist()
+            val open = onNodeWithText(FAQ_ROW).performScrollTo().fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            runOnUiThread {
+                open()
+                open()
+            }
+            waitForIdle()
+            assertEquals(listOf(HomeRoute, SettingsRoute, FaqRoute), backStack.toList())
+            onNodeWithText("Kapan kuota harian reset?").assertExists()
         }
     }
 

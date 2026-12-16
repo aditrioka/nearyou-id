@@ -63,10 +63,12 @@ import id.nearyou.resources.generated.resources.delete_account_confirm
 import id.nearyou.resources.generated.resources.delete_account_dialog_body
 import id.nearyou.resources.generated.resources.delete_account_dialog_title
 import id.nearyou.resources.generated.resources.delete_account_error
+import id.nearyou.resources.generated.resources.faq_title
 import id.nearyou.resources.generated.resources.ic_alternate_email
 import id.nearyou.resources.generated.resources.ic_block
 import id.nearyou.resources.generated.resources.ic_credit_card
 import id.nearyou.resources.generated.resources.ic_description
+import id.nearyou.resources.generated.resources.ic_help
 import id.nearyou.resources.generated.resources.ic_location_off
 import id.nearyou.resources.generated.resources.ic_lock
 import id.nearyou.resources.generated.resources.ic_logout
@@ -152,6 +154,7 @@ fun SettingsScreen(
     onOpenBlocked: () -> Unit,
     onOpenConsent: () -> Unit,
     onOpenReferral: () -> Unit = {},
+    onOpenFaq: () -> Unit = {},
     onLoggedOut: () -> Unit,
 ) {
     val tokenStore = koinInject<TokenStore>()
@@ -437,14 +440,19 @@ fun SettingsScreen(
             )
 
             // LAINNYA — "Undang teman" navigates to the referral surface (mobile-referral, open to ALL
-            // tiers — NOT a paywall divert); legal opens the external policy URL; logout confirms then
-            // wipes the token.
+            // tiers — NOT a paywall divert); "Pertanyaan umum" opens the FAQ (mobile-faq); legal opens the
+            // external policy URL; logout confirms then wipes the token.
             SettingsSectionHeader(stringResource(Res.string.settings_section_other))
             SettingsRow(
                 icon = Res.drawable.ic_person_add,
                 title = stringResource(Res.string.settings_row_invite_friends),
                 subtitle = stringResource(Res.string.settings_row_invite_friends_sub),
                 onClick = onOpenReferral,
+            )
+            SettingsRow(
+                icon = Res.drawable.ic_help,
+                title = stringResource(Res.string.faq_title),
+                onClick = onOpenFaq,
             )
             SettingsRow(
                 icon = Res.drawable.ic_description,

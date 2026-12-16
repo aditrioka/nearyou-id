@@ -61,6 +61,8 @@ class PendingReturnDestinationTest {
         assertTrue(SignInRoute.isAuthRoute())
         assertTrue(AgeGateRoute.isAuthRoute())
         assertTrue(ConsentRoute.isAuthRoute())
+        assertTrue(OnboardingRoute.isAuthRoute())
+        assertFalse(FaqRoute.isAuthRoute())
         assertFalse(HomeRoute.isAuthRoute())
         assertFalse(PostCreationRoute.isAuthRoute())
         assertFalse(postDetail().isAuthRoute())

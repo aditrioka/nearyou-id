@@ -18,9 +18,9 @@
 
 ## 4. Mockup board
 
-- [ ] 4.1 Frames 10–12: decided texts, post icons instead of initials, "min. 5 km", dots above the button, captions and tags
-- [ ] 4.2 Frame 13: the FAQ link; frame 16: the FAQ row; new frames 23 (username page) and 24 (FAQ); frame count and list in `dev/mockups/README.md` and `docs/11` § 2.8
-- [ ] 4.3 Render the changed frames and generate their measurement annexes before building
+- [x] 4.1 Frames 10–12: decided texts, post icons instead of initials, "min. 5 km", dots above the button, captions and tags
+- [x] 4.2 Frame 13: the FAQ link; frame 16: the FAQ row; new frames 23 (username page) and 24 (FAQ); frame count and list in `dev/mockups/README.md` and `docs/11` § 2.8
+- [x] 4.3 Render the changed frames and generate their measurement annexes before building
 
 ## 5. Mobile: onboarding
 
@@ -40,8 +40,8 @@
 
 ## 7. Docs
 
-- [ ] 7.1 `docs/03`: onboarding flow (username page, slides, resume rule), the hint's surface, the FAQ page and its entries, account recovery and separation, the chat disclosure text. `docs/11` § 2.3 names `NavigationBackHandler`
-- [ ] 7.2 `docs/02` (account separation, account recovery, the hint, the chat disclaimer) and `docs/06` (account recovery, chat disclosure): where each disclosure now lives
+- [x] 7.1 `docs/03`: onboarding flow (username page, slides, resume rule), the hint's surface, the FAQ page and its entries, account recovery and separation, the chat disclosure text. `docs/11` § 2.3 names `NavigationBackHandler`
+- [x] 7.2 `docs/02` (account separation, account recovery, the hint, the chat disclaimer) and `docs/06` (account recovery, chat disclosure): where each disclosure now lives
 - [ ] 7.3 At archive, refresh the Purpose text of `mobile-analytics-consent`, `mobile-age-gate`, `mobile-auth-signin`, where it names the old route; `mobile-settings` (the list of rows) and `auth-signup` (the response)
 
 ## 8. Verify and ship

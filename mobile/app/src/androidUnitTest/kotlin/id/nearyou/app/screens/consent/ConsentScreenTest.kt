@@ -15,6 +15,8 @@ import id.nearyou.app.consent.FakeConsentFlow
 import id.nearyou.app.data.consent.ConsentSnapshot
 import id.nearyou.app.data.consent.ConsentSnapshotStore
 import id.nearyou.app.data.consent.InMemoryConsentSnapshotStore
+import id.nearyou.app.data.onboarding.InMemoryOnboardingStore
+import id.nearyou.app.data.onboarding.OnboardingStore
 import id.nearyou.app.screens.routing.ConsentRoute
 import id.nearyou.app.screens.routing.TestNavHost
 import id.nearyou.app.theme.NearYouTheme
@@ -77,6 +79,7 @@ class ConsentScreenTest {
                 module {
                     single<ConsentFlow> { fake }
                     single<ConsentSnapshotStore> { snapshotStore }
+                    single<OnboardingStore> { InMemoryOnboardingStore() }
                 },
             )
         }

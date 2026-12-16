@@ -9,6 +9,7 @@ import id.nearyou.app.consent.FakeConsentFlow
 import id.nearyou.app.data.consent.ConsentSnapshot
 import id.nearyou.app.data.consent.InMemoryConsentSnapshotStore
 import id.nearyou.app.data.consent.V2_DEFAULT_CONSENT
+import id.nearyou.app.data.onboarding.InMemoryOnboardingStore
 import id.nearyou.app.diagnostics.FakeCrashReporter
 import id.nearyou.app.infra.amplitude.AnalyticsTracker
 import id.nearyou.app.network.HttpClientFactory
@@ -68,8 +69,14 @@ class AuthRepositorySessionStartTest {
         realConsentRead: Boolean = false,
         // The crash gate throws (a crash-SDK init failure) — sign-in must still succeed.
         crashApplyThrows: Boolean = false,
+        // The `username` of the sign-up body; null leaves the key out (an older backend).
+        username: String? = "kopi_senja",
     ) {
         val consentStore = InMemoryConsentSnapshotStore()
+        val onboardingStore = InMemoryOnboardingStore()
+
+        /** The pending onboarding username as each token write saw it. */
+        val pendingAtTokenWrite = mutableListOf<String?>()
 
         /** The consent mirror as each token write saw it — pins "clear the mirror BEFORE persisting the tokens". */
         val mirrorAtTokenWrite = mutableListOf<ConsentSnapshot?>()
@@ -78,6 +85,7 @@ class AuthRepositorySessionStartTest {
             object : TokenStore by tokens {
                 override suspend fun write(tokens: TokenPair) {
                     mirrorAtTokenWrite += consentStore.read()
+                    pendingAtTokenWrite += onboardingStore.username
                     this@Harness.tokens.write(tokens)
                 }
             }
@@ -96,12 +104,15 @@ class AuthRepositorySessionStartTest {
                     MockEngine { request ->
                         val path = request.url.encodedPath
                         when {
-                            path.endsWith("/auth/signin") || path.endsWith("/auth/signup") ->
+                            path.endsWith("/auth/signin") || path.endsWith("/auth/signup") -> {
+                                val signUp = path.endsWith("/signup")
+                                val handle = username?.takeIf { signUp }?.let { ""","username":"$it"""" }.orEmpty()
                                 respond(
-                                    """{"access_token":"$accessToken","refresh_token":"rt-new","expires_in":900}""",
-                                    if (path.endsWith("/signup")) HttpStatusCode.Created else HttpStatusCode.OK,
+                                    """{"access_token":"$accessToken","refresh_token":"rt-new","expires_in":900$handle}""",
+                                    if (signUp) HttpStatusCode.Created else HttpStatusCode.OK,
                                     JSON,
                                 )
+                            }
                             path.endsWith("/user/consent") -> {
                                 authorizations += request.headers[HttpHeaders.Authorization]
                                 respond("""{"analytics":false,"crash":false,"ads_personalization":true}""", HttpStatusCode.OK, JSON)
@@ -134,6 +145,7 @@ class AuthRepositorySessionStartTest {
                         events += "apply:$crash user=${crashReporter.lastUserId}"
                         if (crashApplyThrows) error("crash SDK init failed")
                     },
+                onboardingStore = onboardingStore,
             )
     }
 
@@ -280,6 +292,35 @@ class AuthRepositorySessionStartTest {
             signUp.repo.signUpWithGoogle("g-id", LocalDate(1990, 1, 1))
             assertEquals(listOf<ConsentSnapshot?>(null), signIn.mirrorAtTokenWrite)
             assertEquals(listOf<ConsentSnapshot?>(null), signUp.mirrorAtTokenWrite)
+        }
+
+    // ---- mobile-onboarding § "Onboarding runs once after a sign-up, on the device that signed up" ----
+
+    @Test
+    fun signUp_storesThePendingUsernameBeforePersistingTheTokens() =
+        runTest {
+            val h = Harness()
+            assertEquals(SignUpOutcome.Success, h.repo.signUpWithGoogle("g-id", LocalDate(1990, 1, 1)))
+            assertEquals(listOf<String?>("kopi_senja"), h.pendingAtTokenWrite)
+            assertEquals("kopi_senja", h.onboardingStore.username)
+        }
+
+    @Test
+    fun signUp_withoutAUsernameInTheBody_succeedsWithAnEmptyPendingUsername() =
+        runTest {
+            val h = Harness(username = null)
+            assertEquals(SignUpOutcome.Success, h.repo.signUpWithGoogle("g-id", LocalDate(1990, 1, 1)))
+            assertEquals("rt-new", h.tokenStore.read()?.refreshToken)
+            assertEquals("", h.onboardingStore.username)
+        }
+
+    @Test
+    fun signIn_removesAnotherAccountsPendingUsernameBeforePersistingTheTokens() =
+        runTest {
+            val h = Harness().apply { onboardingStore.username = "akun_lain" }
+            assertEquals(SignInOutcome.Success, h.repo.signInWithGoogle())
+            assertEquals(listOf<String?>(null), h.pendingAtTokenWrite)
+            assertNull(h.onboardingStore.username)
         }
 
     @Test

@@ -8,6 +8,8 @@ import id.nearyou.app.data.consent.ConsentSnapshotStore
 import id.nearyou.app.data.consent.DurableConsentSnapshotStore
 import id.nearyou.app.data.guest.GuestTokenStore
 import id.nearyou.app.data.guest.IosGuestTokenStore
+import id.nearyou.app.data.onboarding.IosOnboardingStore
+import id.nearyou.app.data.onboarding.OnboardingStore
 import id.nearyou.app.image.ImagePicker
 import id.nearyou.app.image.IosImagePicker
 import id.nearyou.app.infra.admob.AdProvider
@@ -37,6 +39,8 @@ actual val platformModule: Module =
         single<ConsentSnapshotStore> { DurableConsentSnapshotStore() }
         // guest-global-browse: the anonymous guest token (non-secret, reused across restarts).
         single<GuestTokenStore> { IosGuestTokenStore() }
+        // mobile-onboarding: the username of a new account that has not finished onboarding.
+        single<OnboardingStore> { IosOnboardingStore() }
         single<GoogleSignInGateway> { GoogleSignInClient() }
         // mobile-location-permission-flow — the real CLLocationManager-backed provider replaces the
         // StubLocationProvider as the production binding; the controller drives when-in-use authorization.

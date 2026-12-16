@@ -129,7 +129,7 @@ Legitimate devices that fail attestation (custom ROM, LineageOS non-root, older 
 
 ### Account Recovery: Intentionally None
 
-Losing the Google/Apple account means losing the NearYouID account — by design, disclosed explicitly in onboarding + FAQ. A user-facing "Hapus Akun" button lives in Settings.
+Losing the Google/Apple account means losing the NearYouID account — by design, disclosed explicitly on the username page after sign-up and in the in-app FAQ. A user-facing "Hapus Akun" button lives in Settings.
 
 ### Account Linking Policy (MVP)
 
@@ -302,7 +302,7 @@ Neither path bumps `token_version` or deletes refresh tokens — the `token_vers
 - Location data is sensitive; explicit consent required at onboarding
 - Google/Apple ID is never exposed to other users
 - Privacy policy live before public launch
-- Chat admin-readable disclosure: explicit at onboarding + Privacy Policy
+- Chat admin-readable disclosure: explicit on the username page after sign-up, in the in-app FAQ, and in the Privacy Policy
 - Age gate + DOB declaration mandatory (18+ only)
 - Analytics consent screen at onboarding (Amplitude + Sentry + AdMob)
 - Third-party data processor disclosure in Privacy Policy: Resend (email), Amplitude (analytics), Sentry (error tracking), RevenueCat (subscription), Cloudflare (CDN + CSAM), Firebase (FCM + Remote Config), Google Play / Apple (auth + billing), Supabase (DB), Upstash (cache), Grafana Cloud (OpenTelemetry trace backend — receives pseudonymous trace data: hashed user IDs, parameterized SQL, route patterns)

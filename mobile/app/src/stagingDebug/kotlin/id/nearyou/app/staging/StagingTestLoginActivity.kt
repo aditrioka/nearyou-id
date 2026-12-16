@@ -9,6 +9,7 @@ import id.nearyou.app.auth.CONSENT_RECONCILE_TIMEOUT
 import id.nearyou.app.auth.TokenPair
 import id.nearyou.app.auth.TokenStore
 import id.nearyou.app.consent.ConsentReconciler
+import id.nearyou.app.data.onboarding.OnboardingStore
 import id.nearyou.app.di.initKoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -63,9 +64,11 @@ class StagingTestLoginActivity : Activity() {
             val tokenStore: TokenStore = koin.get()
             val consentReconciler: ConsentReconciler = koin.get()
             // Same session start as a real sign-in (consent-read-reconcile): drop the previous account's consent
-            // mirror and the shared client's cached bearer, then mirror this account's server consent.
+            // mirror, its pending onboarding and the shared client's cached bearer, then mirror this account's
+            // server consent.
             runBlocking {
                 consentReconciler.clear()
+                koin.get<OnboardingStore>().setPendingUsername(null)
                 tokenStore.write(TokenPair(access, refresh, exp))
                 koin.get<AuthApiClient>().clearCachedBearerTokens()
                 withTimeoutOrNull(CONSENT_RECONCILE_TIMEOUT) { consentReconciler.reconcile() }

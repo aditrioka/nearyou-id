@@ -30,7 +30,8 @@ fun NavBackStack<NavKey>.popUnlessLast() {
  * `HomeRoute` when the captured top is one of these.
  */
 fun NavKey.isAuthRoute(): Boolean =
-    this is RootRoute || this is GuestHomeRoute || this is SignInRoute || this is AgeGateRoute || this is ConsentRoute
+    this is RootRoute || this is GuestHomeRoute || this is SignInRoute || this is AgeGateRoute || this is ConsentRoute ||
+        this is OnboardingRoute
 
 /**
  * Restore the back stack after a successful re-authentication (mobile-session-expiry-and-proactive-refresh,

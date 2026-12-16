@@ -44,6 +44,17 @@ data object HomeRoute : NavKey
 @Serializable
 data object AgeGateRoute : NavKey
 
+/**
+ * The username page and the intro slides, shown once between [ConsentRoute] and [HomeRoute] after a sign-up
+ * (`mobile-onboarding`). The username is read from `OnboardingStore`, never carried on the route.
+ */
+@Serializable
+data object OnboardingRoute : NavKey
+
+/** "Pertanyaan umum" (`mobile-faq`): a static page pushed from [SignInRoute] or [SettingsRoute]. */
+@Serializable
+data object FaqRoute : NavKey
+
 /** Post-composer surface, opened by the home-surface FAB. */
 @Serializable
 data object PostCreationRoute : NavKey
