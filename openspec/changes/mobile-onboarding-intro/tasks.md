@@ -48,7 +48,7 @@
 
 - [x] 8.1 Local gate on fresh containers (docs/13 §5), mobile unit tests in the three variants, iOS simulator tests and framework link
 - [x] 8.2 Four-lens code review in two waves; apply fixes; update the review line in the PR body
-- [ ] 8.3 Local end-to-end run on Android against a local backend: a new sign-up from first launch to the home feed, closing the app on the username page and relaunching, a process kill with state restore on a slide, skipping, back, rotation, font scale 2 on a small screen, dark theme, TalkBack, animations off, the FAQ from both entry points, and a developer test login over a pending onboarding
+- [x] 8.3 Local end-to-end run on Android against a local backend: a new sign-up from first launch to the home feed, closing the app on the username page and relaunching, a process kill with state restore on a slide, skipping, back, rotation, font scale 2 on a small screen, dark theme, TalkBack, animations off, the FAQ from both entry points, and a developer test login over a pending onboarding
 - [ ] 8.4 The same screens on the iOS simulator: Reduce Motion, the left-edge back gesture on each page, and a relaunch during onboarding (`design.md` § Verification scope). With VoiceOver on, or the accessibility notification observed in the running app, each page change posts that page's title
 - [ ] 8.5 Labelled before/after images per changed screen, kept outside the repository
 - [ ] 8.6 Staging: no branch deploy. The coordinating session checks the automatic deploy after the merge (one added response field, no migration, no configuration)
