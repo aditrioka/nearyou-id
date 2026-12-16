@@ -387,6 +387,25 @@ class SinglePostRoutesTest : StringSpec({
         }
     }
 
+    // `private-profile`: reads by id are deliberately outside the private gate (private-profile-timeline-gate D4).
+    "200 — a private author's post stays readable by id for a non-follower" {
+        val author = seedUser()
+        val stranger = seedUser()
+        dataSource.connection.use { conn ->
+            conn.createStatement().use { st ->
+                st.executeUpdate(
+                    "UPDATE users SET private_profile_opt_in = TRUE, subscription_status = 'premium_active' WHERE id = '${author.id}'",
+                )
+            }
+        }
+        try {
+            val post = seedPost(author.id)
+            withApp { getPost(post.toString(), stranger.token).first shouldBe HttpStatusCode.OK }
+        } finally {
+            cleanup(author.id, stranger.id)
+        }
+    }
+
     "5.1 200 — replyCount reflects the post's reply count" {
         val author = seedUser()
         val viewer = seedUser()

@@ -23,6 +23,7 @@ import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.ktor.client.request.get
@@ -740,25 +741,36 @@ class ProfilePostsRoutesTest : StringSpec({
         }
     }
 
-    // ---- timelines unaffected ----
+    // ---- the timelines follow the same gate ----
 
-    "an effectively-private author's posts still reach a non-follower's Global and Nearby timelines" {
+    "an effectively-private author's posts reach a follower's Global and Nearby timelines, not a non-follower's" {
         val v = seedUser()
+        val f = seedUser()
         val a = seedUser(subscriptionStatus = "premium_active", privateOptIn = true)
+        val b = seedUser()
+        follow(f.id, a.id)
+        follow(a.id, b.id)
         try {
-            // The newest post in the table, so page 1 of both timelines carries it whatever else is seeded.
-            val p = seedPost(a.id, Instant.now())
+            // The two newest posts in the table, so page 1 of both timelines reaches them whatever else is seeded.
+            val public = seedPost(b.id, Instant.now())
+            val p = seedPost(a.id, Instant.now().plusSeconds(1))
             withApp {
                 call("/api/v1/users/${a.id}/posts", v.token).first shouldBe HttpStatusCode.Forbidden // the gate is real
-                pageIds("/api/v1/timeline/global", v.token).first shouldContain p.toString()
                 val nearby = "/api/v1/timeline/nearby?lat=-10.5&lng=105.0&radius_m=${NearbyTimelineService.FREE_RADIUS_M}"
-                pageIds(nearby, v.token).first shouldContain p.toString()
+                for (timeline in listOf("/api/v1/timeline/global", nearby)) {
+                    val stranger = pageIds(timeline, v.token).first
+                    stranger shouldNotContain p.toString()
+                    stranger shouldContain public.toString()
+                    pageIds(timeline, f.token).first shouldContain p.toString()
+                }
                 val (status, body) = call("/api/v1/users/${a.id}", v.token)
                 status shouldBe HttpStatusCode.OK
-                body.obj()["postCount"]!!.jsonPrimitive.long shouldBe 1L
+                for (count in listOf("postCount", "followerCount", "followingCount")) {
+                    body.obj()[count]!!.jsonPrimitive.long shouldBe 1L
+                }
             }
         } finally {
-            cleanup(v, a)
+            cleanup(v, f, a, b)
         }
     }
 

@@ -170,11 +170,14 @@ class JdbcPostsGuestRepositoryTest : StringSpec({
         )
     }
 
-    // `private-profile` delta: the signed-in Global feed deliberately keeps showing what the guest feed hides.
-    "a private author's post shows on the signed-in Global feed but not to guests" {
+    // A guest follows nobody, so the follower exemption of the signed-in Global feed never applies.
+    "a private author's post shows on a follower's Global feed but not to guests" {
         val control = seedPost(seedUser(), order = 60)
-        val privatePost = seedPost(seedUser(privateProfile = true, subscription = "premium_active"))
-        val signedIn = JdbcPostsGlobalRepository(dataSource).global(seedUser(), null, null, limit = 10).map { it.id }
+        val author = seedUser(privateProfile = true, subscription = "premium_active")
+        val privatePost = seedPost(author)
+        val follower = seedUser()
+        execute("INSERT INTO follows (follower_id, followee_id) VALUES (?, ?)", follower, author)
+        val signedIn = JdbcPostsGlobalRepository(dataSource).global(follower, null, null, limit = 10).map { it.id }
         signedIn shouldContain privatePost
         signedIn shouldContain control
         feedIds() shouldContain control

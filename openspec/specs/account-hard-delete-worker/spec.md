@@ -1,7 +1,7 @@
 # account-hard-delete-worker Specification
 
 ## Purpose
-The account-hard-delete-worker capability is the internal Cloud-Scheduler worker (`/internal/account-hard-delete-worker`, internal-endpoint OIDC + system-actor attribution) that executes due account deletions per `docs/06`'s **tombstone** model. Per due `deletion_requests` row, claimed with `FOR UPDATE SKIP LOCKED` and processed in its own transaction, it: tombstones the user (`deleted_at` + PII erasure — placeholder/sentinel for `NOT NULL` columns), scrubs the user's identity out of every chat embedded-post snapshot of a post they authored (`chat_messages.embedded_post_author_id`, locked before the tombstone to match admin redaction's lock order), cascade-DELETEs ephemeral/relational data (tokens, both-direction follows + blocks, FCM, addressed notifications), RETAINS authored content anonymized (posts/replies/likes/edits/chat/reports render "Akun Dihapus"), writes an append-only `deletion_log` row, and stamps `executed_at` — atomic, idempotent, and concurrency-safe. Tombstoned authors' posts surface anonymized across the feed surfaces; profile/search/metrics keep excluding them.
+The account-hard-delete-worker capability is the internal Cloud-Scheduler worker (`/internal/account-hard-delete-worker`, internal-endpoint OIDC + system-actor attribution) that executes due account deletions per `docs/06`'s **tombstone** model. Per due `deletion_requests` row, claimed with `FOR UPDATE SKIP LOCKED` and processed in its own transaction, it: tombstones the user (`deleted_at` + PII erasure — placeholder/sentinel for `NOT NULL` columns), scrubs the user's identity out of every chat embedded-post snapshot of a post they authored (`chat_messages.embedded_post_author_id`, locked before the tombstone to match admin redaction's lock order), cascade-DELETEs ephemeral/relational data (tokens, both-direction follows + blocks, FCM, addressed notifications), RETAINS authored content anonymized (posts/replies/likes/edits/chat/reports render "Akun Dihapus"), writes an append-only `deletion_log` row, and stamps `executed_at` — atomic, idempotent, and concurrency-safe. Tombstoned authors' posts surface anonymized across the feed surfaces, except that an effectively private author's posts leave Nearby and Global, because the deletion removed every follow; profile/search/metrics keep excluding them.
 ## Requirements
 ### Requirement: deletion_log schema (append-only)
 
@@ -109,10 +109,12 @@ This worker is the "tombstone / hard-delete worker (separate future change)" tha
 
 ### Requirement: Tombstoned authors' content surfaces in feeds rendered as "Akun Dihapus"
 
-A tombstoned (hard-deleted) author's non-hidden, non-soft-deleted **posts** SHALL remain visible in the post-listing read surfaces — the Nearby, Following, and Global timelines and post detail — with the author identity rendered as the server-set placeholder (`display_name = 'Akun Dihapus'`, `username = deleted_user_…`; the identity join reads raw `users`, since `visible_posts` already excludes shadow-banned authors). The shadow-ban, post-soft-delete, and bidirectional-block predicates on those surfaces MUST continue to apply (`visible_posts` V28 is the view-level mechanism; the timeline + single-post identity join switches from `visible_users` to `users`). Profile read, search, and active-user metrics are deliberately NOT relaxed — a tombstoned user stays a `404` profile, non-discoverable in search, and uncounted as active. **Reply lists and reply/like counters are out of this surfacing's scope (design D10):** a tombstoned replier's reply is RETAINED in the DB but filtered from the public reply list + `reply_count` by the unchanged `visible_users` contributor-filter, exactly as a shadow-banned replier is — account deletion changes neither.
+A tombstoned (hard-deleted) author's non-hidden, non-soft-deleted **posts** SHALL remain visible in the post-listing read surfaces — the Nearby and Global timelines and post detail — with the author identity rendered as the server-set placeholder (`display_name = 'Akun Dihapus'`, `username = deleted_user_…`; the identity join reads raw `users`, since `visible_posts` already excludes shadow-banned authors). The shadow-ban, post-soft-delete and bidirectional-block predicates on those surfaces, and the private-profile gate on Nearby and Global, MUST continue to apply (`visible_posts` V28 is the view-level mechanism; the timeline + single-post identity join switches from `visible_users` to `users`). Following does not list them: the cascade deletes every follow of the account, and that feed shows only followed authors. Profile read, search, and active-user metrics are deliberately NOT relaxed — a tombstoned user stays a `404` profile, non-discoverable in search, and uncounted as active. **Reply lists and reply/like counters are out of this surfacing's scope (design D10):** a tombstoned replier's reply is RETAINED in the DB but filtered from the public reply list + `reply_count` by the unchanged `visible_users` contributor-filter, exactly as a shadow-banned replier is — account deletion changes neither.
+
+**Deletion alone does not make a private account's posts public.** The tombstone keeps `private_profile_opt_in`, `subscription_status` and `privacy_flip_scheduled_at`, and the cascade deletes every `follows` row of the account. While those columns still make the author effectively private (`private-profile`), no viewer passes the follower exemption, so the posts are listed to nobody in Nearby and Global. Once the formula stops applying (the Premium ends and its 72-hour window passes), the posts surface anonymized to every signed-in viewer, like any other deleted account's.
 
 #### Scenario: A tombstoned author's post appears in each feed surface, anonymized
-- **WHEN** an author with a visible post is hard-deleted, and a viewer loads the **Nearby**, **Following**, and **Global** timelines that would include that post
+- **WHEN** an author who is not effectively private and has a visible post is hard-deleted, and a viewer loads the **Nearby** and **Global** timelines that would include that post
 - **THEN** on each surface the post is present with the author identity anonymized (`display_name = 'Akun Dihapus'`, `username = deleted_user_…`) — rendered uniformly server-side (post detail is covered by `single-post-read`)
 
 #### Scenario: A tombstoned sender's chat messages still render for the peer
@@ -123,8 +125,8 @@ A tombstoned (hard-deleted) author's non-hidden, non-soft-deleted **posts** SHAL
 - **WHEN** a viewer's conversation partner is hard-deleted
 - **THEN** the conversation list still shows the conversation with the partner display name as "Akun Dihapus" (the partner-list `LEFT JOIN visible_users` resolves to NULL → existing `COALESCE(…, 'Akun Dihapus')` — `visible_users` is intentionally unchanged, so this works with no new code)
 
-#### Scenario: A shadow-banned-then-deleted author stays hidden (shadow-ban dominates, view AND raw feeds)
-- **WHEN** an author who is shadow-banned (`is_shadow_banned = TRUE`) is also hard-deleted, on both the view-backed (Following) and raw-`posts` (Nearby/Global) feeds
+#### Scenario: A shadow-banned-then-deleted author stays hidden (shadow-ban dominates)
+- **WHEN** an author who is shadow-banned (`is_shadow_banned = TRUE`) is also hard-deleted, and another viewer loads Nearby and Global
 - **THEN** their posts remain EXCLUDED on every surface (the shadow-ban predicate dominates over the tombstone-surfacing rule; deletion does not un-hide shadow-banned content)
 
 #### Scenario: Relaxing the author-deletion exclusion does not weaken viewer block suppression
@@ -150,6 +152,11 @@ A tombstoned (hard-deleted) author's non-hidden, non-soft-deleted **posts** SHAL
 #### Scenario: A tombstoned user is not counted as active
 - **WHEN** an active-user metric (e.g. the operational dashboard DAU/MAU, which filters `deleted_at IS NULL`) is computed after the user is hard-deleted
 - **THEN** the tombstoned user is NOT counted (they are gone for "active user" purposes)
+
+#### Scenario: A deleted private account's posts stay out of Nearby and Global
+- **GIVEN** an effectively private author with a visible post, whose account is then hard-deleted
+- **WHEN** any other viewer, including a former follower, requests Nearby and Global
+- **THEN** the post appears in neither response
 
 ### Requirement: Hard-delete writes a deletion-log row and marks the request executed, in one transaction
 

@@ -11,13 +11,13 @@ interface PostsGlobalRepository {
      * Canonical Global query — returns up to [limit] rows: `visible_posts` with
      * bidirectional `user_blocks` exclusion for everyone else's posts, UNION ALL'd with the
      * viewer's own-content self arm (shadow-ban-feed-self-visibility — a shadow-banned
-     * author still sees their own posts). No follows filter, no spatial filter,
-     * no `distance_m`. Projects the pre-existing `posts.city_name` column populated by the
+     * author still sees their own posts). An effectively private author's posts are listed
+     * only to their followers; otherwise no follows filter, no spatial filter, no `distance_m`.
+     * Projects the pre-existing `posts.city_name` column populated by the
      * V11 `posts_set_city_tg` trigger. Keyset on `(created_at DESC, id DESC)`.
      *
      * [TimelineRow.distanceMeters] is always `0.0` (no geo reference point); the HTTP route
-     * MUST NOT surface `distance_m` in the response — Global is chronological-over-every-
-     * visible-author, not geographic.
+     * MUST NOT surface `distance_m` in the response — Global is chronological, not geographic.
      */
     fun global(
         viewerId: UUID,
@@ -31,9 +31,10 @@ class JdbcPostsGlobalRepository(
     private val dataSource: DataSource,
 ) : PostsGlobalRepository {
     @AllowRawPostsRead(
-        "own-content self-arm (shadow-ban-feed-self-visibility): the raw posts/users reads are " +
-            "scoped to author_id = :viewer so a shadow-banned author keeps seeing their own posts " +
-            "in Global; every other viewer's rows come from the visible_posts arm",
+        "own-content self-arm (shadow-ban-feed-self-visibility): the raw posts read is scoped to " +
+            "author_id = :viewer so a shadow-banned author keeps seeing their own posts in Global; " +
+            "every other row comes from the visible_posts arm. Both arms join raw `users` for the " +
+            "author identity, shadow-ban-safe because visible_posts already excludes those authors",
     )
     override fun global(
         viewerId: UUID,
@@ -48,6 +49,8 @@ class JdbcPostsGlobalRepository(
         //    blocker_id = ? AND blocked_id = ? both present). Author identity via raw `users` so a
         //    tombstoned author renders anonymized ('Akun Dihapus') — shadow-ban-safe since
         //    visible_posts already excluded shadow-banned authors (account-deletion-tombstone).
+        //    Private gate: an effectively private author's posts are listed only to followers,
+        //    same clause as Nearby (private-profile-timeline-gate).
         //  - Self arm: docs/05 own-content exception at the feed layer — raw posts scoped to
         //    author_id = :viewer AND deleted_at IS NULL (no is_auto_hidden / shadow-ban filter:
         //    both are invisible-to-the-author moderation states; soft-deleted stays hidden).
@@ -56,7 +59,7 @@ class JdbcPostsGlobalRepository(
         //  - Arms disjoint (author_id <> :viewer), each parenthesized with its own keyset +
         //    ORDER BY + LIMIT (posts_timeline_cursor_idx / posts_author_idx, top-N early exit);
         //    outer merge over <= 2 * limit rows.
-        //  - No follows filter (Global surfaces every visible author).
+        //  - Follows matter only to the private gate: Global surfaces every other visible author.
         //  - LEFT JOIN post_likes for `liked_by_viewer` (PK-scoped; cardinality invariant).
         //  - LEFT JOIN LATERAL reply counter; shadow-ban exclusion on the counter — INCLUDING
         //    the viewer's own self-arm rows (counts are public + viewer-independent); viewer-
@@ -105,6 +108,10 @@ class JdbcPostsGlobalRepository(
                        WHERE p.author_id <> ?
                          AND p.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
                          AND p.author_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = ?)
+                         AND (
+                                 NOT ${effectivePrivateSql("u")}
+                              OR p.author_id IN (SELECT followee_id FROM follows WHERE follower_id = ?)
+                             )
                          $cursorPredicate
                        ORDER BY p.created_at DESC, p.id DESC
                        LIMIT ?
@@ -141,6 +148,7 @@ class JdbcPostsGlobalRepository(
                 ps.setObject(i++, viewerId) // p.author_id <> ?
                 ps.setObject(i++, viewerId) // blocker_id = ?
                 ps.setObject(i++, viewerId) // blocked_id = ?
+                ps.setObject(i++, viewerId) // follower_id = ?
                 if (cursorCreatedAt != null && cursorPostId != null) {
                     ps.setTimestamp(i++, Timestamp.from(cursorCreatedAt))
                     ps.setObject(i++, cursorPostId)

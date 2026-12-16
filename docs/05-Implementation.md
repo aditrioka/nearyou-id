@@ -221,7 +221,7 @@ CREATE INDEX users_privacy_flip_idx ON users(privacy_flip_scheduled_at) WHERE pr
 - `username_last_changed_at` / `privacy_flip_scheduled_at` were DESIGN-reserved at V2; both are live now (`premium-username-customization` and `privacy-flip-worker` / `private-profile` respectively).
 - `invite_code_prefix`: stable 8-char base32 = `base32(HMAC-SHA256(invite-code-secret, user_id.bytes))[0..8]`, populated at signup, resolves O(1). Implemented in `InviteCodePrefixDeriver.kt`.
 
-**Effective private** = `(private_profile_opt_in = TRUE AND subscription_status IN ('premium_active', 'premium_billing_retry')) OR (privacy_flip_scheduled_at IS NOT NULL AND privacy_flip_scheduled_at > now())` — a Premium opt-in, or the 72h privacy-flip grace window after a downgrade (applied by `privacy-flip-worker`). Every private read gate interpolates the ONE shared fragment `effectivePrivateSql(alias)` (`infra/supabase/.../EffectivePrivateSql.kt`), so no gate can drift from the formula (the search gate once dropped the grace term; fixed by `profile-post-tabs`). The gates: the profile read's self `isPrivate`, the profile header's `locationCity` (other-user), the profile post list (`GET /api/v1/users/{user_id}/posts`, 403 `profile_private` for a non-follower), others' posts in the liked list, and search. Each gate is lifted by a `follows` row from the viewer; timelines, counts and the profile identity are NOT gated. The user-facing opt-in writer is shipped too: `PATCH /api/v1/user/private-profile` (the `private-profile` capability — the sanctioned `@allow-privacy-write: user_settings` Settings-flow writer; an opt-out also clears `privacy_flip_scheduled_at`, the "confirm switch public" path). The third sanctioned writer is the admin resolve `POST /admin/privacy-flips/{user_id}/resolve` (`@allow-privacy-write: admin_resolve`): for one OVERDUE row it applies the worker's flip only when the locked `subscription_status = 'free'`, and otherwise only clears the stale schedule.
+**Effective private** = `(private_profile_opt_in = TRUE AND subscription_status IN ('premium_active', 'premium_billing_retry')) OR (privacy_flip_scheduled_at IS NOT NULL AND privacy_flip_scheduled_at > now())` — a Premium opt-in, or the 72h privacy-flip grace window after a downgrade (applied by `privacy-flip-worker`). Every private read gate interpolates the ONE shared fragment `effectivePrivateSql(alias)` (`infra/supabase/.../EffectivePrivateSql.kt`), so no gate can drift from the formula (the search gate once dropped the grace term; fixed by `profile-post-tabs`). The gates: the profile read's self `isPrivate`, the profile header's `locationCity` (other-user), the profile post list (`GET /api/v1/users/{user_id}/posts`, 403 `profile_private` for a non-follower), others' posts in the liked list, search, the guest feed, and other authors' posts in the signed-in Nearby and Global timelines (`private-profile-timeline-gate`). One rule covers every list: a private author's posts are listed only to the author and the people who follow them. Each gate is lifted by a `follows` row from the viewer, which a guest cannot have. Following needs no gate, because it lists only followed authors. NOT gated: counts, the profile identity, and reads by a post id the caller already holds (post detail, edit history, replies, like count, chat cards). The user-facing opt-in writer is shipped too: `PATCH /api/v1/user/private-profile` (the `private-profile` capability — the sanctioned `@allow-privacy-write: user_settings` Settings-flow writer; an opt-out also clears `privacy_flip_scheduled_at`, the "confirm switch public" path). The third sanctioned writer is the admin resolve `POST /admin/privacy-flips/{user_id}/resolve` (`@allow-privacy-write: admin_resolve`): for one OVERDUE row it applies the worker's flip only when the locked `subscription_status = 'free'`, and otherwise only clears the stale schedule.
 
 ---
 
@@ -484,7 +484,7 @@ CREATE INDEX follows_follower_idx ON follows(follower_id, created_at DESC);
 CREATE INDEX follows_followee_idx ON follows(followee_id, created_at DESC);
 ```
 
-**Rules**: block applies bidirectional DELETE on both rows. Following a private-profile user is allowed (server creates the row); visibility of their posts is gated by `follows` EXISTS in the query — concretely in the profile post list, the profile header location, the viewer's liked list, and search (§ Effective private lists the gates; timelines are not gated). Follow/unfollow rate limit: 50/hour.
+**Rules**: block applies bidirectional DELETE on both rows. Following a private-profile user is allowed (server creates the row); visibility of their posts is gated by a `follows` row in the query — in the profile post list, the profile header location, the viewer's liked list, search, and the Nearby and Global timelines (§ Effective private lists the gates). Follow/unfollow rate limit: 50/hour.
 
 ---
 
@@ -899,12 +899,14 @@ SELECT p.id,
                  u.display_name AS author_display_name, p.content,
                  p.display_location, p.city_name, p.image_id, p.created_at,
                  (u.hide_distance_opt_in AND u.subscription_status IN ('premium_active', 'premium_billing_retry')) AS author_hides_distance
-            FROM visible_posts p          -- auto-hide + soft-delete + author shadow-ban/delete via the V20 view
+            FROM visible_posts p          -- auto-hide + soft-delete + author shadow-ban via the V28 view
             JOIN users u ON u.id = p.author_id   -- raw users: a tombstoned author renders 'Akun Dihapus'; shadow-ban-safe (visible_posts already excluded shadow-banned authors; account-deletion-tombstone)
            WHERE p.author_id <> :viewer_id               -- disjoint from the self arm (UNION ALL stays duplicate-free)
              AND ST_DWithin(p.display_location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography, :radius_m)
              AND p.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = :viewer_id)
              AND p.author_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = :viewer_id)
+             AND (NOT <effective private on u>                       -- effectivePrivateSql("u"), § Effective private
+                  OR p.author_id IN (SELECT followee_id FROM follows WHERE follower_id = :viewer_id))
              AND (p.created_at, p.id) < (:cursor_ts, :cursor_id)   -- omitted on the first page
            ORDER BY p.created_at DESC, p.id DESC
            LIMIT 31
@@ -941,7 +943,7 @@ SELECT p.id,
  LIMIT 31;  -- page-size 30 + one probe row for next_cursor
 ```
 
-**Following** — mirrors `infra/supabase/src/main/kotlin/id/nearyou/app/infra/repo/JdbcPostsFollowingRepository.kt`. Update both when changing the canonical query shape (refreshed 2026-06-10, audit finding 02-M3; author-identity join added by `mobile-timeline-card-redesign`). **Deliberately NO own-content self arm here** (`shadow-ban-feed-self-visibility`): self-follow is impossible (V6 `follows_no_self_follow` CHECK + app-layer 400 `cannot_follow_self`), so own posts never appear in Following for ANY user — adding the Nearby/Global self arm would invert the shadow-ban oracle (a banned user would see own posts where a normal user sees none). Pinned by the `following-timeline` spec requirement "Following carries NO own-content self-arm (deliberate)":
+**Following** — mirrors `infra/supabase/src/main/kotlin/id/nearyou/app/infra/repo/JdbcPostsFollowingRepository.kt`. Update both when changing the canonical query shape (refreshed 2026-06-10, audit finding 02-M3; author-identity join added by `mobile-timeline-card-redesign`). **Deliberately NO own-content self arm here** (`shadow-ban-feed-self-visibility`): self-follow is impossible (V6 `follows_no_self_follow` CHECK + app-layer 400 `cannot_follow_self`), so own posts never appear in Following for ANY user — adding the Nearby/Global self arm would invert the shadow-ban oracle (a banned user would see own posts where a normal user sees none). Pinned by the `following-timeline` spec requirement "Following carries NO own-content self-arm (deliberate)". No private gate either: every listed author is followed, and a follow is what lifts the gate.
 ```sql
 SELECT p.id,
        p.author_id,
@@ -956,7 +958,7 @@ SELECT p.id,
        (pl.user_id IS NOT NULL) AS liked_by_viewer,
        c.n AS reply_count,
        (SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id) AS edited_at   -- POST_EDITED_AT_SQL
-  FROM visible_posts p          -- auto-hide + soft-delete + author shadow-ban/delete via the V20 view
+  FROM visible_posts p          -- auto-hide + soft-delete + author shadow-ban via the V28 view
   JOIN users u ON u.id = p.author_id   -- raw users: a tombstoned author renders 'Akun Dihapus'; shadow-ban-safe (visible_posts already excluded shadow-banned authors; account-deletion-tombstone)
   LEFT JOIN post_likes pl ON pl.post_id = p.id AND pl.user_id = :viewer_id
   LEFT JOIN LATERAL (
@@ -999,6 +1001,8 @@ SELECT p.id,
            WHERE p.author_id <> :viewer_id               -- disjoint from the self arm
              AND p.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = :viewer_id)
              AND p.author_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = :viewer_id)
+             AND (NOT <effective private on u>                       -- effectivePrivateSql("u"), § Effective private
+                  OR p.author_id IN (SELECT followee_id FROM follows WHERE follower_id = :viewer_id))
              AND (p.created_at, p.id) < (:cursor_ts, :cursor_id)   -- omitted on the first page
            ORDER BY p.created_at DESC, p.id DESC
            LIMIT 31

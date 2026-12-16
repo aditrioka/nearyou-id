@@ -10,9 +10,10 @@ class JdbcPostsTimelineRepository(
     private val dataSource: DataSource,
 ) : PostsTimelineRepository {
     @AllowRawPostsRead(
-        "own-content self-arm (shadow-ban-feed-self-visibility): the raw posts/users reads are " +
-            "scoped to author_id = :viewer so a shadow-banned author keeps seeing their own posts " +
-            "in Nearby; every other viewer's rows come from the visible_posts arm",
+        "own-content self-arm (shadow-ban-feed-self-visibility): the raw posts read is scoped to " +
+            "author_id = :viewer so a shadow-banned author keeps seeing their own posts in Nearby; " +
+            "every other row comes from the visible_posts arm. Both arms join raw `users` for the " +
+            "author identity, shadow-ban-safe because visible_posts already excludes those authors",
     )
     override fun nearby(
         viewerId: UUID,
@@ -31,6 +32,10 @@ class JdbcPostsTimelineRepository(
         //   authors-who-blocked-viewer both hidden). Author identity via raw `users` so a
         //   tombstoned author renders anonymized ('Akun Dihapus') — shadow-ban-safe since
         //   visible_posts already excluded shadow-banned authors (account-deletion-tombstone).
+        //   Private gate: an effectively private author's posts are listed only to followers
+        //   (private-profile-timeline-gate). Before the LIMIT, so a hidden post never shortens a
+        //   page. Keep the uncorrelated IN: a correlated EXISTS cannot run in a parallel worker
+        //   on PG16 and, with 100k posts in the radius, took 8 s instead of 0.3 s (design D3).
         // - Self arm: the docs/05 own-content exception at the feed layer — raw posts scoped to
         //   author_id = :viewer AND deleted_at IS NULL (no is_auto_hidden filter: auto-hide is
         //   transparent to the author, reply-list parity; no shadow-ban filter: self-visibility
@@ -93,6 +98,10 @@ class JdbcPostsTimelineRepository(
                          AND ST_DWithin(p.display_location, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?)
                          AND p.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
                          AND p.author_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = ?)
+                         AND (
+                                 NOT ${effectivePrivateSql("u")}
+                              OR p.author_id IN (SELECT followee_id FROM follows WHERE follower_id = ?)
+                             )
                          $cursorPredicate
                        ORDER BY p.created_at DESC, p.id DESC
                        LIMIT ?
@@ -137,6 +146,7 @@ class JdbcPostsTimelineRepository(
                 ps.setInt(i++, radiusMeters)
                 ps.setObject(i++, viewerId) // blocker_id = ?
                 ps.setObject(i++, viewerId) // blocked_id = ?
+                ps.setObject(i++, viewerId) // follower_id = ?
                 if (cursorCreatedAt != null && cursorPostId != null) {
                     ps.setTimestamp(i++, Timestamp.from(cursorCreatedAt))
                     ps.setObject(i++, cursorPostId)

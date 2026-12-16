@@ -13,6 +13,7 @@ import java.sql.Date
 import java.sql.Timestamp
 import java.time.Instant
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -232,6 +233,29 @@ class AccountHardDeleteWorkerTest : StringSpec({
             t.username shouldMatch Regex("^deleted_user_[0-9a-f]{8,}$")
             // Rotated off the shared HMAC code; the leading '0' is outside the live-code base32 alphabet.
             t.inviteCode shouldMatch Regex("^0[0-9a-f]{7}$")
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "the tombstone keeps the privacy state, so a private account's posts do not become public" {
+        val uid = seedUser()
+        val flipAt = Timestamp.from(Instant.now().plusSeconds(86_400).truncatedTo(ChronoUnit.MICROS))
+        exec(
+            "UPDATE users SET private_profile_opt_in = TRUE, subscription_status = 'premium_billing_retry', " +
+                "privacy_flip_scheduled_at = ? WHERE id = ?",
+            flipAt,
+            uid,
+        )
+        seedRequest(uid, Instant.now().minusSeconds(60))
+        try {
+            runBlocking { worker.execute() }
+            count(
+                "SELECT COUNT(*) FROM users WHERE id = ? AND deleted_at IS NOT NULL AND private_profile_opt_in " +
+                    "AND subscription_status = 'premium_billing_retry' AND privacy_flip_scheduled_at = ?",
+                uid,
+                flipAt,
+            ) shouldBe 1
         } finally {
             cleanup(uid)
         }
