@@ -68,7 +68,7 @@ Measured on PostgreSQL 16.4 + PostGIS 3.4 with 5,000 users and 200,000 posts, 10
 
 Cursor pages behave the same way.
 
-- **Why not `EXISTS`,** which the other gates use: PostgreSQL 16 does not run a correlated subquery inside a parallel worker. With `EXISTS`, the author joins move out of the parallel part of the plan and can become a nested loop over every user for every post in the radius; one such run took 8.1 s. The `IN` form has no correlation, like the block filters above it, and keeps today's plan. The other gates read one author or one viewer's likes, so they do not have this problem.
+- **Why not `EXISTS`,** which the other gates use: PostgreSQL 16 does not run a correlated subquery inside a parallel worker. With `EXISTS`, the author joins move out of the parallel part of the plan and can become a nested loop over every user for every post in the radius; one such run took 8.1 s. The `IN` form has no correlation, like the block filters above it, and keeps today's plan. The profile and liked lists read one author or one viewer's likes, so they do not have this problem. Search also uses `EXISTS` across authors; it was not measured here.
 - **No index is needed.** The follow lookup uses `follows_follower_idx`. Global still walks `posts_timeline_cursor_idx` and skips hidden rows. Nearby still uses the location index.
 - **Cost of hidden rows.** Global reads past each hidden post, as it does for blocked authors. At 90 % private this is about ten rows read per row listed.
 
@@ -80,16 +80,16 @@ Decision for all rows below: **no gate in this change** (operator confirmation p
 
 | Read | What a non-follower can get | Why it stays open |
 |---|---|---|
-| Post detail `GET /api/v1/posts/{id}` and `GET /api/v1/replies/{id}/post` | The post, if they hold its id | Ids are random UUIDs. After this change the lists no longer hand them out; what remains is a link, a notification or a post opened earlier. Replies and likes resolve the post the same way, so a gate here would also stop a non-follower from continuing a conversation they are already in |
+| Post detail `GET /api/v1/posts/{id}` and `GET /api/v1/replies/{id}/post` | The post, if they hold its id | An id cannot be guessed in practice (UUIDv7, 74 random bits). After this change the lists no longer hand them out; what remains is a link, a notification or a post opened earlier. Replies and likes resolve the post the same way, so a gate here would also stop a non-follower from continuing a conversation they are already in |
 | Edit history, reply list, like count of that post | The same post's details | Same post, same id; they must follow whatever post detail does |
-| Chat embed: sharing, the stored copy, opening it | The post, when a follower shares it in a chat | A deliberate act by someone who may read it, like a screenshot. The stored copy would survive a gate anyway |
+| Chat embed: sharing, the stored copy, opening it | The post, when someone who can open it shares it in a chat. That is a follower, or anyone else who holds the id, because sharing has no follow check | Sharing follows post detail: whoever can open a post can share it. A follower could send a screenshot just as well, and the stored copy would survive a gate anyway |
 | Replies a private author writes under other people's posts | The reply | It is part of someone else's thread, not the author's own posts |
 | Notifications | Nothing | `post_liked` quotes a post to its own author, `post_replied` quotes the reply, and a chat notification quotes the message text. None carries another author's post |
 | Profile identity and counts | The number of posts, not the posts | Already decided in `profile-post-tabs`; unchanged |
 
 Reads that need no decision: Following (D2), data export (own content only), and the admin panel (staff).
 
-Gating post detail later means one clause in each query that resolves a post by id, which would then answer `404`: `JdbcSinglePostRepository` (two queries), `PostEditHistoryQuery`, `JdbcPostReplyRepository`, `JdbcPostLikeRepository` and, for sharing into a chat, `JdbcEmbeddedPostResolver`. They must change together, or a post would open without its replies.
+Gating post detail later means one clause in each query that resolves a post by id, which would then answer `404`: `JdbcSinglePostRepository.findById` (which also serves the reply route), `PostEditHistoryQuery`, `JdbcPostReplyRepository`, `JdbcPostLikeRepository` and, for sharing into a chat, `JdbcEmbeddedPostResolver`. They must change together, or a post would open without its replies.
 
 ### D5. Deleted private accounts
 

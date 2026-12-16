@@ -53,7 +53,8 @@ interface PostsTimelineRepository {
      * viewer: `visible_posts` with bidirectional `user_blocks` exclusion for everyone
      * else's posts, UNION ALL'd with the viewer's own-content self arm
      * (shadow-ban-feed-self-visibility — a shadow-banned author still sees their own
-     * posts). Keyset on `(created_at DESC, id DESC)`.
+     * posts). An effectively private author's posts are listed only to their followers.
+     * Keyset on `(created_at DESC, id DESC)`.
      */
     fun nearby(
         viewerId: UUID,

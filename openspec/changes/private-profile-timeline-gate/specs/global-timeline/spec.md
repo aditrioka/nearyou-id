@@ -112,3 +112,117 @@ The query SHALL project `p.city_name` directly from each arm and MUST NOT perfor
 - **GIVEN** 35 eligible posts for V, with a private author's hidden post between each of them
 - **WHEN** V reads page 1 and then page 2 with its cursor
 - **THEN** page 1 holds the 30 newest eligible posts AND page 2 starts with the remaining 5 AND no hidden post appears AND no eligible post is skipped or repeated
+
+### Requirement: Response shape
+
+A successful response SHALL be HTTP 200 with body:
+
+```json
+{
+  "posts": [
+    {
+      "id": "<uuid>",
+      "authorUserId": "<uuid>",
+      "authorUsername": "<string>",
+      "authorDisplayName": "<string>",
+      "content": "<string>",
+      "latitude": <double>,
+      "longitude": <double>,
+      "city_name": "<string>",
+      "createdAt": "<ISO-8601 UTC>",
+      "liked_by_viewer": <boolean>,
+      "reply_count": <integer>
+    }
+  ],
+  "nextCursor": "<string or null>"
+}
+```
+
+The shape is identical to Nearby **minus** `distanceM` and **plus** `city_name`. The `latitude`/`longitude` fields MUST be derived from `display_location` (NOT `actual_location`) — including on the viewer's own self-arm rows. Global MUST NOT include a `distanceM` field at all (neither as `null` nor as a number) — it is a chronological feed with no reference point. (The shape is UNCHANGED by `shadow-ban-feed-self-visibility` — self-arm rows serialize identically to visible-arm rows.)
+
+The `city_name` field MUST be a JSON string and MUST be present on EVERY post in the response (never omitted). It MUST equal `posts.city_name` as populated by the `posts_set_city_tg` trigger (see `region-polygons` capability). If the underlying DB value is NULL (legacy pre-trigger post or polygon-coverage gap), the field MUST serialize as the empty string `""`, never as JSON `null` and never omitted.
+
+The `liked_by_viewer` and `reply_count` fields MUST behave exactly as in the Nearby and Following specs: `liked_by_viewer` is derived from the V7 LEFT JOIN, `reply_count` from the V8 LEFT JOIN LATERAL, both always present and never null.
+
+The `authorUsername` and `authorDisplayName` fields (added by `mobile-timeline-card-redesign`) MUST be JSON strings present on EVERY post in the response (never omitted, never null — the V2 columns are NOT NULL). Their wire names are declared EXPLICITLY as bare camelCase `authorUsername` / `authorDisplayName` (no `@SerialName`), following the shipped identity-field precedent (`authorUserId`; `username`/`displayName` in `UserProfileRoutes.kt`) — NOT snake_case. They MUST equal the post author's `users.username` / `users.display_name` values as projected by the canonical query's per-arm author-identity join (raw `users` on both arms: the visible arm so that a deleted account's post renders as "Akun Dihapus", the self arm because a shadow-banned author has no `visible_users` row).
+
+#### Scenario: Coordinates from display_location
+- **WHEN** a post in the response has database `display_location = POINT(106.8 -6.2)`
+- **THEN** the response item has `latitude = -6.2` AND `longitude = 106.8`
+
+#### Scenario: actual_location not exposed
+- **WHEN** searching the response JSON for `actual_location` or any value matching the post's actual coordinates
+- **THEN** no match is found
+
+#### Scenario: Self-arm rows expose only the fuzzed location to their own author
+- **WHEN** shadow-banned caller A's own post appears in A's Global response
+- **THEN** its `latitude`/`longitude` derive from `display_location` exactly like every other row (no `actual_location` leak on the own-content path)
+
+#### Scenario: Distance field absent under either casing
+- **WHEN** the response contains any post
+- **THEN** no post object contains a `distanceM` key NOR a `distance_m` key (neither as `null` nor as a number)
+
+#### Scenario: city_name present and string-typed on every post
+- **WHEN** the response contains any number of posts (including zero, one, or many)
+- **THEN** every post object contains the key `city_name` with a JSON string value (never omitted, never `null`)
+
+#### Scenario: city_name empty string when underlying row is NULL
+- **WHEN** a post's `posts.city_name` column is NULL (legacy pre-trigger row OR polygon gap)
+- **THEN** the response item for that post has `city_name = ""`
+
+#### Scenario: city_name reflects trigger-populated value
+- **WHEN** a post was created after the `posts_set_city_tg` trigger was deployed AND its `actual_location` fell inside the polygon named "Jakarta Selatan"
+- **THEN** the response item has `city_name = "Jakarta Selatan"`
+
+#### Scenario: authorUsername and authorDisplayName present on every post with exact camelCase keys
+- **WHEN** the response contains any number of posts
+- **THEN** every post object contains the keys `authorUsername` and `authorDisplayName` with non-null JSON string values AND contains NO `author_username` / `author_display_name` snake_case variants
+
+#### Scenario: Author identity values match the author's row
+- **WHEN** a post P in the response was authored by a user with `username = "dewi.kuliner"`, `display_name = "Dewi Lestari"`
+- **THEN** the response item for P has `authorUsername = "dewi.kuliner"` AND `authorDisplayName = "Dewi Lestari"`
+
+#### Scenario: Identity fields populated on a shadow-banned author's own rows
+- **WHEN** shadow-banned caller A's own post appears in A's Global response
+- **THEN** `authorUsername` / `authorDisplayName` carry A's `users` row values (non-null strings — sourced via the self arm's raw `users` join, since A has no `visible_users` row)
+
+### Requirement: Integration test coverage
+
+`GlobalTimelineServiceTest` (tagged `database`) SHALL cover, at minimum, these scenarios end-to-end against a Postgres+PostGIS test DB:
+1. Happy path: three posts by three different authors with different city polygons, ordered by `created_at DESC`, each carrying the expected `city_name`.
+2. Cursor pagination: 35 posts, page 1 returns 30 + cursor, page 2 returns 5, no overlap.
+3. No follows filter: caller follows nobody; response still contains every visible post whose author is not effectively private.
+4. Auto-hidden exclusion.
+5. Bidirectional block exclusion (two sub-cases: viewer blocks author; author blocks viewer).
+6. Auth required (HTTP 401 without JWT).
+7. `liked_by_viewer = true` / `false` / present on every post (three scenarios).
+8. LEFT JOIN cardinality invariant with likes.
+9. `reply_count = 0` for a post with no replies.
+10. `reply_count` excludes shadow-banned repliers.
+11. `reply_count` excludes soft-deleted replies.
+12. `reply_count` does NOT apply viewer-block exclusion.
+13. `city_name` reflects trigger-populated value for a post inserted after V11.
+14. `city_name = ""` for a legacy post whose `posts.city_name` column is NULL.
+15. `city_name` present on every post (iterate response; assert key presence; assert type is string).
+16. `distance_m` absent from every post in every response.
+17. Malformed cursor → HTTP 400 `invalid_cursor`.
+
+#### Scenario: Test class exists
+- **WHEN** running `./gradlew :backend:ktor:test --tests '*GlobalTimelineServiceTest*'`
+- **THEN** the class is discovered AND every scenario above corresponds to at least one `@Test` method
+
+### Requirement: Integration test coverage extended for self-visibility
+
+`GlobalTimelineServiceTest` SHALL add, at minimum, scenarios covering:
+1. A shadow-banned author sees their own post; a second user does not see it; un-shadow-banning restores normal behavior for both viewers.
+2. The author sees their own auto-hidden post; other viewers do not.
+3. The author does NOT see their own soft-deleted post.
+4. Cursor pagination with own-shadow-banned posts interleaved across the page-30 boundary (own posts on both pages; no duplicates, no gaps).
+5. Self rows carry `liked_by_viewer` and `reply_count`; `reply_count` stays viewer-independent on self rows.
+6. Literal inspection: the visible arm reads `FROM visible_posts`; the only raw `FROM posts` is the self arm's; each arm joins raw `users` once for the author identity; the SQL-holding declaration carries `@AllowRawPostsRead`.
+
+The pre-existing scenario enumerations (global-timeline + `timeline-read-rate-limit`) remain in force unchanged.
+
+#### Scenario: Global test class covers self-visibility
+- **WHEN** running `./gradlew :backend:ktor:test --tests '*GlobalTimelineServiceTest*'`
+- **THEN** at least one test covers each of the six self-visibility items AND all pre-existing scenarios continue to pass

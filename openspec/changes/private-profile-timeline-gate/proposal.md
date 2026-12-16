@@ -11,7 +11,7 @@ The current rule is documented, not a bug (`private-profile` § "Private-profile
 - **Following** does not change. It lists only followed authors, so the gate could never remove a row.
 - **Deleted accounts:** a public account's posts stay in the feeds as "Akun Dihapus", as today. A private account's posts do not become public when the account is deleted: deletion removes every follow, so they leave Nearby and Global while the account still counts as private.
 - The other reads that can carry a private author's post (post detail, edit history, replies, like count, chat cards, notifications) are listed and decided one by one in `design.md` D4. None of them is gated here.
-- Two spec sentences that the code outgrew are corrected in the requirements this change rewrites anyway: the visible arm of both timelines reads the author's name from `users`, not `visible_users`, since `account-deletion-tombstone`.
+- Spec sentences that the code outgrew since `account-deletion-tombstone` are corrected: the visible arm of both timelines reads the author's name from `users`, not `visible_users`, and a deleted account's posts cannot appear in Following, because its follows are deleted with it.
 
 No migration, no new route, no wire change, no new string.
 
