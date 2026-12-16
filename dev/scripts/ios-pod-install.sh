@@ -23,7 +23,7 @@
 # Refs: JetBrains/compose-multiplatform #4303 / #4720; CMP iOS resource-sync runs before syncFramework.
 #
 # USAGE:  dev/scripts/ios-pod-install.sh
-# THEN:   open iosApp/iosApp.xcworkspace  (scheme `iosApp`, Debug config = staging defaults)
+# THEN:   open iosApp/iosApp.xcworkspace  (scheme `iosApp (Staging)`)
 #         — or build headless with xcodebuild against an iOS Simulator destination.
 #
 set -euo pipefail
@@ -52,4 +52,4 @@ cd "$ROOT/iosApp"
 LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 pod install
 
 echo "[ios-pod-install] ✓ done — compose-resources are wired into the [CP] Copy Pods Resources phase."
-echo "[ios-pod-install]   Build iosApp.xcworkspace (scheme iosApp, Debug = staging) on a Simulator."
+echo "[ios-pod-install]   Build iosApp.xcworkspace (scheme 'iosApp (Staging)') on a Simulator."

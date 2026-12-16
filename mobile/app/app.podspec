@@ -13,7 +13,6 @@ Pod::Spec.new do |spec|
     spec.dependency 'Google-Mobile-Ads-SDK', '12.12.0'
     spec.dependency 'GoogleSignIn', '8.0.0'
     spec.dependency 'GoogleUserMessagingPlatform', '3.0.0'
-    spec.dependency 'RevenueCat', '5.77.0'
     spec.dependency 'Sentry', '8.58.2'
     if !Dir.exist?('build/cocoapods/framework/ComposeApp.framework') || Dir.empty?('build/cocoapods/framework/ComposeApp.framework')
         raise "

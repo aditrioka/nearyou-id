@@ -51,7 +51,7 @@ kotlin {
         // Declare the Ads + UMP Pods WITHOUT linkOnly so the cocoapods plugin GENERATES the cinterop
         // bindings the iosMain actual consumes (Google publishes no KMP Ads SDK — the GoogleSignIn-pod
         // precedent; design D7). :mobile:app re-declares the same Pods `linkOnly = true` so the final
-        // ComposeApp framework links the binaries (the Sentry/RevenueCat linkOnly precedent). -fmodules is
+        // ComposeApp framework links the binaries (the Sentry linkOnly precedent). -fmodules is
         // required by the Pods' modular headers. Versions pinned in libs.versions.toml.
         pod("Google-Mobile-Ads-SDK") {
             // The pod is `Google-Mobile-Ads-SDK` but the clang module it vends is `GoogleMobileAds` —

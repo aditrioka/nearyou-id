@@ -12,7 +12,7 @@ Single source of truth for the *why* behind each library version pin in `gradle/
   - Ktor stays below 3.5.
   - Kotlin minors move only in a deliberate Kotlin upgrade. The Kotlin + Compose MP set (Compose MP, the JetBrains `androidx` ports, `kotlinx`) moves with it. So do KMP libraries whose iOS klib needs a newer Kotlin (Coil, supabase-kt).
   - material3 stays on its Compose-MP-aligned alpha line. `ui-test-manifest` matches the `androidx.compose.ui` version Compose MP resolves. Both move by hand with Compose MP.
-  - `sentry-kmp` and `purchases-kmp` move by hand, together with their CocoaPod.
+  - `sentry-kmp` moves by hand, together with its CocoaPod. `purchases-kmp` also moves by hand, with a local iOS run: it embeds its iOS SDK, so there is no pod to match.
   - AGP and DataStore minors wait for their docs/11 § 1 migration. The Gradle wrapper stays below 9.6, which removed an internal API that AGP 8.x needs; it moves with AGP 9.
   - `gradle/actions/setup-gradle` stays below v6. v6 bundles a proprietary caching component, and upgrading accepts Gradle's Terms of Use. That is the operator's call.
 - **iOS check for Dependabot PRs.** iOS is not in PR CI (STG-42), and a KMP library built with a newer Kotlin breaks only the iOS link. Before merging a `gradle` Dependabot PR that touches a KMP library with an iOS target (for example Koin or supabase-kt), run the iOS tests on its branch, either on a Mac or with the manual `ios-test` workflow.
