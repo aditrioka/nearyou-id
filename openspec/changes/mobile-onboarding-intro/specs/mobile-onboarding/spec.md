@@ -57,6 +57,12 @@ Onboarding therefore does not appear for an existing account, after an app updat
 - **WHEN** the app starts
 - **THEN** it opens `OnboardingRoute` on the username page
 
+#### Scenario: Going back just after the account was created
+
+- **GIVEN** a sign-up that has stored its session, while the age gate is still finishing
+- **WHEN** the user goes back to the sign-in screen
+- **THEN** `RootRoute` applies the cold-start routing, so consent and onboarding still follow without a second sign-in
+
 #### Scenario: Consent comes first at a cold start
 
 - **GIVEN** a stored session, no consent snapshot, and a pending onboarding
@@ -149,7 +155,7 @@ Slides 1 and 2 SHALL show "Lewati" at the top end and the button "Lanjut". Slide
 
 ### Requirement: Moving through onboarding
 
-- "Lanjut" SHALL open the next page. Tapping it again before that page has settled SHALL NOT skip a page or finish onboarding. Swiping SHALL move one page in either direction.
+- "Lanjut" SHALL open the next page. Tapping it again before that page has settled, or within the length of a double tap, SHALL NOT skip a page or finish onboarding. Swiping SHALL move one page in either direction.
 - "Lewati" and "Mulai" SHALL finish onboarding: the app removes the pending username and replaces the back stack with `HomeRoute`. A second tap while the screen is leaving MUST have no further effect.
 - System back SHALL open the previous page. On the username page it SHALL leave the app without finishing onboarding.
 - The current page SHALL survive a configuration change and a process restart that restores the saved back stack. A new start of the app begins at the username page.
@@ -209,6 +215,12 @@ Slides 1 and 2 SHALL show "Lewati" at the top end and the button "Lanjut". Slide
 - The pictures, including the sample chat on slide 3, SHALL be hidden from screen readers. The dots SHALL be read as "Slide {n} dari 3".
 - The screen SHALL use `NearYouTheme` tokens in light and dark.
 - With the system setting for reduced motion on, page changes SHALL happen without a slide animation.
+
+#### Scenario: A double tap with animations off
+
+- **GIVEN** reduced motion is on, so a page change is over before the second tap
+- **WHEN** the user double-taps "Lanjut" on slide 2
+- **THEN** slide 3 is shown AND onboarding is not finished
 
 #### Scenario: Small screen with large text
 

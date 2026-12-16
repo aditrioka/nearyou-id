@@ -120,9 +120,18 @@ fun appEntryProvider(
             // The guest home can sit below: a second back tap, or a result that lands after the pop, must not
             // act on it (the same guard as the PostCreationRoute entry).
             val onTop = { backStack.lastOrNull() == SignInRoute }
-            // Back from an age gate that refused the sign-up: guest browsing is closed, so nothing stays below.
+            // Back from an age gate. Either the sign-up had just stored its session (RootRoute then shows consent and
+            // the onboarding; a second sign-in would end both unseen), or it was refused: guest browsing is closed,
+            // so nothing stays below.
             val authFlow = koinInject<AuthFlow>()
-            LaunchedEffect(authFlow) { if (authFlow.isGuestBrowsingClosed() && onTop()) backStack.remove(GuestHomeRoute) }
+            val isOnTop = onTop()
+            LaunchedEffect(isOnTop) {
+                if (isOnTop && authFlow.isAuthenticated() && onTop()) {
+                    backStack.replaceAll(RootRoute)
+                } else if (authFlow.isGuestBrowsingClosed() && onTop()) {
+                    backStack.remove(GuestHomeRoute)
+                }
+            }
             SignInScreen(
                 onSignedIn = {
                     val destination = pendingReturnDestination.peek()

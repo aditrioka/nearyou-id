@@ -208,13 +208,13 @@ class OnboardingScreenTest {
     }
 
     // Reduce Motion (iOS) and animator duration scale 0 (Android) both reach Compose as this scale.
+    private object NoMotion : MotionDurationScale {
+        override val scaleFactor = 0f
+    }
+
     @Test
-    fun withoutMotion_thePageChangesAtOnce() {
-        val noMotion =
-            object : MotionDurationScale {
-                override val scaleFactor = 0f
-            }
-        runComposeUiTest(effectContext = noMotion) {
+    fun withoutMotion_thePageChangesAtOnce() =
+        runComposeUiTest(effectContext = NoMotion) {
             show()
             mainClock.autoAdvance = false
             onNodeWithText(NEXT).performClick()
@@ -222,7 +222,25 @@ class OnboardingScreenTest {
             assertPage(NEARBY)
             onNodeWithText(USERNAME_TITLE).assertIsNotDisplayed()
         }
-    }
+
+    // The page has already changed when the second tap lands, so only the pause after a tap can stop it.
+    @Test
+    fun withoutMotion_aDoubleTapAdvancesOnePage() =
+        runComposeUiTest(effectContext = NoMotion) {
+            show()
+            mainClock.autoAdvance = false
+            listOf(NEARBY to NEXT, LOCATION to NEXT, CHAT to START).forEach { (title, buttonAfter) ->
+                onNodeWithText(NEXT).performClick()
+                mainClock.advanceTimeBy(96)
+                assertPage(title)
+                onNodeWithText(buttonAfter).performClick()
+                mainClock.advanceTimeBy(400)
+                assertPage(title)
+            }
+            assertEquals(0, finished)
+            onNodeWithText(START).performClick()
+            assertEquals(1, finished)
+        }
 
     @Test
     fun swiping_movesOnePageInEitherDirection() =
@@ -258,7 +276,13 @@ class OnboardingScreenTest {
         }
 
     @Test
-    fun theSlideSurvivesARestore() =
+    fun theSlideSurvivesARestore() = restore(midPageChange = false)
+
+    // Rotating the phone while a page is moving.
+    @Test
+    fun aRestoreDuringAPageChange_showsOneWholePage() = restore(midPageChange = true)
+
+    private fun restore(midPageChange: Boolean) =
         runComposeUiTest {
             var saved: Map<String, List<Any?>>? = null
             var registry: SaveableStateRegistry? = null
@@ -278,12 +302,26 @@ class OnboardingScreenTest {
             next()
             next()
             assertPage(LOCATION)
-            runOnIdle { saved = registry!!.performSave() }
-            runOnIdle { generation = -1 }
+            if (midPageChange) {
+                mainClock.autoAdvance = false
+                onNodeWithText(NEXT).performClick()
+                mainClock.advanceTimeBy(96)
+            }
+            runOnUiThread {
+                saved = registry!!.performSave()
+                generation = -1
+            }
+            mainClock.autoAdvance = true
             waitForIdle()
-            runOnIdle { generation = 1 }
+            runOnUiThread { generation = 1 }
             waitForIdle()
-            assertPage(LOCATION)
+            if (midPageChange) {
+                val shown = listOf(LOCATION, CHAT).filter { onAllNodes(hasText(it) and isHeading()).fetchSemanticsNodes().isNotEmpty() }
+                assertEquals(1, shown.size, "between two pages: $shown")
+                assertPage(shown.single())
+            } else {
+                assertPage(LOCATION)
+            }
         }
 
     @Test

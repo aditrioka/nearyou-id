@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 /**
  * The exposed consent screen state: the pure [consentUiState] projection (CTA label/enabled + banner +
  * the post-failure skip) plus the three toggle values for the `Switch` rows and the nullable-style one-shot
- * [done] flag (→ HomeRoute).
+ * [done] flag (→ onboarding while it is pending, else Home).
  */
 data class ConsentScreenUiState(
     val ctaLabel: ConsentCtaLabel,
@@ -130,10 +130,10 @@ class ConsentViewModel(
 
     private fun applyOutcome(result: ConsentOutcome) {
         state.update { it.copy(inFlight = false, outcome = result) }
-        // Success → Home (the reused pure seam); RetryableError/TokenInvalid/Cancelled → stay on-screen.
+        // Success → done (the reused pure seam); RetryableError/TokenInvalid/Cancelled → stay on-screen.
         handleConsentTerminalOutcome(result, onDone = { state.update { it.copy(done = true) } })
     }
 
-    /** One-shot consumer (docs/11 §2.2): the screen calls this after invoking the Home navigation. */
+    /** One-shot consumer (docs/11 §2.2): the screen calls this after invoking the navigation. */
     fun onDoneHandled() = state.update { it.copy(done = false) }
 }

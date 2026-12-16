@@ -319,7 +319,7 @@ Each Pesan row with unread messages shows an unread count badge under its time l
 
 ### Account Recovery (None by Design)
 
-The username page after sign-up and the in-app FAQ disclose explicitly: losing your Google/Apple account means losing access to your NearYouID account; no alternative email/phone/password recovery flow. Nothing is deleted: the profile and posts stay visible.
+The username page after sign-up and the in-app FAQ disclose explicitly: losing your Google/Apple account means losing access to your NearYouID account; no alternative email/phone/password recovery flow. Losing a Google account deletes nothing: the profile and posts stay visible. Deleting an Apple ID deletes the NearYouID account at once, and revoking Sign in with Apple schedules it for deletion after 30 days (`docs/06` § Apple S2S Notification Handling). The app does not mention this yet, because no build offers Sign in with Apple. That change adds the notice to both places (`docs/08` Phase 3, iOS-specific).
 
 ### Data Export
 

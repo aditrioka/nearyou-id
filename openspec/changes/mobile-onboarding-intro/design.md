@@ -79,7 +79,7 @@ The onboarding screen's only state is the pager position, which is saveable. The
 
 A `NavigationBackHandler` (already on the classpath through Navigation 3, and the API `docs/11` § 2.3 asks for) is enabled from page 1 on. On the username page it is off and `OnboardingRoute` is the only entry, so back leaves the app and onboarding stays pending. This is the first use of the handler in the app. `docs/11` § 2.3 names `NavigationEventHandler`, the lower-level API of the same library, so this PR adds `NavigationBackHandler` to that line.
 
-The button, "Lewati" and back act on the page that has settled, not on the one being animated to. A double tap on "Lanjut" therefore asks for the same next page twice instead of skipping one or reaching "Mulai".
+The button, "Lewati" and back act on the page that has settled, not on the one being animated to. The button also ignores taps while a page change runs, and for at least the length of a double tap: with animations off the page settles before the second tap lands. A double tap on "Lanjut" therefore never skips a page or reaches "Mulai".
 
 ### D7. Reduced motion needs no app code
 
@@ -121,5 +121,5 @@ The backend field is additive. The staging deploy happens on merge, before any n
 The review found three texts that say something untrue. The operator has been asked; the first two are built with the corrected text meanwhile.
 
 1. **Slide 2.** "Yang tampil hanya …" is true of the app's screens only. The text now says "Yang terlihat di aplikasi hanya …".
-2. **Account loss.** Nothing is deleted when the Google or Apple account is lost. "akun NearYouID ikut hilang" became "kamu tidak bisa masuk lagi ke akun NearYouID".
+2. **Account loss.** Losing a Google account deletes nothing, so "akun NearYouID ikut hilang" became "kamu tidak bisa masuk lagi ke akun NearYouID". That is also true for Apple, where deleting the Apple ID does delete the NearYouID account (`docs/06` § Apple S2S Notification Handling). Sign in with Apple adds that notice when it ships.
 3. **Composer and edit-profile notes.** Both say the location is blurred by ±5 km. That wording is pinned by `mobile-post-creation` and was an operator decision, so it stays unless the operator changes it.

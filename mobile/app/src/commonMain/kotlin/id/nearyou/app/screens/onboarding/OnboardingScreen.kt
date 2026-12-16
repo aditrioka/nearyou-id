@@ -28,11 +28,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -65,6 +67,8 @@ import id.nearyou.resources.generated.resources.onboarding_skip
 import id.nearyou.resources.generated.resources.onboarding_slide_position
 import id.nearyou.resources.generated.resources.onboarding_username_body
 import id.nearyou.resources.generated.resources.onboarding_username_title
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
@@ -82,8 +86,9 @@ private enum class Slide(val title: StringResource, val body: StringResource, va
  * Shown once after a sign-up (`mobile-onboarding`, mockup frames 23 and 10–12): page 0 is the username page with the
  * account disclosures, pages 1–3 are the intro slides. [username] is empty when the sign-up response had none.
  *
- * The top row, the dots and the button sit outside the pager. They advance only once the next page has settled, so a
- * double tap on the button can neither skip a page nor finish onboarding by accident.
+ * The top row, the dots and the button sit outside the pager and advance once the next page has settled. The button
+ * ignores taps until then, and for at least the length of a double tap (pages change at once with animations off), so
+ * a double tap can neither skip a page nor finish onboarding by accident.
  */
 @Composable
 fun OnboardingScreen(
@@ -92,13 +97,20 @@ fun OnboardingScreen(
 ) {
     val pagerState = rememberPagerState { 1 + Slide.entries.size }
     val scope = rememberCoroutineScope()
+    val doubleTapMillis = LocalViewConfiguration.current.doubleTapTimeoutMillis
+    var move by remember { mutableStateOf<Job?>(null) }
     val page = minOf(pagerState.currentPage, pagerState.settledPage)
     val slide = Slide.entries.getOrNull(page - 1)
     val isLast = page == pagerState.pageCount - 1
     val goTo = { target: Int ->
-        scope.launch { pagerState.animateScrollToPage(target) }
-        Unit
+        move =
+            scope.launch {
+                launch { delay(doubleTapMillis) }
+                pagerState.animateScrollToPage(target)
+            }
     }
+    // A restore in the middle of a page change keeps the offset between the two pages.
+    LaunchedEffect(Unit) { pagerState.scrollToPage(pagerState.currentPage) }
 
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
@@ -154,7 +166,13 @@ fun OnboardingScreen(
             if (slide != null) PageDots(current = page - 1)
         }
         Button(
-            onClick = { if (isLast) onFinish() else goTo(page + 1) },
+            onClick = {
+                when {
+                    move?.isActive == true -> Unit
+                    isLast -> onFinish()
+                    else -> goTo(page + 1)
+                }
+            },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 28.dp).heightIn(min = 48.dp),
         ) {
             Text(text = stringResource(if (isLast) Res.string.onboarding_cta_start else Res.string.cta_continue))

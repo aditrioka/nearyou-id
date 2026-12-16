@@ -76,7 +76,7 @@ import org.koin.compose.koinInject
  * re-route to `SignInRoute` (via [onExitToSignIn]) and does NOT render the signup form.
  *
  * **Holder lifecycle:** [PendingSignupIdentity.clear] is called on every **terminal** exit — Success
- * (→ Home via [onSignedUp]), AccountExists (→ SignIn via [onExitToSignIn]), and the absent-identity
+ * (→ consent via [onSignedUp]), AccountExists (→ SignIn via [onExitToSignIn]), and the absent-identity
  * re-route (→ SignIn) — but NOT on a retryable in-screen error (network/5xx), where the user may
  * resubmit with the same identity.
  *
@@ -231,7 +231,7 @@ fun AgeGateScreen(
  * contract (design Decision 4 + `mobile-age-gate` § "The pending identity is cleared on every terminal
  * exit but survives a retryable error") is unit-testable without driving the Material 3 DOB picker:
  *
- *  - [SignUpOutcome.Success] → `clear()` the in-memory identity + [onSignedUp] (→ HomeRoute).
+ *  - [SignUpOutcome.Success] → `clear()` the in-memory identity + [onSignedUp] (→ ConsentRoute).
  *  - [SignUpOutcome.AccountExists] (409) → `clear()` + [onExitToSignIn] (→ SignInRoute).
  *  - [SignUpOutcome.Blocked] / [SignUpOutcome.InvalidIdToken] / [SignUpOutcome.RetryableError] /
  *    [SignUpOutcome.RateLimited] / [SignUpOutcome.Cancelled] / `null` → no-op: the user stays on the

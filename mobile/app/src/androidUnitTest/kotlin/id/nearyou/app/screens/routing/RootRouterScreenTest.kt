@@ -477,6 +477,25 @@ class RootRouterScreenTest {
         }
     }
 
+    // mobile-onboarding § "Going back just after the account was created".
+    @Test
+    fun backFromTheAgeGate_afterTheSessionWasStored_opensConsent() {
+        val authFlow = FakeAuthFlow(authenticated = false)
+        val onboardingStore = InMemoryOnboardingStore("kopi_senja")
+        installKoin(authFlow, consentSnapshotStore = InMemoryConsentSnapshotStore(), onboardingStore = onboardingStore)
+        KoinPlatformTools.defaultContext().get().get<PendingSignupIdentity>().set("g-id")
+        runComposeUiTest {
+            hostRouter(GuestHomeRoute, SignInRoute)
+            waitForText(SIGNIN_MARKER)
+            runOnUiThread { liveBackStack.add(AgeGateRoute) }
+            waitForText(AGE_GATE_MARKER)
+            authFlow.authenticated = true
+            runOnUiThread { liveBackStack.removeLastOrNull() }
+            waitForBackStack(ConsentRoute)
+        }
+        assertEquals("kopi_senja", onboardingStore.username)
+    }
+
     // mobile-guest-browse § "The guest home never shows for a stored session": the app was killed after the
     // session was stored but before it navigated.
     @Test

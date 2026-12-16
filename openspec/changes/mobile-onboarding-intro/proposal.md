@@ -30,6 +30,7 @@ A new account lands on Home without ever learning its username, and without the 
 ### Modified Capabilities
 
 - `auth-signup`: the `201` body carries `username`.
+- `referral-ticket-creation`: its description of the `201` body includes `username`.
 - `mobile-age-gate`: the sign-up success path remembers the pending onboarding.
 - `mobile-analytics-consent`: the consent screen's exit and the launch re-gate lead to onboarding while it is pending.
 - `mobile-auth-signin`: launch routing checks for pending onboarding after the consent check; the sign-in screen links to the FAQ.

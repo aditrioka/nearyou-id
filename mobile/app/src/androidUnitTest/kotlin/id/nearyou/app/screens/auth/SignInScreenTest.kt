@@ -363,14 +363,15 @@ class SignInScreenTest {
             setContent {
                 KoinContext {
                     CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
-                        NearYouTheme { SignInScreen(onSignedIn = {}, onNoAccount = {}, onOpenFaq = { opened++ }) }
+                        NearYouTheme { SignInScreen(onSignedIn = {}, onNoAccount = {}, onOpenFaq = { opened++ }, onBack = {}) }
                     }
                 }
             }
-            val range =
-                onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
-                    .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
-            assertTrue(range.maxValue() > 0f, "the content must be taller than the screen, or this test proves nothing")
+            val content = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).fetchSemanticsNode()
+            val overflow = content.config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
+            assertTrue(overflow > 0f, "the content must be taller than the screen, or this test proves nothing")
+            val back = onNodeWithContentDescription("Kembali").fetchSemanticsNode()
+            assertTrue(content.positionInRoot.y >= back.positionInRoot.y + back.size.height, "text scrolls under the back arrow")
             val link = onNodeWithText(FAQ).performScrollTo().fetchSemanticsNode()
             assertTrue(link.positionInRoot.y + link.size.height <= onRoot().fetchSemanticsNode().size.height, "the link is cut off")
             onNodeWithText(FAQ).performClick()
