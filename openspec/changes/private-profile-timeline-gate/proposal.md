@@ -31,7 +31,7 @@ None.
 
 ## Impact
 
-- **Backend:** `JdbcPostsTimelineRepository` and `JdbcPostsGlobalRepository` (one clause and one bind each).
+- **Backend:** `JdbcPostsTimelineRepository` and `JdbcPostsGlobalRepository` (one clause and one bind each); `CreatePostService` draws post ids from a secure random generator (`design.md` D4).
 - **Mobile, admin:** no code change. The feeds simply return fewer rows. The admin panel reads raw tables and is not affected.
 - **Docs:** `docs/02` § Privacy Tiers and § Shared Timeline Mechanics, `docs/05` § Effective private, § Follows and both canonical timeline queries.
 - **Performance:** no new index; measured plans are in `design.md` D3.

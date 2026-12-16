@@ -7,6 +7,7 @@
 
 - [x] 2.1 `JdbcPostsTimelineRepository` and `JdbcPostsGlobalRepository`: the gate in the visible arm (D1), in the `IN` form (D3), with the reason in a comment
 - [x] 2.2 Comment in `JdbcPostsFollowingRepository`: why this feed has no gate (D2)
+- [x] 2.3 `CreatePostService`: post ids from a secure random generator, because the id is the only barrier on post detail (D4)
 
 ## 3. Tests
 

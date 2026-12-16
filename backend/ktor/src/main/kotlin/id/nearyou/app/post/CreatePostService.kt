@@ -19,10 +19,12 @@ import id.nearyou.distance.UuidV7
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.security.SecureRandom
 import java.time.Instant
 import java.util.UUID
 import javax.sql.DataSource
 import kotlin.coroutines.coroutineContext
+import kotlin.random.asKotlinRandom
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.toJavaUuid
 
@@ -63,6 +65,8 @@ class CreatePostService(
     // Pool-bounded JDBC dispatcher (docs/11 §3.2); production passes DbDispatchers.db.
     private val dbDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
+    private val idRandom = SecureRandom().asKotlinRandom()
+
     /**
      * Validates + persists the post inside a single DB transaction. Returns the
      * created row descriptor for the route to render.
@@ -125,7 +129,9 @@ class CreatePostService(
         }
 
         // 4. Generate UUIDv7 app-side so the HMAC input is known before INSERT.
-        val kotlinUuid = UuidV7.next()
+        //    Secure random bits: holding the id is enough to open a post, a private author's included
+        //    (private-profile-timeline-gate D4), so an id must not be predictable from earlier ids.
+        val kotlinUuid = UuidV7.next(random = idRandom)
         val postId = kotlinUuid.toJavaUuid()
 
         // 5. Fuzz the coordinate deterministically — docs/05 § Coordinate Fuzzing.

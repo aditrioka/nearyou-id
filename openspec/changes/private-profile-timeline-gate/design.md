@@ -80,16 +80,19 @@ Decision for all rows below: **no gate in this change** (operator confirmation p
 
 | Read | What a non-follower can get | Why it stays open |
 |---|---|---|
-| Post detail `GET /api/v1/posts/{id}` and `GET /api/v1/replies/{id}/post` | The post, if they hold its id | An id cannot be guessed in practice (UUIDv7, 74 random bits). After this change the lists no longer hand them out; what remains is a link, a notification or a post opened earlier. Replies and likes resolve the post the same way, so a gate here would also stop a non-follower from continuing a conversation they are already in |
+| Post detail `GET /api/v1/posts/{id}` and `GET /api/v1/replies/{id}/post` | The post, if they hold its id | An id cannot be guessed: it is a UUIDv7 with 74 random bits, and this change draws them from a secure generator (see below). After this change the lists no longer hand them out; what remains is a link, a notification or a post opened earlier. Replies and likes resolve the post the same way, so a gate here would also stop a non-follower from continuing a conversation they are already in |
 | Edit history, reply list, like count of that post | The same post's details | Same post, same id; they must follow whatever post detail does |
-| Chat embed: sharing, the stored copy, opening it | The post, when someone who can open it shares it in a chat. That is a follower, or anyone else who holds the id, because sharing has no follow check | Sharing follows post detail: whoever can open a post can share it. A follower could send a screenshot just as well, and the stored copy would survive a gate anyway |
+| Chat embed: sharing, the stored copy, the realtime message that carries it, opening it | The post, when someone who can open it shares it in a chat. That is a follower, or anyone else who holds the id, because sharing has no follow check | Sharing follows post detail: whoever can open a post can share it. A follower could send a screenshot just as well, and the stored copy would survive a gate anyway |
 | Replies a private author writes under other people's posts | The reply | It is part of someone else's thread, not the author's own posts |
 | Notifications | Nothing | `post_liked` quotes a post to its own author, `post_replied` quotes the reply, and a chat notification quotes the message text. None carries another author's post |
+| Photo of a post (uploads are switched off today) | The image, if they hold its URL. The URL is public and does not expire | The same rule as the post id. Signed URLs would be a decision for the image feature |
 | Profile identity and counts | The number of posts, not the posts | Already decided in `profile-post-tabs`; unchanged |
 
 Reads that need no decision: Following (D2), data export (own content only), and the admin panel (staff).
 
 Gating post detail later means one clause in each query that resolves a post by id, which would then answer `404`: `JdbcSinglePostRepository.findById` (which also serves the reply route), `PostEditHistoryQuery`, `JdbcPostReplyRepository`, `JdbcPostLikeRepository` and, for sharing into a chat, `JdbcEmbeddedPostResolver`. They must change together, or a post would open without its replies.
+
+**Post ids.** Because the id is now the only barrier on these reads, it must not be predictable. `UuidV7.next()` used Kotlin's default generator, whose later output can be computed from earlier output, and every author receives their own post ids. `CreatePostService` now passes a `SecureRandom`. Existing ids stay as they are.
 
 ### D5. Deleted private accounts
 
@@ -98,7 +101,7 @@ Deleting an account keeps the `users` row as a tombstone and removes its follows
 - **Public account:** its posts stay in the feeds as "Akun Dihapus", as today.
 - **Private account:** nobody follows it any more, so its posts leave Nearby and Global for everyone. This is stricter than today, where they are shown to everyone.
 
-**Known limit** ([#718](https://github.com/aditrioka/nearyou-id/issues/718)). Subscription events still update a deleted account (`SubscriptionEventRepository.applyStatus` matches by id only). If its Premium ends later, the formula stops applying once the 72-hour window is over, and the posts then appear anonymized, as they do today from the first minute. Closing this would mean deciding at deletion time what happens to a private account's posts. That is a product question about deletion, not about timelines, so the issue puts it to the operator.
+**Known limit** ([#718](https://github.com/aditrioka/nearyou-id/issues/718)). Subscription events still update a deleted account (`SubscriptionEventRepository.applyStatus` matches by id only). If its Premium ends later, the formula stops applying once the 72-hour window is over. If the account was deleted inside that window, this happens when the window ends, with no further event. The posts then appear anonymized to every signed-in viewer, as they do today from the first minute. Closing this would mean deciding at deletion time what happens to a private account's posts. That is a product question about deletion, not about timelines, so the issue puts it to the operator.
 
 ## Standards conformance
 

@@ -360,7 +360,7 @@ Request recorded in `deletion_requests` (`05-Implementation.md`).
 **Anonymize/Tombstone** (remain, with sender/author becoming user-facing "Akun Dihapus"):
 - Chat messages (preserved for the other participant's UX)
 - Embedded-post snapshots in chat (`chat_messages.embedded_post_snapshot` — the frozen copy of the author's handle + display name is scrubbed **at rest** to the tombstoned `deleted_user_…` / "Akun Dihapus" in the hard-delete transaction; the shared post content is retained like the post itself)
-- Posts + location field. A private account's posts do not surface in Nearby or Global while the stored subscription still makes it effectively private: every follow is deleted with the account, so nobody passes the follower gate (`05-Implementation.md` § Effective private)
+- Posts + location field. A private account's posts do not surface in Nearby or Global while the stored subscription still makes it effectively private: every follow is deleted with the account, so nobody passes the follower gate (`05-Implementation.md` § Effective private). Once the Premium ends and the 72h window passes, they do surface, anonymized (open question: [#718](https://github.com/aditrioka/nearyou-id/issues/718))
 - Replies
 - Likes (count remains accurate)
 - Reports submitted by the user (audit integrity)
