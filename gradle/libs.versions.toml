@@ -127,7 +127,7 @@ postgresql-jdbc = "42.7.15"
 # target set incl. iosArm64 + iosSimulatorArm64. Only `navigation3-ui` is published as a CMP
 # artifact (it brings `navigation3-runtime`/`-common` + `savedstate` transitively); there is no
 # separate `org.jetbrains.androidx.navigation3:navigation3-runtime` to declare.
-navigation3 = "1.1.1"
+navigation3 = "1.1.2"
 # mobile-sentry-crash-reporting — Sentry Kotlin Multiplatform SDK (crash + error reporting on
 # Android + iOS). Pre-1.0 but actively maintained. Apply-phase substrate re-check (2026-06-14)
 # confirms 0.26.0 as the current best option: the "not fully tested for CMP" caveat applies only
