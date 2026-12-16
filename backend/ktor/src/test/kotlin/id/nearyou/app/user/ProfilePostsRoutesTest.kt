@@ -749,6 +749,7 @@ class ProfilePostsRoutesTest : StringSpec({
         val a = seedUser(subscriptionStatus = "premium_active", privateOptIn = true)
         val b = seedUser()
         follow(f.id, a.id)
+        follow(a.id, b.id)
         try {
             // The two newest posts in the table, so page 1 of both timelines reaches them whatever else is seeded.
             val public = seedPost(b.id, Instant.now())
@@ -764,7 +765,9 @@ class ProfilePostsRoutesTest : StringSpec({
                 }
                 val (status, body) = call("/api/v1/users/${a.id}", v.token)
                 status shouldBe HttpStatusCode.OK
-                body.obj()["postCount"]!!.jsonPrimitive.long shouldBe 1L
+                for (count in listOf("postCount", "followerCount", "followingCount")) {
+                    body.obj()[count]!!.jsonPrimitive.long shouldBe 1L
+                }
             }
         } finally {
             cleanup(v, f, a, b)

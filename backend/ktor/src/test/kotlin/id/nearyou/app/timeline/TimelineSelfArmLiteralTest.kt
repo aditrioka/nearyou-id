@@ -1,6 +1,7 @@
 package id.nearyou.app.timeline
 
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
@@ -22,6 +23,8 @@ import java.nio.file.Path
  *    `author_id = ?` self-predicate (the following-timeline "Following carries NO
  *    own-content self-arm" requirement; self-follow is impossible, so a self arm
  *    would invert the shadow-ban oracle).
+ *  - The private-author gate (`private-profile-timeline-gate`): its shared formula, its plan-safe
+ *    `IN` form, and the exact set of reads that carry it.
  */
 class TimelineSelfArmLiteralTest : StringSpec({
 
@@ -71,6 +74,10 @@ class TimelineSelfArmLiteralTest : StringSpec({
         rawUsersJoin.findAll(src).count() shouldBe 2
         // RawFromPostsRule allowlist annotation on the SQL-holding declaration.
         src shouldContain "@AllowRawPostsRead"
+        // The private-author gate: the shared formula, and `IN` instead of a correlated EXISTS, which takes
+        // seconds on a large table (private-profile-timeline-gate D3).
+        src shouldContain "NOT \${effectivePrivateSql(\"u\")}"
+        src shouldContain "OR p.author_id IN (SELECT followee_id FROM follows WHERE follower_id = ?)"
     }
 
     "Nearby literal — visible arm intact + allowlisted self arm scoped to the viewer" {
@@ -95,5 +102,29 @@ class TimelineSelfArmLiteralTest : StringSpec({
         src shouldNotContain "UNION ALL"
         rawPostsRead.containsMatchIn(src) shouldBe false
         src shouldNotContain "author_id = ?"
+    }
+
+    // Post detail, edits, replies, likes and chat embeds stay readable by id, and Following needs no gate
+    // (private-profile-timeline-gate D2 + D4). Gating one of them alone would open a post without its replies.
+    "exactly these reads hide effectively-private authors" {
+        val callers =
+            listOf("backend/ktor/src/main/kotlin", "infra/supabase/src/main/kotlin").flatMap { root ->
+                Files.walk(repoRoot().resolve(root)).use { paths ->
+                    paths
+                        .filter { it.toString().endsWith(".kt") && it.fileName.toString() != "EffectivePrivateSql.kt" }
+                        .filter { Files.readString(it).contains("effectivePrivateSql(") }
+                        .map { it.fileName.toString().removeSuffix(".kt") }
+                        .toList()
+                }
+            }
+        callers shouldContainExactlyInAnyOrder
+            listOf(
+                "JdbcPostsGlobalRepository",
+                "JdbcPostsGuestRepository",
+                "JdbcPostsTimelineRepository",
+                "JdbcProfilePostsRepository",
+                "JdbcSearchRepository",
+                "JdbcUserProfileReader",
+            )
     }
 })

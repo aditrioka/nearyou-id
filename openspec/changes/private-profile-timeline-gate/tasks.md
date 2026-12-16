@@ -16,12 +16,12 @@ All in `TimelinePrivateAuthorGateTest` (database) on both timelines unless anoth
 - [x] 3.1 Non-follower, follower and the author; only the viewer's own follow lifts the gate; following opens it and unfollowing closes it
 - [x] 3.2 `premium_active`, `premium_billing_retry` and the 72-hour window hide; a Free account with an old opt-in, an elapsed window, and Premium without the opt-in do not
 - [x] 3.3 A block still hides the post from a follower
-- [x] 3.4 Deleted accounts: a public one stays listed, a private one is not
+- [x] 3.4 Deleted accounts: a public one stays listed, a private one is not; `AccountHardDeleteWorkerTest` pins that the tombstone keeps the three privacy columns
 - [x] 3.5 Pagination: hidden posts between listed ones shorten no page and break no cursor
 - [x] 3.6 Following lists a private author only while followed
-- [x] 3.7 `ProfilePostsRoutesTest`: the case that pinned the old rule now expects the post to be absent over HTTP on both timelines, and a follower to see it; `SinglePostRoutesTest` pins that the single-post read answers `200` to a non-follower
+- [x] 3.7 `ProfilePostsRoutesTest`: the case that pinned the old rule now expects the post to be absent over HTTP on both timelines, and a follower to see it; `SinglePostRoutesTest` pins that the single-post read answers `200` to a non-follower. Follower and following counts of a private account stay visible
 - [x] 3.8 `JdbcPostsGuestRepositoryTest`: the signed-in half of the private-author case now needs a follower
-- [x] 3.9 `TimelineSelfArmLiteralTest` stays green unchanged (the self arm has no gate)
+- [x] 3.9 `TimelineSelfArmLiteralTest`: the self arm is unchanged; both queries use the shared formula and the `IN` form; exactly six reads carry the gate, so adding one to a by-id read or to Following fails
 
 ## 4. Query plans
 
