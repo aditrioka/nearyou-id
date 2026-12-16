@@ -69,9 +69,9 @@ updates:
       # own latest (libs.versions.toml note); moves with Compose MP.
       - dependency-name: "androidx.compose.ui:ui-test-manifest"
 
-      # Each of these KMP SDKs links against a CocoaPod that Dependabot can't see
-      # (`sentryCocoaIos`, `revenuecat-ios` in libs.versions.toml). A mismatch
-      # breaks only the iOS link, so each bump is a hand-made PR with its pod.
+      # Both carry native iOS code that the Linux CI lanes never link, so each bump
+      # is a hand-made PR with a local iOS run. Sentry also moves with its CocoaPod
+      # (`sentryCocoaIos` in libs.versions.toml); RevenueCat embeds its iOS SDK.
       - dependency-name: "io.sentry:sentry-kotlin-multiplatform"
       - dependency-name: "com.revenuecat.purchases:purchases-kmp*"
 

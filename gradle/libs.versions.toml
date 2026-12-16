@@ -38,7 +38,7 @@ userMessagingPlatformAndroid = "4.0.0"
 # mobile-admob-ads-foundation — the iOS Ads + UMP Pods consumed via the KMP `native.cocoapods` plugin on
 # :infra:admob (Google publishes NO official KMP Ads SDK, so we own the cinterop binding by declaring the
 # Pods — the GoogleSignIn-pod precedent; design D7). The same Pods are added `linkOnly = true` in the
-# :mobile:app cocoapods block so the final ComposeApp framework links the binaries (the Sentry/RevenueCat
+# :mobile:app cocoapods block so the final ComposeApp framework links the binaries (the Sentry
 # linkOnly precedent). Latest stable verified 2026-06-27: Google-Mobile-Ads-SDK 12.12.0 (cocoapods.org),
 # GoogleUserMessagingPlatform 3.0.0 (2025-03-24). Both cinterop cleanly ONLY with an explicit `moduleName`
 # in the :infra:admob cocoapods block (pod name ≠ clang module: Google-Mobile-Ads-SDK → GoogleMobileAds,
@@ -151,13 +151,9 @@ sentry-java = "8.58.0"
 # mobile-paywall-screen — RevenueCat purchases-kmp (in-app subscriptions) for the paywall. Stable v3
 # line, on Maven Central (verified 2026-06-16: 3.0.6 is latest). Vendor import fenced to
 # :infra:revenuecat (invariant #16); consumed there only, behind the vendor-free PurchaseController.
+# Its iOS klib embeds the compiled native SDK (`staticLibraries=libRevenueCat.a` in the klib manifest), so
+# do NOT add a `RevenueCat` CocoaPod: it links a second copy and our Xcode has to compile it.
 purchases-kmp = "3.0.6"
-# mobile-paywall-screen — the native RevenueCat iOS SDK (purchases-ios) the purchases-kmp 3.0.6 klib's
-# SPM cinterop links against (per the 3.0.6 release: upstream/purchases-ios v5.77.0). The final
-# ComposeApp framework must provide it (the :infra:revenuecat klib owns the bindings) — supplied via the
-# `RevenueCat` CocoaPod linkOnly in the :mobile:app cocoapods block (the sentryCocoaIos pattern). A
-# mismatch surfaces as an iOS `ld: framework 'RevenueCat' not found` / symbol error.
-revenuecat-ios = "5.77.0"
 # image-attached-posts (D5) — Coil 3 (KMP) AsyncImage for the read-path image render in the shared
 # PostCard + post detail. The coil-network-ktor3 backend reuses the project's existing Ktor stack (no new
 # networking lib). Apply-phase dated re-check (2026-06-20, tasks.md 1.1): 3.5.0 is the current stable line

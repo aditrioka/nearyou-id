@@ -22,14 +22,15 @@ open iosApp.xcworkspace
 Then pick an iOS Simulator destination and Run. A headless build is:
 
 ```bash
-xcodebuild -workspace iosApp/iosApp.xcworkspace -scheme iosApp \
-  -configuration Debug -destination 'generic/platform=iOS Simulator' \
+xcodebuild -workspace iosApp/iosApp.xcworkspace -scheme 'iosApp (Staging)' \
+  -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath /tmp/nearyou-ios-dd CODE_SIGNING_ALLOWED=NO build
 ```
 
 ## Prerequisites
 
-- **Xcode** (16.2+ / current) with an iOS Simulator runtime installed.
+- **Xcode 26 or newer** with an iOS Simulator runtime installed. Last verified on 27.3 (27C47,
+  2026-12-16). Xcode 16.4 cannot link the iOS pods. The manual `ios-test` workflow pins 26.3.
 - **CocoaPods** (`pod --version` ≥ 1.16). Install via Homebrew (`brew install cocoapods`).
   - If `pod --version` fails with a gem-shim error, see the PATH note in
     [`google-cloud-oauth-clients.md`](google-cloud-oauth-clients.md) §3.1.
@@ -79,7 +80,31 @@ is (re)built later by the podspec's own `syncFramework` Xcode build phase.
 > Re-run `pod install` whenever `:shared:resources` (or any module's `composeResources/`)
 > changes, so the regenerated manifest captures the new/removed files.
 
+## Xcode 27: pod deployment targets
+
+Xcode 27 rejects any target with an iOS minimum below 15.0, and several pods still declare 12.0 or
+13.0. Both places that generate a pod project therefore delete each pod's own
+`IPHONEOS_DEPLOYMENT_TARGET`, so the pod inherits our 16.0:
+
+- **Gradle** (`iosSimulatorArm64Test`, `linkDebugFrameworkIosSimulatorArm64`): the Kotlin CocoaPods
+  plugin generates its own Podfile. The `nearyou.kotlin.multiplatform` convention plugin in
+  `build-logic` patches it for every module that uses CocoaPods. Delete that block when Kotlin
+  reaches 2.4.20, which raises the minimum itself.
+- **Xcode** (`pod install`): the `post_install` hook in `iosApp/Podfile`.
+
+No setup outside the repo is needed. If you exported `XCODE_XCCONFIG_FILE` as a workaround, unset it.
+
+Do not add a `RevenueCat` pod. The `purchases-kmp` library already contains the compiled iOS SDK. A pod
+links a second copy and makes our Xcode compile it, which is what broke on Xcode 27 (iOS SDK 5.77.0).
+The library does not include RevenueCat's privacy manifest, so the app's own `PrivacyInfo.xcprivacy`
+must declare its entries before App Store submission
+([`docs/06-Security-Privacy.md`](../../docs/06-Security-Privacy.md) § iOS App Privacy Manifest).
+
 ## Troubleshooting
+
+- **`The iOS Simulator deployment target 'IPHONEOS_DEPLOYMENT_TARGET' is set to 12.0` (or 13.0).**
+  The pod project was generated before the fix above. Re-run `pod install` for an Xcode build. Gradle
+  builds regenerate theirs on the next run, so there is nothing to delete.
 
 - **`MissingResourceException` / brand font renders as system sans-serif.** The compose
   resources never reached the `.app`. Confirm `pod install` ran the Gradle bootstrap (UTF-8
