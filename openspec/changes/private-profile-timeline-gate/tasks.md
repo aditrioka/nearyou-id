@@ -38,5 +38,5 @@ All in `TimelinePrivateAuthorGateTest` (database) on both timelines unless anoth
 
 - [x] 6.1 Local gate on fresh containers (docs/13 §5)
 - [x] 6.2 Four-lens review; fixes applied; the review line is in the PR body
-- [ ] 6.3 Local end-to-end run on Android against a local backend: non-follower, follower and author on Nearby and Global, with before/after images
+- [x] 6.3 Local end-to-end run on Android against a local backend: non-follower, follower and author on Nearby and Global, with before/after images
 - [ ] 6.4 After 1.1: archive on the same PR; the merge waits for green CI and the operator
