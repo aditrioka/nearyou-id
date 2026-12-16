@@ -79,7 +79,7 @@ The onboarding screen's only state is the pager position, which is saveable. The
 
 A `NavigationBackHandler` (already on the classpath through Navigation 3, and the API `docs/11` § 2.3 asks for) is enabled from page 1 on. On the username page it is off and `OnboardingRoute` is the only entry, so back leaves the app and onboarding stays pending. This is the first use of the handler in the app. `docs/11` § 2.3 names `NavigationEventHandler`, the lower-level API of the same library, so this PR adds `NavigationBackHandler` to that line.
 
-The button, "Lewati" and back act on the page that has settled, not on the one being animated to. The button also ignores taps while a page change runs, and for at least the length of a double tap: with animations off the page settles before the second tap lands. A double tap on "Lanjut" therefore never skips a page or reaches "Mulai".
+The button, "Lewati" and back act on the lower of the current and the settled page. On the way forward that is the page that has settled, not the one being animated to. The button also ignores taps while a page change runs, and for at least the length of a double tap: with animations off the page settles before the second tap lands. A double tap on "Lanjut" therefore never skips a page or reaches "Mulai".
 
 ### D7. Reduced motion needs no app code
 

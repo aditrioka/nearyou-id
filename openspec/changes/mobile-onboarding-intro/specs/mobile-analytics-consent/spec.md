@@ -22,6 +22,28 @@ On continue-CTA tap, `ConsentRepository.submitConsent(analytics, crash, adsPerso
 - **WHEN** the continue CTA is tapped
 - **THEN** the back stack is replaced with `OnboardingRoute`, not `HomeRoute`
 
+### Requirement: Submit outcome mapping is status-driven with no generic fallthrough
+
+`ConsentRepository` SHALL map every submit result to exactly one `ConsentOutcome` keyed on the HTTP **status** and transport-failure type, NOT on a parsed `error.code`: `200`→`Success` (invoke `onDone`); `401`→`TokenInvalid` terminal (render `stringResource(Res.string.signin_error_token_invalid)`, no route); `5xx`/`503`/IO failure→`Retryable` (render `consent_error_retryable` + `cta_retry`, stay on screen, no route); `400`→`Retryable` with a logged diagnostic (a `400` is a client bug here, never expected, but is surfaced as retryable rather than crashing). There SHALL be no generic else-branch that silently leaves the screen.
+
+#### Scenario: 5xx maps to a retryable in-screen error, no navigation
+
+- **GIVEN** a MockEngine responding `503`
+- **WHEN** continue is tapped
+- **THEN** the screen shows the `consent_error_retryable` copy with a `cta_retry` affordance AND NO navigation to `HomeScreen` is emitted
+
+#### Scenario: 401 maps to a terminal token-invalid state, no navigation
+
+- **GIVEN** a MockEngine responding `401`
+- **WHEN** continue is tapped
+- **THEN** the screen shows the `signin_error_token_invalid` copy AND NO navigation to `HomeScreen` is emitted
+
+#### Scenario: IO transport failure maps to retryable
+
+- **GIVEN** a MockEngine that throws an IO exception
+- **WHEN** continue is tapped
+- **THEN** the outcome is `Retryable` (the `consent_error_retryable` copy is shown) AND no unhandled exception escapes
+
 ### Requirement: A failed persist offers a non-trapping proceed-to-Home; the happy path shows no skip
 
 To avoid trapping a user in onboarding on a transient persist failure, AFTER a `Retryable` outcome `ConsentScreen` SHALL present a skip affordance via `stringResource(Res.string.consent_skip)` that leaves the screen through the same `onDone` callback as a successful submit: to `OnboardingScreen` while an onboarding is pending (`mobile-onboarding`), to `HomeScreen` otherwise (the account retains the server's safe defaults). On the happy path — before any failed submit — the screen SHALL NOT present the skip affordance (the consent step reads as a required action, not an optional one). This best-effort posture is sound because the V2 defaults are privacy-safe and the analytics tracker gates on the durable consent snapshot: a failed (unacknowledged) submit leaves the last server-acknowledged value in place — or, for a first-run user with no snapshot, the absent snapshot suppresses tracking (see the durable-persistence requirement).

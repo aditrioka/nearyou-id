@@ -24,6 +24,7 @@ import id.nearyou.app.auth.AuthFlow
 import id.nearyou.app.auth.FakeAuthFlow
 import id.nearyou.app.auth.SignInOutcome
 import id.nearyou.app.screens.routing.FaqRoute
+import id.nearyou.app.screens.routing.GuestHomeRoute
 import id.nearyou.app.screens.routing.PendingReturnDestination
 import id.nearyou.app.screens.routing.PendingSignupIdentity
 import id.nearyou.app.screens.routing.SignInRoute
@@ -317,17 +318,22 @@ class SignInScreenTest {
         installKoin(SignInOutcome.Cancelled)
         lateinit var backStack: NavBackStack<NavKey>
         runComposeUiTest {
-            setContent { KoinContext { TestNavHost(SignInRoute, onBackStack = { backStack = it }) } }
-            onNodeWithText(FAQ).performScrollTo().performClick()
+            setContent { KoinContext { TestNavHost(GuestHomeRoute, SignInRoute, onBackStack = { backStack = it }) } }
+            val open = onNodeWithText(FAQ).performScrollTo().fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            runOnUiThread {
+                open()
+                open()
+            }
             waitForIdle()
-            assertEquals(listOf(SignInRoute, FaqRoute), backStack.toList())
+            assertEquals(listOf(GuestHomeRoute, SignInRoute, FaqRoute), backStack.toList())
+            onNodeWithText("Kapan kuota harian reset?").assertExists()
             val back = onNodeWithContentDescription("Kembali").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
             runOnUiThread {
                 back()
                 back()
             }
             waitForIdle()
-            assertEquals(listOf<NavKey>(SignInRoute), backStack.toList())
+            assertEquals(listOf<NavKey>(GuestHomeRoute, SignInRoute), backStack.toList())
             onNodeWithText(CTA_GOOGLE).assertExists()
         }
     }
@@ -367,6 +373,7 @@ class SignInScreenTest {
                     }
                 }
             }
+            onNodeWithText(SESSION_EXPIRED).assertExists()
             val content = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).fetchSemanticsNode()
             val overflow = content.config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
             assertTrue(overflow > 0f, "the content must be taller than the screen, or this test proves nothing")

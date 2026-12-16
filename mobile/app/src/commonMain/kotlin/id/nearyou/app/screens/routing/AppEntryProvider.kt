@@ -122,15 +122,21 @@ fun appEntryProvider(
             val onTop = { backStack.lastOrNull() == SignInRoute }
             // Back from an age gate. Either the sign-up had just stored its session (RootRoute then shows consent and
             // the onboarding; a second sign-in would end both unseen), or it was refused: guest browsing is closed,
-            // so nothing stays below.
+            // so nothing stays below. The session check needs the flag: a screen recreated during a sign-in also
+            // finds a stored session, and that sign-in must be left to finish.
             val authFlow = koinInject<AuthFlow>()
+            var openedAgeGate by rememberSaveable { mutableStateOf(false) }
             val isOnTop = onTop()
             LaunchedEffect(isOnTop) {
-                if (isOnTop && authFlow.isAuthenticated() && onTop()) {
-                    backStack.replaceAll(RootRoute)
-                } else if (authFlow.isGuestBrowsingClosed() && onTop()) {
-                    backStack.remove(GuestHomeRoute)
+                if (isOnTop && openedAgeGate) {
+                    if (authFlow.isAuthenticated() && onTop()) {
+                        pendingReturnDestination.clear()
+                        backStack.replaceAll(RootRoute)
+                        return@LaunchedEffect
+                    }
+                    openedAgeGate = false
                 }
+                if (authFlow.isGuestBrowsingClosed() && onTop()) backStack.remove(GuestHomeRoute)
             }
             SignInScreen(
                 onSignedIn = {
@@ -138,7 +144,12 @@ fun appEntryProvider(
                     pendingReturnDestination.clear()
                     backStack.restoreAfterReauth(destination)
                 },
-                onNoAccount = { if (onTop()) backStack.add(AgeGateRoute) },
+                onNoAccount = {
+                    if (onTop()) {
+                        openedAgeGate = true
+                        backStack.add(AgeGateRoute)
+                    }
+                },
                 // content-moderation-appeal: a banned/suspended sign-in stashes the appeal token in
                 // AppealSession (AuthRepository) and surfaces this entry → push the appeal surface.
                 onOpenAppeal = { if (onTop()) backStack.add(AppealRoute) },
@@ -225,8 +236,13 @@ fun appEntryProvider(
             )
         }
         entry<AgeGateRoute> {
+            val pendingReturnDestination = koinInject<PendingReturnDestination>()
             AgeGateScreen(
-                onSignedUp = { backStack.replaceAll(ConsentRoute) },
+                onSignedUp = {
+                    // A new account: what an earlier session's expiry captured is not for it.
+                    pendingReturnDestination.clear()
+                    backStack.replaceAll(ConsentRoute)
+                },
                 onExitToSignIn = { backStack.replaceAll(SignInRoute) },
             )
         }

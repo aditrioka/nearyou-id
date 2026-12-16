@@ -14,7 +14,7 @@
 - [x] 3.2 `AuthApiClient`: nullable `username` on the sign-up response, passed on in `SignInApiResult.Success`
 - [x] 3.3 `AuthRepository.startSession`: sign-up stores the username, sign-in removes it, both before `TokenStore.write`. The dev and staging test-login activities remove it too
 - [x] 3.4 Tests (common, MockEngine): username stored before the tokens; a body without `username` is a success with an empty username; a sign-in removes another account's pending username, also before the tokens; `403`, `409`, `5xx` and a transport error write nothing
-- [ ] 3.5 Tests: the Android (Robolectric) and iOS (`iosTest`) stores return the value from a new instance, nothing after removal, and an empty username as empty; the Android file on disk changes before the call returns
+- [x] 3.5 Tests: the Android (Robolectric) and iOS (`iosTest`) stores return the value from a new instance, nothing after removal, and an empty username as empty; the Android file on disk changes before the call returns
 
 ## 4. Mockup board
 
@@ -30,7 +30,7 @@
 - [x] 5.4 Tests (common): `OnboardingRoute` and `FaqRoute` serialization round trip; `OnboardingRoute` is never captured for re-auth
 - [x] 5.5 Tests (Robolectric `OnboardingScreenTest`, added to the Release-variant exclude): username page contents, no skip, no text field, no dots; empty username; contents and buttons of each slide; walking to the end; skipping; back from slide 2 to the username page; back unhandled on the username page; two quick taps on "Lanjut" with the test clock held, from the username page and from slide 2, and a double tap with animations off; swiping both ways; saved-state restore on slide 2 and in the middle of a page change; headings and pane title; pictures hidden and dots described on every slide; resolved text colours in light and dark. With real text metrics (`@GraphicsMode(NATIVE)`): 320 × 568 dp at font scale 2 overflows, keeps the button in view and scrolls to the last disclosure; a 60-character username wraps. "Back unhandled" asserts that a callback registered below the screen fires
 - [x] 5.6 Tests (routing, over `appEntryProvider`): consent saved → onboarding, and → Home when nothing is pending; `consent_skip` → onboarding; cold start with a pending onboarding, without consent, without a session, and after finishing; going back from an age gate whose sign-up has just stored its session; a captured "Mulai" or "Lewati" click that arrives after the stack has moved on changes nothing. These go into `RootRouterScreenTest` and `ConsentScreenTest`, which the Release variants already exclude. `ConsentSourceGuardTest` pins the shared helper inside the `ConsentRoute` entry
-- [ ] 5.7 iOS flow test: consent → onboarding → Home, and a relaunch while pending
+- [x] 5.7 iOS flow test: consent → onboarding → Home, and a relaunch while pending
 - [x] 5.8 Source guard: no hardcoded strings and no colour literals under `screens/onboarding/` and `screens/faq/`; no blur or radius claim in the onboarding strings
 
 ## 6. Mobile: FAQ
@@ -48,8 +48,8 @@
 
 - [ ] 8.1 Local gate on fresh containers (docs/13 §5), mobile unit tests in the three variants, iOS simulator tests and framework link
 - [ ] 8.2 Four-lens code review in two waves; apply fixes; update the review line in the PR body
-- [ ] 8.3 Local end-to-end run on Android against a local backend: a new sign-up from first launch to the home feed, closing the app on the username page and relaunching, a process kill with state restore on a slide, skipping, back, rotation, font scale 2 on a small screen, dark theme, TalkBack, animations off, the FAQ from both entry points
-- [ ] 8.4 The same screens on the iOS simulator: Reduce Motion, the left-edge back gesture on each page, and a relaunch during onboarding (`design.md` § Verification scope)
+- [ ] 8.3 Local end-to-end run on Android against a local backend: a new sign-up from first launch to the home feed, closing the app on the username page and relaunching, a process kill with state restore on a slide, skipping, back, rotation, font scale 2 on a small screen, dark theme, TalkBack, animations off, the FAQ from both entry points, and a developer test login over a pending onboarding
+- [ ] 8.4 The same screens on the iOS simulator: Reduce Motion, the left-edge back gesture on each page, and a relaunch during onboarding (`design.md` § Verification scope). With VoiceOver on, or the accessibility notification observed in the running app, each page change posts that page's title
 - [ ] 8.5 Labelled before/after images per changed screen, kept outside the repository
 - [ ] 8.6 Staging: no branch deploy. The coordinating session checks the automatic deploy after the merge (one added response field, no migration, no configuration)
 - [ ] 8.7 Archive on the same PR

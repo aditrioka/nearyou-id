@@ -86,7 +86,8 @@ private enum class Slide(val title: StringResource, val body: StringResource, va
  * Shown once after a sign-up (`mobile-onboarding`, mockup frames 23 and 10–12): page 0 is the username page with the
  * account disclosures, pages 1–3 are the intro slides. [username] is empty when the sign-up response had none.
  *
- * The top row, the dots and the button sit outside the pager and advance once the next page has settled. The button
+ * The top row, the dots and the button sit outside the pager and follow the lower of the current and the settled page,
+ * so on the way forward they advance once the next page has settled. The button
  * ignores taps until then, and for at least the length of a double tap (pages change at once with animations off), so
  * a double tap can neither skip a page nor finish onboarding by accident.
  */

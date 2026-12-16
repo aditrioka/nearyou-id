@@ -114,7 +114,7 @@ fun ConsentScreen(
         }
 
     // Navigate from an effect (never mutate the back stack during composition). The VM raises `done` on a
-    // submit-200 (via the reused handleConsentTerminalOutcome seam); we route Home and consume the one-shot.
+    // submit-200 (via the reused handleConsentTerminalOutcome seam); we leave (onDone) and consume the one-shot.
     LaunchedEffect(uiState.done) {
         if (uiState.done) {
             onDone()

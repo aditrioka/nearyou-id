@@ -38,6 +38,12 @@ When the screen sits on top of another entry (opened from the guest home, `mobil
 - **WHEN** the user taps the back control
 - **THEN** `SignInRoute` is popped and the guest home is shown
 
+#### Scenario: Recreating the screen during a sign-in does not interrupt it
+
+- **GIVEN** a sign-in that has stored its session but has not finished
+- **WHEN** the screen is recreated (rotation, theme or font-size change)
+- **THEN** the sign-in screen stays, AND when the sign-in finishes it navigates as usual
+
 #### Scenario: No back control as the only entry
 
 - **GIVEN** the back stack `[SignInRoute]`
@@ -60,6 +66,29 @@ When the screen sits on top of another entry (opened from the guest home, `mobil
 - **GIVEN** a 568 × 320 dp (landscape) window at font scale 2 with the session-expired notice shown
 - **WHEN** the user scrolls to "Pertanyaan umum"
 - **THEN** the whole link is displayed and opens `FaqRoute`
+
+### Requirement: Post-re-auth destination preservation
+
+After an involuntary session invalidation, the app SHALL capture the user's current destination **before** re-routing to `SignInScreen`, and on a successful re-authentication SHALL return the user to that captured destination rather than `HomeRoute` — except when the captured destination is itself an auth/sign-in route, in which case it SHALL fall back to `HomeRoute`. The captured destination SHALL be held **in memory only** (a Koin `single` holder mirroring the existing `PendingSignupIdentity` pattern — never persisted, never placed on a NavKey) and SHALL be cleared once consumed. Creating an account SHALL clear it too: it belongs to the session that expired, not to the new account. A restored destination that needs fresh data re-fetches on mount.
+
+#### Scenario: destination restored after involuntary re-auth
+- **GIVEN** the user was on a non-auth destination when an involuntary terminal-401 occurred AND the destination was captured before the re-route
+- **WHEN** the user re-authenticates successfully
+- **THEN** the app navigates to the captured destination (not `HomeRoute`) AND the captured destination is cleared
+
+#### Scenario: captured auth route falls back to Home
+- **GIVEN** the captured destination is an auth/sign-in route
+- **WHEN** re-authentication succeeds
+- **THEN** the app navigates to `HomeRoute` (it does not restore into the auth flow)
+
+#### Scenario: captured destination is in-memory only
+- **WHEN** inspecting the destination-capture holder
+- **THEN** it is an in-memory Koin `single` (mirroring `PendingSignupIdentity`) that is not persisted to disk and is not carried on a NavKey
+
+#### Scenario: a new account does not inherit the destination
+- **GIVEN** a session expired and its destination was captured
+- **WHEN** the user creates an account from the sign-in screen instead of signing in again
+- **THEN** the captured destination and the session-expired mark are cleared
 
 ### Requirement: RootRouterScreen routes based on token presence
 

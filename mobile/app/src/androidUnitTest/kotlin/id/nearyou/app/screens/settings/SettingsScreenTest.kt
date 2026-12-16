@@ -18,6 +18,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -620,13 +621,37 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun faqRow_underHost_opensTheFaqOnce() {
+    fun faqRow_isNotAStub() {
+        installKoin()
+        var faq = 0
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        SettingsScreen(
+                            onBack = {},
+                            onOpenBlocked = {},
+                            onOpenConsent = {},
+                            onOpenReferral = {},
+                            onOpenFaq = { faq++ },
+                            onLoggedOut = {},
+                        )
+                    }
+                }
+            }
+            onNodeWithText(FAQ_ROW).performScrollTo().performClick()
+            assertEquals(1, faq)
+            onNodeWithText(COMING_SOON).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun faqRow_underHost_opensTheFaqOnce_andBackReturnsToSettings() {
         installKoin()
         lateinit var backStack: NavBackStack<NavKey>
         runComposeUiTest {
             setContent { KoinContext { TestNavHost(HomeRoute, SettingsRoute, onBackStack = { backStack = it }) } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(FAQ_ROW).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithText(COMING_SOON).assertDoesNotExist()
             val open = onNodeWithText(FAQ_ROW).performScrollTo().fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
             runOnUiThread {
                 open()
@@ -635,6 +660,15 @@ class SettingsScreenTest {
             waitForIdle()
             assertEquals(listOf(HomeRoute, SettingsRoute, FaqRoute), backStack.toList())
             onNodeWithText("Kapan kuota harian reset?").assertExists()
+
+            val back = onNodeWithContentDescription("Kembali").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            runOnUiThread {
+                back()
+                back()
+            }
+            waitForIdle()
+            assertEquals(listOf<NavKey>(HomeRoute, SettingsRoute), backStack.toList())
+            onNodeWithText(FAQ_ROW).assertExists()
         }
     }
 

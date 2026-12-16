@@ -106,6 +106,7 @@ class OnboardingScreenTest {
 
     private fun ComposeUiTest.next() {
         onNodeWithText(NEXT).performClick()
+        mainClock.advanceTimeBy(400) // past the double-tap pause, so the next tap counts
         waitForIdle()
     }
 
@@ -148,9 +149,9 @@ class OnboardingScreenTest {
         runComposeUiTest {
             show(username = "")
             assertPage(DISCLOSURES_TITLE)
-            onNodeWithText("Username kamu", substring = true).assertDoesNotExist()
+            onNodeWithText("@", substring = true).assertDoesNotExist()
             onNodeWithText(USERNAME_BODY).assertDoesNotExist()
-            onNodeWithText(CHAT_MODERATION).performScrollTo().assertIsDisplayed()
+            listOf(ACCOUNT_LOSS, ACCOUNT_SEPARATION, CHAT_MODERATION).forEach { onNodeWithText(it).performScrollTo().assertIsDisplayed() }
         }
 
     @Test
@@ -255,6 +256,9 @@ class OnboardingScreenTest {
             onRoot().performTouchInput { swipeRight() }
             waitForIdle()
             assertPage(NEARBY)
+            onRoot().performTouchInput { swipeRight() }
+            waitForIdle()
+            assertPage(USERNAME_TITLE)
             assertEquals(0, finished)
         }
 

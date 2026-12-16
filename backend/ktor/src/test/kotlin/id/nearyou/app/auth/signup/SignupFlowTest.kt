@@ -676,6 +676,14 @@ class SignupFlowTest : StringSpec({
                 }
             response.status shouldBe HttpStatusCode.Created
             referralTicketCount() shouldBe 0
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("SELECT username FROM users").use { ps ->
+                    ps.executeQuery().use { rs ->
+                        rs.next() shouldBe true
+                        response.body<SignupTokenPairResponse>().username shouldBe rs.getString("username")
+                    }
+                }
+            }
         }
     }
 

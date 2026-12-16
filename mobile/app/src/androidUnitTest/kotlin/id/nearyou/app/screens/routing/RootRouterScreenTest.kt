@@ -1,17 +1,25 @@
 package id.nearyou.app.screens.routing
 
 import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.appeal.AppealSession
@@ -64,6 +72,8 @@ import org.robolectric.annotation.Config
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 
 // HomeScreen now hosts NearbyTimelineScreen (mobile-nearby-timeline-screen): its top-bar title
@@ -319,9 +329,9 @@ class RootRouterScreenTest {
         }
     }
 
-    // A back stack restored after the store was emptied: the disclosures still show, and it can be finished.
+    // A back stack restored after the store was emptied: no username, and it can still be finished.
     @Test
-    fun restoredOnboarding_withNothingStored_showsTheDisclosures() {
+    fun restoredOnboarding_withNothingStored_canBeFinished() {
         installKoin(FakeAuthFlow(authenticated = true))
         runComposeUiTest {
             hostRouter(OnboardingRoute)
@@ -480,20 +490,68 @@ class RootRouterScreenTest {
     // mobile-onboarding § "Going back just after the account was created".
     @Test
     fun backFromTheAgeGate_afterTheSessionWasStored_opensConsent() {
-        val authFlow = FakeAuthFlow(authenticated = false)
+        val authFlow = FakeAuthFlow(outcome = SignInOutcome.NoAccount("g-id"), authenticated = false)
         val onboardingStore = InMemoryOnboardingStore("kopi_senja")
         installKoin(authFlow, consentSnapshotStore = InMemoryConsentSnapshotStore(), onboardingStore = onboardingStore)
-        KoinPlatformTools.defaultContext().get().get<PendingSignupIdentity>().set("g-id")
+        val pendingReturn = KoinPlatformTools.defaultContext().get().get<PendingReturnDestination>()
+        pendingReturn.capture(HomeRoute)
         runComposeUiTest {
-            hostRouter(GuestHomeRoute, SignInRoute)
+            hostRouter(SignInRoute)
             waitForText(SIGNIN_MARKER)
-            runOnUiThread { liveBackStack.add(AgeGateRoute) }
+            onNodeWithText(SIGNIN_MARKER).performClick()
             waitForText(AGE_GATE_MARKER)
             authFlow.authenticated = true
             runOnUiThread { liveBackStack.removeLastOrNull() }
             waitForBackStack(ConsentRoute)
         }
         assertEquals("kopi_senja", onboardingStore.username)
+        assertFalse(pendingReturn.wasInvoluntary())
+    }
+
+    // mobile-auth-signin § "a new account does not inherit the destination", through the real age gate.
+    @Test
+    fun signUpAfterAnExpiry_opensConsentAndForgetsTheOldDestination() {
+        installKoin(FakeAuthFlow(outcome = SignInOutcome.NoAccount("g-id")), consentSnapshotStore = InMemoryConsentSnapshotStore())
+        val pendingReturn = KoinPlatformTools.defaultContext().get().get<PendingReturnDestination>()
+        pendingReturn.capture(SettingsRoute)
+        runComposeUiTest {
+            hostRouter(SignInRoute)
+            waitForText(SIGNIN_MARKER)
+            onNodeWithText(SIGNIN_MARKER).performClick()
+            waitForText(AGE_GATE_MARKER)
+            onNodeWithText("Pilih tanggal lahir").performClick()
+            onNodeWithContentDescription("Switch to text input mode").performClick()
+            onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("01151995")
+            onNodeWithText("Lanjut").performClick()
+            onNodeWithText("Buat akun").performClick()
+            waitForBackStack(ConsentRoute)
+        }
+        assertNull(pendingReturn.peek())
+        assertFalse(pendingReturn.wasInvoluntary())
+    }
+
+    // mobile-auth-signin § "Recreating the screen during a sign-in does not interrupt it": a sign-in stores its
+    // session seconds before it finishes. A new key rebuilds the host while its ViewModels live on, like a rotation.
+    @Test
+    fun recreationDuringASignIn_letsItFinish() {
+        val authFlow = FakeAuthFlow(authenticated = false, gate = CompletableDeferred())
+        installKoin(authFlow, consentSnapshotStore = InMemoryConsentSnapshotStore())
+        var recreations by mutableStateOf(0)
+        runComposeUiTest {
+            setContent { KoinContext { key(recreations) { TestNavHost(SignInRoute, onBackStack = { liveBackStack = it }) } } }
+            waitForText(SIGNIN_MARKER)
+            onNodeWithText(SIGNIN_MARKER).performClick()
+            waitUntil(timeoutMillis = 5_000) { authFlow.signInInvocationCount == 1 }
+            authFlow.authenticated = true
+            val before = liveBackStack
+            recreations++
+            waitForIdle()
+            assertNotSame(before, liveBackStack)
+            assertEquals(listOf<NavKey>(SignInRoute), backStack)
+            authFlow.gate!!.complete(Unit)
+            waitForBackStack(HomeRoute)
+        }
+        assertEquals(1, authFlow.signInInvocationCount)
     }
 
     // mobile-guest-browse § "The guest home never shows for a stored session": the app was killed after the

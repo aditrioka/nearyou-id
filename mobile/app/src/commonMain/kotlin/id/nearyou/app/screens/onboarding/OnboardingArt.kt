@@ -67,8 +67,9 @@ private fun PostMarker(
     content: Color,
     modifier: Modifier,
 ) {
+    val iconSize = if (size < 28.dp) 14.dp else 16.dp
     Box(modifier = modifier.size(size).background(container, CircleShape), contentAlignment = Alignment.Center) {
-        Icon(painterResource(Res.drawable.ic_mode_comment), contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
+        Icon(painterResource(Res.drawable.ic_mode_comment), contentDescription = null, tint = content, modifier = Modifier.size(iconSize))
     }
 }
 

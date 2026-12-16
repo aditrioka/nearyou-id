@@ -133,6 +133,7 @@ class RootRouterFlowIosTest {
             assertEquals(listOf<NavKey>(OnboardingRoute), backStack)
             listOf("Lihat yang terjadi di sekitarmu", "Lokasimu tetap samar", "Ngobrol langsung 1:1").forEach { title ->
                 onNodeWithText("Lanjut").performClick()
+                mainClock.advanceTimeBy(400) // past the double-tap pause, so the next tap counts
                 waitForIdle()
                 onNodeWithText(title).assertIsDisplayed()
             }
