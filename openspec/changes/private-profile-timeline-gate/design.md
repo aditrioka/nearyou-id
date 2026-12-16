@@ -72,7 +72,7 @@ Cursor pages behave the same way.
 - **No index is needed.** The follow lookup uses `follows_follower_idx`. Global still walks `posts_timeline_cursor_idx` and skips hidden rows. Nearby still uses the location index.
 - **Cost of hidden rows.** Global reads past each hidden post, as it does for blocked authors. At 90 % private this is about ten rows read per row listed.
 
-**Already slow today, not caused by this change:** with parallel workers turned off, the current Nearby query picks the same nested loop and takes more than 5 s on this data, with or without the gate. PostGIS estimates 5 rows for a radius that holds 100,000, so the planner cannot tell join orders apart. The fix changes how the radius filter is written, which `nearby-timeline` pins, so it belongs in its own change. Staging has far too few posts for this to show.
+**Already slow today, not caused by this change:** with parallel workers turned off, the current Nearby query picks the same nested loop and takes more than 5 s on this data, with or without the gate. PostGIS estimates 5 rows for a radius that holds 100,000, so the planner cannot tell join orders apart. The fix changes how the radius filter is written, which `nearby-timeline` pins, so it belongs in its own change ([#717](https://github.com/aditrioka/nearyou-id/issues/717)). Staging has far too few posts for this to show.
 
 ### D4. Every other read that can return a private author's post
 
@@ -98,7 +98,7 @@ Deleting an account keeps the `users` row as a tombstone and removes its follows
 - **Public account:** its posts stay in the feeds as "Akun Dihapus", as today.
 - **Private account:** nobody follows it any more, so its posts leave Nearby and Global for everyone. This is stricter than today, where they are shown to everyone.
 
-**Known limit.** The gate reads the stored subscription. If the deleted account's Premium ends later, the formula stops applying once the 72-hour window is over, and the posts then appear anonymized, as they do today from the first minute. Closing this would mean deciding at deletion time what happens to a private account's posts. That is a product question about deletion, not about timelines.
+**Known limit** ([#718](https://github.com/aditrioka/nearyou-id/issues/718)). Subscription events still update a deleted account (`SubscriptionEventRepository.applyStatus` matches by id only). If its Premium ends later, the formula stops applying once the 72-hour window is over, and the posts then appear anonymized, as they do today from the first minute. Closing this would mean deciding at deletion time what happens to a private account's posts. That is a product question about deletion, not about timelines, so the issue puts it to the operator.
 
 ## Standards conformance
 
