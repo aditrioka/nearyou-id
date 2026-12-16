@@ -83,6 +83,8 @@ Premium users may replace the auto-generated username with a custom handle via S
 - Free: public only, Nearby 20km fixed
 - Premium: private optional (opt-in), Nearby 10/20/50/100 km
 
+**What a private profile hides:** the user's posts are listed only to themselves and their followers, in Nearby, Global, the profile post list, other people's liked lists, search and the guest feed. Anyone can follow a private profile; there is no approval step. Name, username, bio and counts stay visible, and so does a post that is opened directly or shared in a chat.
+
 ### Suspension vs Ban
 
 All admin actions:
@@ -163,7 +165,7 @@ Posts from followed users, chronological.
 
 ### Global Timeline
 
-Posts from all of Indonesia, chronological, no location filter; city name shown under each username.
+Posts from all of Indonesia, chronological, no location filter; city name shown under each username. Posts by private profiles appear only to their followers (§ Privacy Tiers).
 
 - No province/island filter; no ranking/algorithm in the early phase
 - Global is the entry point; Nearby and Following are home
@@ -171,7 +173,7 @@ Posts from all of Indonesia, chronological, no location filter; city name shown 
 
 **Status (2026-04):** authenticated `GET /api/v1/timeline/global` shipped via `global-timeline-with-region-polygons` (V11 schema + trigger, V12 552-row OSM polygon seed) — chronological feed with per-post `city_name` populated by the `posts_set_city_tg` trigger.
 
-**Status (2026-12):** guest read-only access and its caps shipped via `guest-global-browse`. Posts by authors with a private profile are hidden from guests. Device attestation for guest sessions is deferred ([#714](https://github.com/aditrioka/nearyou-id/issues/714)).
+**Status (2026-12):** guest read-only access and its caps shipped via `guest-global-browse`. Posts by authors with a private profile are hidden from guests, who follow nobody. Device attestation for guest sessions is deferred ([#714](https://github.com/aditrioka/nearyou-id/issues/714)).
 
 ### Polygon-Based Reverse Geocoding
 
@@ -199,6 +201,7 @@ Runs once at post creation; result stored as `city_name`.
 
 - Cursor-based pagination, 20-50 posts/page; **cursor format**: base64-encoded `{created_at_microsec}:{post_id}` tuple, stable secondary sort by `post_id`
 - PostGIS `ST_DWithin` + GIST index on `display_location` (Nearby only; Global and Following skip the spatial filter)
+- Private profiles: Nearby and Global leave out a private author's posts unless the viewer follows them (§ Privacy Tiers); the page is filled with the next posts, so it is not shorter
 - Scroll limit: two layers, soft per-session + hard rolling per-hour (Business Model, `01-Business.md`)
 
 > Composite indexes, cursor SQL pattern, Global timeline query, Redis session tracking: `05-Implementation.md`.

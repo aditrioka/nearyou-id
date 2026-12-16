@@ -43,6 +43,9 @@ class JdbcPostsFollowingRepository(
         // oracle (a banned user would see own posts where a normal user sees none).
         // Do not "complete the trio".
         //
+        // No private gate either: the IN below returns only followed authors, and a follow is what
+        // lifts the Nearby/Global gate, so the clause could never remove a row.
+        //
         // Shape differences from Nearby:
         //  - FROM visible_posts joined against the viewer's `follows` set via IN.
         //  - No ST_DWithin / ST_Distance — no radius, no distance projection.
