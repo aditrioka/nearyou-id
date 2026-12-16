@@ -10,9 +10,10 @@ class JdbcPostsTimelineRepository(
     private val dataSource: DataSource,
 ) : PostsTimelineRepository {
     @AllowRawPostsRead(
-        "own-content self-arm (shadow-ban-feed-self-visibility): the raw posts/users reads are " +
-            "scoped to author_id = :viewer so a shadow-banned author keeps seeing their own posts " +
-            "in Nearby; every other viewer's rows come from the visible_posts arm",
+        "own-content self-arm (shadow-ban-feed-self-visibility): the raw posts read is scoped to " +
+            "author_id = :viewer so a shadow-banned author keeps seeing their own posts in Nearby; " +
+            "every other row comes from the visible_posts arm. Both arms join raw `users` for the " +
+            "author identity, shadow-ban-safe because visible_posts already excludes those authors",
     )
     override fun nearby(
         viewerId: UUID,

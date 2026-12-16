@@ -899,7 +899,7 @@ SELECT p.id,
                  u.display_name AS author_display_name, p.content,
                  p.display_location, p.city_name, p.image_id, p.created_at,
                  (u.hide_distance_opt_in AND u.subscription_status IN ('premium_active', 'premium_billing_retry')) AS author_hides_distance
-            FROM visible_posts p          -- auto-hide + soft-delete + author shadow-ban/delete via the V20 view
+            FROM visible_posts p          -- auto-hide + soft-delete + author shadow-ban via the V28 view
             JOIN users u ON u.id = p.author_id   -- raw users: a tombstoned author renders 'Akun Dihapus'; shadow-ban-safe (visible_posts already excluded shadow-banned authors; account-deletion-tombstone)
            WHERE p.author_id <> :viewer_id               -- disjoint from the self arm (UNION ALL stays duplicate-free)
              AND ST_DWithin(p.display_location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography, :radius_m)
@@ -958,7 +958,7 @@ SELECT p.id,
        (pl.user_id IS NOT NULL) AS liked_by_viewer,
        c.n AS reply_count,
        (SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id) AS edited_at   -- POST_EDITED_AT_SQL
-  FROM visible_posts p          -- auto-hide + soft-delete + author shadow-ban/delete via the V20 view
+  FROM visible_posts p          -- auto-hide + soft-delete + author shadow-ban via the V28 view
   JOIN users u ON u.id = p.author_id   -- raw users: a tombstoned author renders 'Akun Dihapus'; shadow-ban-safe (visible_posts already excluded shadow-banned authors; account-deletion-tombstone)
   LEFT JOIN post_likes pl ON pl.post_id = p.id AND pl.user_id = :viewer_id
   LEFT JOIN LATERAL (

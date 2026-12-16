@@ -17,8 +17,7 @@ interface PostsGlobalRepository {
      * V11 `posts_set_city_tg` trigger. Keyset on `(created_at DESC, id DESC)`.
      *
      * [TimelineRow.distanceMeters] is always `0.0` (no geo reference point); the HTTP route
-     * MUST NOT surface `distance_m` in the response — Global is chronological-over-every-
-     * visible-author, not geographic.
+     * MUST NOT surface `distance_m` in the response — Global is chronological, not geographic.
      */
     fun global(
         viewerId: UUID,
@@ -32,9 +31,10 @@ class JdbcPostsGlobalRepository(
     private val dataSource: DataSource,
 ) : PostsGlobalRepository {
     @AllowRawPostsRead(
-        "own-content self-arm (shadow-ban-feed-self-visibility): the raw posts/users reads are " +
-            "scoped to author_id = :viewer so a shadow-banned author keeps seeing their own posts " +
-            "in Global; every other viewer's rows come from the visible_posts arm",
+        "own-content self-arm (shadow-ban-feed-self-visibility): the raw posts read is scoped to " +
+            "author_id = :viewer so a shadow-banned author keeps seeing their own posts in Global; " +
+            "every other row comes from the visible_posts arm. Both arms join raw `users` for the " +
+            "author identity, shadow-ban-safe because visible_posts already excludes those authors",
     )
     override fun global(
         viewerId: UUID,
