@@ -13,7 +13,7 @@ package id.nearyou.app.screens.routing
  *
  * **Lifecycle (design Decision 4):** [peek] is a **non-clearing** read so an in-screen retryable
  * error (network/5xx) can resubmit with the same identity. [clear] is called on every **terminal**
- * transition OUT of the age-gate flow (Success → Home, AccountExists → SignIn, absent-identity
+ * transition OUT of the age-gate flow (Success → Consent, AccountExists → SignIn, absent-identity
  * re-route → SignIn) so the verified token does not linger in memory past the flow. Because the
  * holder is in-memory only, it does NOT survive process death — which is what makes a restored
  * back stack on `AgeGateRoute` re-route to sign-in (the process-death contract).

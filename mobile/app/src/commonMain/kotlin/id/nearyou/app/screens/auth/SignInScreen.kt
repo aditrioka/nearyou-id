@@ -143,8 +143,9 @@ fun SignInScreen(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    // Scrolled content must not pass under the back arrow.
-                    .padding(top = if (onBack != null) 48.dp else 0.dp)
+                    // Scrolled content must not pass under the back arrow. The same space below keeps the content
+                    // centred, so it does not jump when the arrow goes away as the screen leaves.
+                    .padding(vertical = if (onBack != null) 48.dp else 0.dp)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

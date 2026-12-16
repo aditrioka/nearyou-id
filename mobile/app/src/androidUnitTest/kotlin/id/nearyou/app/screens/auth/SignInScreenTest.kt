@@ -1,6 +1,9 @@
 package id.nearyou.app.screens.auth
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -356,6 +359,22 @@ class SignInScreenTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText(FAQ) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText(FAQ).performClick()
             assertEquals(1, opened)
+        }
+    }
+
+    // Popping this screen takes the arrow away while it is still fading out.
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-mdpi")
+    fun contentStaysInPlace_whenTheBackArrowGoesAway() {
+        installKoin(SignInOutcome.Cancelled)
+        var back by mutableStateOf<(() -> Unit)?>({})
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { SignInScreen(onSignedIn = {}, onNoAccount = {}, onBack = back) } } }
+            val before = onNodeWithText(CTA_GOOGLE).fetchSemanticsNode().positionInRoot
+            back = null
+            waitForIdle()
+            onNodeWithContentDescription("Kembali").assertDoesNotExist()
+            assertEquals(before, onNodeWithText(CTA_GOOGLE).fetchSemanticsNode().positionInRoot)
         }
     }
 

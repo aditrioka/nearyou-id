@@ -18,7 +18,7 @@ A new account lands on Home without ever learning its username, and without the 
 
 **Docs and mockups**
 
-- `docs/02`, `docs/03`, `docs/06` describe the flow as built. Frames 10–12 get corrected text, frames 13 and 16 get the new link and row, and two frames are added (username page, FAQ).
+- `docs/02`, `docs/03`, `docs/06` describe the flow as built. `docs/03` and `docs/08` state what happens to the account when the Apple ID is deleted. Frames 10–12 get corrected text, frames 13 and 16 get the new link and row, and two frames are added (username page, FAQ).
 
 ## Capabilities
 
@@ -33,7 +33,7 @@ A new account lands on Home without ever learning its username, and without the 
 - `referral-ticket-creation`: its description of the `201` body includes `username`.
 - `mobile-age-gate`: the sign-up success path remembers the pending onboarding.
 - `mobile-analytics-consent`: the consent screen's exit and the launch re-gate lead to onboarding while it is pending.
-- `mobile-auth-signin`: launch routing checks for pending onboarding after the consent check; the sign-in screen links to the FAQ.
+- `mobile-auth-signin`: launch routing checks for pending onboarding after the consent check; the sign-in screen links to the FAQ, hands over to launch routing when the user goes back from an age gate that has already stored a session, and forgets an expired session's destination when an account is created.
 - `mobile-settings`: a "Pertanyaan umum" row under LAINNYA.
 - `mobile-guest-browse`: a stored session found on the guest home also goes through the onboarding check.
 - `mobile-fcm-token-registration`: the sign-up path in its list of routes is brought up to date.
