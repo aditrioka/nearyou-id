@@ -2,7 +2,7 @@
 
 ### Requirement: The app has a "Pertanyaan umum" page that works without a session
 
-The app SHALL provide `FaqScreen` (`screens/faq/`), mapped from the `@Serializable` parameterless `FaqRoute` (registered in `AppNavSerialization.kt`). It is a pushed screen with its own `Scaffold`, a top bar titled "Pertanyaan umum", and a back control that returns to the screen it was opened from. The page is static: it MUST NOT call any API or read the session.
+The app SHALL provide `FaqScreen` (`screens/faq/`), mapped from the `@Serializable` parameterless `FaqRoute` (registered in `AppNavSerialization.kt`). It is a pushed screen with its own `Scaffold`, a top bar titled "Pertanyaan umum", and a back control that returns to the screen it was opened from. Both the push and the pop SHALL act only while their own screen is on top, so a double tap can neither stack two pages nor remove the entry below. The page is static: it MUST NOT call any API or read the session.
 
 It SHALL show these five entries in this order, each question as a semantic heading with its answer always visible:
 
@@ -29,6 +29,12 @@ The page opens from the sign-in screen (`mobile-auth-signin` § "SignInScreen re
 - **WHEN** the page is shown and the user goes back
 - **THEN** no request is sent AND the sign-in screen is shown
 
+#### Scenario: Double tap on the back control
+
+- **GIVEN** the back stack `[SignInRoute, FaqRoute]`
+- **WHEN** the back control is activated twice in quick succession
+- **THEN** the back stack is `[SignInRoute]`
+
 #### Scenario: Opened from Pengaturan
 
 - **GIVEN** the back stack `[HomeRoute, SettingsRoute, FaqRoute]`
@@ -43,4 +49,4 @@ The page opens from the sign-in screen (`mobile-auth-signin` § "SignInScreen re
 #### Scenario: Both themes
 
 - **WHEN** the page is rendered in light and in dark
-- **THEN** it renders without error AND the source contains no colour literal
+- **THEN** questions and answers take the theme's own text colours AND the source contains no colour literal

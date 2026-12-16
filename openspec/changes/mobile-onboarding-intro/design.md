@@ -45,7 +45,7 @@ Decided by the operator on 2026-12-16, all as recommended.
 | 6 | Location hint (#204) | On slide 1 |
 | 7 | Mockup text | Corrected on slides 1, 2 and 3 |
 
-The five FAQ question headings were not part of those decisions. They are derived copy, flagged for the operator in the PR.
+The five FAQ question headings were not part of those decisions. They are derived copy; the operator has seen them.
 
 ## Decisions
 
@@ -59,13 +59,13 @@ The five FAQ question headings were not part of those decisions. They are derive
 
 `OnboardingStore` holds one nullable string: the username of the new account while its onboarding is pending. It is synchronous like `ConsentSnapshotStore`, because the route is chosen inside a navigation callback. Android uses `SharedPreferences`, iOS uses `NSUserDefaults`.
 
-`AuthRepository.startSession` is the only place that starts a session, so it is the only place that writes the flag: sign-up stores the new username, sign-in removes whatever is there. The write happens before the tokens are stored, as with the consent mirror, so a process death in between cannot leave a session without its flag, or with another account's. No account id needs to be stored beside it.
+`AuthRepository.startSession` is the only place in a release build that starts a session, so it is the only place that writes the flag: sign-up stores the new username, sign-in removes whatever is there. The two debug test-login activities store tokens themselves, so they remove it too. The write is on disk before the tokens are stored (`commit()`, as with the consent mirror), so a process death in between cannot leave a session without its flag, or with another account's. No account id needs to be stored beside it.
 
 *Alternative:* key the flag by the token's `sub`, so the same account would resume after a sign-out. Rejected: decision 2 says a sign-in does not show onboarding.
 
 ### D3. One helper decides between Home and onboarding
 
-The consent screen's exit and the cold start both open `OnboardingRoute` when the flag is set and `HomeRoute` otherwise, through one function in `AppEntryProvider.kt`. `RootRouterScreen` keeps its callbacks and stays unaware of onboarding. A sign-in keeps going straight to the restored destination, because it has just removed the flag.
+The consent screen's exit and the cold start both open `OnboardingRoute` when the flag is set and `HomeRoute` otherwise, through one function in `AppEntryProvider.kt`. Consent comes first when both are missing. `RootRouterScreen` keeps its callbacks and stays unaware of onboarding. A sign-in keeps going straight to the restored destination, because it has just removed the flag.
 
 ### D4. `username` is optional for the client
 
@@ -77,7 +77,9 @@ The onboarding screen's only state is the pager position, which is saveable. The
 
 ### D6. Back goes to the previous page
 
-A `NavigationBackHandler` (already on the classpath through Navigation 3, and the API `docs/11` § 2.3 asks for) is enabled from page 1 on. On the username page it is off and `OnboardingRoute` is the only entry, so back leaves the app and onboarding stays pending. This is the first use of the handler in the app.
+A `NavigationBackHandler` (already on the classpath through Navigation 3, and the API `docs/11` § 2.3 asks for) is enabled from page 1 on. On the username page it is off and `OnboardingRoute` is the only entry, so back leaves the app and onboarding stays pending. This is the first use of the handler in the app. `docs/11` § 2.3 names `NavigationEventHandler`, the lower-level API of the same library, so this PR adds `NavigationBackHandler` to that line.
+
+The button, "Lewati" and back act on the page that has settled, not on the one being animated to. A double tap on "Lanjut" therefore asks for the same next page twice instead of skipping one or reaching "Mulai".
 
 ### D7. Reduced motion needs no app code
 
@@ -86,6 +88,14 @@ Page changes use `animateScrollToPage`. Compose scales animations by the system 
 ### D8. Mockup changes
 
 The board stays the visual reference, so it is edited in the same PR: the text of frames 10–12 as decided, their dots moved above the button (they would otherwise slide away with the page), their captions, the FAQ link in frame 13, the FAQ row in frame 16, and two new frames for the username page and the FAQ.
+
+### D9. VoiceOver gets its own page announcement
+
+Compose on iOS ignores `paneTitle`, so a page change would be silent there. A small `expect`/`actual` posts `UIAccessibilityPageScrolledNotification` with the new page's title on iOS and does nothing on Android, where the pane title is announced by the system.
+
+### D10. The FAQ link cannot disturb a sign-in
+
+The sign-in result navigates only while `SignInRoute` is on top. The link is therefore disabled while a sign-in is in flight, like the appeal entry. The sign-in column also becomes scrollable, because its new last item would be cut off on a small screen with large text.
 
 ### Standards conformance
 
@@ -98,10 +108,18 @@ Navigation 3 with serializable parameterless keys (`docs/11` § 2.3), an interfa
 - **Longer sign-up.** One mandatory page plus slides that take one tap to skip. → Decided by the operator.
 - **Disclosure text goes stale** if recovery or encryption changes. → The same strings serve the onboarding page and the FAQ, so one edit fixes both.
 
+## Verification scope
+
+The standing rule for the staging push is Android only on devices. For this change the coordinating session also asked for the iOS simulator: Reduce Motion, VoiceOver's notification, the edge-back gesture beside a pager, and a relaunch during onboarding behave differently per platform and have no other check.
+
 ## Migration Plan
 
 The backend field is additive. The staging deploy happens on merge, before any new app build is installed. An older app ignores the field, and a new app on an older backend shows the page without the username. Rollback is a plain revert.
 
 ## Open Questions
 
-None.
+The review found three texts that say something untrue. The operator has been asked; the first two are built with the corrected text meanwhile.
+
+1. **Slide 2.** "Yang tampil hanya …" is true of the app's screens only. The text now says "Yang terlihat di aplikasi hanya …".
+2. **Account loss.** Nothing is deleted when the Google or Apple account is lost. "akun NearYouID ikut hilang" became "kamu tidak bisa masuk lagi ke akun NearYouID".
+3. **Composer and edit-profile notes.** Both say the location is blurred by ±5 km. That wording is pinned by `mobile-post-creation` and was an operator decision, so it stays unless the operator changes it.

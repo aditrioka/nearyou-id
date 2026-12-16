@@ -8,7 +8,7 @@ The app SHALL remember a pending onboarding on the device in `OnboardingStore` (
 
 - A successful sign-up SHALL write the `username` of the `201` body, or an empty string when the body has none.
 - A successful sign-in SHALL remove whatever is stored.
-- Both SHALL happen before the new `TokenPair` is persisted.
+- Both SHALL be durable before the new `TokenPair` is persisted (on Android: a synchronous `commit()`), so a process death in between can neither lose a new account's onboarding nor show it another account's username.
 - Finishing onboarding SHALL remove it.
 
 While onboarding is pending, the app SHALL open `OnboardingRoute` in the two places where it would otherwise open `HomeRoute` after the consent check: when the consent screen is done, and at a cold start with a session and a consent snapshot. A missing consent snapshot still comes first. The store MUST NOT hold a token, a user id, or a location, and the username MUST NOT be placed on `OnboardingRoute`.
@@ -33,12 +33,13 @@ Onboarding therefore does not appear for an existing account, after an app updat
 
 - **WHEN** a sign-up answers `201`
 - **THEN** `OnboardingStore` already holds the username at the moment `TokenStore.write` is called
+- **AND** on Android the preferences file on disk holds it as soon as the store's write returns
 
 #### Scenario: A sign-in does not show onboarding
 
-- **GIVEN** a pending onboarding left on the device by another account
-- **WHEN** a sign-in succeeds
-- **THEN** nothing is pending any more AND the app opens Home
+- **GIVEN** a pending onboarding left on the device by another account, or by a session that ended during onboarding
+- **WHEN** a sign-in succeeds with no captured return destination
+- **THEN** nothing is pending any more at the moment `TokenStore.write` is called AND the app opens Home
 
 #### Scenario: A refused sign-up leaves nothing pending
 
@@ -62,6 +63,12 @@ Onboarding therefore does not appear for an existing account, after an app updat
 - **WHEN** the app starts
 - **THEN** it opens `ConsentRoute`, and saving consent opens `OnboardingRoute`
 
+#### Scenario: Cold start without a session while onboarding is pending
+
+- **GIVEN** no stored session and a pending onboarding
+- **WHEN** the app starts
+- **THEN** it opens the guest home, not `OnboardingRoute`
+
 #### Scenario: Cold start after onboarding is finished
 
 - **GIVEN** a stored session, a consent snapshot, and no pending onboarding
@@ -73,6 +80,7 @@ Onboarding therefore does not appear for an existing account, after an app updat
 - **GIVEN** a username written to the platform store
 - **WHEN** a new store instance reads it
 - **THEN** it returns the same username, and returns nothing after the value is removed
+- **AND** an empty username reads back as empty, not as nothing
 
 #### Scenario: The route is serializable and never captured
 
@@ -86,12 +94,12 @@ The first page SHALL show, with all text from Compose Multiplatform Resources:
 
 - the heading "Username kamu: @{username}" and below it "Kamu bisa mengubah username nanti dengan berlangganan Premium." (`docs/03-UX-Design.md` § Username Auto-Generate);
 - the heading "Yang perlu kamu tahu" with three disclosures:
-  1. "Akun NearYouID terikat ke akun Google atau Apple yang kamu pakai. Kalau akses ke akun itu hilang, akun NearYouID ikut hilang dan tidak bisa dipulihkan lewat email, nomor HP, atau kata sandi."
+  1. "Akun NearYouID terikat ke akun Google atau Apple yang kamu pakai. Kalau akses ke akun itu hilang, kamu tidak bisa masuk lagi ke akun NearYouID, dan aksesnya tidak bisa dipulihkan lewat email, nomor HP, atau kata sandi."
   2. `account_separation_disclosure`, the string the sign-in screen already shows;
   3. "Chat tidak dienkripsi end-to-end. Admin bisa membacanya untuk keperluan moderasi."
 - one button, "Lanjut".
 
-The page MUST NOT offer "Lewati", an editable username, or a link to the paywall. When the stored username is empty, the page SHALL leave out the username heading and the sentence below it and still show the disclosures.
+The page MUST NOT offer "Lewati", an editable username, or a link to the paywall. When no username is stored, or it is empty, the page SHALL leave out the username heading and the sentence below it and still show the disclosures.
 
 #### Scenario: Username and disclosures are shown
 
@@ -102,11 +110,11 @@ The page MUST NOT offer "Lewati", an editable username, or a link to the paywall
 #### Scenario: The page cannot be skipped
 
 - **WHEN** the username page is shown
-- **THEN** there is no "Lewati", no text field, and no page dots
+- **THEN** there is no "Lewati", no text field, and no page dots AND "Lanjut" is the only control that can be activated
 
 #### Scenario: Unknown username
 
-- **GIVEN** a pending onboarding with an empty username
+- **GIVEN** an onboarding whose stored username is empty or missing
 - **WHEN** the screen opens
 - **THEN** no text containing "Username kamu" or "@" is shown AND the three disclosures are shown
 
@@ -117,7 +125,7 @@ After the username page the screen SHALL show three slides, matching mockup fram
 | Slide | Title | Body |
 |---|---|---|
 | 1 | "Lihat yang terjadi di sekitarmu" | "Baca postingan yang dibuat di sekitar lokasimu. NearYouID menampilkan post berdasarkan lokasi saat post dibuat, bukan lokasi terkini penulis." |
-| 2 | "Lokasimu tetap samar" | "Lokasi pastimu tidak pernah dibagikan ke pengguna lain. Yang tampil hanya nama kota dan jarak perkiraan, paling dekat 5 km." |
+| 2 | "Lokasimu tetap samar" | "Lokasi pastimu tidak pernah dibagikan ke pengguna lain. Yang terlihat di aplikasi hanya nama kota dan jarak perkiraan, paling dekat 5 km." |
 | 3 | "Ngobrol langsung 1:1" | "Lihat postingan menarik? Kirim pesan ke penulisnya. Postingannya ikut terlampir di chat." |
 
 The second sentence of slide 1 is the one-time hint of `docs/03-UX-Design.md` § UX Copy Strategy ([#204](https://github.com/aditrioka/nearyou-id/issues/204)). Being on the first slide, it is on screen before "Lewati" can be used.
@@ -134,9 +142,14 @@ Slides 1 and 2 SHALL show "Lewati" at the top end and the button "Lanjut". Slide
 - **WHEN** slides 1, 2 and 3 are shown in turn
 - **THEN** slides 1 and 2 show "Lewati" and "Lanjut" AND slide 3 shows "Mulai" and no "Lewati"
 
+#### Scenario: No blur distance and no radius claim
+
+- **WHEN** inspecting the onboarding strings in `strings.xml`
+- **THEN** the only distance they state is 5 km, as the smallest distance shown AND none contains "±", "disamarkan" or "radius"
+
 ### Requirement: Moving through onboarding
 
-- "Lanjut" SHALL open the next page. Swiping SHALL move one page in either direction.
+- "Lanjut" SHALL open the next page. Tapping it again before that page has settled SHALL NOT skip a page or finish onboarding. Swiping SHALL move one page in either direction.
 - "Lewati" and "Mulai" SHALL finish onboarding: the app removes the pending username and replaces the back stack with `HomeRoute`. A second tap while the screen is leaving MUST have no further effect.
 - System back SHALL open the previous page. On the username page it SHALL leave the app without finishing onboarding.
 - The current page SHALL survive a configuration change and a process restart that restores the saved back stack. A new start of the app begins at the username page.
@@ -153,10 +166,17 @@ Slides 1 and 2 SHALL show "Lewati" at the top end and the button "Lanjut". Slide
 - **WHEN** the user taps "Lewati"
 - **THEN** `HomeRoute` is the only entry on the back stack AND nothing is pending
 
-#### Scenario: Double tap on the last button
+#### Scenario: Two quick taps advance one page
 
-- **WHEN** the user taps "Mulai" twice in quick succession
-- **THEN** onboarding finishes once AND the back stack holds one `HomeRoute`
+- **GIVEN** the username page or slide 2
+- **WHEN** the user taps "Lanjut" twice before the next page has settled
+- **THEN** the next page is shown AND onboarding is still pending
+
+#### Scenario: A late tap does nothing
+
+- **GIVEN** onboarding has finished AND the user has opened another screen from Home
+- **WHEN** a second tap on "Mulai" or "Lewati" from the leaving screen arrives
+- **THEN** the back stack is unchanged
 
 #### Scenario: Back returns to the previous page
 
@@ -168,7 +188,7 @@ Slides 1 and 2 SHALL show "Lewati" at the top end and the button "Lanjut". Slide
 
 - **GIVEN** the username page
 - **WHEN** the user goes back
-- **THEN** the screen does not handle the gesture AND onboarding is still pending
+- **THEN** the gesture reaches the handler below the screen (the system's, which leaves the app) AND onboarding is still pending
 
 #### Scenario: Swiping
 
@@ -185,7 +205,7 @@ Slides 1 and 2 SHALL show "Lewati" at the top end and the button "Lanjut". Slide
 ### Requirement: Onboarding stays usable on small screens, with large text, and with a screen reader
 
 - Page content SHALL scroll vertically when it does not fit, while the button stays visible below it.
-- Page titles SHALL be semantic headings, and moving to another page SHALL be announced to a screen reader with that page's title.
+- Page titles SHALL be semantic headings, and moving to another page SHALL be announced to a screen reader with that page's title ("Yang perlu kamu tahu" for a first page without a username). Android announces the screen's pane title; iOS needs an explicit VoiceOver notification, because Compose does not pass the pane title on.
 - The pictures, including the sample chat on slide 3, SHALL be hidden from screen readers. The dots SHALL be read as "Slide {n} dari 3".
 - The screen SHALL use `NearYouTheme` tokens in light and dark.
 - With the system setting for reduced motion on, page changes SHALL happen without a slide animation.
@@ -194,7 +214,13 @@ Slides 1 and 2 SHALL show "Lewati" at the top end and the button "Lanjut". Slide
 
 - **GIVEN** a 320 × 568 dp window at font scale 2
 - **WHEN** the username page is shown
-- **THEN** the button is displayed AND the third disclosure can be reached by scrolling
+- **THEN** the content is taller than its area, the button is fully displayed AND the third disclosure can be reached by scrolling
+
+#### Scenario: The longest username fits
+
+- **GIVEN** a 60-character username in a 320 dp wide window at font scale 2
+- **WHEN** the username page is shown
+- **THEN** the whole username is shown over several lines, not cut off
 
 #### Scenario: Page titles are announced
 
@@ -203,10 +229,16 @@ Slides 1 and 2 SHALL show "Lewati" at the top end and the button "Lanjut". Slide
 
 #### Scenario: Pictures are silent
 
-- **WHEN** slide 3 is shown
-- **THEN** the sample chat text is absent from the semantics tree AND the dots read "Slide 3 dari 3"
+- **WHEN** slides 1, 2 and 3 are shown in turn
+- **THEN** neither "min. 5 km" nor the sample chat text is in the semantics tree AND the dots read "Slide 1 dari 3", "Slide 2 dari 3" and "Slide 3 dari 3"
+
+#### Scenario: Reduced motion
+
+- **GIVEN** animator duration scale 0 on Android, or Reduce Motion on iOS
+- **WHEN** the user taps "Lanjut" on a device
+- **THEN** the next page appears without sliding in (a device check)
 
 #### Scenario: Both themes
 
 - **WHEN** every page is rendered in light and in dark
-- **THEN** it renders without error AND the source contains no colour literal
+- **THEN** its title and body take the theme's own text colours AND the source contains no colour literal

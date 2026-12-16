@@ -34,11 +34,13 @@ A new account lands on Home without ever learning its username, and without the 
 - `mobile-analytics-consent`: the consent screen's exit and the launch re-gate lead to onboarding while it is pending.
 - `mobile-auth-signin`: launch routing checks for pending onboarding after the consent check; the sign-in screen links to the FAQ.
 - `mobile-settings`: a "Pertanyaan umum" row under LAINNYA.
+- `mobile-guest-browse`: a stored session found on the guest home also goes through the onboarding check.
+- `mobile-fcm-token-registration`: the sign-up path in its list of routes is brought up to date.
 
 ## Impact
 
 - **Backend:** `auth/signup/SignupRoutes.kt` (one response field). `SignupService` already returns the username.
 - **Mobile:** new `data/onboarding/`, `screens/onboarding/`, `screens/faq/`; the routing files, `AuthApiClient`, `AuthRepository`, `SignInScreen`, `SettingsScreen`, the Koin modules, one small store per platform, strings and icons in `:shared:resources`.
-- **Security and privacy:** the username is public data and goes only to the account that just signed up, over the same response as its tokens. It is stored on the device until onboarding ends. No token, id or location is stored.
+- **Security and privacy:** the username is public data and goes only to the account that just signed up, over the same response as its tokens. It is stored on the device until onboarding ends or someone signs in, and is shown only in the session of the sign-up that stored it. No token, id or location is stored.
 - **Dependencies, secrets, infrastructure:** none.
 - **Out of scope:** analytics events, showing onboarding to existing accounts, and the privacy policy page on the website.
