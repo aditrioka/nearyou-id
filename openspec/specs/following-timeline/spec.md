@@ -40,7 +40,7 @@ As of V7, the query SHALL additionally `LEFT JOIN post_likes pl ON pl.post_id = 
 
 As of V8, the query SHALL additionally include a `LEFT JOIN LATERAL (SELECT COUNT(*) AS n FROM post_replies pr JOIN visible_users vu ON vu.id = pr.author_id WHERE pr.post_id = p.id AND pr.deleted_at IS NULL) c ON TRUE` and project `c.n AS reply_count` into the result set. The LATERAL sub-scalar evaluates to exactly one row per primary-query row — the join MUST NOT fan out rows, MUST NOT alter `COUNT(*)` over the result, MUST NOT appear in the `ORDER BY`, and MUST NOT appear in the keyset predicate. The counter MUST JOIN `visible_users` on the reply's `author_id` so shadow-banned repliers do NOT inflate the counter (shadow-ban parity with `likes/count` and with the Nearby-timeline counter). The counter MUST filter `pr.deleted_at IS NULL` so tombstoned replies do NOT inflate the counter. The counter MUST NOT apply viewer-block exclusion on `pr.author_id` — a per-viewer count would leak block state, the same privacy tradeoff documented for `likes/count` in V7 and for the Nearby-timeline counter in V8.
 
-As of `mobile-timeline-card-redesign`, the query SHALL additionally `JOIN visible_users u ON u.id = p.author_id` (the shadow-ban-safe view — NEVER raw `users`) and project `u.username AS author_username, u.display_name AS author_display_name` into the result set. The join is a PK-equality INNER JOIN and MUST NOT change the result row set (`visible_posts` already excludes posts whose author is shadow-banned or deleted); it MUST NOT appear in the `ORDER BY` or the keyset predicate. The mobile Following surface consumes these identity fields as of `mobile-following-timeline-screen` (the live `FollowingTimelineScreen`); all three timeline responses share one DTO shape, so that change shipped with no backend follow-up.
+As of `mobile-timeline-card-redesign`, the query SHALL additionally `JOIN users u ON u.id = p.author_id` (raw `users`, as in Nearby and Global since `account-deletion-tombstone`; shadow-ban-safe because `visible_posts` already excludes shadow-banned authors) and project `u.username AS author_username, u.display_name AS author_display_name` into the result set. The join is a PK-equality INNER JOIN and MUST NOT change the result row set (every post has exactly one `users` row); it MUST NOT appear in the `ORDER BY` or the keyset predicate. The mobile Following surface consumes these identity fields as of `mobile-following-timeline-screen` (the live `FollowingTimelineScreen`); all three timeline responses share one DTO shape, so that change shipped with no backend follow-up.
 
 Both `user_blocks` NOT-IN subqueries (on the primary `FROM visible_posts` clause) MUST remain present simultaneously so `BlockExclusionJoinRule` continues to pass on the updated query literal. The V7 `LEFT JOIN post_likes` MUST remain unchanged.
 
@@ -82,11 +82,11 @@ Both `user_blocks` NOT-IN subqueries (on the primary `FROM visible_posts` clause
 
 #### Scenario: Author-identity JOIN does not alter row count
 - **WHEN** 20 eligible followed-author posts exist for the caller
-- **THEN** the query returns exactly 20 rows after adding `JOIN visible_users u ON u.id = p.author_id`
+- **THEN** the query returns exactly 20 rows after adding `JOIN users u ON u.id = p.author_id`
 
-#### Scenario: Identity is sourced via visible_users, never raw users
+#### Scenario: Identity is sourced via raw users on top of visible_posts
 - **WHEN** inspecting the Following SQL literal in `JdbcPostsFollowingRepository`
-- **THEN** the author-identity join references `visible_users` (NOT a raw `users` table reference)
+- **THEN** the author-identity join references `users` AND the posts come from `visible_posts`, never raw `posts`
 
 ### Requirement: Keyset pagination on (created_at DESC, id DESC)
 
@@ -153,7 +153,7 @@ The `liked_by_viewer` field MUST be a JSON Boolean and MUST be present on EVERY 
 
 The `reply_count` field (added in V8) MUST be a JSON integer ≥ 0 and MUST be present on EVERY post in the response (never omitted, never null). It MUST equal the count of `post_replies` rows for the post where the reply's author is shadow-ban-visible (`JOIN visible_users`) AND the reply is not soft-deleted (`deleted_at IS NULL`). Viewer-block exclusion is DELIBERATELY NOT applied to this counter (privacy tradeoff; per-viewer count would leak block state). The value is derived from the `LEFT JOIN LATERAL` sub-scalar in the canonical query.
 
-The `authorUsername` and `authorDisplayName` fields (added by `mobile-timeline-card-redesign`) MUST be JSON strings present on EVERY post in the response (never omitted, never null — the V2 columns are NOT NULL). Their wire names are declared EXPLICITLY as bare camelCase `authorUsername` / `authorDisplayName` (no `@SerialName`), following the shipped identity-field precedent (`authorUserId`; `username`/`displayName` in `UserProfileRoutes.kt`) — NOT snake_case. They MUST equal the post author's `visible_users.username` / `visible_users.display_name` values.
+The `authorUsername` and `authorDisplayName` fields (added by `mobile-timeline-card-redesign`) MUST be JSON strings present on EVERY post in the response (never omitted, never null — the V2 columns are NOT NULL). Their wire names are declared EXPLICITLY as bare camelCase `authorUsername` / `authorDisplayName` (no `@SerialName`), following the shipped identity-field precedent (`authorUserId`; `username`/`displayName` in `UserProfileRoutes.kt`) — NOT snake_case. They MUST equal the post author's `users.username` / `users.display_name` values.
 
 #### Scenario: No distance field under either casing
 - **WHEN** a post appears in the response
@@ -350,4 +350,13 @@ The value SHALL come from the shared scalar fragment `POST_EDITED_AT_SQL` (`(SEL
 
 - **WHEN** the shared `POST_EDITED_AT_SQL` fragment is planned alone for one outer row inside a rolled-back transaction with `enable_seqscan = off`
 - **THEN** the plan reads `post_edits` through `post_edits_post_id_idx` or `post_edits_temporal_idx` AND contains no `Seq Scan on post_edits`
+
+### Requirement: Following carries no private gate (deliberate)
+
+Nearby and Global hide an effectively private author's posts from viewers who do not follow the author. The Following query MUST NOT carry that gate. Its `author_id IN (SELECT followee_id FROM follows WHERE follower_id = :viewer)` filter already returns only authors the viewer follows, and a follow is exactly what lifts the gate, so the clause could never remove a row.
+
+#### Scenario: A private author appears in Following only while followed
+- **GIVEN** an effectively private author A with a visible post
+- **WHEN** V requests Following before following A, after following A, and after unfollowing A
+- **THEN** A's post appears only in the second response
 

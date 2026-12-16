@@ -76,7 +76,7 @@ Cursor pages behave the same way.
 
 ### D4. Every other read that can return a private author's post
 
-Decision for all rows below: **no gate in this change** (operator confirmation pending, see Open Questions).
+Decision for all rows below: **no gate**. The operator confirmed this on 2026-12-16: post detail and sharing in chat stay available to anyone who already has the post.
 
 | Read | What a non-follower can get | Why it stays open |
 |---|---|---|
@@ -120,4 +120,4 @@ No migration, secret or flag. The rule applies from the first request after depl
 
 ## Open Questions
 
-1. Does the operator confirm D4, above all that post detail and chat cards stay open to a non-follower who already holds the post's id?
+None. The operator confirmed D4 on 2026-12-16.

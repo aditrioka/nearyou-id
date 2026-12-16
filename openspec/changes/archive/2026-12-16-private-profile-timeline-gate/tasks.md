@@ -1,6 +1,6 @@
 ## 1. Before code
 
-- [ ] 1.1 Operator confirms `design.md` D4 (reads that stay open)
+- [x] 1.1 Operator confirms `design.md` D4 (reads that stay open): confirmed 2026-12-16
 - [x] 1.2 Tests first: `TimelinePrivateAuthorGateTest` fails on the unchanged queries in every gate case and passes in the cases that must not change
 
 ## 2. Backend
@@ -32,11 +32,11 @@ All in `TimelinePrivateAuthorGateTest` (database) on both timelines unless anoth
 - [x] 5.1 `docs/05`: § Effective private, § Follows rules, the canonical Nearby and Global queries, a line at Following
 - [x] 5.2 `docs/02`: § Privacy Tiers and § Shared Timeline Mechanics
 - [x] 5.3 `docs/06`: one line at § Account Deletion for private accounts
-- [ ] 5.4 At archive, correct the Purpose text of `private-profile` ("Signed-in timelines … stay unhidden")
+- [x] 5.4 At archive, correct the Purpose text of `private-profile` ("Signed-in timelines … stay unhidden") and of `account-hard-delete-worker` (private accounts leave the feeds)
 
 ## 6. Verify and ship
 
 - [x] 6.1 Local gate on fresh containers (docs/13 §5)
 - [x] 6.2 Four-lens review; fixes applied; the review line is in the PR body
 - [x] 6.3 Local end-to-end run on Android against a local backend: non-follower, follower and author on Nearby and Global, with before/after images
-- [ ] 6.4 After 1.1: archive on the same PR; the merge waits for green CI and the operator
+- [x] 6.4 After 1.1: archive on the same PR; the merge waits for green CI and the operator
