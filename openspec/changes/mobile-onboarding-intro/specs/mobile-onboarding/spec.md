@@ -211,7 +211,7 @@ Slides 1 and 2 SHALL show "Lewati" at the top end and the button "Lanjut". Slide
 ### Requirement: Onboarding stays usable on small screens, with large text, and with a screen reader
 
 - Page content SHALL scroll vertically when it does not fit, while the button stays visible below it.
-- A slide SHALL leave out its picture when the picture and the text do not fit together, so the text is in view without scrolling on a phone in landscape.
+- A slide SHALL leave out its picture when the picture and the text do not fit together, so the picture never pushes the text out of view, as it would on a phone in landscape or with large text.
 - Page titles SHALL be semantic headings, and moving to another page SHALL be announced to a screen reader with that page's title ("Yang perlu kamu tahu" for a first page without a username). Android announces the screen's pane title; iOS needs an explicit VoiceOver notification, because Compose does not pass the pane title on.
 - The pictures, including the sample chat on slide 3, SHALL be hidden from screen readers. The dots SHALL be read as "Slide {n} dari 3".
 - The screen SHALL use `NearYouTheme` tokens in light and dark.
@@ -234,6 +234,12 @@ Slides 1 and 2 SHALL show "Lewati" at the top end and the button "Lanjut". Slide
 - **GIVEN** an 891 × 411 dp landscape window at the default font scale
 - **WHEN** slides 1, 2 and 3 are shown in turn
 - **THEN** each title and body is displayed without scrolling AND no picture is drawn
+
+#### Scenario: Large text leaves out a picture that does not fit
+
+- **GIVEN** a 402 × 778 dp Android window at font scale 1.8, where the sample chat of slide 3 grows with the text
+- **WHEN** slides 1, 2 and 3 are shown in turn
+- **THEN** each title and body is displayed without scrolling AND the sample chat is not drawn AND the picture of slide 2, which still fits, is drawn
 
 #### Scenario: The longest username fits
 

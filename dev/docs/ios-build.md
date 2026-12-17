@@ -132,6 +132,14 @@ must declare its entries before App Store submission
   cd iosApp && pod install   # re-bootstraps resources
   ```
 
+- **Sign-in on the simulator ends at once with "Sesi kamu berakhir".** The app was built with
+  `CODE_SIGNING_ALLOWED=NO`. It starts, but it has no keychain entitlement, so the session cannot
+  be stored (`SecureTokenStore: keychain write failed, OSStatus=-34018` in the log). To sign in,
+  build with an ad-hoc signature instead of `CODE_SIGNING_ALLOWED=NO`:
+  ```bash
+  CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=
+  ```
+
 - **Need to skip the Gradle bootstrap** (e.g. JVM unavailable in a CI lane and resources are
   already generated): set `NEARYOU_SKIP_COMPOSE_RESOURCE_BOOTSTRAP=1` before `pod install`.
   You are then responsible for ensuring `build/compose/cocoapods/compose-resources/` is

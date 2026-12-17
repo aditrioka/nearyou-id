@@ -35,7 +35,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -44,6 +45,7 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -84,9 +86,7 @@ private enum class Slide(val title: StringResource, val body: StringResource, va
     CHAT(Res.string.onboarding_chat_title, Res.string.onboarding_chat_body, { ChatArt() }),
 }
 
-// A slide's picture with the page's padding, and its text at the normal font size (one title line, three body lines).
-private val SLIDE_ART_HEIGHT = 252.dp
-private val SLIDE_TEXT_HEIGHT = 130.dp
+private val PAGE_PADDING = 16.dp
 
 /**
  * Shown once after a sign-up (`mobile-onboarding`, mockup frames 23 and 10–12): page 0 is the username page with the
@@ -147,28 +147,31 @@ fun OnboardingScreen(
                 .safeDrawingPadding()
                 .semantics { paneTitle = title },
     ) {
-        Box(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp)) {
-            if (slide != null && !isLast) {
-                TextButton(onClick = onFinish, modifier = Modifier.align(Alignment.CenterEnd)) {
-                    Text(text = stringResource(Res.string.onboarding_skip))
-                }
+        // "Lewati" always takes its height, so a page does not move when it appears. Hidden, it is neither drawn nor read.
+        val canSkip = slide != null && !isLast
+        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            TextButton(
+                onClick = onFinish,
+                enabled = canSkip,
+                modifier = Modifier.align(Alignment.CenterEnd).then(if (canSkip) Modifier else Modifier.alpha(0f).clearAndSetSemantics { }),
+            ) {
+                Text(text = stringResource(Res.string.onboarding_skip))
             }
         }
         HorizontalPager(state = pagerState, modifier = Modifier.weight(1f).fillMaxWidth()) { index ->
             val pageSlide = Slide.entries.getOrNull(index - 1)
             BoxWithConstraints {
-                // Landscape or large text: the picture would push the slide's text out of view, so it is left out.
-                val artFits = maxHeight >= SLIDE_ART_HEIGHT + SLIDE_TEXT_HEIGHT * LocalDensity.current.fontScale
+                val height = maxHeight - PAGE_PADDING * 2
                 Column(
                     modifier =
                         Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = if (pageSlide == null) 24.dp else 28.dp, vertical = 16.dp),
+                            .padding(horizontal = if (pageSlide == null) 24.dp else 28.dp, vertical = PAGE_PADDING),
                     horizontalAlignment = if (pageSlide == null) Alignment.Start else Alignment.CenterHorizontally,
                     verticalArrangement = if (pageSlide == null) Arrangement.Top else Arrangement.Center,
                 ) {
-                    if (pageSlide == null) UsernamePage(username) else SlidePage(pageSlide, artFits)
+                    if (pageSlide == null) UsernamePage(username) else SlidePage(pageSlide, height)
                 }
             }
         }
@@ -250,27 +253,47 @@ private fun Disclosure(
     }
 }
 
+/** [slide]'s picture above its text, or only the text when [height] cannot hold both (landscape, large text). */
 @Composable
-private fun ColumnScope.SlidePage(
+private fun SlidePage(
     slide: Slide,
-    artFits: Boolean,
+    height: Dp,
 ) {
-    if (artFits) Box(modifier = Modifier.clearAndSetSemantics { }) { slide.art() }
-    Text(
-        text = stringResource(slide.title),
-        style = MaterialTheme.typography.headlineSmall,
-        fontWeight = FontWeight.ExtraBold,
-        color = MaterialTheme.colorScheme.onBackground,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.padding(top = 28.dp).semantics { heading() },
-    )
-    Text(
-        text = stringResource(slide.body),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.padding(top = 10.dp).widthIn(max = 480.dp),
-    )
+    Layout(
+        content = {
+            Box(modifier = Modifier.clearAndSetSemantics { }) { slide.art() }
+            SlideText(slide)
+        },
+    ) { measurables, constraints ->
+        val (picture, words) = measurables.map { it.measure(constraints) }
+        val fits = picture.height + words.height <= height.roundToPx()
+        val top = if (fits) picture.height else 0
+        layout(constraints.maxWidth, top + words.height) {
+            if (fits) picture.place((constraints.maxWidth - picture.width) / 2, 0)
+            words.place((constraints.maxWidth - words.width) / 2, top)
+        }
+    }
+}
+
+@Composable
+private fun SlideText(slide: Slide) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = stringResource(slide.title),
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 28.dp).semantics { heading() },
+        )
+        Text(
+            text = stringResource(slide.body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 10.dp).widthIn(max = 480.dp),
+        )
+    }
 }
 
 @Composable

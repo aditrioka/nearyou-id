@@ -345,9 +345,13 @@ class OnboardingScreenTest {
 
     /** The unmerged tree still holds the cleared nodes; the merged tree is what a screen reader gets. */
     private fun ComposeUiTest.assertDrawnButNotRead(text: String) {
-        onAllNodes(hasText(text), useUnmergedTree = true).assertCountEquals(1)
+        assertTrue(isDrawn(text), "$text is not drawn")
         onAllNodes(hasText(text)).assertCountEquals(0)
     }
+
+    /** A picture that does not fit is measured but not placed, so it is still in the unmerged tree. */
+    private fun ComposeUiTest.isDrawn(text: String) =
+        onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().any { it.layoutInfo.isPlaced }
 
     @Test
     fun lightTheme_usesTheThemesTextColours() = assertTextColours(darkTheme = false)
@@ -389,18 +393,33 @@ class OnboardingScreenTest {
     @Test
     @Config(qualifiers = "w891dp-h411dp-land-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun landscape_showsEachSlidesTextInsteadOfThePicture() =
-        runComposeUiTest {
-            show()
-            listOf(NEARBY to NEARBY_BODY, LOCATION to LOCATION_BODY, CHAT to CHAT_BODY).forEach { (title, body) ->
-                next()
-                val area = onNode(VERTICAL_SCROLL).fetchSemanticsNode()
-                assertEquals(0f, area.config[SemanticsProperties.VerticalScrollAxisRange].maxValue(), "$title needs no scrolling")
-                onNodeWithText(title).assertIsDisplayed()
-                onNodeWithText(body).assertIsDisplayed()
-                listOf(ART_DISTANCE, ART_CHAT).forEach { onNodeWithText(it, useUnmergedTree = true).assertDoesNotExist() }
-            }
+    fun landscape_showsEachSlidesTextInsteadOfThePicture() = assertSlidesNeedNoScrolling(fontScale = 1f, drawn = emptyList())
+
+    // The sample chat grows with the text and no longer fits above it; slide 2's picture still does.
+    @Test
+    @Config(qualifiers = "w402dp-h778dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun largeText_leavesOutOnlyThePictureThatDoesNotFit() = assertSlidesNeedNoScrolling(fontScale = 1.8f, drawn = listOf(ART_DISTANCE))
+
+    private fun assertSlidesNeedNoScrolling(
+        fontScale: Float,
+        drawn: List<String>,
+    ) = runComposeUiTest {
+        show(fontScale = fontScale)
+        val seen = mutableSetOf<String>()
+        val heights = mutableSetOf<Int>()
+        listOf(NEARBY to NEARBY_BODY, LOCATION to LOCATION_BODY, CHAT to CHAT_BODY).forEach { (title, body) ->
+            next()
+            val area = onNode(VERTICAL_SCROLL).fetchSemanticsNode()
+            assertEquals(0f, area.config[SemanticsProperties.VerticalScrollAxisRange].maxValue(), "$title needs no scrolling")
+            onNodeWithText(title).assertIsDisplayed()
+            onNodeWithText(body).assertIsDisplayed()
+            seen += listOf(ART_DISTANCE, ART_CHAT).filter { isDrawn(it) }
+            heights += area.size.height
         }
+        assertEquals(drawn, seen.toList())
+        assertEquals(1, heights.size, "the page area changes its height: $heights")
+    }
 
     @Test
     @Config(qualifiers = "w320dp-h568dp-mdpi")
