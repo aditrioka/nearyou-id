@@ -47,7 +47,7 @@ Alternative: send the finished text ("7km"). Rejected, because it would put disp
 
 ### D3. The test lists what is allowed
 
-The test compares each post object with the full list of allowed keys instead of searching for forbidden ones. It runs on the raw JSON of Nearby, Following and Global, and covers another author's post and the viewer's own. A new field then needs a deliberate change to the list. The distance is checked below 5 km and above it.
+The tests compare each post object with the full list of allowed keys instead of searching for forbidden ones. The three existing service tests already do this for a plain post by another author, on the raw JSON. They get the new list, and the same check for the viewer's own post (Nearby, Global) and for a post with the optional fields. A new field then needs a deliberate change to the list. The distance is checked below 5 km and above it.
 
 ### D4. Creating a post still returns the author's own input
 
@@ -55,7 +55,7 @@ The test compares each post object with the full list of allowed keys instead of
 
 - The response goes only to the author and repeats the request, so nobody learns anything new.
 - `post-creation` pins the exact set of keys, and the app ignores both.
-- It is not a read of a post. No later request returns these values.
+- It is not a read of a post. No other post response returns these values; only the author's own data export does (D5).
 
 ### D5. Other responses
 
@@ -78,7 +78,7 @@ Checked in the code; none needs a change.
 The two options are in `proposal.md`. Checked in the code:
 
 - `NearbyPostDto` and `FollowingPostDto` in the app declare both coordinates without a default, so a response without them cannot be decoded, and the tab shows its load error.
-- `GlobalPostDto` has allowed them to be missing since `profile-post-tabs`.
+- `GlobalPostDto` has allowed them to be missing since #629 (2026-12-09). In an older build Global fails the same way.
 - The app ignores unknown keys, so a new build works with a server that still sends them.
 - A forced update is planned (`force_update_min_version` in `docs/05`) but not built, so an old build cannot ask the user to update.
 

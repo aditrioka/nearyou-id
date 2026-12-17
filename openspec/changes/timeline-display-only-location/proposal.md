@@ -14,7 +14,7 @@ No migration, no new route, no new string, no visual change.
 
 ### Rollout: one decision for the operator
 
-App builds installed before this change require both coordinates in Nearby and Following. Without them those two tabs show the load error until the app is updated. Global, the profile lists and everything else keep working. The app has no forced-update prompt yet. It is pre-launch, and staging has only test users.
+App builds installed before this change require both coordinates in Nearby and Following. Without them those two tabs show the load error until the app is updated. Global keeps working in builds from 2026-12-09 or later (#629); older builds lose it too. The profile lists and everything else keep working. The app has no forced-update prompt yet. It is pre-launch, and staging has only test users.
 
 - **A. Stop sending the fields at once and reinstall the test builds (recommended).** One PR, done.
 - **B. Two steps.** Ship the mobile half first, replace the test builds, then remove the fields in a second PR. No build breaks, but the fields stay until the second PR.
@@ -42,5 +42,5 @@ None.
 - **Backend:** `TimelineRoutes`, `NearbyTimelineService`, `ProfilePostsRoutes`, `TimelineRow` and its four repositories. Mostly deletions.
 - **Mobile:** three DTOs and their test fixtures. No screen changes.
 - **Admin:** none. It does not use these responses.
-- **Docs:** `docs/05` (the three timeline queries, § Distance Floor), `docs/01` (distance rendering).
+- **Docs:** `docs/05` (the three timeline queries, § Query Rules, § Distance Floor), `docs/01` (distance rendering).
 - **Unchanged:** `POST /api/v1/posts` still returns the author's own input (`design.md` D4), and the data export still contains the user's own locations.
