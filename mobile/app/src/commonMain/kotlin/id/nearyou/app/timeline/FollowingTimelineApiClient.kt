@@ -18,10 +18,10 @@ import kotlin.coroutines.cancellation.CancellationException
  * spatial filter** — carries **NO `distanceM`**. The field names are regenerated from the shipped DTO,
  * NOT from any spec's snake_case JSON example (the casing-drift trap that bit Nearby):
  *  - bare camelCase (no `@SerialName`): `id`, `authorUserId`, `authorUsername`, `authorDisplayName`,
- *    `content`, `latitude`, `longitude`, `createdAt`;
+ *    `content`, `createdAt`;
  *  - `@SerialName` snake_case for exactly three: `city_name`, `liked_by_viewer`, `reply_count`.
  *
- * `latitude`/`longitude` are NOT rendered as raw coordinates; there is NO distance on this surface (no
+ * There are NO coordinates and NO distance on this surface (`timeline-display-only-location`; no
  * `DistanceRenderer`). `authorUserId` is a UUID and MUST NOT be rendered (PII discipline).
  * `authorUsername` / `authorDisplayName` (added to this endpoint by `mobile-timeline-card-redesign` for
  * exactly this consumer) are the author DISPLAY identity the card renders — required non-null (NOT NULL
@@ -34,8 +34,6 @@ data class FollowingPostDto(
     val authorUsername: String,
     val authorDisplayName: String,
     val content: String,
-    val latitude: Double,
-    val longitude: Double,
     @SerialName("city_name") val cityName: String,
     val createdAt: String,
     @SerialName("liked_by_viewer") val likedByViewer: Boolean,

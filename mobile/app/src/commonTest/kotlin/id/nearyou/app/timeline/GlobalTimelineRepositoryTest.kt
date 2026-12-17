@@ -23,7 +23,7 @@ private val JSON_HEADERS = headersOf("Content-Type", "application/json")
 
 private fun postJson(id: String): String =
     """{"id":"$id","authorUserId":"a-$id","authorUsername":"dewi.kuliner","authorDisplayName":"Dewi Lestari",""" +
-        """"content":"c","latitude":-6.2,"longitude":106.8,""" +
+        """"content":"c",""" +
         """"city_name":"Jakarta","createdAt":"2026-05-31T10:00:00Z","liked_by_viewer":false,"reply_count":0}"""
 
 /**

@@ -85,7 +85,7 @@ private const val RETRY = "Coba lagi"
  * by `GlobalTimelineUiStateTest`; this suite verifies the six states (Global has NO location gate),
  * the initial-load-skeleton vs refresh-keeps-content split (design D3), pull-to-refresh from content AND
  * the empty state, renders no distance, tolerates an empty `city_name`, and leaks no author id /
- * coordinates / distance. The `FakeGlobalTimelineFlow` is synchronous.
+ * distance. The `FakeGlobalTimelineFlow` is synchronous.
  *
  * `@Suppress("DEPRECATION")` + `KoinContext`: see `SignInScreenTest` for the multi-test startKoin cycle.
  */
@@ -349,10 +349,10 @@ class GlobalTimelineScreenTest {
         }
     }
 
-    // author_user_id (a UUID), raw coordinates, AND any distance string are NEVER rendered — while
+    // author_user_id (a UUID) AND any distance string are NEVER rendered — while
     // the author DISPLAY identity (mobile-timeline-card-redesign) IS rendered by the shared card.
     @Test
-    fun noAuthorIdCoordinatesNorDistance_inRenderedTree_whileDisplayIdentityIs() {
+    fun noAuthorIdNorDistance_inRenderedTree_whileDisplayIdentityIs() {
         installKoin(
             GlobalTimelineOutcome.Loaded(
                 listOf(
@@ -361,8 +361,6 @@ class GlobalTimelineScreenTest {
                         authorUserId = "11111111-1111-1111-1111-111111111111",
                         authorUsername = "dewi.kuliner",
                         authorDisplayName = "Dewi Lestari",
-                        latitude = -6.21,
-                        longitude = 106.85,
                     ),
                 ),
                 null,
@@ -376,8 +374,6 @@ class GlobalTimelineScreenTest {
             onNodeWithText("Dewi Lestari").assertExists()
             onNodeWithText("@dewi.kuliner").assertExists()
             onNodeWithText("11111111-1111-1111-1111-111111111111", substring = true).assertDoesNotExist()
-            onNodeWithText("-6.21", substring = true).assertDoesNotExist()
-            onNodeWithText("106.85", substring = true).assertDoesNotExist()
             // No distance is rendered (no "km" suffix); Global has no DistanceRenderer call.
             onNodeWithText("km", substring = true).assertDoesNotExist()
         }
@@ -413,10 +409,7 @@ class GlobalTimelineScreenTest {
             assertEquals("Medan", tapped?.cityName)
             assertEquals("dewi.kuliner", tapped?.authorUsername)
             assertEquals("Dewi Lestari", tapped?.authorDisplayName)
-            // No coordinates / author UUID in the payload — GlobalTimelinePost drops the DTO's lat/long
-            // (fakeGlobalPost defaults -6.21 / 106.85) and the UUID; asserted per the spec scenario.
-            assertFalse(tapped.toString().contains("-6.21"), "no latitude in the onOpenPost payload")
-            assertFalse(tapped.toString().contains("106.85"), "no longitude in the onOpenPost payload")
+            // No author UUID in the payload.
             assertFalse(tapped.toString().contains("11111111-1111"), "no author UUID in the onOpenPost payload")
         }
     }

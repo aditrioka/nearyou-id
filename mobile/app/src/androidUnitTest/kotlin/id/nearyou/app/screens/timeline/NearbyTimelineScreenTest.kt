@@ -94,7 +94,7 @@ private const val HOME_PLACEHOLDER_TITLE = "NearYouID" // home_placeholder_title
  * by `NearbyTimelineUiStateTest`; this suite verifies the composable renders the canonical strings for
  * each of the six states, the initial-load skeleton vs the refresh-keeps-content split (design D3),
  * pull-to-refresh from the content AND the empty state, consumes the shared `DistanceRenderer`, tolerates
- * an empty `city_name`, leaks no author id / coordinates, and that `HomeScreen` hosts it.
+ * an empty `city_name`, leaks no author id, and that `HomeScreen` hosts it.
  *
  * `@Suppress("DEPRECATION")` + `KoinContext`: see `SignInScreenTest` for why this is retained for the
  * multi-test JVM startKoin/stopKoin cycle. `waitUntil` polls the gate+fake settling per
@@ -398,10 +398,10 @@ class NearbyTimelineScreenTest {
         }
     }
 
-    // author_user_id (a UUID) and raw coordinates are NEVER in the rendered tree (PII discipline) —
+    // author_user_id (a UUID) is NEVER in the rendered tree (PII discipline) —
     // while the author DISPLAY identity (mobile-timeline-card-redesign) IS rendered by the shared card.
     @Test
-    fun noAuthorIdNorRawCoordinates_inRenderedTree_whileDisplayIdentityIs() {
+    fun noAuthorId_inRenderedTree_whileDisplayIdentityIs() {
         installKoin(
             NearbyTimelineOutcome.Loaded(
                 listOf(
@@ -410,8 +410,6 @@ class NearbyTimelineScreenTest {
                         authorUserId = "11111111-1111-1111-1111-111111111111",
                         authorUsername = "raka.jkt",
                         authorDisplayName = "Raka Pratama",
-                        latitude = -6.21,
-                        longitude = 106.85,
                     ),
                 ),
                 null,
@@ -425,8 +423,6 @@ class NearbyTimelineScreenTest {
             onNodeWithText("Raka Pratama").assertExists()
             onNodeWithText("@raka.jkt").assertExists()
             onNodeWithText("11111111-1111-1111-1111-111111111111", substring = true).assertDoesNotExist()
-            onNodeWithText("-6.21", substring = true).assertDoesNotExist()
-            onNodeWithText("106.85", substring = true).assertDoesNotExist()
         }
     }
 
@@ -474,10 +470,7 @@ class NearbyTimelineScreenTest {
             assertEquals("Bandung", tapped?.cityName)
             assertEquals("raka.jkt", tapped?.authorUsername)
             assertEquals("Raka Pratama", tapped?.authorDisplayName)
-            // No coordinates / author UUID in the payload — NearbyTimelinePost drops the DTO's lat/long
-            // (fakeNearbyPost defaults -6.21 / 106.85) and the UUID; asserted per the spec scenario.
-            assertFalse(tapped.toString().contains("-6.21"), "no latitude in the onOpenPost payload")
-            assertFalse(tapped.toString().contains("106.85"), "no longitude in the onOpenPost payload")
+            // No author UUID in the payload.
             assertFalse(tapped.toString().contains("11111111-1111"), "no author UUID in the onOpenPost payload")
         }
     }

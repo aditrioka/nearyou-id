@@ -13,6 +13,7 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -26,7 +27,7 @@ private val JSON_HEADERS = headersOf("Content-Type", "application/json")
  *  Global has no spatial filter — carries NO `distanceM`. NOT the spec's stale snake_case example. */
 private const val MIXED_CASE_BODY =
     """{"posts":[{"id":"p1","authorUserId":"a-1","authorUsername":"dewi.kuliner","authorDisplayName":"Dewi Lestari",""" +
-        """"content":"halo","latitude":-6.21,"longitude":106.85,""" +
+        """"content":"halo",""" +
         """"city_name":"Jakarta","createdAt":"2026-05-31T10:00:00Z","liked_by_viewer":true,""" +
         """"reply_count":3}],"nextCursor":"tok"}"""
 
@@ -126,20 +127,6 @@ class GlobalTimelineApiClientTest {
             assertFalse(req.url.parameters.contains("radius_m"), "Global load-more has no spatial filter: no radius_m")
         }
 
-    @Test
-    fun `a post without coordinates decodes with null coordinates`() =
-        runTest {
-            // The profile post lists (profile-post-lists) reuse GlobalPostDto and omit latitude / longitude.
-            val body =
-                """{"posts":[{"id":"p1","authorUserId":"a-1","authorUsername":"dewi.kuliner","authorDisplayName":"Dewi",""" +
-                    """"content":"halo","city_name":"","createdAt":"2026-05-31T10:00:00Z","liked_by_viewer":false,""" +
-                    """"reply_count":0}]}"""
-            val api = GlobalTimelineApiClient(client { respond(body, HttpStatusCode.OK, JSON_HEADERS) })
-            val post = assertIsSuccess(api.fetchGlobal(sessionId = "s")).posts.single()
-            assertNull(post.latitude)
-            assertNull(post.longitude)
-        }
-
     // timeline-card-edited-badge: the bare camelCase `editedAt` decodes when present; an absent key is null.
     @Test
     fun `editedAt decodes when present and is null when absent`() =
@@ -165,14 +152,35 @@ class GlobalTimelineApiClientTest {
             assertEquals("dewi.kuliner", post.authorUsername)
             assertEquals("Dewi Lestari", post.authorDisplayName)
             assertEquals("halo", post.content)
-            assertEquals(-6.21, post.latitude)
-            assertEquals(106.85, post.longitude)
             assertEquals("Jakarta", post.cityName)
             assertEquals("2026-05-31T10:00:00Z", post.createdAt)
             assertTrue(post.likedByViewer)
             assertEquals(3, post.replyCount)
             assertEquals("tok", body.nextCursor)
             assertNull(body.upsell, "absent upsell tolerated → null")
+        }
+
+    @Test
+    fun `a body that still carries coordinates parses and the DTO declares none`() =
+        runTest {
+            // timeline-display-only-location: an older server may still send them.
+            val body = MIXED_CASE_BODY.replace(""""content":"halo",""", """"content":"halo","latitude":-6.21,"longitude":106.85,""")
+            val api = GlobalTimelineApiClient(client { respond(body, HttpStatusCode.OK, JSON_HEADERS) })
+            val post = assertIsSuccess(api.fetchGlobal(sessionId = "s")).posts.single()
+            assertEquals(
+                setOf(
+                    "id",
+                    "authorUserId",
+                    "authorUsername",
+                    "authorDisplayName",
+                    "content",
+                    "city_name",
+                    "createdAt",
+                    "liked_by_viewer",
+                    "reply_count",
+                ),
+                Json.encodeToJsonElement(GlobalPostDto.serializer(), post).jsonObject.keys,
+            )
         }
 
     @Test
@@ -198,7 +206,7 @@ class GlobalTimelineApiClientTest {
         runTest {
             val body =
                 """{"posts":[{"id":"p1","authorUserId":"a","authorUsername":"u","authorDisplayName":"D",""" +
-                    """"content":"c","latitude":-6.2,"longitude":106.8,""" +
+                    """"content":"c",""" +
                     """"city_name":"","createdAt":"t","liked_by_viewer":false,"reply_count":0}]}"""
             val api = GlobalTimelineApiClient(client { respond(body, HttpStatusCode.OK, JSON_HEADERS) })
             assertEquals("", assertIsSuccess(api.fetchGlobal(sessionId = "s")).posts.first().cityName)
@@ -219,7 +227,7 @@ class GlobalTimelineApiClientTest {
         // example cannot silently slip in.
         val snakePost =
             """{"id":"p1","author_user_id":"a","author_username":"u","author_display_name":"D",""" +
-                """"content":"c","latitude":-6.2,"longitude":106.8,""" +
+                """"content":"c",""" +
                 """"city_name":"X","created_at":"t","liked_by_viewer":false,"reply_count":0}"""
         assertFailsWithSerialization { json.decodeFromString(GlobalPostDto.serializer(), snakePost) }
     }

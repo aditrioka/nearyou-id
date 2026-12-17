@@ -36,8 +36,8 @@ interface GlobalTimelineFlow {
  */
 sealed interface GlobalTimelineOutcome {
     /**
-     * HTTP 200. Carries the raw parsed [posts] (incl. the `authorUserId` / `latitude` / `longitude`
-     * fields that the UI-state projection STRIPS — PII never reaches the rendered state), the bare
+     * HTTP 200. Carries the raw parsed [posts] (incl. the `authorUserId` that the
+     * UI-state projection STRIPS — PII never reaches the rendered state), the bare
      * camelCase [nextCursor] (drives [loadMore]; `null` ⇒ end-reached), and the optional [upsell].
      */
     data class Loaded(
