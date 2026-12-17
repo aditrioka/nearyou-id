@@ -42,7 +42,7 @@
 
 - [x] 7.1 `docs/03`: onboarding flow (username page, slides, resume rule), the hint's surface, the FAQ page and its entries, account recovery and separation, the chat disclosure text. `docs/11` § 2.3 names `NavigationBackHandler`
 - [x] 7.2 `docs/02` (account separation, account recovery, the hint, the chat disclaimer) and `docs/06` (account recovery, chat disclosure): where each disclosure now lives. `docs/08`: what deleting the Apple ID does to the account
-- [ ] 7.3 At archive, refresh the Purpose text of `mobile-analytics-consent`, `mobile-age-gate`, `mobile-auth-signin`, where it names the old route; `mobile-settings` (the list of rows) and `auth-signup` (the response)
+- [x] 7.3 At archive, refresh the Purpose text of `mobile-analytics-consent`, `mobile-age-gate`, `mobile-auth-signin`, where it names the old route; `mobile-settings` (the list of rows) and `auth-signup` (the response)
 
 - [x] 7.4 Location notes without "±5 km" (decision 9): the two strings, the exact text in `PostCreationScreenTest`, `PostCreationFlowIosTest` and `EditProfileScreenTest`, and frames 6 and 8
 
@@ -51,7 +51,7 @@
 - [x] 8.1 Local gate on fresh containers (docs/13 §5), mobile unit tests in the three variants, iOS simulator tests and framework link
 - [x] 8.2 Four-lens code review in two waves; apply fixes; update the review line in the PR body
 - [x] 8.3 Local end-to-end run on Android against a local backend: a new sign-up from first launch to the home feed, closing the app on the username page and relaunching, a process kill with state restore on a slide, skipping, back, rotation, font scale 2 on a small screen, dark theme, TalkBack, animations off, the FAQ from both entry points, and a developer test login over a pending onboarding
-- [ ] 8.4 The same screens on the iOS simulator: Reduce Motion, the left-edge back gesture on each page, and a relaunch during onboarding (`design.md` § Verification scope). With VoiceOver on, or the accessibility notification observed in the running app, each page change posts that page's title
-- [ ] 8.5 Labelled before/after images per changed screen, kept outside the repository
+- [x] 8.4 The same screens on the iOS simulator: Reduce Motion, the left-edge back gesture on each page, and a relaunch during onboarding (`design.md` § Verification scope). With VoiceOver on, or the accessibility notification observed in the running app, each page change posts that page's title. Found here: at the largest text size the picture of slide 3 pushed the last sentence out of view; the slide now measures whether the picture fits, rechecked on iOS and Android
+- [x] 8.5 Labelled before/after images per changed screen, kept outside the repository
 - [ ] 8.6 Staging: no branch deploy. The coordinating session checks the automatic deploy after the merge (one added response field, no migration, no configuration)
-- [ ] 8.7 Archive on the same PR
+- [x] 8.7 Archive on the same PR

@@ -38,7 +38,7 @@ While the guest home is shown, the app MUST NOT register a push token, read noti
 
 ### Requirement: The guest home never shows for a stored session
 
-Each time the guest home becomes the resumed screen, the app SHALL check whether a session is stored and, if so, SHALL replace the back stack with `RootRoute`, which applies the normal cold-start routing (consent check included). This covers a user who left the sign-in screen after the session was stored but before the app navigated, and an app that is restored on the guest home with a stored session.
+Each time the guest home becomes the resumed screen, the app SHALL check whether a session is stored and, if so, SHALL replace the back stack with `RootRoute`, which applies the normal cold-start routing (the consent and onboarding checks included). This covers a user who left the sign-in screen after the session was stored but before the app navigated, and an app that is restored on the guest home with a stored session.
 
 #### Scenario: Back during the last step of a sign-in
 
@@ -54,7 +54,7 @@ Each time the guest home becomes the resumed screen, the app SHALL check whether
 
 #### Scenario: Restored after process death
 
-- **GIVEN** a restored back stack `[GuestHomeRoute]` AND a stored session AND a consent snapshot on the device
+- **GIVEN** a restored back stack `[GuestHomeRoute]` AND a stored session AND a consent snapshot on the device AND no onboarding pending
 - **WHEN** the app starts
 - **THEN** the app ends on `HomeRoute`
 
