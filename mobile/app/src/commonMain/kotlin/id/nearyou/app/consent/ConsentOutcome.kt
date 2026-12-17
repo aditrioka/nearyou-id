@@ -8,7 +8,7 @@ package id.nearyou.app.consent
  * (see [id.nearyou.app.screens.consent.consentUiState]).
  */
 sealed interface ConsentOutcome {
-    /** `200 OK` — consent persisted; route to `HomeScreen`. */
+    /** `200 OK` — consent persisted; the consent step is done. */
     data object Success : ConsentOutcome
 
     /** `401` — the (just-minted) access token failed verification. Terminal token-invalid banner,

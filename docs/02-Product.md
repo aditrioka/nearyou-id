@@ -13,7 +13,7 @@ Feature specs from the user's perspective. Schemas/algorithms/implementation: `0
 - Device attestation mandatory
 - Auto-generated usernames from a database of Indonesian word pairs
 - Free vs Premium privacy tiers
-- **1 Google ID = 1 account, 1 Apple ID = 1 account; no account linking/merging in MVP scope.** Same person on Google (Android) + Apple (iOS) = two separate accounts — disclosed in the onboarding FAQ.
+- **1 Google ID = 1 account, 1 Apple ID = 1 account; no account linking/merging in MVP scope.** Same person on Google (Android) + Apple (iOS) = two separate accounts — disclosed on the sign-in screen, at onboarding and in the FAQ.
 
 ### Age Gate (Product Flow)
 
@@ -34,7 +34,7 @@ Feature specs from the user's perspective. Schemas/algorithms/implementation: `0
 
 ### Account Recovery: Intentionally None
 
-Losing the Google/Apple account means losing the NearYouID account — by design, disclosed explicitly in onboarding + FAQ. "Hapus Akun" button (user-facing) in Settings.
+Losing the Google/Apple account means losing the NearYouID account — by design, disclosed explicitly on the username page after sign-up and in the in-app FAQ (`03-UX-Design.md` § Onboarding After Sign-Up). "Hapus Akun" button (user-facing) in Settings.
 
 ### User Profiles
 
@@ -137,7 +137,7 @@ User-facing strings (kept in Bahasa Indonesia):
 - Disambiguation copy "Post dari lokasi ini" (not "Orang di sekitar kamu"): the `timeline_nearby_title` string is **retained in the catalog** but **no longer rendered as a screen header** (amended 2026-06-08, `mobile-home-shell-redesign`) — Nearby became a tab in the Home section's tab row, so an in-screen header duplicated the selected **Beranda** section + **Sekitar** tab (Material 3 redundancy + a status-bar gap). Its disambiguation (posts-from-this-location vs people-around-you) moved to (a) the onboarding hint below and (b) the per-card "Diposting dari {city}" context.
 - Post detail: "Diposting dari {city_name}, {relative_time}"
 - Author has since moved: posts NOT hidden, NOT updated to the new location — a post is a snapshot of the location at creation, forever.
-- One-time onboarding hint: "NearYouID menampilkan post berdasarkan lokasi saat post dibuat, bukan lokasi terkini penulis" — now the **primary** anti-misinterpretation surface (implementation tracked by GitHub issue [#204](https://github.com/aditrioka/nearyou-id/issues/204) `mobile-location-disambiguation-onboarding-hint`, label `follow-up`).
+- One-time onboarding hint: "NearYouID menampilkan post berdasarkan lokasi saat post dibuat, bukan lokasi terkini penulis" — the **primary** anti-misinterpretation surface, shown on the first intro slide after sign-up (`mobile-onboarding`).
 
 ### Post Edit History (Product Behavior)
 
@@ -315,7 +315,7 @@ Client B fetches history via REST to resync if needed
 
 **Storage growth monitoring**: snapshot ~500 bytes/message; compress JSONB if >200 bytes/message (gzip at application layer); archive messages >6 months old to R2 if Supabase DB size approaches 60% of cap.
 
-**Encryption**: in transit — HTTPS (REST) + WSS over TLS (Supabase Realtime), both mandatory in production; at rest — Supabase Pro database-level encryption; **not E2E** — admins can read for moderation appeals (transparently documented in the Privacy Policy + explicit onboarding disclaimer).
+**Encryption**: in transit — HTTPS (REST) + WSS over TLS (Supabase Realtime), both mandatory in production; at rest — Supabase Pro database-level encryption; **not E2E** — admins can read for moderation appeals (transparently documented in the Privacy Policy + explicit onboarding disclaimer, repeated in the in-app FAQ).
 
 ---
 

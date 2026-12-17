@@ -69,6 +69,7 @@ private const val MODERATED = "Konten ini mengandung kata yang tidak diperbolehk
 private const val INVALID = "Nama tampilan atau bio tidak valid. Periksa panjangnya, lalu coba lagi."
 private const val NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
 private const val RATE_LIMITED = "Terlalu banyak percobaan yang gagal. Coba lagi nanti."
+private const val PRIVACY_NOTE = "Lokasi tidak diatur di sini — selalu dari perangkat & disamarkan"
 private const val SECTION_PROFILE = "Profil" // section_profile
 
 /**
@@ -128,6 +129,7 @@ class EditProfileScreenTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(EDIT_PROFILE_NAME_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(EDIT_PROFILE_NAME_FIELD_TAG).assertTextContains("Raka Pratama")
             onNodeWithTag(EDIT_PROFILE_BIO_FIELD_TAG).assertTextContains("Penyuka kopi")
+            onNodeWithText(PRIVACY_NOTE).assertExists()
             onNodeWithText("12/50").assertExists()
             onNodeWithText("12/160").assertExists()
             onNodeWithText("Ceritakan dirimu singkat").assertExists()

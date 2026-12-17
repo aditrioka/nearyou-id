@@ -91,11 +91,10 @@
     <string name="post_create_location_unavailable">Aktifkan lokasi untuk membuat postingan.</string>
     <!-- mobile-mockup-visual-conformance (mockup frame 6): static chip label (NO live city — no
          reverse-geocoding shipped; PII discipline forbids rendering the coordinate) + the UU-PDP
-         fuzzing-transparency note. "hingga ±5 km" is the canonical user-facing framing per the
-         distance-rendering 5 km display floor (operator decision: the board's softer onboarding
-         phrasing over frame 6's bare "(±5 km)"). -->
+         fuzzing-transparency note. It names no distance: 5 km is the smallest distance shown, not
+         how far a location is moved. -->
     <string name="post_create_location_chip">Lokasi saat ini</string>
-    <string name="post_create_privacy_note">Lokasi kamu disamarkan hingga ±5 km sebelum tampil ke pengguna lain</string>
+    <string name="post_create_privacy_note">Lokasi kamu disamarkan sebelum tampil ke pengguna lain</string>
     <!-- image-attached-posts (Phase 6, mockup frame 6 image button): the Premium image-attach affordance,
          the in-composer preview + remove control, the upload-in-progress state, and the user message for
          EACH of the 9 ImageUploadOutcome members (Success carries no message — it shows the thumbnail).
@@ -495,7 +494,7 @@
     <string name="profile_edit_bio_supporting">Ceritakan dirimu singkat</string>
     <string name="profile_edit_display_name_counter" formatted="true">%1$d/50</string>
     <string name="profile_edit_bio_counter" formatted="true">%1$d/160</string>
-    <string name="profile_edit_privacy_note">Lokasi tidak diatur di sini — selalu dari perangkat &amp; disamarkan ±5 km</string>
+    <string name="profile_edit_privacy_note">Lokasi tidak diatur di sini — selalu dari perangkat &amp; disamarkan</string>
     <string name="profile_edit_error_moderated">Konten ini mengandung kata yang tidak diperbolehkan. Silakan ubah dan coba lagi.</string>
     <string name="profile_edit_error_invalid">Nama tampilan atau bio tidak valid. Periksa panjangnya, lalu coba lagi.</string>
     <string name="profile_edit_error_rate_limited">Terlalu banyak percobaan yang gagal. Coba lagi nanti.</string>
@@ -739,5 +738,40 @@
     <string name="login_wall_body">Tanpa akun, kamu tetap bisa membaca postingan terbaru di Global.</string>
     <string name="login_wall_cta_login">Masuk</string>
     <string name="login_wall_cta_later">Nanti saja</string>
+
+    <!-- mobile-onboarding — shown once after a sign-up (mockup frames 23 and 10–12). The username lines are canonical
+         (docs/03 § Username Auto-Generate), and the second sentence of onboarding_nearby_body is the one-time hint of
+         docs/03 § UX Copy Strategy. The three disclosures are shared with the FAQ; account_separation_disclosure is
+         the second one. -->
+    <string name="onboarding_username_title" formatted="true">Username kamu: @%1$s</string>
+    <string name="onboarding_username_body">Kamu bisa mengubah username nanti dengan berlangganan Premium.</string>
+    <string name="onboarding_disclosures_title">Yang perlu kamu tahu</string>
+    <string name="account_loss_disclosure">Akun NearYouID terikat ke akun Google atau Apple yang kamu pakai. Kalau akses ke akun itu hilang, kamu tidak bisa masuk lagi ke akun NearYouID, dan aksesnya tidak bisa dipulihkan lewat email, nomor HP, atau kata sandi.</string>
+    <string name="chat_moderation_disclosure">Chat tidak dienkripsi end-to-end. Admin bisa membacanya untuk keperluan moderasi.</string>
+    <string name="onboarding_skip">Lewati</string>
+    <string name="onboarding_cta_start">Mulai</string>
+    <string name="onboarding_slide_position" formatted="true">Slide %1$d dari %2$d</string>
+    <string name="onboarding_nearby_title">Lihat yang terjadi di sekitarmu</string>
+    <string name="onboarding_nearby_body">Baca postingan yang dibuat di sekitar lokasimu. NearYouID menampilkan post berdasarkan lokasi saat post dibuat, bukan lokasi terkini penulis.</string>
+    <string name="onboarding_location_title">Lokasimu tetap samar</string>
+    <string name="onboarding_location_body">Lokasi pastimu tidak pernah dibagikan ke pengguna lain. Yang terlihat di aplikasi hanya nama kota dan jarak perkiraan, paling dekat 5 km.</string>
+    <string name="onboarding_location_min_distance">min. 5 km</string>
+    <string name="onboarding_chat_title">Ngobrol langsung 1:1</string>
+    <string name="onboarding_chat_body">Lihat postingan menarik? Kirim pesan ke penulisnya. Postingannya ikut terlampir di chat.</string>
+    <string name="onboarding_chat_sample_1">Warungnya masih buka jam segini?</string>
+    <string name="onboarding_chat_sample_2">Masih, sampai jam 10 malam 😄</string>
+    <string name="onboarding_chat_sample_3">Oke, besok aku coba!</string>
+
+    <!-- mobile-faq (mockup frame 24). Answers 1–3 are the onboarding disclosures; answers 4 and 5 are canonical
+         (docs/03 § 30-Day Release Hold Explanation and the daily quota copy). The questions are derived copy,
+         FLAGGED FOR UX REVIEW. -->
+    <string name="faq_title">Pertanyaan umum</string>
+    <string name="faq_account_loss_question">Apa yang terjadi kalau akun Google atau Apple hilang?</string>
+    <string name="faq_account_separation_question">Apakah akun Google dan akun Apple bisa digabung?</string>
+    <string name="faq_chat_question">Siapa yang bisa membaca chat?</string>
+    <string name="faq_username_hold_question">Apa yang terjadi dengan username lama?</string>
+    <string name="faq_username_hold_answer">Setelah kamu ganti username, username lama akan ditahan selama 30 hari agar tidak langsung dipakai orang lain. Ini untuk melindungi kamu dari impersonasi.</string>
+    <string name="faq_quota_reset_question">Kapan kuota harian reset?</string>
+    <string name="faq_quota_reset_answer">Kuota harian reset setiap hari sekitar jam 00:00-01:00 WIB. Waktu tepat bisa berbeda sedikit per akun.</string>
 </resources>
 

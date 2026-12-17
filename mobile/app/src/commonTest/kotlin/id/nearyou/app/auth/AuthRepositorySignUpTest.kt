@@ -4,6 +4,7 @@ import id.nearyou.app.appeal.AppealSession
 import id.nearyou.app.billing.PremiumEntitlementSession
 import id.nearyou.app.data.guest.GuestTokenStore
 import id.nearyou.app.data.guest.InMemoryGuestTokenStore
+import id.nearyou.app.data.onboarding.InMemoryOnboardingStore
 import id.nearyou.app.infra.amplitude.AnalyticsTracker
 import id.nearyou.app.infra.amplitude.NoOpAnalyticsTracker
 import id.nearyou.app.network.HttpClientFactory
@@ -50,6 +51,7 @@ class AuthRepositorySignUpTest {
         premiumEntitlement: PremiumEntitlementSession? = null,
         appealSession: AppealSession = AppealSession(),
         guestTokenStore: GuestTokenStore? = null,
+        onboardingStore: InMemoryOnboardingStore? = null,
         handler: MockRequestHandler,
     ): AuthRepository {
         val sessionInvalidator = SessionInvalidator(tokenStore)
@@ -73,6 +75,7 @@ class AuthRepositorySignUpTest {
             premiumEntitlement = premiumEntitlement,
             appealSession = appealSession,
             guestTokenStore = guestTokenStore,
+            onboardingStore = onboardingStore,
         )
     }
 
@@ -227,6 +230,29 @@ class AuthRepositorySignUpTest {
 
             assertEquals(SignUpOutcome.Success, repo.signUpWithGoogle("g-id", DOB))
             assertEquals(false, repo.isGuestBrowsingClosed())
+        }
+
+    // mobile-onboarding § "A refused sign-up leaves nothing pending".
+    @Test
+    fun `a sign-up that does not succeed leaves no pending onboarding`() =
+        runTest {
+            val failures =
+                listOf<MockRequestHandler>(
+                    { respond(SIGNUP_403_FLAT, HttpStatusCode.Forbidden, JSON_HEADERS) },
+                    { respond("""{"error":{"code":"user_exists"}}""", HttpStatusCode.Conflict, JSON_HEADERS) },
+                    { respond("{}", HttpStatusCode.ServiceUnavailable, JSON_HEADERS) },
+                    { throw IllegalStateException("host unreachable") },
+                )
+            val outcomes =
+                failures.map { handler ->
+                    val pending = InMemoryOnboardingStore()
+                    val gateway = FakeGoogleSignInGateway(GoogleSignInResult.Success("g-id", null, null))
+                    val outcome = repository(gateway, onboardingStore = pending, handler = handler).signUpWithGoogle("g-id", DOB)
+                    assertNull(pending.username, "$outcome")
+                    outcome
+                }
+            val retryable = SignUpOutcome.RetryableError
+            assertEquals(listOf(SignUpOutcome.Blocked, SignUpOutcome.AccountExists, retryable, retryable), outcomes)
         }
 
     // 7.6 — 409 user_exists → AccountExists (routes to sign-in), no token write.

@@ -1,7 +1,7 @@
 # mobile-analytics-consent Specification
 
 ## Purpose
-This capability governs the mobile analytics-and-tracking consent onboarding surface — the `ConsentScreen` interjected into the new-user flow after age-gate signup and before `HomeScreen`, satisfying the UU PDP requirement to collect tracking consent at onboarding (`docs/03-UX-Design.md` § Analytics & Tracking Consent). The screen presents three Material 3 toggles (Analytics, Crash Reporting, Ads Personalization) with per-category explainers and a continue CTA, initialized to the privacy-safe V2 column defaults (analytics OFF, crash ON, ads OFF) and then showing the account's stored consent from `GET /api/v1/user/consent` until the user acts (shown, never persisted by the read), then submits the toggle triple via `ConsentRepository.submitConsent(...)` against `PATCH /api/v1/user/consent`. Submit results map status-by-status with no generic fallthrough (`200`→route Home; `401`→terminal token-invalid; `5xx`/IO/`400`→retryable, with a non-trapping skip-to-Home affordance shown only after a failure), and the surface upholds the project's copy-via-Compose-Resources and PII (no token/`sub`/response-body logging) disciplines. It also owns the `ConsentRoute` serializable NavKey placement that replaces the age-gate entry so back-press cannot re-enter the age gate, the durable device-local consent snapshot (the consent mirror), and the RootRouter re-gate of token-bearing users who never completed consent. Consent is per account and the server value is authoritative: a new session (sign-in / sign-up) clears the mirror, and sign-in reconciles it from the server (`consent-read-reconcile`).
+This capability governs the mobile analytics-and-tracking consent onboarding surface — the `ConsentScreen` interjected into the new-user flow after age-gate signup and before the new account's onboarding (`mobile-onboarding`) or Home, satisfying the UU PDP requirement to collect tracking consent at onboarding (`docs/03-UX-Design.md` § Analytics & Tracking Consent). The screen presents three Material 3 toggles (Analytics, Crash Reporting, Ads Personalization) with per-category explainers and a continue CTA, initialized to the privacy-safe V2 column defaults (analytics OFF, crash ON, ads OFF) and then showing the account's stored consent from `GET /api/v1/user/consent` until the user acts (shown, never persisted by the read), then submits the toggle triple via `ConsentRepository.submitConsent(...)` against `PATCH /api/v1/user/consent`. Submit results map status-by-status with no generic fallthrough (`200`→onboarding while a new username is pending, else Home; `401`→terminal token-invalid; `5xx`/IO/`400`→retryable, with a non-trapping skip affordance to the same destination shown only after a failure), and the surface upholds the project's copy-via-Compose-Resources and PII (no token/`sub`/response-body logging) disciplines. It also owns the `ConsentRoute` serializable NavKey placement that replaces the age-gate entry so back-press cannot re-enter the age gate, the durable device-local consent snapshot (the consent mirror), and the RootRouter re-gate of token-bearing users who never completed consent. Consent is per account and the server value is authoritative: a new session (sign-in / sign-up) clears the mirror, and sign-in reconciles it from the server (`consent-read-reconcile`).
 ## Requirements
 ### Requirement: ConsentScreen renders the three consent toggles, explainers, and continue CTA
 
@@ -19,13 +19,13 @@ The mobile app SHALL ship a screen `ConsentScreen` (file: `mobile/app/src/common
 
 ### Requirement: Continue submits the current toggle triple via PATCH and routes Home on 200
 
-On continue-CTA tap, `ConsentRepository.submitConsent(analytics, crash, adsPersonalization)` SHALL issue `PATCH /api/v1/user/consent` (via the existing `Auth { bearer }`-interceptor `HttpClient`) with body `{"analytics": <toggle>, "crash": <toggle>, "ads_personalization": <toggle>}` (snake_case `@SerialName`). On HTTP `200`, a navigation event routing to `HomeScreen` (via the `ConsentScreen` `onDone` callback wired in `AppEntryProvider` — `replaceAll(HomeRoute)`; NOT `RootRouterScreen`) SHALL be emitted; no token write occurs (the screen does not touch `SecureTokenStore`).
+On continue-CTA tap, `ConsentRepository.submitConsent(analytics, crash, adsPersonalization)` SHALL issue `PATCH /api/v1/user/consent` (via the existing `Auth { bearer }`-interceptor `HttpClient`) with body `{"analytics": <toggle>, "crash": <toggle>, "ads_personalization": <toggle>}` (snake_case `@SerialName`). On HTTP `200`, the `ConsentScreen` `onDone` callback SHALL be invoked. `AppEntryProvider` wires it to `replaceAll(OnboardingRoute)` while an onboarding is pending on the device (`mobile-onboarding`) and to `replaceAll(HomeRoute)` otherwise; NOT to `RootRouterScreen`; no token write occurs (the screen does not touch `SecureTokenStore`).
 
 #### Scenario: Submit issues the canonical PATCH with the toggle triple and routes Home on 200
 
 - **GIVEN** a Ktor MockEngine capturing outbound requests that responds `200 {"analytics": true, "crash": false, "ads_personalization": true}`, AND `ConsentScreen` with Analytics toggled ON, Crash toggled OFF, Ads toggled ON
 - **WHEN** the continue CTA is tapped
-- **THEN** the captured outbound request is `PATCH /api/v1/user/consent` whose JSON body parses as `{"analytics": true, "crash": false, "ads_personalization": true}` AND a navigation event routing to `HomeScreen` is emitted
+- **THEN** the captured outbound request is `PATCH /api/v1/user/consent` whose JSON body parses as `{"analytics": true, "crash": false, "ads_personalization": true}` AND, with no onboarding pending, a navigation event routing to `HomeScreen` is emitted
 
 #### Scenario: Toggling a switch changes the submitted value
 
@@ -33,9 +33,15 @@ On continue-CTA tap, `ConsentRepository.submitConsent(analytics, crash, adsPerso
 - **WHEN** the Analytics switch is toggled ON and continue is tapped
 - **THEN** the captured PATCH body has `"analytics": true` (the submitted value reflects the toggle, not the default)
 
+#### Scenario: A pending onboarding follows the consent screen
+
+- **GIVEN** a pending onboarding on the device AND a MockEngine that responds `200`
+- **WHEN** the continue CTA is tapped
+- **THEN** the back stack is replaced with `OnboardingRoute`, not `HomeRoute`
+
 ### Requirement: Submit outcome mapping is status-driven with no generic fallthrough
 
-`ConsentRepository` SHALL map every submit result to exactly one `ConsentOutcome` keyed on the HTTP **status** and transport-failure type, NOT on a parsed `error.code`: `200`→`Success` (route Home); `401`→`TokenInvalid` terminal (render `stringResource(Res.string.signin_error_token_invalid)`, no route); `5xx`/`503`/IO failure→`Retryable` (render `consent_error_retryable` + `cta_retry`, stay on screen, no route); `400`→`Retryable` with a logged diagnostic (a `400` is a client bug here, never expected, but is surfaced as retryable rather than crashing). There SHALL be no generic else-branch that silently routes Home.
+`ConsentRepository` SHALL map every submit result to exactly one `ConsentOutcome` keyed on the HTTP **status** and transport-failure type, NOT on a parsed `error.code`: `200`→`Success` (invoke `onDone`); `401`→`TokenInvalid` terminal (render `stringResource(Res.string.signin_error_token_invalid)`, no route); `5xx`/`503`/IO failure→`Retryable` (render `consent_error_retryable` + `cta_retry`, stay on screen, no route); `400`→`Retryable` with a logged diagnostic (a `400` is a client bug here, never expected, but is surfaced as retryable rather than crashing). There SHALL be no generic else-branch that silently leaves the screen.
 
 #### Scenario: 5xx maps to a retryable in-screen error, no navigation
 
@@ -95,11 +101,11 @@ No source file under `screens/consent/**` or `consent/**` (the entire consent pa
 
 ### Requirement: A failed persist offers a non-trapping proceed-to-Home; the happy path shows no skip
 
-To avoid trapping a user in onboarding on a transient persist failure, AFTER a `Retryable` outcome `ConsentScreen` SHALL present a skip affordance via `stringResource(Res.string.consent_skip)` that routes to `HomeScreen` (the account retains the server's safe defaults). On the happy path — before any failed submit — the screen SHALL NOT present the skip affordance (the consent step reads as a required action, not an optional one). This best-effort posture is sound because the V2 defaults are privacy-safe and the analytics tracker gates on the durable consent snapshot: a failed (unacknowledged) submit leaves the last server-acknowledged value in place — or, for a first-run user with no snapshot, the absent snapshot suppresses tracking (see the durable-persistence requirement).
+To avoid trapping a user in onboarding on a transient persist failure, AFTER a `Retryable` outcome `ConsentScreen` SHALL present a skip affordance via `stringResource(Res.string.consent_skip)` that leaves the screen through the same `onDone` callback as a successful submit: to `OnboardingScreen` while an onboarding is pending (`mobile-onboarding`), to `HomeScreen` otherwise (the account retains the server's safe defaults). On the happy path — before any failed submit — the screen SHALL NOT present the skip affordance (the consent step reads as a required action, not an optional one). This best-effort posture is sound because the V2 defaults are privacy-safe and the analytics tracker gates on the durable consent snapshot: a failed (unacknowledged) submit leaves the last server-acknowledged value in place — or, for a first-run user with no snapshot, the absent snapshot suppresses tracking (see the durable-persistence requirement).
 
 #### Scenario: Skip appears only after a failed submit and routes Home
 
-- **GIVEN** `ConsentScreen` freshly composed (no prior submit)
+- **GIVEN** `ConsentScreen` freshly composed (no prior submit) AND no onboarding pending
 - **THEN** no `consent_skip` affordance is present
 - **WHEN** continue is tapped against a MockEngine responding `503` (producing a `Retryable` outcome)
 - **THEN** a `consent_skip` affordance becomes present AND tapping it emits a navigation event routing to `HomeScreen`
@@ -180,8 +186,8 @@ Snapshot presence is the completion flag — no separate `consent_completed_at` 
 
 The rest of the routing contract:
 
-- The re-gated `ConsentRoute` entry is the existing one (`onDone → replaceAll(HomeRoute)`), so the stack holds `[ConsentRoute]` alone and back-press cannot bypass the gate.
-- An authenticated user WITH a snapshot routes to `HomeRoute` exactly as before.
+- The re-gated `ConsentRoute` entry is the existing one (`onDone` → `OnboardingRoute` while an onboarding is pending, `HomeRoute` otherwise), so the stack holds `[ConsentRoute]` alone and back-press cannot bypass the gate.
+- An authenticated user WITH a snapshot routes to `HomeRoute`, or to `OnboardingRoute` while an onboarding is pending (`mobile-onboarding`).
 - The unauthenticated branch (`GuestHomeRoute` or `SignInRoute`, `mobile-auth-signin`) never runs the consent check, and the splash/no-decision-before-read contract is unchanged.
 - A post-failure skipper never wrote a snapshot and SHALL therefore be re-gated on the next launch — the skip is a non-trapping session affordance, not a durable consent waiver.
 
@@ -189,13 +195,13 @@ This resolves GitHub issue [#199](https://github.com/aditrioka/nearyou-id/issues
 
 #### Scenario: A token-bearing user without a consent snapshot is re-gated to ConsentRoute
 
-- **GIVEN** an `AuthFlow` resolving `isAuthenticated() == true` AND a `ConsentSnapshotStore` whose `read()` returns `null`
+- **GIVEN** an `AuthFlow` resolving `isAuthenticated() == true` AND a `ConsentSnapshotStore` whose `read()` returns `null` AND no onboarding pending
 - **WHEN** the app launches and `RootRouterScreen` resolves the start destination
 - **THEN** `backStack.replaceAll(ConsentRoute)` is invoked (not `HomeRoute`); the visible entry post-route is `ConsentRoute` (the `ConsentScreen` composable), from which `onDone` (a submit `200` or the post-failure skip) routes to `HomeRoute`
 
 #### Scenario: A token-bearing user with a consent snapshot routes to Home unchanged
 
-- **GIVEN** an `AuthFlow` resolving `isAuthenticated() == true` AND a `ConsentSnapshotStore` whose `read()` returns a persisted `ConsentSnapshot`
+- **GIVEN** an `AuthFlow` resolving `isAuthenticated() == true` AND a `ConsentSnapshotStore` whose `read()` returns a persisted `ConsentSnapshot` AND no onboarding pending
 - **WHEN** the app launches and `RootRouterScreen` resolves the start destination
 - **THEN** `backStack.replaceAll(HomeRoute)` is invoked; no `ConsentRoute` is interposed
 

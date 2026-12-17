@@ -5,6 +5,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
@@ -15,6 +16,7 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import id.nearyou.app.auth.AuthFlow
+import id.nearyou.app.data.onboarding.OnboardingStore
 import id.nearyou.app.screens.appeal.AppealScreen
 import id.nearyou.app.screens.auth.AgeGateScreen
 import id.nearyou.app.screens.auth.SignInScreen
@@ -22,9 +24,11 @@ import id.nearyou.app.screens.chat.ChatThreadScreen
 import id.nearyou.app.screens.chat.ConversationListScreen
 import id.nearyou.app.screens.chat.ConversationPickerScreen
 import id.nearyou.app.screens.consent.ConsentScreen
+import id.nearyou.app.screens.faq.FaqScreen
 import id.nearyou.app.screens.followlist.FollowListScreen
 import id.nearyou.app.screens.guest.GuestHomeScreen
 import id.nearyou.app.screens.home.PostDetailTarget
+import id.nearyou.app.screens.onboarding.OnboardingScreen
 import id.nearyou.app.screens.paywall.PaywallScreen
 import id.nearyou.app.screens.post.EditPostScreen
 import id.nearyou.app.screens.post.PostCreationScreen
@@ -49,16 +53,21 @@ import org.koin.compose.koinInject
  *
  *  - [RootRoute] → [RootRouterScreen] — token-presence routing → `replaceAll(HomeRoute/GuestHomeRoute)`;
  *    an authenticated user with no consent snapshot is re-gated → `replaceAll(ConsentRoute)`
- *    (`consent-rootrouter-regate`, #199). After a refused sign-up, no session → `replaceAll(SignInRoute)`.
+ *    (`consent-rootrouter-regate`, #199), and one with a pending onboarding → `replaceAll(OnboardingRoute)`.
+ *    After a refused sign-up, no session → `replaceAll(SignInRoute)`.
  *  - [GuestHomeRoute] → [GuestHomeScreen] — login → `add(SignInRoute)`; a stored session or a refused
  *    sign-up on resume → `replaceAll(RootRoute)`.
- *  - [SignInRoute] → [SignInScreen] — success → `replaceAll(HomeRoute)`; 404 no-account → `add(AgeGateRoute)`.
+ *  - [SignInRoute] → [SignInScreen] — success → `replaceAll(HomeRoute)`; 404 no-account → `add(AgeGateRoute)`;
+ *    back from an age gate that has stored a session → `replaceAll(RootRoute)`.
  *  - [HomeRoute] → [AppShellScreen] — the bottom-nav section shell (Home / Notifikasi / Profil); the Home
  *    section hosts the feed tab host + composer FAB → `add(PostCreationRoute)`, and a feed card tap →
  *    `add(PostDetailRoute(...))` — both on the root stack (above the shell).
  *  - [AgeGateRoute] → [AgeGateScreen] — success → `replaceAll(ConsentRoute)`; account-exists / absent
  *    identity → `replaceAll(SignInRoute)`.
- *  - [ConsentRoute] → [ConsentScreen] — done (Success or post-failure skip) → `replaceAll(HomeRoute)`.
+ *  - [ConsentRoute] → [ConsentScreen] — done (Success or post-failure skip) → `replaceAll(OnboardingRoute)` after a
+ *    sign-up, else `replaceAll(HomeRoute)`.
+ *  - [OnboardingRoute] → [OnboardingScreen] — "Mulai" or "Lewati" → `replaceAll(HomeRoute)`.
+ *  - [FaqRoute] → [FaqScreen] — pushed from the sign-in screen and from Pengaturan; back pops it.
  *  - [PostCreationRoute] → [PostCreationScreen] — success → raise `postCreated` + `removeLastOrNull()`; the
  *    [HomeRoute] entry consumes the flag into its feed reload key, so Nearby + Global re-fetch page 1 (#173);
  *    the app bar ✕ → `removeLastOrNull()` only (no reload signal).
@@ -83,8 +92,9 @@ fun appEntryProvider(
                 pendingReturnDestination.clear()
                 backStack.replaceAll(route)
             }
+            val onboardingStore = koinInject<OnboardingStore>()
             RootRouterScreen(
-                onAuthenticated = { backStack.replaceAll(HomeRoute) },
+                onAuthenticated = { backStack.openHomeOrOnboarding(onboardingStore) },
                 onUnauthenticated = { startSignedOut(GuestHomeRoute) },
                 onConsentPending = { backStack.replaceAll(ConsentRoute) },
                 onGuestBrowsingClosed = { startSignedOut(SignInRoute) },
@@ -111,19 +121,40 @@ fun appEntryProvider(
             // The guest home can sit below: a second back tap, or a result that lands after the pop, must not
             // act on it (the same guard as the PostCreationRoute entry).
             val onTop = { backStack.lastOrNull() == SignInRoute }
-            // Back from an age gate that refused the sign-up: guest browsing is closed, so nothing stays below.
+            // Back from an age gate. Either the sign-up had just stored its session (RootRoute then shows consent and
+            // the onboarding; a second sign-in would end both unseen), or it was refused: guest browsing is closed,
+            // so nothing stays below. The session check needs the flag: a screen recreated during a sign-in also
+            // finds a stored session, and that sign-in must be left to finish.
             val authFlow = koinInject<AuthFlow>()
-            LaunchedEffect(authFlow) { if (authFlow.isGuestBrowsingClosed() && onTop()) backStack.remove(GuestHomeRoute) }
+            var openedAgeGate by rememberSaveable { mutableStateOf(false) }
+            val isOnTop = onTop()
+            LaunchedEffect(isOnTop) {
+                if (isOnTop && openedAgeGate) {
+                    if (authFlow.isAuthenticated() && onTop()) {
+                        pendingReturnDestination.clear()
+                        backStack.replaceAll(RootRoute)
+                        return@LaunchedEffect
+                    }
+                    openedAgeGate = false
+                }
+                if (authFlow.isGuestBrowsingClosed() && onTop()) backStack.remove(GuestHomeRoute)
+            }
             SignInScreen(
                 onSignedIn = {
                     val destination = pendingReturnDestination.peek()
                     pendingReturnDestination.clear()
                     backStack.restoreAfterReauth(destination)
                 },
-                onNoAccount = { if (onTop()) backStack.add(AgeGateRoute) },
+                onNoAccount = {
+                    if (onTop()) {
+                        openedAgeGate = true
+                        backStack.add(AgeGateRoute)
+                    }
+                },
                 // content-moderation-appeal: a banned/suspended sign-in stashes the appeal token in
                 // AppealSession (AuthRepository) and surfaces this entry → push the appeal surface.
                 onOpenAppeal = { if (onTop()) backStack.add(AppealRoute) },
+                onOpenFaq = { if (onTop()) backStack.add(FaqRoute) },
                 // Only when opened from the guest home; as the only entry there is nothing to go back to.
                 onBack = if (backStack.indexOf(SignInRoute) > 0) ({ if (onTop()) backStack.popUnlessLast() }) else null,
             )
@@ -206,8 +237,13 @@ fun appEntryProvider(
             )
         }
         entry<AgeGateRoute> {
+            val pendingReturnDestination = koinInject<PendingReturnDestination>()
             AgeGateScreen(
-                onSignedUp = { backStack.replaceAll(ConsentRoute) },
+                onSignedUp = {
+                    // A new account: what an earlier session's expiry captured is not for it.
+                    pendingReturnDestination.clear()
+                    backStack.replaceAll(ConsentRoute)
+                },
                 onExitToSignIn = { backStack.replaceAll(SignInRoute) },
             )
         }
@@ -216,8 +252,27 @@ fun appEntryProvider(
             // not `add`), so the back stack holds [ConsentRoute] with no AgeGateRoute beneath —
             // back-press cannot re-enter the age gate. Also reached from the RootRoute consent
             // re-gate above (same sole-entry stack shape, so the gate cannot be back-pressed away).
-            // onDone (Success or the post-failure skip) → HomeRoute (`mobile-analytics-consent`).
-            ConsentScreen(onDone = { backStack.replaceAll(HomeRoute) })
+            // onDone (Success or the post-failure skip) → OnboardingRoute after a sign-up, else HomeRoute.
+            val onboardingStore = koinInject<OnboardingStore>()
+            ConsentScreen(onDone = { backStack.openHomeOrOnboarding(onboardingStore) })
+        }
+        entry<OnboardingRoute> {
+            // mobile-onboarding: the only entry on the stack, so back on its first page leaves the app and it stays
+            // pending. A second tap while the screen is leaving must not replace the stack again.
+            val onboardingStore = koinInject<OnboardingStore>()
+            OnboardingScreen(
+                username = remember { onboardingStore.pendingUsername().orEmpty() },
+                onFinish = {
+                    if (backStack.lastOrNull() == OnboardingRoute) {
+                        onboardingStore.setPendingUsername(null)
+                        backStack.replaceAll(HomeRoute)
+                    }
+                },
+            )
+        }
+        entry<FaqRoute> {
+            // mobile-faq. After a sign-out SignInRoute is the only entry below, so a second back tap must not pop it.
+            FaqScreen(onBack = { if (backStack.lastOrNull() == FaqRoute) backStack.popUnlessLast() })
         }
         entry<PostCreationRoute> {
             // PostCreationRoute is only ever appended ATOP HomeRoute (the home-surface FAB), so popping it
@@ -289,6 +344,7 @@ fun appEntryProvider(
                 // root stack (above the shell, the BlockedUsersRoute / ConsentSettingsRoute mechanism).
                 // Open to all tiers (design D3) — NOT a paywall divert.
                 onOpenReferral = { backStack.add(ReferralRoute) },
+                onOpenFaq = { if (backStack.lastOrNull() == SettingsRoute) backStack.add(FaqRoute) },
                 onLoggedOut = { backStack.replaceAll(SignInRoute) },
             )
         }
@@ -476,6 +532,13 @@ fun appEntryProvider(
             )
         }
     }
+
+/**
+ * Where a signed-in start and a finished consent screen lead: to onboarding while it is pending on this device, else Home.
+ * A sign-in does not come through here, because it has just removed a pending one (`AuthRepository.startSession`).
+ */
+private fun NavBackStack<NavKey>.openHomeOrOnboarding(store: OnboardingStore) =
+    replaceAll(if (store.pendingUsername() != null) OnboardingRoute else HomeRoute)
 
 /**
  * Opens the paywall for [entry] — the ONE push every upsell CTA routes through (cap-upsell-parity). A no-op

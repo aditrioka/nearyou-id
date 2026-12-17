@@ -10,6 +10,8 @@ import id.nearyou.app.data.consent.ConsentSnapshotStore
 import id.nearyou.app.data.consent.DurableConsentSnapshotStore
 import id.nearyou.app.data.guest.AndroidGuestTokenStore
 import id.nearyou.app.data.guest.GuestTokenStore
+import id.nearyou.app.data.onboarding.AndroidOnboardingStore
+import id.nearyou.app.data.onboarding.OnboardingStore
 import id.nearyou.app.image.AndroidImagePicker
 import id.nearyou.app.image.ImagePicker
 import id.nearyou.app.image.ImagePickerRequestBridge
@@ -45,6 +47,8 @@ actual val platformModule: Module =
         single<ConsentSnapshotStore> { DurableConsentSnapshotStore(androidContext()) }
         // guest-global-browse: the anonymous guest token (non-secret, reused across restarts).
         single<GuestTokenStore> { AndroidGuestTokenStore(androidContext()) }
+        // mobile-onboarding: the username of a new account that has not finished onboarding.
+        single<OnboardingStore> { AndroidOnboardingStore(androidContext()) }
         single { CurrentActivityHolder() }
         single<GoogleSignInGateway> {
             GoogleSignInClient(

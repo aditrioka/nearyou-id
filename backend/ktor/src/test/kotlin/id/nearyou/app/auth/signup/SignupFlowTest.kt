@@ -270,6 +270,7 @@ class SignupFlowTest : StringSpec({
                     ps.executeQuery().use { rs ->
                         rs.next() shouldBe true
                         rs.getString("username").length shouldBeLessThanOrEqual 60
+                        body.username shouldBe rs.getString("username")
                         rs.getString("display_name") shouldNotBe ""
                         rs.getDate("date_of_birth").toLocalDate() shouldBe LocalDate.of(1995, 3, 14)
                         rs.getString("google_id_hash") shouldBe sha256Hex("g-sub-default")
@@ -649,6 +650,13 @@ class SignupFlowTest : StringSpec({
                         rs.next() shouldBe false
                     }
                 }
+                conn.prepareStatement("SELECT username FROM users WHERE id <> ?").use { ps ->
+                    ps.setObject(1, inviterId)
+                    ps.executeQuery().use { rs ->
+                        rs.next() shouldBe true
+                        response.body<SignupTokenPairResponse>().username shouldBe rs.getString("username")
+                    }
+                }
             }
         }
     }
@@ -668,6 +676,14 @@ class SignupFlowTest : StringSpec({
                 }
             response.status shouldBe HttpStatusCode.Created
             referralTicketCount() shouldBe 0
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("SELECT username FROM users").use { ps ->
+                    ps.executeQuery().use { rs ->
+                        rs.next() shouldBe true
+                        response.body<SignupTokenPairResponse>().username shouldBe rs.getString("username")
+                    }
+                }
+            }
         }
     }
 

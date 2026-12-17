@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeContentPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,6 +38,7 @@ import id.nearyou.resources.generated.resources.app_name
 import id.nearyou.resources.generated.resources.appeal_title
 import id.nearyou.resources.generated.resources.cta_retry
 import id.nearyou.resources.generated.resources.cta_signin_google
+import id.nearyou.resources.generated.resources.faq_title
 import id.nearyou.resources.generated.resources.logo_brand_dark
 import id.nearyou.resources.generated.resources.logo_brand_light
 import id.nearyou.resources.generated.resources.signin_error_banned
@@ -76,6 +79,8 @@ fun SignInScreen(
     // content-moderation-appeal: opens the appeal surface from the banned/suspended state. Defaulted so
     // existing call sites / tests are unaffected; appEntryProvider wires it to `add(AppealRoute)`.
     onOpenAppeal: () -> Unit = {},
+    // mobile-faq: the link under the disclosure, for someone who can no longer sign in.
+    onOpenFaq: () -> Unit = {},
     // mobile-guest-browse: non-null when an entry (the guest home) is below this screen.
     onBack: (() -> Unit)? = null,
 ) {
@@ -135,7 +140,14 @@ fun SignInScreen(
                 .fillMaxSize(),
     ) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    // Scrolled content must not pass under the back arrow. The same space below keeps the content
+                    // centred, so it does not jump when the arrow goes away as the screen leaves.
+                    .padding(vertical = if (onBack != null) 48.dp else 0.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -198,6 +210,10 @@ fun SignInScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 24.dp),
             )
+            // Disabled while a sign-in is in flight: its result navigates from this screen, which must be on top.
+            TextButton(onClick = onOpenFaq, enabled = uiState.ctaEnabled, modifier = Modifier.padding(top = 8.dp)) {
+                Text(text = stringResource(Res.string.faq_title))
+            }
         }
         if (onBack != null) BackNavigationIcon(onBack = onBack, modifier = Modifier.align(Alignment.TopStart))
     }

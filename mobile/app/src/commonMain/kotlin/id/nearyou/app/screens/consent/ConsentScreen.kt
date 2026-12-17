@@ -62,7 +62,7 @@ import org.koin.compose.koinInject
  * written to the snapshot — a no-op at signup, the account's real choices at a RootRouter re-gate).
  *
  * **Non-trapping failure (design D4):** on a [ConsentOutcome.RetryableError] the screen shows a
- * retryable banner + the `consent_skip` proceed-to-Home affordance; on the happy path (before any
+ * retryable banner + the `consent_skip` proceed affordance; on the happy path (before any
  * failed submit) the skip is NOT shown, so consent does not read as optional.
  *
  * **PII discipline:** every string flows through `stringResource(Res.string.*)`; the screen never
@@ -114,7 +114,7 @@ fun ConsentScreen(
         }
 
     // Navigate from an effect (never mutate the back stack during composition). The VM raises `done` on a
-    // submit-200 (via the reused handleConsentTerminalOutcome seam); we route Home and consume the one-shot.
+    // submit-200 (via the reused handleConsentTerminalOutcome seam); we leave (onDone) and consume the one-shot.
     LaunchedEffect(uiState.done) {
         if (uiState.done) {
             onDone()
@@ -194,7 +194,7 @@ fun ConsentScreen(
             Text(text = ctaText)
         }
 
-        // Non-trapping proceed-to-Home affordance — shown ONLY after a failed submit (design D4).
+        // Non-trapping proceed affordance — shown ONLY after a failed submit (design D4).
         if (uiState.showSkip) {
             TextButton(
                 onClick = onDone,
@@ -239,7 +239,7 @@ private fun ConsentToggleRow(
  * The terminal-exit decision for [ConsentScreen], extracted as a pure seam so the route-on-success
  * contract is unit-testable without driving the Compose tree:
  *
- *  - [ConsentOutcome.Success] → [onDone] (→ HomeRoute).
+ *  - [ConsentOutcome.Success] → [onDone] (→ OnboardingRoute while it is pending, else HomeRoute).
  *  - [ConsentOutcome.RetryableError] / [ConsentOutcome.TokenInvalid] / [ConsentOutcome.Cancelled] /
  *    `null` → no-op: the user stays on the screen (retry / read the banner; the post-failure skip is
  *    a separate explicit user action, not an automatic navigation).

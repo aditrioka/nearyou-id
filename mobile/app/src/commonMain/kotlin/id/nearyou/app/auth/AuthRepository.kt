@@ -4,6 +4,7 @@ import id.nearyou.app.appeal.AppealSession
 import id.nearyou.app.billing.PremiumEntitlementSession
 import id.nearyou.app.consent.ConsentReconciler
 import id.nearyou.app.data.guest.GuestTokenStore
+import id.nearyou.app.data.onboarding.OnboardingStore
 import id.nearyou.app.infra.amplitude.AnalyticsTracker
 import id.nearyou.app.infra.amplitude.NoOpAnalyticsTracker
 import id.nearyou.app.infra.sentry.CrashReporter
@@ -111,6 +112,8 @@ class AuthRepository(
     private val consentReconciler: ConsentReconciler? = null,
     // mobile-guest-browse — remembers a refused sign-up on the device. Null (tests) skips it.
     private val guestTokenStore: GuestTokenStore? = null,
+    // mobile-onboarding — remembers that a new account has not finished onboarding. Null (tests) skips it.
+    private val onboardingStore: OnboardingStore? = null,
 ) : AuthFlow {
     private val signInMutex = Mutex()
     private val signUpMutex = Mutex()
@@ -152,10 +155,15 @@ class AuthRepository(
      * (and logout does not bump `token_version` — the old access token stays valid ≤ 15 min), and the device
      * consent mirror belongs to whoever signed in last. Sign-in then reconciles the mirror from the server;
      * sign-up fills it at ConsentScreen. The mirror is cleared BEFORE the tokens are persisted, so a process death
-     * between the two can never leave the new session's tokens beside the previous account's consent.
+     * between the two can never leave the new session's tokens beside the previous account's consent. The pending
+     * onboarding ([newUsername]; `null` on a sign-in, which shows none) is stored before the tokens for the same reason.
      */
-    private suspend fun startSession(tokens: TokenPair) {
+    private suspend fun startSession(
+        tokens: TokenPair,
+        newUsername: String?,
+    ) {
         consentReconciler?.clear()
+        onboardingStore?.setPendingUsername(newUsername)
         tokenStore.write(tokens)
         authApiClient.clearCachedBearerTokens()
         guestTokenStore?.setClosed(false)
@@ -219,7 +227,7 @@ class AuthRepository(
     ): SignInOutcome =
         when (val api = authApiClient.signIn(idToken)) {
             is SignInApiResult.Success -> {
-                startSession(api.tokens)
+                startSession(api.tokens, newUsername = null)
                 // Drop any appeal token from an earlier banned attempt: a held token means "on the banned
                 // sign-in path", so a stale one would route the signed-in appeal read through it (#390).
                 appealSession.clear()
@@ -318,7 +326,7 @@ class AuthRepository(
     ): SignUpOutcome =
         when (val api = authApiClient.signUp(idToken, dateOfBirth, inviteCode)) {
             is SignInApiResult.Success -> {
-                startSession(api.tokens)
+                startSession(api.tokens, newUsername = api.username.orEmpty())
                 // Drop any appeal token from an earlier banned attempt: a held token means "on the banned
                 // sign-in path", so a stale one would route the signed-in appeal read through it (#390).
                 appealSession.clear()

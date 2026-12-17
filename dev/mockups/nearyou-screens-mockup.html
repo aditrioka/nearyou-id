@@ -1100,7 +1100,7 @@
         </div>
         <div class="privacy-note">
           <span class="ms fill">verified_user</span>
-          Lokasi kamu disamarkan (±5 km) sebelum tampil ke pengguna lain
+          Lokasi kamu disamarkan sebelum tampil ke pengguna lain
         </div>
         <div class="composer-bar">
           <span class="iconbtn"><span class="ms">image</span></span>
@@ -1238,7 +1238,7 @@
 
         <div class="privacy-note" style="margin-top:18px;">
           <span class="ms fill">verified_user</span>
-          Lokasi tidak diatur di sini — selalu dari perangkat &amp; disamarkan ±5 km
+          Lokasi tidak diatur di sini — selalu dari perangkat &amp; disamarkan
         </div>
       </div>
       <div class="handle"></div>
@@ -1370,19 +1370,19 @@
             <div style="position:absolute; inset:36px; border:2px solid var(--primary-container); border-radius:50%;"></div>
             <div style="position:absolute; inset:72px; background:var(--primary-container); border-radius:50%; opacity:.5;"></div>
             <span class="ms fill" style="font-size:44px; color:var(--pin); position:relative; z-index:2;">location_on</span>
-            <div class="avatar av-t" style="position:absolute; top:18px; right:46px; width:28px; height:28px; font-size:11px;">DL</div>
-            <div class="avatar av-g" style="position:absolute; bottom:32px; left:26px; width:28px; height:28px; font-size:11px;">BW</div>
-            <div class="avatar av-s" style="position:absolute; top:86px; left:4px; width:24px; height:24px; font-size:10px;">AS</div>
+            <div class="avatar av-t" style="position:absolute; top:18px; right:46px; width:28px; height:28px;"><span class="ms" style="font-size:16px;">mode_comment</span></div>
+            <div class="avatar av-g" style="position:absolute; bottom:32px; left:26px; width:28px; height:28px;"><span class="ms" style="font-size:16px;">mode_comment</span></div>
+            <div class="avatar av-s" style="position:absolute; top:86px; left:4px; width:24px; height:24px;"><span class="ms" style="font-size:14px;">mode_comment</span></div>
           </div>
           <div style="font-size:24px; font-weight:800; text-align:center; margin-top:28px;">Lihat yang terjadi di sekitarmu</div>
           <div style="font-size:14.5px; color:var(--on-surface-variant); text-align:center; line-height:1.6; margin-top:10px;">
-            Postingan dari orang-orang di sekitarmu, bukan dari seluruh dunia. Kamu yang menentukan radiusnya.
+            Baca postingan yang dibuat di sekitar lokasimu. NearYouID menampilkan post berdasarkan lokasi saat post dibuat, bukan lokasi terkini penulis.
           </div>
-          <div style="display:flex; gap:6px; margin-top:24px;">
-            <span style="width:20px; height:6px; border-radius:3px; background:var(--primary);"></span>
-            <span style="width:6px; height:6px; border-radius:3px; background:var(--outline-variant);"></span>
-            <span style="width:6px; height:6px; border-radius:3px; background:var(--outline-variant);"></span>
-          </div>
+        </div>
+        <div style="display:flex; gap:6px; justify-content:center; padding:16px 0 20px;">
+          <span style="width:20px; height:6px; border-radius:3px; background:var(--primary);"></span>
+          <span style="width:6px; height:6px; border-radius:3px; background:var(--outline-variant);"></span>
+          <span style="width:6px; height:6px; border-radius:3px; background:var(--outline-variant);"></span>
         </div>
         <div style="padding-bottom:28px;">
           <span class="btn filled" style="width:100%; height:48px;">Lanjut</span>
@@ -1392,10 +1392,11 @@
     </div>
     <div class="cap">
       <h3>10 · Onboarding 1/3 — sekitar</h3>
-      <p>Intro pra-login (HorizontalPager + pager dots M3, 3 slide → frame 10–12): slide pertama =
-        nilai inti feed Sekitar — "the viewer chooses the radius" (docs/02) · "Lewati" → langsung
-        ke Masuk.</p>
-      <span class="tag usulan">Belum dibangun — layar intro pra-login</span>
+      <p>Tampil sekali setelah daftar, sesudah frame 23 (HorizontalPager, 3 slide → frame 10–12) ·
+        kalimat kedua = penjelasan lokasi post yang wajib tampil sekali (docs/03 § UX Copy Strategy, #204) ·
+        "Lewati" dan "Mulai" → Beranda · titik halaman dan tombol tetap di tempat, hanya isi yang bergeser ·
+        gambar hanya hiasan, tidak dibaca TalkBack.</p>
+      <span class="tag ada">Sudah ada di app — OnboardingScreen (#720)</span>
     </div>
   </article>
 
@@ -1415,18 +1416,18 @@
             <div style="position:absolute; inset:0; border:2px dashed var(--outline); border-radius:50%; opacity:.7;"></div>
             <div style="position:absolute; inset:40px; background:var(--pin-container); border-radius:50%; opacity:.55;"></div>
             <span class="ms fill" style="font-size:44px; color:var(--pin); position:relative; z-index:2; transform:translate(26px,-18px);">location_on</span>
-            <span class="ms fill" style="font-size:22px; color:var(--primary); position:absolute; z-index:2; transform:translate(-34px,30px);">person_pin_circle</span>
-            <span style="position:absolute; top:-6px; left:50%; transform:translateX(-50%); background:var(--inverse-surface); color:var(--inverse-on-surface); font-size:11.5px; font-weight:700; border-radius:8px; padding:4px 10px;">±5 km</span>
+            <span class="ms fill" style="font-size:22px; color:var(--primary); position:absolute; z-index:2; transform:translate(-34px,30px);">person</span>
+            <span style="position:absolute; top:-6px; left:50%; transform:translateX(-50%); background:var(--inverse-surface); color:var(--inverse-on-surface); font-size:11.5px; font-weight:700; border-radius:8px; padding:4px 10px;">min. 5 km</span>
           </div>
           <div style="font-size:24px; font-weight:800; text-align:center; margin-top:28px;">Lokasimu tetap samar</div>
           <div style="font-size:14.5px; color:var(--on-surface-variant); text-align:center; line-height:1.6; margin-top:10px;">
-            Lokasi pastimu tidak pernah dibagikan. Orang lain hanya melihat perkiraan yang disamarkan hingga ±5 km.
+            Lokasi pastimu tidak pernah dibagikan ke pengguna lain. Yang terlihat di aplikasi hanya nama kota dan jarak perkiraan, paling dekat 5 km.
           </div>
-          <div style="display:flex; gap:6px; margin-top:24px;">
-            <span style="width:6px; height:6px; border-radius:3px; background:var(--outline-variant);"></span>
-            <span style="width:20px; height:6px; border-radius:3px; background:var(--primary);"></span>
-            <span style="width:6px; height:6px; border-radius:3px; background:var(--outline-variant);"></span>
-          </div>
+        </div>
+        <div style="display:flex; gap:6px; justify-content:center; padding:16px 0 20px;">
+          <span style="width:6px; height:6px; border-radius:3px; background:var(--outline-variant);"></span>
+          <span style="width:20px; height:6px; border-radius:3px; background:var(--primary);"></span>
+          <span style="width:6px; height:6px; border-radius:3px; background:var(--outline-variant);"></span>
         </div>
         <div style="padding-bottom:28px;">
           <span class="btn filled" style="width:100%; height:48px;">Lanjut</span>
@@ -1436,11 +1437,10 @@
     </div>
     <div class="cap">
       <h3>11 · Onboarding 2/3 — privasi lokasi</h3>
-      <p>Janji privasi dari dok: lokasi pasti <b>tidak pernah dibagikan</b> (selaras copy shipped
-        <i>location_consent_body</i>); yang tampil hanya perkiraan ter-fuzz dengan floor <b>±5 km</b>
-        (spec coordinate-jitter + <i>DistanceRenderer</i>) — pin coral = lokasi tampil,
-        pin biru = posisi asli di dalam area samar.</p>
-      <span class="tag usulan">Belum dibangun — layar intro pra-login</span>
+      <p>Lokasi pasti <b>tidak pernah dibagikan ke pengguna lain</b> (selaras <i>location_consent_body</i>).
+        5 km = jarak terkecil yang ditampilkan (<i>DistanceRenderer</i>), bukan besar pengaburannya: titik
+        digeser 50–500 m (spec coordinate-jitter) · pin coral = lokasi tampil, orang biru = posisi asli.</p>
+      <span class="tag ada">Sudah ada di app — OnboardingScreen (#720)</span>
     </div>
   </article>
 
@@ -1457,19 +1457,19 @@
         </div>
         <div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;">
           <div style="width:248px; display:flex; flex-direction:column; gap:8px;">
-            <div class="bubble in" style="font-size:13.5px; max-width:86%;">Lokasinya tepatnya di mana ya?</div>
-            <div class="bubble out" style="font-size:13.5px; max-width:86%;">Di belakang Blok M Square 😄</div>
-            <div class="bubble in" style="font-size:13.5px; max-width:86%;">Oke besok aku coba!</div>
+            <div class="bubble in" style="font-size:13.5px; max-width:86%;">Warungnya masih buka jam segini?</div>
+            <div class="bubble out" style="font-size:13.5px; max-width:86%;">Masih, sampai jam 10 malam 😄</div>
+            <div class="bubble in" style="font-size:13.5px; max-width:86%;">Oke, besok aku coba!</div>
           </div>
           <div style="font-size:24px; font-weight:800; text-align:center; margin-top:30px;">Ngobrol langsung 1:1</div>
           <div style="font-size:14.5px; color:var(--on-surface-variant); text-align:center; line-height:1.6; margin-top:10px;">
-            Lihat postingan menarik? Kirim pesan ke penulisnya — postingannya ikut terlampir di chat.
+            Lihat postingan menarik? Kirim pesan ke penulisnya. Postingannya ikut terlampir di chat.
           </div>
-          <div style="display:flex; gap:6px; margin-top:24px;">
-            <span style="width:6px; height:6px; border-radius:3px; background:var(--outline-variant);"></span>
-            <span style="width:6px; height:6px; border-radius:3px; background:var(--outline-variant);"></span>
-            <span style="width:20px; height:6px; border-radius:3px; background:var(--primary);"></span>
-          </div>
+        </div>
+        <div style="display:flex; gap:6px; justify-content:center; padding:16px 0 20px;">
+          <span style="width:6px; height:6px; border-radius:3px; background:var(--outline-variant);"></span>
+          <span style="width:6px; height:6px; border-radius:3px; background:var(--outline-variant);"></span>
+          <span style="width:20px; height:6px; border-radius:3px; background:var(--primary);"></span>
         </div>
         <div style="padding-bottom:28px;">
           <span class="btn filled" style="width:100%; height:48px;">Mulai</span>
@@ -1481,8 +1481,8 @@
       <h3>12 · Onboarding 3/3 — chat 1:1</h3>
       <p>Chat 1:1 dimulai dari tombol kirim-pesan di post; postingannya ikut terlampir
         (<i>embedded_post_snapshot</i>, docs/02 §Chat) · slide terakhir: "Lewati" hilang,
-        CTA berubah jadi <b>Mulai</b> → layar Masuk.</p>
-      <span class="tag usulan">Belum dibangun — layar intro pra-login</span>
+        CTA berubah jadi <b>Mulai</b> → Beranda.</p>
+      <span class="tag ada">Sudah ada di app — OnboardingScreen (#720)</span>
     </div>
   </article>
 
@@ -1517,6 +1517,7 @@
             <span style="color:var(--primary); font-weight:600;">Ketentuan Layanan</span> dan
             <span style="color:var(--primary); font-weight:600;">Kebijakan Privasi</span>.
           </div>
+          <div style="text-align:center;"><span class="textbtn">Pertanyaan umum</span></div>
         </div>
       </div>
       <div class="handle"></div>
@@ -1525,7 +1526,8 @@
       <h3>13 · Masuk</h3>
       <p>Logo brand tanpa teks (clean) · CTA persis string shipped (<i>cta_signin_google</i>) ·
         Google OIDC sudah ada di app; tombol Apple = rencana iOS (kolom <i>apple_id_hash</i> +
-        <i>apple_relay_email</i> sudah di schema V2) · catatan 18+ sesuai age gate produk.</p>
+        <i>apple_relay_email</i> sudah di schema V2) · catatan 18+ sesuai age gate produk ·
+        TextButton "Pertanyaan umum" → frame 24, supaya bisa dibaca tanpa akun.</p>
       <span class="tag ada">Google sign-in sudah ada — Apple direncanakan</span>
     </div>
   </article>
@@ -1709,6 +1711,11 @@
           <span class="ms chev">chevron_right</span>
         </div>
         <div class="sitem">
+          <span class="ms si">help</span>
+          <div class="smid"><div class="st1">Pertanyaan umum</div></div>
+          <span class="ms chev">chevron_right</span>
+        </div>
+        <div class="sitem">
           <span class="ms si">description</span>
           <div class="smid"><div class="st1">Ketentuan &amp; kebijakan privasi</div></div>
           <span class="ms chev">chevron_right</span>
@@ -1727,7 +1734,7 @@
         Play Billing), Profil privat ✦ dengan catatan grace 72 jam (docs/01), Sembunyikan jarak ✦
         (angka saja, kota tetap — docs/01), Privasi &amp; data (toggle consent #157), Pengguna diblokir
         (user-blocking shipped), Keluar. Baris yang shipped setelah frame ini dibuat ikut digambar dengan
-        copy strings.xml: toggle preview chat di notifikasi (lokal perangkat) dan Undang teman (frame 20).
+        copy strings.xml: toggle preview chat di notifikasi (lokal perangkat), Undang teman (frame 20) dan Pertanyaan umum (frame 24).
         Unduh Data Saya (docs/03 § Data Export) dan Hapus akun (docs/03 § Account Deletion) juga shipped di
         LAINNYA, mengapit Keluar, tapi sengaja tidak digambar (desain D5/D8, lihat <i>SettingsScreen.kt</i>);
         keduanya membuka dialog konfirmasi. Edit profil shipped (profile-edit #259, membuka frame 8);
@@ -2112,6 +2119,94 @@
         "Masuk untuk melihat profil" · Button "Masuk" → frame 13; TextButton "Nanti saja", geser, tap
         scrim, atau tombol kembali menutup sheet, posisi feed tetap.</p>
       <span class="tag usulan">guest-global-browse (#713)</span>
+    </div>
+  </article>
+
+  <!-- ============================================================ 23 · USERNAME KAMU -->
+  <article class="device">
+    <div class="frame">
+      <div class="statusbar">
+        <span>09.41</span>
+        <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
+      </div>
+      <div class="content" style="display:flex; flex-direction:column; padding:0 24px;">
+        <div style="flex:1; padding-top:64px;">
+          <span class="ms" style="font-size:40px; color:var(--primary);">alternate_email</span>
+          <div style="font-size:25px; font-weight:800; margin-top:16px;">Username kamu: @kopi_senja</div>
+          <div style="font-size:14.5px; color:var(--on-surface-variant); line-height:1.6; margin-top:10px;">
+            Kamu bisa mengubah username nanti dengan berlangganan Premium.
+          </div>
+          <div style="font-size:16px; font-weight:700; margin-top:32px;">Yang perlu kamu tahu</div>
+          <div style="display:flex; gap:14px; margin-top:16px;">
+            <span class="ms" style="font-size:22px; color:var(--on-surface-variant); flex:none;">lock</span>
+            <div style="flex:1; font-size:14.5px; line-height:1.5;">Akun NearYouID terikat ke akun Google atau Apple yang kamu pakai. Kalau akses ke akun itu hilang, kamu tidak bisa masuk lagi ke akun NearYouID, dan aksesnya tidak bisa dipulihkan lewat email, nomor HP, atau kata sandi.</div>
+          </div>
+          <div style="display:flex; gap:14px; margin-top:16px;">
+            <span class="ms" style="font-size:22px; color:var(--on-surface-variant); flex:none;">person</span>
+            <div style="flex:1; font-size:14.5px; line-height:1.5;">Akun Google dan akun Apple terpisah. Satu identifier = satu akun NearYouID</div>
+          </div>
+          <div style="display:flex; gap:14px; margin-top:16px;">
+            <span class="ms" style="font-size:22px; color:var(--on-surface-variant); flex:none;">chat_bubble</span>
+            <div style="flex:1; font-size:14.5px; line-height:1.5;">Chat tidak dienkripsi end-to-end. Admin bisa membacanya untuk keperluan moderasi.</div>
+          </div>
+        </div>
+        <div style="padding-bottom:28px;">
+          <span class="btn filled" style="width:100%; height:48px;">Lanjut</span>
+        </div>
+      </div>
+      <div class="handle"></div>
+    </div>
+    <div class="cap">
+      <h3>23 · Username kamu</h3>
+      <p>Halaman pertama setelah daftar (frame 14 → 15 → 23 → 10), tidak bisa dilewati · username dari
+        respons sign-up, hanya informasi: tidak ada kolom edit dan tidak ada tautan ke paywall (docs/03
+        § Username Auto-Generate) · tiga penjelasan akun dan chat (docs/02 § Account Recovery, docs/06
+        § Consent Flow) dipakai ulang di frame 24 · app ditutup sebelum selesai → kembali ke sini.</p>
+      <span class="tag ada">Sudah ada di app — OnboardingScreen (#720)</span>
+    </div>
+  </article>
+
+  <!-- ============================================================ 24 · PERTANYAAN UMUM -->
+  <article class="device">
+    <div class="frame">
+      <div class="statusbar">
+        <span>09.41</span>
+        <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
+      </div>
+      <header class="appbar">
+        <span class="iconbtn lead"><span class="ms">arrow_back</span></span>
+        <span class="title">Pertanyaan umum</span>
+      </header>
+      <div class="content">
+        <div style="padding:16px 16px 4px;">
+          <div style="font-size:16px; font-weight:700; line-height:1.4;">Apa yang terjadi kalau akun Google atau Apple hilang?</div>
+          <div style="font-size:14.5px; color:var(--on-surface-variant); line-height:1.6; margin-top:4px;">Akun NearYouID terikat ke akun Google atau Apple yang kamu pakai. Kalau akses ke akun itu hilang, kamu tidak bisa masuk lagi ke akun NearYouID, dan aksesnya tidak bisa dipulihkan lewat email, nomor HP, atau kata sandi.</div>
+        </div>
+        <div style="padding:16px 16px 4px;">
+          <div style="font-size:16px; font-weight:700; line-height:1.4;">Apakah akun Google dan akun Apple bisa digabung?</div>
+          <div style="font-size:14.5px; color:var(--on-surface-variant); line-height:1.6; margin-top:4px;">Akun Google dan akun Apple terpisah. Satu identifier = satu akun NearYouID</div>
+        </div>
+        <div style="padding:16px 16px 4px;">
+          <div style="font-size:16px; font-weight:700; line-height:1.4;">Siapa yang bisa membaca chat?</div>
+          <div style="font-size:14.5px; color:var(--on-surface-variant); line-height:1.6; margin-top:4px;">Chat tidak dienkripsi end-to-end. Admin bisa membacanya untuk keperluan moderasi.</div>
+        </div>
+        <div style="padding:16px 16px 4px;">
+          <div style="font-size:16px; font-weight:700; line-height:1.4;">Apa yang terjadi dengan username lama?</div>
+          <div style="font-size:14.5px; color:var(--on-surface-variant); line-height:1.6; margin-top:4px;">Setelah kamu ganti username, username lama akan ditahan selama 30 hari agar tidak langsung dipakai orang lain. Ini untuk melindungi kamu dari impersonasi.</div>
+        </div>
+        <div style="padding:16px 16px 4px;">
+          <div style="font-size:16px; font-weight:700; line-height:1.4;">Kapan kuota harian reset?</div>
+          <div style="font-size:14.5px; color:var(--on-surface-variant); line-height:1.6; margin-top:4px;">Kuota harian reset setiap hari sekitar jam 00:00-01:00 WIB. Waktu tepat bisa berbeda sedikit per akun.</div>
+        </div>
+      </div>
+      <div class="handle"></div>
+    </div>
+    <div class="cap">
+      <h3>24 · Pertanyaan umum</h3>
+      <p>Halaman statis tanpa akun dan tanpa jaringan · dibuka dari Pengaturan (frame 16) dan layar Masuk
+        (frame 13) · jawaban selalu terbuka, tanpa accordion · tiga jawaban pertama = teks frame 23,
+        sisanya docs/03 § 30-Day Release Hold Explanation dan copy kuota harian.</p>
+      <span class="tag ada">Sudah ada di app — FaqScreen (#720)</span>
     </div>
   </article>
 

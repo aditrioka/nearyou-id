@@ -172,7 +172,7 @@ KMP code is ~70% shared; iOS incremental ~1.3-1.5x.
 - Core Location bridge (~2 days)
 - APNs + `.p8` key integration (~2 days)
 - StoreKit subscription (~4 days)
-- Sign in with Apple Swift bridge + cinterop (~6 days) — **eventual-state iOS primary auth**. Mobile #3 (`mobile-auth-google-signin-flow`) shipped Google-on-iOS as a substrate-proving stopgap; the swap adds an `AppleSignInClient` iosMain actual (`ASAuthorizationController`), flips the iOS primary CTA to "Masuk dengan Apple" (keep Google as Android primary), and maps the Apple identity-token exchange onto the existing `/signin` contract (`provider: "apple"`, already backend-supported). **App Store Review Guideline 4.8 gate** — Sign in with Apple is required once other social logins are offered.
+- Sign in with Apple Swift bridge + cinterop (~6 days) — **eventual-state iOS primary auth**. Mobile #3 (`mobile-auth-google-signin-flow`) shipped Google-on-iOS as a substrate-proving stopgap; the swap adds an `AppleSignInClient` iosMain actual (`ASAuthorizationController`), flips the iOS primary CTA to "Masuk dengan Apple" (keep Google as Android primary), and maps the Apple identity-token exchange onto the existing `/signin` contract (`provider: "apple"`, already backend-supported). It also adds the Apple deletion notice to the username page and the FAQ (`docs/03` § Account Recovery). **App Store Review Guideline 4.8 gate** — Sign in with Apple is required once other social logins are offered.
 - App Attest bridge (~3 days)
 - Apple S2S notification endpoint + Apple JWKS verification (~1 day)
 - "Restore Purchases" button in Settings (mandatory per App Store Review 3.1.1)

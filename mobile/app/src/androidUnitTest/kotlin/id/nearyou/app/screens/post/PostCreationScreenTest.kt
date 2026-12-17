@@ -107,7 +107,7 @@ private const val POST_CAP_19M =
 
 // mobile-mockup-visual-conformance (mockup frame 6): the static chip label + privacy note.
 private const val LOCATION_CHIP = "Lokasi saat ini"
-private const val PRIVACY_NOTE = "Lokasi kamu disamarkan hingga ±5 km sebelum tampil ke pengguna lain"
+private const val PRIVACY_NOTE = "Lokasi kamu disamarkan sebelum tampil ke pengguna lain"
 
 // image-attached-posts: the attach affordance label.
 private const val ATTACH_IMAGE = "Tambah gambar"

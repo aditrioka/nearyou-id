@@ -92,13 +92,13 @@ class AuthWireFormatTest : StringSpec({
         withCode.inviteCode shouldBe "abcd2345"
     }
 
-    "SignupTokenPairResponse serializes access_token / refresh_token / expires_in, never camelCase" {
-        val s = json.encodeToString(SignupTokenPairResponse("at", "rt", 900))
-        s shouldContain "\"access_token\""
-        s shouldContain "\"refresh_token\""
-        s shouldContain "\"expires_in\""
-        s shouldNotContain "accessToken"
-        s shouldNotContain "refreshToken"
-        s shouldNotContain "expiresIn"
+    "SignupTokenPairResponse serializes exactly access_token / refresh_token / expires_in / username" {
+        json.encodeToString(SignupTokenPairResponse("at", "rt", 900, "kopi_senja")) shouldBe
+            """{"access_token":"at","refresh_token":"rt","expires_in":900,"username":"kopi_senja"}"""
+    }
+
+    "TokenPairResponse (sign-in, refresh) carries no username" {
+        json.encodeToString(TokenPairResponse("at", "rt", 900)) shouldBe
+            """{"access_token":"at","refresh_token":"rt","expires_in":900}"""
     }
 })

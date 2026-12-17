@@ -10,6 +10,8 @@ import id.nearyou.app.data.consent.ConsentSnapshotStore
 import id.nearyou.app.data.consent.InMemoryConsentSnapshotStore
 import id.nearyou.app.data.guest.GuestTokenStore
 import id.nearyou.app.data.guest.InMemoryGuestTokenStore
+import id.nearyou.app.data.onboarding.InMemoryOnboardingStore
+import id.nearyou.app.data.onboarding.OnboardingStore
 import id.nearyou.app.diagnostics.DiagnosticSink
 import id.nearyou.app.location.FakeLocationPermissionController
 import id.nearyou.app.location.LocationPermissionController
@@ -78,6 +80,7 @@ class DiagnosticSinkWiringTest {
                     single<LocationPermissionController> { FakeLocationPermissionController() }
                     single<ConsentSnapshotStore> { InMemoryConsentSnapshotStore() }
                     single<GuestTokenStore> { InMemoryGuestTokenStore() }
+                    single<OnboardingStore> { InMemoryOnboardingStore() }
                     single<GoogleSignInGateway> { FakeGoogleSignInGateway(GoogleSignInResult.Failed("ceremony_failed")) }
                     // … plus overrides (allowOverride defaults on in Koin 4.x): a MockEngine client that
                     // returns 400 for the timeline fetches, and the DiagnosticSink replaced by a spy.
