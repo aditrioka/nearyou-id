@@ -13,7 +13,7 @@ The mobile-profile-post-tabs capability is the `:mobile:app` post-list half of t
 - `loadLikedPosts(cursor)` issues `GET /api/v1/user/liked-posts`.
 - The optional `cursor` is a query parameter. Neither call sends an `X-Session-Id` header.
 
-**Body.** The body SHALL be decoded with the existing `GlobalPostDto` element type (the shipped mixed-case wire), not a re-declared post DTO. The profile lists omit `latitude` / `longitude` (`profile-post-lists`), so `GlobalPostDto.latitude` / `longitude` SHALL be `Double? = null`. No mobile surface reads them, and Global still sends them.
+**Body.** The body SHALL be decoded with the existing `GlobalPostDto` element type (the shipped mixed-case wire), not a re-declared post DTO. That type declares no coordinate field, and neither the profile lists nor Global send coordinates.
 
 **Outcome.** Each read SHALL map to exactly one member of a sealed `ProfilePostsOutcome`, keyed on the HTTP status:
 
@@ -32,7 +32,7 @@ The mobile-profile-post-tabs capability is the `:mobile:app` post-list half of t
 - The client SHALL NOT reimplement token attachment or refresh, and SHALL NOT log bodies.
 
 #### Scenario: A 200 page decodes with the Global post wire
-- **GIVEN** a MockEngine answering `GET /api/v1/users/u1/posts` with `200` and one post in the shipped `GlobalPostDto` shape without `latitude` / `longitude`, plus `"nextCursor": "c2"`
+- **GIVEN** a MockEngine answering `GET /api/v1/users/u1/posts` with `200` and one post in the shipped `GlobalPostDto` shape, plus `"nextCursor": "c2"`
 - **WHEN** `loadUserPosts("u1", null)` runs
 - **THEN** the outcome is `Loaded` with that post AND `nextCursor = "c2"`
 

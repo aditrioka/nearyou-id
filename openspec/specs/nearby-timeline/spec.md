@@ -70,7 +70,7 @@ The endpoint's data query SHALL be the canonical Nearby query from `docs/05-Impl
   - The gate SHALL sit inside the visible arm, before that arm's `LIMIT`, so hidden posts never shorten a page or end paging early.
   - The self arm carries no gate: the author always sees their own posts.
 - **Self arm** (the viewer's own posts — the docs/05 own-content exception applied at the feed layer): `FROM posts` with `p.author_id = :viewer AND p.deleted_at IS NULL` and the SAME `ST_DWithin` spatial filter on `display_location`. The self arm MUST NOT filter `is_auto_hidden` (the author sees their own auto-hidden posts — the same author bypass the reply-list query has carried since V8) and MUST NOT filter the author's `users.is_shadow_banned` (self-visibility for shadow-banned authors is the purpose of the arm). The self arm MUST keep `deleted_at IS NULL` — the author does NOT regain visibility of their own soft-deleted posts. The self arm carries NO `user_blocks` subqueries: it only ever returns rows authored by the viewer, and self-blocks are impossible (`user_blocks` CHECK).
-- The two arms MUST be disjoint (`author_id <> :viewer` on the visible arm) so `UNION ALL` cannot duplicate a row. Each arm MUST be parenthesized and carry its own keyset predicate `(p.created_at, p.id) < (:c, :i)` (omitted on the first page), its own `ORDER BY p.created_at DESC, p.id DESC`, and its own `LIMIT 31` (the parameterized page-size + 1 probe limit), so each arm remains independently index-serviceable (the V4 partial indexes for the visible arm; `posts_author_idx` for the self arm) with top-N early exit. The outer query re-sorts the merged arms by `(created_at DESC, id DESC)` and applies the final `LIMIT 31`. The spatial scalar projections (`lat`/`lng` via `ST_Y`/`ST_X`, `distance_m` via `ST_Distance`) SHALL be computed in the outer SELECT from the `display_location` column both arms project through.
+- The two arms MUST be disjoint (`author_id <> :viewer` on the visible arm) so `UNION ALL` cannot duplicate a row. Each arm MUST be parenthesized and carry its own keyset predicate `(p.created_at, p.id) < (:c, :i)` (omitted on the first page), its own `ORDER BY p.created_at DESC, p.id DESC`, and its own `LIMIT 31` (the parameterized page-size + 1 probe limit), so each arm remains independently index-serviceable (the V4 partial indexes for the visible arm; `posts_author_idx` for the self arm) with top-N early exit. The outer query re-sorts the merged arms by `(created_at DESC, id DESC)` and applies the final `LIMIT 31`. The distance (`distance_m` via `ST_Distance`) SHALL be computed in the outer SELECT from the `display_location` column both arms project through. The query SHALL NOT select a post's coordinates.
 
 The V7 `LEFT JOIN post_likes pl ON pl.post_id = p.id AND pl.user_id = :viewer` projecting `(pl.user_id IS NOT NULL) AS liked_by_viewer` SHALL be applied to the union's result. The LEFT JOIN is PK-scoped (`post_likes_pk = (post_id, user_id)`), so at most one `post_likes` row matches per row — the join MUST NOT fan out rows, MUST NOT alter `COUNT(*)` over the result, MUST NOT appear in the outer `ORDER BY`, and MUST NOT appear in either arm's keyset predicate.
 
@@ -222,9 +222,7 @@ A successful response SHALL be HTTP 200 with body:
       "authorUsername": "<string>",
       "authorDisplayName": "<string>",
       "content": "<string>",
-      "latitude": <double>,
-      "longitude": <double>,
-      "distanceM": <double — present only when not hidden; omitted when the hide-distance rule applies>,
+      "distanceM": <double, the shown distance in meters — omitted when the hide-distance rule applies>,
       "city_name": "<string>",
       "createdAt": "<ISO-8601 UTC>",
       "liked_by_viewer": <boolean>,
@@ -237,7 +235,12 @@ A successful response SHALL be HTTP 200 with body:
 
 (The example reflects the SHIPPED mixed-case wire of `TimelineRoutes.kt` — bare camelCase `authorUserId`/`authorUsername`/`authorDisplayName`/`distanceM`/`createdAt`/`nextCursor`; `@SerialName` snake_case `city_name`/`liked_by_viewer`/`reply_count`. `city_name` was added by V11 per § "Response projects city_name on every post as of V11" and is included here for example accuracy. The shape is UNCHANGED by `shadow-ban-feed-self-visibility` — self-arm rows serialize identically to visible-arm rows.)
 
-The `latitude`/`longitude` fields MUST be derived from `display_location` (NOT `actual_location`) — including on the viewer's own self-arm rows (the author sees their own post at its fuzzed location). The `distanceM` field, WHEN PRESENT, MUST be the value computed by `ST_Distance(display_location, ST_MakePoint(:lng, :lat)::geography)` in the SQL query — server-computed, returned in raw meters. As of the `hide-distance` capability, `distanceM` is **conditionally present**: it MUST be OMITTED from a post's response object (via the app-wide `explicitNulls = false`; neither a number nor `null` on the wire) when the symmetric hide-distance rule applies to that (author, viewer) pair — i.e. when the post author's hide-distance preference is effective OR the requesting viewer's preference is effective (effectiveness = `hide_distance_opt_in = TRUE AND subscription_status IN ('premium_active','premium_billing_retry')`, per the `hide-distance` capability). Suppressing `distanceM` MUST NOT change which posts are returned, their order, the radius filter, or the `city_name` value — only the presence of the distance number. The canonical query is extended to project the **author's** effective-hide input from the existing per-arm author join (no new JOIN); the **viewer's** effective-hide is read from the auth principal (no per-request `users` SELECT in the timeline handler — preserving the `timeline-read-rate-limit` invariant), not from the query.
+**Location fields.** The app shows a city name and a rounded distance, so a post object SHALL carry only `city_name` and `distanceM` about where a post is.
+
+- A post object SHALL carry no key other than the ones above plus the optional `imageUrl` and `editedAt`. In particular it SHALL NOT carry the post's coordinates under any name. This also holds for the viewer's own self-arm rows.
+- The `distanceM` field, WHEN PRESENT, MUST be the distance the app shows, in meters: the value computed by `ST_Distance(display_location, ST_MakePoint(:lng, :lat)::geography)` in the SQL query, passed through `DistanceRenderer.roundMeters` (`distance-rendering`). It is therefore always a whole number of kilometres and never below `5000.0`.
+
+**Hidden distance.** As of the `hide-distance` capability, `distanceM` is **conditionally present**: it MUST be OMITTED from a post's response object (via the app-wide `explicitNulls = false`; neither a number nor `null` on the wire) when the symmetric hide-distance rule applies to that (author, viewer) pair — i.e. when the post author's hide-distance preference is effective OR the requesting viewer's preference is effective (effectiveness = `hide_distance_opt_in = TRUE AND subscription_status IN ('premium_active','premium_billing_retry')`, per the `hide-distance` capability). Suppressing `distanceM` MUST NOT change which posts are returned, their order, the radius filter, or the `city_name` value — only the presence of the distance number. The canonical query is extended to project the **author's** effective-hide input from the existing per-arm author join (no new JOIN); the **viewer's** effective-hide is read from the auth principal (no per-request `users` SELECT in the timeline handler — preserving the `timeline-read-rate-limit` invariant), not from the query.
 
 The `liked_by_viewer` field MUST be a JSON Boolean and MUST be present on EVERY post in the response (never omitted, never null). It MUST be `true` if and only if a `post_likes` row exists with `(post_id = <that post's id>, user_id = <caller>)`; otherwise `false`. The value is derived from the `LEFT JOIN post_likes` in the canonical query.
 
@@ -245,21 +248,21 @@ The `reply_count` field (added in V8) MUST be a JSON integer ≥ 0 and MUST be p
 
 The `authorUsername` and `authorDisplayName` fields (added by `mobile-timeline-card-redesign`) MUST be JSON strings present on EVERY post in the response (never omitted, never null — `users.username` and `users.display_name` are NOT NULL since V2). Their wire names are declared EXPLICITLY as bare camelCase `authorUsername` / `authorDisplayName` (no `@SerialName`), following the shipped identity-field precedent (`authorUserId` in the timeline DTOs; `username`/`displayName` in `UserProfileRoutes.kt`) — NOT snake_case. They MUST equal the post author's `users.username` / `users.display_name` values as projected by the canonical query's per-arm author-identity join (raw `users` on both arms: the visible arm so that a deleted account's post renders as "Akun Dihapus", the self arm because a shadow-banned author has no `visible_users` row).
 
-#### Scenario: Coordinates from display_location
-- **WHEN** a post in the response has database `display_location = POINT(106.8 -6.2)`
-- **THEN** the response item has `latitude = -6.2` AND `longitude = 106.8`
+#### Scenario: A post object carries no coordinates
+- **WHEN** the response contains any post, including one of the viewer's own
+- **THEN** the post object has no `latitude`, `longitude`, `lat` or `lng` key AND no key outside the shape above
 
 #### Scenario: actual_location not exposed
 - **WHEN** searching the response JSON for `actual_location` or any value matching the post's actual coordinates
 - **THEN** no match is found
 
-#### Scenario: Self-arm rows expose only the fuzzed location to their own author
+#### Scenario: Self-arm rows carry the same location fields as any other row
 - **WHEN** shadow-banned caller A's own post appears in A's Nearby response
-- **THEN** its `latitude`/`longitude` derive from `display_location` exactly like every other row (no `actual_location` leak on the own-content path), and `distanceM` (when present) likewise derives from `display_location`
+- **THEN** it has no coordinate key, like every other row (no `actual_location` leak on the own-content path), and `distanceM` (when present) is measured from `display_location` and rounded like every other row
 
-#### Scenario: distanceM is raw meters when present
-- **WHEN** the response contains a post whose distance is NOT hidden AND for which `ST_Distance(display_location, viewer_loc)` is approximately 1234.5 meters
-- **THEN** the response field `distanceM` is approximately 1234.5 (NOT a formatted "1km" string)
+#### Scenario: distanceM is the shown distance in meters when present
+- **WHEN** the response contains posts whose distance is NOT hidden AND whose `ST_Distance(display_location, viewer_loc)` is approximately 1234.5, 7400 and 7600 meters
+- **THEN** their `distanceM` values are exactly `5000.0`, `7000.0` and `8000.0` (numbers, NOT formatted strings such as "5km")
 
 #### Scenario: distanceM is omitted when the hide-distance rule applies
 - **WHEN** a post's distance is suppressed for the requesting viewer (the author's hide-distance preference is effective, OR the viewer's preference is effective)
@@ -324,6 +327,8 @@ The `authorUsername` and `authorDisplayName` fields (added by `mobile-timeline-c
 16. `reply_count` does NOT apply viewer-block exclusion (post has 3 visible replies, 1 by viewer-blocked user → `reply_count = 3`).
 17. `reply_count` key present on every post (iterate response; assert key presence).
 18. LEFT JOIN LATERAL cardinality invariant with replies: 35 visible posts with 200 collective replies → 35 returned, not 200+35.
+19. No post object has a key outside the specified shape (no coordinate key), for another author's post and for the caller's own post.
+20. `distanceM` is the rounded distance, for a post nearer than 5 km and for one farther away.
 
 #### Scenario: Test class exists
 - **WHEN** running `./gradlew :backend:ktor:test --tests '*NearbyTimelineServiceTest*'`
@@ -349,15 +354,20 @@ The Nearby canonical SQL (see existing `nearby-timeline` requirement "Canonical 
 
 ### Requirement: Existing Nearby response fields unchanged
 
-V11 MUST NOT remove, rename, or change the type of any existing Nearby response field (`id`, `author_user_id`, `content`, `latitude`, `longitude`, `distance_m`, `created_at`, `liked_by_viewer`, `reply_count`). The addition of `city_name` is the only response-shape change from V10 to V11 on the Nearby endpoint. As of the `hide-distance` capability, the `distanceM` field is no longer unconditionally present: it is RAW METERS when shown but OMITTED when the symmetric hide-distance rule applies (per the "Response shape" requirement). This is a deliberate, separately-specified change to the *presence* of `distanceM` ONLY — its type-when-present (raw-meters double), name, and the presence/type of every other field remain unchanged.
+V11 MUST NOT remove, rename, or change the type of any Nearby response field that existed before it. The addition of `city_name` is the only response-shape change from V10 to V11 on the Nearby endpoint.
 
-#### Scenario: distance_m present and raw meters when not hidden
+Only two later changes altered a field that already existed. Both are specified in the "Response shape" requirement:
+
+- `hide-distance`: `distanceM` is omitted when the symmetric hide-distance rule applies.
+- `timeline-display-only-location`: `latitude` and `longitude` are removed, and `distanceM` is rounded to the distance the app shows. Its name, type and unit stay the same.
+
+#### Scenario: distanceM present and rounded when not hidden
 - **WHEN** a post in a Nearby response has `ST_Distance(display_location, viewer_loc)` ≈ 1234.5 meters AND the hide-distance rule does NOT apply to it
-- **THEN** `response.posts[i].distanceM ≈ 1234.5` (unchanged from V8; raw meters)
+- **THEN** `response.posts[i].distanceM` is `5000.0`
 
-#### Scenario: distance_m omitted only via the hide-distance rule
+#### Scenario: distanceM omitted only via the hide-distance rule
 - **WHEN** the hide-distance rule applies to a post for the requesting viewer
-- **THEN** `distanceM` is absent on that post object (the only sanctioned reason for omission) AND every other field retains its V11 presence and type
+- **THEN** `distanceM` is absent on that post object (the only sanctioned reason for omission) AND every other field keeps its presence and type
 
 #### Scenario: liked_by_viewer and reply_count still present
 - **WHEN** the Nearby response contains any post
@@ -388,7 +398,7 @@ The route handler MUST:
 - Validate the `X-Session-Id` header per `timeline-read-rate-limit` § "X-Session-Id header validation"; substitute with `no-session` on missing or malformed values.
 - For Premium callers (`subscription_status IN ('premium_active', 'premium_billing_retry')`): SKIP both pre-checks and post-increment entirely. Run the canonical Nearby query and respond per the existing shape; never include the `upsell` field.
 
-The existing Nearby requirements ("Canonical query joins visible_posts and excludes blocks bidirectionally", "Keyset pagination on (created_at DESC, id DESC)", "Per-page cap of 30", "Response shape", "Response projects city_name on every post as of V11", and the V11-extended Integration test coverage requirement) remain unchanged. The rate-limit gate is a NEW pre-DB short-circuit; it does NOT alter the SQL query, the cursor format, or any of the V5–V11 invariants. The response post shape is unchanged by the rate-limit gate itself; the only per-post-field change anywhere on this endpoint is the conditional omission of `distanceM` under the `hide-distance` rule (per the "Response shape" requirement) — every other per-post field is unchanged.
+The existing Nearby requirements ("Canonical query joins visible_posts and excludes blocks bidirectionally", "Keyset pagination on (created_at DESC, id DESC)", "Per-page cap of 30", "Response shape", "Response projects city_name on every post as of V11", and the V11-extended Integration test coverage requirement) remain unchanged. The rate-limit gate is a NEW pre-DB short-circuit; it does NOT alter the SQL query, the cursor format, or any of the V5–V11 invariants. The rate-limit gate does not change the post shape, which the "Response shape" requirement defines.
 
 #### Scenario: Free Nearby read at rolling cap returns empty + upsell.hard
 - **WHEN** Free-tier caller A's rolling bucket holds 150 entries AND A issues `GET /api/v1/timeline/nearby?lat=-6.2&lng=106.8&radius_m=1000`
@@ -404,7 +414,7 @@ The existing Nearby requirements ("Canonical query joins visible_posts and exclu
 
 #### Scenario: Nearby below caps — response shape unchanged
 - **WHEN** Free caller A is below both caps AND issues a Nearby read returning 5 posts
-- **THEN** the response body matches the existing Nearby response shape exactly (the `upsell` key is NOT present) AND all V5–V11 per-post fields are present (id, author_user_id, content, latitude, longitude, created_at, liked_by_viewer, reply_count, city_name) AND `distanceM` is present on each post UNLESS that post is subject to the `hide-distance` rule (per the "Response shape" requirement — the only sanctioned omission)
+- **THEN** the response body matches the existing Nearby response shape exactly (the `upsell` key is NOT present) AND the per-post fields `id`, `authorUserId`, `content`, `createdAt`, `liked_by_viewer`, `reply_count` and `city_name` are present AND `distanceM` is present on each post UNLESS that post is subject to the `hide-distance` rule (per the "Response shape" requirement — the only sanctioned omission)
 
 #### Scenario: Nearby empty radius result still consumes 1 rolling slot
 - **WHEN** Free-tier caller A is at slot 0/150 rolling AND issues a Nearby read where the spatial filter returns zero posts (e.g., a remote ocean coordinate where no posts exist)
@@ -464,7 +474,7 @@ The pre-existing scenario enumerations (V5–V11 + `timeline-read-rate-limit`) r
 
 Every post element in the `GET /api/v1/timeline/nearby` response (`NearbyPostDto`) SHALL carry an optional bare camelCase `editedAt` field (ISO-8601 string, the same form as `createdAt`). It SHALL be the post's most recent `post_edits.edited_at`, i.e. `MAX(post_edits.edited_at)` for that post, and it SHALL be `null` and omitted from the JSON (the app-wide `explicitNulls = false`) when the post has no `post_edits` rows. It SHALL NOT be derived from `posts.updated_at`.
 
-The value SHALL come from the shared scalar fragment `POST_EDITED_AT_SQL` (`(SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id)`, declared once in `infra/supabase/.../PostsTimelineRepository.kt` and also used by `profile-post-lists` and `single-post-read`), projected as `edited_at` on the query's outer select. It is therefore keyed on rows the visibility arms already resolved, and a post hidden from the viewer yields no edit-existence signal. Adding it SHALL NOT change anything else in the canonical query: the `visible_posts` source, the bidirectional `user_blocks` exclusion, the own-content self arm, the `display_location`-only coordinates, the keyset, and the page cap. No migration and no new index are introduced. The fragment SHALL be served by a `post_id`-leading `post_edits` index, never a sequential scan of `post_edits`.
+The value SHALL come from the shared scalar fragment `POST_EDITED_AT_SQL` (`(SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id)`, declared once in `infra/supabase/.../PostsTimelineRepository.kt` and also used by `profile-post-lists` and `single-post-read`), projected as `edited_at` on the query's outer select. It is therefore keyed on rows the visibility arms already resolved, and a post hidden from the viewer yields no edit-existence signal. Adding it SHALL NOT change anything else in the canonical query: the `visible_posts` source, the bidirectional `user_blocks` exclusion, the own-content self arm, the keyset, and the page cap. No migration and no new index are introduced. The fragment SHALL be served by a `post_id`-leading `post_edits` index, never a sequential scan of `post_edits`.
 
 #### Scenario: An edited post carries editedAt
 

@@ -32,11 +32,11 @@
 
 - [x] 6.1 `docs/05`: the three timeline queries, § Query Rules (the 5 km floor is applied before sending) and § Distance Floor + Rounding; `docs/01`: distance rendering
 - [x] 6.2 Correct comments in code and scripts that still describe the removed fields
-- [ ] 6.3 At archive, correct the Purpose paragraphs that describe the old fields (`mobile-following-timeline`, `single-post-read`, `profile-post-lists`, `post-creation`, `distance-rendering`, and any other the search finds); requirement deltas do not change them
+- [x] 6.3 At archive, correct the Purpose paragraphs that describe the old fields (`mobile-following-timeline`, `single-post-read`, `profile-post-lists`, `post-creation`, `distance-rendering`, and any other the search finds); requirement deltas do not change them
 
 ## 7. Verify and ship
 
-- [ ] 7.1 Local gate on fresh containers (docs/13 §5), including the three Android variants, the iOS tests and framework link, and `:shared:distance:iosSimulatorArm64Test`
-- [ ] 7.2 Four-lens review and one regression scan; the review line is in the PR body
-- [ ] 7.3 Local end-to-end check on Android and iOS: the three tabs and a post opened from each look the same as before; responses captured before and after
-- [ ] 7.4 Archive on the same PR; the hub merges after green CI
+- [x] 7.1 Local gate on fresh containers (docs/13 §5), including the three Android variants, the iOS tests and framework link, and `:shared:distance:iosSimulatorArm64Test`
+- [x] 7.2 Four-lens review and one regression scan; the review line is in the PR body
+- [x] 7.3 Local end-to-end check on Android and iOS: the three tabs and a post opened from each look the same as before; responses captured before and after
+- [x] 7.4 Archive on the same PR; the hub merges after green CI

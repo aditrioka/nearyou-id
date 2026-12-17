@@ -133,8 +133,6 @@ A successful response SHALL be HTTP 200 with body:
       "authorUsername": "<string>",
       "authorDisplayName": "<string>",
       "content": "<string>",
-      "latitude": <double>,
-      "longitude": <double>,
       "city_name": "<string>",
       "createdAt": "<ISO-8601 UTC>",
       "liked_by_viewer": <boolean>,
@@ -147,7 +145,7 @@ A successful response SHALL be HTTP 200 with body:
 
 (The example reflects the SHIPPED mixed-case wire of `TimelineRoutes.kt`; `city_name` was added by V11 per § "Response projects city_name on every post as of V11" and is included here for example accuracy.)
 
-The response shape is IDENTICAL to `nearby-timeline` MINUS the `distanceM` field AND inclusive of both the `liked_by_viewer` field (added in V7) and the `reply_count` field (added in V8). The `latitude`/`longitude` fields MUST be derived from `display_location` (NOT `actual_location`), preserving the jitter invariant from `post-creation`.
+The response shape is IDENTICAL to `nearby-timeline` MINUS the `distanceM` field AND inclusive of both the `liked_by_viewer` field (added in V7) and the `reply_count` field (added in V8). The only location field is `city_name`: a post object SHALL carry no key other than the ones above plus the optional `imageUrl` and `editedAt`, and in particular SHALL NOT carry the post's coordinates under any name. The canonical query SHALL NOT read `display_location` or `actual_location`.
 
 The `liked_by_viewer` field MUST be a JSON Boolean and MUST be present on EVERY post in the response (never omitted, never null). It MUST be `true` if and only if a `post_likes` row exists with `(post_id = <that post's id>, user_id = <caller>)`; otherwise `false`. The value is derived from the `LEFT JOIN post_likes` in the canonical query.
 
@@ -159,9 +157,9 @@ The `authorUsername` and `authorDisplayName` fields (added by `mobile-timeline-c
 - **WHEN** a post appears in the response
 - **THEN** the post object does NOT contain the key `distanceM` NOR the key `distance_m`
 
-#### Scenario: Coordinates from display_location
-- **WHEN** a post in the response has database `display_location = POINT(106.8 -6.2)`
-- **THEN** the response item has `latitude = -6.2` AND `longitude = 106.8`
+#### Scenario: A post object carries no coordinates
+- **WHEN** the response contains any post
+- **THEN** the post object has no `latitude`, `longitude`, `lat` or `lng` key AND no key outside the shape above
 
 #### Scenario: actual_location not exposed
 - **WHEN** searching the response JSON for `actual_location` or any value matching the post's actual coordinates
@@ -224,6 +222,7 @@ The `authorUsername` and `authorDisplayName` fields (added by `mobile-timeline-c
 18. `reply_count` does NOT apply viewer-block exclusion (post has 3 visible replies, 1 by viewer-blocked user → `reply_count = 3`).
 19. `reply_count` key present on every post (iterate response; assert key presence).
 20. LEFT JOIN LATERAL cardinality invariant with replies: 20 eligible posts with 150 collective replies → 20 returned, not 150+20.
+21. No post object has a key outside the specified shape (no coordinate key).
 
 #### Scenario: Test class exists
 - **WHEN** running `./gradlew :backend:ktor:test --tests '*FollowingTimelineServiceTest*'`
@@ -249,7 +248,7 @@ The Following canonical SQL (see existing `following-timeline` requirement "Cano
 
 ### Requirement: Existing Following response fields unchanged
 
-V11 MUST NOT remove, rename, or change the type of any existing Following response field (`id`, `author_user_id`, `content`, `latitude`, `longitude`, `created_at`, `liked_by_viewer`, `reply_count`). Following does NOT include `distance_m` (correct — Following is chronological, not geographic). The addition of `city_name` is the only response-shape change from V10 to V11 on the Following endpoint.
+V11 MUST NOT remove, rename, or change the type of any Following response field that existed before it. Following does NOT include `distance_m` (correct — Following is chronological, not geographic). The addition of `city_name` is the only response-shape change from V10 to V11 on the Following endpoint. `timeline-display-only-location` later removed `latitude` and `longitude` (see "Response shape (posts minus distance)").
 
 #### Scenario: distance_m still absent
 - **WHEN** the Following response contains any post
@@ -332,7 +331,7 @@ Rationale (pinned so a future editor doesn't "complete" the trio): self-follow i
 
 Every post element in the `GET /api/v1/timeline/following` response (`FollowingPostDto`) SHALL carry an optional bare camelCase `editedAt` field (ISO-8601 string, the same form as `createdAt`). It SHALL be the post's most recent `post_edits.edited_at`, i.e. `MAX(post_edits.edited_at)` for that post, and it SHALL be `null` and omitted from the JSON (the app-wide `explicitNulls = false`) when the post has no `post_edits` rows. It SHALL NOT be derived from `posts.updated_at`.
 
-The value SHALL come from the shared scalar fragment `POST_EDITED_AT_SQL` (`(SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id)`, declared once in `infra/supabase/.../PostsTimelineRepository.kt` and also used by `profile-post-lists` and `single-post-read`), projected as `edited_at` on the query's outer select. It is therefore keyed on rows the visibility arms already resolved, and a post hidden from the viewer yields no edit-existence signal. Adding it SHALL NOT change anything else in the canonical query: the `visible_posts` source, the bidirectional `user_blocks` exclusion, the follows filter (and the deliberate absence of a self arm), the `display_location`-only coordinates, the keyset, and the page cap. No migration and no new index are introduced. The fragment SHALL be served by a `post_id`-leading `post_edits` index, never a sequential scan of `post_edits`.
+The value SHALL come from the shared scalar fragment `POST_EDITED_AT_SQL` (`(SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id)`, declared once in `infra/supabase/.../PostsTimelineRepository.kt` and also used by `profile-post-lists` and `single-post-read`), projected as `edited_at` on the query's outer select. It is therefore keyed on rows the visibility arms already resolved, and a post hidden from the viewer yields no edit-existence signal. Adding it SHALL NOT change anything else in the canonical query: the `visible_posts` source, the bidirectional `user_blocks` exclusion, the follows filter (and the deliberate absence of a self arm), the keyset, and the page cap. No migration and no new index are introduced. The fragment SHALL be served by a `post_id`-leading `post_edits` index, never a sequential scan of `post_edits`.
 
 #### Scenario: An edited post carries editedAt
 
