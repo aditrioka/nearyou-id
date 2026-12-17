@@ -32,7 +32,7 @@
 
 - [x] 6.1 `docs/05`: the three timeline queries, § Query Rules (the 5 km floor is applied before sending) and § Distance Floor + Rounding; `docs/01`: distance rendering
 - [x] 6.2 Correct comments in code and scripts that still describe the removed fields
-- [ ] 6.3 At archive, correct the Purpose paragraphs that describe the old fields (`mobile-following-timeline`, `single-post-read`, `profile-post-lists`, and any other the search finds); requirement deltas do not change them
+- [ ] 6.3 At archive, correct the Purpose paragraphs that describe the old fields (`mobile-following-timeline`, `single-post-read`, `profile-post-lists`, `post-creation`, `distance-rendering`, and any other the search finds); requirement deltas do not change them
 
 ## 7. Verify and ship
 

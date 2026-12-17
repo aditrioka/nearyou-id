@@ -87,7 +87,7 @@ Development phases, dev tooling with CI lint rules, risk register. Related files
 12. Token version revocation (Redis cache + invalidation hooks + DB fallback)
 13. Post creation + PostGIS storage (dual column: `actual_location` NOT NULL + `display_location` NOT NULL with **HMAC-SHA256(JITTER_SECRET, post_id) jitter**)
 14. `renderDistance` implementation with fuzz-first / floor 5km / round-to-1km ordering in `:shared:distance`
-15. Nearby + Following + Global timeline spatial queries (using `display_location`) — **all shipped, trio complete**: Nearby (`nearby-timeline-with-blocks`, V5); Following (`following-timeline-with-follow-cascade`, V6); Global (`global-timeline-with-region-polygons`, V11 + V12) — detail: [archive](archive/08-Shipped-Detail.md)
+15. Nearby + Following + Global timeline queries (Nearby filters and measures with `display_location`) — **all shipped, trio complete**: Nearby (`nearby-timeline-with-blocks`, V5); Following (`following-timeline-with-follow-cascade`, V6); Global (`global-timeline-with-region-polygons`, V11 + V12) — detail: [archive](archive/08-Shipped-Detail.md)
 16. **Block user feature** (schema + endpoints + cascade follow removal + CI lint) — **all shipped**: `nearby-timeline-with-blocks` (V5) + follow-cascade via `following-timeline-with-follow-cascade` — detail: [archive](archive/08-Shipped-Detail.md)
 17. **Analytics consent schema** (`users.analytics_consent JSONB`) + consent-aware Amplitude wrapper (suppress if off)
 18. **FCM token registration endpoint** (`POST /api/v1/user/fcm-token`)

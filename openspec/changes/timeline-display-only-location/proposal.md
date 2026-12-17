@@ -44,5 +44,5 @@ None.
 - **Backend:** `TimelineRoutes`, `NearbyTimelineService`, `ProfilePostsRoutes`, `TimelineRow` and its four repositories. Mostly deletions.
 - **Mobile:** three DTOs and their test fixtures. No screen changes.
 - **Admin:** none. It does not use these responses.
-- **Docs:** `docs/05` (the three timeline queries, § Query Rules, § Distance Floor), `docs/01` (distance rendering).
+- **Docs:** `docs/05` (the three timeline queries, § Query Rules, § Distance Floor), `docs/01` (distance rendering), one line each in `docs/02` and `docs/08`.
 - **Unchanged:** `POST /api/v1/posts` still returns the author's own input (`design.md` D4), and the data export still contains the user's own locations.
