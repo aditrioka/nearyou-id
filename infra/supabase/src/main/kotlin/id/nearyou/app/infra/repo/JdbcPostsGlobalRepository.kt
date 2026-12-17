@@ -90,8 +90,6 @@ class JdbcPostsGlobalRepository(
                    p.author_username,
                    p.author_display_name,
                    p.content,
-                   ST_Y(p.display_location::geometry) AS lat,
-                   ST_X(p.display_location::geometry) AS lng,
                    p.city_name,
                    p.image_id,
                    p.created_at,
@@ -102,7 +100,7 @@ class JdbcPostsGlobalRepository(
                   (
                       SELECT p.id, p.author_id, u.username AS author_username,
                              u.display_name AS author_display_name, p.content,
-                             p.display_location, p.city_name, p.image_id, p.created_at
+                             p.city_name, p.image_id, p.created_at
                         FROM visible_posts p
                         JOIN users u ON u.id = p.author_id
                        WHERE p.author_id <> ?
@@ -120,7 +118,7 @@ class JdbcPostsGlobalRepository(
                   (
                       SELECT p.id, p.author_id, u.username AS author_username,
                              u.display_name AS author_display_name, p.content,
-                             p.display_location, p.city_name, p.image_id, p.created_at
+                             p.city_name, p.image_id, p.created_at
                         FROM posts p
                         JOIN users u ON u.id = p.author_id
                        WHERE p.author_id = ?
@@ -174,8 +172,6 @@ class JdbcPostsGlobalRepository(
                                 authorUsername = rs.getString("author_username"),
                                 authorDisplayName = rs.getString("author_display_name"),
                                 content = rs.getString("content"),
-                                latitude = rs.getDouble("lat"),
-                                longitude = rs.getDouble("lng"),
                                 distanceMeters = 0.0,
                                 createdAt = rs.getTimestamp("created_at").toInstant(),
                                 likedByViewer = rs.getBoolean("liked_by_viewer"),

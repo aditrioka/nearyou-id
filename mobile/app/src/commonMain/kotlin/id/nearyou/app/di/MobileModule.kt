@@ -318,8 +318,8 @@ val mobileModule =
         // REUSES the existing SessionIdProvider single above (the X-Session-Id soft-cap bucket is shared
         // across feeds — do NOT register a second). FollowingTimelineFlow is bound to the concrete
         // repository so a FakeFollowingTimelineFlow can drive the screen tests. diagnosticLog wired to
-        // the real coordinate-free DiagnosticSink (status/type-only strings — Following coords live in
-        // the response body, so the sink must never echo a body field).
+        // the real coordinate-free DiagnosticSink (status/type-only strings; the sink must never echo a
+        // body field).
         single { FollowingTimelineApiClient(get()) }
         single { FollowingTimelineRepository(get(), get(), diagnosticLog = get<DiagnosticSink>()::log) }
         single<FollowingTimelineFlow> { get<FollowingTimelineRepository>() }

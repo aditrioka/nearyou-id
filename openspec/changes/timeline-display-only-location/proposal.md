@@ -12,14 +12,14 @@ The signed-in timelines send more location data than the app shows. Nearby, Foll
 
 No migration, no new route, no new string, no visual change.
 
-### Rollout: one decision for the operator
+### Rollout: option A (operator decision, 2026-12-17)
 
 App builds installed before this change require both coordinates in Nearby and Following. Without them those two tabs show the load error until the app is updated. Global keeps working in builds from 2026-12-09 or later (#629); older builds lose it too. The profile lists and everything else keep working. The app has no forced-update prompt yet. It is pre-launch, and staging has only test users.
 
-- **A. Stop sending the fields at once and reinstall the test builds (recommended).** One PR, done.
+- **A. Stop sending the fields at once and reinstall the test builds (chosen).** One PR, done.
 - **B. Two steps.** Ship the mobile half first, replace the test builds, then remove the fields in a second PR. No build breaks, but the fields stay until the second PR.
 
-Both options end in the same state. A new app build works with the old and the new server. Status: waiting for the operator.
+Both options end in the same state. A new app build works with the old and the new server.
 
 ## Capabilities
 
@@ -34,6 +34,8 @@ None.
 - `distance-rendering`: the rounding rule gets its own function, `DistanceRenderer.roundMeters`, which `render` uses.
 - `hide-distance`: a distance that is shown is rounded before it is sent.
 - `coordinate-jitter`: read paths return no coordinates; the sentences that described the old fields are corrected.
+- `observability-otel-foundation`: one reason that referred to the old fields is corrected; the rule is unchanged.
+- `profile-post-lists`: the wording follows the new shared element shape; behaviour unchanged.
 - `mobile-nearby-timeline`, `mobile-following-timeline`, `mobile-global-timeline`, `mobile-profile-post-tabs`: the DTOs declare no coordinates.
 
 ## Impact

@@ -48,8 +48,7 @@ class JdbcPostsFollowingRepository(
         //
         // Shape differences from Nearby:
         //  - FROM visible_posts joined against the viewer's `follows` set via IN.
-        //  - No ST_DWithin / ST_Distance — no radius, no distance projection.
-        //  - lat/lng still come from display_location (jitter invariant preserved).
+        //  - No ST_DWithin / ST_Distance, no radius, no distance and no coordinate projection.
         //  - LEFT JOIN post_likes for `liked_by_viewer`, PK-scoped to viewer so the
         //    JOIN adds at most one row per page row (keyset / ORDER BY / LIMIT intact).
         //  - LEFT JOIN LATERAL for `reply_count` — same sub-scalar shape as Nearby.
@@ -75,8 +74,6 @@ class JdbcPostsFollowingRepository(
                            u.username AS author_username,
                            u.display_name AS author_display_name,
                            p.content,
-                           ST_Y(p.display_location::geometry) AS lat,
-                           ST_X(p.display_location::geometry) AS lng,
                            p.city_name,
                            p.image_id,
                            p.created_at,
@@ -126,8 +123,6 @@ class JdbcPostsFollowingRepository(
                                 authorUsername = rs.getString("author_username"),
                                 authorDisplayName = rs.getString("author_display_name"),
                                 content = rs.getString("content"),
-                                latitude = rs.getDouble("lat"),
-                                longitude = rs.getDouble("lng"),
                                 distanceMeters = 0.0,
                                 createdAt = rs.getTimestamp("created_at").toInstant(),
                                 likedByViewer = rs.getBoolean("liked_by_viewer"),

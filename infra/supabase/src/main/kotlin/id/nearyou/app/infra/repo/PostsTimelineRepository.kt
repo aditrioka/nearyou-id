@@ -12,8 +12,6 @@ data class TimelineRow(
     val authorUsername: String,
     val authorDisplayName: String,
     val content: String,
-    val latitude: Double,
-    val longitude: Double,
     val distanceMeters: Double,
     val createdAt: Instant,
     val likedByViewer: Boolean,

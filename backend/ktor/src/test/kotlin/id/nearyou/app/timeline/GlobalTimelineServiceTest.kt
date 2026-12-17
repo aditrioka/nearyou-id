@@ -427,7 +427,7 @@ class GlobalTimelineServiceTest : StringSpec({
                 val posts = Json.parseToJsonElement(resp.bodyAsText()).jsonObject["posts"]!!.jsonArray.map { it.jsonObject }
                 val editedPost = posts.first { it["id"]!!.jsonPrimitive.content == edited.toString() }
                 Instant.parse(editedPost["editedAt"]!!.jsonPrimitive.content) shouldBe now.minus(1, ChronoUnit.HOURS)
-                editedPost.containsKey("edited_at") shouldBe false
+                editedPost.keys shouldBe TIMELINE_POST_KEYS + "editedAt"
                 posts.first { it["id"]!!.jsonPrimitive.content == unedited.toString() }.containsKey("editedAt") shouldBe false
             }
         } finally {
@@ -758,27 +758,9 @@ class GlobalTimelineServiceTest : StringSpec({
                             header(HttpHeaders.Authorization, "Bearer $vt")
                         }
                 val arr = Json.parseToJsonElement(resp.bodyAsText()).jsonObject["posts"]!!.jsonArray
-                arr.forEach {
-                    val obj = it as JsonObject
-                    obj.containsKey("distanceM") shouldBe false
-                    obj.containsKey("distance_m") shouldBe false
-                }
-                // Documented full key set.
-                val first = arr.first().jsonObject
-                first.keys shouldBe
-                    setOf(
-                        "id",
-                        "authorUserId",
-                        "authorUsername",
-                        "authorDisplayName",
-                        "content",
-                        "latitude",
-                        "longitude",
-                        "city_name",
-                        "createdAt",
-                        "liked_by_viewer",
-                        "reply_count",
-                    )
+                val own = arr.map { it.jsonObject }.filter { it["authorUserId"]!!.jsonPrimitive.content == author.toString() }
+                own shouldHaveSize 3
+                own.forEach { it.keys shouldBe TIMELINE_POST_KEYS }
             }
         } finally {
             cleanup(viewer, author)
@@ -904,6 +886,7 @@ class GlobalTimelineServiceTest : StringSpec({
                         .jsonObject["posts"]!!.jsonArray
                         .first { (it as JsonObject)["id"]!!.jsonPrimitive.content == p.toString() }
                         .jsonObject
+                post.keys shouldBe TIMELINE_POST_KEYS
                 post["liked_by_viewer"]!!.jsonPrimitive.content shouldBe "true"
                 post["reply_count"]!!.jsonPrimitive.content shouldBe "1"
                 post["city_name"]!!.jsonPrimitive.content shouldBe "Jakarta Pusat"

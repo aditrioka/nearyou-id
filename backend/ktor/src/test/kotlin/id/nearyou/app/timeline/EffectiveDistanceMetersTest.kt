@@ -10,8 +10,9 @@ import io.kotest.matchers.shouldBe
  */
 class EffectiveDistanceMetersTest : StringSpec({
 
-    "both sides off → raw meters pass through" {
-        effectiveDistanceMeters(1234.5, authorHidesDistance = false, viewerHidesDistance = false) shouldBe 1234.5
+    "both sides off → the shown distance in whole kilometres" {
+        effectiveDistanceMeters(7400.0, authorHidesDistance = false, viewerHidesDistance = false) shouldBe 7000.0
+        effectiveDistanceMeters(7600.0, authorHidesDistance = false, viewerHidesDistance = false) shouldBe 8000.0
     }
 
     "author hides → null (suppressed for every viewer)" {
@@ -26,7 +27,7 @@ class EffectiveDistanceMetersTest : StringSpec({
         effectiveDistanceMeters(1234.5, authorHidesDistance = true, viewerHidesDistance = true).shouldBeNull()
     }
 
-    "raw value below the 5km floor still passes through unchanged (floor is render-side)" {
-        effectiveDistanceMeters(15.0, authorHidesDistance = false, viewerHidesDistance = false) shouldBe 15.0
+    "a distance below the 5km floor becomes the floor" {
+        effectiveDistanceMeters(15.0, authorHidesDistance = false, viewerHidesDistance = false) shouldBe 5000.0
     }
 })

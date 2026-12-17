@@ -253,24 +253,7 @@ class FollowingTimelineServiceTest : StringSpec({
                 val body = Json.parseToJsonElement(resp.bodyAsText()).jsonObject
                 val ids = body["posts"]!!.jsonArray.map { (it as JsonObject)["id"]!!.jsonPrimitive.content }
                 ids shouldBe listOf(pc.toString(), pb.toString(), pa.toString())
-                // No distance_m / distanceM in response.
-                val first = body["posts"]!!.jsonArray.first().jsonObject
-                first.keys shouldBe
-                    setOf(
-                        "id",
-                        "authorUserId",
-                        "authorUsername",
-                        "authorDisplayName",
-                        "content",
-                        "latitude",
-                        "longitude",
-                        "city_name",
-                        "createdAt",
-                        "liked_by_viewer",
-                        "reply_count",
-                    )
-                first.containsKey("distanceM") shouldBe false
-                first.containsKey("distance_m") shouldBe false
+                body["posts"]!!.jsonArray.forEach { it.jsonObject.keys shouldBe TIMELINE_POST_KEYS }
             }
         } finally {
             cleanup(viewer, a, b, c)
@@ -502,7 +485,7 @@ class FollowingTimelineServiceTest : StringSpec({
                 val posts = Json.parseToJsonElement(resp.bodyAsText()).jsonObject["posts"]!!.jsonArray.map { it.jsonObject }
                 val editedPost = posts.first { it["id"]!!.jsonPrimitive.content == edited.toString() }
                 Instant.parse(editedPost["editedAt"]!!.jsonPrimitive.content) shouldBe now.minus(1, ChronoUnit.HOURS)
-                editedPost.containsKey("edited_at") shouldBe false
+                editedPost.keys shouldBe TIMELINE_POST_KEYS + "editedAt"
                 posts.first { it["id"]!!.jsonPrimitive.content == unedited.toString() }.containsKey("editedAt") shouldBe false
             }
         } finally {

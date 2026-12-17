@@ -7,9 +7,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 /**
- * `profile-post-lists` design D8: the profile lists never read a post coordinate, so a reader cannot average
- * the per-post jitter across an author's history. A source scan (no-Postgres lane, the
- * `TimelineSelfArmLiteralTest` precedent) pins that neither coordinate column appears in the repository SQL.
+ * `profile-post-lists` design D8: the profile lists never read a post coordinate (data minimisation). A source
+ * scan (no-Postgres lane, the `TimelineSelfArmLiteralTest` precedent) pins that neither coordinate column
+ * appears in the repository SQL.
  */
 class ProfilePostsSqlLiteralTest : StringSpec({
 

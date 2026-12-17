@@ -4,6 +4,7 @@ import id.nearyou.app.common.Cursor
 import id.nearyou.app.infra.repo.PostsTimelineRepository
 import id.nearyou.app.infra.repo.TimelineRow
 import id.nearyou.app.post.LocationOutOfBoundsException
+import id.nearyou.distance.DistanceRenderer
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -96,15 +97,15 @@ class RadiusOutOfBoundsException(val radius: Int) :
 /**
  * Pure hide-distance decision (hide-distance capability). The Nearby distance NUMBER is shown
  * only when NEITHER the post author nor the viewer is effectively hiding — symmetric: author-on
- * OR viewer-on suppresses it. Returns the raw meters when shown, or `null` when suppressed; the
- * route omits a `null` `distanceM` from the wire via the app-wide `explicitNulls = false`.
+ * OR viewer-on suppresses it. Returns the distance as the app shows it, in meters
+ * ([DistanceRenderer.roundMeters]), or `null` when suppressed; the route omits a `null` `distanceM`
+ * from the wire via the app-wide `explicitNulls = false`.
  *
  * This stays a small pure function (no DB, no fuzzing) so the symmetric rule is unit-testable in
- * isolation; the `:shared:distance` `DistanceRenderer.render(Double)` remains a pure formatter
- * and is NOT given a hidden mode (design D2).
+ * isolation; `DistanceRenderer` is NOT given a hidden mode (hide-distance design D2).
  */
 fun effectiveDistanceMeters(
     rawMeters: Double,
     authorHidesDistance: Boolean,
     viewerHidesDistance: Boolean,
-): Double? = if (authorHidesDistance || viewerHidesDistance) null else rawMeters
+): Double? = if (authorHidesDistance || viewerHidesDistance) null else DistanceRenderer.roundMeters(rawMeters)
