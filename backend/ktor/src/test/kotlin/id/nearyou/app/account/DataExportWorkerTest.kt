@@ -689,8 +689,8 @@ class DataExportWorkerTest : StringSpec({
         files.keys shouldBe
             setOf(
                 "profile.json", "username_history.csv", "posts.csv", "post_edits.csv", "likes.csv",
-                "replies.csv", "follows.csv", "blocks.csv", "chat_messages.csv", "reports.csv",
-                "notifications.csv", "moderation_actions.csv", "session_history.csv",
+                "replies.csv", "follows.csv", "blocks.csv", "chat_messages.csv", "chat_read_state.csv",
+                "reports.csv", "notifications.csv", "moderation_actions.csv", "session_history.csv",
                 "subscription_history.csv", "manifest.json", "README.txt",
             )
     }
@@ -875,21 +875,22 @@ class DataExportWorkerTest : StringSpec({
         val email = RecordingEmailSender()
         val owner = seedUser()
         val other = seedUser(emailAddr = null)
-        // owner follows + blocks other; other follows owner.
+        val blocked = seedUser(emailAddr = null)
+        // owner and other follow each other; owner blocks a third account (a blocked pair has no
+        // follow edge in the app, and the export leaves a leftover one out, #668).
         exec("INSERT INTO follows (follower_id, followee_id) VALUES (?, ?)", owner, other)
         exec("INSERT INTO follows (follower_id, followee_id) VALUES (?, ?)", other, owner)
-        exec("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", owner, other)
+        exec("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)", owner, blocked)
         seedPendingRequest(owner)
 
         runBlocking { worker(store, email).execute() }
         val files = unzip(store.puts.values.single())
 
-        // The other user's raw UUID appears in no file (follow + block peers are HMAC-hashed).
-        files.values.none { it.contains(other.toString()) } shouldBe true
-        // The HMAC of the other id is present in follows + blocks.
-        val otherHash = PeerIdHasher.fromSecret(null).hash(other)
-        files["follows.csv"]!!.contains(otherHash) shouldBe true
-        files["blocks.csv"]!!.contains(otherHash) shouldBe true
+        // The peers' raw UUIDs appear in no file (follow + block peers are HMAC-hashed).
+        files.values.none { it.contains(other.toString()) || it.contains(blocked.toString()) } shouldBe true
+        // The HMACs of their ids are present in follows + blocks.
+        files["follows.csv"]!!.contains(PeerIdHasher.fromSecret(null).hash(other)) shouldBe true
+        files["blocks.csv"]!!.contains(PeerIdHasher.fromSecret(null).hash(blocked)) shouldBe true
     }
 
     // ---- 2.2 the reusable single-request seam (processSingle) --------------

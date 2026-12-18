@@ -116,6 +116,11 @@ class DataExportArchiveService {
                     )
                 },
             )
+        files["chat_read_state.csv"] =
+            csv(
+                listOf("conversation_id", "last_read_at"),
+                bundle.chatReadState.map { listOf(it.conversationId.toString(), it.lastReadAt?.toString().orEmpty()) },
+            )
         files["reports.csv"] =
             csv(
                 listOf("target_type", "target_id_hash", "reason_category", "reason_note", "created_at"),
@@ -246,11 +251,15 @@ class DataExportArchiveService {
         |  - post_edits.csv           : riwayat suntingan postingan kamu.
         |  - likes.csv                : postingan yang kamu sukai.
         |  - replies.csv              : balasan yang kamu kirim.
-        |  - follows.csv              : daftar mengikuti / pengikut (ID lawan di-hash).
+        |  - follows.csv              : daftar mengikuti / pengikut, sesuai daftar di aplikasi
+        |                               (ID lawan di-hash).
         |  - blocks.csv               : daftar blokir (ID yang diblokir di-hash).
         |  - chat_messages.csv        : pesan yang kamu kirim & terima (ID lawan di-hash).
         |                               Pesan yang dihapus moderator: kolom content kosong
         |                               dan redacted = true.
+        |  - chat_read_state.csv      : kapan terakhir kali kamu membaca tiap percakapan
+        |                               (kosong = belum pernah dibuka). Status baca lawan
+        |                               chat tidak disertakan.
         |  - reports.csv              : laporan yang kamu ajukan (ID target di-hash).
         |  - notifications.csv        : notifikasi yang kamu terima.
         |  - moderation_actions.csv   : tindakan moderasi yang diterapkan ke akun kamu

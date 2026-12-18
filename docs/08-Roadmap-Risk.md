@@ -541,6 +541,8 @@ Out of scope: story/ephemeral, group chat, voice note, video post, event/meetup,
 
 Spec: 7 days. Confirm with legal advisor before launch.
 
+Confirm in the same review: the follow list in the export shows only what the app shows, so an account hidden by moderation is left out (operator decision 2026-12-18, #668; `06-Security-Privacy.md` § Data Export Scope Matrix). The question is whether the UU PDP right of access allows that omission.
+
 ### 7. DPO External Engagement
 
 DPO-as-a-service vendor in Indonesia when scale is significant.

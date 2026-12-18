@@ -275,7 +275,7 @@ fi
 ENTRIES=$(unzip -Z1 "$ZIP") || die "unzip could not read the archive's entry list"
 while IFS= read -r e; do echo "        $e"; done <<<"$ENTRIES"
 DOCUMENTED=$(printf '%s\n' profile.json username_history.csv posts.csv post_edits.csv likes.csv \
-    replies.csv follows.csv blocks.csv chat_messages.csv reports.csv notifications.csv \
+    replies.csv follows.csv blocks.csv chat_messages.csv chat_read_state.csv reports.csv notifications.csv \
     moderation_actions.csv session_history.csv subscription_history.csv manifest.json README.txt)
 # Set equality, both ways: "missing" = in $2 not $1, "extra" = in $1 not $2 (an extra archive
 # entry could be out-of-scope data leaking, which DataExportWorkerTest 8.8 also pins absent).
@@ -284,12 +284,12 @@ setdiff() {
         "extra=[$(comm -23 <(sort <<<"$1") <(sort <<<"$2") | paste -sd, -)]"
 }
 [[ "$(sort <<<"$ENTRIES")" == "$(sort <<<"$DOCUMENTED")" ]] ||
-    die "archive entries ≠ the 16 documented: $(setdiff "$ENTRIES" "$DOCUMENTED")"
+    die "archive entries ≠ the 17 documented: $(setdiff "$ENTRIES" "$DOCUMENTED")"
 MANIFEST_FILES=$(unzip -p "$ZIP" manifest.json | jq -er '.files[]') || die "manifest.json has no readable files array"
 OTHER_ENTRIES=$(grep -vxF manifest.json <<<"$ENTRIES")
 [[ "$(sort <<<"$MANIFEST_FILES")" == "$(sort <<<"$OTHER_ENTRIES")" ]] ||
     die "manifest.json files ≠ the archive's other entries: $(setdiff "$MANIFEST_FILES" "$OTHER_ENTRIES")"
-ok "archive has exactly the 16 documented entries; manifest.json lists every other entry"
+ok "archive has exactly the 17 documented entries; manifest.json lists every other entry"
 
 # Column contracts (account-data-export spec): the chat file carries the trailing `redacted`
 # marker (#659) and the moderation file stays two columns. The exported action labels print for
@@ -297,10 +297,13 @@ ok "archive has exactly the 16 documented entries; manifest.json lists every oth
 CHAT_HDR=$(unzip -p "$ZIP" chat_messages.csv | sed -n 1p | tr -d '\r')
 [[ "$CHAT_HDR" == "conversation_id,peer_id_hash,direction,content,created_at,redacted" ]] \
     || die "chat_messages.csv header is '$CHAT_HDR' (expected the trailing redacted column)"
+READ_HDR=$(unzip -p "$ZIP" chat_read_state.csv | sed -n 1p | tr -d '\r')
+[[ "$READ_HDR" == "conversation_id,last_read_at" ]] \
+    || die "chat_read_state.csv header is '$READ_HDR' (expected conversation_id,last_read_at)"
 MOD_CSV=$(unzip -p "$ZIP" moderation_actions.csv | tr -d '\r')
 [[ "$(sed -n 1p <<<"$MOD_CSV")" == "action_type,created_at" ]] \
     || die "moderation_actions.csv header is '$(sed -n 1p <<<"$MOD_CSV")' (expected action_type,created_at)"
-ok "chat_messages.csv + moderation_actions.csv headers match the spec"
+ok "chat_messages.csv + chat_read_state.csv + moderation_actions.csv headers match the spec"
 echo "        moderation actions: $(sed -n '2,$p' <<<"$MOD_CSV" | cut -d, -f1 | paste -sd, - || true)"
 echo
 

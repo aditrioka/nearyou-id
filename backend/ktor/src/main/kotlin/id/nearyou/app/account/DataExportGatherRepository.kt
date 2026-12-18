@@ -74,7 +74,7 @@ data class ReplyExportRow(
     val deletedAt: Instant?,
 )
 
-/** Follow edge (either direction) — CSV. Peer id is HMAC-hashed. */
+/** Follow edge (either direction) the in-app follow lists show the requester — CSV. Peer id is HMAC-hashed. */
 data class FollowExportRow(
     /** "following" (the requester follows the peer) or "follower" (the peer follows the requester). */
     val direction: String,
@@ -102,6 +102,12 @@ data class ChatMessageExportRow(
     val content: String?,
     val createdAt: Instant,
     val redacted: Boolean,
+)
+
+/** The requester's OWN read cursor per conversation — CSV. `null` = never opened. Never the peer's (#682). */
+data class ChatReadStateExportRow(
+    val conversationId: UUID,
+    val lastReadAt: Instant?,
 )
 
 /** A report the user submitted — CSV. Target id is HMAC-hashed. */
@@ -160,6 +166,7 @@ data class DataExportBundle(
     val follows: List<FollowExportRow>,
     val blocks: List<BlockExportRow>,
     val chatMessages: List<ChatMessageExportRow>,
+    val chatReadState: List<ChatReadStateExportRow>,
     val reports: List<ReportExportRow>,
     val notifications: List<NotificationExportRow>,
     val moderationActions: List<ModerationActionExportRow>,
@@ -191,7 +198,8 @@ data class DataExportBundle(
  * shadow-ban moderation entry (both moderation-action arms are allowlists — see
  * [gatherModerationActions]). A chat message an admin redacted is exported NULL-masked with a
  * `redacted` marker for both participants (#659), and a currently shadow-banned peer's messages
- * are withheld from the recipient, as in the chat data plane.
+ * are withheld from the recipient, as in the chat data plane. The follow list is the one category
+ * whose counterparty is resolved through `visible_users`, as in the in-app follow lists (#668).
  */
 @AllowRawPostsRead(
     "data export own-content — the requester's own posts/replies incl. auto-hidden + " +
@@ -221,6 +229,7 @@ class DataExportGatherRepository(
                     follows = gatherFollows(conn, userId),
                     blocks = gatherBlocks(conn, userId),
                     chatMessages = gatherChatMessages(conn, userId),
+                    chatReadState = gatherChatReadState(conn, userId),
                     reports = gatherReports(conn, userId),
                     notifications = gatherNotifications(conn, userId),
                     moderationActions = gatherModerationActions(conn, userId),
@@ -323,8 +332,9 @@ class DataExportGatherRepository(
         userId: UUID,
     ): List<FollowExportRow> =
         conn.prepareStatement(SQL_FOLLOWS).use { ps ->
-            ps.setObject(1, userId)
-            ps.setObject(2, userId)
+            // Every placeholder is the requester: 1 = peer resolution, 2-3 = own edges (either
+            // direction), 4-5 = the two block directions.
+            (1..5).forEach { ps.setObject(it, userId) }
             ps.executeQuery().use { rs ->
                 buildList {
                     while (rs.next()) {
@@ -389,6 +399,17 @@ class DataExportGatherRepository(
                     }
                 }
             }
+        }
+
+    private fun gatherChatReadState(
+        conn: Connection,
+        userId: UUID,
+    ): List<ChatReadStateExportRow> =
+        conn.queryList(SQL_CHAT_READ_STATE, userId) { rs ->
+            ChatReadStateExportRow(
+                conversationId = UUID.fromString(rs.getString("conversation_id")),
+                lastReadAt = rs.getTimestamp("last_read_at")?.toInstant(),
+            )
         }
 
     private fun gatherReports(
@@ -568,14 +589,25 @@ class DataExportGatherRepository(
              ORDER BY created_at ASC
             """
 
+        // The in-app follow lists' rule (JdbcUserFollowsRepository.listFollowers/listFollowing with
+        // the requester as both profile and viewer), so the export shows the same relationships as
+        // the app (#668): the OTHER account must be in visible_users, with no block between the pair.
+        // Only the other account is tested, so a hidden requester's own list stays complete.
+        // DataExportAppVisibilityTest compares this with the real in-app queries.
         const val SQL_FOLLOWS =
             """
-            SELECT follower_id, followee_id, created_at
-              FROM follows
-             WHERE follower_id = ? OR followee_id = ?
-             ORDER BY created_at ASC
+            SELECT f.follower_id, f.followee_id, f.created_at
+              FROM follows f
+              JOIN visible_users peer
+                ON peer.id = CASE WHEN f.follower_id = ? THEN f.followee_id ELSE f.follower_id END
+             WHERE (f.follower_id = ? OR f.followee_id = ?)
+               AND peer.id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
+               AND peer.id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = ?)
+             ORDER BY f.created_at ASC
             """
 
+        // Every block the requester made, whatever the blocked account's state: the in-app block
+        // list keeps those rows too (it masks only the name, which this file does not carry).
         const val SQL_BLOCKS =
             """
             SELECT blocked_id, created_at
@@ -615,6 +647,16 @@ class DataExportGatherRepository(
                           AND u.is_shadow_banned = TRUE
                    )
              ORDER BY cm.created_at ASC
+            """
+
+        // The requester's OWN participant rows only (#682). The peer's row is never read, so no
+        // later serializer change can expose their read state.
+        const val SQL_CHAT_READ_STATE =
+            """
+            SELECT conversation_id, last_read_at
+              FROM conversation_participants
+             WHERE user_id = ?
+             ORDER BY joined_at ASC, conversation_id ASC
             """
 
         const val SQL_REPORTS =
