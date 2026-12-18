@@ -82,12 +82,19 @@ The share-to-chat picker reuses the same row composable and projection, so it sh
 `ConversationListScreen` SHALL show the shared `SearchField` (`ui/components/SearchField.kt`, also used by the search screen) under the top bar, fixed above the list, with the placeholder `stringResource(Res.string.chat_list_search_hint)` ("Cari percakapan") and a clear button while it holds text. The wording names conversations, because message text is not searched.
 
 `ConversationListViewModel` SHALL own the search:
-- The field text SHALL be its own `StateFlow` backed by one `MutableStateFlow`, capped at 60 characters. It SHALL NOT be folded into `uiState`, so typing never lags.
-- When the trimmed text differs from the active search, the ViewModel SHALL wait 300 ms for further typing, then load page 1 for it. The keyboard's search action SHALL load at once. Emptying the field SHALL load the plain list at once. Text whose trimmed value equals the active search SHALL start nothing.
-- Starting a search SHALL cancel a page-1 read in flight, drop a load-more in flight, and show the standard loading state until the result lands. A result of a superseded search SHALL never be shown.
+- The field text SHALL be its own `StateFlow` backed by one `MutableStateFlow`, capped at 60 Unicode code points. It SHALL NOT be folded into `uiState`, so typing never lags.
+- When the trimmed text differs from the active search, the ViewModel SHALL wait 300 ms for further typing, then load page 1 for it. The keyboard's search action and emptying the field SHALL skip the wait.
+- Text whose trimmed value equals the active search SHALL start nothing, and SHALL cancel a wait that an earlier keystroke started.
+- Starting a search SHALL cancel a page-1 read in flight, drop a load-more in flight, end a running pull-to-refresh indicator, and show the standard loading state until the result lands. Starting a search SHALL NOT show the pull-to-refresh indicator. A result of a superseded search SHALL never be shown.
 - Pull-to-refresh, the silent re-read and load-more SHALL use the active search.
 
-An empty search result SHALL render `stringResource(Res.string.chat_list_no_matches, query)` inside the pull-to-refresh scrollable, not the "no conversations yet" copy. The query text SHALL NOT be logged.
+An empty search result SHALL render `stringResource(Res.string.chat_list_no_matches, query)` inside the pull-to-refresh scrollable, not the "no conversations yet" copy. The query text SHALL NOT be logged: the HTTP client's debug request log SHALL mask the value of a `q` query parameter, as it masks coordinates (`mobile-location` § "Coordinate query parameters are masked in HTTP-client logs").
+
+#### Scenario: The debug request log does not show the search text
+
+- **GIVEN** the shared `HttpClient` with request logging installed and a capturing logger
+- **WHEN** a conversation search for "rina" is sent
+- **THEN** the captured log holds no "rina"
 
 #### Scenario: Typing loads the filtered list once
 
@@ -123,6 +130,18 @@ An empty search result SHALL render `stringResource(Res.string.chat_list_no_matc
 - **GIVEN** a loaded plain list
 - **WHEN** the user types only spaces
 - **THEN** no request is issued AND the list stays
+
+#### Scenario: Deleting the text before the wait ends starts no search
+
+- **GIVEN** a loaded plain list
+- **WHEN** the user types "r" and deletes it within 300 ms
+- **THEN** no request is issued AND the list stays
+
+#### Scenario: A search during a pull-to-refresh shows one indicator
+
+- **GIVEN** a pull-to-refresh in flight
+- **WHEN** a search starts
+- **THEN** the list shows the loading state AND `isRefreshing` is false AND it stays false when the search result lands
 
 #### Scenario: No match has its own copy
 
@@ -329,7 +348,7 @@ All three routes SHALL be pushed onto the ROOT back stack (overlaying the sectio
 
 `ConversationListViewModel` SHALL expose:
 - `onThreadOpened(conversationId)`: rewrites the retained `Loaded` outcome so that row's `unreadCount` is 0. `ConversationListScreen` calls it on a row tap, before the hoisted `onOpenThread`. If a page-1 read is in flight at the tap, that read predates the thread's mark-read, so when it lands the row stays at 0.
-- `onResumed()`: the screen forwards every `ON_RESUME` via `LifecycleEventEffect`. The first call is skipped, because the construction load covers it. Each later call runs a silent page-1 reload of the active search (or of the plain list): `isRefreshing` stays false and the list stays mounted. The result is merged into a retained `Loaded` list so pages the user already loaded stay: the fresh rows first, then the retained rows that are not among them, with the retained cursor. A fresh page without a next cursor is the whole list and replaces the retained one. A `NetworkError` or retryable `Error` result keeps a retained `Loaded` list: a background re-read never swaps content for the error state. At most one page-1 read runs at a time (construction, pull-to-refresh, a search or a silent re-read): a resume or a pull while one is in flight is absorbed, so results never land out of order. A changed search is the one exception: it cancels the read in flight and starts its own (§ "The conversation list searches by person").
+- `onResumed()`: the screen forwards every `ON_RESUME` via `LifecycleEventEffect`. The first call is skipped, because the construction load covers it. Each later call runs a silent re-read of the active search (or of the plain list): `isRefreshing` stays false and the list stays mounted. The re-read covers everything on screen: it starts at page 1 and follows the cursor until it holds at least as many rows as the retained `Loaded` list, or the list ends. It then replaces the retained list in one step, so no row keeps a preview, name or count from before the re-read. A load-more still in flight at that moment is dropped and issued again for the new cursor. A `NetworkError` or retryable `Error` result on any of its pages keeps the retained `Loaded` list: a background re-read never swaps content for the error state. At most one such read runs at a time (construction, pull-to-refresh, a search or a silent re-read): a resume or a pull while one is in flight is absorbed, so results never land out of order. A changed search is the one exception: it cancels the read in flight and starts its own (§ "The conversation list searches by person").
 
 The single `uiState` (`combine(_outcome, initialLoad, activeQuery).stateIn(...)` over the pure `conversationListUiState`) SHALL stay the only screen state. The local clear SHALL edit `_outcome` rather than add a flow.
 
@@ -376,9 +395,33 @@ The single `uiState` (`combine(_outcome, initialLoad, activeQuery).stateIn(...)`
 
 #### Scenario: A silent re-read keeps the appended pages
 
-- **GIVEN** a list with page 1 (rows 1–50) and page 2 (rows 51–60) loaded, and a cursor for page 3
-- **WHEN** the user returns to the list and the fresh page 1 has row 55 first, followed by rows 1–49
-- **THEN** the list shows row 55, rows 1–49, then rows 50–54 and 56–60, each once AND the next load-more uses the page-3 cursor
+- **GIVEN** a list with page 1 (rows 1–50) and page 2 (rows 51–100) loaded, and a cursor for page 3
+- **WHEN** the user returns to the list after row 55 got a new message
+- **THEN** pages 1 and 2 are read again AND the list shows row 55, rows 1–54, then rows 56–100, each once AND the next load-more uses the cursor of the re-read page 2
+
+#### Scenario: A silent re-read refreshes a row on a later page
+
+- **GIVEN** pages 1 and 2 loaded, and row 70 showing the text of its last message
+- **WHEN** a moderator removes that message and the user returns to the list
+- **THEN** row 70 shows `chat_message_redacted` and no longer the removed text
+
+#### Scenario: A failure on a later page of a silent re-read keeps the list
+
+- **GIVEN** pages 1 and 2 loaded
+- **WHEN** the silent re-read gets page 1 and then `NetworkError` for page 2
+- **THEN** `uiState` still shows the retained rows of both pages
+
+#### Scenario: A load-more in flight when the silent re-read lands is issued again
+
+- **GIVEN** a load-more in flight for the old cursor, and a silent re-read that lands first with a new cursor
+- **WHEN** the old load-more answers
+- **THEN** its rows are not appended AND the next page is requested for the new cursor
+
+#### Scenario: A new empty conversation is reachable after a return
+
+- **GIVEN** every page of the list loaded, so the retained cursor is `null`
+- **WHEN** the user opens a conversation from "Pesan baru", sends nothing, and returns to the list
+- **THEN** the list holds the cursor of its last re-read page AND the new conversation appears when the rest is loaded
 
 #### Scenario: A silent re-read that returns the whole list replaces it
 

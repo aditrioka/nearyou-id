@@ -99,9 +99,9 @@ Every conversation row that `GET /api/v1/conversations` and `GET /api/v1/convers
 
 `GET /api/v1/conversations` SHALL accept an optional `q` parameter that narrows the caller's own list to conversations whose partner's `username` or `display_name` contains the query, case-insensitively. The `\`, `%` and `_` characters in the query SHALL be matched literally.
 
-**Normalisation and limits.** The server SHALL drop U+0000, trim surrounding whitespace, reject more than 60 characters with `400 Bad Request` (`error.code = "invalid_request"`), then NFKC-normalise and drop ONE leading `@`. A missing `q`, or one that is blank after this, SHALL mean no filter.
+**Normalisation and limits.** The server SHALL drop U+0000, trim surrounding whitespace, reject more than 60 Unicode code points with `400 Bad Request` (`error.code = "invalid_request"`), then NFKC-normalise and drop ONE leading `@`. A missing `q`, or one that is blank after this, SHALL mean no filter.
 
-**What is searched.** The match SHALL run on the joined `visible_users` columns, before the placeholder `COALESCE`. A partner who is shadow-banned or deleted therefore never matches, neither by their real name nor by the placeholder text. Message text SHALL NOT be searched.
+**What is searched.** The match SHALL run on the joined `visible_users` columns, before the placeholder `COALESCE`. A partner whom `visible_users` hides (shadow-banned or deleted) therefore never matches, neither by their real name nor by the placeholder text. Message text SHALL NOT be searched.
 
 Order, page size, cursor, the empty-conversation rule and the row shape are those of § "List-conversations endpoint". `q` combines with `cursor`; the client sends the same `q` with every page. The filter adds no rate limit and no Premium gate: the caller only narrows their own list.
 
@@ -119,7 +119,13 @@ Order, page size, cursor, the empty-conversation rule and the row shape are thos
 #### Scenario: Wildcard characters are literal
 
 - **GIVEN** A has conversations with `rina_jkt` and `rinaxjkt`
-- **WHEN** A calls the endpoint with `q=rina_j` and then with `q=%`
+- **WHEN** A calls the endpoint with `q=rina_j`, `q=%` and `q=\`
+- **THEN** the first response holds only `rina_jkt` AND the other two hold no conversation
+
+#### Scenario: Full-width characters are folded before matching
+
+- **GIVEN** A has conversations with `rina_jkt` and `rinaxjkt`
+- **WHEN** A calls the endpoint with the full-width `q=ｒｉｎａ＿ｊ` and then with `q=％`
 - **THEN** the first response holds only `rina_jkt` AND the second holds no conversation
 
 #### Scenario: A hidden partner cannot be found
@@ -236,9 +242,9 @@ Order, page size, cursor, the empty-conversation rule and the row shape are thos
 - **THEN** X is in B's list
 
 #### Scenario: Hidden empty conversations do not break paging
-- **GIVEN** A has 3 conversations with messages and 3 empty ones, of which A created 1
+- **GIVEN** A has 3 conversations with messages and 5 empty ones, of which A created 3
 - **WHEN** A pages through the list with `?limit=2` until no cursor is returned
-- **THEN** the union is exactly the 3 conversations with messages and the 1 empty conversation A created, with no overlap and no gap
+- **THEN** the union is exactly the 3 conversations with messages and the 3 empty conversations A created, with no overlap and no gap
 
 ### Requirement: Get-conversation-by-id endpoint
 

@@ -23,7 +23,7 @@ None.
 ### Modified Capabilities
 
 - `chat-conversations`: the list and by-id reads carry `last_message`; the list accepts `q`; the list hides a message-less conversation from the participant who did not create it.
-- `mobile-chat`: preview line, search field, load-more, new-message button and the "Pesan baru" screen; the silent re-read keeps appended pages.
+- `mobile-chat`: preview line, search field, load-more, new-message button and the "Pesan baru" screen; the silent re-read covers every loaded page.
 - `mobile-chat-embedded-posts`: the share-to-chat picker pages through every conversation.
 - `mobile-design-system`: the shared load-more controller and the pin-to-top helper name the new users.
 
@@ -31,6 +31,6 @@ None.
 
 - **Backend:** `ChatRepository` (list query), `ChatRoutes`, `ChatDtos`, `ChatService`. No migration: `chat_messages_conv_idx (conversation_id, created_at DESC)` already serves the preview read.
 - **Wire:** additive. `last_message` is absent when there is nothing to show. `q` is optional.
-- **Mobile:** `ConversationsApiClient`, `ConversationsFlow`, `ConversationListViewModel` / `Screen`, `ConversationPickerViewModel` / `Screen`, a new `NewMessageScreen` + ViewModel, one new route, one shared search field composable, strings, one icon.
-- **Docs:** `docs/03` (Pesan list section), `docs/05` (list query), the mockup README if a frame element changes status.
+- **Mobile:** `ConversationsApiClient`, `HttpClientFactory` (the debug request log masks `q`), `ConversationsFlow`, `ConversationListViewModel` / `Screen`, `ConversationPickerViewModel` / `Screen`, a new `NewMessageScreen` + ViewModel, one new route, one shared search field composable, strings, one icon.
+- **Docs:** `docs/02` (the conversation filter is free), `docs/11` (a silent re-read of a paged list), `docs/03` (Pesan list section), `docs/05` (list query), the mockup README if a frame element changes status.
 - **Admin:** none. The preview shows a participant their own messages; moderation keeps its own viewer.

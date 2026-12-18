@@ -84,7 +84,7 @@ SELECT page.*, lm.content AS lm_content, lm.is_own AS lm_is_own,
 
 ### D4 — Search is a filter on the list query
 
-U+0000 is dropped (Postgres cannot store it, the `ContentLengthGuard` rule), then `q` is trimmed, checked against 60 characters (the width of `username`, the wider column), NFKC-normalised and stripped of one leading `@`. The length is checked before NFKC, which can lengthen a string, so the app's own 60-character cap always passes. Too long returns `400 invalid_request`. A blank result means no filter. The match is `ILIKE '%q%'` on `username` and `display_name` of the joined `visible_users` row, with `\`, `%` and `_` escaped.
+U+0000 is dropped (Postgres cannot store it, the `ContentLengthGuard` rule), then `q` is trimmed, checked against 60 Unicode code points (the width of `username`, the wider column), NFKC-normalised and stripped of one leading `@`. The length is checked before NFKC, which can lengthen a string, so the app's own 60-character cap always passes. Too long returns `400 invalid_request`. A blank result means no filter. The match is `strpos(LOWER(column), LOWER(q)) > 0` on `username` and `display_name` of the joined `visible_users` row. `strpos` is literal, so there is no wildcard to escape.
 
 - The join is `visible_users`, so a hidden partner has NULL names and never matches. The placeholder text is added later by `COALESCE` and is not searched. A search can not confirm who is behind "Akun Dihapus".
 - The scan is bounded by the caller's own participations (`conversation_participants_user_active_idx`). No text index is needed.
@@ -102,15 +102,23 @@ The by-id read does not get this rule. It serves deep links and the thread heade
 
 `ConversationListViewModel` keeps `_outcome`, `initialLoad` and adds `activeQuery` (the query the held outcome belongs to). `uiState = combine(_outcome, initialLoad, activeQuery)` stays the only screen state, with one new member `NoMatches(query)` for an empty search result.
 
-- The field text is its own `MutableStateFlow` exposed with `asStateFlow()`, so typing never waits for a combine.
+- The field text is its own `MutableStateFlow` exposed with `asStateFlow()`, so typing never waits for a combine. It is capped at 60 code points with the existing `SearchQueryGuard.cap`, so the server never rejects it. The HTTP client's debug log masks the value of `q`, for this list and for the post search alike.
 - A change of the trimmed text waits 300 ms, then cancels any running page-1 read, resets load-more, clears the outcome (the list shows the standard loading state, as the search screen does) and loads page 1 for the new query. Clearing the field does the same without the wait.
-- The in-flight check becomes "the load job is active" instead of a boolean. A cancelled read cannot then clear the flags of the read that replaced it.
+- The in-flight check becomes "the load job is active" instead of a boolean, and only the current job touches the shared flags (`initialLoad`, `isRefreshing`, the rows cleared during a load). A cancelled read cannot then clear the flags of the read that replaced it.
+- Starting a search sets `isRefreshing` to false and never raises it, so the loading state and the pull spinner are never shown together.
+- Text equal to the active search cancels a pending wait. Otherwise "r" typed and deleted would still filter the list under an empty field.
 
-### D7 — A silent re-read keeps the pages the user already loaded
+### D7 — A silent re-read covers every row on screen
 
-Today a return to the list replaces the outcome with page 1. With paging that would throw away rows and the scroll position. A silent re-read now merges: the fresh page 1 first, then the retained rows that are not in it, with the retained cursor. If the fresh page has no next cursor it is the whole list and replaces the outcome.
+Today a return to the list replaces the outcome with page 1. With paging that would throw away rows and the scroll position. A silent re-read now follows the cursor until it holds at least as many rows as the list on screen, then replaces the outcome in one step. For almost everyone that is still one request.
 
-This is correct because a conversation only ever moves up. A retained row missing from the new page 1 still sorts after it, and everything past the retained cursor is untouched, so a load-more that is running can finish and append. A pull-to-refresh still resets to page 1 (the canonical pattern).
+Merging a fresh page 1 into the retained rows was the alternative. It costs one request whatever the depth, but a row past page 1 would keep its old text after a moderator removed the message, or a partner's name after a shadow-ban, until a pull-to-refresh: neither change moves the row. Moderated text must not outlive a return to the list, so the extra requests are the better trade.
+
+A load-more may still start or finish while the re-read runs. The re-read looks at the current row count after each page, so appended rows are covered too. If a load-more is still in flight when the re-read lands, its cursor belongs to the replaced list: it is dropped (`LoadMoreController.reset()`) and issued again.
+
+The profile post lists solve the same question the other way: `ProfilePostsViewModel.refresh()` skips the silent re-read once a page was appended (`mobile-profile-post-tabs`). A post list can wait for a pull. A conversation list cannot: skipping would leave unread badges wrong on the main path, open a chat and come back. `docs/11` § 2.3 gets one line that names both choices and when to use which.
+
+A pull-to-refresh still resets to page 1 (the canonical pattern).
 
 The list also uses `PinToTopOnPrepend`. After sending from the third row, that row moves to the top, and without the pin `LazyColumn` would leave it just above the visible area.
 
@@ -128,15 +136,15 @@ The search screen and the Pesan list need the same field: leading search icon, t
 
 - State holder: one `uiState` through `stateIn(WhileSubscribed(5_000))`; one-shot events as nullable state cleared by a callback (§ 2.2). No deviation.
 - Navigation: a `@Serializable` root-stack key registered in `navSavedStateConfiguration` (§ 2.3).
-- Data: the existing `ApiClient → Repository → Flow` seam; `loadFirstPage()` becomes `loadPage(query, cursor)` (§ 2.5).
+- Data: the existing `ApiClient → Repository → Flow` seam; `loadFirstPage()` becomes `loadPage(query, cursor)` (§ 2.6).
 - Backend: route → service → repository on the bounded dispatcher, one statement per list read (§ 3).
-- Pattern Registry: no new pattern for a registered concern.
+- Pattern Registry: one addition. § 2.3 registers the silent `ON_RESUME` re-read but not its paged case; this change adds that line (D7).
 
 ## Risks / Trade-offs
 
 - **[A shadow-banned partner who sends many messages makes the preview probe walk past them]** → the walk is bounded by that one conversation and uses the index. Same cost as opening the thread.
 - **[The row order can differ from the shown times for a masked partner]** → accepted. The order is unchanged, and the shown time is the honest one.
-- **[A merged list can keep a row for a conversation that vanished on the server]** → there is no leave or delete action today, and a pull-to-refresh removes it.
+- **[A user who scrolled far costs one request per loaded page on each return]** → one indexed statement each, sent one after another, and only while that list is open.
 - **[A new empty conversation sorts at the end of a list longer than one page]** → existing order (`NULLS LAST`). It moves to the top with its first message.
 
 ## Migration Plan
