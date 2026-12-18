@@ -4,7 +4,7 @@
 
 An authenticated endpoint (e.g. `DELETE /api/v1/account/deletion-request`) SHALL cancel the caller's pending deletion by setting `cancelled_at = NOW()` on the row where `executed_at IS NULL AND cancelled_at IS NULL`, restoring the account. Cancellation MUST be rejected (no-op `409`/`404`) once `executed_at IS NOT NULL` (the hard-delete already ran). A row with `source = 'apple_s2s_account_delete'` MUST NOT be cancellable (Apple-required immediate deletion) — this guard MUST be enforced even though that source is not produced by this change.
 
-When the cancelled request had extended the 72-hour privacy window (§ "A pending deletion keeps a private profile private"), the same transaction SHALL set `privacy_flip_scheduled_at = NOW() + INTERVAL '72 hours'` and write one `privacy_flip_warning` notification with that date. A window that ends sooner than that SHALL NOT be changed.
+When the cancelled request had extended the 72-hour privacy window (§ "A pending deletion keeps a private profile private"), and no other request of the account is pending, the same transaction SHALL set `privacy_flip_scheduled_at = NOW() + INTERVAL '72 hours'` and write one `privacy_flip_warning` notification with that date. A window that ends sooner than that SHALL NOT be changed.
 
 #### Scenario: Cancel within grace restores the account
 - **WHEN** a user with a pending `source = 'user'` request (still within grace, `executed_at IS NULL`) calls the cancel endpoint
@@ -22,6 +22,11 @@ When the cancelled request had extended the 72-hour privacy window (§ "A pendin
 - **GIVEN** a private account whose Premium ended while its deletion was pending
 - **WHEN** the person cancels the deletion
 - **THEN** `privacy_flip_scheduled_at` is 72 hours from now AND exactly one `privacy_flip_warning` notification with that date is written in the same transaction and pushed after it commits
+
+#### Scenario: Restoring while an Apple account deletion is still pending
+- **GIVEN** an account with an extended window, a pending `user` request and a pending `apple_s2s_account_delete` request
+- **WHEN** the person cancels the deletion
+- **THEN** the `user` request is cancelled AND `privacy_flip_scheduled_at` is unchanged AND no `privacy_flip_warning` is written
 
 #### Scenario: Restoring an account without a held window changes no privacy state
 - **WHEN** a person with active Premium, or with a public profile, cancels the deletion
@@ -64,7 +69,8 @@ This SHALL NOT make a public account private, and SHALL NOT revive a window that
 - **THEN** the profile is public at once AND the hard delete records it as public
 
 #### Scenario: Request and expiration at the same time
-- **WHEN** a deletion request and an `EXPIRATION` event for the same private account overlap, in either commit order
+- **GIVEN** a private Premium account without a window
+- **WHEN** a deletion request and an `EXPIRATION` event for it overlap, in either commit order
 - **THEN** the window is extended to 30 days after the planned deletion
 
 #### Scenario: Restore and expiration at the same time

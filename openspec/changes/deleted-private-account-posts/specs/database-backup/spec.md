@@ -4,7 +4,7 @@
 
 The restore procedure SHALL decrypt a backup, restore it in one transaction into a database that holds no application tables, and then replay every entry of the off-site deletion log: each listed account that is live in the restored data MUST end in the same state the hard-delete worker leaves (tombstone, snapshot scrub, cascade deletes, request marked executed, log row present). It MUST write one `admin_actions_log` row (`restore_reconciliation`, system actor) with the counts. The log MUST be read before anything is restored, so an unreadable log stops the restore with the target untouched. The restore MUST fail when any listed account is still live after the replay, and when the off-site log lacks a deletion that the dump itself records and that is more than 2 days old, unless the operator overrides that explicitly.
 
-Whether a listed account was private SHALL be judged from the restored row at the time of its deletion (`executed_at` in the log), not at the time of the restore. An account deleted inside its 72-hour privacy window therefore stays private.
+Whether a listed account was private SHALL be taken from the log (`private`), not from the restored row: the backup can be older than the person's last change of the setting. An entry without the value counts as private.
 
 A deletion request that is still in its grace period in the restored data MUST start that period again (30 days from the restore), because a cancellation made after the dump is lost and the deletion would be irreversible. Requests with source `apple_s2s_account_delete` have no grace period and stay due.
 
@@ -26,10 +26,20 @@ Error output MUST NOT contain row data.
 - **WHEN** two identical accounts are deleted, one by the hard-delete worker and one by the reconciliation
 - **THEN** the resulting user row and the number of rows referencing the user are the same in every table
 
-#### Scenario: The privacy window ended between the deletion and the restore
-- **GIVEN** a backup with a live `free` account, the opt-in on and a window that ended after the logged deletion and before the restore
+#### Scenario: The person turned private after the backup
+- **GIVEN** a backup with a live account whose profile is public, and a log entry for it with `private = true`
 - **WHEN** the restore runs
 - **THEN** the account's row has `private_profile_opt_in = TRUE` AND `privacy_flip_scheduled_at IS NULL`
+
+#### Scenario: The account was public when it was deleted
+- **GIVEN** a backup with a live, effectively private account, and a log entry for it with `private = false`
+- **WHEN** the restore runs
+- **THEN** the account's row has `private_profile_opt_in = FALSE` AND `privacy_flip_scheduled_at IS NULL`
+
+#### Scenario: A pending deletion starts its wait again
+- **GIVEN** a backup with an account whose deletion is pending and whose privacy window was extended past it
+- **WHEN** the restore moves `scheduled_hard_delete_at` to 30 days from now
+- **THEN** `privacy_flip_scheduled_at` is 30 days after the new `scheduled_hard_delete_at`
 
 #### Scenario: The database was restored by other means
 - **WHEN** the platform's own backup was restored AND the procedure runs in its replay-only mode against that database

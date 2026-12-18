@@ -104,3 +104,37 @@ A tombstoned (hard-deleted) author's non-hidden, non-soft-deleted **posts** SHAL
 #### Scenario: A deleted private account's post still opens by its id
 - **WHEN** a viewer who holds the id of a post by a deleted private account calls `GET /api/v1/posts/{id}`
 - **THEN** the response is `200` with the author shown as "Akun Dihapus"
+
+### Requirement: Hard-delete worker publishes the deletion log off-site
+
+After its deletions are committed, every worker run, and every immediate deletion that tombstoned an account, SHALL write the `deletion_log` rows of the last 30 days as one new JSONL object under `deletion-log/<yyyy>/<MM>/<dd>/` in the configured object store, one line per row with exactly `id`, `user_id`, `executed_at`, `source` and `private`. `private` is the privacy outcome the tombstone recorded (`private_profile_opt_in` of the deleted row); a restored backup cannot work it out again (`database-backup`). Each write MUST use a key that has not been used before, so that the bucket can forbid overwriting. A run with nothing due MUST still publish when such rows exist, so that a copy that failed earlier is made up for. With no rows in the window it writes nothing.
+
+Publishing MUST NOT affect the deletions: a store that fails, hangs (bounded by a timeout) or is not configured MUST NOT fail the run, change its result, or change the response to Apple's server-to-server call. A failure SHALL be logged with a count and an error class, and no user id.
+
+#### Scenario: A hard delete reaches the off-site log
+- **WHEN** the worker hard-deletes a user
+- **THEN** one new object under `deletion-log/` holds that deletion's row with the values stored in the table
+
+#### Scenario: A failed copy is repaired by the next run
+- **WHEN** the object store rejects the write AND the worker runs again later with nothing due
+- **THEN** the first run still reports its deletion AND the second run writes an object that contains it
+
+#### Scenario: The object store hangs
+- **WHEN** the write does not return
+- **THEN** the run ends after the timeout with the user tombstoned
+
+#### Scenario: The object store is not configured
+- **WHEN** no object store is configured
+- **THEN** nothing is written AND the deletion succeeds
+
+#### Scenario: An immediate deletion is published too
+- **WHEN** an Apple account-deleted event tombstones a user
+- **THEN** the off-site log receives that deletion without waiting for the daily run
+
+#### Scenario: Old entries are not repeated forever
+- **WHEN** a `deletion_log` row is older than 30 days
+- **THEN** later runs do not include it
+
+#### Scenario: The log says whether the account was private
+- **WHEN** the worker hard-deletes an effectively private account, its Premium ends, and the worker runs again
+- **THEN** the account's line has `"private": true` in both objects

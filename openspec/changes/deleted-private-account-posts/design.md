@@ -67,7 +67,7 @@ All of them use the fragment or drop deleted authors, so the rule changes in one
 | Following | Never: the follows are deleted with the account | Unchanged |
 | Post detail and everything read by a post id, chat cards | Open | Open (operator decision, #716) |
 
-A deleted account cannot gain a follower, because following it answers `404`. One narrow race is left: a follow that passed this check just before the deletion can be saved just after it, and that one follower keeps seeing the posts. `JdbcUserFollowsRepository` already accepts this race. The person could see the posts a moment earlier anyway, since following a private profile needs no approval.
+A deleted account cannot gain a follower, because following it answers `404`. One race was open: a follow that passed this check just before the deletion could be saved just after it, and that follower would keep seeing the posts. The follow transaction now locks the target's row and checks `deleted_at` again, so either the follow is refused or the deletion removes it.
 
 ### D3. Nobody else changes the outcome
 
@@ -88,20 +88,20 @@ While a deletion is pending, the window ends 30 days after the planned deletion 
 
 - **The Premium ends during the wait:** the webhook schedules the flip as before and then extends it.
 - **The deletion is requested inside a running window:** the request extends it. This holds for every source, including the Apple events.
-- **The person restores the account:** a window longer than 72 hours is cut to 72 hours from now, and a `privacy_flip_warning` with the new date is sent. They get the usual notice, not a profile that is suddenly public.
-- **The person turns the private profile off, or renews:** as today. Both clear the window.
+- **The person restores the account:** if no other request is pending, a window longer than 72 hours is cut to 72 hours from now, and a `privacy_flip_warning` with the new date is sent. They get the usual notice, not a profile that is suddenly public.
+- **The person turns the private profile off, or renews:** as today. Both clear the window. The app offers the switch only to Premium callers, so someone whose Premium ended has to restore the account to have their posts public again. That is the same limit the 72-hour window has today.
 
 While a deletion is pending the `EXPIRATION` event sends no flip warning, because its date would be wrong. The `subscription_expired` notification is unchanged.
 
 **Why extend the date and not add a condition to the rule:** the rule reads only the `users` row. A lookup in `deletion_requests` would add a subquery to every read, which is what made an earlier version of Nearby slow (`private-profile-timeline-gate` D3). **Why 30 days after the deletion date:** the worker runs daily and retries a failed row on the next run, so the window must outlast several failed runs.
 
-**Order of locks.** Each path first writes its own row (`deletion_requests`) and then updates the `users` row by id. The worker takes them in the same order. The webhook writes the `users` row first and reads the pending request in a second statement, so whichever of the two commits last sees the other.
+**Order of locks.** A request and a restore first write their own row (`deletion_requests`) and then update the `users` row **by id alone**, with the condition inside a `CASE`. The update therefore takes the row lock even when there is no window yet. A condition in the `WHERE` would match no row, take no lock, and miss an `EXPIRATION` that runs at the same time. The worker takes the two rows in the same order. The webhook writes the `users` row first and reads the pending request in a second statement, so whichever of the two commits last sees the other.
 
-**Cost.** Someone can keep a private profile for up to 30 days without paying by asking for deletion. The account is then really scheduled to be deleted, and restoring it ends the benefit within 72 hours.
+**Cost.** Someone can keep a private profile without paying by asking for deletion, and can repeat it: restore the account, then ask again within 72 hours. Forgetting once deletes the account for good. A guard that does not extend the window after a recent restore would stop this, but it would also publish the posts of someone who restores, changes their mind and asks again. The design accepts the cost and has no guard.
 
 ### D5. Accounts that were deleted before this change
 
-Nothing is migrated. From the deploy on, a deleted account whose stored opt-in is still on counts as private. That covers every account that was private when it was deleted, unless an admin resolved its flip. It also covers a deleted Free account with an old opt-in that had no effect. For that small group the posts disappear from the feeds although the account was public; the database can no longer tell the two apart, and hiding is the safe side. Production has no accounts yet, and staging holds synthetic data only.
+Nothing is migrated. From the deploy on, a deleted account whose stored opt-in is still on counts as private. That covers every account that was private when it was deleted, unless an admin resolved its flip. It also covers a deleted Free account with an old opt-in that had no effect. For that small group the posts disappear from the feeds although the account was public; the database can no longer tell the two apart, and hiding is the safe side. Production has no accounts yet, and staging holds synthetic data only. For the same reason, a request that is already pending at the deploy with a running window is not extended (D4).
 
 ### D6. Plans
 
@@ -118,7 +118,11 @@ The added check reads a column of a row the query already has. At 90 % private, 
 
 ### D7. Restoring a backup
 
-`dev/backup/reconcile.sql` repeats the worker's tombstone on a restored database, so it sets the same two columns. It judges the window at the time of the deletion (`deletion_log.executed_at`), not at the time of the restore. Otherwise an account deleted inside its 72-hour window would come back as public. A change of the privacy setting between the backup and the deletion is lost with the rest of that period, as everything else is.
+`dev/backup/reconcile.sql` repeats the worker's tombstone on a restored database, so it sets the same two columns. The restored row cannot answer the question: the backup is up to a week older than the deletion, and the person may have turned private, or lost their Premium, in between. The worker therefore writes the recorded outcome into its off-site deletion log (`private`), and the script takes it from there. This also keeps the rule in one place; the script has no copy of the formula.
+
+An entry without the value counts as private. Such entries exist on staging only. The worker repeats the last 30 days of its log on every run, so its first run after the deploy replaces them.
+
+With D4 the script has one more step. It already starts the 30 days of every pending request again, so a window that was extended to the old deletion date could now end before the new one. The script therefore moves the window of these accounts to 30 days after the new date. It does so even when the window looks over: a restored database cannot tell whether the flip had already run, and private is the safe side.
 
 ## Standards conformance
 
@@ -126,7 +130,7 @@ Follows `docs/11` § Pattern Registry without a new pattern: one shared SQL frag
 
 ## Risks / Trade-offs
 
-- [The meaning of `private_profile_opt_in` on a deleted row differs from a live one] → Documented at the fragment, in `docs/05` and in `private-profile`. The only reader of the raw column outside the rule is the admin user view.
+- [The meaning of `private_profile_opt_in` on a deleted row differs from a live one] → Documented at the fragment, in `docs/05` and in `private-profile`. Outside the rule, only the settings read of a live account, the admin user view and the admin flip monitor show the raw column.
 - [A new writer of the column forgets deleted accounts] → The source test in D3.
 - [The admin flip monitor shows a window that ends weeks from now] → Correct: the deletion comes first. `docs/07` says so.
 - [A long outage of the deletion worker] → The window outlasts the planned date by 30 days. A worker that fails for a month is an incident of its own.

@@ -10,7 +10,8 @@ The operator decided on 2026-12-18 to remember at deletion that the account was 
 - **The shared rule reads it.** `effectivePrivateSql` no longer asks for a Premium subscription once the account is deleted. Every read that uses the fragment follows.
 - **Nothing changes it afterwards.** Subscription events no longer schedule a privacy flip for a deleted account, and an admin resolve on a deleted row only clears the schedule.
 - **The 72-hour window does not run out while a deletion is pending.** If the Premium ends during the waiting period, the profile stays private until the account is deleted. Restoring the account starts a fresh 72 hours, with the usual warning.
-- **A database restore keeps it.** `dev/backup/reconcile.sql` records the same outcome as the worker, judged at the time of the deletion.
+- **A database restore keeps it.** The off-site deletion log gains the recorded outcome, and `dev/backup/reconcile.sql` takes it from there.
+- **No follow slips in during the deletion.** The follow transaction checks again that the account is not deleted, so nobody keeps a follow that opens the posts.
 
 Posts of a deleted account that was public behave as today. Opening a post by its id is not affected (operator decision in #716).
 
@@ -29,12 +30,14 @@ None.
 - `account-deletion`: a pending deletion holds the window, and a restore starts it again with a warning.
 - `subscription-billing-webhook`: `EXPIRATION` schedules no flip for a deleted account, and sends no flip warning while a deletion is pending.
 - `admin-privacy-flip-monitor`: resolving a deleted account's row clears the schedule and keeps the opt-in.
-- `database-backup`: the reconciliation judges the private state at the time of the deletion.
+- `database-backup`: the reconciliation takes the private state from the deletion log.
+- `follow-system`: a follow that races the hard delete leaves no edge.
+- `profile-post-lists`, `user-profile-read`: their copies of the formula become a reference to `private-profile`. No behaviour changes.
 
 ## Impact
 
-- **Backend:** `EffectivePrivateSql`, `AccountHardDeleteWorker`, `AccountDeletionRepository` and its service, `SubscriptionEventRepository` and its service, `AdminPrivacyFlipsRepository` and its route message, `PrivateProfileRepository`.
-- **Operations:** `dev/backup/reconcile.sql`.
+- **Backend:** `EffectivePrivateSql`, `AccountHardDeleteWorker`, `AccountDeletionRepository` and its service, `SubscriptionEventRepository` and its service, `AdminPrivacyFlipsRepository` and its route message, `PrivateProfileRepository`, `JdbcUserFollowsRepository`.
+- **Operations:** `dev/backup/reconcile.sql`, `restore-reconcile.sh` and the local drill; one more field in the off-site deletion log.
 - **Mobile, admin panel:** no new surface. The restore warning is the existing `privacy_flip_warning` notification.
-- **Docs:** `docs/02` § Privacy Downgrade Flow, `docs/05` § Effective private, § Privacy Flip Worker and § Deletion Requests, `docs/06` § Account Deletion, `docs/07` § Privacy Flip Monitor, and the privacy-flag write rule in `openspec/project.md`.
+- **Docs:** `docs/02` § Privacy Downgrade Flow, `docs/05` § Effective private, § Privacy Flip Worker and § Deletion Requests, `docs/06` § Account Deletion, `docs/07` § Privacy Flip Monitor, `docs/04` and `dev/docs/backup-restore.md` (the deletion log and the restore), `docs/08` (the write rule and the 72-hour lifecycle), and the privacy-flag write rule in `openspec/project.md`.
 - **Performance:** the rule gains one check on a row the queries already read; plans are in `design.md` D6.

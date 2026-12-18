@@ -51,4 +51,4 @@ The `subscription_status` itself SHALL NOT change. The `private_profile_opt_in =
 - **WHEN** the client sends the resolve `POST` with a non-blank `reason`
 - **THEN** `privacy_flip_scheduled_at` SHALL be `NULL` AND `private_profile_opt_in` SHALL remain `TRUE`
 - **AND** one `privacy_flip_resolved` audit row SHALL be written with `after_state.resolution = "cleared"`
-- **AND** the in-band outcome message SHALL NOT claim that the subscription reads premium
+- **AND** the in-band outcome message SHALL name a deleted account as a possible reason
