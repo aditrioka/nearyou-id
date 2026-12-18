@@ -6,13 +6,12 @@ import java.util.UUID
 /**
  * Single-post projection for `GET /api/v1/posts/{post_id}` (single-post-read capability).
  *
- * Deliberately omits the `latitude` / `longitude` that [TimelineRow] carries: this read backs a
- * notification deep-link header and must not leak coordinates (issue #202; the `PostDetailRoute`
- * no-coordinates discipline). As of `mobile-block-from-content` it DOES carry [authorUserId] at
- * timeline-wire parity — never rendered client-side, it exists solely to drive the post-context
- * block action (`POST /api/v1/blocks/{authorUserId}`); the #202 relaxation is deliberate and
- * scoped (design D1). `cityName` is nullable (legacy rows / polygon-coverage gaps) — the HTTP
- * layer maps `null` to `""`.
+ * Deliberately carries no `latitude` / `longitude`, like [TimelineRow]: this read backs a
+ * notification deep-link header (issue #202; the `PostDetailRoute` no-coordinates discipline).
+ * As of `mobile-block-from-content` it DOES carry [authorUserId] at timeline-wire parity — never
+ * rendered client-side, it exists solely to drive the post-context block action
+ * (`POST /api/v1/blocks/{authorUserId}`); the #202 relaxation is deliberate and scoped (design D1).
+ * `cityName` is nullable (legacy rows / polygon-coverage gaps) — the HTTP layer maps `null` to `""`.
  *
  * `editedAt` is the timestamp of the post's most recent `post_edits` row (`MAX(edited_at)`), or
  * `null` when the post has never been edited. It is the only edited-signal the mobile client uses to

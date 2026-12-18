@@ -22,7 +22,7 @@ import io.ktor.server.routing.routing
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
-/** `{ "posts": [GlobalPostDto…], "nextCursor" }`: the Global element shape without coordinates, no `upsell`. */
+/** `{ "posts": [GlobalPostDto…], "nextCursor" }`: the Global element shape, no `upsell`. */
 @Serializable
 data class ProfilePostsResponse(
     val posts: List<GlobalPostDto>,
@@ -40,7 +40,7 @@ private const val PROFILE_PRIVATE_BODY = """{"error":{"code":"profile_private"}}
  *  - `GET /api/v1/user/liked-posts`: the caller's liked posts (self-only by construction: no user id).
  *
  * Neither read is charged to the timeline read limiter (operator decision 2026-12-06), so neither carries an
- * `upsell`. Posts omit `latitude` / `longitude` (design D8).
+ * `upsell`.
  */
 fun Application.profilePostsRoutes(
     service: ProfilePostsService,
@@ -83,7 +83,7 @@ fun Application.profilePostsRoutes(
 
 private fun ProfilePostsPage.toResponse(imageUrls: ImageDeliveryUrls) =
     ProfilePostsResponse(
-        posts = rows.map { it.toGlobalPostDto(imageUrls, withCoordinates = false) },
+        posts = rows.map { it.toGlobalPostDto(imageUrls) },
         nextCursor = nextCursor?.let(::encodeCursor),
     )
 

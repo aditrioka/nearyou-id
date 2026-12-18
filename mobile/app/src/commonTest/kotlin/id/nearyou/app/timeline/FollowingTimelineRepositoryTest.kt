@@ -23,15 +23,14 @@ private val JSON_HEADERS = headersOf("Content-Type", "application/json")
 
 private fun postJson(id: String): String =
     """{"id":"$id","authorUserId":"a-$id","authorUsername":"fajar.r","authorDisplayName":"Fajar Ramadhan",""" +
-        """"content":"c","latitude":-6.2,"longitude":106.8,""" +
+        """"content":"c",""" +
         """"city_name":"Jakarta","createdAt":"2026-06-13T10:00:00Z","liked_by_viewer":false,"reply_count":0}"""
 
 /**
  * MockEngine-backed coverage of [FollowingTimelineRepository] (tasks 6.3): the HTTP status →
  * [FollowingTimelineOutcome] mapping with no generic fallthrough (design D1), the first-page request
  * shape (NO spatial params — Following has no location filter) wired from [SessionIdProvider], and the
- * coord-safe 400 diagnostic (status-only — Following coords live in the response body). Mirrors
- * `GlobalTimelineRepositoryTest`.
+ * coord-safe 400 diagnostic (status-only). Mirrors `GlobalTimelineRepositoryTest`.
  */
 class FollowingTimelineRepositoryTest {
     private fun repository(
@@ -193,7 +192,7 @@ class FollowingTimelineRepositoryTest {
             assertEquals(FollowingTimelineOutcome.Error, repo.loadFirstPage())
             assertTrue(logs.any { it.contains("400") }, "a diagnostic must be emitted on 400 (not a silent no-op): $logs")
             // Coord-safe (security review): the diagnostic carries status only — never a coordinate or a
-            // response-body field (Following's lat/lng arrive in the body, which LogLevel.HEADERS excludes).
+            // response-body field.
             assertTrue(logs.none { it.contains("-6.2") || it.contains("106.8") }, "diagnostic must not echo a coordinate: $logs")
         }
 }

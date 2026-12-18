@@ -2,7 +2,6 @@
 
 ## Purpose
 The hide-distance capability is the Premium "Hide Distance" feature (`docs/01-Business.md` § Hide Distance Mechanics; Phase 4 #15). A per-user `users.hide_distance_opt_in` flag — **effective only while the user is Premium** (`subscription_status IN ('premium_active','premium_billing_retry')`) — **symmetrically** suppresses the distance NUMBER on the Nearby feed: it is hidden for a (post-author, viewer) pair when EITHER side's preference is effective, while `city_name`, the global 5km floor, the radius filter, and time ordering are all unaffected (no ordering leak). The capability owns the JWT-authenticated `PATCH` + `GET /api/v1/user/hide-distance` endpoints (write-anytime + read-gated; GET returns the stored flag plus the caller's effective-Premium status so the mobile Settings toggle can seed its state and gate interactive-vs-upsell). Cross-surface scope: the Nearby timeline is the only surface that emits a viewer-relative distance number, so the rule is a verified no-op everywhere else (Following/Global feeds, post-detail, profile, search, chat-embedded card, and push bodies all remain distance-free). Suppression is **server-side field omission upstream of the pure `:shared:distance` `DistanceRenderer.render`** — the renderer is never given a hidden mode.
-
 ## Requirements
 ### Requirement: users.hide_distance_opt_in column
 
@@ -86,7 +85,7 @@ On the Nearby feed (`GET /api/v1/timeline/nearby`), the per-post distance number
 
 #### Scenario: Both off — distance is shown
 - **WHEN** neither the author nor the viewer has an effective hide-distance preference
-- **THEN** the post's distance number is present (raw meters, per `nearby-timeline`)
+- **THEN** the post's distance number is present (the shown distance in meters, per `nearby-timeline`)
 
 #### Scenario: Ordering and radius filter are unaffected by suppression
 - **WHEN** a viewer with an effective hide-distance preference loads Nearby AND the same viewer loads Nearby with the preference off
@@ -94,11 +93,11 @@ On the Nearby feed (`GET /api/v1/timeline/nearby`), the per-post distance number
 
 #### Scenario: The 5km floor still applies to a shown distance
 - **WHEN** a distance number is NOT suppressed AND the fuzzed distance is below 5km
-- **THEN** the rendered distance honors the `distance-rendering` 5km floor (unchanged)
+- **THEN** the response carries `distanceM = 5000.0` AND the app renders "5km" (the `distance-rendering` floor, applied before the number is sent)
 
 ### Requirement: Suppression omits the distance from the wire server-side; the shared renderer stays pure
 
-When the symmetric rule suppresses a Nearby post's distance, the backend SHALL omit the `distanceM` field from that post's response object (the number MUST NOT be sent and hidden only on the client). The shared `:shared:distance` `DistanceRenderer.render(Double): String` SHALL remain a pure formatter — it is NOT modified and is NOT given a "hidden" mode; the suppression is a field-omission decision upstream of rendering.
+When the symmetric rule suppresses a Nearby post's distance, the backend SHALL omit the `distanceM` field from that post's response object (the number MUST NOT be sent and hidden only on the client). The shared `:shared:distance` `DistanceRenderer.render(Double): String` SHALL remain a pure formatter — it is NOT given a "hidden" mode; the suppression is a field-omission decision upstream of rendering. The same backend function that decides the omission SHALL round the number it lets through (`DistanceRenderer.roundMeters`), so no unrounded distance can reach the response.
 
 #### Scenario: Suppressed distance is absent on the wire
 - **WHEN** a Nearby post's distance is suppressed for the requesting viewer

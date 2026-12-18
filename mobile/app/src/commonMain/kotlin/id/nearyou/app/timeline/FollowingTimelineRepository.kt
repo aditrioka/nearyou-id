@@ -13,9 +13,8 @@ class FollowingTimelineRepository(
     private val sessionIdProvider: SessionIdProvider,
     // Diagnostic sink for non-user-facing error detail. Wired to the coordinate-free DiagnosticSink in
     // MobileModule. MUST log status / exception-TYPE only — NEVER cause.message, a response-body field,
-    // or a coordinate. This is load-bearing on THIS surface specifically: Following's latitude/longitude
-    // arrive in the response BODY (not the URL), which LogLevel.HEADERS excludes — so the diagnostic sink
-    // is the one remaining place a body value could leak. Mirror the coord-safe Global diagnostic.
+    // or a coordinate. LogLevel.HEADERS excludes the response body, so the diagnostic sink is the one
+    // remaining place a body value could leak. Mirror the Global diagnostic.
     private val diagnosticLog: (String) -> Unit = {},
 ) : FollowingTimelineFlow {
     override suspend fun loadFirstPage(): FollowingTimelineOutcome {
@@ -32,8 +31,8 @@ class FollowingTimelineRepository(
                     upsell = result.body.upsell,
                 )
             is FollowingApiResult.NetworkError -> {
-                // Log the exception TYPE, not cause.message — Following carries coordinates in the body,
-                // so cause.message could echo a parse fragment; the class name is the right diagnostic.
+                // Log the exception TYPE, not cause.message — it could echo a parse fragment of the
+                // body; the class name is the right diagnostic.
                 diagnosticLog("following_network_error: ${result.cause::class.simpleName}")
                 FollowingTimelineOutcome.NetworkError
             }
@@ -76,8 +75,8 @@ class FollowingTimelineRepository(
                     upsell = result.body.upsell,
                 )
             is FollowingApiResult.NetworkError -> {
-                // Type-only diagnostic (Following carries coordinates in the body) — log the exception
-                // class, NEVER cause.message or a body field. Mirror the coord-safe loadFirstPage tag.
+                // Type-only diagnostic — log the exception class, NEVER cause.message or a body field.
+                // Mirror the loadFirstPage tag.
                 diagnosticLog("following_loadmore_error: ${result.cause::class.simpleName}")
                 FollowingTimelineOutcome.NetworkError
             }

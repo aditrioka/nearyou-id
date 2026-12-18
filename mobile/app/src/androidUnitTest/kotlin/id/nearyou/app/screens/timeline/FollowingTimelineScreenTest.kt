@@ -97,7 +97,7 @@ private const val RETRY = "Coba lagi"
  * the **directive empty** divergence from Global (placeholder copy + a "Lihat Global" CTA that fires
  * `onSeeGlobal` — NOT the loading skeleton), the initial-load-skeleton vs refresh-keeps-content split,
  * pull-to-refresh from content AND the empty state, renders no distance, tolerates an empty `city_name`,
- * and leaks no author id / coordinates / distance. The `FakeFollowingTimelineFlow` is synchronous.
+ * and leaks no author id / distance. The `FakeFollowingTimelineFlow` is synchronous.
  * Mirrors `GlobalTimelineScreenTest`.
  */
 @Suppress("DEPRECATION")
@@ -358,10 +358,10 @@ class FollowingTimelineScreenTest {
         }
     }
 
-    // author_user_id (a UUID), raw coordinates, AND any distance string are NEVER rendered — while the
+    // author_user_id (a UUID) AND any distance string are NEVER rendered — while the
     // author DISPLAY identity IS rendered by the shared card.
     @Test
-    fun noAuthorIdCoordinatesNorDistance_inRenderedTree_whileDisplayIdentityIs() {
+    fun noAuthorIdNorDistance_inRenderedTree_whileDisplayIdentityIs() {
         installKoin(
             FollowingTimelineOutcome.Loaded(
                 listOf(
@@ -370,8 +370,6 @@ class FollowingTimelineScreenTest {
                         authorUserId = "11111111-1111-1111-1111-111111111111",
                         authorUsername = "fajar.r",
                         authorDisplayName = "Fajar Ramadhan",
-                        latitude = -6.21,
-                        longitude = 106.85,
                     ),
                 ),
                 null,
@@ -385,8 +383,6 @@ class FollowingTimelineScreenTest {
             onNodeWithText("Fajar Ramadhan").assertExists()
             onNodeWithText("@fajar.r").assertExists()
             onNodeWithText("11111111-1111-1111-1111-111111111111", substring = true).assertDoesNotExist()
-            onNodeWithText("-6.21", substring = true).assertDoesNotExist()
-            onNodeWithText("106.85", substring = true).assertDoesNotExist()
             // No distance is rendered (no "km" suffix); Following has no DistanceRenderer call.
             onNodeWithText("km", substring = true).assertDoesNotExist()
         }
@@ -427,10 +423,7 @@ class FollowingTimelineScreenTest {
             assertEquals("Medan", tapped?.cityName)
             assertEquals("fajar.r", tapped?.authorUsername)
             assertEquals("Fajar Ramadhan", tapped?.authorDisplayName)
-            // No coordinates / author UUID in the payload — FollowingTimelinePost drops the DTO's lat/long
-            // (fakeFollowingPost defaults -6.21 / 106.85) and the UUID.
-            assertEquals(false, tapped.toString().contains("-6.21"), "no latitude in the onOpenPost payload")
-            assertEquals(false, tapped.toString().contains("106.85"), "no longitude in the onOpenPost payload")
+            // No author UUID in the payload.
             assertEquals(false, tapped.toString().contains("11111111-1111"), "no author UUID in the onOpenPost payload")
         }
     }

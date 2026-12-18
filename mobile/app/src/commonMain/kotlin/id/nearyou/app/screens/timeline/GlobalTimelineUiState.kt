@@ -45,7 +45,7 @@ internal fun GlobalPostDto.toUi(): GlobalTimelinePost =
  * Pure, Compose-free projection of the Global screen UI state, mirroring [NearbyTimelineUiState]. The
  * six states are deterministic functions of the [GlobalTimelineOutcome] + in-flight flag (no
  * wall-clock / platform dependency), and carry NO PII — the [Content] / [SoftLimit] posts are
- * [GlobalTimelinePost] (author id + coordinates already dropped; no distance exists).
+ * [GlobalTimelinePost] (author id already dropped; no distance exists).
  */
 sealed interface GlobalTimelineUiState {
     /** Initial load (no content yet) → skeleton + loading copy. NOT used during a refresh of loaded

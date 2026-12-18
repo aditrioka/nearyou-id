@@ -63,8 +63,8 @@ sealed interface NearbyFetchResult {
  */
 sealed interface NearbyTimelineOutcome {
     /**
-     * HTTP 200. Carries the raw parsed [posts] (incl. the `authorUserId` / `latitude` / `longitude`
-     * fields that the UI-state projection STRIPS — PII never reaches the rendered state), the bare
+     * HTTP 200. Carries the raw parsed [posts] (incl. the `authorUserId` that the
+     * UI-state projection STRIPS — PII never reaches the rendered state), the bare
      * camelCase [nextCursor] (retained, not yet used for load-more), and the optional [upsell].
      */
     data class Loaded(
@@ -73,8 +73,7 @@ sealed interface NearbyTimelineOutcome {
         val upsell: UpsellDto?,
         // The coordinate this page was fetched against — retained so load-more can reuse the first-page
         // anchor (design D4). VM-held request state ONLY: it is NEVER projected to the UI state, rendered,
-        // or logged (the same discipline that strips the per-post latitude/longitude). Nullable + default
-        // so commonTest fakes that don't model the anchor still construct Loaded.
+        // or logged. Nullable + default so commonTest fakes that don't model the anchor still construct Loaded.
         val anchor: LatLng? = null,
     ) : NearbyTimelineOutcome
 

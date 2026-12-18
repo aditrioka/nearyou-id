@@ -26,10 +26,9 @@ data class LikedPostRow(
 )
 
 /**
- * The profile post lists (`profile-post-lists`). Rows carry NO coordinates (design D8: one author's full
- * coordinate history would let a reader average the per-post jitter away), so [TimelineRow.latitude] /
- * [TimelineRow.longitude] / [TimelineRow.distanceMeters] are `0.0` placeholders the route MUST NOT surface
- * (the Global `distanceMeters = 0.0` precedent). Every read is keyset-paginated, newest first, top-N + probe.
+ * The profile post lists (`profile-post-lists`). No distance here, so [TimelineRow.distanceMeters] is a
+ * `0.0` placeholder the route MUST NOT surface (the Global precedent). Every read is keyset-paginated,
+ * newest first, top-N + probe.
  */
 interface ProfilePostsRepository {
     /** The access decision for [targetId] as seen by [viewerId] (a block beats the private gate). */
@@ -308,9 +307,6 @@ class JdbcProfilePostsRepository(
                 authorUsername = getString("author_username"),
                 authorDisplayName = getString("author_display_name"),
                 content = getString("content"),
-                // ponytail: coordinate placeholders — profile rows never select a location (design D8).
-                latitude = 0.0,
-                longitude = 0.0,
                 distanceMeters = 0.0,
                 createdAt = getTimestamp("created_at").toInstant(),
                 likedByViewer = getBoolean("liked_by_viewer"),

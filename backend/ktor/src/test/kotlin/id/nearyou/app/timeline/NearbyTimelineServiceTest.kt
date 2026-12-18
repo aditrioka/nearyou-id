@@ -101,9 +101,8 @@ class NearbyTimelineServiceTest : StringSpec({
     ): UUID {
         val id = UUID.randomUUID()
         // Tests insert directly into posts (NOT via the Nearby read path) so display ==
-        // actual is fine — the read query returns ST_Y/ST_X(display_location) which we
-        // then assert against. This file is a test fixture; it bypasses the lint rule
-        // by sitting under src/test/.
+        // actual is fine. This file is a test fixture; it bypasses the lint rule by
+        // sitting under src/test/.
         dataSource.connection.use { conn ->
             conn.prepareStatement(
                 """
@@ -285,24 +284,9 @@ class NearbyTimelineServiceTest : StringSpec({
                 val body = Json.parseToJsonElement(resp.bodyAsText()).jsonObject
                 val ids = body["posts"]!!.jsonArray.map { (it as JsonObject)["id"]!!.jsonPrimitive.content }
                 ids shouldBe listOf(p3.toString(), p2.toString(), p1.toString())
-                // Each post item carries the documented keys (V7 adds liked_by_viewer; V8 adds
-                // reply_count; mobile-timeline-card-redesign adds the camelCase identity pair).
+                // Each post item carries exactly the documented keys.
                 val first = body["posts"]!!.jsonArray.first().jsonObject
-                first.keys shouldBe
-                    setOf(
-                        "id",
-                        "authorUserId",
-                        "authorUsername",
-                        "authorDisplayName",
-                        "content",
-                        "latitude",
-                        "longitude",
-                        "distanceM",
-                        "city_name",
-                        "createdAt",
-                        "liked_by_viewer",
-                        "reply_count",
-                    )
+                first.keys shouldBe TIMELINE_POST_KEYS + "distanceM"
             }
         } finally {
             cleanup(viewer, author)
@@ -619,7 +603,8 @@ class NearbyTimelineServiceTest : StringSpec({
                 val posts = Json.parseToJsonElement(resp.bodyAsText()).jsonObject["posts"]!!.jsonArray.map { it.jsonObject }
                 val editedPost = posts.first { it["id"]!!.jsonPrimitive.content == edited.toString() }
                 Instant.parse(editedPost["editedAt"]!!.jsonPrimitive.content) shouldBe now.minus(1, ChronoUnit.HOURS)
-                editedPost.containsKey("edited_at") shouldBe false
+                editedPost.keys shouldBe TIMELINE_POST_KEYS + "distanceM" + "editedAt"
+                editedPost["distanceM"]!!.jsonPrimitive.content.toDouble() shouldBe 5000.0
                 posts.first { it["id"]!!.jsonPrimitive.content == unedited.toString() }.containsKey("editedAt") shouldBe false
             }
         } finally {
@@ -1122,6 +1107,8 @@ class NearbyTimelineServiceTest : StringSpec({
                         .jsonObject["posts"]!!.jsonArray
                         .first { (it as JsonObject)["id"]!!.jsonPrimitive.content == p.toString() }
                         .jsonObject
+                post.keys shouldBe TIMELINE_POST_KEYS + "distanceM"
+                post["distanceM"]!!.jsonPrimitive.content.toDouble() shouldBe 5000.0
                 post["liked_by_viewer"]!!.jsonPrimitive.content shouldBe "true"
                 post["reply_count"]!!.jsonPrimitive.content shouldBe "1"
                 post["city_name"]!!.jsonPrimitive.content shouldBe "Jakarta Pusat"
@@ -1385,7 +1372,7 @@ class NearbyTimelineServiceTest : StringSpec({
         }
     }
 
-    "hide-distance — both sides off: distanceM present and raw meters" {
+    "hide-distance — both sides off: distanceM is the shown distance" {
         val (viewer, vt) = seedUser()
         val (author, _) = seedUser()
         try {
@@ -1402,9 +1389,8 @@ class NearbyTimelineServiceTest : StringSpec({
                         .jsonObject["posts"]!!.jsonArray
                         .first { (it as JsonObject)["id"]!!.jsonPrimitive.content == p.toString() }
                         .jsonObject
-                item.containsKey("distanceM") shouldBe true
-                // Raw meters (positive, well under the 5km radius), NOT a formatted string.
-                (item["distanceM"]!!.jsonPrimitive.content.toDouble() > 0.0) shouldBe true
+                // Meters rounded to the shown kilometre (5 km floor), NOT a formatted string.
+                item["distanceM"]!!.jsonPrimitive.content.toDouble() shouldBe 5000.0
             }
         } finally {
             cleanup(viewer, author)
@@ -1516,11 +1502,11 @@ class NearbyTimelineServiceTest : StringSpec({
         }
     }
 
-    "hide-distance — a sub-5km post (both off) returns raw meters, not the render-side 5km floor" {
+    "hide-distance — a sub-5km post (both off) returns the 5km floor" {
         val (viewer, vt) = seedUser()
         val (author, _) = seedUser()
         try {
-            // ~15 m away — well under the renderer's 5km floor.
+            // ~15 m away — well under the 5km floor.
             val p = seedPost(author, -6.2001, 106.8001)
             withTimeline {
                 val resp =
@@ -1534,9 +1520,34 @@ class NearbyTimelineServiceTest : StringSpec({
                         .jsonObject["posts"]!!.jsonArray
                         .first { (it as JsonObject)["id"]!!.jsonPrimitive.content == p.toString() }
                         .jsonObject
-                item.containsKey("distanceM") shouldBe true
-                // Raw meters — the 5km floor is applied by DistanceRenderer at render time, not on the wire.
-                (item["distanceM"]!!.jsonPrimitive.content.toDouble() < 5000.0) shouldBe true
+                item["distanceM"]!!.jsonPrimitive.content.toDouble() shouldBe 5000.0
+            }
+        } finally {
+            cleanup(viewer, author)
+        }
+    }
+
+    "distanceM — whole kilometres with a 5km floor (timeline-display-only-location)" {
+        val (viewer, vt) = seedUser()
+        val (author, _) = seedUser()
+        try {
+            // Due north of the viewer: about 1.2, 7.4 and 7.6 km away.
+            val expected =
+                mapOf(
+                    seedPost(author, -6.2 + 0.0109, 106.8).toString() to 5000.0,
+                    seedPost(author, -6.2 + 0.0669, 106.8).toString() to 7000.0,
+                    seedPost(author, -6.2 + 0.0687, 106.8).toString() to 8000.0,
+                )
+            withTimeline {
+                val resp =
+                    createClient { install(ClientCN) { json() } }
+                        .get("/api/v1/timeline/nearby?lat=-6.2&lng=106.8&radius_m=20000") {
+                            header(HttpHeaders.Authorization, "Bearer $vt")
+                        }
+                val posts = Json.parseToJsonElement(resp.bodyAsText()).jsonObject["posts"]!!.jsonArray.map { it.jsonObject }
+                posts.associate {
+                    it["id"]!!.jsonPrimitive.content to it["distanceM"]!!.jsonPrimitive.content.toDouble()
+                } shouldBe expected
             }
         } finally {
             cleanup(viewer, author)

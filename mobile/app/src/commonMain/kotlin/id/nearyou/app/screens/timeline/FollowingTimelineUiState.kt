@@ -45,7 +45,7 @@ private fun FollowingPostDto.toUi(): FollowingTimelinePost =
  * Pure, Compose-free projection of the Following screen UI state, mirroring [GlobalTimelineUiState]. The
  * six states are deterministic functions of the [FollowingTimelineOutcome] + in-flight flag (no
  * wall-clock / platform dependency), and carry NO PII — the [Content] / [SoftLimit] posts are
- * [FollowingTimelinePost] (author id + coordinates already dropped; no distance exists).
+ * [FollowingTimelinePost] (author id already dropped; no distance exists).
  *
  * **The one divergence from Global:** Following-empty is a REAL, expected state (the caller follows
  * nobody, or follows people with no recent posts), so — unlike Global-empty (which reuses the loading

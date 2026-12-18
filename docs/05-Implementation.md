@@ -403,22 +403,22 @@ display_location = offset_by_bearing(actual_location, bearing_radians, distance_
 - `ST_DWithin` Nearby filter + `ST_Distance` rendering use `display_location`.
 - Admin moderation/analytics use `actual_location`.
 - Reverse geocoding `city_name` uses `actual_location` (500m jitter could cross admin boundaries).
-- 5km floor applied after fuzzing at render step (`:shared:distance` tests).
+- 5km floor + 1km rounding applied after fuzzing, on the server, before `distanceM` is sent (`:shared:distance` tests).
+- Timeline responses carry no coordinates, only the rounded distance on Nearby (`timeline-display-only-location`).
 - GIST index on both columns; storage +2x geography is negligible.
 
 ### Distance Floor + Rounding + Fuzz Order (`renderDistance`)
 
-The shared `:shared:distance` module exposes a PURE formatter — `DistanceRenderer.render(distanceMeters: Double): String` — consumed by both the Ktor backend and the mobile app:
+The shared `:shared:distance` module holds the one rule, as two PURE functions on `DistanceRenderer`. The Ktor backend sends `roundMeters(...)` as `distanceM`; the mobile app shows `render(distanceM)`:
 
 ```kotlin
-fun render(distanceMeters: Double): String {
-    val flooredMeters = max(distanceMeters, 5_000.0)
-    val roundedKm = (flooredMeters / 1_000.0).roundToInt()
-    return "${roundedKm}km"
-}
+fun roundMeters(distanceMeters: Double): Double = (max(distanceMeters, 5000.0) / 1000.0).roundToInt() * 1000.0
+fun render(distanceMeters: Double): String = "${(roundMeters(distanceMeters) / 1000.0).roundToInt()}km"
 ```
 
-The input is an ALREADY-FUZZED distance (measured against `display_location`, never `actual_location`); fuzzing lives in `JitterEngine`, NOT the renderer — `render` must not alter its input (`openspec/specs/distance-rendering`). Order across the pipeline: fuzz first (crypto jitter) → measure against `display_location` → floor at 5km (UX/privacy) → round to nearest 1km (display). Examples: actual 4.5km → fuzz 4.8km → floor 5km → "5km" (fuzz doesn't leak); actual 7.4km → fuzz 7.3km → "7km"; actual 7.6km → fuzz 7.7km → "8km".
+Rounding twice changes nothing, so a rounded distance renders the same text as the unrounded one.
+
+The input is an ALREADY-FUZZED distance (measured against `display_location`, never `actual_location`); fuzzing lives in `JitterEngine`, NOT the renderer, which never adds jitter (`openspec/specs/distance-rendering`). Order across the pipeline: fuzz first (crypto jitter) → measure against `display_location` → floor at 5km (UX/privacy) → round to nearest 1km (display). Examples: actual 4.5km → fuzz 4.8km → floor 5km → "5km" (fuzz doesn't leak); actual 7.4km → fuzz 7.3km → "7km"; actual 7.6km → fuzz 7.7km → "8km".
 
 **Hide Distance (Premium) is server-side field omission, NOT a renderer parameter** — the earlier `renderDistance(viewer, post, hideDistance)` sketch is superseded by the `hide-distance` capability. When the symmetric author-OR-viewer hide rule suppresses a post's distance for a viewer, the Nearby read path OMITS the `distanceM` field from the response (the renderer is simply not invoked for that post); `render` stays pure. See `openspec/specs/hide-distance` + `docs/01` § Hide Distance Mechanics.
 
@@ -883,8 +883,6 @@ SELECT p.id,
        p.author_username,
        p.author_display_name,
        p.content,
-       ST_Y(p.display_location::geometry) AS lat,
-       ST_X(p.display_location::geometry) AS lng,
        ST_Distance(p.display_location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) AS distance_m,
        p.city_name,
        p.image_id,
@@ -950,8 +948,6 @@ SELECT p.id,
        u.username     AS author_username,
        u.display_name AS author_display_name,
        p.content,
-       ST_Y(p.display_location::geometry) AS lat,
-       ST_X(p.display_location::geometry) AS lng,
        p.city_name,
        p.image_id,
        p.created_at,
@@ -983,8 +979,6 @@ SELECT p.id,
        p.author_username,
        p.author_display_name,
        p.content,
-       ST_Y(p.display_location::geometry) AS lat,
-       ST_X(p.display_location::geometry) AS lng,
        p.city_name,
        p.image_id,
        p.created_at,
@@ -995,7 +989,7 @@ SELECT p.id,
       (   -- visible arm: everyone else's posts — V20 view + bidirectional block exclusion
           SELECT p.id, p.author_id, u.username AS author_username,
                  u.display_name AS author_display_name, p.content,
-                 p.display_location, p.city_name, p.image_id, p.created_at
+                 p.city_name, p.image_id, p.created_at
             FROM visible_posts p
             JOIN users u ON u.id = p.author_id   -- raw users: a tombstoned author renders 'Akun Dihapus'; shadow-ban-safe (visible_posts already excluded shadow-banned authors; account-deletion-tombstone)
            WHERE p.author_id <> :viewer_id               -- disjoint from the self arm
@@ -1012,7 +1006,7 @@ SELECT p.id,
           -- block's annotations — same predicate rationale, no spatial filter on Global)
           SELECT p.id, p.author_id, u.username AS author_username,
                  u.display_name AS author_display_name, p.content,
-                 p.display_location, p.city_name, p.image_id, p.created_at
+                 p.city_name, p.image_id, p.created_at
             FROM posts p
             JOIN users u ON u.id = p.author_id
            WHERE p.author_id = :viewer_id

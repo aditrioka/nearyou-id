@@ -23,11 +23,11 @@ import kotlin.coroutines.cancellation.CancellationException
  * shipped DTO, NOT from the `nearby-timeline` spec's snake_case JSON example (which is stale relative
  * to the deployed wire — tracked by the `timeline-response-dto-casing-drift` FOLLOW_UP):
  *  - bare camelCase (no `@SerialName`): `id`, `authorUserId`, `authorUsername`, `authorDisplayName`,
- *    `content`, `latitude`, `longitude`, `distanceM`, `createdAt`;
+ *    `content`, `distanceM`, `createdAt`;
  *  - `@SerialName` snake_case for exactly three: `city_name`, `liked_by_viewer`, `reply_count`.
  *
- * `latitude`/`longitude` are display-only (derived from `display_location`) and MUST NOT be rendered
- * as raw coordinates; the user-facing distance string is produced by `DistanceRenderer.render(distanceM)`.
+ * There are NO coordinates on the wire (`timeline-display-only-location`); the user-facing distance
+ * string is produced by `DistanceRenderer.render(distanceM)`.
  * `authorUserId` is a UUID and MUST NOT be rendered (PII discipline). `authorUsername` /
  * `authorDisplayName` (added by `mobile-timeline-card-redesign`) are the author DISPLAY identity the
  * card renders — required non-null: the backend sends them on every post (NOT NULL since V2) and
@@ -40,12 +40,11 @@ data class NearbyPostDto(
     val authorUsername: String,
     val authorDisplayName: String,
     val content: String,
-    val latitude: Double,
-    val longitude: Double,
     // Nullable as of the hide-distance capability: the backend OMITS distanceM (explicitNulls=false)
     // when the symmetric hide rule suppresses it for this (author, viewer) pair. A non-null value is
-    // raw meters; an absent one means "distance hidden" → the card renders city-only (the shipped
-    // null-tolerant PostCard needs no change). A non-null declaration would throw MissingFieldException.
+    // the shown distance in meters (already rounded); an absent one means "distance hidden" → the card
+    // renders city-only (the shipped null-tolerant PostCard needs no change). A non-null declaration would
+    // throw MissingFieldException.
     val distanceM: Double? = null,
     @SerialName("city_name") val cityName: String,
     val createdAt: String,

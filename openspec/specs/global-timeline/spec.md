@@ -44,7 +44,7 @@ The endpoint's data query SHALL be the canonical Global query from `docs/05-Impl
   - The gate SHALL sit inside the visible arm, before that arm's `LIMIT`, so hidden posts never shorten a page or end paging early.
   - The self arm carries no gate: the author always sees their own posts.
 - **Self arm** (the viewer's own posts — the docs/05 own-content exception applied at the feed layer): `FROM posts` with `p.author_id = :viewer AND p.deleted_at IS NULL`. The self arm MUST NOT filter `is_auto_hidden` (the author sees their own auto-hidden posts) and MUST NOT filter the author's `users.is_shadow_banned` (self-visibility for shadow-banned authors is the purpose of the arm). The self arm MUST keep `deleted_at IS NULL` — the author does NOT regain visibility of their own soft-deleted posts. The self arm carries NO `user_blocks` subqueries: it only ever returns rows authored by the viewer, and self-blocks are impossible (`user_blocks` CHECK).
-- The two arms MUST be disjoint (`author_id <> :viewer` on the visible arm) so `UNION ALL` cannot duplicate a row. Each arm MUST be parenthesized and carry its own keyset predicate `(p.created_at, p.id) < (:c, :i)` (omitted on the first page), its own `ORDER BY p.created_at DESC, p.id DESC`, and its own `LIMIT 31` (the parameterized page-size + 1 probe limit), so each arm remains independently index-serviceable (`posts_timeline_cursor_idx` for the visible arm; `posts_author_idx` for the self arm) with top-N early exit. The outer query re-sorts the merged arms by `(created_at DESC, id DESC)` and applies the final `LIMIT 31`. The scalar projections (`lat`/`lng` via `ST_Y`/`ST_X`) SHALL be computed in the outer SELECT from the `display_location` column both arms project through.
+- The two arms MUST be disjoint (`author_id <> :viewer` on the visible arm) so `UNION ALL` cannot duplicate a row. Each arm MUST be parenthesized and carry its own keyset predicate `(p.created_at, p.id) < (:c, :i)` (omitted on the first page), its own `ORDER BY p.created_at DESC, p.id DESC`, and its own `LIMIT 31` (the parameterized page-size + 1 probe limit), so each arm remains independently index-serviceable (`posts_timeline_cursor_idx` for the visible arm; `posts_author_idx` for the self arm) with top-N early exit. The outer query re-sorts the merged arms by `(created_at DESC, id DESC)` and applies the final `LIMIT 31`. The query SHALL NOT read `display_location` or `actual_location`: Global shows no distance, and the response carries no coordinates.
 
 The visible arm's two block-exclusion subqueries MUST be present simultaneously so `BlockExclusionJoinRule` passes on the query literal. Because that rule checks each string template in isolation (it merges only `+`-concatenation chains, not `buildString` appends), the self arm MUST live in the SAME string template as the visible arm's four lint tokens — conditional fragments (the keyset predicates) are interpolated into that single template rather than appended as separate literals. The literal's raw `FROM posts` (self arm only) and raw `JOIN users` MUST be allowlisted via `@AllowRawPostsRead("<reason>")` on the SQL-holding declaration — the `RawFromPostsRule` rule itself MUST NOT be modified or weakened, and no `@AllowMissingBlockJoin` is introduced.
 
@@ -190,8 +190,6 @@ A successful response SHALL be HTTP 200 with body:
       "authorUsername": "<string>",
       "authorDisplayName": "<string>",
       "content": "<string>",
-      "latitude": <double>,
-      "longitude": <double>,
       "city_name": "<string>",
       "createdAt": "<ISO-8601 UTC>",
       "liked_by_viewer": <boolean>,
@@ -202,7 +200,7 @@ A successful response SHALL be HTTP 200 with body:
 }
 ```
 
-The shape is identical to Nearby **minus** `distanceM` and **plus** `city_name`. The `latitude`/`longitude` fields MUST be derived from `display_location` (NOT `actual_location`) — including on the viewer's own self-arm rows. Global MUST NOT include a `distanceM` field at all (neither as `null` nor as a number) — it is a chronological feed with no reference point. (The shape is UNCHANGED by `shadow-ban-feed-self-visibility` — self-arm rows serialize identically to visible-arm rows.)
+The shape is identical to Nearby **minus** `distanceM`. The only location field is `city_name`: a post object SHALL carry no key other than the ones above plus the optional `imageUrl` and `editedAt`, and in particular SHALL NOT carry the post's coordinates under any name, including on the viewer's own self-arm rows. Global MUST NOT include a `distanceM` field at all (neither as `null` nor as a number) — it is a chronological feed with no reference point. (The shape is UNCHANGED by `shadow-ban-feed-self-visibility` — self-arm rows serialize identically to visible-arm rows.)
 
 The `city_name` field MUST be a JSON string and MUST be present on EVERY post in the response (never omitted). It MUST equal `posts.city_name` as populated by the `posts_set_city_tg` trigger (see `region-polygons` capability). If the underlying DB value is NULL (legacy pre-trigger post or polygon-coverage gap), the field MUST serialize as the empty string `""`, never as JSON `null` and never omitted.
 
@@ -210,17 +208,13 @@ The `liked_by_viewer` and `reply_count` fields MUST behave exactly as in the Nea
 
 The `authorUsername` and `authorDisplayName` fields (added by `mobile-timeline-card-redesign`) MUST be JSON strings present on EVERY post in the response (never omitted, never null — the V2 columns are NOT NULL). Their wire names are declared EXPLICITLY as bare camelCase `authorUsername` / `authorDisplayName` (no `@SerialName`), following the shipped identity-field precedent (`authorUserId`; `username`/`displayName` in `UserProfileRoutes.kt`) — NOT snake_case. They MUST equal the post author's `users.username` / `users.display_name` values as projected by the canonical query's per-arm author-identity join (raw `users` on both arms: the visible arm so that a deleted account's post renders as "Akun Dihapus", the self arm because a shadow-banned author has no `visible_users` row).
 
-#### Scenario: Coordinates from display_location
-- **WHEN** a post in the response has database `display_location = POINT(106.8 -6.2)`
-- **THEN** the response item has `latitude = -6.2` AND `longitude = 106.8`
+#### Scenario: A post object carries no coordinates
+- **WHEN** the response contains any post, including one of the viewer's own
+- **THEN** the post object has no `latitude`, `longitude`, `lat` or `lng` key AND no key outside the shape above
 
 #### Scenario: actual_location not exposed
 - **WHEN** searching the response JSON for `actual_location` or any value matching the post's actual coordinates
 - **THEN** no match is found
-
-#### Scenario: Self-arm rows expose only the fuzzed location to their own author
-- **WHEN** shadow-banned caller A's own post appears in A's Global response
-- **THEN** its `latitude`/`longitude` derive from `display_location` exactly like every other row (no `actual_location` leak on the own-content path)
 
 #### Scenario: Distance field absent under either casing
 - **WHEN** the response contains any post
@@ -270,6 +264,7 @@ The `authorUsername` and `authorDisplayName` fields (added by `mobile-timeline-c
 15. `city_name` present on every post (iterate response; assert key presence; assert type is string).
 16. `distance_m` absent from every post in every response.
 17. Malformed cursor → HTTP 400 `invalid_cursor`.
+18. No post object has a key outside the specified shape (no coordinate key), for another author's post and for the caller's own post.
 
 #### Scenario: Test class exists
 - **WHEN** running `./gradlew :backend:ktor:test --tests '*GlobalTimelineServiceTest*'`
@@ -341,7 +336,7 @@ The pre-existing scenario enumerations (global-timeline + `timeline-read-rate-li
 
 Every post element in the `GET /api/v1/timeline/global` response (`GlobalPostDto`) SHALL carry an optional bare camelCase `editedAt` field (ISO-8601 string, the same form as `createdAt`). It SHALL be the post's most recent `post_edits.edited_at`, i.e. `MAX(post_edits.edited_at)` for that post, and it SHALL be `null` and omitted from the JSON (the app-wide `explicitNulls = false`) when the post has no `post_edits` rows. It SHALL NOT be derived from `posts.updated_at`.
 
-The value SHALL come from the shared scalar fragment `POST_EDITED_AT_SQL` (`(SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id)`, declared once in `infra/supabase/.../PostsTimelineRepository.kt` and also used by `profile-post-lists` and `single-post-read`), projected as `edited_at` on the query's outer select. It is therefore keyed on rows the visibility arms already resolved, and a post hidden from the viewer yields no edit-existence signal. Adding it SHALL NOT change anything else in the canonical query: the `visible_posts` source, the bidirectional `user_blocks` exclusion, the own-content self arm, the `display_location`-only coordinates, the keyset, and the page cap. No migration and no new index are introduced. The fragment SHALL be served by a `post_id`-leading `post_edits` index, never a sequential scan of `post_edits`.
+The value SHALL come from the shared scalar fragment `POST_EDITED_AT_SQL` (`(SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id)`, declared once in `infra/supabase/.../PostsTimelineRepository.kt` and also used by `profile-post-lists` and `single-post-read`), projected as `edited_at` on the query's outer select. It is therefore keyed on rows the visibility arms already resolved, and a post hidden from the viewer yields no edit-existence signal. Adding it SHALL NOT change anything else in the canonical query: the `visible_posts` source, the bidirectional `user_blocks` exclusion, the own-content self arm, the keyset, and the page cap. No migration and no new index are introduced. The fragment SHALL be served by a `post_id`-leading `post_edits` index, never a sequential scan of `post_edits`.
 
 #### Scenario: An edited post carries editedAt
 

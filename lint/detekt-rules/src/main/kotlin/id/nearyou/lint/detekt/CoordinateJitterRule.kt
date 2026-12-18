@@ -75,7 +75,7 @@ import org.jetbrains.kotlin.psi.psiUtil.getParentOfType
  *
  * The rule is purely negative — it forbids `actual_location`. It does not require
  * `display_location` to appear. Kotlin code can legitimately contain neither (e.g., a SELECT
- * of just `created_at`). Positive enforcement of "every read path surfaces display_location"
+ * of just `created_at`). Positive enforcement of "a read path that uses a location uses display_location"
  * is what the Phase 2 audit item in `docs/08-Roadmap-Risk.md` + the end-to-end scenario in
  * the `coordinate-jitter` capability's "actual_location absent from nearby response" test do.
  *

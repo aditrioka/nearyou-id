@@ -1,7 +1,7 @@
 # profile-post-lists Specification
 
 ## Purpose
-The profile-post-lists capability provides the two backend list reads behind the mobile profile's post tabs (mockup frame 3). `GET /api/v1/users/{user_id}/posts` lists one author's posts, newest first, and the self-only `GET /api/v1/user/liked-posts` lists the caller's liked posts, newest like first. Both are keyset-paginated per docs/05 and return the shipped `GlobalPostDto` wire without coordinates, so one author's post history cannot be averaged toward the places they post from. Other-author reads go through `visible_posts` with bidirectional block exclusion and the constant 404 for a hidden or blocked target. The caller's own list and liked own posts use the own-content path, so a shadow-banned caller still sees their own posts. An effectively-private author's list answers `403 profile_private` to a non-follower, and that author's posts drop out of a non-follower's liked list (operator decision 2026-12-06). Neither read is charged to the timeline read limiter.
+The profile-post-lists capability provides the two backend list reads behind the mobile profile's post tabs (mockup frame 3). `GET /api/v1/users/{user_id}/posts` lists one author's posts, newest first, and the self-only `GET /api/v1/user/liked-posts` lists the caller's liked posts, newest like first. Both are keyset-paginated per docs/05 and return the shipped `GlobalPostDto` wire, which carries no coordinates. Other-author reads go through `visible_posts` with bidirectional block exclusion and the constant 404 for a hidden or blocked target. The caller's own list and liked own posts use the own-content path, so a shadow-banned caller still sees their own posts. An effectively-private author's list answers `403 profile_private` to a non-follower, and that author's posts drop out of a non-follower's liked list (operator decision 2026-12-06). Neither read is charged to the timeline read limiter.
 ## Requirements
 ### Requirement: GET /api/v1/users/{user_id}/posts lists one author's posts newest first
 
@@ -11,8 +11,8 @@ A Ktor route SHALL be registered at `GET /api/v1/users/{user_id}/posts` requirin
 { "posts": [ <GlobalPostDto>, … ], "nextCursor": "<opaque>" }
 ```
 
-- **Post shape.** Each element SHALL use the shipped `GlobalPostDto` wire shape (`global-timeline`) **without coordinates**: `id`, `authorUserId`, `authorUsername`, `authorDisplayName`, `content`, `city_name`, `createdAt`, `liked_by_viewer`, `reply_count`, and `imageUrl` (omitted when absent).
-  - The `latitude` and `longitude` keys SHALL be absent. The profile lists render no map or distance, and one author's full coordinate history would let a reader average the per-post jitter toward the places that author posts from (data minimisation). The SQL SHALL NOT read `display_location` or `actual_location`.
+- **Post shape.** Each element SHALL use the shipped `GlobalPostDto` wire shape (`global-timeline`), which has no coordinates: `id`, `authorUserId`, `authorUsername`, `authorDisplayName`, `content`, `city_name`, `createdAt`, `liked_by_viewer`, `reply_count`, and `imageUrl` (omitted when absent).
+  - The `latitude` and `longitude` keys SHALL be absent: the profile lists show no map and no distance (data minimisation). The SQL SHALL NOT read `display_location` or `actual_location`.
   - A NULL `city_name` SHALL serialize as `""`.
 - **`nextCursor`** SHALL be omitted on the last page.
 - **Ordering.** Posts SHALL be ordered by `(created_at DESC, id DESC)` and keyset-paginated: a page holds at most 30 posts. The repository reads 31 rows; when the 31st exists, the response carries `nextCursor` encoding the 30th row's `(created_at, id)`. A request carrying that cursor SHALL return only posts strictly older in `(created_at, id)` order.

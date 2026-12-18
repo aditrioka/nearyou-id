@@ -97,12 +97,10 @@ class GlobalTimelineUiStateTest {
     }
 
     @Test
-    fun `projected content carries no author id or raw coordinates`() {
-        val piiPost = fakeGlobalPost(authorUserId = "AUTHOR-SENTINEL", latitude = -6.21, longitude = 106.85)
+    fun `projected content carries no author id`() {
+        val piiPost = fakeGlobalPost(authorUserId = "AUTHOR-SENTINEL")
         val rendered =
             globalTimelineUiState(GlobalTimelineOutcome.Loaded(listOf(piiPost), null, null), isInitialLoad = false).toString()
         assertFalse(rendered.contains("AUTHOR-SENTINEL"), "author id must not reach the UI state: $rendered")
-        assertFalse(rendered.contains("-6.21"), "raw latitude must not reach the UI state: $rendered")
-        assertFalse(rendered.contains("106.85"), "raw longitude must not reach the UI state: $rendered")
     }
 }

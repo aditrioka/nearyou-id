@@ -31,11 +31,9 @@ data class NearbyPostDto(
     val authorUsername: String,
     val authorDisplayName: String,
     val content: String,
-    val latitude: Double,
-    val longitude: Double,
     // Nullable as of the hide-distance capability: omitted (via the app-wide explicitNulls=false)
-    // when the symmetric hide rule suppresses the distance for this (author, viewer) pair; raw
-    // meters otherwise.
+    // when the symmetric hide rule suppresses the distance for this (author, viewer) pair; otherwise
+    // the shown distance in meters (whole kilometres, never below 5 km).
     val distanceM: Double?,
     @SerialName("city_name") val cityName: String,
     val createdAt: String,
@@ -67,8 +65,6 @@ data class FollowingPostDto(
     val authorUsername: String,
     val authorDisplayName: String,
     val content: String,
-    val latitude: Double,
-    val longitude: Double,
     @SerialName("city_name") val cityName: String,
     val createdAt: String,
     @SerialName("liked_by_viewer") val likedByViewer: Boolean,
@@ -99,10 +95,6 @@ data class GlobalPostDto(
     val authorUsername: String,
     val authorDisplayName: String,
     val content: String,
-    // Always present on Global; null/omitted (explicitNulls=false) on the profile post lists, which never
-    // expose an author's coordinate history (profile-post-tabs design D8).
-    val latitude: Double? = null,
-    val longitude: Double? = null,
     @SerialName("city_name") val cityName: String,
     val createdAt: String,
     @SerialName("liked_by_viewer") val likedByViewer: Boolean,
@@ -117,22 +109,14 @@ data class GlobalPostDto(
     val editedAt: String? = null,
 )
 
-/**
- * The one `TimelineRow → GlobalPostDto` mapping: the Global feed passes [withCoordinates] = true (wire
- * unchanged); the profile post lists pass false, so `latitude` / `longitude` are omitted.
- */
-internal fun TimelineRow.toGlobalPostDto(
-    imageUrls: ImageDeliveryUrls,
-    withCoordinates: Boolean,
-): GlobalPostDto =
+/** The one `TimelineRow → GlobalPostDto` mapping, for the Global feed and the profile post lists. */
+internal fun TimelineRow.toGlobalPostDto(imageUrls: ImageDeliveryUrls): GlobalPostDto =
     GlobalPostDto(
         id = id.toString(),
         authorUserId = authorId.toString(),
         authorUsername = authorUsername,
         authorDisplayName = authorDisplayName,
         content = content,
-        latitude = if (withCoordinates) latitude else null,
-        longitude = if (withCoordinates) longitude else null,
         cityName = cityName.orEmpty(),
         createdAt = createdAt.toString(),
         likedByViewer = likedByViewer,
@@ -200,8 +184,6 @@ fun Application.followingTimelineRoutes(
                                             authorUsername = it.authorUsername,
                                             authorDisplayName = it.authorDisplayName,
                                             content = it.content,
-                                            latitude = it.latitude,
-                                            longitude = it.longitude,
                                             cityName = it.cityName.orEmpty(),
                                             createdAt = it.createdAt.toString(),
                                             likedByViewer = it.likedByViewer,
@@ -338,8 +320,6 @@ fun Application.timelineRoutes(
                                             authorUsername = it.authorUsername,
                                             authorDisplayName = it.authorDisplayName,
                                             content = it.content,
-                                            latitude = it.latitude,
-                                            longitude = it.longitude,
                                             // hide-distance: omit the number when the author OR
                                             // the viewer is effectively hiding (symmetric rule).
                                             distanceM =
@@ -405,7 +385,7 @@ fun Application.globalTimelineRoutes(
                         rateLimiter.postIncrement(principal, sanitizedSessionId, page.rows.size)
                         call.respond(
                             GlobalResponse(
-                                posts = page.rows.map { it.toGlobalPostDto(imageUrls, withCoordinates = true) },
+                                posts = page.rows.map { it.toGlobalPostDto(imageUrls) },
                                 nextCursor = page.nextCursor?.let(::encodeCursor),
                                 upsell = if (outcome.softCapReached) Upsell(soft = true) else null,
                             ),

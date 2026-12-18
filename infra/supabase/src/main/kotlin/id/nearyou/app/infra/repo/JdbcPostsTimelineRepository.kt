@@ -46,9 +46,9 @@ class JdbcPostsTimelineRepository(
         //   its own keyset predicate + ORDER BY + LIMIT so each stays independently
         //   index-serviceable (V4 partial indexes / posts_author_idx) with top-N early exit; the
         //   outer query merges <= 2 * limit rows. Keyset on (created_at, id).
-        // - ST_Distance/ST_Y/ST_X computed in the outer SELECT from the display_location both
-        //   arms project (spatial fuzzing invariant: display_location only, never
-        //   actual_location). Distance returns meters, used directly (Decision 3 in design.md).
+        // - ST_Distance computed in the outer SELECT from the display_location both arms project
+        //   (spatial fuzzing invariant: display_location only, never actual_location). It returns
+        //   meters; the route rounds them (effectiveDistanceMeters). No coordinates are selected.
         // - LEFT JOIN post_likes on (post_id, :viewer) projects `liked_by_viewer`. PK on
         //   post_likes keeps at most one row per page row — cardinality unchanged.
         // - LEFT JOIN LATERAL reply-counter projects `reply_count`. One row per outer row.
@@ -76,8 +76,6 @@ class JdbcPostsTimelineRepository(
                    p.author_username,
                    p.author_display_name,
                    p.content,
-                   ST_Y(p.display_location::geometry) AS lat,
-                   ST_X(p.display_location::geometry) AS lng,
                    ST_Distance(p.display_location, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography) AS distance_m,
                    p.city_name,
                    p.image_id,
@@ -175,8 +173,6 @@ class JdbcPostsTimelineRepository(
                                 authorUsername = rs.getString("author_username"),
                                 authorDisplayName = rs.getString("author_display_name"),
                                 content = rs.getString("content"),
-                                latitude = rs.getDouble("lat"),
-                                longitude = rs.getDouble("lng"),
                                 distanceMeters = rs.getDouble("distance_m"),
                                 createdAt = rs.getTimestamp("created_at").toInstant(),
                                 likedByViewer = rs.getBoolean("liked_by_viewer"),

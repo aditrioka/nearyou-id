@@ -17,7 +17,7 @@ interface ProfilePostsFlow {
 
 /** Every list read maps to EXACTLY one member, keyed on the HTTP status (no wildcard into [Loaded]). */
 sealed interface ProfilePostsOutcome {
-    /** `200`. Raw posts (the UI projection strips `authorUserId` + coordinates); `nextCursor == null` ⇒ end. */
+    /** `200`. Raw posts (the UI projection strips `authorUserId`); `nextCursor == null` ⇒ end. */
     data class Loaded(
         val posts: List<GlobalPostDto>,
         val nextCursor: String?,

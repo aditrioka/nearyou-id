@@ -19,6 +19,7 @@ import id.nearyou.app.post.singlePostRoutes
 import id.nearyou.app.timeline.FollowingTimelineService
 import id.nearyou.app.timeline.GlobalTimelineService
 import id.nearyou.app.timeline.NearbyTimelineService
+import id.nearyou.app.timeline.TIMELINE_POST_KEYS
 import id.nearyou.app.timeline.TimelineReadRateLimiter
 import id.nearyou.app.timeline.followingTimelineRoutes
 import id.nearyou.app.timeline.globalTimelineRoutes
@@ -360,7 +361,10 @@ class ImageUrlSurfacingTest : StringSpec({
         val image = seedAttachedUpload(author)
         val postId = seedPost(author, imageId = image)
         withTimelineApp {
-            nearby(vt).byId(postId).imageUrl() shouldBe expectedUrl(image)
+            val post = nearby(vt).byId(postId)
+            post.imageUrl() shouldBe expectedUrl(image)
+            post.keys shouldBe TIMELINE_POST_KEYS + "distanceM" + "imageUrl"
+            post["distanceM"]!!.jsonPrimitive.content.toDouble() shouldBe 5000.0
         }
     }
 
@@ -371,7 +375,9 @@ class ImageUrlSurfacingTest : StringSpec({
         val image = seedAttachedUpload(author)
         val postId = seedPost(author, imageId = image)
         withTimelineApp {
-            following(vt).byId(postId).imageUrl() shouldBe expectedUrl(image)
+            val post = following(vt).byId(postId)
+            post.imageUrl() shouldBe expectedUrl(image)
+            post.keys shouldBe TIMELINE_POST_KEYS + "imageUrl"
         }
     }
 
@@ -381,7 +387,9 @@ class ImageUrlSurfacingTest : StringSpec({
         val image = seedAttachedUpload(author)
         val postId = seedPost(author, imageId = image)
         withTimelineApp {
-            global(vt).byId(postId).imageUrl() shouldBe expectedUrl(image)
+            val post = global(vt).byId(postId)
+            post.imageUrl() shouldBe expectedUrl(image)
+            post.keys shouldBe TIMELINE_POST_KEYS + "imageUrl"
         }
     }
 

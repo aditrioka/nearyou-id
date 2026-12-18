@@ -13,6 +13,7 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -26,7 +27,7 @@ private val JSON_HEADERS = headersOf("Content-Type", "application/json")
  *  Following has no spatial filter — carries NO `distanceM`. NOT the spec's stale snake_case example. */
 private const val MIXED_CASE_BODY =
     """{"posts":[{"id":"p1","authorUserId":"a-1","authorUsername":"fajar.r","authorDisplayName":"Fajar Ramadhan",""" +
-        """"content":"halo","latitude":-6.21,"longitude":106.85,""" +
+        """"content":"halo",""" +
         """"city_name":"Jakarta","createdAt":"2026-06-13T10:00:00Z","liked_by_viewer":true,""" +
         """"reply_count":3}],"nextCursor":"tok"}"""
 
@@ -148,14 +149,35 @@ class FollowingTimelineApiClientTest {
             assertEquals("fajar.r", post.authorUsername)
             assertEquals("Fajar Ramadhan", post.authorDisplayName)
             assertEquals("halo", post.content)
-            assertEquals(-6.21, post.latitude)
-            assertEquals(106.85, post.longitude)
             assertEquals("Jakarta", post.cityName)
             assertEquals("2026-06-13T10:00:00Z", post.createdAt)
             assertTrue(post.likedByViewer)
             assertEquals(3, post.replyCount)
             assertEquals("tok", body.nextCursor)
             assertNull(body.upsell, "absent upsell tolerated → null")
+        }
+
+    @Test
+    fun `a body that still carries coordinates parses and the DTO declares none`() =
+        runTest {
+            // timeline-display-only-location: an older server may still send them.
+            val body = MIXED_CASE_BODY.replace(""""content":"halo",""", """"content":"halo","latitude":-6.21,"longitude":106.85,""")
+            val api = FollowingTimelineApiClient(client { respond(body, HttpStatusCode.OK, JSON_HEADERS) })
+            val post = assertIsSuccess(api.fetchFollowing(sessionId = "s")).posts.single()
+            assertEquals(
+                setOf(
+                    "id",
+                    "authorUserId",
+                    "authorUsername",
+                    "authorDisplayName",
+                    "content",
+                    "city_name",
+                    "createdAt",
+                    "liked_by_viewer",
+                    "reply_count",
+                ),
+                Json.encodeToJsonElement(FollowingPostDto.serializer(), post).jsonObject.keys,
+            )
         }
 
     @Test
@@ -181,7 +203,7 @@ class FollowingTimelineApiClientTest {
         runTest {
             val body =
                 """{"posts":[{"id":"p1","authorUserId":"a","authorUsername":"u","authorDisplayName":"D",""" +
-                    """"content":"c","latitude":-6.2,"longitude":106.8,""" +
+                    """"content":"c",""" +
                     """"city_name":"","createdAt":"t","liked_by_viewer":false,"reply_count":0}]}"""
             val api = FollowingTimelineApiClient(client { respond(body, HttpStatusCode.OK, JSON_HEADERS) })
             assertEquals("", assertIsSuccess(api.fetchFollowing(sessionId = "s")).posts.first().cityName)
@@ -194,7 +216,7 @@ class FollowingTimelineApiClientTest {
             // ignoreUnknownKeys swallows the extra key; the parsed post simply has no distance to render.
             val body =
                 """{"posts":[{"id":"p1","authorUserId":"a","authorUsername":"u","authorDisplayName":"D",""" +
-                    """"content":"c","latitude":-6.2,"longitude":106.8,"distanceM":1234.0,""" +
+                    """"content":"c","distanceM":1234.0,""" +
                     """"city_name":"X","createdAt":"t","liked_by_viewer":false,"reply_count":0}]}"""
             val api = FollowingTimelineApiClient(client { respond(body, HttpStatusCode.OK, JSON_HEADERS) })
             val post = assertIsSuccess(api.fetchFollowing(sessionId = "s")).posts.first()
@@ -217,7 +239,7 @@ class FollowingTimelineApiClientTest {
         // silently slip in.
         val snakePost =
             """{"id":"p1","author_user_id":"a","author_username":"u","author_display_name":"D",""" +
-                """"content":"c","latitude":-6.2,"longitude":106.8,""" +
+                """"content":"c",""" +
                 """"city_name":"X","created_at":"t","liked_by_viewer":false,"reply_count":0}"""
         assertFailsWithSerialization { json.decodeFromString(FollowingPostDto.serializer(), snakePost) }
     }
