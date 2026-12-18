@@ -2,10 +2,17 @@ package id.nearyou.app.follow
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.TestDb
+import id.nearyou.app.account.AccountHardDeleteWorker
+import id.nearyou.app.account.awaitWaiterOn
+import id.nearyou.app.account.backendPid
+import id.nearyou.app.account.inBackground
+import id.nearyou.app.account.otherSession
 import id.nearyou.app.auth.configureUserJwt
 import id.nearyou.app.auth.jwt.JwtIssuer
 import id.nearyou.app.auth.jwt.RsaKeyLoader
 import id.nearyou.app.auth.jwt.TestKeys
+import id.nearyou.app.infra.r2.NoOpObjectStore
 import id.nearyou.app.infra.repo.JdbcNotificationRepository
 import id.nearyou.app.infra.repo.JdbcUserFollowsRepository
 import id.nearyou.app.infra.repo.JdbcUserRepository
@@ -17,11 +24,13 @@ import id.nearyou.app.user.userProfileRoutes
 import id.nearyou.data.repository.FollowBlockedException
 import id.nearyou.data.repository.FollowListRow
 import id.nearyou.data.repository.UserFollowsRepository
+import id.nearyou.data.repository.UserNotFoundException
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -46,6 +55,7 @@ import java.sql.Timestamp
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientCN
 
 /**
@@ -398,8 +408,60 @@ class FollowEndpointsTest : StringSpec({
         }
     }
 
-    "FollowBlockedException from the transaction maps to the constant 404 (mid-flight block)" {
-        // Fake repo: the gate passes (block lands "after" it), then the in-tx guard
+    // The hard delete removes every follow of the account, and the private gate relies on it (#718).
+    suspend fun raceHardDelete(deleteFirst: Boolean) {
+        fun exec(sql: String) = dataSource.connection.use { conn -> conn.createStatement().use { it.executeUpdate(sql) } }
+        val (a, ta) = seedUser()
+        val (b, _) = seedUser()
+        try {
+            val requestId = UUID.randomUUID()
+            exec("INSERT INTO deletion_requests (id, user_id, scheduled_hard_delete_at, source) VALUES ('$requestId', '$b', NOW(), 'user')")
+            exec("INSERT INTO user_fcm_tokens (user_id, platform, token) VALUES ('$b', 'android', 'race-$b')")
+            val worker = AccountHardDeleteWorker(dataSource, deletionLogStore = NoOpObjectStore)
+            dataSource.otherSession().use { holder ->
+                if (deleteFirst) {
+                    // The worker stops here: the tombstone is written and the follows are already deleted.
+                    holder.createStatement().use { it.executeUpdate("UPDATE user_fcm_tokens SET token = token WHERE user_id = '$b'") }
+                    val deletion = inBackground { worker.executeImmediate(requestId) }
+                    val workerPid = holder.awaitWaiterOn(holder.backendPid())
+                    val follow = inBackground { runCatching { service.follow(a, b) } }
+                    holder.awaitWaiterOn(workerPid)
+                    holder.rollback()
+                    deletion.get(10, TimeUnit.SECONDS) shouldBe true
+                    follow.get(10, TimeUnit.SECONDS).exceptionOrNull().shouldBeInstanceOf<UserNotFoundException>()
+                } else {
+                    follows.followInTx(holder, a, b) shouldBe true
+                    val deletion = inBackground { worker.executeImmediate(requestId) }
+                    holder.awaitWaiterOn(holder.backendPid())
+                    holder.commit()
+                    deletion.get(10, TimeUnit.SECONDS) shouldBe true
+                }
+            }
+            countFollow(a, b) shouldBe 0
+            withFollows {
+                createClient { install(ClientCN) { json() } }
+                    .post("/api/v1/follows/$b") { header(HttpHeaders.Authorization, "Bearer $ta") }
+                    .status shouldBe HttpStatusCode.NotFound
+            }
+        } finally {
+            // The migrator: main_app may not delete from deletion_log (V50).
+            TestDb.migratorConnection().use { conn ->
+                conn.createStatement().use { it.executeUpdate("DELETE FROM deletion_log WHERE user_id = '$b'") }
+            }
+            cleanup(a, b)
+        }
+    }
+
+    "a follow that waits for the hard delete of its target is refused and leaves no edge" {
+        raceHardDelete(deleteFirst = true)
+    }
+
+    "a hard delete that waits for a follow of its target removes the edge" {
+        raceHardDelete(deleteFirst = false)
+    }
+
+    suspend fun refusedInTransaction(refusal: Exception) {
+        // Fake repo: the gate passes (the block or deletion lands "after" it), then the in-tx guard
         // throws — the route must answer the same constant 404 as every other cause.
         val (a, ta) = seedUser()
         val (b, _) = seedUser()
@@ -429,13 +491,13 @@ class FollowEndpointsTest : StringSpec({
                 override fun ensureProfileVisible(
                     profileId: UUID,
                     viewerId: UUID,
-                ) = Unit // gate passed — the block lands after it
+                ) = Unit // gate passed — the block or deletion lands after it
 
                 override fun followInTx(
                     conn: Connection,
                     follower: UUID,
                     followee: UUID,
-                ): Boolean = throw FollowBlockedException()
+                ): Boolean = throw refusal
             }
         val midFlightService = FollowService(dataSource, midFlightRepo, notificationEmitter, dispatcher)
         try {
@@ -457,6 +519,14 @@ class FollowEndpointsTest : StringSpec({
         } finally {
             cleanup(a, b)
         }
+    }
+
+    "FollowBlockedException from the transaction maps to the constant 404 (mid-flight block)" {
+        refusedInTransaction(FollowBlockedException())
+    }
+
+    "UserNotFoundException from the transaction maps to the constant 404 (mid-flight hard delete)" {
+        refusedInTransaction(UserNotFoundException())
     }
 
     "DELETE /follows/{B} removes existing row and returns 204" {

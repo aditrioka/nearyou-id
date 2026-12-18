@@ -5,12 +5,14 @@
 -- in the restored data. It must leave the same state as the worker: BackupReconcileParityTest runs
 -- both and compares, so a table added to the worker's cascade has to be added here too.
 --
--- Input: temp table restored_deletion_log (id uuid, user_id uuid, executed_at timestamptz, source text),
--- loaded by restore-reconcile.sh. Run inside one transaction, before anything serves traffic.
+-- Input: temp table restored_deletion_log (id uuid, user_id uuid, executed_at timestamptz, source text,
+-- private boolean), loaded by restore-reconcile.sh. Run inside one transaction, before anything serves traffic.
 -- Safe to re-run: an account that is already tombstoned is skipped.
 
+-- The log says whether the account was private when it was deleted; the restored row may be older than that.
+-- An entry without the value counts as private.
 CREATE TEMP TABLE resurrected AS
-SELECT u.id, min(l.executed_at) AS executed_at
+SELECT u.id, min(l.executed_at) AS executed_at, bool_or(coalesce(l.private, TRUE)) AS private
   FROM restored_deletion_log l
   JOIN users u ON u.id = l.user_id
  WHERE u.deleted_at IS NULL
@@ -27,7 +29,9 @@ UPDATE users u SET
     date_of_birth           = DATE '1900-01-01',
     apple_relay_email       = FALSE,
     invite_code_prefix      = '0' || left(gen_random_uuid()::text, 7),
-    username                = 'deleted_user_' || left(u.id::text, 8)
+    username                = 'deleted_user_' || left(u.id::text, 8),
+    private_profile_opt_in  = r.private,
+    privacy_flip_scheduled_at = NULL
   FROM resurrected r
  WHERE u.id = r.id;
 

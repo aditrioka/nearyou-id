@@ -31,6 +31,9 @@ import javax.sql.DataSource
  * plus the grace short-circuit), so storing the bit for a non-Premium caller is harmless and
  * produces no read effect — the `hide-distance` "write-anytime + read-gated" posture.
  *
+ * A deleted account's row is left alone: the bit then records whether its posts stay hidden (#718), and a
+ * request that raced the hard delete must not change that.
+ *
  * Runs on the pool-bounded JDBC dispatcher (docs/11 §3.2).
  */
 class PrivateProfileRepository(
@@ -40,8 +43,8 @@ class PrivateProfileRepository(
     /**
      * Writes [privateProfile] to the caller's row. The JWT-`sub` caller's row always exists (the
      * `sub` is FK-anchored — `configureUserJwt` validates `sub ∈ public.users` — and the column is
-     * `NOT NULL DEFAULT FALSE`), so a 0-row update is unreachable post-auth; the result is therefore
-     * not surfaced.
+     * `NOT NULL DEFAULT FALSE`), so a 0-row update happens only when the account was hard-deleted after
+     * the request authenticated; the result is therefore not surfaced.
      *
      * Opt-IN (`true`) writes only `private_profile_opt_in`; opt-OUT (`false`) also clears
      * `privacy_flip_scheduled_at` (the grace-clear). Both shapes are own-row (`WHERE id = ?`).
@@ -83,12 +86,13 @@ class PrivateProfileRepository(
     private companion object {
         // @allow-privacy-write: user_settings (opt-IN: touches only the opt-in column).
         const val SQL_OPT_IN =
-            "UPDATE users SET private_profile_opt_in = TRUE WHERE id = ?"
+            "UPDATE users SET private_profile_opt_in = TRUE WHERE id = ? AND deleted_at IS NULL"
 
         // @allow-privacy-write: user_settings (opt-OUT: also clears the pending privacy flip —
         // the "confirm switch public" grace-clear so the toggle takes effect mid-grace).
         const val SQL_OPT_OUT =
-            "UPDATE users SET private_profile_opt_in = FALSE, privacy_flip_scheduled_at = NULL WHERE id = ?"
+            "UPDATE users SET private_profile_opt_in = FALSE, privacy_flip_scheduled_at = NULL " +
+                "WHERE id = ? AND deleted_at IS NULL"
 
         @AllowMissingBlockJoin(
             "own-flag read: self read of raw users scoped to id = :caller — a shadow-banned caller " +

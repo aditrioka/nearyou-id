@@ -72,7 +72,7 @@
                           hx-post="{{ row.resolveAction }}"
                           hx-target="#privacy-flips-table"
                           hx-swap="outerHTML"
-                          hx-confirm="Resolve this stuck flip? If the user is no longer premium, the worker's flip is applied (profile opt-in reset, schedule cleared). If they are premium again, only the stale schedule is cleared and the profile stays private.">
+                          hx-confirm="Resolve this stuck flip? If the user is no longer premium, the worker's flip is applied (profile opt-in reset, schedule cleared). If they are premium again or the account is deleted, only the stale schedule is cleared and the profile stays private.">
                         <input type="hidden" name="_csrf" value="{{ csrfToken | default('') }}">
                         <input type="text" name="reason" maxlength="200" placeholder="Reason (required)" required aria-label="Resolve reason">
                         <button type="submit" class="btn tonal sm">{{ icon("bolt") }}Resolve</button>

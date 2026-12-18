@@ -237,8 +237,8 @@ private const val MSG_INVALID_ID = "Invalid user id."
 private const val MSG_REASON_REQUIRED = "A reason is required."
 private const val MSG_APPLIED = "Flip applied: the profile opt-in was reset and the schedule cleared (the subscription reads free)."
 private const val MSG_CLEARED =
-    "Schedule cleared; the privacy opt-in was kept because the stored subscription reads premium. " +
-        "If that looks stale, check the Subscription Grace monitor / RevenueCat."
+    "Schedule cleared; the privacy opt-in was kept because the account is deleted or its stored subscription reads premium. " +
+        "If the subscription looks stale, check the Subscription Grace monitor / RevenueCat."
 private const val MSG_INELIGIBLE =
     "Not resolvable: the user has no overdue flip (still in window, already resolved, or unknown). Nothing was changed."
 private const val MSG_RATE_LIMITED = "Resolve quota exceeded (10/hour). Try again later. Nothing was changed."

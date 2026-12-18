@@ -128,9 +128,9 @@ cat >"$WORK/load.sql" <<'SQL'
 CREATE TEMP TABLE restored_deletion_log_raw (line jsonb);
 \copy restored_deletion_log_raw FROM 'deletion-log.jsonl' WITH (FORMAT csv, QUOTE E'\x01', DELIMITER E'\x02')
 CREATE TEMP TABLE restored_deletion_log AS
-SELECT DISTINCT ON (id) id, user_id, executed_at, source
-  FROM restored_deletion_log_raw, jsonb_to_record(line) AS t(id uuid, user_id uuid, executed_at timestamptz, source text)
- ORDER BY id;
+SELECT DISTINCT ON (id) id, user_id, executed_at, source, private
+  FROM restored_deletion_log_raw, jsonb_to_record(line) AS t(id uuid, user_id uuid, executed_at timestamptz, source text, private boolean)
+ ORDER BY id, private DESC NULLS LAST;
 SELECT count(*) FROM deletion_log d
  WHERE executed_at < now() - interval '2 days' AND NOT EXISTS (SELECT 1 FROM restored_deletion_log r WHERE r.id = d.id);
 SQL

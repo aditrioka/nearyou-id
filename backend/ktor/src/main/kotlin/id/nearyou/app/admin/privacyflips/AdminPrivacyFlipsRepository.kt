@@ -237,9 +237,10 @@ class AdminPrivacyFlipsRepository(
      * still carries a flip due at-or-before [evalInstant] (the monitor's OVERDUE
      * predicate, against the same request clock), gate on the distinct cap
      * ([ResolveOutcome.RateLimited]), then branch on the LOCKED
-     * `subscription_status` — `free` → apply the worker's flip
-     * ([ResolveOutcome.Applied]); any other status (premium again) → clear the schedule only, never
-     * resetting a paying user's opt-in ([ResolveOutcome.Cleared]) — and write one
+     * row — a live `free` account → apply the worker's flip
+     * ([ResolveOutcome.Applied]); any other status (premium again) or a deleted account → clear the
+     * schedule only, never resetting a paying user's opt-in or the privacy a deletion recorded
+     * ([ResolveOutcome.Cleared]) — and write one
      * immutable `privacy_flip_resolved` audit row. Commit-or-rollback together.
      */
     fun resolve(
@@ -265,19 +266,20 @@ class AdminPrivacyFlipsRepository(
                     return ResolveOutcome.RateLimited
                 }
 
-                // Fail-closed: only an exact `free` gets the flip; any other status
-                // (premium again — or a status added later) only has the schedule cleared.
-                val premium = locked.subscriptionStatus != STATUS_FREE
+                // Fail-closed: only an exact `free` on a live account gets the flip; any other status
+                // (premium again — or a status added later) only has the schedule cleared. So has a
+                // deleted account: its opt-in keeps its posts hidden (#718).
+                val keepOptIn = locked.deleted || locked.subscriptionStatus != STATUS_FREE
                 // @allow-privacy-write: admin_resolve — SQL_APPLY_FLIP is the sanctioned
                 // admin-resolve writer of private_profile_opt_in (marker repeated in-function
                 // for function-scoped scanners; see the constant below).
-                conn.prepareStatement(if (premium) SQL_CLEAR_SCHEDULE else SQL_APPLY_FLIP).use { ps ->
+                conn.prepareStatement(if (keepOptIn) SQL_CLEAR_SCHEDULE else SQL_APPLY_FLIP).use { ps ->
                     ps.setObject(1, userId)
                     // The UPDATEs re-assert their own guards; a 0-row update means the
                     // locked state changed under us — throw so the audit row rolls back.
                     check(ps.executeUpdate() == 1) { "privacy-flip resolve matched no row for $userId" }
                 }
-                val outcome = if (premium) ResolveOutcome.Cleared else ResolveOutcome.Applied
+                val outcome = if (keepOptIn) ResolveOutcome.Cleared else ResolveOutcome.Applied
                 auditLogger.logPrivacyFlipResolved(
                     conn = conn,
                     adminId = actingAdminId,
@@ -291,7 +293,7 @@ class AdminPrivacyFlipsRepository(
                         },
                     afterState =
                         buildJsonObject {
-                            put("private_profile_opt_in", JsonPrimitive(if (premium) locked.privateProfileOptIn else false))
+                            put("private_profile_opt_in", JsonPrimitive(if (keepOptIn) locked.privateProfileOptIn else false))
                             put("privacy_flip_scheduled_at", JsonNull)
                             put("subscription_status", JsonPrimitive(locked.subscriptionStatus))
                             put("resolution", JsonPrimitive(outcome.resolution))
@@ -321,7 +323,7 @@ class AdminPrivacyFlipsRepository(
     ): LockedFlipRow? =
         conn.prepareStatement(
             """
-            SELECT private_profile_opt_in, privacy_flip_scheduled_at, subscription_status
+            SELECT private_profile_opt_in, privacy_flip_scheduled_at, subscription_status, deleted_at
               FROM users
              WHERE id = ?
              FOR UPDATE
@@ -336,6 +338,7 @@ class AdminPrivacyFlipsRepository(
                     privateProfileOptIn = rs.getBoolean("private_profile_opt_in"),
                     scheduledAt = scheduledAt,
                     subscriptionStatus = rs.getString("subscription_status"),
+                    deleted = rs.getTimestamp("deleted_at") != null,
                 )
             }
         }
@@ -344,6 +347,7 @@ class AdminPrivacyFlipsRepository(
         val privateProfileOptIn: Boolean,
         val scheduledAt: Instant,
         val subscriptionStatus: String,
+        val deleted: Boolean,
     )
 
     companion object {
@@ -354,15 +358,15 @@ class AdminPrivacyFlipsRepository(
         private const val STATUS_FREE = "free"
 
         // @allow-privacy-write: admin_resolve — the admin resolve of an OVERDUE row
-        // for a non-premium user (openspec/project.md § Coding Conventions): the
+        // for a live non-premium user (openspec/project.md § Coding Conventions): the
         // worker's exact SET list, inside the audited resolve transaction. The WHERE
-        // re-asserts `free` + a pending flip at the write site itself (fail-closed even
+        // re-asserts `free`, live + a pending flip at the write site itself (fail-closed even
         // if the row lock above is ever relaxed).
         private const val SQL_APPLY_FLIP =
             "UPDATE users SET private_profile_opt_in = FALSE, privacy_flip_scheduled_at = NULL " +
-                "WHERE id = ? AND subscription_status = 'free' AND privacy_flip_scheduled_at IS NOT NULL"
+                "WHERE id = ? AND subscription_status = 'free' AND deleted_at IS NULL AND privacy_flip_scheduled_at IS NOT NULL"
 
-        // Premium-reading (the webhook missed clearing): drop the stale schedule only.
+        // Premium-reading (the webhook missed clearing) or deleted: drop the stale schedule only.
         private const val SQL_CLEAR_SCHEDULE =
             "UPDATE users SET privacy_flip_scheduled_at = NULL WHERE id = ? AND privacy_flip_scheduled_at IS NOT NULL"
     }
@@ -463,7 +467,7 @@ sealed class ResolveOutcome(
     /** Non-premium user: the worker's flip was applied (opt-in off + schedule cleared). */
     data object Applied : ResolveOutcome("applied")
 
-    /** Premium again: the stale schedule was cleared; the opt-in is untouched. */
+    /** Premium again, or a deleted account: the stale schedule was cleared; the opt-in is untouched. */
     data object Cleared : ResolveOutcome("cleared")
 
     /** Unknown id / no pending flip / still IN_WINDOW; nothing written. */

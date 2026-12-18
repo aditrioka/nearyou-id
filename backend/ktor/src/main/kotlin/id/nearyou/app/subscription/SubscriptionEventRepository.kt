@@ -17,7 +17,7 @@ enum class PrivacyFlipAction {
     /** No privacy-flip column change (BILLING_ISSUE, CANCELLATION). */
     NONE,
 
-    /** EXPIRATION: schedule a 72h flip for private profiles, idempotent via COALESCE. */
+    /** EXPIRATION: schedule a 72h flip for private profiles, idempotent via COALESCE. Never for a deleted account. */
     SCHEDULE_IF_PRIVATE,
 
     /** INITIAL_PURCHASE / RENEWAL: clear any pending flip on re-activation. */
@@ -27,9 +27,9 @@ enum class PrivacyFlipAction {
 /**
  * Result of [SubscriptionEventRepository.applyStatus] read off the
  * `UPDATE ... RETURNING` (design D6, read-free). [exists] `false` is the orphan
- * signal. [wasPrivate] is the user's `private_profile_opt_in` (the webhook never
- * changes it, so RETURNING reflects the pre-existing value) — it gates the
- * `privacy_flip_warning` emit. [privacyFlipScheduledAt] is the post-update
+ * signal. [wasPrivate] is a live user's `private_profile_opt_in` (the webhook never
+ * changes it, so RETURNING reflects the pre-existing value), `false` for a deleted
+ * account — it gates the `privacy_flip_warning` emit. [privacyFlipScheduledAt] is the post-update
  * deadline (the just-set/COALESCE'd value on a private EXPIRATION, `null` after
  * a CLEAR), carried into the warning's `body_data`.
  */
@@ -81,13 +81,13 @@ class SubscriptionEventRepository {
                 PrivacyFlipAction.NONE -> ""
                 PrivacyFlipAction.CLEAR -> ", privacy_flip_scheduled_at = NULL"
                 PrivacyFlipAction.SCHEDULE_IF_PRIVATE ->
-                    ", privacy_flip_scheduled_at = CASE WHEN private_profile_opt_in " +
+                    ", privacy_flip_scheduled_at = CASE WHEN private_profile_opt_in AND deleted_at IS NULL " +
                         "THEN COALESCE(privacy_flip_scheduled_at, NOW() + INTERVAL '72 hours') " +
                         "ELSE privacy_flip_scheduled_at END"
             }
         val sql =
             "UPDATE users SET $statusSet$privacySet WHERE id = ? " +
-                "RETURNING private_profile_opt_in, privacy_flip_scheduled_at"
+                "RETURNING private_profile_opt_in AND deleted_at IS NULL AS was_private, privacy_flip_scheduled_at"
         return conn.prepareStatement(sql).use { ps ->
             var idx = 1
             if (newStatus != null) ps.setString(idx++, newStatus)
@@ -98,7 +98,7 @@ class SubscriptionEventRepository {
                 } else {
                     StatusApplyResult(
                         exists = true,
-                        wasPrivate = rs.getBoolean("private_profile_opt_in"),
+                        wasPrivate = rs.getBoolean("was_private"),
                         privacyFlipScheduledAt = rs.getTimestamp("privacy_flip_scheduled_at")?.toInstant(),
                     )
                 }

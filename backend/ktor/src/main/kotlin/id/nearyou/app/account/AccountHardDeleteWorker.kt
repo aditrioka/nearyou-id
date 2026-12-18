@@ -2,6 +2,7 @@ package id.nearyou.app.account
 
 import id.nearyou.app.core.domain.lint.AllowMissingBlockJoin
 import id.nearyou.app.infra.r2.ObjectStore
+import id.nearyou.app.infra.repo.effectivePrivateSql
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +40,8 @@ data class HardDeleteResult(
  *     resolves deterministically.
  *  2. Tombstone the user (set `deleted_at`, erase PII — placeholder/sentinel for the
  *     `NOT NULL` columns, NULL the nullable ones, rename `username`, rotate
- *     `invite_code_prefix`).
+ *     `invite_code_prefix`) and record whether the account was private, so its posts stay
+ *     hidden whatever happens to the subscription afterwards (#718).
  *  3. Scrub the user's identity out of every `chat_messages.embedded_post_snapshot` of a
  *     post they authored (keyed on `embedded_post_author_id`), overwriting the two author
  *     keys with the values the tombstone just wrote (`embedded-snapshot-author-erasure`).
@@ -154,6 +156,7 @@ class AccountHardDeleteWorker(
                                     put("user_id", rs.getString("user_id"))
                                     put("executed_at", rs.getTimestamp("executed_at").toInstant().toString())
                                     put("source", rs.getString("source"))
+                                    put("private", rs.getObject("private") as Boolean?)
                                 }.toString(),
                             )
                         }
@@ -337,10 +340,13 @@ class AccountHardDeleteWorker(
         // with a fresh value). `analytics_consent` is deliberately RETAINED as the
         // lawful-basis record (docs/06 § Account Deletion). `deleted_at IS NULL` = the
         // per-user idempotency guard (see tombstoneAndCascade KDoc).
+        // `private_profile_opt_in` becomes the OUTCOME of the privacy rule, judged on the row as
+        // it was: a Free account can hold an old opt-in that never took effect, and stays public.
         // @allow-username-write: deletion  (username + display_name erasure on the tombstoned row)
-        const val SQL_TOMBSTONE =
+        // @allow-privacy-write: deletion  (records the outcome; nothing else writes it afterwards)
+        val SQL_TOMBSTONE =
             """
-            UPDATE users SET
+            UPDATE users u SET
                 deleted_at              = NOW(),
                 display_name            = 'Akun Dihapus',
                 bio                     = NULL,
@@ -351,7 +357,9 @@ class AccountHardDeleteWorker(
                 date_of_birth           = DATE '1900-01-01',
                 apple_relay_email       = FALSE,
                 invite_code_prefix      = '0' || left(gen_random_uuid()::text, 7),
-                username                = 'deleted_user_' || left(id::text, 8)
+                username                = 'deleted_user_' || left(id::text, 8),
+                private_profile_opt_in  = ${effectivePrivateSql("u")},
+                privacy_flip_scheduled_at = NULL
              WHERE id = ? AND deleted_at IS NULL
             RETURNING username, display_name
             """
@@ -385,11 +393,17 @@ class AccountHardDeleteWorker(
         // login-history (V35) — explicit (the tombstoned, un-row-deleted user never fires the
         // login_events FK ON DELETE CASCADE). Erases the departing user's IP / device / identity.
         const val SQL_DEL_LOGIN_EVENTS = "DELETE FROM login_events WHERE user_id = ?"
+
+        // `private` = the outcome the tombstone recorded. A restored backup cannot work it out again: the
+        // person may have changed the setting, or the Premium may have ended, after that backup.
+        @AllowMissingBlockJoin("system worker: reads the tombstoned account's own recorded privacy for the off-site log, no viewer")
         const val SQL_RECENT_LOG =
             """
-            SELECT id, user_id, executed_at, source FROM deletion_log
-             WHERE executed_at > NOW() - INTERVAL '30 days'
-             ORDER BY executed_at
+            SELECT l.id, l.user_id, l.executed_at, l.source, u.private_profile_opt_in AS private
+              FROM deletion_log l
+              LEFT JOIN users u ON u.id = l.user_id AND u.deleted_at IS NOT NULL
+             WHERE l.executed_at > NOW() - INTERVAL '30 days'
+             ORDER BY l.executed_at
             """
         const val SQL_INSERT_LOG = "INSERT INTO deletion_log (user_id, source) VALUES (?, ?)"
         const val SQL_MARK_EXECUTED = "UPDATE deletion_requests SET executed_at = NOW() WHERE id = ?"

@@ -4,6 +4,7 @@ import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import id.nearyou.app.TestDb
 import id.nearyou.app.infra.r2.NoOpObjectStore
+import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
@@ -97,7 +98,7 @@ class AccountHardDeleteWorkerTest : StringSpec({
 
     fun exec(
         sql: String,
-        vararg args: Any,
+        vararg args: Any?,
     ) {
         dataSource.connection.use { conn ->
             conn.prepareStatement(sql).use { ps ->
@@ -238,26 +239,43 @@ class AccountHardDeleteWorkerTest : StringSpec({
         }
     }
 
-    "the tombstone keeps the privacy state, so a private account's posts do not become public" {
-        val uid = seedUser()
-        val flipAt = Timestamp.from(Instant.now().plusSeconds(86_400).truncatedTo(ChronoUnit.MICROS))
-        exec(
-            "UPDATE users SET private_profile_opt_in = TRUE, subscription_status = 'premium_billing_retry', " +
-                "privacy_flip_scheduled_at = ? WHERE id = ?",
-            flipAt,
-            uid,
-        )
-        seedRequest(uid, Instant.now().minusSeconds(60))
-        try {
-            runBlocking { worker.execute() }
-            count(
-                "SELECT COUNT(*) FROM users WHERE id = ? AND deleted_at IS NOT NULL AND private_profile_opt_in " +
-                    "AND subscription_status = 'premium_billing_retry' AND privacy_flip_scheduled_at = ?",
-                uid,
+    "the tombstone records whether the account was private, and clears the window" {
+        val tomorrow = Timestamp.from(Instant.now().plusSeconds(86_400))
+        val aMinuteAgo = Timestamp.from(Instant.now().minusSeconds(60))
+        // (opt-in, subscription, window) to the recorded outcome.
+        mapOf(
+            Triple(true, "premium_active", null) to true,
+            Triple(true, "premium_billing_retry", null) to true,
+            Triple(true, "free", tomorrow) to true,
+            Triple(true, "free", null) to false,
+            Triple(true, "free", aMinuteAgo) to false,
+            Triple(false, "premium_active", null) to false,
+            Triple(false, "free", null) to false,
+        ).forEach { (state, private) ->
+            val uid = seedUser()
+            val (optIn, subscription, flipAt) = state
+            exec(
+                "UPDATE users SET private_profile_opt_in = ?, subscription_status = ?, privacy_flip_scheduled_at = ? WHERE id = ?",
+                optIn,
+                subscription,
                 flipAt,
-            ) shouldBe 1
-        } finally {
-            cleanup(uid)
+                uid,
+            )
+            seedRequest(uid, Instant.now().minusSeconds(60))
+            try {
+                runBlocking { worker.execute() }
+                withClue("$state") {
+                    count(
+                        "SELECT COUNT(*) FROM users WHERE id = ? AND deleted_at IS NOT NULL AND private_profile_opt_in = ? " +
+                            "AND subscription_status = ? AND privacy_flip_scheduled_at IS NULL",
+                        uid,
+                        private,
+                        subscription,
+                    ) shouldBe 1
+                }
+            } finally {
+                cleanup(uid)
+            }
         }
     }
 

@@ -5,6 +5,7 @@ import ch.qos.logback.core.read.ListAppender
 import id.nearyou.app.TestDb
 import id.nearyou.app.infra.r2.NoOpObjectStore
 import id.nearyou.app.infra.r2.ObjectStore
+import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -55,7 +56,7 @@ private class CapturingStore(
 
 private fun Connection.run(
     sql: String,
-    vararg args: Any,
+    vararg args: Any?,
 ): Int =
     prepareStatement(sql).use { ps ->
         args.forEachIndexed { i, a -> ps.setObject(i + 1, a) }
@@ -205,7 +206,8 @@ class DeletionLogPublishTest : StringSpec({
 
         store.objects.keys.single() shouldMatch Regex("^deletion-log/\\d{4}/\\d{2}/\\d{2}/\\d{8}T\\d{6}Z-[0-9a-f-]{36}\\.jsonl$")
         val entry = entries(store, user).single()
-        entry.keys shouldBe setOf("id", "user_id", "executed_at", "source")
+        entry.keys shouldBe setOf("id", "user_id", "executed_at", "source", "private")
+        entry.getValue("private").jsonPrimitive.content shouldBe "false"
         dataSource.connection.use { conn ->
             conn.one("SELECT id, executed_at, source FROM deletion_log WHERE user_id = ?", user) {
                 entry.getValue("id").jsonPrimitive.content shouldBe it.getString(1)
@@ -213,6 +215,21 @@ class DeletionLogPublishTest : StringSpec({
                 entry.getValue("source").jsonPrimitive.content shouldBe it.getString(3)
             }
         }
+    }
+
+    "the copy says that the account was private, also after its Premium ended" {
+        val store = CapturingStore()
+        val user = seed()
+        dataSource.connection.use {
+            it.run("UPDATE users SET private_profile_opt_in = TRUE, subscription_status = 'premium_active' WHERE id = ?", user)
+        }
+        request(user)
+        val worker = AccountHardDeleteWorker(runtime, deletionLogStore = store)
+        runBlocking { worker.execute() }
+        dataSource.connection.use { it.run("UPDATE users SET subscription_status = 'free' WHERE id = ?", user) }
+        runBlocking { worker.execute() }
+
+        entries(store, user).map { it.getValue("private").jsonPrimitive.content } shouldBe listOf("true", "true")
     }
 
     "a failed copy does not fail the run, and the next run makes up for it under another key" {
@@ -323,8 +340,49 @@ class BackupReconcileParityTest : StringSpec({
     "reconcile.sql names the same cascade tables and tombstone columns as the worker" {
         deletedTables(workerSource).size shouldBe 6
         deletedTables(reconcileSql) shouldBe deletedTables(workerSource)
-        tombstoneColumns(workerSource).size shouldBe 11
+        tombstoneColumns(workerSource).size shouldBe 13
         tombstoneColumns(reconcileSql) shouldBe tombstoneColumns(workerSource)
+    }
+
+    "reconcile.sql takes the private state from the log, not from the restored row" {
+        TestDb.migratorConnection().use { conn ->
+            conn.autoCommit = false
+            try {
+                conn.run("CREATE TEMP TABLE restored_deletion_log (id uuid, user_id uuid, executed_at timestamptz, source text, private boolean)")
+                // (opt-in in the backup, private in the log) to the recorded outcome.
+                val people =
+                    mapOf(
+                        (false to true) to true, // turned private after the backup
+                        (true to false) to false, // turned public after the backup, or the Premium ended
+                        (false to null) to true, // an entry without the value
+                    ).map { (state, private) ->
+                        val (inBackup, inLog) = state
+                        val id = conn.seedPeer()
+                        conn.run(
+                            "UPDATE users SET private_profile_opt_in = ?, subscription_status = 'premium_active', " +
+                                "privacy_flip_scheduled_at = NOW() + INTERVAL '1 day' WHERE id = ?",
+                            inBackup,
+                            id,
+                        )
+                        conn.run(
+                            "INSERT INTO restored_deletion_log VALUES (gen_random_uuid(), ?, NOW() - INTERVAL '2 days', 'user', ?::boolean)",
+                            id,
+                            inLog,
+                        )
+                        Triple(id, state, private)
+                    }
+                conn.createStatement().use { it.execute(reconcileSql) }
+                people.forEach { (id, state, private) ->
+                    withClue("(in the backup, in the log) = $state") {
+                        conn.one("SELECT private_profile_opt_in, privacy_flip_scheduled_at FROM users WHERE id = ?", id) {
+                            it.getBoolean(1) to it.getTimestamp(2)
+                        } shouldBe (private to null)
+                    }
+                }
+            } finally {
+                conn.rollback()
+            }
+        }
     }
 
     "reconcile.sql leaves the same state as the worker" {
@@ -377,6 +435,7 @@ class BackupReconcileParityTest : StringSpec({
                         id,
                     ) { it.getString(1) }
 
+                conn.run("UPDATE users SET private_profile_opt_in = TRUE, subscription_status = 'premium_active' WHERE id = ANY(?)", people)
                 val before = rowCounts(viaWorker)
                 before.values.count { it > 0 } shouldNotBe 0
                 val worker = AccountHardDeleteWorker(runtime, deletionLogStore = NoOpObjectStore)
@@ -386,8 +445,8 @@ class BackupReconcileParityTest : StringSpec({
 
                 // Rolled back afterwards: reconcile.sql writes an audit row, and those cannot be deleted.
                 conn.autoCommit = false
-                conn.run("CREATE TEMP TABLE restored_deletion_log (id uuid, user_id uuid, executed_at timestamptz, source text)")
-                conn.run("INSERT INTO restored_deletion_log VALUES (gen_random_uuid(), ?, NOW() - INTERVAL '2 days', 'user')", viaReconcile)
+                conn.run("CREATE TEMP TABLE restored_deletion_log (id uuid, user_id uuid, executed_at timestamptz, source text, private boolean)")
+                conn.run("INSERT INTO restored_deletion_log VALUES (gen_random_uuid(), ?, NOW() - INTERVAL '2 days', 'user', TRUE)", viaReconcile)
                 conn.createStatement().use { it.execute(reconcileSql) }
 
                 rowCounts(viaReconcile) shouldBe rowCounts(viaWorker)
