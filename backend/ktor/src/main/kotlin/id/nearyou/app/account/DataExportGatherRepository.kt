@@ -104,7 +104,7 @@ data class ChatMessageExportRow(
     val redacted: Boolean,
 )
 
-/** The requester's OWN read cursor per conversation — CSV. `null` = never opened. Never the peer's (#682). */
+/** The requester's OWN read cursor per conversation — CSV. `null` = never marked read. Never the peer's (#682). */
 data class ChatReadStateExportRow(
     val conversationId: UUID,
     val lastReadAt: Instant?,
@@ -188,7 +188,8 @@ data class DataExportBundle(
  * own-content annotations on the class:
  *  - [AllowRawPostsRead] — the posts/replies own-content `FROM posts|post_replies` reads,
  *  - [AllowMissingBlockJoin] — own-content has no viewer-block exclusion (it is the requester's
- *    own data; the `FROM users|posts|chat_messages|post_replies` reads carry no `user_blocks` join),
+ *    own data; the `FROM users|posts|chat_messages|post_replies` reads carry no `user_blocks` join).
+ *    The follow list is the exception: it carries the in-app lists' exclusion (#668),
  *  - [AllowActualLocationRead] — the posts own-`actual_location` read (the exact token
  *    `CoordinateJitterRule` requires to exempt a non-admin `actual_location` read; the other two
  *    alone would still fail the coordinate-jitter detekt lane).
@@ -207,7 +208,7 @@ data class DataExportBundle(
 )
 @AllowMissingBlockJoin(
     "data export own-content — every read is keyed on the requester's own user_id; no " +
-        "viewer-block exclusion applies to one's own data",
+        "viewer-block exclusion applies to one's own data, except the follow list, which carries the in-app lists' one (#668)",
 )
 @AllowActualLocationRead("data export own-content")
 class DataExportGatherRepository(

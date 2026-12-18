@@ -7,7 +7,7 @@
 
 - [x] 2.1 `ChatReadStateExportRow(conversationId, lastReadAt?)`, `SQL_CHAT_READ_STATE` (`conversation_participants WHERE user_id = ?`, ordered by `joined_at, conversation_id`), `gatherChatReadState`, and `DataExportBundle.chatReadState`.
 - [x] 2.2 `DataExportArchiveService`: `chat_read_state.csv` with the header `conversation_id,last_read_at`, right after `chat_messages.csv`. NULL becomes an empty field.
-- [x] 2.3 README: list the new file (empty = never opened, the other person's read state not included) and say the follow list matches the app.
+- [x] 2.3 README: list the new file (empty = no read recorded, the other person's read state not included) and say the follow list matches the app.
 
 ## 3. Docs and smoke script
 
@@ -27,7 +27,7 @@
   - parity: for a mix of normal, hidden, deleted, suspended, private and blocked accounts, the rows equal the in-app followers and following lists from the real `JdbcUserFollowsRepository`.
 - [ ] 4.2 Same spec, block list: a hidden and a deleted blocked account stay in `blocks.csv`, which equals the in-app list from the real `JdbcUserBlockRepository`.
 - [ ] 4.3 Same spec, read state (written through the real `ChatRepository.markRead`):
-  - an opened conversation carries the requester's own timestamp, a never-opened one an empty value;
+  - a conversation marked read carries the requester's own timestamp, one never marked read an empty value;
   - the other participant's read state appears in no file of the requester's archive, and is in their own;
   - a conversation with a hidden partner keeps the requester's row;
   - the header, the README line and the manifest entry.
@@ -38,3 +38,4 @@
 - [ ] 5.1 Local gate per `docs/13` § 5 on fresh containers (Postgres 54344, Redis 63844).
 - [ ] 5.2 Local E2E: a local backend produces an export before and after the change for the same synthetic accounts. SEBELUM/SESUDAH evidence goes to the session notes folder and is never committed.
 - [ ] 5.3 `openspec validate data-export-app-visibility --strict`.
+- [ ] 5.4 At archive: refresh the Purpose of `openspec/specs/account-data-export/spec.md` by hand (follow-list rule, own read state). Deltas do not touch it.

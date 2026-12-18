@@ -258,8 +258,8 @@ class DataExportArchiveService {
         |                               Pesan yang dihapus moderator: kolom content kosong
         |                               dan redacted = true.
         |  - chat_read_state.csv      : kapan terakhir kali kamu membaca tiap percakapan
-        |                               (kosong = belum pernah dibuka). Status baca lawan
-        |                               chat tidak disertakan.
+        |                               (kosong = belum pernah tercatat dibaca). Status baca
+        |                               lawan chat tidak disertakan.
         |  - reports.csv              : laporan yang kamu ajukan (ID target di-hash).
         |  - notifications.csv        : notifikasi yang kamu terima.
         |  - moderation_actions.csv   : tindakan moderasi yang diterapkan ke akun kamu

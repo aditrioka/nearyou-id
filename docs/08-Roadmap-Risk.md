@@ -284,7 +284,7 @@ KMP code is ~70% shared; iOS incremental ~1.3-1.5x.
    - Shadow ban views complete (CI lint passes, `FROM posts` / `FROM users` / `FROM post_replies` audit)
    - Block feature CI lint passes + symmetric test (posts + replies + chat + profile + search)
    - Report auto-hide trigger tested (3 unique reporters then `is_auto_hidden = TRUE` + queue entry)
-   - Data export scope verified (includes block list, analytics consent, notifications, reports submitted)
+   - Data export scope verified (includes block list, analytics consent, notifications, reports submitted, own chat read state; follow-list rule legally confirmed, see Open Decision 6)
    - RLS test cases pass as `authenticated` with no table grants (non-participant deny, `left_at` deny, sub-not-in-users deny, malformed / empty topic deny, SQL injection blocked; active and shadow-banned participants allowed per `chat-foundation` D9), and `dev/scripts/realtime-policy-probe.sql` reports `allowed = t` for a participant on production (docs/05 § RLS Policy with Regex Guard)
    - WIB stagger load test simulation
    - CSAM webhook end-to-end tested with a CF test image + Kominfo report workflow

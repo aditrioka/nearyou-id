@@ -254,19 +254,19 @@ class DataExportAppVisibilityTest : StringSpec({
 
     // ---- own chat read state (#682) ----------------------------------------
 
-    "own read state is exported; a never-opened conversation has an empty value" {
+    "own read state is exported; a conversation never marked read has an empty value" {
         val requester = seedUser()
-        val opened = seedConversation(requester, seedUser(), at(1))
-        val neverOpened = seedConversation(requester, seedUser(), at(2))
-        chatRepo.markRead(opened, requester) shouldBe true
-        val readAt = storedLastReadAt(opened, requester)
+        val read = seedConversation(requester, seedUser(), at(1))
+        val neverRead = seedConversation(requester, seedUser(), at(2))
+        chatRepo.markRead(read, requester) shouldBe true
+        val readAt = storedLastReadAt(read, requester)
         readAt shouldNotBe null
 
         val files = archiveFiles(requester)
-        files["chat_read_state.csv"] shouldBe "conversation_id,last_read_at\r\n$opened,$readAt\r\n$neverOpened,\r\n"
+        files["chat_read_state.csv"] shouldBe "conversation_id,last_read_at\r\n$read,$readAt\r\n$neverRead,\r\n"
         files["manifest.json"]!! shouldContain "\"chat_read_state.csv\""
         files["README.txt"]!! shouldContain "chat_read_state.csv"
-        files["README.txt"]!! shouldContain "kosong = belum pernah dibuka"
+        files["README.txt"]!! shouldContain "kosong = belum pernah tercatat dibaca"
     }
 
     "the other person's read state is in no file of the requester's archive" {
