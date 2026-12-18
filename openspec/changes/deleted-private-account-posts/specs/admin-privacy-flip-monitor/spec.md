@@ -19,7 +19,7 @@ The `subscription_status` itself SHALL NOT change. The `private_profile_opt_in =
 
 #### Scenario: Resolving a non-premium OVERDUE row applies the flip
 
-- **GIVEN** an authenticated owner/admin session with a valid CSRF token AND a user with `subscription_status = 'free'`, `private_profile_opt_in = TRUE`, and an elapsed `privacy_flip_scheduled_at`
+- **GIVEN** an authenticated owner/admin session with a valid CSRF token AND a live user (`deleted_at IS NULL`) with `subscription_status = 'free'`, `private_profile_opt_in = TRUE`, and an elapsed `privacy_flip_scheduled_at`
 - **WHEN** the client sends `POST /admin/privacy-flips/{user_id}/resolve` with a non-blank `reason`
 - **THEN** that user's `private_profile_opt_in` SHALL be `FALSE` AND `privacy_flip_scheduled_at` SHALL be `NULL`
 - **AND** exactly one `admin_actions_log` row SHALL be written with `action_type = 'privacy_flip_resolved'`, `target_type = 'user'`, `target_id = {user_id}`, the acting admin's id, the supplied reason, and `after_state.resolution = "applied"`
@@ -40,7 +40,7 @@ The `subscription_status` itself SHALL NOT change. The `private_profile_opt_in =
 
 #### Scenario: The audit row snapshots the locked before-state
 
-- **GIVEN** an authenticated owner/admin session AND a `free` user with `private_profile_opt_in = TRUE` and an elapsed `privacy_flip_scheduled_at = D`
+- **GIVEN** an authenticated owner/admin session AND a live `free` user with `private_profile_opt_in = TRUE` and an elapsed `privacy_flip_scheduled_at = D`
 - **WHEN** the resolve succeeds
 - **THEN** the audit row's `before_state` SHALL record `private_profile_opt_in = true`, `privacy_flip_scheduled_at = D`, and `subscription_status = "free"`
 - **AND** its `after_state` SHALL record `private_profile_opt_in = false`, `privacy_flip_scheduled_at = null`, `subscription_status = "free"`, and `resolution = "applied"`

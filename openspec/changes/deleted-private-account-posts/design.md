@@ -76,6 +76,7 @@ A deleted account cannot gain a follower, because following it answers `404`. On
 | `PrivacyFlipWorker` | Already skips it (`deleted_at IS NULL`) |
 | Subscription events | `EXPIRATION` no longer schedules a flip, so no flip warning is written either. Status changes are still stored and no longer matter |
 | Admin resolve of an overdue flip | Clears the schedule and keeps the opt-in. Only an account deleted before this change can still have such a row |
+| Deletion request and restore (D4, the window only) | They change a window only while it is running, and a deleted account has none. A request or restore that waits for the worker finds the window cleared |
 | Settings (`PATCH /api/v1/user/private-profile`) | The route already rejects a deleted account. The `UPDATE` gains `deleted_at IS NULL`, so a request that races the worker cannot undo it, the same guard `PATCH /api/v1/user/profile` has |
 
 A source test lists the files that may write `private_profile_opt_in`, so a new writer fails the build until somebody checks this table.
@@ -120,7 +121,7 @@ The added check reads a column of a row the query already has. At 90 % private, 
 
 `dev/backup/reconcile.sql` repeats the worker's tombstone on a restored database, so it sets the same two columns. The restored row cannot answer the question: the backup is up to a week older than the deletion, and the person may have turned private, or lost their Premium, in between. The worker therefore writes the recorded outcome into its off-site deletion log (`private`), and the script takes it from there. This also keeps the rule in one place; the script has no copy of the formula.
 
-An entry without the value counts as private. Such entries exist on staging only. The worker repeats the last 30 days of its log on every run, so its first run after the deploy replaces them.
+An entry without the value counts as private. Such entries exist on staging only. The worker repeats the last 30 days of its log on every run, so after the deploy these entries get a second copy with the value, and the script prefers that copy.
 
 With D4 the script has one more step. It already starts the 30 days of every pending request again, so a window that was extended to the old deletion date could now end before the new one. The script therefore moves the window of these accounts to 30 days after the new date. It does so even when the window looks over: a restored database cannot tell whether the flip had already run, and private is the safe side.
 

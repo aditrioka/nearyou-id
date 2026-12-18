@@ -43,7 +43,7 @@ While an account has a pending deletion request (`executed_at IS NULL AND cancel
 
 The margin of 30 days covers a hard-delete run that fails and is retried. An `EXPIRATION` event and a deletion request or a cancellation that overlap SHALL end in the same state as when they run one after the other.
 
-This SHALL NOT make a public account private, and SHALL NOT revive a window that is over. Turning the private profile off and renewing Premium clear the window as before.
+This SHALL NOT make a public account private, and SHALL NOT revive a window that is over. (Restoring a database backup is the one exception, `database-backup`.) Turning the private profile off and renewing Premium clear the window as before.
 
 #### Scenario: The Premium ends during the waiting period
 - **GIVEN** a private Premium account with a pending deletion and a visible post
@@ -56,8 +56,9 @@ This SHALL NOT make a public account private, and SHALL NOT revive a window that
 - **THEN** `privacy_flip_scheduled_at` is 30 days after `scheduled_hard_delete_at`
 
 #### Scenario: The Apple events hold the window too
-- **WHEN** a `consent-revoked` or `account-delete` event creates a pending request for an account inside its 72-hour window
-- **THEN** `privacy_flip_scheduled_at` is 30 days after that request's `scheduled_hard_delete_at`
+- **GIVEN** an account inside its 72-hour window
+- **WHEN** a `consent-revoked` event creates a pending request, or an `account-delete` event does and the immediate deletion fails
+- **THEN** `privacy_flip_scheduled_at` is 30 days after that request's `scheduled_hard_delete_at`, so the account is still private when the deletion runs
 
 #### Scenario: A public account stays public
 - **WHEN** an account without the opt-in, or a `free` one whose window is over, requests deletion

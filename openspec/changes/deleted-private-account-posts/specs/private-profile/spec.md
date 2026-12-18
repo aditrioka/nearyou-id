@@ -7,9 +7,9 @@
 
 ### Requirement: When an account is effectively private (canonical formula)
 
-A user's private-profile preference SHALL be **effective** if and only if `private_profile_opt_in = TRUE AND subscription_status IN ('premium_active','premium_billing_retry')`, OR the 72h privacy-flip grace short-circuit applies (`privacy_flip_scheduled_at IS NOT NULL AND privacy_flip_scheduled_at > now()`). This is the canonical effective-private formula (`docs/05-Implementation.md` § Effective private).
+A user's private-profile preference SHALL be **effective** if and only if `private_profile_opt_in = TRUE AND (subscription_status IN ('premium_active','premium_billing_retry') OR deleted_at IS NOT NULL)`, OR the 72h privacy-flip grace short-circuit applies (`privacy_flip_scheduled_at IS NOT NULL AND privacy_flip_scheduled_at > now()`). This is the canonical effective-private formula (`docs/05-Implementation.md` § Effective private).
 
-**A deleted account needs no subscription.** Once the account is deleted (`deleted_at IS NOT NULL`), `private_profile_opt_in = TRUE` alone SHALL make it effectively private. The deletion records in that column whether the account was effectively private at that moment (`account-hard-delete-worker`). No subscription event, timer, admin action or settings write SHALL change it afterwards.
+**A deleted account needs no subscription.** That is the `deleted_at` term. The deletion records in that column whether the account was effectively private at that moment (`account-hard-delete-worker`). No subscription event, timer, admin action or settings write SHALL change it afterwards.
 
 - **Where it is implemented:** in `JdbcUserProfileReader` (the self `is_private` projection) and in every private read gate: the `premium-search` Premium private-profile gate, the profile post lists, header location and liked list (`profile-post-lists`, `user-profile-read`), the guest feed (`guest-global-feed`), and the signed-in Nearby and Global timelines (`nearby-timeline`, `global-timeline`).
 - **Shared fragment:** the gates SHALL share one SQL fragment for the formula, so a gate cannot drift from it, as the search gate once did by dropping the grace term.
@@ -24,7 +24,7 @@ A live Free user with a stale `private_profile_opt_in = TRUE` is treated as NOT 
 - **THEN** the user's private-profile preference is effective
 
 #### Scenario: Free user with a stale opt-in is not effective
-- **WHEN** a user has `private_profile_opt_in = TRUE` AND `subscription_status = 'free'` AND no future `privacy_flip_scheduled_at`
+- **WHEN** a live user has `private_profile_opt_in = TRUE` AND `subscription_status = 'free'` AND no future `privacy_flip_scheduled_at`
 - **THEN** the user's private-profile preference is NOT effective
 
 #### Scenario: The existing search gate is the read enforcement (unchanged)
