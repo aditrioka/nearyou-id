@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -26,8 +24,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,7 +35,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -49,17 +44,14 @@ import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.screens.home.PostDetailTarget
 import id.nearyou.app.search.SearchFlow
 import id.nearyou.app.ui.billing.rememberPremiumConfirmed
+import id.nearyou.app.ui.components.SearchField
 import id.nearyou.app.ui.components.UserRow
 import id.nearyou.resources.generated.resources.Res
-import id.nearyou.resources.generated.resources.ic_action_clear
-import id.nearyou.resources.generated.resources.ic_action_search
 import id.nearyou.resources.generated.resources.ic_nav_back
 import id.nearyou.resources.generated.resources.search_back_cd
-import id.nearyou.resources.generated.resources.search_clear_cd
 import id.nearyou.resources.generated.resources.search_disabled
 import id.nearyou.resources.generated.resources.search_empty_results
 import id.nearyou.resources.generated.resources.search_hint
-import id.nearyou.resources.generated.resources.search_icon_cd
 import id.nearyou.resources.generated.resources.search_idle_prompt
 import id.nearyou.resources.generated.resources.search_load_more
 import id.nearyou.resources.generated.resources.search_suggestions_header
@@ -77,14 +69,8 @@ const val SEARCH_RESULT_CARD_TAG: String = "searchResultCard"
 /** Test tag on a result card's spinner while its tap's by-id read is in flight (#255). */
 const val SEARCH_RESULT_RESOLVING_TAG: String = "searchResultResolving"
 
-/** Test tag on the search text field. */
-const val SEARCH_FIELD_TAG: String = "searchField"
-
 /** Test tag on the back affordance. */
 const val SEARCH_BACK_TAG: String = "searchBack"
-
-/** Test tag on the clear affordance (visible while the field is non-empty). */
-const val SEARCH_CLEAR_TAG: String = "searchClear"
 
 /** Test tag on the "Lihat lebih banyak" load-more control. */
 const val SEARCH_LOAD_MORE_TAG: String = "searchLoadMore"
@@ -251,9 +237,7 @@ private fun UsernameSuggestions(
 
 /**
  * The screen's own top bar (root-stack overlay, so it applies its own status-bar inset — the
- * `PostDetailScreen` precedent): a back [IconButton] (hoisted [onBack]) + a single-line search
- * [TextField] (leading search glyph, trailing clear affordance while non-empty, ime action Search →
- * [onSubmit]).
+ * `PostDetailScreen` precedent): a back [IconButton] (hoisted [onBack]) + the shared [SearchField].
  */
 @Composable
 private fun SearchTopBar(
@@ -279,41 +263,13 @@ private fun SearchTopBar(
                 contentDescription = stringResource(Res.string.search_back_cd),
             )
         }
-        TextField(
+        SearchField(
             value = query,
             onValueChange = onQueryChange,
-            modifier = Modifier.weight(1f).testTag(SEARCH_FIELD_TAG),
-            singleLine = true,
-            placeholder = { Text(text = stringResource(Res.string.search_hint)) },
-            leadingIcon = {
-                Icon(
-                    painter = painterResource(Res.drawable.ic_action_search),
-                    contentDescription = stringResource(Res.string.search_icon_cd),
-                )
-            },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = onClear, modifier = Modifier.testTag(SEARCH_CLEAR_TAG)) {
-                        Icon(
-                            painter = painterResource(Res.drawable.ic_action_clear),
-                            contentDescription = stringResource(Res.string.search_clear_cd),
-                        )
-                    }
-                }
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions =
-                KeyboardActions(
-                    onSearch = {
-                        keyboard?.hide()
-                        onSubmit()
-                    },
-                ),
-            colors =
-                TextFieldDefaults.colors(
-                    focusedIndicatorColor = MaterialTheme.colorScheme.primary,
-                    unfocusedIndicatorColor = MaterialTheme.colorScheme.outlineVariant,
-                ),
+            onSubmit = onSubmit,
+            onClear = onClear,
+            placeholder = stringResource(Res.string.search_hint),
+            modifier = Modifier.weight(1f),
         )
     }
 }

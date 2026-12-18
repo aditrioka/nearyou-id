@@ -23,13 +23,16 @@ object SearchQueryGuard {
      */
     fun isEligible(query: String): Boolean = codePointLength(query) in MIN_LENGTH..MAX_LENGTH
 
-    /** Cap [query] at [MAX_LENGTH] code points (the text field's input filter). */
-    fun cap(query: String): String {
-        if (codePointCount(query) <= MAX_LENGTH) return query
+    /** Cap [query] at [max] code points (the text field's input filter). */
+    fun cap(
+        query: String,
+        max: Int = MAX_LENGTH,
+    ): String {
+        if (codePointCount(query) <= max) return query
         val builder = StringBuilder()
         var count = 0
         var i = 0
-        while (i < query.length && count < MAX_LENGTH) {
+        while (i < query.length && count < max) {
             val ch = query[i]
             if (ch.isHighSurrogate() && i + 1 < query.length && query[i + 1].isLowSurrogate()) {
                 builder.append(ch).append(query[i + 1])

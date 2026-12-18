@@ -54,6 +54,21 @@ data class ConversationListItemDto(
     val conversation: ConversationDto,
     val partner: PartnerProfileDto,
     @SerialName("unread_count") val unreadCount: Int = 0,
+    /** The newest message the caller may see (`chat-list-preview-search`); null when there is none. */
+    @SerialName("last_message") val lastMessage: LastMessageDto? = null,
+)
+
+/**
+ * A row's last-message preview, mirroring the shipped `LastMessageDto`. [content] is cut to 100 characters server-side
+ * and absent for a redacted message and for a shared post without text, so "no content and not redacted" means a
+ * shared post.
+ */
+@Serializable
+data class LastMessageDto(
+    val content: String? = null,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("is_own") val isOwn: Boolean,
+    @SerialName("is_redacted") val isRedacted: Boolean,
 )
 
 /**
@@ -138,10 +153,15 @@ sealed interface CreateConversationApiResult {
 class ConversationsApiClient(
     private val client: HttpClient,
 ) {
-    suspend fun getConversations(cursor: String? = null): ConversationsApiResult {
+    /** One page of the caller's conversations; [query] narrows them to partners whose name contains it. */
+    suspend fun getConversations(
+        query: String? = null,
+        cursor: String? = null,
+    ): ConversationsApiResult {
         val response: HttpResponse =
             try {
                 client.get("/api/v1/conversations") {
+                    query?.let { parameter("q", it) }
                     cursor?.let { parameter("cursor", it) }
                 }
             } catch (cause: CancellationException) {

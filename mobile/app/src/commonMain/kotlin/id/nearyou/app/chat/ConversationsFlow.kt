@@ -6,8 +6,12 @@ package id.nearyou.app.chat
  * tests can drive a specific outcome without a backend — mirroring `GlobalTimelineFlow`.
  */
 interface ConversationsFlow {
-    /** Loads the first page of the conversation list. Pull-to-refresh + retry re-invoke this. */
-    suspend fun loadFirstPage(): ConversationListOutcome
+    /** Loads one page of the conversation list: the first when [cursor] is null. A [query] keeps only the
+     *  conversations whose partner's name contains it; the same query goes with every page. */
+    suspend fun loadPage(
+        query: String? = null,
+        cursor: String? = null,
+    ): ConversationListOutcome
 }
 
 /**
@@ -20,8 +24,8 @@ interface ConversationsFlow {
 sealed interface ConversationListOutcome {
     /**
      * HTTP 200. Carries the raw parsed [conversations] (incl. each `partner.id` UUID that the UI-state
-     * projection STRIPS — PII never reaches the rendered state) + the snake_case [nextCursor] (retained,
-     * not yet used for load-more).
+     * projection STRIPS — PII never reaches the rendered state) + the snake_case [nextCursor] (null on the
+     * last page).
      */
     data class Loaded(
         val conversations: List<ConversationListItemDto>,
@@ -31,7 +35,7 @@ sealed interface ConversationListOutcome {
     /** HTTP 5xx, transport/IO failure, or any unenumerated non-2xx status — retryable (connectivity copy). */
     data object NetworkError : ConversationListOutcome
 
-    /** HTTP 400 (`invalid_cursor` — not expected on the always-valid first page) — retryable, logged. */
+    /** HTTP 400 (`invalid_cursor` / an over-long query — not expected from this client) — retryable, logged. */
     data object Error : ConversationListOutcome
 
     /** Terminal HTTP 401 (survived the `Auth` refresh) — neutral redirect placeholder (NO retry). */

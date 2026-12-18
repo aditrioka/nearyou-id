@@ -1,7 +1,7 @@
 package id.nearyou.app.chat
 
 /**
- * Orchestrates a conversation-list first-page fetch: call `GET /api/v1/conversations` → map the HTTP
+ * Orchestrates a conversation-list page fetch: call `GET /api/v1/conversations` → map the HTTP
  * **status** to exactly one [ConversationListOutcome] (mirrors `GlobalTimelineRepository`). No generic
  * "load failed" fallthrough; `401` is delegated to the shipped `Auth` plugin (this repository MUST NOT
  * reimplement token refresh / re-route). The [diagnosticLog] sink is coordinate-free by construction —
@@ -11,8 +11,11 @@ class ConversationsRepository(
     private val apiClient: ConversationsApiClient,
     private val diagnosticLog: (String) -> Unit = {},
 ) : ConversationsFlow {
-    override suspend fun loadFirstPage(): ConversationListOutcome =
-        when (val result = apiClient.getConversations(cursor = null)) {
+    override suspend fun loadPage(
+        query: String?,
+        cursor: String?,
+    ): ConversationListOutcome =
+        when (val result = apiClient.getConversations(query, cursor)) {
             is ConversationsApiResult.Success ->
                 ConversationListOutcome.Loaded(
                     conversations = result.body.conversations,

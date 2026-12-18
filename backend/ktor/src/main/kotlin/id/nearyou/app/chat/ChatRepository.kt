@@ -16,6 +16,9 @@ import javax.sql.DataSource
 /** The `unread_count` ceiling: a value of [UNREAD_COUNT_CAP] means "this many or more" (the client shows 99+). */
 const val UNREAD_COUNT_CAP: Int = 100
 
+/** Characters of a message's text a conversation row carries (docs/03: the push preview limit). */
+const val LAST_MESSAGE_PREVIEW_MAX: Int = 100
+
 /**
  * The conversation-list projection shared by [ChatRepository.listMyConversations] and
  * [ChatRepository.findMyConversation]: the caller's active participation (`me`), the other active
@@ -34,8 +37,9 @@ const val UNREAD_COUNT_CAP: Int = 100
  * walk is then bounded by this conversation's messages since `last_read_at`.
  *
  * Lint note: the unread CASE reads `users` and `chat_messages`, and the query passes `BlockExclusionJoinRule` only
- * because that CASE carries the bidirectional `user_blocks` pair. Any further protected-table read added here (a
- * last-message preview, say) needs its own block AND shadow-ban predicate: the rule will not flag its absence.
+ * because that CASE carries the bidirectional `user_blocks` pair. Any further protected-table read added here needs
+ * its own block AND shadow-ban predicate: the rule will not flag its absence. The last-message preview is read
+ * outside this literal, by [withLastMessage].
  *
  * `internal`: ChatUnreadRouteTest plans it to pin the unread subquery's index condition.
  */
@@ -45,6 +49,7 @@ internal val CONVERSATION_LIST_SELECT: String =
            c.created_at AS conv_created_at,
            c.created_by AS conv_created_by,
            c.last_message_at AS conv_last_message_at,
+           me.user_id AS viewer_id,
            other.user_id AS partner_id,
            COALESCE(u.username, 'akun_dihapus') AS partner_username,
            COALESCE(u.display_name, 'Akun Dihapus') AS partner_display_name,
@@ -75,6 +80,50 @@ internal val CONVERSATION_LIST_SELECT: String =
        AND other.left_at IS NULL
       LEFT JOIN visible_users u ON u.id = other.user_id
     """.trimIndent()
+
+/**
+ * Adds each row's newest message the viewer may see (chat-list-preview-search, design D1) to [pageSql], a
+ * [CONVERSATION_LIST_SELECT] that already carries its WHERE / ORDER BY / LIMIT. The lateral read runs per RETURNED row,
+ * one `chat_messages_conv_idx` probe each; inside [pageSql] it would probe every conversation the viewer has.
+ *
+ * The sender filter and the order are the ones of [ChatRepository.listMessages], so the preview is always the message at
+ * the bottom of the opened thread. Keep the two in step. A block does not hide it (history stays readable). Redacted
+ * text is dropped here, so it never leaves the database.
+ *
+ * `internal`: ChatListPreviewSearchRouteTest plans it to pin the index and the page-first order.
+ */
+internal fun withLastMessage(pageSql: String): String {
+    // @allow-no-block-exclusion: chat-history-readable-after-block
+    return """
+        SELECT page.*,
+               lm.content AS lm_content,
+               lm.created_at AS lm_created_at,
+               lm.is_own AS lm_is_own,
+               lm.is_redacted AS lm_is_redacted
+          FROM (
+        $pageSql
+               ) page
+          LEFT JOIN LATERAL (
+                SELECT CASE WHEN cm.redacted_at IS NULL THEN LEFT(cm.content, $LAST_MESSAGE_PREVIEW_MAX) END AS content,
+                       cm.created_at,
+                       cm.sender_id = page.viewer_id AS is_own,
+                       cm.redacted_at IS NOT NULL AS is_redacted
+                  FROM chat_messages cm
+                 WHERE cm.conversation_id = page.conv_id
+                   AND (
+                        cm.sender_id = page.viewer_id
+                     OR NOT EXISTS (
+                            SELECT 1 FROM users su
+                             WHERE su.id = cm.sender_id
+                               AND su.is_shadow_banned = TRUE
+                        )
+                   )
+                 ORDER BY cm.created_at DESC, cm.id DESC
+                 LIMIT 1
+               ) lm ON TRUE
+         ORDER BY page.conv_last_message_at DESC NULLS LAST, page.conv_created_at DESC, page.conv_id DESC
+        """
+}
 
 /**
  * Chat data-plane repository per `chat-foundation` design.
@@ -149,6 +198,19 @@ data class ConversationListRow(
     val partnerIsPremium: Boolean,
     /** The caller's unread count for this conversation (design D1), capped at [UNREAD_COUNT_CAP]. */
     val unreadCount: Int,
+    /** The newest message the caller may see in this conversation; null when there is none. */
+    val lastMessage: LastMessagePreview?,
+)
+
+/**
+ * A conversation row's last-message preview. [content] is cut to [LAST_MESSAGE_PREVIEW_MAX] characters and null for a
+ * redacted message or a shared post without text (the table forbids a message with neither text nor post).
+ */
+data class LastMessagePreview(
+    val content: String?,
+    val createdAt: Instant,
+    val isOwn: Boolean,
+    val isRedacted: Boolean,
 )
 
 data class ChatMessageRow(
@@ -250,45 +312,58 @@ open class ChatRepository(
      * `docs/02-Product.md:234`, "Existing conversations remain visible in history" applies
      * to the list view. The marker tells `BlockExclusionJoinRule` to skip its automatic
      * enforcement on `JOIN visible_users`.
+     *
+     * A conversation without messages is listed only for its creator (#489): opening a chat and leaving must not put a
+     * row in the other person's list. [findMyConversation] has no such rule.
+     *
+     * [query] (already normalised by the route; null = no filter) matches part of the partner's username or display
+     * name. It reads the `visible_users` columns before the placeholder COALESCE, so a hidden partner has NULL names and
+     * never matches. `strpos` matches literally: there is no wildcard to escape.
      */
     fun listMyConversations(
         viewerId: UUID,
         cursor: ConversationsCursor?,
         limit: Int,
+        query: String? = null,
     ): List<ConversationListRow> {
         // @allow-no-block-exclusion: chat-history-readable-after-block
-        val sql =
-            buildString {
-                append(CONVERSATION_LIST_SELECT)
+        val conditions =
+            buildList {
+                add("(c.last_message_at IS NOT NULL OR c.created_by = me.user_id)")
+                if (query != null) add("(strpos(LOWER(u.username), LOWER(?)) > 0 OR strpos(LOWER(u.display_name), LOWER(?)) > 0)")
                 if (cursor != null) {
                     // NULLS-LAST keyset pagination. The list is ordered:
                     //   last_message_at DESC NULLS LAST, created_at DESC, id DESC
-                    // Three branches:
+                    // Two branches:
                     //   (a) cursor.lastMessageAt non-null => still inside the "messages exist"
                     //       block. Continue inside that block, OR jump into the NULL tail.
                     //   (b) cursor.lastMessageAt null => already in the NULL tail block. Continue
                     //       past the cursor row using (created_at, id) DESC.
-                    if (cursor.lastMessageAt != null) {
-                        append(
-                            "\n WHERE (c.last_message_at IS NOT NULL " +
-                                "AND (c.last_message_at, c.created_at, c.id) < (?, ?, ?)) " +
-                                "OR c.last_message_at IS NULL",
-                        )
-                    } else {
-                        append(
-                            "\n WHERE c.last_message_at IS NULL " +
-                                "AND (c.created_at, c.id) < (?, ?)",
-                        )
-                    }
+                    add(
+                        if (cursor.lastMessageAt != null) {
+                            "((c.last_message_at, c.created_at, c.id) < (?, ?, ?) OR c.last_message_at IS NULL)"
+                        } else {
+                            "(c.last_message_at IS NULL AND (c.created_at, c.id) < (?, ?))"
+                        },
+                    )
                 }
-                append("\n ORDER BY c.last_message_at DESC NULLS LAST, c.created_at DESC, c.id DESC")
-                append("\n LIMIT ?")
             }
+        val sql =
+            withLastMessage(
+                CONVERSATION_LIST_SELECT +
+                    conditions.joinToString(prefix = "\n WHERE ", separator = "\n   AND ") +
+                    "\n ORDER BY c.last_message_at DESC NULLS LAST, c.created_at DESC, c.id DESC" +
+                    "\n LIMIT ?",
+            )
         dataSource.connection.use { conn ->
             conn.prepareStatement(sql).use { ps ->
                 var i = 1
                 ps.setObject(i++, viewerId)
                 ps.setObject(i++, viewerId)
+                if (query != null) {
+                    ps.setString(i++, query)
+                    ps.setString(i++, query)
+                }
                 if (cursor != null) {
                     if (cursor.lastMessageAt != null) {
                         ps.setTimestamp(i++, Timestamp.from(cursor.lastMessageAt))
@@ -321,7 +396,7 @@ open class ChatRepository(
         conversationId: UUID,
     ): ConversationListRow? {
         // @allow-no-block-exclusion: chat-history-readable-after-block
-        val sql = "$CONVERSATION_LIST_SELECT\n WHERE c.id = ?"
+        val sql = withLastMessage("$CONVERSATION_LIST_SELECT\n WHERE c.id = ?")
         dataSource.connection.use { conn ->
             conn.prepareStatement(sql).use { ps ->
                 ps.setObject(1, viewerId)
@@ -379,6 +454,15 @@ open class ChatRepository(
             partnerDisplayName = getString("partner_display_name"),
             partnerIsPremium = getBoolean("partner_is_premium"),
             unreadCount = getInt("unread_count"),
+            lastMessage =
+                getTimestamp("lm_created_at")?.let { createdAt ->
+                    LastMessagePreview(
+                        content = getString("lm_content"),
+                        createdAt = createdAt.toInstant(),
+                        isOwn = getBoolean("lm_is_own"),
+                        isRedacted = getBoolean("lm_is_redacted"),
+                    )
+                },
         )
 
     /**

@@ -25,6 +25,7 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import kotlinx.serialization.json.JsonObject
 import org.slf4j.LoggerFactory
+import java.text.Normalizer
 import java.util.UUID
 
 /**
@@ -38,7 +39,9 @@ import java.util.UUID
  *    and existing — the body shape is identical.
  *  - **GET /api/v1/conversations** — paginated active-participant list, ordered
  *    `last_message_at DESC NULLS LAST, created_at DESC`. Default 50, hard cap 100 (silent
- *    clamp, NOT 400). Malformed cursor → 400.
+ *    clamp, NOT 400). Malformed cursor → 400. `?q=` narrows it to partners whose username or display name
+ *    contains the text (max 60 characters, else 400). Rows carry an optional `last_message` preview. A
+ *    conversation without messages is listed only for its creator (chat-list-preview-search).
  *  - **GET /api/v1/conversations/{id}** — one active-participant conversation in the list-item shape;
  *    unknown or not-a-participant → bodiless 404 (no existence leak). Not block-filtered.
  *  - **PATCH /api/v1/chat/{id}/read** — marks the conversation read for the caller (their own
@@ -108,11 +111,23 @@ fun Application.chatRoutes(
                         return@get
                     }
                 val limit = clampLimit(call.parameters["limit"])
+                // Postgres text cannot store U+0000, so a name never holds one (the ContentLengthGuard rule). The length
+                // is checked before NFKC, which can lengthen a string.
+                val rawQuery = call.parameters["q"]?.replace("\u0000", "")?.trim()
+                if (rawQuery != null && rawQuery.codePointCount(0, rawQuery.length) > CONVERSATION_SEARCH_MAX) {
+                    call.respondInvalidRequest("q must be at most $CONVERSATION_SEARCH_MAX characters.")
+                    return@get
+                }
+                val query =
+                    rawQuery
+                        ?.let { Normalizer.normalize(it, Normalizer.Form.NFKC).trim().removePrefix("@").trim() }
+                        ?.ifEmpty { null }
                 val rows =
                     service.listMyConversations(
                         viewerId = principal.userId,
                         cursor = cursor,
                         limit = limit + 1,
+                        query = query,
                     )
                 val (page, next) =
                     if (rows.size > limit) {
@@ -351,6 +366,9 @@ const val CHAT_CONTENT_KEY: String = "chat.content"
 private const val MAX_PAGE: Int = 100
 private const val DEFAULT_PAGE: Int = 50
 
+/** Longest conversation search: the width of `users.username`, the wider of the two searched columns. */
+private const val CONVERSATION_SEARCH_MAX: Int = 60
+
 private val log = LoggerFactory.getLogger("id.nearyou.app.chat.ChatRoutes")
 
 private fun parseUuid(raw: String?): UUID? = raw?.let { runCatching { UUID.fromString(it) }.getOrNull() }
@@ -578,6 +596,15 @@ private fun ConversationListRow.toListItemDto(): ConversationListItemDto =
                 isPremium = partnerIsPremium,
             ),
         unreadCount = unreadCount,
+        lastMessage =
+            lastMessage?.let {
+                LastMessageDto(
+                    content = it.content,
+                    createdAt = it.createdAt.toString(),
+                    isOwn = it.isOwn,
+                    isRedacted = it.isRedacted,
+                )
+            },
     )
 
 private fun ChatMessageRow.toJson(): JsonObject =

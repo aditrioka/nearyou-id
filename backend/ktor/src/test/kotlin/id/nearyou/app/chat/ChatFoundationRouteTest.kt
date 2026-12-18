@@ -924,6 +924,8 @@ class ChatFoundationRouteTest : StringSpec({
         val (b, tb) = seedUser()
         try {
             val cAB = createConversationDirect(a, b)
+            // B did not create it, so B sees it only once it has a message (#489).
+            setLastMessageAt(cAB, Instant.now())
 
             // ---- Direction 1: A blocks B ------------------------------------------
             seedBlock(a, b)

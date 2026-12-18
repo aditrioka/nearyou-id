@@ -40,17 +40,18 @@ private object PrintlnLogger : Logger {
 }
 
 /**
- * Masks the VALUE of any `lat` / `lng` / `coord…` URL query parameter in a log line, so the
- * now-real viewer coordinate never reaches debug logs via the `HttpClient`'s request-line logging
+ * Masks the VALUE of any `lat` / `lng` / `coord…` / `q` URL query parameter in a log line, so the
+ * now-real viewer coordinate and search text never reach debug logs via the `HttpClient`'s request-line logging
  * (`LogLevel.HEADERS` logs the URL incl. its query string; the `Authorization`-header `sanitizeHeader`
  * does NOT cover query params). Per `openspec/specs/mobile-location` § "Coordinate query parameters
  * are masked in HTTP-client logs". Anchored to a `?`/`&` boundary so only whole param names match
- * (e.g. `radius_m` is untouched); case-insensitive.
+ * (e.g. `radius_m` is untouched); case-insensitive. `q` (`mobile-chat` § "The conversation list searches by
+ * person"): people and posts are searched by it, so what someone looks for stays out of the log.
  */
-private val COORDINATE_QUERY_PARAM_REGEX = Regex("([?&](?:lat|lng|coord[a-z]*)=)[^&#\\s]*", RegexOption.IGNORE_CASE)
+private val PRIVATE_QUERY_PARAM_REGEX = Regex("([?&](?:lat|lng|coord[a-z]*|q)=)[^&#\\s]*", RegexOption.IGNORE_CASE)
 
-private fun maskCoordinateQueryParams(message: String): String =
-    COORDINATE_QUERY_PARAM_REGEX.replace(message) { match -> match.groupValues[1] + "***" }
+private fun maskPrivateQueryParams(message: String): String =
+    PRIVATE_QUERY_PARAM_REGEX.replace(message) { match -> match.groupValues[1] + "***" }
 
 /**
  * Decorates a [Logger] so every emitted line has its coordinate query-param values masked before it
@@ -62,7 +63,7 @@ private class CoordinateMaskingLogger(
     private val delegate: Logger,
 ) : Logger {
     override fun log(message: String) {
-        delegate.log(maskCoordinateQueryParams(message))
+        delegate.log(maskPrivateQueryParams(message))
     }
 }
 
