@@ -8,11 +8,13 @@ import javax.crypto.spec.SecretKeySpec
  * Server-keyed peer-id hashing for the data-export scope matrix (design D5).
  *
  * Every peer reference that leaves the export (follow / block / chat / report
- * counterparty) is `HMAC-SHA256(export-peer-hash-secret, peer_id)` rendered as
- * lowercase hex — NOT a bare `SHA256(uuid)`. A bare digest of an enumerable UUID
- * is brute-forceable AND identical across every user's export, which would let two
- * colluding users confirm a shared counterparty; the keyed HMAC makes peer
- * references non-reversible and non-correlatable across exports.
+ * counterparty) is `HMAC-SHA256(export-peer-hash-secret, "<owner_id>:<peer_id>")`
+ * rendered as lowercase hex, where the owner is the user whose export it is — NOT a
+ * bare `SHA256(uuid)`. A bare digest of an enumerable UUID is brute-forceable AND
+ * identical across every user's export, which would let two colluding users confirm a
+ * shared counterparty; the secret key makes peer references non-reversible, and the
+ * owner id in the input makes them differ between two users' exports. Inside one export
+ * a peer has one hash, so its files still link up.
  *
  * The secret is resolved via the bare-slot `secrets.resolve("export-peer-hash-secret")`
  * (the invite-code-HMAC precedent — see [InviteCodePrefixDeriver]).
@@ -24,10 +26,13 @@ class PeerIdHasher(
 ) {
     private val key: SecretKeySpec = SecretKeySpec(secretBytes, HMAC_SHA256)
 
-    /** Lowercase-hex `HMAC-SHA256(secret, peerId.toString())`. Stable for a given (secret, peer). */
-    fun hash(peerId: UUID): String {
+    /** Lowercase-hex `HMAC-SHA256(secret, "$ownerId:$peerId")`. Stable for a given (secret, owner, peer). */
+    fun hash(
+        ownerId: UUID,
+        peerId: UUID,
+    ): String {
         val mac = Mac.getInstance(HMAC_SHA256).apply { init(key) }
-        val digest = mac.doFinal(peerId.toString().toByteArray(Charsets.UTF_8))
+        val digest = mac.doFinal("$ownerId:$peerId".toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }
     }
 

@@ -124,10 +124,11 @@ class DataExportAppVisibilityTest : StringSpec({
         }
 
     fun row(
+        owner: UUID,
         direction: String,
         peer: UUID,
         at: Instant,
-    ) = FollowExportRow(direction, hasher.hash(peer), at)
+    ) = FollowExportRow(direction, hasher.hash(owner, peer), at)
 
     suspend fun follows(user: UUID): List<FollowExportRow> = gatherRepo.gather(user).follows
 
@@ -146,10 +147,11 @@ class DataExportAppVisibilityTest : StringSpec({
         seedFollow(hiddenFollower, requester, at(3))
         seedFollow(visible, requester, at(4))
 
-        follows(requester) shouldContainExactly listOf(row("following", visible, at(1)), row("follower", visible, at(4)))
+        follows(requester) shouldContainExactly
+            listOf(row(requester, "following", visible, at(1)), row(requester, "follower", visible, at(4)))
     }
 
-    "no file points at the hidden account, and the README is the same as without one" {
+    "no file points at the hidden account, and README and manifest are the same as without one" {
         val requester = seedUser()
         val hidden = seedUser(shadowBanned = true)
         seedFollow(requester, hidden, at(1))
@@ -157,9 +159,11 @@ class DataExportAppVisibilityTest : StringSpec({
         val other = seedUser()
 
         val files = archiveFiles(requester)
-        files.values.none { it.contains(hidden.toString()) || it.contains(hasher.hash(hidden)) } shouldBe true
+        files.values.none { it.contains(hidden.toString()) || it.contains(hasher.hash(requester, hidden)) } shouldBe true
         files["follows.csv"] shouldBe "direction,peer_id_hash,created_at\r\n"
-        files["README.txt"] shouldBe archiveFiles(other)["README.txt"]
+        val without = archiveFiles(other)
+        files["README.txt"] shouldBe without["README.txt"]
+        files["manifest.json"]!!.replace("$requester", "$other") shouldBe without["manifest.json"]
         files.values.none { it.contains("shadow", ignoreCase = true) } shouldBe true
     }
 
@@ -171,7 +175,7 @@ class DataExportAppVisibilityTest : StringSpec({
 
         exec("UPDATE users SET is_shadow_banned = FALSE WHERE id = ?", hidden)
 
-        follows(requester) shouldContainExactly listOf(row("follower", hidden, at(1)))
+        follows(requester) shouldContainExactly listOf(row(requester, "follower", hidden, at(1)))
     }
 
     "a deleted account is absent in both directions" {
@@ -206,7 +210,8 @@ class DataExportAppVisibilityTest : StringSpec({
         seedFollow(requester, visible, at(1))
         seedFollow(visible, requester, at(2))
 
-        follows(requester) shouldContainExactly listOf(row("following", visible, at(1)), row("follower", visible, at(2)))
+        follows(requester) shouldContainExactly
+            listOf(row(requester, "following", visible, at(1)), row(requester, "follower", visible, at(2)))
     }
 
     "the export equals the in-app followers and following lists for a mix of account states" {
@@ -217,19 +222,57 @@ class DataExportAppVisibilityTest : StringSpec({
         val hidden = seedUser(shadowBanned = true)
         val deleted = seedUser(deleted = true)
         val blocked = seedUser()
+        // Newest first, so the oldest-first order of the export is not just the insert order.
         listOf(normal, suspended, privateAccount, hidden, deleted, blocked).forEachIndexed { i, peer ->
-            seedFollow(requester, peer, at(2 * i))
-            seedFollow(peer, requester, at(2 * i + 1))
+            seedFollow(requester, peer, at(100 - 2 * i))
+            seedFollow(peer, requester, at(99 - 2 * i))
         }
         seedBlock(requester, blocked)
+        // An edge between two other people is nobody else's data to export.
+        seedFollow(normal, suspended, at(200))
 
+        val followers = followsRepo.listFollowers(requester, requester, null, null, LIST_LIMIT)
+        val following = followsRepo.listFollowing(requester, requester, null, null, LIST_LIMIT)
         val inApp =
-            followsRepo.listFollowers(requester, requester, null, null, LIST_LIMIT).map { row("follower", it.userId, it.createdAt) } +
-                followsRepo.listFollowing(requester, requester, null, null, LIST_LIMIT).map { row("following", it.userId, it.createdAt) }
+            followers.map { row(requester, "follower", it.userId, it.createdAt) } +
+                following.map { row(requester, "following", it.userId, it.createdAt) }
         // Not vacuous: normal, suspended and private in both directions.
         inApp.size shouldBe 6
 
-        follows(requester) shouldContainExactlyInAnyOrder inApp
+        follows(requester) shouldContainExactly inApp.sortedBy { it.createdAt }
+    }
+
+    // ---- peer hashes ------------------------------------------------------
+
+    "a peer has one hash across the files of one export and a different one in another owner's export" {
+        val requester = seedUser()
+        val otherOwner = seedUser()
+        val followed = seedUser()
+        val blocked = seedUser()
+        listOf(requester, otherOwner).forEach { owner ->
+            seedFollow(owner, followed, at(1))
+            seedBlock(owner, blocked, at(2))
+            listOf(followed, blocked).forEach { peer ->
+                val conv = seedConversation(owner, peer)
+                exec("INSERT INTO chat_messages (conversation_id, sender_id, content) VALUES (?, ?, ?)", conv, owner, "halo")
+                exec(
+                    "INSERT INTO reports (reporter_id, target_type, target_id, reason_category) VALUES (?, 'user', ?, 'spam')",
+                    owner,
+                    peer,
+                )
+            }
+        }
+
+        val mine = gatherRepo.gather(requester)
+        val theirs = gatherRepo.gather(otherOwner)
+        listOf(mine, theirs).forEach { export ->
+            val hashes = setOf(export.follows.single().peerIdHash, export.blocks.single().blockedIdHash)
+            hashes.size shouldBe 2
+            export.chatMessages.map { it.peerIdHash } shouldContainExactlyInAnyOrder hashes
+            export.reports.map { it.targetIdHash } shouldContainExactlyInAnyOrder hashes
+        }
+        mine.follows.single().peerIdHash shouldNotBe theirs.follows.single().peerIdHash
+        mine.blocks.single().blockedIdHash shouldNotBe theirs.blocks.single().blockedIdHash
     }
 
     // ---- block list --------------------------------------------------------
@@ -247,9 +290,11 @@ class DataExportAppVisibilityTest : StringSpec({
 
         val exported = gatherRepo.gather(requester).blocks
         exported shouldContainExactly
-            listOf(normal to at(1), hidden to at(2), deleted to at(3)).map { (id, t) -> BlockExportRow(hasher.hash(id), t) }
+            listOf(normal to at(1), hidden to at(2), deleted to at(3)).map { (id, t) -> BlockExportRow(hasher.hash(requester, id), t) }
         exported shouldContainExactlyInAnyOrder
-            blocksRepo.listOutbound(requester, null, null, LIST_LIMIT).map { BlockExportRow(hasher.hash(it.blockedId), it.createdAt) }
+            blocksRepo
+                .listOutbound(requester, null, null, LIST_LIMIT)
+                .map { BlockExportRow(hasher.hash(requester, it.blockedId), it.createdAt) }
     }
 
     // ---- own chat read state (#682) ----------------------------------------
@@ -265,8 +310,10 @@ class DataExportAppVisibilityTest : StringSpec({
         val files = archiveFiles(requester)
         files["chat_read_state.csv"] shouldBe "conversation_id,last_read_at\r\n$read,$readAt\r\n$neverRead,\r\n"
         files["manifest.json"]!! shouldContain "\"chat_read_state.csv\""
+        files["README.txt"]!! shouldContain "sesuai daftar di aplikasi"
         files["README.txt"]!! shouldContain "chat_read_state.csv"
         files["README.txt"]!! shouldContain "kosong = belum pernah tercatat dibaca"
+        files["README.txt"]!! shouldContain "lawan chat tidak disertakan"
     }
 
     "the other person's read state is in no file of the requester's archive" {
@@ -283,13 +330,17 @@ class DataExportAppVisibilityTest : StringSpec({
         archiveFiles(peer)["chat_read_state.csv"] shouldBe "conversation_id,last_read_at\r\n$conv,$peerReadAt\r\n"
     }
 
-    "a conversation with a shadow-banned partner keeps the requester's own read state" {
+    "a conversation the requester left, or with a shadow-banned or deleted partner, keeps the own read state" {
         val requester = seedUser()
-        val conv = seedConversation(requester, seedUser(shadowBanned = true))
-        chatRepo.markRead(conv, requester) shouldBe true
+        val hiddenPartner = seedConversation(requester, seedUser(shadowBanned = true), at(1))
+        val deletedPartner = seedConversation(requester, seedUser(deleted = true), at(2))
+        val left = seedConversation(requester, seedUser(), at(3))
+        val conversations = listOf(hiddenPartner, deletedPartner, left)
+        conversations.forEach { chatRepo.markRead(it, requester) shouldBe true }
+        exec("UPDATE conversation_participants SET left_at = NOW() WHERE conversation_id = ? AND user_id = ?", left, requester)
 
         gatherRepo.gather(requester).chatReadState shouldContainExactly
-            listOf(ChatReadStateExportRow(conv, storedLastReadAt(conv, requester)))
+            conversations.map { ChatReadStateExportRow(it, storedLastReadAt(it, requester)) }
     }
 })
 

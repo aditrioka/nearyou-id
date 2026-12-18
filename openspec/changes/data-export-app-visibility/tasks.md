@@ -8,6 +8,7 @@
 - [x] 2.1 `ChatReadStateExportRow(conversationId, lastReadAt?)`, `SQL_CHAT_READ_STATE` (`conversation_participants WHERE user_id = ?`, ordered by `joined_at, conversation_id`), `gatherChatReadState`, and `DataExportBundle.chatReadState`.
 - [x] 2.2 `DataExportArchiveService`: `chat_read_state.csv` with the header `conversation_id,last_read_at`, right after `chat_messages.csv`. NULL becomes an empty field.
 - [x] 2.3 README: list the new file (empty = no read recorded, the other person's read state not included) and say the follow list matches the app.
+- [x] 2.4 Found while reviewing: `PeerIdHasher.hash(ownerId, peerId)` puts the requester into the hash input, as the spec requires (design D8).
 
 ## 3. Docs and smoke script
 
@@ -17,7 +18,7 @@
 
 ## 4. Tests (one per spec'd scenario; DB)
 
-- [ ] 4.1 New `account/DataExportAppVisibilityTest`, follow list:
+- [x] 4.1 New `account/DataExportAppVisibilityTest`, follow list:
   - a hidden follower and a hidden followee are absent, and the unrelated rows keep their direction, hash and timestamp;
   - a hidden counterparty's hash appears in no file, and the README is the same text as without one;
   - the rows come back once the account is visible again;
@@ -25,13 +26,14 @@
   - a leftover edge with a block in either direction is absent;
   - a hidden requester's `follows.csv` is complete in both directions;
   - parity: for a mix of normal, hidden, deleted, suspended, private and blocked accounts, the rows equal the in-app followers and following lists from the real `JdbcUserFollowsRepository`.
-- [ ] 4.2 Same spec, block list: a hidden and a deleted blocked account stay in `blocks.csv`, which equals the in-app list from the real `JdbcUserBlockRepository`.
-- [ ] 4.3 Same spec, read state (written through the real `ChatRepository.markRead`):
+- [x] 4.2 Same spec, block list: a hidden and a deleted blocked account stay in `blocks.csv`, which equals the in-app list from the real `JdbcUserBlockRepository`.
+- [x] 4.3 Same spec, read state (written through the real `ChatRepository.markRead`):
   - a conversation marked read carries the requester's own timestamp, one never marked read an empty value;
   - the other participant's read state appears in no file of the requester's archive, and is in their own;
-  - a conversation with a hidden partner keeps the requester's row;
+  - a conversation with a hidden or deleted partner, or one the requester left, keeps the requester's row;
   - the header, the README line and the manifest entry.
-- [ ] 4.4 `DataExportWorkerTest`: the entry list gains `chat_read_state.csv`. The peer-hash test uses a separate account for the block, since a followed and blocked pair is no longer exported as a follow.
+- [x] 4.4 `DataExportWorkerTest`: the entry list gains `chat_read_state.csv`. The peer-hash test uses a separate account for the block, since a followed and blocked pair is no longer exported as a follow.
+- [x] 4.5 Peer hashes: `PeerIdHasherTest` covers two owners, and `DataExportAppVisibilityTest` covers one hash per peer across the follow, block, chat and report files, and different hashes in two exports.
 
 ## 5. Verification
 

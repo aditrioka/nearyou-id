@@ -350,7 +350,7 @@ class DataExportGatherRepository(
                         add(
                             FollowExportRow(
                                 direction = direction,
-                                peerIdHash = peerIdHasher.hash(peerId),
+                                peerIdHash = peerIdHasher.hash(userId, peerId),
                                 createdAt = rs.getTimestamp("created_at").toInstant(),
                             ),
                         )
@@ -365,7 +365,7 @@ class DataExportGatherRepository(
     ): List<BlockExportRow> =
         conn.queryList(SQL_BLOCKS, userId) { rs ->
             BlockExportRow(
-                blockedIdHash = peerIdHasher.hash(UUID.fromString(rs.getString("blocked_id"))),
+                blockedIdHash = peerIdHasher.hash(userId, UUID.fromString(rs.getString("blocked_id"))),
                 createdAt = rs.getTimestamp("created_at").toInstant(),
             )
         }
@@ -390,7 +390,7 @@ class DataExportGatherRepository(
                                 conversationId = UUID.fromString(rs.getString("conversation_id")),
                                 // `""` only for a degenerate single-participant conversation (the
                                 // LEFT JOIN found no active peer) — unreachable in the 1:1 product.
-                                peerIdHash = peerId?.let { peerIdHasher.hash(it) } ?: "",
+                                peerIdHash = peerId?.let { peerIdHasher.hash(userId, it) } ?: "",
                                 direction = if (rs.getString("sender_id") == userId.toString()) "sent" else "received",
                                 content = rs.getString("content"),
                                 createdAt = rs.getTimestamp("created_at").toInstant(),
@@ -420,7 +420,7 @@ class DataExportGatherRepository(
         conn.queryList(SQL_REPORTS, userId) { rs ->
             ReportExportRow(
                 targetType = rs.getString("target_type"),
-                targetIdHash = peerIdHasher.hash(UUID.fromString(rs.getString("target_id"))),
+                targetIdHash = peerIdHasher.hash(userId, UUID.fromString(rs.getString("target_id"))),
                 reasonCategory = rs.getString("reason_category"),
                 reasonNote = rs.getString("reason_note"),
                 createdAt = rs.getTimestamp("created_at").toInstant(),

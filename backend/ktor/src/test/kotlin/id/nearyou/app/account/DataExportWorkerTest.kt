@@ -782,7 +782,7 @@ class DataExportWorkerTest : StringSpec({
         // The peer's RAW id and username NEVER appear; the HMAC of the peer id DOES.
         chat.contains(peer.toString()) shouldBe false
         chat.contains(peerUsername) shouldBe false
-        val expectedHash = PeerIdHasher.fromSecret(null).hash(peer)
+        val expectedHash = PeerIdHasher.fromSecret(null).hash(owner, peer)
         chat.contains(expectedHash) shouldBe true
     }
 
@@ -889,8 +889,8 @@ class DataExportWorkerTest : StringSpec({
         // The peers' raw UUIDs appear in no file (follow + block peers are HMAC-hashed).
         files.values.none { it.contains(other.toString()) || it.contains(blocked.toString()) } shouldBe true
         // The HMACs of their ids are present in follows + blocks.
-        files["follows.csv"]!!.contains(PeerIdHasher.fromSecret(null).hash(other)) shouldBe true
-        files["blocks.csv"]!!.contains(PeerIdHasher.fromSecret(null).hash(blocked)) shouldBe true
+        files["follows.csv"]!!.contains(PeerIdHasher.fromSecret(null).hash(owner, other)) shouldBe true
+        files["blocks.csv"]!!.contains(PeerIdHasher.fromSecret(null).hash(owner, blocked)) shouldBe true
     }
 
     // ---- 2.2 the reusable single-request seam (processSingle) --------------

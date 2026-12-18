@@ -8,7 +8,7 @@ The export archive — a ZIP of **JSON + CSV** files per the canonical Format co
 
 **Excluded** (MUST NOT appear): reports received about the user (affects third parties), attestation verdicts, admin audit log about the user, CSAM detection archive, `rejected_identifiers` hash, another participant's chat read state, the `users.is_shadow_banned` column itself, and — overriding the "moderation actions applied" inclusion — any **shadow-ban** status or shadow-ban moderation entry, including the lift of a shadow ban (the shadow-ban stealth invariant wins: the export MUST NOT reveal that the user is or was shadow-banned).
 
-Every included peer reference (follow / block / chat / report target) MUST be a **server-keyed HMAC** — `HMAC-SHA256(export-peer-hash-secret, peer_id)`, the secret resolved via the bare-slot `secrets.resolve("export-peer-hash-secret")` (the invite-code-HMAC precedent; the deploy binds the env-namespaced slot) — NOT a bare digest of the raw id. A bare `SHA256(uuid)` is brute-forceable over enumerable user ids AND identical across every user's export, which would let two colluding users confirm a shared counterparty; the keyed HMAC makes peer references non-reversible and non-correlatable across exports, so no other user's identity is exposed.
+Every included peer reference (follow / block / chat / report target) MUST be a **server-keyed HMAC** — `HMAC-SHA256(export-peer-hash-secret, "<requester_id>:<peer_id>")`, the secret resolved via the bare-slot `secrets.resolve("export-peer-hash-secret")` (the invite-code-HMAC precedent; the deploy binds the env-namespaced slot) — NOT a bare digest of the raw id. A bare `SHA256(uuid)` is brute-forceable over enumerable user ids AND identical across every user's export, which would let two colluding users confirm a shared counterparty; the secret key makes peer references non-reversible, and the requester id in the input makes them non-correlatable across exports, so no other user's identity is exposed. Within one export a peer SHALL have the same hash in every file, so the follow, block, chat and report files link up.
 
 Scope-matrix reads are own-content raw reads — they intentionally read the user's real data, including the user's own `actual_location` (NOT the HMAC-fuzzed `display_location`) and the user's own block list — so the repository sites carry the own-content allowlist annotations: `@AllowRawPostsRead`, `@AllowMissingBlockJoin`, and **`@AllowActualLocationRead`** for the own-`actual_location` read (the specific token `CoordinateJitterRule` requires to exempt a non-admin `actual_location` read — naming only the first two would fail the detekt lane). The follow-list read is the one category whose counterparty is resolved through `visible_users`.
 
@@ -38,7 +38,12 @@ Scope-matrix reads are own-content raw reads — they intentionally read the use
 
 #### Scenario: Peer ids are keyed-HMAC hashed, not bare digests
 - **WHEN** the follow / block / chat / report peer references in the archive are inspected
-- **THEN** each is a keyed HMAC (`HMAC-SHA256(export-peer-hash-secret, peer_id)`) — never a raw id and never a bare `SHA256` of the id — so it is neither reversible by id-enumeration nor identical to the same peer's hash in another user's export
+- **THEN** each is a keyed HMAC (`HMAC-SHA256(export-peer-hash-secret, "<requester_id>:<peer_id>")`) — never a raw id and never a bare `SHA256` of the id — so it is neither reversible by id-enumeration nor identical to the same peer's hash in another user's export
+
+#### Scenario: A peer hash links files of one export but not two exports
+- **GIVEN** two users who each follow `P`, block `Q`, and have chatted with and reported both
+- **WHEN** both users' exports are gathered
+- **THEN** within each export `P` and `Q` each have one hash across the follow, block, chat and report files AND `P`'s and `Q`'s hashes differ between the two exports
 
 ## ADDED Requirements
 
@@ -48,7 +53,7 @@ Scope-matrix reads are own-content raw reads — they intentionally read the use
 
 The rule SHALL test the other account only, never the requester. When the requester is shadow-banned, their own follow list SHALL stay complete.
 
-The archive MUST NOT say that a relationship was left out, or why. The README text SHALL be the same for every user. `follows.csv` SHALL keep exactly the columns `direction,peer_id_hash,created_at`, ordered oldest-first.
+The archive MUST NOT say that a relationship was left out, or why. Apart from the generation time, the README text SHALL be the same for every user. `follows.csv` SHALL keep exactly the columns `direction,peer_id_hash,created_at`, ordered oldest-first.
 
 #### Scenario: A hidden account is absent in both directions and unrelated rows are unchanged
 - **GIVEN** the requester follows `V` and `H1`, and is followed by `V` and `H2`, where `H1` and `H2` are shadow-banned and `V` is not
@@ -58,7 +63,7 @@ The archive MUST NOT say that a relationship was left out, or why. The README te
 #### Scenario: Nothing in the archive points at the hidden account
 - **GIVEN** the requester's only relationship with `H` is a follow edge, and `H` is shadow-banned
 - **WHEN** the archive is serialized
-- **THEN** neither `H`'s raw id nor `H`'s peer hash appears in any file AND the README equals the README of an archive without a hidden counterparty
+- **THEN** neither `H`'s raw id nor `H`'s peer hash appears in any file AND the README and the manifest equal those of an archive without a hidden counterparty, apart from the user id and the generation time
 
 #### Scenario: The row returns when the account is visible again
 - **GIVEN** an export of the requester left out the shadow-banned account `H`
@@ -110,7 +115,7 @@ The other participant's `last_read_at` MUST NOT be read by the export or appear 
 - **WHEN** the requester's and the other participant's archives are serialized
 - **THEN** the requester's `chat_read_state.csv` has one row for the conversation, with an empty value AND the other participant's timestamp appears in no file of the requester's archive AND it does appear in the other participant's own `chat_read_state.csv`
 
-#### Scenario: A conversation with a hidden partner keeps the requester's row
-- **GIVEN** the requester marked a conversation read AND the partner is shadow-banned
+#### Scenario: A hidden or deleted partner, or leaving, does not drop the requester's row
+- **GIVEN** the requester marked three conversations read: one with a shadow-banned partner, one with a deleted partner, and one the requester has left
 - **WHEN** the requester's export is gathered
-- **THEN** the read state contains that conversation with the requester's `last_read_at`
+- **THEN** the read state contains all three conversations with the requester's `last_read_at`

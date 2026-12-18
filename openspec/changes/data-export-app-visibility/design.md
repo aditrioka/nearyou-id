@@ -60,6 +60,10 @@ The conversation list in the app keeps a conversation whose partner is hidden, s
 
 The README says the follow list is "sesuai daftar di aplikasi" (matches the list in the app). It is true for every user, so it is the same text for every user and tells no one anything about a particular account. The read-state line says that an empty value means no read was ever recorded (a thread opened before #681 has none, so "never opened" would be wrong) and that the other person's read state is not included. `schema_version` stays 1, the precedent of the `redacted` column.
 
+### D8: Peer hashes are specific to the export owner (found while reviewing)
+
+The spec already required that a peer's hash differs between two users' exports, but the hash input was the peer id alone. The input is now `"<requester_id>:<peer_id>"`, with the same key. Both ids are fixed-format UUIDs, so the separator is unambiguous. Within one export the hash stays stable, so the files still link up. Nothing stores these hashes, so there is nothing to migrate.
+
 ## Risks / Trade-offs
 
 - **Completeness under UU PDP.** The export leaves out edges the database holds: those with an account hidden by moderation. (Deletion and blocking remove their follow rows, so those cases leave nothing to omit.) The right of access argues for listing them, and the moderation stealth rule argues against it. The operator chose the app's view. `docs/06` and `docs/08` record that the rule needs a legal check before launch.
