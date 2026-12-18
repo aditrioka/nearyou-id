@@ -37,7 +37,7 @@
 
 ## 5. Verification
 
-- [ ] 5.1 Local gate per `docs/13` § 5 on fresh containers (Postgres 54344, Redis 63844).
-- [ ] 5.2 Local E2E: a local backend produces an export before and after the change for the same synthetic accounts. SEBELUM/SESUDAH evidence goes to the session notes folder and is never committed.
-- [ ] 5.3 `openspec validate data-export-app-visibility --strict`.
-- [ ] 5.4 At archive: refresh the Purpose of `openspec/specs/account-data-export/spec.md` by hand (follow-list rule, own read state). Deltas do not touch it.
+- [x] 5.1 Local gate per `docs/13` § 5 on fresh containers (Postgres 54344, Redis 63844).
+- [x] 5.2 Local E2E: a local backend produces an export before and after the change for the same synthetic accounts. SEBELUM/SESUDAH evidence goes to the session notes folder and is never committed.
+- [x] 5.3 `openspec validate data-export-app-visibility --strict`.
+- [x] 5.4 At archive: refresh the Purpose of `openspec/specs/account-data-export/spec.md` by hand (follow-list rule, own read state). Deltas do not touch it.
