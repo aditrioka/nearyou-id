@@ -80,5 +80,5 @@ Checked in the code: only `POST /api/v1/posts` does. It keeps the exact position
 
 - **A post near the edge of the radius may appear or disappear** → accepted by the operator. It affects a band of at most 0.8 km on radii from 10 to 100 km.
 - **A shown distance may differ by one kilometre from before** → accepted by the operator. The value was already approximate, because a post's shown position is blurred by up to 500 m.
-- **The grid lowers the detail of one request; it is not a limit on requests.** A caller may still ask about more than one position. The protection of a post's exact position stays where it was: `display_location` is the only position Nearby reads, and the read limits are unchanged.
+- **The grid only changes the caller's position.** The protection of a post's exact position stays where it was: `display_location` is the only position Nearby reads, and the read limits are unchanged.
 - **Two people close together but on different sides of a cell border get slightly different lists** → normal for any grid, and covered by a test.

@@ -80,8 +80,8 @@ import org.jetbrains.kotlin.psi.psiUtil.getParentOfType
  *     `UUID.randomUUID()`-family call, a same-file `UUID`-typed (or V1/V2/V4-initialized)
  *     name, or the domain naming convention (`userId` / `*UserId` / `user.id`). `"system"`
  *     and `UserIdHasher.hash(...)` pass.
- *  3. Location tokens (`location`, `lat`, `lng`, `lon`, `coord`, `geohash`, `wkt`, …) —
- *     except the exact key `display_location` (the HMAC-fuzzed post coordinate, sanctioned).
+ *  3. Location tokens (`location`, `lat`, `lng`, `lon`, `coord`, `geohash`, `wkt`, …),
+ *     `display_location` included.
  *  4. Credential tokens (`password`, `secret`, `bearer`, `authorization`, `apikey`,
  *     `cookie`, or the pairs `refresh/access/id token`, `api/private key`, `service role`).
  *  5. Any key whose value is a raw JWT / OIDC claim (`.sub`, `payload.subject`, …).
@@ -161,8 +161,8 @@ class OtelForbiddenAttributeRule(config: Config = Config.empty) : Rule(config) {
             description =
                 "Forbidden span-attribute key or sensitive-value pattern detected in Kotlin " +
                     "string literal. Tier 1 attribute keys (HTTP / network peer semconv, " +
-                    "user-id typos, JWT claims), attribute keys for `user_id`, location " +
-                    "(except `display_location`), credentials, a raw JWT claim or client IP value, " +
+                    "user-id typos, JWT claims), attribute keys for `user_id`, location, " +
+                    "credentials, a raw JWT claim or client IP value, " +
                     "or a user-identity alias carrying a raw identifier, and Tier 2 sensitive-value " +
                     "patterns (PEM private key, JWT shape, credentialed Redis / Postgres URI, JWKS RSA, " +
                     "vendor-prefixed secret) MUST NOT " +
@@ -211,7 +211,7 @@ class OtelForbiddenAttributeRule(config: Config = Config.empty) : Rule(config) {
         if (sites.isEmpty()) return false
         if (key.lowercase() in CONTEXT_RESTRICTED_KEYS) return true
         val tokens = tokenize(key)
-        if (tokens != SANCTIONED_LOCATION_KEY && tokens.any { it in LOCATION_TOKENS }) return true
+        if (tokens.any { it in LOCATION_TOKENS }) return true
         if (tokens.any { it in CREDENTIAL_TOKENS } || tokens.zipWithNext().any { it in CREDENTIAL_TOKEN_PAIRS }) return true
         val isAlias = tokens.any { it in USER_IDENTITY_ALIAS_TOKENS }
         return sites.any { site ->
@@ -590,13 +590,6 @@ class OtelForbiddenAttributeRule(config: Config = Config.empty) : Rule(config) {
         /** Alias tokens: an attribute key carrying one fires only with a raw-identifier value. */
         private val USER_IDENTITY_ALIAS_TOKENS: Set<String> =
             setOf("user", "enduser", "principal", "actor", "subject", "owner", "account")
-
-        /**
-         * The one sanctioned location key — `display_location` (any separator / casing), the
-         * HMAC-fuzzed post coordinate. EXACT key only: `display_lat` (could carry a raw viewer
-         * coordinate) and `display_actual_location` still fire.
-         */
-        private val SANCTIONED_LOCATION_KEY: List<String> = listOf("display", "location")
 
         private val LOCATION_TOKENS: Set<String> =
             setOf(

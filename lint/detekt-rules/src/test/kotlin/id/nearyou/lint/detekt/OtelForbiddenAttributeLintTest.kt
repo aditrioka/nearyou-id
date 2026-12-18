@@ -1075,18 +1075,18 @@ class OtelForbiddenAttributeLintTest : StringSpec({
         }
     }
 
-    // Item 20 — location key tokens; only the exact `display_location` key is sanctioned.
+    // Item 20 — location key tokens; no location key is sanctioned.
     listOf(
         "geo.lat", "actual_location", "userCoords", "latitude", "lng", "coordinates", "geohash", "userGPSLocation",
-        "display_lat", "display_actual_location",
+        "display_location", "displayLocation", "display.location", "display_lat", "display_actual_location",
     ).forEach { key ->
         "location key \"$key\" fires" {
             rule.lint(fixture("""fun f(span: Span, v: String) { span.setAttribute("$key", v) }""")) shouldHaveSize 1
         }
     }
-    listOf("display_location", "displayLocation", "latency_ms", "cloud.platform", "memory.allocation", "coordinator")
+    listOf("latency_ms", "cloud.platform", "memory.allocation", "coordinator")
         .forEach { key ->
-            "location look-alike / sanctioned key \"$key\" does NOT fire" {
+            "location look-alike key \"$key\" does NOT fire" {
                 rule.lint(fixture("""fun f(span: Span, v: String) { span.setAttribute("$key", v) }""")).shouldBeEmpty()
             }
         }

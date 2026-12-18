@@ -11,8 +11,8 @@
 
 ## 3. Trace exception
 
-- [ ] 3.1 `OtelForbiddenAttributeRule`: remove the `display_location` exception from the check, the KDoc and the message (D4)
-- [ ] 3.2 `OtelForbiddenAttributeLintTest`: `display_location`, `displayLocation` and `display.location` fire
+- [x] 3.1 `OtelForbiddenAttributeRule`: remove the `display_location` exception from the check, the KDoc and the message (D4)
+- [x] 3.2 `OtelForbiddenAttributeLintTest`: `display_location`, `displayLocation` and `display.location` fire
 
 ## 4. Docs
 
