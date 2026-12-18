@@ -21,7 +21,7 @@ The in-app reads this change compares against:
 
 **Non-Goals**
 - Any change to the in-app lists, the chat API or the read-state writer.
-- Any change to `blocks.csv`, `chat_messages.csv` or `notifications.csv`. Each already matches its in-app surface (table above).
+- Any change to which rows or columns `blocks.csv`, `chat_messages.csv` or `notifications.csv` carry (only the hash values change, D8). Each already matches its in-app surface (table above).
 - A migration, or an app or admin change.
 
 ## Decisions

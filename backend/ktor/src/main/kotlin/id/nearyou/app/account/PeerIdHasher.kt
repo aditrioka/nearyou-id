@@ -47,7 +47,7 @@ class PeerIdHasher(
          *
          * ⚠️ **PROD LAUNCH-GATE**: unlike R2/Resend (which fail CLOSED to a NoOp when
          * un-provisioned), peer hashing fails OPEN here — a blank/absent secret degrades to
-         * this PUBLIC key, making exported peer hashes correlatable across users. This is
+         * this PUBLIC key, so a secret no longer protects exported peer hashes. This is
          * acceptable pre-prod (synthetic data only) but is a HARD blocker for the production
          * tag-deploy: prod MUST provision `export-peer-hash-secret` in Secret Manager before
          * the data-export worker handles any real user's data. Tracked in
