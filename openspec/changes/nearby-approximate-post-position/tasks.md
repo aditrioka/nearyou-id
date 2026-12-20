@@ -20,7 +20,7 @@
 ## 4. Docs
 
 - [x] 4.1 `docs/05`: § Query Rules, the canonical Nearby query and § Spatial Queries describe the approximate position and the new filter
-- [x] 4.2 `docs/02` § Shared Timeline Mechanics names the new filter
+- [x] 4.2 `docs/02` § Shared Timeline Mechanics and § Coordinate Storage Policy, and `docs/08` item 15, name the new position
 - [x] 4.3 `docs/07` § Request log exclusion for Nearby and its line in `docs/10` § 2.3; `docs/06` § Retention Policy points to it
 
 ## 5. Also fixed

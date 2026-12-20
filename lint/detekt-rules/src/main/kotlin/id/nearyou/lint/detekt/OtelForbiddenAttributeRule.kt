@@ -134,10 +134,12 @@ import org.jetbrains.kotlin.psi.psiUtil.getParentOfType
  * constants (`ClientAttributes.CLIENT_ADDRESS` — no literal), the value of a hoisted
  * `AttributeKey` val (no paired value — key checks only), identifiers embedded in a
  * multi-entry template (`"user:$userId"`), unseparated all-lowercase compounds
- * (`refreshtoken`, `userid`), and user-referencing keys outside the alias token set
- * (`author_id`, …) are invisible to this rule. Same-file name resolution (builder variables, hoisted maps / keys, `UUID`-typed
- * names) is by name, not lexical scope. Dynamic keys are a code-review smell; the runtime
- * stripper, the CI span-capture tests where a category has one, and review backstop the rest.
+ * (`refreshtoken`, `userid`), user-referencing keys outside the alias token set
+ * (`author_id`, …) and location keys outside the location token set (`position`, also the
+ * ordinary word for a place in a list) are invisible to this rule. Same-file name resolution
+ * (builder variables, hoisted maps / keys, `UUID`-typed names) is by name, not lexical
+ * scope. Dynamic keys are a code-review smell; the runtime stripper, the CI span-capture
+ * tests where a category has one, and review backstop the rest.
  *
  * Composition with sibling rules: orthogonal. A literal can fire `CoordinateJitterRule`
  * (raw `actual_location`) AND this rule (Tier 1 key, or the location check on a

@@ -240,7 +240,7 @@ gcloud logging sinks update _Default --project=<project> \
     --add-exclusion='name=nearby-request-urls,filter=resource.type="cloud_run_revision" AND log_id("run.googleapis.com/requests") AND httpRequest.requestUrl:"/api/v1/timeline/nearby"'
 ```
 
-Check it a few minutes later: request Nearby and another route, then read the request log. Only the other route is there. Cloud Run metrics still count the Nearby requests.
+Check it a few minutes later: request Nearby and another route, then read the request log. Only the other route is there. Cloud Run metrics still count the Nearby requests. The exclusion covers new entries only; older ones leave with the log's normal retention.
 
 - **Staging:** applied and checked on 2026-12-18.
 - **Production:** run it when the project is created, before the first user request.

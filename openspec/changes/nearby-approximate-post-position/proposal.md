@@ -24,13 +24,14 @@ None.
 ### Modified Capabilities
 
 - `nearby-timeline`: the radius filter and the distance use a post's approximate position; the filter has a form with a realistic row estimate; texts that named the old filter function are updated; test coverage extended.
-- `observability-otel-foundation`: the `display_location` exception is removed from the forbidden attributes, the lint checks and the lint test list.
+- `observability-otel-foundation`: the `display_location` exception is removed from the forbidden attributes, the lint checks and the lint test list; the known limits name location words that the rule does not know.
+- `coordinate-jitter`: two statements that Nearby measures from `display_location` now say that the position it uses is derived from it.
 
 ## Impact
 
 - **Backend:** the Nearby SQL in `JdbcPostsTimelineRepository`, two shared SQL fragments in `PostsTimelineRepository.kt`, and tests.
 - **Lint:** `OtelForbiddenAttributeRule` loses its exception; its tests move the key from "passes" to "fires".
-- **Docs:** `docs/05` (§ Query Rules, the canonical Nearby query, § Spatial Queries), `docs/02` (§ Shared Timeline Mechanics), and a request-log setup step for the Nearby route (`docs/07`, `docs/10`) that `docs/06` § Retention Policy points to.
+- **Docs:** `docs/05` (§ Query Rules, § Distance Floor + Rounding, the canonical Nearby query, § Spatial Queries), `docs/02` (§ Shared Timeline Mechanics, § Coordinate Storage Policy), one line in `docs/08`, and a request-log setup step for the Nearby route (`docs/07`, `docs/10`) that `docs/06` § Retention Policy points to.
 - **Also fixed:** the out-of-bounds error no longer carries the position in its internal message. The response does not change.
 - **Mobile and admin:** none. The app sends the same request and shows what it receives.
 - **Unchanged:** how a post's position is created, blurred and stored; post creation; paging; every rule about who sees a post.

@@ -261,6 +261,7 @@ The path allowlist and the `@AllowForbiddenSpanAttribute("<non-blank reason>")` 
 - Identifiers embedded in a multi-entry string template (`"user:$userId"`) — only single-entry templates are peeled.
 - Unseparated all-lowercase compound keys (`refreshtoken`, `userid`, `actuallocation`) — tokenization needs a separator or case boundary.
 - User-referencing keys outside the alias token set (e.g. `author_id`).
+- Location keys outside the location token set (e.g. `position`, which is also the ordinary word for a place in a list).
 - P3, P4(b), V3 and hoisted-key resolution match names across the whole file, not by lexical scope, so a same-named declaration can over-match.
 
 #### Scenario: `setAttribute("user_id", …)` fires
