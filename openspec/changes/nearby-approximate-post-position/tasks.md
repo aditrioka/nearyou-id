@@ -1,0 +1,37 @@
+## 1. Before code
+
+- [ ] 1.1 Tests first: the new Nearby cases (2.2, 2.3), the exception test (5.2) and the changed lint cases (3.2) fail on the unchanged code
+- [ ] 1.2 Capture the current Nearby response for posts in one cell from a local backend (synthetic data)
+
+## 2. Nearby
+
+- [ ] 2.1 `JdbcPostsTimelineRepository`: both arms use `WITHIN_RADIUS_SQL`, and the distance uses `APPROXIMATE_LOCATION_SQL` (D1, D2, D3)
+- [ ] 2.2 `NearbyApproximatePositionTest`: one cell, one answer, in both arms; a cell that is out of range; the far side of a cell that is just in range, for every radius; the row estimate of the filter (D3, D4)
+- [ ] 2.3 `NearbyTimelineServiceTest`: `distanceM` is measured from the cell
+- [ ] 2.3a `DataSourceFactoryTest`: the pool keeps `prepareThreshold=0` (D4)
+- [ ] 2.4 Compare the new query with a plain reference query on a large synthetic data set: same rows, same order, first page and later pages, with custom and generic plans
+- [ ] 2.5 Compare the timings of both queries with the #717 data set, with and without parallel workers, first page and later page, 20 km and 100 km (local, emulated image: a comparison only). Stop if the new one is not better
+
+## 3. Trace exception
+
+- [x] 3.1 `OtelForbiddenAttributeRule`: remove the `display_location` exception from the check, the KDoc and the message (D5)
+- [x] 3.2 `OtelForbiddenAttributeLintTest`: `display_location`, `displayLocation` and `display.location` fire
+
+## 4. Docs
+
+- [x] 4.1 `docs/05`: § Query Rules, the canonical Nearby query and § Spatial Queries describe the approximate position and the new filter
+- [x] 4.2 `docs/02` § Shared Timeline Mechanics names the new filter
+- [x] 4.3 `docs/07` § Request log exclusion for Nearby and its line in `docs/10` § 2.3; `docs/06` § Retention Policy points to it
+
+## 5. Also fixed
+
+- [x] 5.1 `LocationOutOfBoundsException` has a constant message without the position
+- [ ] 5.2 `LocationOutOfBoundsExceptionTest` checks the exception text
+
+## 6. Verify and ship
+
+- [ ] 6.1 Rebase after #728 and repeat 2.4
+- [ ] 6.2 Local gate on fresh containers (docs/13 §5)
+- [ ] 6.3 Local end-to-end check: the real Nearby response for posts in one cell, before and after
+- [ ] 6.4 Four-lens review and one regression scan; the review line is in the PR body
+- [ ] 6.5 Archive on the same PR; the hub merges after green CI
