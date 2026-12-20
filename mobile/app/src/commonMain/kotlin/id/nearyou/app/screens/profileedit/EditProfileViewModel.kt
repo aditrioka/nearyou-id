@@ -116,6 +116,7 @@ class EditProfileViewModel(
                 when (outcome) {
                     is ProfileEditOutcome.Saved -> it.copy(isSaving = false, saved = true)
                     ProfileEditOutcome.Moderated -> it.copy(isSaving = false, error = EditProfileError.MODERATED)
+                    ProfileEditOutcome.NameReserved -> it.copy(isSaving = false, error = EditProfileError.NAME_RESERVED)
                     ProfileEditOutcome.Invalid -> it.copy(isSaving = false, error = EditProfileError.INVALID)
                     ProfileEditOutcome.RateLimited -> it.copy(isSaving = false, error = EditProfileError.RATE_LIMITED)
                     ProfileEditOutcome.NetworkError -> it.copy(isSaving = false, error = EditProfileError.NETWORK)

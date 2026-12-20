@@ -1,5 +1,6 @@
 package id.nearyou.app.user
 
+import id.nearyou.app.core.domain.lint.AllowMissingBlockJoin
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -41,7 +42,20 @@ class UserProfileUpdateRepository(
             }
         }
 
+    /** The caller's stored display name, or `null` without a row. Read only when a new name is reserved. */
+    suspend fun storedDisplayName(userId: UUID): String? =
+        withContext(dbDispatcher) {
+            dataSource.connection.use { conn ->
+                conn.prepareStatement(SQL_STORED_NAME).use { ps ->
+                    ps.setObject(1, userId)
+                    ps.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+                }
+            }
+        }
+
     private companion object {
+        @AllowMissingBlockJoin("own-row self read scoped to id = caller; a user cannot block themselves")
+        const val SQL_STORED_NAME = "SELECT display_name FROM users WHERE id = ?"
         const val SQL_UPDATE = "UPDATE users SET display_name = ?, bio = ? WHERE id = ? AND deleted_at IS NULL"
     }
 }

@@ -169,6 +169,7 @@ class EditProfileViewModelTest {
             val cases =
                 listOf(
                     ProfileEditOutcome.Moderated to EditProfileError.MODERATED,
+                    ProfileEditOutcome.NameReserved to EditProfileError.NAME_RESERVED,
                     ProfileEditOutcome.Invalid to EditProfileError.INVALID,
                     ProfileEditOutcome.RateLimited to EditProfileError.RATE_LIMITED,
                     ProfileEditOutcome.NetworkError to EditProfileError.NETWORK,

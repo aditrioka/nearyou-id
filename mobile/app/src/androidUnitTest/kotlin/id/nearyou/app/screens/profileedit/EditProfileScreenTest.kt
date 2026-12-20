@@ -1,6 +1,9 @@
 package id.nearyou.app.screens.profileedit
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -66,6 +69,8 @@ import kotlin.test.assertTrue
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
 private const val MODERATED = "Konten ini mengandung kata yang tidak diperbolehkan. Silakan ubah dan coba lagi."
+private const val NAME_RESERVED =
+    "Nama ini tidak bisa dipakai karena menyerupai tim NearYouID atau akun sistem. Coba nama lain."
 private const val INVALID = "Nama tampilan atau bio tidak valid. Periksa panjangnya, lalu coba lagi."
 private const val NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
 private const val RATE_LIMITED = "Terlalu banyak percobaan yang gagal. Coba lagi nanti."
@@ -75,7 +80,7 @@ private const val SECTION_PROFILE = "Profil" // section_profile
 /**
  * Render + behavior coverage of `EditProfileScreen` (profile-edit, mockup frame 8) via the Robolectric CMP
  * UI runner: prefill + code-point counters, the "Simpan" gate, success → `onSaved` once on a double tap,
- * the moderated / invalid / rate-limited / network messages keeping the typed text, the failed-prefill retry, close
+ * the moderated / reserved-name / invalid / rate-limited / network messages keeping the typed text, the failed-prefill retry, close
  * without a request, the two-field surface (no username / camera control), and the host pop under the real
  * `appEntryProvider`. In the Release-variant `*ScreenTest` exclude (the test host activity is debug-only).
  */
@@ -202,6 +207,32 @@ class EditProfileScreenTest {
     @Test
     fun rateLimitedSave_showsTheRateLimitMessage_andKeepsTheText() {
         assertFailureKeepsText(ProfileEditOutcome.RateLimited, RATE_LIMITED)
+    }
+
+    @Test
+    fun reservedNameSave_showsItsOwnMessage_andKeepsTheText() {
+        assertFailureKeepsText(ProfileEditOutcome.NameReserved, NAME_RESERVED)
+    }
+
+    @Test
+    fun reservedNameSave_marksTheNameField_untilTheNameIsEdited() {
+        installKoin(outcome = ProfileEditOutcome.NameReserved)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { EditProfileScreen(onBack = {}, onSaved = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(EDIT_PROFILE_NAME_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
+            val inErrorState = SemanticsMatcher.keyIsDefined(SemanticsProperties.Error)
+            onNodeWithTag(EDIT_PROFILE_NAME_FIELD_TAG).performTextReplacement("NearYou Official")
+            onNodeWithTag(EDIT_PROFILE_NAME_FIELD_TAG).assert(!inErrorState)
+            onNodeWithTag(EDIT_PROFILE_SAVE_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(EDIT_PROFILE_ERROR_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(EDIT_PROFILE_NAME_FIELD_TAG).assert(inErrorState)
+            onNodeWithTag(EDIT_PROFILE_BIO_FIELD_TAG).assert(!inErrorState)
+
+            onNodeWithTag(EDIT_PROFILE_NAME_FIELD_TAG).performTextReplacement("Raka P")
+            waitForIdle()
+            onNodeWithTag(EDIT_PROFILE_ERROR_TAG).assertDoesNotExist()
+            onNodeWithTag(EDIT_PROFILE_NAME_FIELD_TAG).assert(!inErrorState)
+        }
     }
 
     private fun assertFailureKeepsText(

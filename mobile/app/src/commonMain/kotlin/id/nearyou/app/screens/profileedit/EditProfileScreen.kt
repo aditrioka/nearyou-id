@@ -50,6 +50,7 @@ import id.nearyou.resources.generated.resources.profile_edit_display_name_counte
 import id.nearyou.resources.generated.resources.profile_edit_display_name_label
 import id.nearyou.resources.generated.resources.profile_edit_error_invalid
 import id.nearyou.resources.generated.resources.profile_edit_error_moderated
+import id.nearyou.resources.generated.resources.profile_edit_error_name_reserved
 import id.nearyou.resources.generated.resources.profile_edit_error_rate_limited
 import id.nearyou.resources.generated.resources.profile_edit_privacy_note
 import id.nearyou.resources.generated.resources.profile_edit_title
@@ -159,7 +160,7 @@ private fun EditProfileForm(
             onValueChange = onDisplayNameChange,
             label = { Text(text = stringResource(Res.string.profile_edit_display_name_label)) },
             singleLine = true,
-            isError = uiState.displayNameOverLimit,
+            isError = uiState.displayNameOverLimit || uiState.error == EditProfileError.NAME_RESERVED,
             enabled = !uiState.isSaving,
             supportingText = {
                 Text(
@@ -218,6 +219,7 @@ private fun EditProfileForm(
 private fun editProfileErrorMessage(error: EditProfileError): String =
     when (error) {
         EditProfileError.MODERATED -> stringResource(Res.string.profile_edit_error_moderated)
+        EditProfileError.NAME_RESERVED -> stringResource(Res.string.profile_edit_error_name_reserved)
         EditProfileError.INVALID -> stringResource(Res.string.profile_edit_error_invalid)
         EditProfileError.RATE_LIMITED -> stringResource(Res.string.profile_edit_error_rate_limited)
         EditProfileError.NETWORK -> stringResource(Res.string.signin_error_network)

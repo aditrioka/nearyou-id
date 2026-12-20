@@ -15,7 +15,7 @@ import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Self-profile text write (`profile-edit`): sanitize → length-guard → keyword-moderate → write.
+ * Self-profile text write (`profile-edit`): sanitize → length-guard → reserved name → keyword-moderate → write.
  *
  * - Sanitizing is server-authoritative ([sanitizeDisplayName] / [sanitizeBio]); the client only
  *   mirrors the count for its counter.
@@ -25,6 +25,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * - Visibility: the guard treats a field with no visible character (only whitespace, U+2800 or
  *   default-ignorable code points such as ZWJ, variation selectors or Hangul fillers) as empty whatever
  *   its length, so such a display name is `content_empty` and such a bio is stored as `NULL`, never rejected.
+ * - A display name on the [ReservedDisplayNames] list is [Result.NameReserved], unless it is the caller's stored
+ *   name: a user who already has such a name can still change the bio. The stored name is read only after a match.
  * - Moderation runs once over both fields, BEFORE any connection is opened (docs/11 §3.2). ZWJ is kept
  *   in the stored text for emoji sequences; the matcher sees through it and every other invisible
  *   character (`KeywordMatcher` matches in `normalizeForMatch` form, so "ka\u200Dsar" is checked as "kasar"). A
@@ -33,7 +35,7 @@ import kotlin.coroutines.cancellation.CancellationException
  *   username precedent, docs/06 § Profile text moderation). Nothing is written and no
  *   `moderation_queue` row is created; no Layer 3.
  * - Failed saves are capped at [failedSaveCap] per [failedSaveWindow] (sliding). A slot is taken before
- *   sanitizing and handed back on success — and on a server fault in the write — so only the caller's
+ *   sanitizing and handed back on success — and on a server fault in the read or the write — so only the caller's
  *   failures count. Without it, a reject that names
  *   neither the list nor the word would still be an unlimited, silent oracle for rebuilding the hidden
  *   keyword lists (posts soft-flag UU ITE hits silently; usernames cap failures the same way).
@@ -51,6 +53,9 @@ class UserProfileUpdateService(
         data class Saved(val displayName: String, val bio: String?) : Result
 
         data class RateLimited(val retryAfterSeconds: Long) : Result
+
+        /** The new display name imitates the brand, our staff or the deleted-account label; nothing was written. */
+        data object NameReserved : Result
 
         /** The row was tombstoned between auth and the write — the same terminal state auth answers next. */
         data object AccountGone : Result
@@ -78,6 +83,12 @@ class UserProfileUpdateService(
                 }
             }
 
+        if (ReservedDisplayNames.isReserved(displayName) &&
+            handingSlotBackOnFault(userId, key) { repository.storedDisplayName(userId) } != displayName
+        ) {
+            return Result.NameReserved
+        }
+
         // Moderator does Redis / Remote-Config I/O on a cold cache → bounded dispatcher.
         val text = if (bio == null) displayName else "$displayName\n$bio"
         when (val verdict = withContext(dbDispatcher) { textModerator.moderate(text) }) {
@@ -86,20 +97,26 @@ class UserProfileUpdateService(
             Verdict.Allow -> Unit
         }
 
-        val written =
-            try {
-                repository.updateProfileText(userId, displayName, bio)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // A server fault is not the caller's failed attempt: hand the slot back, then 500.
-                withContext(dbDispatcher) { rateLimiter.releaseMostRecent(userId, key) }
-                throw e
-            }
+        val written = handingSlotBackOnFault(userId, key) { repository.updateProfileText(userId, displayName, bio) }
         if (!written) return Result.AccountGone
         withContext(dbDispatcher) { rateLimiter.releaseMostRecent(userId, key) }
         return Result.Saved(displayName, bio)
     }
+
+    /** A server fault is not the caller's failed attempt: hand the slot back, then 500. */
+    private suspend fun <T> handingSlotBackOnFault(
+        userId: UUID,
+        key: String,
+        block: suspend () -> T,
+    ): T =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            withContext(dbDispatcher) { rateLimiter.releaseMostRecent(userId, key) }
+            throw e
+        }
 
     companion object {
         const val DISPLAY_NAME_KEY = "user.display_name"
