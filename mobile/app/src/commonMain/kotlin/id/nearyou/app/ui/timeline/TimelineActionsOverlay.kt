@@ -137,7 +137,7 @@ fun TimelineActionsOverlay(
 }
 
 /** Maps the one-shot [TimelineChatMessage] to the SAME copy the profile "Kirim pesan" action uses. */
-private fun TimelineChatMessage.resource(): StringResource =
+internal fun TimelineChatMessage.resource(): StringResource =
     when (this) {
         TimelineChatMessage.BLOCKED -> Res.string.chat_send_blocked
         TimelineChatMessage.UNAVAILABLE -> Res.string.profile_action_user_unavailable

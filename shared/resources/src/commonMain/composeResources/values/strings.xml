@@ -503,8 +503,15 @@
          COALESCE placeholder ("Akun Dihapus"). The empty/redacted/permission copy is derived BI
          consistent with the existing register (flagged for UX review in the PR). -->
     <string name="chat_list_title">Pesan</string>
-    <string name="chat_list_empty">Belum ada percakapan. Mulai dari profil seseorang.</string>
+    <string name="chat_list_empty">Belum ada percakapan. Ketuk tombol Pesan baru untuk memulai.</string>
     <string name="chat_list_loading">Memuat percakapan…</string>
+    <!-- chat-list-preview-search (mockup frame 2): the caller's own last message in a row, the person search over the
+         caller's conversations, and the new-message button with its list of followed people. -->
+    <string name="chat_preview_own" formatted="true">Kamu: %1$s</string>
+    <string name="chat_list_search_hint">Cari percakapan</string>
+    <string name="chat_list_no_matches" formatted="true">Tidak ada percakapan dengan '%1$s'. Coba nama atau username lain.</string>
+    <string name="chat_new_message">Pesan baru</string>
+    <string name="chat_new_message_empty">Kamu belum mengikuti siapa pun. Buka profil seseorang untuk mengikuti atau mengirim pesan.</string>
     <string name="chat_thread_input_placeholder">Tulis pesan…</string>
     <string name="chat_send">Kirim pesan</string>
     <string name="chat_message_redacted">Pesan ini telah dihapus</string>

@@ -23,6 +23,7 @@ import id.nearyou.app.screens.auth.SignInScreen
 import id.nearyou.app.screens.chat.ChatThreadScreen
 import id.nearyou.app.screens.chat.ConversationListScreen
 import id.nearyou.app.screens.chat.ConversationPickerScreen
+import id.nearyou.app.screens.chat.NewMessageScreen
 import id.nearyou.app.screens.consent.ConsentScreen
 import id.nearyou.app.screens.faq.FaqScreen
 import id.nearyou.app.screens.followlist.FollowListScreen
@@ -427,6 +428,25 @@ fun appEntryProvider(
                             partnerUsername = row.partnerUsername,
                             partnerDisplayName = row.partnerDisplayName,
                             partnerIsPremium = row.partnerIsPremium,
+                        ),
+                    )
+                },
+                onNewMessage = { backStack.add(NewMessageRoute) },
+            )
+        }
+        entry<NewMessageRoute> {
+            // "Pesan baru" overlays the conversation list. A pick pops it THEN pushes the thread, so back from the
+            // thread returns to the list (the share picker's idiom below).
+            NewMessageScreen(
+                onBack = { backStack.removeLastOrNull() },
+                onOpenThread = { target ->
+                    backStack.removeLastOrNull()
+                    backStack.add(
+                        ChatThreadRoute(
+                            conversationId = target.conversationId,
+                            partnerUsername = target.partnerUsername,
+                            partnerDisplayName = target.partnerDisplayName,
+                            partnerIsPremium = target.partnerIsPremium,
                         ),
                     )
                 },

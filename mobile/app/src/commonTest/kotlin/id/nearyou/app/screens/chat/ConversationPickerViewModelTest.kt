@@ -165,4 +165,48 @@ class ConversationPickerViewModelTest {
             assertNull(viewModel.shareResult.value)
             viewModel.tearDown()
         }
+    // mobile-chat-embedded-posts: a conversation past the first page can be picked too.
+    @Test
+    fun furtherPageIsAppendedAndCanBePicked() =
+        test {
+            val second = row().copy(conversation = ConversationDto(id = "conv-2", createdAt = "2026-06-01T08:00:00Z"))
+            val convs = FakeConversationsFlow()
+            convs.responder = { _, cursor ->
+                if (cursor == null) {
+                    ConversationListOutcome.Loaded(listOf(row()), "c2")
+                } else {
+                    ConversationListOutcome.Loaded(listOf(second), null)
+                }
+            }
+            val chat = FakeChatFlow()
+            val viewModel = vm(convs, chat)
+            advanceUntilIdle()
+            viewModel.onLoadMore()
+            advanceUntilIdle()
+            val rows = (viewModel.uiState.value as ConversationListUiState.Content).rows
+            assertEquals(listOf("conv-1", "conv-2"), rows.map { it.conversationId })
+            viewModel.shareTo(rows.last())
+            advanceUntilIdle()
+            assertEquals(listOf("conv-2"), chat.sentConversationIds)
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun failedFurtherPageKeepsTheRowsAndCanBeRetried() =
+        test {
+            val convs = FakeConversationsFlow()
+            convs.responder = { _, cursor ->
+                if (cursor == null) ConversationListOutcome.Loaded(listOf(row()), "c2") else ConversationListOutcome.NetworkError
+            }
+            val viewModel = vm(convs, FakeChatFlow())
+            advanceUntilIdle()
+            viewModel.onLoadMore()
+            advanceUntilIdle()
+            assertEquals(true, viewModel.loadMoreError.value)
+            assertEquals(1, (viewModel.uiState.value as ConversationListUiState.Content).rows.size)
+            viewModel.onRetryLoadMore()
+            advanceUntilIdle()
+            assertEquals(listOf<Pair<String?, String?>>(null to null, null to "c2", null to "c2"), convs.calls)
+            viewModel.tearDown()
+        }
 }

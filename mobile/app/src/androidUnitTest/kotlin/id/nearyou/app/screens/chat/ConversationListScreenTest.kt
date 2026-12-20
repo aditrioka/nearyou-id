@@ -1,7 +1,10 @@
 package id.nearyou.app.screens.chat
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -19,16 +22,22 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
+import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.chat.ConversationDto
 import id.nearyou.app.chat.ConversationListItemDto
@@ -37,10 +46,13 @@ import id.nearyou.app.chat.ConversationsFlow
 import id.nearyou.app.chat.FakeChatFlow
 import id.nearyou.app.chat.FakeChatRealtimeSubscriber
 import id.nearyou.app.chat.FakeConversationsFlow
+import id.nearyou.app.chat.LastMessageDto
 import id.nearyou.app.chat.PartnerProfileDto
 import id.nearyou.app.chat.ViewerIdProvider
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
+import id.nearyou.app.followlist.FakeFollowListFlow
+import id.nearyou.app.followlist.FollowListFlow
 import id.nearyou.app.infra.supabaserealtime.ChatRealtimeSubscriber
 import id.nearyou.app.notifications.FakeNotificationPermissionController
 import id.nearyou.app.notifications.FakeNotificationPromptOneShot
@@ -51,8 +63,13 @@ import id.nearyou.app.post.FakePostEditFlow
 import id.nearyou.app.post.PostEditFlow
 import id.nearyou.app.screens.routing.ChatThreadRoute
 import id.nearyou.app.screens.routing.ConversationListRoute
+import id.nearyou.app.screens.routing.NewMessageRoute
 import id.nearyou.app.screens.routing.TestNavHost
+import id.nearyou.app.screens.username.FakeSelfUserIdProvider
 import id.nearyou.app.theme.NearYouTheme
+import id.nearyou.app.ui.components.LOAD_MORE_RETRY_TAG
+import id.nearyou.app.ui.components.SEARCH_CLEAR_TAG
+import id.nearyou.app.ui.components.SEARCH_FIELD_TAG
 import id.nearyou.app.ui.components.localDateLabel
 import id.nearyou.app.ui.components.localTimeLabel
 import kotlinx.datetime.TimeZone
@@ -70,12 +87,13 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 private const val TITLE = "Pesan"
-private const val EMPTY = "Belum ada percakapan. Mulai dari profil seseorang."
+private const val EMPTY = "Belum ada percakapan. Ketuk tombol Pesan baru untuk memulai."
 private const val ERROR_NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
 private const val SESSION_REDIRECT = "Mengalihkan ke halaman masuk…"
 private const val DELETED = "Akun Dihapus"
@@ -85,19 +103,32 @@ private const val PARTNER_UUID = "11111111-1111-1111-1111-111111111111"
 private const val PREMIUM_BADGE = "Akun Premium"
 private const val CTA_BACK = "Kembali"
 private const val CTA_CLOSE = "Tutup"
+private const val REDACTED = "Pesan ini telah dihapus"
+private const val SHARED_POST = "Postingan dibagikan"
+private const val NEW_MESSAGE = "Pesan baru"
 
 private fun item(
     id: String,
     displayName: String = "Dewi Lestari",
-    lastMessageAt: String? = "2026-06-02T11:00:00Z",
+    lastMessage: LastMessageDto? = null,
     username: String = "dewi.kuliner",
     isPremium: Boolean = false,
     unread: Int = 0,
 ) = ConversationListItemDto(
-    conversation = ConversationDto(id = id, createdAt = "2026-06-01T10:00:00Z", lastMessageAt = lastMessageAt),
+    conversation = ConversationDto(id = id, createdAt = "2026-06-01T10:00:00Z", lastMessageAt = "2026-06-02T11:00:00Z"),
     partner = PartnerProfileDto(id = PARTNER_UUID, username = username, displayName = displayName, isPremium = isPremium),
     unreadCount = unread,
+    lastMessage = lastMessage,
 )
+
+private fun last(
+    content: String? = "Halo",
+    isOwn: Boolean = false,
+    isRedacted: Boolean = false,
+    createdAt: String = "2026-06-02T10:59:00Z",
+) = LastMessageDto(content = content, createdAt = createdAt, isOwn = isOwn, isRedacted = isRedacted)
+
+private fun noMatches(query: String) = "Tidak ada percakapan dengan '$query'. Coba nama atau username lain."
 
 private fun unreadDescription(count: Int) = "$count pesan belum dibaca"
 
@@ -126,6 +157,9 @@ class ConversationListScreenTest {
                     single<ConversationsFlow> { fake }
                     // The host test lands on the chat thread after a row tap.
                     single<ChatFlow> { FakeChatFlow() }
+                    // The new-message host test lands on the list of followed people.
+                    single<FollowListFlow> { FakeFollowListFlow() }
+                    single<SelfUserIdProvider> { FakeSelfUserIdProvider() }
                     single<ChatRealtimeSubscriber> { FakeChatRealtimeSubscriber() }
                     single<ViewerIdProvider> { ViewerIdProvider { "viewer" } }
                     single<ReportSubmitter> { FakeReportSubmitter() }
@@ -253,7 +287,7 @@ class ConversationListScreenTest {
         }
     }
 
-    // mobile-chat § rows render "the relative last_message_at" (frame 2: "09.12" today, "Kemarin", the short
+    // mobile-chat § rows render the relative time of the last message (frame 2: "09.12" today, "Kemarin", the short
     // weekday for the rest of the week, then the date). The screen's clock is pinned, so the labels cannot flip if
     // the run crosses local midnight.
     @Test
@@ -270,10 +304,10 @@ class ConversationListScreenTest {
         installKoin(
             ConversationListOutcome.Loaded(
                 listOf(
-                    item("c1", lastMessageAt = today),
-                    item("c2", lastMessageAt = yesterday),
-                    item("c3", lastMessageAt = thisWeek),
-                    item("c4", lastMessageAt = older),
+                    item("c1", lastMessage = last(createdAt = today)),
+                    item("c2", lastMessage = last(createdAt = yesterday)),
+                    item("c3", lastMessage = last(createdAt = thisWeek)),
+                    item("c4", lastMessage = last(createdAt = older)),
                 ),
                 null,
             ),
@@ -335,14 +369,16 @@ class ConversationListScreenTest {
     // --- chat-unread-badge (mockup frame 2 "badge jumlah belum dibaca") ---
 
     @Test
-    fun unreadRow_showsTheCountBadge_withItsDescription_andAPrimaryBoldTime() {
-        installKoin(ConversationListOutcome.Loaded(listOf(item("c1", unread = 3)), null))
+    fun unreadRow_showsTheCountBadge_withItsDescription_aPrimaryBoldTime_andABoldPreview() {
+        installKoin(ConversationListOutcome.Loaded(listOf(item("c1", lastMessage = last(), unread = 3)), null))
         var primary = Color.Unspecified
+        var strong = Color.Unspecified
         runComposeUiTest {
             setContent {
                 KoinContext {
                     NearYouTheme {
                         primary = MaterialTheme.colorScheme.primary
+                        strong = MaterialTheme.colorScheme.onSurface
                         ConversationListScreen(onBack = {}, onOpenThread = {})
                     }
                 }
@@ -353,12 +389,15 @@ class ConversationListScreenTest {
             val time = onNodeWithTag(CONVERSATION_ROW_TIME_TAG, useUnmergedTree = true).textStyle()
             assertEquals(primary, time.color, "the unread time is primary")
             assertEquals(FontWeight.Bold, time.fontWeight, "the unread time is bold")
+            val preview = onNodeWithText("Halo", useUnmergedTree = true).textStyle()
+            assertEquals(strong, preview.color, "the unread preview is onSurface")
+            assertEquals(FontWeight.Bold, preview.fontWeight, "the unread preview is bold")
         }
     }
 
     @Test
-    fun readRow_showsNoBadge_andAMutedTime() {
-        installKoin(ConversationListOutcome.Loaded(listOf(item("c1", unread = 0)), null))
+    fun readRow_showsNoBadge_aMutedTime_andAMutedPreview() {
+        installKoin(ConversationListOutcome.Loaded(listOf(item("c1", lastMessage = last(), unread = 0)), null))
         var muted = Color.Unspecified
         runComposeUiTest {
             setContent {
@@ -374,6 +413,9 @@ class ConversationListScreenTest {
             val time = onNodeWithTag(CONVERSATION_ROW_TIME_TAG, useUnmergedTree = true).textStyle()
             assertEquals(muted, time.color, "a read row keeps the shipped onSurfaceVariant time")
             assertNotEquals(FontWeight.Bold, time.fontWeight, "a read row's time is not bold")
+            val preview = onNodeWithText("Halo", useUnmergedTree = true).textStyle()
+            assertEquals(muted, preview.color, "a read preview is onSurfaceVariant")
+            assertNotEquals(FontWeight.Bold, preview.fontWeight, "a read preview is not bold")
         }
     }
 
@@ -427,12 +469,7 @@ class ConversationListScreenTest {
     @Test
     fun list_reReadsOnLifecycleResume_skippingTheFirstResume() {
         installKoin(ConversationListOutcome.Loaded(listOf(item("c1", unread = 2)), null))
-        val owner =
-            object : LifecycleOwner {
-                val registry = LifecycleRegistry.createUnsafe(this)
-
-                override val lifecycle: Lifecycle get() = registry
-            }
+        val owner = TestOwner()
         runComposeUiTest {
             setContent {
                 CompositionLocalProvider(LocalLifecycleOwner provides owner) {
@@ -456,6 +493,169 @@ class ConversationListScreenTest {
         }
     }
 
+    // --- chat-list-preview-search (mockup frame 2 second line, search bar, new-message button) ---
+
+    @Test
+    fun secondLine_showsTheLastMessage_perKind_insteadOfTheHandle() {
+        installKoin(
+            ConversationListOutcome.Loaded(
+                listOf(
+                    item("c1", lastMessage = last("Nanti aku kabari")),
+                    item("c2", lastMessage = last("Oke", isOwn = true)),
+                    item("c3", lastMessage = last(content = null)),
+                    item("c4", lastMessage = last(content = null, isOwn = true)),
+                    item("c5", lastMessage = last(content = null, isOwn = true, isRedacted = true)),
+                ),
+                null,
+            ),
+        )
+        runComposeUiTest {
+            // Tall enough for the five rows: a LazyColumn composes only what fits.
+            setContent {
+                KoinContext {
+                    NearYouTheme { Box(Modifier.requiredHeight(900.dp)) { ConversationListScreen(onBack = {}, onOpenThread = {}) } }
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().size == 5 }
+            for (line in listOf("Nanti aku kabari", "Kamu: Oke", SHARED_POST, "Kamu: $SHARED_POST", REDACTED)) {
+                onNodeWithText(line, useUnmergedTree = true).assertExists()
+            }
+            onNodeWithText("@dewi.kuliner", useUnmergedTree = true).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun rowWithoutAMessage_showsTheHandle_andNoTime() {
+        installKoin(ConversationListOutcome.Loaded(listOf(item("c1", lastMessage = null)), null))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("@dewi.kuliner", useUnmergedTree = true).assertExists()
+            onNodeWithTag(CONVERSATION_ROW_TIME_TAG, useUnmergedTree = true).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun maskedPartner_keepsThePreview_withoutTheMaskHandle() {
+        val masked = item("c1", displayName = DELETED, username = "akun_dihapus", lastMessage = last("Oke", isOwn = true))
+        installKoin(ConversationListOutcome.Loaded(listOf(masked), null))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Kamu: Oke", useUnmergedTree = true).assertExists()
+            onNodeWithText("@akun_dihapus", useUnmergedTree = true).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun search_filtersTheList_namesTheTextWhenNothingMatches_andClearingRestoresIt() {
+        installKoin()
+        fake.responder = { query, _ ->
+            when (query) {
+                null -> ConversationListOutcome.Loaded(listOf(item("c1"), item("c2", displayName = "Rina Kusuma")), null)
+                "rina" -> ConversationListOutcome.Loaded(listOf(item("c2", displayName = "Rina Kusuma")), null)
+                else -> ConversationListOutcome.Loaded(emptyList(), null)
+            }
+        }
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().size == 2 }
+            onNodeWithText("Cari percakapan", useUnmergedTree = true).assertExists()
+
+            onNodeWithTag(SEARCH_FIELD_TAG).performTextInput("rina")
+            onNodeWithTag(SEARCH_FIELD_TAG).performImeAction()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().size == 1 }
+            onNodeWithText("Rina Kusuma", useUnmergedTree = true).assertExists()
+
+            onNodeWithTag(SEARCH_FIELD_TAG).performTextReplacement("zzz")
+            onNodeWithTag(SEARCH_FIELD_TAG).performImeAction()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(noMatches("zzz")).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(EMPTY).assertDoesNotExist()
+
+            onNodeWithTag(SEARCH_CLEAR_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().size == 2 }
+        }
+    }
+
+    @Test
+    fun failedFurtherPage_keepsTheRows_andTheFooterRetries() {
+        installKoin()
+        var answer: ConversationListOutcome = ConversationListOutcome.NetworkError
+        fake.responder = { _, cursor ->
+            if (cursor == null) ConversationListOutcome.Loaded(listOf(item("c1")), "page-2") else answer
+        }
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(LOAD_MORE_RETRY_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onAllNodesWithTag(CONVERSATION_ROW_TAG).assertCountEquals(1)
+            answer = ConversationListOutcome.Loaded(listOf(item("c2", displayName = "Raka Pratama")), null)
+            onNodeWithTag(LOAD_MORE_RETRY_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().size == 2 }
+            onNodeWithTag(LOAD_MORE_RETRY_TAG).assertDoesNotExist()
+        }
+    }
+
+    // A long list: on a short one the measure pass scrolls back to fill the space and hides the bug (the trap
+    // NotificationsScreenTest records). Asserted on UNCLIPPED positions.
+    @Test
+    fun aConversationThatMovedToTheTop_isVisibleAfterAReturn() {
+        val rows = (1..20).map { item("c$it", displayName = "Orang $it") }
+        installKoin(ConversationListOutcome.Loaded(rows, null))
+        val owner = TestOwner()
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                    KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } }
+                }
+            }
+            owner.registry.currentState = Lifecycle.State.RESUMED
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Orang 1", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(
+                onAllNodesWithText("Orang 20", useUnmergedTree = true).fetchSemanticsNodes().isEmpty(),
+                "precondition: the list overflows the viewport",
+            )
+            val listTop = onNodeWithTag(CONVERSATION_LIST_TAG).fetchSemanticsNode().positionInRoot.y
+
+            fake.outcome = ConversationListOutcome.Loaded(listOf(rows.last()) + rows.dropLast(1), null)
+            owner.registry.currentState = Lifecycle.State.STARTED
+            owner.registry.currentState = Lifecycle.State.RESUMED
+            waitUntil(timeoutMillis = 5_000) { fake.loadInvocationCount == 2 }
+            waitForIdle()
+
+            val moved = onAllNodesWithText("Orang 20", useUnmergedTree = true).fetchSemanticsNodes()
+            assertTrue(moved.isNotEmpty(), "the moved row is composed (not scrolled off above the viewport)")
+            assertTrue(moved.single().positionInRoot.y >= listTop, "the moved row sits inside the list, not above it")
+        }
+    }
+
+    @Test
+    fun lastRow_endsAboveTheNewMessageButton() {
+        installKoin(ConversationListOutcome.Loaded((1..20).map { item("c$it", displayName = "Orang $it") }, null))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(CONVERSATION_LIST_TAG).performScrollToIndex(20) // the footer, the last item
+            waitForIdle()
+            val last = onNode(hasTestTag(CONVERSATION_ROW_TAG) and hasText("Orang 20")).fetchSemanticsNode()
+            val button = onNodeWithTag(CONVERSATION_LIST_NEW_MESSAGE_TAG).fetchSemanticsNode()
+            assertTrue(last.positionInRoot.y + last.size.height <= button.positionInRoot.y, "the button covers the last row")
+        }
+    }
+
+    @Test
+    fun newMessageButton_isDescribed_andOpensThePeopleListUnderHost() {
+        installKoin(ConversationListOutcome.Loaded(listOf(item("c1")), null))
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(ConversationListRoute, onBackStack = { backStack = it }) } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithContentDescription(NEW_MESSAGE).assertExists()
+            onNodeWithTag(CONVERSATION_LIST_NEW_MESSAGE_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { backStack.last() == NewMessageRoute }
+            assertEquals(listOf<NavKey>(ConversationListRoute, NewMessageRoute), backStack.toList())
+        }
+    }
+
     @Test
     fun initialLoad_showsExactlyOneLoadingIndicator() {
         installKoin(suspendForever = true)
@@ -466,6 +666,12 @@ class ConversationListScreenTest {
             assertEquals(1, onAllNodesWithTag(CONVERSATION_LIST_TAG).fetchSemanticsNodes().size)
         }
     }
+}
+
+private class TestOwner : LifecycleOwner {
+    val registry = LifecycleRegistry.createUnsafe(this)
+
+    override val lifecycle: Lifecycle get() = registry
 }
 
 // The style a Text node resolved to: M3 Text merges its color/fontWeight arguments into the laid-out style.

@@ -1,0 +1,221 @@
+package id.nearyou.app.screens.chat
+
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.swipeDown
+import androidx.navigation3.runtime.NavBackStack
+import androidx.navigation3.runtime.NavKey
+import id.nearyou.app.auth.SelfUserIdProvider
+import id.nearyou.app.chat.ChatFlow
+import id.nearyou.app.chat.ConversationsFlow
+import id.nearyou.app.chat.CreateConversationOutcome
+import id.nearyou.app.chat.FakeChatFlow
+import id.nearyou.app.chat.FakeChatRealtimeSubscriber
+import id.nearyou.app.chat.FakeConversationsFlow
+import id.nearyou.app.chat.ViewerIdProvider
+import id.nearyou.app.data.report.FakeReportSubmitter
+import id.nearyou.app.data.report.ReportSubmitter
+import id.nearyou.app.followlist.FakeFollowListFlow
+import id.nearyou.app.followlist.FollowListFlow
+import id.nearyou.app.followlist.FollowListOutcome
+import id.nearyou.app.followlist.FollowListPage
+import id.nearyou.app.infra.supabaserealtime.ChatRealtimeSubscriber
+import id.nearyou.app.notifications.FakeNotificationPermissionController
+import id.nearyou.app.notifications.FakeNotificationPromptOneShot
+import id.nearyou.app.notifications.NotificationPermissionController
+import id.nearyou.app.notifications.NotificationPermissionStatus
+import id.nearyou.app.notifications.NotificationPromptOneShot
+import id.nearyou.app.post.FakePostEditFlow
+import id.nearyou.app.post.PostEditFlow
+import id.nearyou.app.screens.routing.ChatThreadRoute
+import id.nearyou.app.screens.routing.ConversationListRoute
+import id.nearyou.app.screens.routing.NewMessageRoute
+import id.nearyou.app.screens.routing.TestNavHost
+import id.nearyou.app.screens.username.FakeSelfUserIdProvider
+import id.nearyou.app.theme.NearYouTheme
+import id.nearyou.app.ui.components.LOAD_MORE_RETRY_TAG
+import org.junit.runner.RunWith
+import org.koin.compose.KoinContext
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
+import org.koin.mp.KoinPlatformTools
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+private const val TITLE = "Pesan baru"
+private const val EMPTY = "Kamu belum mengikuti siapa pun. Buka profil seseorang untuk mengikuti atau mengirim pesan."
+private const val ERROR_NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
+private const val RETRY = "Coba lagi"
+private const val SEND_BLOCKED = "Tidak dapat mengirim pesan ke user ini"
+private const val PERSON_UUID = "22222222-2222-2222-2222-222222222222"
+
+/**
+ * Render coverage of [NewMessageScreen] (`mobile-chat` § "A new-message button starts a conversation with a followed
+ * person"). The load and pick logic is covered by `NewMessageViewModelTest`; this suite verifies each state renders, a
+ * pick under the real `appEntryProvider` swaps the screen for the thread, and no user id is on screen.
+ */
+@Suppress("DEPRECATION")
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+@OptIn(ExperimentalTestApi::class)
+class NewMessageScreenTest {
+    private val people = FakeFollowListFlow()
+    private val chat = FakeChatFlow()
+
+    private fun installKoin() {
+        if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
+        startKoin {
+            modules(
+                module {
+                    single<SelfUserIdProvider> { FakeSelfUserIdProvider() }
+                    single<FollowListFlow> { people }
+                    single<ChatFlow> { chat }
+                    // The host test lands on the chat thread, above the conversation list.
+                    single<ConversationsFlow> { FakeConversationsFlow() }
+                    single<ChatRealtimeSubscriber> { FakeChatRealtimeSubscriber() }
+                    single<ViewerIdProvider> { ViewerIdProvider { "viewer" } }
+                    single<ReportSubmitter> { FakeReportSubmitter() }
+                    single<PostEditFlow> { FakePostEditFlow() }
+                    single<NotificationPermissionController> {
+                        FakeNotificationPermissionController(NotificationPermissionStatus.GRANTED)
+                    }
+                    single<NotificationPromptOneShot> { FakeNotificationPromptOneShot(claimed = true) }
+                },
+            )
+        }
+    }
+
+    private fun ComposeUiTest.showScreen(onBack: () -> Unit = {}) {
+        installKoin()
+        setContent { KoinContext { NearYouTheme { NewMessageScreen(onBack = onBack, onOpenThread = {}) } } }
+    }
+
+    private fun ComposeUiTest.waitForRows(count: Int) =
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEW_MESSAGE_ROW_TAG).fetchSemanticsNodes().size == count }
+
+    private fun ComposeUiTest.waitForText(text: String) =
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+
+    @AfterTest
+    fun tearDown() {
+        if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
+    }
+
+    @Test
+    fun followedPeople_areListed_withoutTheirUserId() {
+        val person = FakeFollowListFlow.user(PERSON_UUID).copy(username = "rina_jkt", displayName = "Rina Kusuma")
+        people.responder = { _, _ -> FollowListOutcome.Loaded(FollowListPage(listOf(person), null)) }
+        runComposeUiTest {
+            showScreen()
+            waitForRows(1)
+            onNodeWithText(TITLE).assertExists()
+            onNodeWithText("Rina Kusuma", useUnmergedTree = true).assertExists()
+            onNodeWithText("@rina_jkt", useUnmergedTree = true).assertExists()
+            onNodeWithText(PERSON_UUID, substring = true, useUnmergedTree = true).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun followingNobody_showsTheEmptyCopy() =
+        runComposeUiTest {
+            showScreen()
+            waitForText(EMPTY)
+        }
+
+    @Test
+    fun failedLoad_showsTheError_andRetryLoadsThePeople() {
+        people.responder = { _, _ -> FollowListOutcome.NetworkError }
+        runComposeUiTest {
+            showScreen()
+            waitForText(ERROR_NETWORK)
+            people.responder = { _, _ -> FakeFollowListFlow.page(listOf("u1"), null) }
+            onNodeWithText(RETRY).performClick()
+            waitForRows(1)
+        }
+    }
+
+    @Test
+    fun pullToRefresh_readsThePeopleAgain() {
+        people.responder = { _, _ -> FakeFollowListFlow.page(listOf("u1"), null) }
+        runComposeUiTest {
+            showScreen()
+            waitForRows(1)
+            people.responder = { _, _ -> FakeFollowListFlow.page(listOf("u1", "u2"), null) }
+            onNodeWithTag(NEW_MESSAGE_LIST_TAG).performTouchInput { swipeDown() }
+            waitForRows(2)
+        }
+    }
+
+    @Test
+    fun failedFurtherPage_keepsThePeople_andTheFooterRetries() {
+        var answer: FollowListOutcome = FollowListOutcome.NetworkError
+        people.responder = { _, cursor -> if (cursor == null) FakeFollowListFlow.page(listOf("u1"), "page-2") else answer }
+        runComposeUiTest {
+            showScreen()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(LOAD_MORE_RETRY_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onAllNodesWithTag(NEW_MESSAGE_ROW_TAG).assertCountEquals(1)
+            answer = FakeFollowListFlow.page(listOf("u2"), null)
+            onNodeWithTag(LOAD_MORE_RETRY_TAG).performClick()
+            waitForRows(2)
+        }
+    }
+
+    @Test
+    fun refusedConversation_showsTheSendMessageCopy_andStaysOnTheList() {
+        people.responder = { _, _ -> FakeFollowListFlow.page(listOf("u1"), null) }
+        chat.createOutcome = CreateConversationOutcome.Blocked
+        runComposeUiTest {
+            showScreen()
+            waitForRows(1)
+            onNodeWithTag(NEW_MESSAGE_ROW_TAG).performClick()
+            waitForText(SEND_BLOCKED)
+            onAllNodesWithTag(NEW_MESSAGE_ROW_TAG).assertCountEquals(1)
+        }
+    }
+
+    @Test
+    fun backArrow_invokesOnBack() {
+        var backCount = 0
+        runComposeUiTest {
+            showScreen(onBack = { backCount++ })
+            waitForText(EMPTY)
+            onNodeWithTag(NEW_MESSAGE_BACK_TAG).assertContentDescriptionEquals("Kembali")
+            onNodeWithTag(NEW_MESSAGE_BACK_TAG).performClick()
+            waitForIdle()
+            assertEquals(1, backCount)
+        }
+    }
+
+    // Under the REAL appEntryProvider a pick replaces this screen with the thread, so back returns to the list.
+    @Test
+    fun pick_underHost_replacesTheScreenWithTheThread() {
+        val person = FakeFollowListFlow.user("u1", premium = true).copy(username = "rina_jkt", displayName = "Rina Kusuma")
+        people.responder = { _, _ -> FollowListOutcome.Loaded(FollowListPage(listOf(person), null)) }
+        chat.createOutcome = CreateConversationOutcome.Ready("conv-1")
+        installKoin()
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(ConversationListRoute, NewMessageRoute, onBackStack = { backStack = it }) } }
+            waitForRows(1)
+            onNodeWithTag(NEW_MESSAGE_ROW_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { backStack.last() is ChatThreadRoute }
+            assertEquals(
+                listOf(ConversationListRoute, ChatThreadRoute("conv-1", "rina_jkt", "Rina Kusuma", partnerIsPremium = true)),
+                backStack.toList(),
+            )
+        }
+    }
+}

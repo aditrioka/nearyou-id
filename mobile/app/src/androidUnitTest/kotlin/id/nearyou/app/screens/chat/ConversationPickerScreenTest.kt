@@ -2,6 +2,7 @@ package id.nearyou.app.screens.chat
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -43,6 +44,7 @@ import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.ui.components.DAILY_CAP_DIALOG_CLOSE_TAG
 import id.nearyou.app.ui.components.DAILY_CAP_DIALOG_PREMIUM_TAG
 import id.nearyou.app.ui.components.DAILY_CAP_DIALOG_TAG
+import id.nearyou.app.ui.components.LOAD_MORE_RETRY_TAG
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
 import org.koin.core.context.startKoin
@@ -76,6 +78,8 @@ class ConversationPickerScreenTest {
     private fun installKoin(
         sendOutcome: SendOutcome,
         partnerIsPremium: Boolean = false,
+        nextCursor: String? = null,
+        furtherPage: () -> ConversationListOutcome = { ConversationListOutcome.Loaded(emptyList(), null) },
     ) {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
         val row =
@@ -86,7 +90,13 @@ class ConversationPickerScreenTest {
         startKoin {
             modules(
                 module {
-                    single<ConversationsFlow> { FakeConversationsFlow(outcome = ConversationListOutcome.Loaded(listOf(row), null)) }
+                    single<ConversationsFlow> {
+                        FakeConversationsFlow().apply {
+                            responder = { _, cursor ->
+                                if (cursor == null) ConversationListOutcome.Loaded(listOf(row), nextCursor) else furtherPage()
+                            }
+                        }
+                    }
                     single<ChatFlow> { FakeChatFlow(sendOutcome = sendOutcome) }
                     // The host-push test navigates onward to PaywallRoute (Unconfigured fail-soft state).
                     single<PurchaseController> { FakePurchaseController(OfferingsResult.Unavailable) }
@@ -183,6 +193,32 @@ class ConversationPickerScreenTest {
             waitForIdle()
             onNodeWithTag(DAILY_CAP_DIALOG_TAG).assertDoesNotExist()
             assertEquals(0, activated, "Tutup only dismisses")
+        }
+    }
+
+    // mobile-chat-embedded-posts: a failed further page keeps the rows; the footer retry appends it.
+    @Test
+    fun failedFurtherPage_keepsTheRows_andTheFooterRetries() {
+        val second =
+            ConversationListItemDto(
+                conversation = ConversationDto(id = "conv-2", createdAt = "2026-06-01T08:00:00Z", lastMessageAt = null),
+                partner = PartnerProfileDto(id = "ignored-2", username = "dewi", displayName = "Dewi", isPremium = false),
+            )
+        var answer: ConversationListOutcome = ConversationListOutcome.NetworkError
+        installKoin(SendOutcome.NetworkError, nextCursor = "page-2", furtherPage = { answer })
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        ConversationPickerScreen(postId = POST_ID, onBack = {}, onSelectConversation = { _, _, _, _ -> })
+                    }
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(LOAD_MORE_RETRY_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onAllNodesWithTag(CONVERSATION_PICKER_ROW_TAG).assertCountEquals(1)
+            answer = ConversationListOutcome.Loaded(listOf(second), null)
+            onNodeWithTag(LOAD_MORE_RETRY_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_PICKER_ROW_TAG).fetchSemanticsNodes().size == 2 }
         }
     }
 

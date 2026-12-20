@@ -1266,6 +1266,34 @@ CREATE INDEX chat_messages_embedded_post_author_idx ON chat_messages(embedded_po
 
 First CHECK prevents fully empty messages (snapshot term keeps historical rows valid after embedded-post hard-delete — FK cascade nulls `embedded_post_id`). Second CHECK enforces redaction atomicity (all-null OR `redacted_at` + `redacted_by` both set). Third CHECK (`embedded_post_snapshot` size cap, V37 `chat-embedded-posts`) bounds the snapshot to `octet_length(::text) < 4096` so an oversized JSONB can never be persisted or broadcast, keeping the Supabase Realtime broadcast payload within its per-message size limit; the `IS NULL OR` guard short-circuits for every plain (non-embed) message. `embedded_post_edit_id` / `redacted_by` ON DELETE SET NULL preserve history. `embedded_post_author_id` (V38 `embedded-snapshot-author-erasure`) is the share-time post author, used ONLY as the erasure linkage: on account tombstone the hard-delete worker overwrites the snapshot's `authorUsername` / `authorDisplayName` with the tombstoned `users` values for every row keyed on it — independent of `embedded_post_id`, which the post-purge FK nulls. Never serialized to clients. **Embedded post soft-delete projection** (`chat-embedded-posts`): the message-list read projects `embedded_post_id` as `CASE WHEN EXISTS (SELECT 1 FROM posts p WHERE p.id = cm.embedded_post_id AND p.deleted_at IS NOT NULL) THEN NULL ELSE cm.embedded_post_id END`, so a post its author soft-deleted renders the snapshot's deleted state exactly as a hard-deleted one does. The stored column, the snapshot and `embedded_post_edit_id` are never rewritten. Redaction UX: client renders "Pesan ini telah dihapus oleh moderator." regardless of original content; affected conversation participants receive a `chat_message_redacted` notification (one row per active participant — matches docs/07 "Chat Message Redaction").
 
+### Conversation List: Last Message, Search, Empty Conversations (`chat-list-preview-search`)
+
+`GET /api/v1/conversations` and `GET /api/v1/conversations/:id` carry an item-level `last_message` `{ content?, created_at, is_own, is_redacted }`: the newest message the caller can see in the thread. The key is absent when there is none. `content` is cut to 100 characters, and is absent for a moderator-removed message and for a shared post without text. No sender id is sent.
+
+The page is selected first (`LIMIT` inside), then each returned row reads one message through `chat_messages_conv_idx`:
+
+```sql
+SELECT page.*, lm.content AS lm_content, lm.created_at AS lm_created_at, lm.is_own AS lm_is_own, lm.is_redacted AS lm_is_redacted
+  FROM ( /* the list SELECT with its ORDER BY and LIMIT */ ) page
+  LEFT JOIN LATERAL (
+    SELECT CASE WHEN cm.redacted_at IS NULL THEN LEFT(cm.content, 100) END AS content,
+           cm.created_at, cm.sender_id = page.viewer_id AS is_own,
+           cm.redacted_at IS NOT NULL AS is_redacted
+      FROM chat_messages cm
+     WHERE cm.conversation_id = page.conv_id
+       AND /* the shadow-ban sender filter of the message list */
+     ORDER BY cm.created_at DESC, cm.id DESC
+     LIMIT 1
+  ) lm ON TRUE
+ ORDER BY /* the page order again */
+```
+
+The same sender filter and order as the message list, so the line is always the message at the bottom of the thread. There is no block predicate: the history stays readable after a block.
+
+**Search**: `q` (at most 60 characters after trimming, NFKC, one leading `@` removed) keeps the conversations whose partner's `username` or `display_name` contains it: `strpos(LOWER(...), LOWER(:q)) > 0` on the `visible_users` join. It is literal, so `%` and `_` are not wildcards. A hidden partner has no name there and never matches. `q` combines with the cursor.
+
+**Empty conversations**: the list adds `(c.last_message_at IS NOT NULL OR c.created_by = :viewer)`. A conversation without a message is listed only for its creator. The by-id read does not have this rule.
+
 ### Unread Count + Mark-Read (`chat-unread-badge`)
 
 `conversation_participants.last_read_at` (V15) is the caller's read cursor. The V15 column comment's "future chat-read-receipts change" is this one; there are no read receipts, so a partner's `last_read_at` is never serialized.

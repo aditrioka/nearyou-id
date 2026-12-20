@@ -72,6 +72,9 @@ class NavKeySerializationTest {
                 // chat-embedded-posts — the payload-carrying share-to-chat picker route; a missing
                 // subclass(...) registration in AppNavSerialization.kt would fail this round-trip.
                 ConversationPickerRoute("11111111-1111-1111-1111-777777777777"),
+                // chat-list-preview-search — the two parameterless chat routes below the thread.
+                ConversationListRoute,
+                NewMessageRoute,
                 // mobile-post-card-send-message — the chat thread route, plain and with a card's pending post embed
                 // (the nested @Serializable PendingPostEmbed + EmbeddedPostSnapshot payload).
                 ChatThreadRoute("11111111-1111-1111-1111-888888888888", "raka.jkt", "Raka", partnerIsPremium = true),

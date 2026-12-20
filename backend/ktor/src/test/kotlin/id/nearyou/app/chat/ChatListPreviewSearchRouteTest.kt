@@ -271,6 +271,7 @@ class ChatListPreviewSearchRouteTest : StringSpec({
             page.status shouldBe HttpStatusCode.OK
             seen += page.items().map { it.conversationId() }
             cursor = Json.parseToJsonElement(page.bodyAsText()).jsonObject["next_cursor"]?.jsonPrimitive?.content
+            check(seen.size <= 100) { "the cursor does not advance: $seen" }
         } while (cursor != null)
         return seen
     }
@@ -322,9 +323,9 @@ class ChatListPreviewSearchRouteTest : StringSpec({
         val (b, _) = seedUser()
         try {
             val x = conv(a, b)
-            // The higher id is inserted first, so insertion order cannot pass for the id tiebreak.
-            message(x, b, "id tinggi", t0, id = UUID.fromString("ffffffff-0000-4000-8000-${x.toString().takeLast(12)}"))
+            // The lower id is inserted first: without the id tiebreak the index returns ties in insertion order.
             message(x, b, "id rendah", t0, id = UUID.fromString("00000000-0000-4000-8000-${x.toString().takeLast(12)}"))
+            message(x, b, "id tinggi", t0, id = UUID.fromString("ffffffff-0000-4000-8000-${x.toString().takeLast(12)}"))
             withChat {
                 val thread = client.get("/api/v1/chat/$x/messages") { header(HttpHeaders.Authorization, "Bearer $tokA") }
                 val first = Json.parseToJsonElement(thread.bodyAsText()).jsonObject["messages"]!!.jsonArray.first().jsonObject
@@ -613,6 +614,17 @@ class ChatListPreviewSearchRouteTest : StringSpec({
 
     // ---- § Conversation search by partner name ----------------------------------------
 
+    "a search does not show an empty conversation that the other person opened" {
+        val (a, tokA) = seedUser()
+        val (rina, _) = seedUser("Rina Kusuma")
+        try {
+            conv(rina, a)
+            withChat { search(tokA, "rina").shouldBeEmpty() }
+        } finally {
+            cleanup(a, rina)
+        }
+    }
+
     "a partner is found by part of the display name or username, in any case, with or without the at sign" {
         val (a, tokA) = seedUser()
         val (rina, _) = seedUser("Rina Kusuma", "rina_jkt")
@@ -710,15 +722,19 @@ class ChatListPreviewSearchRouteTest : StringSpec({
         val (a, tokA) = seedUser()
         val (b, _) = seedUser()
         val (c, _) = seedUser()
+        // A hidden partner has no searchable name, so a blank query applied as a filter would drop this row.
+        val (hidden, _) = seedUser(shadowBanned = true)
         try {
             message(conv(a, b), b, "Halo", t0)
+            message(conv(a, hidden), a, "Hai", t0)
             conv(a, c)
             withChat {
+                list(tokA).items().size shouldBe 3
                 val full = list(tokA).bodyAsText()
                 listOf("", "  ", "@", " @ ").forEach { q -> withClue("[$q]") { list(tokA, "q" to q).bodyAsText() shouldBe full } }
             }
         } finally {
-            cleanup(a, b, c)
+            cleanup(a, b, c, hidden)
         }
     }
 
@@ -755,7 +771,8 @@ class ChatListPreviewSearchRouteTest : StringSpec({
 
     "a search pages with the cursor, through messaged and empty conversations" {
         val (a, tokA) = seedUser()
-        val matching = List(5) { seedUser("Sari $it").first }
+        // One match is by username only.
+        val matching = List(4) { seedUser("Sari $it").first } + seedUser("Dewi", "sari_jkt").first
         val others = List(3) { seedUser("Orang $it").first }
         try {
             // Matches and non-matches alternate; the last match has no message, so the cursor crosses into the NULL tail.

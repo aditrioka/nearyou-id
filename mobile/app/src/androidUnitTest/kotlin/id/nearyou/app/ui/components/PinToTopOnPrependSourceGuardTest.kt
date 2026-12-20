@@ -28,11 +28,12 @@ class PinToTopOnPrependSourceGuardTest {
     }
 
     @Test
-    fun bothPrependingLists_callTheSharedHelper_andNeverRequestScrollDirectly() {
+    fun prependingLists_callTheSharedHelper_andNeverRequestScrollDirectly() {
         val lists =
             listOf(
                 "mobile/app/src/commonMain/kotlin/id/nearyou/app/ui/components/PostFeedList.kt",
                 "mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/notifications/NotificationsScreen.kt",
+                "mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/chat/ConversationListScreen.kt",
             )
         lists.forEach { path ->
             val source = code(path)

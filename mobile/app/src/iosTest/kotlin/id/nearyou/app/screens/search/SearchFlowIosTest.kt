@@ -20,6 +20,7 @@ import id.nearyou.app.search.UsernameSuggestOutcome
 import id.nearyou.app.search.fakeSearchHit
 import id.nearyou.app.search.fakeSuggestion
 import id.nearyou.app.theme.NearYouTheme
+import id.nearyou.app.ui.components.SEARCH_FIELD_TAG
 import kotlinx.coroutines.test.runTest
 import org.koin.compose.KoinContext
 import org.koin.dsl.module
