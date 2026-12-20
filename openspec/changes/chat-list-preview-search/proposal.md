@@ -24,6 +24,7 @@ None.
 
 - `chat-conversations`: the list and by-id reads carry `last_message`; the list accepts `q`; the list hides a message-less conversation from the participant who did not create it.
 - `mobile-chat`: preview line, search field, load-more, new-message button and the "Pesan baru" screen; the silent re-read covers every loaded page.
+- `mobile-search`: the debug request log masks the typed query.
 - `mobile-chat-embedded-posts`: the share-to-chat picker pages through every conversation.
 - `mobile-design-system`: the shared load-more controller and the pin-to-top helper name the new users.
 

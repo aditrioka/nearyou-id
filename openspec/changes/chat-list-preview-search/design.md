@@ -102,8 +102,8 @@ The by-id read does not get this rule. It serves deep links and the thread heade
 
 `ConversationListViewModel` keeps `_outcome`, `initialLoad` and adds `activeQuery` (the query the held outcome belongs to). `uiState = combine(_outcome, initialLoad, activeQuery)` stays the only screen state, with one new member `NoMatches(query)` for an empty search result.
 
-- The field text is its own `MutableStateFlow` exposed with `asStateFlow()`, so typing never waits for a combine. It is capped at 60 code points with the existing `SearchQueryGuard.cap`, so the server never rejects it. The HTTP client's debug log masks the value of `q`, for this list and for the post search alike.
-- A change of the trimmed text waits 300 ms, then cancels any running page-1 read, resets load-more, clears the outcome (the list shows the standard loading state, as the search screen does) and loads page 1 for the new query. Clearing the field does the same without the wait.
+- The field text is its own `MutableStateFlow` exposed with `asStateFlow()`, so typing never waits for a combine. It is capped at 60 code points with the existing `SearchQueryGuard.cap`, which gains a limit parameter (its default stays the post search's 100), so the server never rejects it. The HTTP client's debug log masks the value of `q`, for this list and for the post search alike; `mobile-search` drops its note that `q` stays visible.
+- A change of the trimmed text waits 300 ms, then cancels any running list read, resets load-more, clears the outcome (the list shows the standard loading state, as the search screen does) and loads page 1 for the new query. Clearing the field does the same without the wait.
 - The in-flight check becomes "the load job is active" instead of a boolean, and only the current job touches the shared flags (`initialLoad`, `isRefreshing`, the rows cleared during a load). A cancelled read cannot then clear the flags of the read that replaced it.
 - Starting a search sets `isRefreshing` to false and never raises it, so the loading state and the pull spinner are never shown together.
 - Text equal to the active search cancels a pending wait. Otherwise "r" typed and deleted would still filter the list under an empty field.
@@ -114,7 +114,7 @@ Today a return to the list replaces the outcome with page 1. With paging that wo
 
 Merging a fresh page 1 into the retained rows was the alternative. It costs one request whatever the depth, but a row past page 1 would keep its old text after a moderator removed the message, or a partner's name after a shadow-ban, until a pull-to-refresh: neither change moves the row. Moderated text must not outlive a return to the list, so the extra requests are the better trade.
 
-A load-more may still start or finish while the re-read runs. The re-read looks at the current row count after each page, so appended rows are covered too. If a load-more is still in flight when the re-read lands, its cursor belongs to the replaced list: it is dropped (`LoadMoreController.reset()`) and issued again.
+A load-more may still start or finish while the re-read runs. `ProfilePostsViewModel` blocks that, but there the end-of-list trigger would be lost: it fires once, when the end comes into view. The re-read looks at the current row count after each page, so appended rows are covered too. If a load-more is still in flight when the re-read lands, its cursor belongs to the replaced list: it is dropped (`LoadMoreController.reset()`) and issued again.
 
 The profile post lists solve the same question the other way: `ProfilePostsViewModel.refresh()` skips the silent re-read once a page was appended (`mobile-profile-post-tabs`). A post list can wait for a pull. A conversation list cannot: skipping would leave unread badges wrong on the main path, open a chat and come back. `docs/11` § 2.3 gets one line that names both choices and when to use which.
 

@@ -85,7 +85,7 @@ The share-to-chat picker reuses the same row composable and projection, so it sh
 - The field text SHALL be its own `StateFlow` backed by one `MutableStateFlow`, capped at 60 Unicode code points. It SHALL NOT be folded into `uiState`, so typing never lags.
 - When the trimmed text differs from the active search, the ViewModel SHALL wait 300 ms for further typing, then load page 1 for it. The keyboard's search action and emptying the field SHALL skip the wait.
 - Text whose trimmed value equals the active search SHALL start nothing, and SHALL cancel a wait that an earlier keystroke started.
-- Starting a search SHALL cancel a page-1 read in flight, drop a load-more in flight, end a running pull-to-refresh indicator, and show the standard loading state until the result lands. Starting a search SHALL NOT show the pull-to-refresh indicator. A result of a superseded search SHALL never be shown.
+- Starting a search SHALL cancel a list read in flight (any page of it), drop a load-more in flight with its retry footer, end a running pull-to-refresh indicator, and show the standard loading state until the result lands. Starting a search SHALL NOT show the pull-to-refresh indicator. A result of a superseded search SHALL never be shown.
 - Pull-to-refresh, the silent re-read and load-more SHALL use the active search.
 
 An empty search result SHALL render `stringResource(Res.string.chat_list_no_matches, query)` inside the pull-to-refresh scrollable, not the "no conversations yet" copy. The query text SHALL NOT be logged: the HTTP client's debug request log SHALL mask the value of a `q` query parameter, as it masks coordinates (`mobile-location` § "Coordinate query parameters are masked in HTTP-client logs").
@@ -125,6 +125,17 @@ An empty search result SHALL render `stringResource(Res.string.chat_list_no_matc
 - **WHEN** a search for "rina" starts
 - **THEN** the search is issued AND the plain list never replaces its result
 
+#### Scenario: A search drops a load-more of the plain list
+
+- **GIVEN** a load-more of the plain list in flight
+- **WHEN** a search for "rina" lands and the load-more answers after it
+- **THEN** the list holds only the search result AND no footer is shown
+
+#### Scenario: The field stops at 60 characters
+
+- **WHEN** the user pastes 61 emoji
+- **THEN** the field keeps the first 60 AND the search sends those 60
+
 #### Scenario: Whitespace does not start a search
 
 - **GIVEN** a loaded plain list
@@ -156,13 +167,25 @@ An empty search result SHALL render `stringResource(Res.string.chat_list_no_matc
 
 ### Requirement: The conversation list loads further pages
 
-The conversation list SHALL load every page of `GET /api/v1/conversations`, following `mobile-design-system` § "Canonical list load-more (infinite-scroll) pattern" through its own `LoadMoreController` instance (§ "Shared generic load-more controller"), `LoadMoreOnScrollEnd` and `LoadMoreFooter`. Appended rows SHALL be de-duplicated by conversation id, the list key. The list SHALL keep free space under its last row so the new-message button does not cover it.
+The conversation list SHALL load every page of `GET /api/v1/conversations`, following `mobile-design-system` § "Canonical list load-more (infinite-scroll) pattern" through its own `LoadMoreController` instance (§ "Shared generic load-more controller"), `LoadMoreOnScrollEnd` and `LoadMoreFooter`. A silent re-read is not a refresh for that pattern's trigger: a load-more may start while one runs, because the re-read covers or re-issues it (§ "The conversation list clears the opened row and re-reads on return"). Appended rows SHALL be de-duplicated by conversation id, the list key. The list SHALL keep free space under its last row so the new-message button does not cover it.
 
 #### Scenario: Scrolling to the end loads the next page
 
 - **GIVEN** a loaded first page with `nextCursor = "c2"`
 - **WHEN** the user scrolls near the end
 - **THEN** one request with `cursor = "c2"` is issued AND its rows are appended below the loaded ones
+
+#### Scenario: A row that moved between pages appears once
+
+- **GIVEN** a loaded first page that holds conversation X
+- **WHEN** the next page holds X again
+- **THEN** X is in the list once
+
+#### Scenario: The button does not cover the last row
+
+- **GIVEN** a list longer than the screen
+- **WHEN** the user scrolls to the end
+- **THEN** the last row ends above the new-message button
 
 #### Scenario: The last page ends the list
 
@@ -238,7 +261,7 @@ Tapping a person SHALL call `ChatFlow.createOrReturn(userId)`:
 
 ### Requirement: ConversationListScreen renders the Pesan surface
 
-The mobile app SHALL ship a Compose Multiplatform screen `ConversationListScreen` (file under `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/chat/`) that renders the authenticated conversation list, reached via the `ConversationListRoute` NavKey. It SHALL display a top bar titled `stringResource(Res.string.chat_list_title)` ("*Pesan*") over the search field (§ "The conversation list searches by person") and a scrollable list of conversation rows wrapped in a pull-to-refresh container, with the new-message button above the list's bottom end (§ "A new-message button starts a conversation with a followed person"), with the loading / empty / error states per the § "Conversation-list state mapping" requirement. The screen SHALL render under `NearYouTheme` (light/dark). No hardcoded UI string literal SHALL appear in the screen source.
+The mobile app SHALL ship a Compose Multiplatform screen `ConversationListScreen` (file under `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/chat/`) that renders the authenticated conversation list, reached via the `ConversationListRoute` NavKey. It SHALL display a top bar titled `stringResource(Res.string.chat_list_title)` ("*Pesan*") over the search field (§ "The conversation list searches by person") and a scrollable list of conversation rows wrapped in a pull-to-refresh container, with the new-message button above the list's bottom end (§ "A new-message button starts a conversation with a followed person"), with the loading / empty / error states per § "Conversation list fetches the canonical endpoint and projects six states". The screen SHALL render under `NearYouTheme` (light/dark). No hardcoded UI string literal SHALL appear in the screen source.
 
 #### Scenario: Initial render shows the Pesan title
 - **WHEN** a test composes `ConversationListScreen` under `NearYouTheme` with a fake flow emitting a loaded list of conversations
@@ -347,7 +370,7 @@ All three routes SHALL be pushed onto the ROOT back stack (overlaying the sectio
 ### Requirement: The conversation list clears the opened row and re-reads on return
 
 `ConversationListViewModel` SHALL expose:
-- `onThreadOpened(conversationId)`: rewrites the retained `Loaded` outcome so that row's `unreadCount` is 0. `ConversationListScreen` calls it on a row tap, before the hoisted `onOpenThread`. If a page-1 read is in flight at the tap, that read predates the thread's mark-read, so when it lands the row stays at 0.
+- `onThreadOpened(conversationId)`: rewrites the retained `Loaded` outcome so that row's `unreadCount` is 0. `ConversationListScreen` calls it on a row tap, before the hoisted `onOpenThread`. If a list read (any page of it) is in flight at the tap, that read predates the thread's mark-read, so when it lands the row stays at 0.
 - `onResumed()`: the screen forwards every `ON_RESUME` via `LifecycleEventEffect`. The first call is skipped, because the construction load covers it. Each later call runs a silent re-read of the active search (or of the plain list): `isRefreshing` stays false and the list stays mounted. The re-read covers everything on screen: it starts at page 1 and follows the cursor until it holds at least as many rows as the retained `Loaded` list, or the list ends. It then replaces the retained list in one step, so no row keeps a preview, name or count from before the re-read. A load-more still in flight at that moment is dropped and issued again for the new cursor. A `NetworkError` or retryable `Error` result on any of its pages keeps the retained `Loaded` list: a background re-read never swaps content for the error state. At most one such read runs at a time (construction, pull-to-refresh, a search or a silent re-read): a resume or a pull while one is in flight is absorbed, so results never land out of order. A changed search is the one exception: it cancels the read in flight and starts its own (§ "The conversation list searches by person").
 
 The single `uiState` (`combine(_outcome, initialLoad, activeQuery).stateIn(...)` over the pure `conversationListUiState`) SHALL stay the only screen state. The local clear SHALL edit `_outcome` rather than add a flow.
@@ -417,9 +440,21 @@ The single `uiState` (`combine(_outcome, initialLoad, activeQuery).stateIn(...)`
 - **WHEN** the old load-more answers
 - **THEN** its rows are not appended AND the next page is requested for the new cursor
 
+#### Scenario: A load-more that lands during the silent re-read is covered by it
+
+- **GIVEN** page 1 loaded, a load-more in flight, and a silent re-read that has read its page 1
+- **WHEN** the load-more appends page 2 before the re-read lands
+- **THEN** the re-read also reads page 2 AND the list still holds both pages
+
+#### Scenario: A tapped row on a later page of the re-read stays cleared
+
+- **GIVEN** pages 1 and 2 loaded, and a silent re-read answered with the pre-tap counts
+- **WHEN** the user taps a row of page 2 while the re-read is in flight
+- **THEN** that row shows `unreadCount = 0` after the re-read lands
+
 #### Scenario: A new empty conversation is reachable after a return
 
-- **GIVEN** every page of the list loaded, so the retained cursor is `null`
+- **GIVEN** a list of exactly 50 conversations, all loaded, so the retained cursor is `null`
 - **WHEN** the user opens a conversation from "Pesan baru", sends nothing, and returns to the list
 - **THEN** the list holds the cursor of its last re-read page AND the new conversation appears when the rest is loaded
 

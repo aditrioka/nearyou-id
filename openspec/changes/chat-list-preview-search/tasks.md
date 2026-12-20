@@ -18,7 +18,7 @@
 ## 3. Mobile data layer
 
 - [ ] 3.1 `ConversationsApiClient`: `LastMessageDto`, `ConversationListItemDto.lastMessage = null`; `getConversations(query, cursor)`
-- [ ] 3.2 `HttpClientFactory`: mask the value of `q` in the debug request log; case in `HttpClientCoordinateMaskTest`
+- [ ] 3.2 `HttpClientFactory`: mask the value of `q` in the debug request log; case in `HttpClientCoordinateMaskTest` (the value is gone and `q=***` is there)
 - [ ] 3.3 `ConversationsFlow.loadPage(query, cursor)` replaces `loadFirstPage()`; repository and fakes follow
 
 ## 4. Mobile UI (design D3, D6–D9)
@@ -38,16 +38,17 @@
 
 - [ ] 5.1 `ConversationsApiClientTest`: `last_message` parsed and absent; first-page request without `q` and `cursor`; `q` and `cursor` sent when given
 - [ ] 5.2 `ConversationListUiStateTest`: every preview case, whitespace, time source, `NoMatches` against `Empty`, no UUID on the row
-- [ ] 5.3 `ConversationListViewModelTest`: one request after typing; search action; clear; superseded result; search during a silent re-read and during a pull (one indicator); typed and deleted within the wait; whitespace; re-read, refresh and load-more keep the query; append, end, failure and retry; refresh resets; silent re-read covers appended pages, refreshes a later row, keeps the list when a later page fails, re-issues a load-more in flight, takes the fresh cursor when every page was loaded; silent whole-list replace; the existing badge and resume scenarios
-- [ ] 5.4 `ConversationListScreenTest`: second line for each case with colour and weight; handle without time; masked row; search field and no-match copy; footer retry; new-message button; a row moved to the top is visible
+- [ ] 5.3 `ConversationListViewModelTest`: one request after typing; search action; clear; superseded result; search during a silent re-read and during a pull (one indicator); typed and deleted within the wait; whitespace; re-read, refresh and load-more keep the query; append, end, failure and retry; refresh resets; silent re-read covers appended pages, refreshes a later row, keeps the list when a later page fails, re-issues a load-more in flight, takes the fresh cursor when every page was loaded, covers a load-more that lands meanwhile, keeps a tapped later-page row cleared; a search drops a load-more and its footer; a resume during a search is absorbed; 60-character cap; de-duplication; silent whole-list replace; the existing badge and resume scenarios
+- [ ] 5.4 `ConversationListScreenTest`: second line for each case with colour and weight; handle without time; masked row; search field and no-match copy; footer retry; new-message button with its description; a row moved to the top is visible (a list longer than the screen, unclipped positions); the last row ends above the button; existing tests that read the old empty copy or the old time source follow
 - [ ] 5.5 `ConversationPickerViewModelTest` + `ConversationPickerScreenTest`: further page appended and pickable; failed page keeps rows
-- [ ] 5.6 `NewMessageViewModelTest` + `NewMessageScreenTest` (release-variant exclude in `mobile/app/build.gradle.kts`): list, empty, error and retry, missing own id, load-more, each create-or-return outcome, double tap
-- [ ] 5.7 Navigation test under the real `appEntryProvider`: button → `NewMessageRoute`; pick → thread above the list; `NewMessageRoute` saved-state round trip
+- [ ] 5.6 `NewMessageViewModelTest` + `NewMessageScreenTest` (release-variant exclude in `mobile/app/build.gradle.kts`): list, empty, error and retry, missing own id, load-more, not-found, pull-to-refresh, each create-or-return outcome, double tap, no user id on screen
+- [ ] 5.7 Navigation test under the real `appEntryProvider`: button → `NewMessageRoute`; pick → thread above the list. `NewMessageRoute` and `ConversationListRoute` round trip in commonTest `NavKeySerializationTest`. `PinToTopOnPrependSourceGuardTest` covers the conversation list
 - [ ] 5.8 `SearchScreenTest` stays green with the extracted field
+- [ ] 5.9 `iosTest`: one flow test each for the conversation list (preview, search) and "Pesan baru" (pick) on `startFlowTestKoin`
 
 ## 6. Gates and verification
 
-- [ ] 6.1 `./gradlew ktlintCheck :mobile:app:ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest` on fresh containers (PG 54314, Redis 63814), `--no-daemon`, in the hub's Gradle turn
+- [ ] 6.1 `./gradlew ktlintCheck :mobile:app:ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest :mobile:app:testStagingDebugUnitTest` on fresh containers (PG 54314, Redis 63814), `--no-daemon`, in the hub's Gradle turn
 - [ ] 6.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64`
 - [ ] 6.3 Local end-to-end check with two test accounts against Ktor 8114, on Android and iOS: preview (partner, own, redacted, shared post), search, paging past 50, new message, an empty conversation absent for the other person; before and after next to the mockup frame; evidence stays out of git
 - [ ] 6.4 Review: four lenses (shadow-ban, block and redaction read path), at most two at a time; tally in the PR body
