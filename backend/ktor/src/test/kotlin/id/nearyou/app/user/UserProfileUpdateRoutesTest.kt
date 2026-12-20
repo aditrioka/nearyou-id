@@ -514,6 +514,20 @@ class UserProfileUpdateRoutesTest : StringSpec({
         }
     }
 
+    "the length guard runs before the reserved-name check" {
+        val (uid, jwt) = seedUser(displayName = "Raka", bio = "lama")
+        try {
+            withApp {
+                val resp = patchProfile(jwt, """{"displayName":"Admin ${"x".repeat(50)}","bio":"baru"}""")
+                resp.status shouldBe HttpStatusCode.BadRequest
+                obj(resp.bodyAsText()).errorCode() shouldBe "content_too_long"
+            }
+            row(uid) shouldBe Row("Raka", "lama")
+        } finally {
+            cleanup(uid)
+        }
+    }
+
     "a user who already has a reserved name can still change the bio, but not move to another reserved name" {
         val (uid, jwt) = seedUser(displayName = "Admin Toko", bio = null)
         try {

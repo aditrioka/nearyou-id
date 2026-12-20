@@ -44,14 +44,27 @@ class ReservedDisplayNamesTest : StringSpec({
             "A\u0336d\u0336m\u0336i\u0336n\u0336",
             "\u1D00\u1D05\u1D0D\u026A\u0274",
             "Ad\u200Dmin",
+            "\u0251dmin",
+            // Enclosed letters, and a decoration in a script without Latin, Greek or Cyrillic letters.
+            "\uD83C\uDD50\uD83C\uDD53\uD83C\uDD5C\uD83C\uDD58\uD83C\uDD5D",
+            "\uD83C\uDD70\uD83C\uDD73\uD83C\uDD7C\uD83C\uDD78\uD83C\uDD7D",
+            "\u30C4Admin\u30C4",
+            "\u4E97Admin\u4E97",
+            "Akun Dihapus\u30C4",
+            "Admins",
+            "Superadmin",
+            "Super Admin",
             "Administrator",
             "Moderator",
+            "Moderators",
+            "Tim Moderasi",
             "M0derator",
             "Staf",
             "Staff",
             "\$taff Keuangan",
             "Customer Service",
             "CustomerCare",
+            "Customer Support",
             // The deleted-account label.
             "Akun Dihapus",
             "AKUN  DIHAPUS",
@@ -65,12 +78,17 @@ class ReservedDisplayNamesTest : StringSpec({
             "o f f i c i a l",
             "Official \u2705",
             "Official Account",
+            "Official Team",
+            "Akun Official",
+            "Tim Official",
             "Akun Resmi",
             "Tim Resmi",
             "Support",
             "Support 24",
             "Tim Support",
             "Support Team",
+            "Team Support",
+            "SupportTim Support",
             "S.u.p.p.o.r.t",
             "Official Support Team",
             "Layanan Pelanggan",
@@ -78,6 +96,7 @@ class ReservedDisplayNamesTest : StringSpec({
             "Help Desk",
             "System",
             "Sistem",
+            "Akun Sistem",
         )
 
     val allowed =
@@ -114,6 +133,7 @@ class ReservedDisplayNamesTest : StringSpec({
             "Adminto",
             "Badminton Lover",
             "Moderat",
+            "Moderasi Beragama",
             "Stafford",
             "Staffan",
             "Mustafa",
@@ -124,6 +144,8 @@ class ReservedDisplayNamesTest : StringSpec({
             // General words next to a real name, and given names.
             "Raka Official",
             "Toko Kue Official",
+            "Tim Official Persija",
+            "Team Rocket",
             "Resmi",
             "Resmi Wulandari",
             "Sri Resmi",
@@ -170,6 +192,10 @@ class ReservedDisplayNamesTest : StringSpec({
 
     "hostile 50-character input is checked in bounded time" {
         listOf(
+            "$".repeat(12) + "!".repeat(12) + "$".repeat(12) + "+".repeat(14),
+            "0ff" + "!|".repeat(9) + "c" + "!|".repeat(5) + "@" + "!|".repeat(8) + "x",
+            "$".repeat(16) + "+".repeat(16) + "@".repeat(17) + "x",
+            "00f" + "|".repeat(12) + "c!||||!!!|@@@@@@!+!|@|||!|!++c!!|$!",
             "@".repeat(50),
             "!".repeat(50),
             "!@".repeat(25),
@@ -181,7 +207,9 @@ class ReservedDisplayNamesTest : StringSpec({
             "support" + "+".repeat(42) + "x",
             "${"system".repeat(8)}x",
         ).forEach { name ->
-            withClue(name) { measureTime { ReservedDisplayNames.isReserved(name) }.inWholeMilliseconds shouldBeLessThan 1_000L }
+            // The fastest of three, so a pause of a busy machine does not count.
+            val millis = (1..3).minOf { measureTime { ReservedDisplayNames.isReserved(name) }.inWholeMilliseconds }
+            withClue(name) { millis shouldBeLessThan 200L }
         }
     }
 

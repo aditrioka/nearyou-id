@@ -33,13 +33,15 @@
 
 "Resmi" and "Tim" alone are not in the list: both are given names. Only fixed phrases such as "akun resmi" and "tim support" are.
 
-### D3: One pattern per word, built from look-alike classes
+### D3: One pass per name, with look-alikes per letter
 
-The name is first brought into `KeywordMatcher.normalizeForMatch` form (invisible characters removed, NFKC, lowercase), and then loses its combining marks (NFD). Each list word becomes a regular expression: every letter is a character class of that letter and its look-alikes, may repeat, and may be followed by characters that are neither letters nor digits.
+The name is first brought into `KeywordMatcher.normalizeForMatch` form (invisible characters removed, NFKC, lowercase). Then it loses its combining marks (NFD), and enclosed letters (U+1F150, U+1F170), which NFKC leaves as symbols, become a-z. After that the name is read once, character by character. For every list word the code keeps which of its letters can just have been read. A letter accepts itself and its look-alikes and may repeat, and any character that is neither a letter nor a digit may stand between two letters.
 
-Rejected: mapping the name's characters to letters first and then comparing words. A character can stand for two letters (`1` for i or l) or be plain punctuation ("Admin!"), so a fixed mapping needs several passes. The class form covers both readings at once. Rejected: ICU's confusables (`SpoofChecker`), which is a large new dependency for a short list.
+The name check runs in one pass with bounded time, and the length guard runs before it, so its input is always short. A test pins the time. Rejected: one regular expression per word, because its time is not bounded.
 
-A word's right edge is "no letter follows, also not after digits": "Admin123" is the staff word with a number, while a longer word written with digits inside is not. The list words share few look-alikes between neighbouring letters and the input has at most 50 code points, so backtracking stays bounded. A test pins the time for hostile input.
+Rejected: mapping the name's characters to letters first and then comparing words. A character can stand for two letters (`1` for i or l) or be plain punctuation ("Admin!"), so a fixed mapping needs several passes. Rejected: ICU's confusables (`SpoofChecker`), which is a large new dependency for a short list.
+
+A word's right edge is "no letter follows, also not after digits": "Admin123" is the staff word with a number, while a longer word written with digits inside is not. Only Latin, Greek and Cyrillic letters make a word longer. A letter of another script next to a Latin word is decoration, as in many nicknames.
 
 ### D4: Keeping your own name is always allowed
 
@@ -68,5 +70,5 @@ An older app maps any unknown `400` code to `Invalid`. It shows "Nama tampilan a
 ## Risks / Trade-offs
 
 - **A shop or a group admin cannot use "Admin Toko Berkah".** Accepted by default, because such a name in a chat request can pass for our staff. Moving a word to the third group is a one-line change.
-- **The look-alike table is small.** Rare scripts and misspellings pass. Reports and account actions cover those, as they do today.
+- **The look-alike table is small.** It covers common look-alikes; reports and account actions handle the rest, as they do today.
 - **Names that exist already stay.** There are only test accounts before launch.

@@ -5,16 +5,16 @@
 After length-guarding and before keyword moderation, the service SHALL compare the normalized `displayName` with a reserved list kept in one place in code (`ReservedDisplayNames`). The list SHALL have three groups:
 
 - **Brand** (`nearyou`, `nearyouid`): the name is reserved when a brand word appears anywhere in it, also glued to other letters, or as a whole word whose letters have gaps between them.
-- **Staff words and the deleted-account placeholder** (`admin`, `administrator`, `moderator`, `staf`, `customer service`, `customer care`, `akun dihapus`, `deleted user`, `deleted account`): the name is reserved when it contains one as a whole word. A longer word that only contains a list word SHALL NOT match.
-- **General words** (`official`, `official account`, `akun resmi`, `tim resmi`, `support`, `tim support`, `support team`, `layanan pelanggan`, `pusat bantuan`, `help desk`, `system`, `sistem`): the name is reserved only when all its letters belong to reserved words of any group.
+- **Staff words and the deleted-account placeholder** (`admin`, `admins`, `superadmin`, `administrator`, `moderator`, `moderators`, `tim moderasi`, `staf`, `customer service`, `customer care`, `customer support`, `akun dihapus`, `deleted user`, `deleted account`): the name is reserved when it contains one as a whole word. A longer word that only contains a list word SHALL NOT match. A word becomes longer by a Latin, Greek or Cyrillic letter next to it, also with digits between the word and a letter that follows; a letter of another script next to it is decoration.
+- **General words** (`official`, `official account`, `official team`, `akun official`, `tim official`, `akun resmi`, `tim resmi`, `support`, `tim support`, `team support`, `support team`, `layanan pelanggan`, `pusat bantuan`, `help desk`, `system`, `sistem`, `akun sistem`): the name is reserved only when all its letters belong to reserved words of any group.
 
-The comparison SHALL ignore letter case, Unicode compatibility variants, combining marks, invisible characters, characters other than letters and digits between the letters of a word, repeated letters, and digits next to a word, and SHALL treat a fixed set of look-alike characters (digits, symbols, and Cyrillic, Greek and small-capital letters) as the letter they resemble.
+The comparison SHALL ignore letter case, Unicode compatibility variants, enclosed letters, combining marks, invisible characters, characters other than letters and digits between the letters of a word, repeated letters, and digits at the edge of a word, and SHALL treat a fixed set of look-alike characters (digits, symbols, and Cyrillic, Greek and small-capital letters) as the letter they resemble.
 
 A reserved name SHALL reject the whole save with `400` and `{ "error": { "code": "display_name_reserved" } }` plus a Bahasa message, and SHALL write nothing. The rejection counts as a failed save (§ "Failed saves are rate-limited so moderation cannot be probed"). A name equal to the caller's stored `display_name` SHALL NOT be rejected by this check, so a user who already has such a name can still change the bio. The check SHALL apply to the display name only, never to the bio. Existing names SHALL NOT be changed. The list has no admin surface and is separate from `reserved_usernames`.
 
 #### Scenario: Names that imitate the brand, staff or the placeholder are reserved
 
-- **WHEN** the check runs on "NearYou Official", "N3arYou Offic1al", "TeamNearYou", "Near You ID", "Admin NearYou", "a d m i n", "Admin123", "Ádmin", "Moderator", "Staff", "Customer Service", "Akun Dihapus", "AKUN  DIHAPUS", "Official", "Akun Resmi" and "Tim Support"
+- **WHEN** the check runs on "NearYou Official", "N3arYou Offic1al", "TeamNearYou", "Near You ID", "Admin NearYou", "a d m i n", "Admin123", "Ádmin", "Moderator", "Staff", "Customer Service", "Akun Dihapus", "AKUN  DIHAPUS", "Official", "Akun Resmi", "Tim Support", "Tim Moderasi", "Adminツ" and "🅐🅓🅜🅘🅝"
 - **THEN** every one of them is reserved
 
 #### Scenario: Ordinary names and words are not reserved

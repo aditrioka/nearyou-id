@@ -9,12 +9,13 @@ import java.util.UUID
 import javax.sql.DataSource
 
 /**
- * Own-row write of `users.display_name` + `users.bio` for the `profile-edit` capability.
+ * Own-row write of `users.display_name` + `users.bio`, and the read of the stored name, for the `profile-edit`
+ * capability.
  *
  * The `id` is always the verified JWT `sub` (the route takes no `user_id` parameter), so the
- * write is scoped to the caller's row. Neither column is `username` nor a privacy flag, so no
+ * statements are scoped to the caller's row. Neither column is `username` nor a privacy flag, so no
  * `@allow-*-write` annotation applies; the shadow-ban / block read rules match `FROM` / `JOIN`,
- * not `UPDATE`.
+ * not `UPDATE`, and the read states its exemption on [SQL_STORED_NAME].
  *
  * `deleted_at IS NULL` keeps a save that races the hard-delete worker from writing the name and bio back
  * onto a tombstoned row: the worker holds the row lock through its cascade, and READ COMMITTED re-checks
