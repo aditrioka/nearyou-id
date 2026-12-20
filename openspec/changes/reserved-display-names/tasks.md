@@ -16,8 +16,8 @@
 
 ## 4. Tests (one per spec'd scenario)
 
-- [x] 4.1 `ReservedDisplayNamesTest`: the table of names that must fail, the table of names that must pass, the time bound, and every word combination of the signup word list.
-- [x] 4.2 `UserProfileUpdateRoutesTest`: own code and no write; invisible characters; bio-only edit with a reserved stored name, then a new reserved name; reserved words in the bio; a reserved name spends a slot; a read fault does not.
+- [x] 4.1 `ReservedDisplayNamesTest`: the table of names that must fail, the table of names that must pass, every look-alike, the time bound, and every word combination of the signup word list.
+- [x] 4.2 `UserProfileUpdateRoutesTest`: own code and no write; the order against the length guard and moderation; invisible characters; bio-only edit with a reserved stored name, then a new reserved name; reserved words in the bio; a reserved name spends a slot; a read fault does not.
 - [x] 4.3 `SignupFlowTest`: display name equals username, also with an extra `display_name` key in the body.
 - [x] 4.4 `ProfileEditRepositoryTest`, `EditProfileViewModelTest` and `EditProfileScreenTest`: the new outcome, the message, the field error state, and both cleared on edit.
 

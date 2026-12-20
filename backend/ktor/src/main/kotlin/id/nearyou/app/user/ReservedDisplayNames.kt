@@ -143,7 +143,7 @@ internal object ReservedDisplayNames {
         }
     }
 
-    /** "Admin123" is the word and "Staf4n" is a longer one: the word goes on when a letter follows, also after digits. */
+    /** Whether the word goes on after [index]: a letter follows, directly or after digits. */
     private fun goesOnAfter(
         name: IntArray,
         index: Int,

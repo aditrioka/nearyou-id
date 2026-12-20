@@ -14,7 +14,7 @@
 
 **Non-Goals**
 - A verified badge, an admin editor for the list, or a migration.
-- Renaming existing accounts, or fuzzy matching of misspelled names. A profile that still imitates us is handled through reports, as today.
+- Renaming existing accounts. A profile that still imitates us is handled through reports, as today.
 - Any change to the bio, to keyword moderation or to the failed-save limit.
 
 ## Decisions
@@ -57,9 +57,9 @@ The seam maps `400` with the new code to `ProfileEditOutcome.NameReserved`, whic
 
 An older app maps any unknown `400` code to `Invalid`. It shows "Nama tampilan atau bio tidak valid. Periksa panjangnya, lalu coba lagi." and keeps the typed text. That is the wrong hint but not a broken state, and there is no released app yet.
 
-### D7: Signup cannot produce a reserved name
+### D7: Signup takes no name and its words never form a reserved one
 
-`SignupRequest` carries no name and the provider token's name claim is not read. `UsernameGenerator` stores the generated username as the display name. Its `displayNameOverride` input has no caller and is removed. A test runs the check over every adjective, noun and modifier combination, so a later change to either list fails the build instead of reaching a user. Signup does not call the check, so it can never fail because of it.
+`SignupRequest` carries no name and the provider token's name claim is not read. `UsernameGenerator` stores the generated username as the display name. Its `displayNameOverride` input has no caller and is removed. A test runs the check over every adjective, noun and modifier combination, so a later change to either list fails the build instead of reaching a user. The random hexadecimal suffix of the last-resort username is not covered; a match there has no effect, because signup does not call the check and a stored name is exempt. Signup can never fail because of the check.
 
 ### Standards conformance
 

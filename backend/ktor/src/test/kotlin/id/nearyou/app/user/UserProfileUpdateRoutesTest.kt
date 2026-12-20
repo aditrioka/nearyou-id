@@ -514,13 +514,18 @@ class UserProfileUpdateRoutesTest : StringSpec({
         }
     }
 
-    "the length guard runs before the reserved-name check" {
+    "the reserved-name check runs after the length guard and before moderation" {
         val (uid, jwt) = seedUser(displayName = "Raka", bio = "lama")
         try {
             withApp {
-                val resp = patchProfile(jwt, """{"displayName":"Admin ${"x".repeat(50)}","bio":"baru"}""")
-                resp.status shouldBe HttpStatusCode.BadRequest
-                obj(resp.bodyAsText()).errorCode() shouldBe "content_too_long"
+                listOf(
+                    "Admin ${"x".repeat(50)}" to "content_too_long",
+                    "Admin kasar" to "display_name_reserved",
+                ).forEach { (name, code) ->
+                    val resp = patchProfile(jwt, """{"displayName":"$name","bio":"baru"}""")
+                    resp.status shouldBe HttpStatusCode.BadRequest
+                    obj(resp.bodyAsText()).errorCode() shouldBe code
+                }
             }
             row(uid) shouldBe Row("Raka", "lama")
         } finally {

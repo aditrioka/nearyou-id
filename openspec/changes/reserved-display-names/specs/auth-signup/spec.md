@@ -2,12 +2,12 @@
 
 ### Requirement: The signup display name is the generated username
 
-Signup SHALL store the generated username (at most its first 50 characters) as `users.display_name`. It SHALL NOT take a display name from the request body or from the provider's id token. Signup SHALL NOT run the reserved-display-name check (`profile-edit` § "Reserved display names are rejected"), so that check can never make a signup fail. No combination of the username generator's words SHALL match the reserved display names.
+Signup SHALL store the generated username (at most its first 50 characters) as `users.display_name`. It SHALL NOT take a display name from the request body or from the provider's id token. Signup SHALL NOT run the reserved-display-name check (`profile-edit` § "Reserved display names are rejected"), so that check can never make a signup fail. No combination of the username generator's words SHALL match the reserved display names. The random hexadecimal suffix of the last-resort username is outside this rule: an accidental match there has no effect, because signup does not run the check and a stored name is exempt from it.
 
 #### Scenario: A new account's display name equals its username
 
 - **WHEN** a signup succeeds
-- **THEN** the new row's `display_name` equals its `username`
+- **THEN** the new row's `display_name` equals the first 50 characters of its `username`
 
 #### Scenario: A name in the request or the token is ignored
 
@@ -17,5 +17,5 @@ Signup SHALL store the generated username (at most its first 50 characters) as `
 
 #### Scenario: No generated name is reserved
 
-- **WHEN** the reserved-display-name check runs over every adjective, noun and modifier combination of the shipped word list, with and without a five-digit suffix
+- **WHEN** the reserved-display-name check runs over every adjective and noun pair of the shipped word list, alone, with every modifier, and with a five-digit suffix
 - **THEN** none of them is reserved

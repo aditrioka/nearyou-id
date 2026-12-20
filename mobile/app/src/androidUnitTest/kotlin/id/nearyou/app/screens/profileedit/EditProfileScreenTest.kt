@@ -251,6 +251,9 @@ class EditProfileScreenTest {
             onNodeWithTag(EDIT_PROFILE_ERROR_TAG).assertTextContains(message)
             onNodeWithTag(EDIT_PROFILE_NAME_FIELD_TAG).assertTextContains("si nama")
             onNodeWithTag(EDIT_PROFILE_BIO_FIELD_TAG).assertTextContains("bio baru")
+            // Only a reserved name is a problem of the name field itself.
+            val nameMarked = SemanticsMatcher.keyIsDefined(SemanticsProperties.Error)
+            onNodeWithTag(EDIT_PROFILE_NAME_FIELD_TAG).assert(if (outcome == ProfileEditOutcome.NameReserved) nameMarked else !nameMarked)
             assertEquals(0, saved, "a failed save never closes the screen")
         }
     }

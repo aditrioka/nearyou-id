@@ -17,6 +17,7 @@ class ReservedDisplayNamesTest : StringSpec({
             "NearYouID",
             "nearyou.id",
             "Near You ID",
+            "Near You Indonesia",
             "Near YouID",
             "NearYou Official",
             "N3arYou Offic1al",
@@ -40,6 +41,7 @@ class ReservedDisplayNamesTest : StringSpec({
             "Addmin",
             "Admin123",
             "admin_01",
+            "2admin",
             "\u00C1dmin",
             "A\u0336d\u0336m\u0336i\u0336n\u0336",
             "\u1D00\u1D05\u1D0D\u026A\u0274",
@@ -48,6 +50,7 @@ class ReservedDisplayNamesTest : StringSpec({
             // Enclosed letters, and a decoration in a script without Latin, Greek or Cyrillic letters.
             "\uD83C\uDD50\uD83C\uDD53\uD83C\uDD5C\uD83C\uDD58\uD83C\uDD5D",
             "\uD83C\uDD70\uD83C\uDD73\uD83C\uDD7C\uD83C\uDD78\uD83C\uDD7D",
+            "Admin\u30C4",
             "\u30C4Admin\u30C4",
             "\u4E97Admin\u4E97",
             "Akun Dihapus\u30C4",
@@ -75,6 +78,9 @@ class ReservedDisplayNamesTest : StringSpec({
             // General words: the whole name.
             "Official",
             "0fficial",
+            "Oficial",
+            "\u2705 Official",
+            "OfficialAdmin",
             "o f f i c i a l",
             "Official \u2705",
             "Official Account",
@@ -123,6 +129,8 @@ class ReservedDisplayNamesTest : StringSpec({
             "Mustafid",
             "Stafira",
             "Adminah",
+            "Admin\u0436",
+            "Admin\u03BB",
             "Ekosistem Laut",
             "Sistemik",
             "Modesta",
@@ -143,6 +151,7 @@ class ReservedDisplayNamesTest : StringSpec({
             "Sistematis",
             // General words next to a real name, and given names.
             "Raka Official",
+            "Official \u0623\u062D\u0645\u062F",
             "Toko Kue Official",
             "Tim Official Persija",
             "Team Rocket",
@@ -171,6 +180,36 @@ class ReservedDisplayNamesTest : StringSpec({
 
     "names that imitate the brand, staff or the deleted-account label are reserved" {
         reserved.filterNot { ReservedDisplayNames.isReserved(it) }.shouldBeEmpty()
+    }
+
+    "every look-alike passes for its letter" {
+        // A list word per letter, and the characters that must be read as that letter.
+        val cases =
+            listOf(
+                Triple('a', "admin", "4@\u0251\u0430\u03B1\u1D00"),
+                Triple('b', "pusat bantuan", "8\u0432\u03B2\u0299"),
+                Triple('c', "customer care", "\u0441\u1D04"),
+                Triple('d', "admin", "\u0501\u0111\u1D05"),
+                Triple('e', "moderator", "3\u0435\u0454\u03B5\u1D07"),
+                Triple('f', "staf", "\u0493\uA730"),
+                Triple('g', "layanan pelanggan", "9\u0261\u0262"),
+                Triple('h', "help desk", "\u043D\u04BB\u029C"),
+                Triple('i', "admin", "1l!|\u0456\u03B9\u0131\u026A"),
+                Triple('k', "help desk", "\u043A\u03BA\u1D0B"),
+                Triple('l', "layanan pelanggan", "1i!|\u04CF\u0142\u029F"),
+                Triple('m', "admin", "\u043C\u03BC\u1D0D"),
+                Triple('n', "admin", "\u043F\u0438\u03B7\u03BD\u0274"),
+                Triple('o', "moderator", "0\u043E\u03BF\u00F8\u1D0F"),
+                Triple('p', "pusat bantuan", "\u0440\u03C1\u1D18"),
+                Triple('r', "moderator", "\u0433\u044F\u0280"),
+                Triple('s', "staf", "5$\u0455\uA731"),
+                Triple('t', "staf", "7+\u0442\u03C4\u1D1B"),
+                Triple('u', "customer care", "\u03C5\u1D1C"),
+                Triple('v', "customer service", "\u03BD\u1D20"),
+                Triple('y', "system", "\u0443\u04AF\u03B3\u03C5\u028F"),
+            )
+        val names = cases.flatMap { (letter, word, lookAlikes) -> lookAlikes.map { word.replace(letter, it) } }
+        names.filterNot { ReservedDisplayNames.isReserved(it) }.shouldBeEmpty()
     }
 
     "ordinary names and words are not reserved" {
