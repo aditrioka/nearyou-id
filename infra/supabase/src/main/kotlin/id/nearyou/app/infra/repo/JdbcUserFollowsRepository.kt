@@ -28,6 +28,9 @@ import javax.sql.DataSource
  * protected-table pattern, so the list queries stay annotation-free; the
  * block-exclusion and constant-404 integration scenarios in `FollowEndpointsTest`
  * remain the behavioral guardrail, mirroring the stance `user-profile-read` documents.
+ *
+ * The data export's follow list (`DataExportGatherRepository.SQL_FOLLOWS`) copies the visibility
+ * and block rule of [listFollowers] / [listFollowing] (#668): change them together.
  */
 class JdbcUserFollowsRepository(
     private val dataSource: DataSource,
