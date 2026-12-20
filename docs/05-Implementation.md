@@ -343,7 +343,7 @@ CREATE INDEX username_history_user_idx ON username_history(user_id, changed_at D
 
 ### Coordinate Storage Policy + Posts Schema
 
-Posts carry 2 geography columns: `display_location` (fuzzed ≤500m via HMAC-derived jitter; Nearby query + distance render) and `actual_location` (admin analytics + moderation + reverse geocoding only). Mirrors V4 + V11/V13 column adds.
+Posts carry 2 geography columns: `display_location` (fuzzed ≤500m via HMAC-derived jitter; the source of a post's approximate position in Nearby) and `actual_location` (admin analytics + moderation + reverse geocoding only). Mirrors V4 + V11/V13 column adds.
 
 ```sql
 CREATE TABLE posts (
@@ -400,7 +400,7 @@ display_location = offset_by_bearing(actual_location, bearing_radians, distance_
 
 ### Query Rules (CI-lint-audited)
 
-- `ST_DWithin` Nearby filter + `ST_Distance` rendering use `display_location`.
+- The Nearby radius filter and distance use a post's approximate position: `display_location` on a 0.01° grid, a cell of about 1.1 km (`nearby-approximate-post-position`).
 - Admin moderation/analytics use `actual_location`.
 - Reverse geocoding `city_name` uses `actual_location` (500m jitter could cross admin boundaries).
 - 5km floor + 1km rounding applied after fuzzing, on the server, before `distanceM` is sent (`:shared:distance` tests).
@@ -418,7 +418,7 @@ fun render(distanceMeters: Double): String = "${(roundMeters(distanceMeters) / 1
 
 Rounding twice changes nothing, so a rounded distance renders the same text as the unrounded one.
 
-The input is an ALREADY-FUZZED distance (measured against `display_location`, never `actual_location`); fuzzing lives in `JitterEngine`, NOT the renderer, which never adds jitter (`openspec/specs/distance-rendering`). Order across the pipeline: fuzz first (crypto jitter) → measure against `display_location` → floor at 5km (UX/privacy) → round to nearest 1km (display). Examples: actual 4.5km → fuzz 4.8km → floor 5km → "5km" (fuzz doesn't leak); actual 7.4km → fuzz 7.3km → "7km"; actual 7.6km → fuzz 7.7km → "8km".
+The input is an ALREADY-FUZZED distance (measured to the post's approximate position, which comes from `display_location`, never `actual_location`); fuzzing lives in `JitterEngine`, NOT the renderer, which never adds jitter (`openspec/specs/distance-rendering`). Order across the pipeline: fuzz first (crypto jitter) → take the post's 0.01° cell (§ Query Rules) → measure → floor at 5km (UX/privacy) → round to nearest 1km (display). Examples: actual 4.5km → fuzz 4.8km → cell 4.4km → floor 5km → "5km" (fuzz doesn't leak); actual 7.4km → fuzz 7.3km → cell 6.9km → "7km"; actual 7.6km → fuzz 7.7km → cell 8.1km → "8km".
 
 **Hide Distance (Premium) is server-side field omission, NOT a renderer parameter** — the earlier `renderDistance(viewer, post, hideDistance)` sketch is superseded by the `hide-distance` capability. When the symmetric author-OR-viewer hide rule suppresses a post's distance for a viewer, the Nearby read path OMITS the `distanceM` field from the response (the renderer is simply not invoked for that post); `render` stays pure. See `openspec/specs/hide-distance` + `docs/01` § Hide Distance Mechanics.
 
@@ -884,7 +884,7 @@ SELECT p.id,
        p.author_username,
        p.author_display_name,
        p.content,
-       ST_Distance(p.display_location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) AS distance_m,
+       ST_Distance(<approximate position of p>, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) AS distance_m,   -- APPROXIMATE_LOCATION_SQL
        p.city_name,
        p.image_id,
        p.author_hides_distance,
@@ -901,7 +901,7 @@ SELECT p.id,
             FROM visible_posts p          -- auto-hide + soft-delete + author shadow-ban via the V28 view
             JOIN users u ON u.id = p.author_id   -- raw users: a tombstoned author renders 'Akun Dihapus'; shadow-ban-safe (visible_posts already excluded shadow-banned authors; account-deletion-tombstone)
            WHERE p.author_id <> :viewer_id               -- disjoint from the self arm (UNION ALL stays duplicate-free)
-             AND ST_DWithin(p.display_location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography, :radius_m)
+             AND <radius filter on p>                      -- WITHIN_RADIUS_SQL, below
              AND p.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = :viewer_id)
              AND p.author_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = :viewer_id)
              AND (NOT <effective private on u>                       -- effectivePrivateSql("u"), § Effective private
@@ -924,7 +924,7 @@ SELECT p.id,
             JOIN users u ON u.id = p.author_id
            WHERE p.author_id = :viewer_id
              AND p.deleted_at IS NULL
-             AND ST_DWithin(p.display_location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography, :radius_m)
+             AND <radius filter on p>                      -- WITHIN_RADIUS_SQL, below
              AND (p.created_at, p.id) < (:cursor_ts, :cursor_id)   -- omitted on the first page
            ORDER BY p.created_at DESC, p.id DESC
            LIMIT 31   -- per-arm top-N keeps posts_author_idx early-exit
@@ -941,6 +941,19 @@ SELECT p.id,
  ORDER BY p.created_at DESC, p.id DESC
  LIMIT 31;  -- page-size 30 + one probe row for next_cursor
 ```
+
+The two shared fragments (`nearby-approximate-post-position`):
+```sql
+-- APPROXIMATE_LOCATION_SQL: the post's cell, the only post position Nearby filters on and measures from
+ST_SnapToGrid(p.display_location::geometry, 0.01)::geography
+
+-- WITHIN_RADIUS_SQL: the box is for the index, the distance decides
+p.display_location && ST_Expand(ST_SetSRID(ST_MakePoint(:lng, :lat), 4326), (:radius_m + 800) / 108000.0)::geography
+AND ST_Distance(<approximate position of p>, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) <= :radius_m
+```
+The box is always larger than the radius needs, so it never drops a row: rounding moves a point by at most 785 m, and a degree is never shorter than 108 km up to 12° of latitude. It is not `ST_DWithin`, because PostGIS estimates far too few rows for that on geography, and the planner can then pick a slow plan in a busy area (#717). The good estimate needs the bound values at planning time, so it depends on `prepareThreshold=0` in `DataSourceFactory`. Measure Nearby again before changing either.
+
+The driver stops this query after 5 seconds (`QUERY_TIMEOUT_SECONDS`), and the request then gives the normal `internal_error`. Why the limit exists: `07-Operations.md` § Log settings for the Nearby request position.
 
 **Following** — mirrors `infra/supabase/src/main/kotlin/id/nearyou/app/infra/repo/JdbcPostsFollowingRepository.kt`. Update both when changing the canonical query shape (refreshed 2026-06-10, audit finding 02-M3; author-identity join added by `mobile-timeline-card-redesign`). **Deliberately NO own-content self arm here** (`shadow-ban-feed-self-visibility`): self-follow is impossible (V6 `follows_no_self_follow` CHECK + app-layer 400 `cannot_follow_self`), so own posts never appear in Following for ANY user — adding the Nearby/Global self arm would invert the shadow-ban oracle (a banned user would see own posts where a normal user sees none). Pinned by the `following-timeline` spec requirement "Following carries NO own-content self-arm (deliberate)". No private gate either: every listed author is followed, and a follow is what lifts the gate.
 ```sql
@@ -1719,7 +1732,7 @@ Stored under `ClientIpAttributeKey` (`AttributeKey<String>("ClientIp")`); consum
 
 ### Spatial Queries
 
-- PostGIS `ST_DWithin` for radius filtering (uses `display_location`); `ST_Contains` for reverse geocoding `city_name` (uses `actual_location`).
+- Radius filtering uses a box on `display_location` for the index and `ST_Distance` to the approximate position (§ Composite Indexes + Block-Aware Query Patterns, Nearby); `ST_Contains` for reverse geocoding `city_name` (uses `actual_location`).
 - GIST index on geometry columns (posts has dual: display + actual, plus `admin_regions`).
 - Cursor-based pagination + composite `(created_at, id)` index avoids OFFSET scan.
 - Exclude soft-deleted + shadow-banned + blocked + auto-hidden users/posts via `visible_posts` view + `is_auto_hidden` flag + block subquery.

@@ -128,7 +128,7 @@ During the 72h window the user is **still effectively private** via app-layer sh
 
 ### Coordinate Storage Policy (Anti-Triangulation)
 
-Posts carry 2 geography columns: `display_location` (fuzzed; Nearby filter and distance) and `actual_location` (precise — admin/moderation/reverse-geocoding). Fuzz is deterministic per `post_id`, non-reversible without the server secret, distributed 50-500m along bearing 0-2π uniform (the 50 m floor is load-bearing — it prevents near-zero offsets that would leak `actual_location`; canonical envelope in `openspec/specs/coordinate-jitter/spec.md`).
+Posts carry 2 geography columns: `display_location` (fuzzed; Nearby derives a post's approximate position from it for the filter and the distance) and `actual_location` (precise — admin/moderation/reverse-geocoding). Fuzz is deterministic per `post_id`, non-reversible without the server secret, distributed 50-500m along bearing 0-2π uniform (the 50 m floor is load-bearing — it prevents near-zero offsets that would leak `actual_location`; canonical envelope in `openspec/specs/coordinate-jitter/spec.md`).
 
 > HMAC-based jitter algorithm, query rules, GIST index policy: `05-Implementation.md`.
 
@@ -202,7 +202,7 @@ Runs once at post creation; result stored as `city_name`.
 ### Shared Timeline Mechanics
 
 - Cursor-based pagination, 20-50 posts/page; **cursor format**: base64-encoded `{created_at_microsec}:{post_id}` tuple, stable secondary sort by `post_id`
-- PostGIS `ST_DWithin` + GIST index on `display_location` (Nearby only; Global and Following skip the spatial filter)
+- PostGIS radius filter + GIST index on `display_location` (Nearby only; Global and Following skip the spatial filter). Nearby filters and measures from a post's approximate position, a cell of about 1.1 km
 - Private profiles: Nearby and Global leave out a private author's posts unless the viewer follows them (§ Privacy Tiers); the page is filled with the next posts, so it is not shorter
 - Scroll limit: two layers, soft per-session + hard rolling per-hour (Business Model, `01-Business.md`)
 

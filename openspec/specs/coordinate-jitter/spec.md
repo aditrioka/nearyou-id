@@ -70,7 +70,7 @@ No behavior of `JitterEngine` or `JITTER_SECRET` resolution changes in this capa
 
 #### Scenario: actual_location absent from nearby response
 - **WHEN** an end-to-end test issues `GET /api/v1/timeline/nearby` for a known viewer + known posts AND inspects the JSON response
-- **THEN** no field name is `actual_location` AND no value matches the post's known `actual_location` lat/lng (the only location data are `city_name` and the rounded `distanceM`, which is measured from `display_location`)
+- **THEN** no field name is `actual_location` AND no value matches the post's known `actual_location` lat/lng (the only location data are `city_name` and the rounded `distanceM`, which is measured to a position derived from `display_location`)
 
 #### Scenario: Phase 2 audit precondition documented
 - **WHEN** reading `docs/08-Roadmap-Risk.md` Phase 2 item 15 after this change archives
@@ -164,7 +164,7 @@ The `posts_set_city_tg` BEFORE INSERT trigger (see `region-polygons` capability)
 2. **Write-path only** — the trigger fires on INSERT, not on SELECT. Read paths still MUST NOT touch `actual_location` in any non-admin code.
 3. **No client-facing projection** — the trigger writes `city_name` (a string) and `city_match_type` (a short provenance tag: `'strict'` / `'buffered_10m'` / `'fuzzy_match'` / NULL). Neither value reveals coordinates. No `actual_location`-derived latitude, longitude, or geometry representation is stored outside `posts.actual_location` itself. `city_match_type` is admin/internal only and is never projected into client-facing responses.
 
-Read paths that surface posts to clients (Nearby, Following, Global timelines, post-detail endpoints) SHALL NOT return coordinates, and the Nearby distance and radius filter MUST continue to use `display_location` (the fuzzed coordinate). The existence of the trigger MUST NOT be interpreted as a broadening of the read-path rule.
+Read paths that surface posts to clients (Nearby, Following, Global timelines, post-detail endpoints) SHALL NOT return coordinates, and the Nearby distance and radius filter MUST use only `display_location` (the fuzzed coordinate) or a position derived from it (`nearby-timeline`). The existence of the trigger MUST NOT be interpreted as a broadening of the read-path rule.
 
 #### Scenario: Trigger body uses NEW.actual_location
 - **WHEN** reading the function definition of `posts_set_city_fn` via `pg_get_functiondef`

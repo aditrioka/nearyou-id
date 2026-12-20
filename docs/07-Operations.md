@@ -231,6 +231,45 @@ Staging runs on free tiers that go idle: Supabase Free pauses a project after 7 
 
 ---
 
+### Log settings for the Nearby request position
+
+`GET /api/v1/timeline/nearby` carries the caller's position in its URL. The position is request-only (`06-Security-Privacy.md` § Retention Policy), so every environment needs these three steps before its first user request.
+
+**1. Cloud Run request log.** The `_Default` log sink leaves this route out:
+
+```bash
+gcloud logging sinks update _Default --project=<project> \
+    --add-exclusion='name=nearby-request-urls,filter=resource.type="cloud_run_revision" AND log_id("run.googleapis.com/requests") AND httpRequest.requestUrl:"/api/v1/timeline/nearby"'
+```
+
+Check it a few minutes later: request Nearby and another route, then read the request log. Only the other route is there. Cloud Run metrics still count the Nearby requests. The exclusion covers new entries only; older ones leave with the log's normal retention.
+
+**2. Cloud Trace.** Cloud Run can create trace entries of its own, apart from the app's exporter. After the first Nearby requests, look in Cloud Trace for an entry that shows the query string. There should be none.
+
+**3. Postgres log.** Compare these settings. They can differ per role, so run this as `main_app`, or read the server values and check that `main_app` has no override (`pg_roles.rolconfig`, `pg_db_role_setting`):
+
+```sql
+SELECT name, setting, unit FROM pg_settings
+ WHERE name IN ('log_min_duration_statement', 'log_parameter_max_length_on_error', 'auto_explain.log_min_duration',
+                'log_statement', 'log_min_duration_sample', 'log_transaction_sample_rate');
+```
+
+| Setting | Staging (server value, no override for `main_app`) | Needed |
+|---|---|---|
+| `log_min_duration_statement` | `-1` (off) | Off, or above the limit of the Nearby query |
+| `log_parameter_max_length_on_error` | `0` | `0` |
+| `auto_explain.log_min_duration` | `10000` ms | Off, not loaded, or above the limit of the Nearby query |
+| `log_statement` | `ddl` | Any value except `all` |
+| `log_min_duration_sample` | `-1` (off) | `-1` (off), or above the limit of the Nearby query |
+| `log_transaction_sample_rate` | `0` (off) | `0` |
+
+The limit of the Nearby query is 5 seconds (`QUERY_TIMEOUT_SECONDS` in `JdbcPostsTimelineRepository`).
+
+- **Staging:** step 1 applied and checked on 2026-12-18. Steps 2 and 3 checked on 2026-12-20. Cloud Trace held no entries at all, so production has to repeat step 2.
+- **Production:** all three steps when the project is created.
+
+---
+
 ### Artifact Registry cleanup policy
 
 Every staging deploy pushes a new `nearyou-backend-staging` image to the `nearyou-backend` repository. With no cleanup policy the repository had grown to 19 GB by October 2026 (977 versions since April), well past the 0.5 GB free tier. [`dev/scripts/artifact-registry-cleanup-policy.json`](/dev/scripts/artifact-registry-cleanup-policy.json) keeps the 30 most recent versions and deletes anything older than a day outside them. Thirty versions is about ten deploys, because each push stores an image index plus two child manifests. Artifact Registry never deletes a child manifest while its index is kept, so a kept image stays pullable, and the last ten deploys stay available for rollback. Cleanup runs in the background about once a day.

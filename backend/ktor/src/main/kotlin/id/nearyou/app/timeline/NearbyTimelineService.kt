@@ -33,7 +33,7 @@ class NearbyTimelineService(
         cursor: Cursor?,
     ): NearbyPage {
         if (viewerLat !in LAT_MIN..LAT_MAX || viewerLng !in LNG_MIN..LNG_MAX) {
-            throw LocationOutOfBoundsException(viewerLat, viewerLng)
+            throw LocationOutOfBoundsException()
         }
         if (radiusMeters !in ALLOWED_RADII_M) {
             throw RadiusOutOfBoundsException(radiusMeters)
