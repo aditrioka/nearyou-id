@@ -11,7 +11,7 @@
 - [x] 2.4 Compare the new query with a plain reference query on a large synthetic data set: same rows, same order, first page and later pages, with custom and generic plans
 - [x] 2.4a Check locally, with the real query and driver and a low log threshold, that a finished slow query is logged with its values and a stopped one is not (D5)
 - [x] 2.4b `JdbcPostsTimelineRepository`: a limit of 5 seconds on the Nearby query; `NearbyTimelineServiceTest`: a query that reaches it gives the normal server error without the position, and the next request works (D5)
-- [ ] 2.5 Compare the timings of both queries with the #717 data set, with and without parallel workers, first page and later page, 20 km and 100 km (local, emulated image: a comparison only). Stop if the new one is not better
+- [x] 2.5 Compare the timings of both queries with the #717 data set, with and without parallel workers, first page and later page, 20 km and 100 km (local, emulated image: a comparison only). Stop if the new one is not better
 
 ## 3. Trace exception
 
@@ -35,4 +35,4 @@
 - [x] 6.2 Local gate on fresh containers (docs/13 §5), plus `:infra:supabase:test`, which that gate does not run
 - [x] 6.3 Local end-to-end check: the real Nearby response for posts in one cell from a build of `main` and a build of this branch (synthetic data)
 - [x] 6.4 Four-lens review and one regression scan; the review line is in the PR body
-- [ ] 6.5 Archive on the same PR, with the Purpose of `distance-rendering` updated by hand (a delta cannot change it); the hub merges after green CI
+- [x] 6.5 Archive on the same PR, with the Purpose of `distance-rendering` updated by hand (a delta cannot change it); merge after green CI
