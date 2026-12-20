@@ -158,7 +158,7 @@ fun ConversationListScreen(
                 onSubmit = viewModel::onSearchSubmit,
                 onClear = { viewModel.onSearchTextChange("") },
                 placeholder = stringResource(Res.string.chat_list_search_hint),
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
                 // Frame 2's search bar: a pill on surfaceContainerHigh, without the text field's underline.
                 shape = MaterialTheme.shapes.extraLarge,
                 colors =
@@ -228,7 +228,7 @@ private fun ConversationRows(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().testTag(CONVERSATION_LIST_TAG),
-        contentPadding = PaddingValues(top = 8.dp, bottom = NEW_MESSAGE_BUTTON_SPACE),
+        contentPadding = PaddingValues(bottom = NEW_MESSAGE_BUTTON_SPACE),
     ) {
         items(items = rows, key = { it.conversationId }, contentType = { "conversation" }) { row ->
             ConversationRowItem(row = row, rowTag = CONVERSATION_ROW_TAG, onOpen = { onOpenThread(row) }, clock = clock)
