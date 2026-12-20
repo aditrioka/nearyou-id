@@ -96,9 +96,9 @@ While a deletion is pending the `EXPIRATION` event sends no flip warning, becaus
 
 **Why extend the date and not add a condition to the rule:** the rule reads only the `users` row. A lookup in `deletion_requests` would add a subquery to every read, which is what made an earlier version of Nearby slow (`private-profile-timeline-gate` D3). **Why 30 days after the deletion date:** the worker runs daily and retries a failed row on the next run, so the window must outlast several failed runs.
 
-**Order of locks.** A request and a restore first write their own row (`deletion_requests`) and then update the `users` row **by id alone**, with the condition inside a `CASE`. The update therefore takes the row lock even when there is no window yet. A condition in the `WHERE` would match no row, take no lock, and miss an `EXPIRATION` that runs at the same time. The worker takes the two rows in the same order. The webhook writes the `users` row first and reads the pending request in a second statement, so whichever of the two commits last sees the other.
+**Order of locks.** A request and a restore first write their own row (`deletion_requests`), then lock the `users` row **by id alone**, and test the window only in the statement after that. The lock is therefore taken even when there is no window yet. An update with the condition in its `WHERE` would match no row, wait for nobody, and miss an `EXPIRATION` that runs at the same time. The worker takes the two rows in the same order. The webhook writes the `users` row first and reads the pending request in a second statement, so whichever of the two commits last sees the other.
 
-**Cost.** Someone can keep a private profile without paying by asking for deletion, and can repeat it: restore the account, then ask again within 72 hours. Forgetting once deletes the account for good. A guard that does not extend the window after a recent restore would stop this, but it would also publish the posts of someone who restores, changes their mind and asks again. The design accepts the cost and has no guard.
+**Cost.** An account whose Premium has ended stays private for as long as a deletion is pending, and restoring and asking again can be repeated every month. The operator accepted this on 2026-12-18 (option A, without a guard).
 
 ### D5. Accounts that were deleted before this change
 
@@ -142,4 +142,4 @@ No migration, secret or flag. The rule applies from the first request after the 
 
 ## Open Questions
 
-- D4 waits for the operator. D1 to D3 and D5 to D7 do not depend on it.
+None. The operator decided D4 on 2026-12-18.

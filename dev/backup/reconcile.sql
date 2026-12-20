@@ -62,6 +62,16 @@ UPDATE deletion_requests
    SET scheduled_hard_delete_at = GREATEST(scheduled_hard_delete_at, now() + INTERVAL '30 days')
  WHERE executed_at IS NULL AND cancelled_at IS NULL AND source <> 'apple_s2s_account_delete';
 
+-- A private profile stays private until that new date (PrivacyWindow.kt). A window that looks over moves too:
+-- the dump cannot tell whether the profile had become public, and private is the safe side.
+UPDATE users u
+   SET privacy_flip_scheduled_at = d.latest + INTERVAL '30 days'
+  FROM (SELECT user_id, max(scheduled_hard_delete_at) AS latest
+          FROM deletion_requests
+         WHERE executed_at IS NULL AND cancelled_at IS NULL
+         GROUP BY user_id) d
+ WHERE u.id = d.user_id AND u.deleted_at IS NULL AND u.privacy_flip_scheduled_at IS NOT NULL;
+
 INSERT INTO deletion_log (id, user_id, executed_at, source)
 SELECT id, user_id, executed_at, source FROM restored_deletion_log
 ON CONFLICT (id) DO NOTHING;

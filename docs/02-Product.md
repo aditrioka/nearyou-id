@@ -107,6 +107,8 @@ When a user with `private_profile_opt_in = TRUE` downgrades to Free (RevenueCat 
 
 During the 72h window the user is **still effectively private** via app-layer short-circuit (`privacy_flip_scheduled_at IS NOT NULL AND NOW() < privacy_flip_scheduled_at`) — the schema-level formula `private_profile_opt_in AND premium_status` resolves FALSE during the window, so the UX layer explicitly owns honouring the grace.
 
+**Pending account deletion** (operator decision on [#718](https://github.com/aditrioka/nearyou-id/issues/718)): the window does not run out while a deletion is pending. It is moved to 30 days after the planned deletion, and no `privacy_flip_warning` is sent. Restoring the account starts a fresh 72 hours with the usual warning. Turning the private profile off, or re-subscribing, clears the window as usual. The deletion then records whether the account was private, and its posts stay hidden if it was (`05-Implementation.md` § Effective private).
+
 > Worker SQL, cancellation logic, audit format: `05-Implementation.md` Privacy Flip Worker.
 
 ---

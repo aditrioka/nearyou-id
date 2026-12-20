@@ -656,7 +656,7 @@ CREATE INDEX notifications_user_all_idx
 | `account_action_applied` | Admin action on user | NULL | NULL | `{action_type, reason, suspended_until}` |
 | `data_export_ready` | Export worker finished | NULL | NULL | `{signed_url, expires_at}` |
 | `chat_message_redacted` | Admin redacted a message the user participates in | NULL | `message` | `{conversation_id}` |
-| `privacy_flip_warning` | Downgrade-to-Free with private profile, flip scheduled | NULL | NULL | `{privacy_flip_scheduled_at}` |
+| `privacy_flip_warning` | Downgrade-to-Free with private profile, flip scheduled (not while an account deletion is pending); or an account restored during the waiting period, whose 72h start again | NULL | NULL | `{privacy_flip_scheduled_at}` |
 | `username_release_scheduled` | Custom username change confirmed; old handle releases at `released_at` | NULL | NULL | `{old_username, released_at}` |
 | `apple_relay_email_changed` | Apple S2S `email-disabled`/`email-enabled` event | NULL | NULL | `{relay_enabled}` |
 | `appeal_decided` | Admin approved/rejected the user's appeal (V40) — **in-app only, no FCM** | NULL | `appeal` | `{decision}` (`approved`/`rejected`; never the free-text reason) |
@@ -704,6 +704,7 @@ CREATE UNIQUE INDEX deletion_requests_one_pending_grace_idx
 **Source semantics**: `user` / `admin` / `apple_s2s_consent_revoked` → `NOW() + 30 days`, 30-day cancellable grace. `apple_s2s_account_delete` → `NOW()`, no grace (Apple-required).
 
 - Cancellation sets `cancelled_at`; `apple_s2s_account_delete` rows cannot be cancelled.
+- **Privacy window**: while a request is pending, a running `privacy_flip_scheduled_at` is moved to `MAX(scheduled_hard_delete_at) + 30 days`, by the request or by the `EXPIRATION` event, whichever comes second. A cancellation that leaves no pending request cuts it to `NOW() + 72 hours` and writes a `privacy_flip_warning`. Lock order: `deletion_requests` first, then the `users` row by id alone, and only then the test of the window (`PrivacyWindow.kt`).
 - **Immediate-execution for `apple_s2s_account_delete`**: the Apple S2S handler inserts the row AND synchronously enqueues a one-shot tombstone+cascade job before responding to Apple. If the sync job fails, the daily worker backstops via `deletion_requests_immediate_idx`.
 - Daily hard-delete worker: scans `scheduled_hard_delete_at <= NOW() AND executed_at IS NULL AND cancelled_at IS NULL`, runs tombstone (which also records whether the account was private, § Effective private) + embedded-post snapshot author scrub (`chat_messages.embedded_post_author_id`, V38) + cascade + deletion-log write (copied to R2 after the commits), sets `executed_at = NOW()`.
 

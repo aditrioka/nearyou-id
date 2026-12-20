@@ -470,6 +470,7 @@ Code: [`dev/backup/`](../dev/backup/). Setup, drill, disaster recovery steps and
    - delete the cascade tables (tokens, follows, blocks, push tokens, notifications, login events)
    - put the entry back into deletion_log
    Pending deletion requests start their 30 days again: a cancellation made after the dump is lost.
+   The privacy window of those accounts moves with the new date.
    Then write one admin_actions_log row, action_type = restore_reconciliation
 5. Verify: no user in the log may still be live, or the transaction is rolled back.
 6. Only then serve traffic.

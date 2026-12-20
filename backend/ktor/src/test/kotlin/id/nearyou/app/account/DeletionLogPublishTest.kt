@@ -385,6 +385,55 @@ class BackupReconcileParityTest : StringSpec({
         }
     }
 
+    "reconcile.sql moves the privacy window of a deletion that starts again" {
+        TestDb.migratorConnection().use { conn ->
+            conn.autoCommit = false
+            try {
+                conn.run("CREATE TEMP TABLE restored_deletion_log (id uuid, user_id uuid, executed_at timestamptz, source text, private boolean)")
+
+                // (window in the backup, a pending request or not) to whether the window moves.
+                val people =
+                    listOf(
+                        Triple("NOW() + INTERVAL '40 days'", true, true), // extended to the old deletion date
+                        Triple("NOW() - INTERVAL '1 hour'", true, true), // looks over
+                        Triple("NULL", true, false),
+                        Triple("NOW() + INTERVAL '1 day'", false, false),
+                    ).map { (window, pending, moves) ->
+                        val id = conn.seedPeer()
+                        conn.run("UPDATE users SET private_profile_opt_in = TRUE, privacy_flip_scheduled_at = $window WHERE id = ?", id)
+                        if (pending) {
+                            conn.run(
+                                "INSERT INTO deletion_requests (user_id, scheduled_hard_delete_at, source) VALUES (?, NOW() + INTERVAL '10 days', 'user')",
+                                id,
+                            )
+                        }
+                        Triple(id, window, moves)
+                    }
+
+                fun window(id: UUID) =
+                    conn.one("SELECT privacy_flip_scheduled_at FROM users WHERE id = ?", id) { it.getTimestamp(1)?.toInstant() }
+                val before = people.associate { (id) -> id to window(id) }
+                conn.createStatement().use { it.execute(reconcileSql) }
+                people.forEach { (id, inBackup, moves) ->
+                    withClue("window in the backup: $inBackup") {
+                        if (moves) {
+                            conn.one(
+                                "SELECT u.privacy_flip_scheduled_at = d.scheduled_hard_delete_at + INTERVAL '30 days' " +
+                                    "AND d.scheduled_hard_delete_at = NOW() + INTERVAL '30 days' " +
+                                    "FROM users u JOIN deletion_requests d ON d.user_id = u.id WHERE u.id = ?",
+                                id,
+                            ) { it.getBoolean(1) } shouldBe true
+                        } else {
+                            window(id) shouldBe before[id]
+                        }
+                    }
+                }
+            } finally {
+                conn.rollback()
+            }
+        }
+    }
+
     "reconcile.sql leaves the same state as the worker" {
         val runtime = autoClose(TestDb.runtimePool())
         TestDb.migratorConnection().use { conn ->

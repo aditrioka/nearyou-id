@@ -509,7 +509,6 @@ fun Application.module() {
     // account-deletion-tombstone: user-facing request/cancel/status API. The daily hard-delete
     // worker (Cloud Scheduler → /internal/account-hard-delete-worker) is built below, after objectStore.
     val accountDeletionRepository = AccountDeletionRepository(dataSource, dbDispatchers.db)
-    val accountDeletionService = AccountDeletionService(accountDeletionRepository)
 
     // auth-login-anomaly-detection: periodic Cloud-Scheduler worker (→ /internal/login-anomaly-check)
     // flagging per-user login-source spread (> 5 distinct /24 subnets in 1h over login_events)
@@ -820,6 +819,7 @@ fun Application.module() {
             notificationDispatcher = composite.dispatcher
         }
     }
+    val accountDeletionService = AccountDeletionService(accountDeletionRepository, notificationEmitter, notificationDispatcher)
     val userFollowsRepository: UserFollowsRepository = JdbcUserFollowsRepository(dataSource)
     // followService is constructed AFTER the shared rateLimiter (below) so its
     // FollowRateLimiter rides the same Redis seam — see the social-graph wiring block.
