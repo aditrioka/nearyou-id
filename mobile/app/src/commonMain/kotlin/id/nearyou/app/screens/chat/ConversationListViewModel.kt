@@ -190,13 +190,17 @@ class ConversationListViewModel(
                     }
                 // A read replaced by a search ends here: the flags below already belong to its successor.
                 currentCoroutineContext().ensureActive()
+                val retained = _outcome.value as? ConversationListOutcome.Loaded
                 val keepRetained =
                     silent &&
-                        _outcome.value is ConversationListOutcome.Loaded &&
+                        retained != null &&
                         (result == ConversationListOutcome.NetworkError || result == ConversationListOutcome.Error)
                 if (!keepRetained) {
-                    // A further page still in flight was asked for with the replaced list's cursor: ask again.
-                    val repeatLoadMore = loadMoreController.isLoadingMore.value
+                    // Ask for the further page (again) when it was in flight or failed with the replaced list's cursor, or
+                    // when a list that was complete has one now: the scroll-end trigger has fired for these rows already.
+                    val wasComplete = silent && retained != null && retained.nextCursor == null
+                    val repeatLoadMore =
+                        wasComplete || loadMoreController.isLoadingMore.value || loadMoreController.loadMoreError.value
                     if (repeatLoadMore) loadMoreController.reset()
                     _outcome.value = if (result is ConversationListOutcome.Loaded) result.zeroed(clearedDuringLoad) else result
                     if (repeatLoadMore) loadMoreController.loadMore()
@@ -210,8 +214,9 @@ class ConversationListViewModel(
     /**
      * Page 1 of the active search. With [coverLoadedRows] it goes on until it holds as many rows as the list on screen
      * (re-counted per page: a further page may land meanwhile), so no row keeps a message a moderator removed since.
+     *
+     * ponytail: one request per loaded page, in sequence; ask for bigger pages if people scroll far in this list.
      */
-    // ponytail: one request per loaded page, in sequence; ask for bigger pages if people scroll far in this list.
     private suspend fun read(coverLoadedRows: Boolean): ConversationListOutcome {
         val query = activeQuery.value
         var read = flow.loadPage(query)
@@ -254,8 +259,7 @@ internal fun conversationsLoadMore(
 private fun ConversationListOutcome.Loaded.plusPage(
     items: List<ConversationListItemDto>,
     nextCursor: String?,
-): ConversationListOutcome.Loaded =
-    copy(conversations = (conversations + items).distinctBy { it.conversation.id }, nextCursor = nextCursor)
+): ConversationListOutcome.Loaded = copy(conversations = (conversations + items).distinctBy { it.conversation.id }, nextCursor = nextCursor)
 
 private fun ConversationListOutcome.Loaded.zeroed(conversationIds: Set<String>): ConversationListOutcome.Loaded =
     if (conversationIds.isEmpty()) {

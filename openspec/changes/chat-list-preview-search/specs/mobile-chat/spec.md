@@ -88,7 +88,7 @@ The share-to-chat picker reuses the same row composable and projection, so it sh
 - Starting a search SHALL cancel a list read in flight (any page of it), drop a load-more in flight with its retry footer, end a running pull-to-refresh indicator, and show the standard loading state until the result lands. Starting a search SHALL NOT show the pull-to-refresh indicator. A result of a superseded search SHALL never be shown.
 - Pull-to-refresh, the silent re-read and load-more SHALL use the active search.
 
-An empty search result SHALL render `stringResource(Res.string.chat_list_no_matches, query)` inside the pull-to-refresh scrollable, not the "no conversations yet" copy. The query text SHALL NOT be logged: the HTTP client's debug request log SHALL mask the value of a `q` query parameter, as it masks coordinates (`mobile-location` § "Coordinate query parameters are masked in HTTP-client logs").
+An empty search result SHALL render `stringResource(Res.string.chat_list_no_matches, query)` ("Tidak ada percakapan dengan '%1$s'. Coba nama atau username lain.") inside the pull-to-refresh scrollable, not the "no conversations yet" copy. The query text SHALL NOT be logged: the HTTP client's debug request log SHALL mask the value of a `q` query parameter, as it masks coordinates (`mobile-location` § "Coordinate query parameters are masked in HTTP-client logs").
 
 #### Scenario: The debug request log does not show the search text
 
@@ -209,14 +209,14 @@ The conversation list SHALL load every page of `GET /api/v1/conversations`, foll
 
 `ConversationListScreen` SHALL show an icon-only M3 `FloatingActionButton` (mockup frame 2, the `edit_square` glyph) with `contentDescription = stringResource(Res.string.chat_new_message)` ("Pesan baru"). Tapping it SHALL push `NewMessageRoute`.
 
-`NewMessageScreen` SHALL show a top bar titled `chat_new_message` with a back arrow, and the people the caller follows as shared `UserRow`s, newest follow first, read through the shipped `FollowListFlow` (`FollowListTab.Following`, the caller's own id from `SelfUserIdProvider`) and paged with the shared `LoadMoreController`. Loading, empty and error states SHALL be the shared list-state kit inside a pull-to-refresh container; the empty copy is `chat_new_message_empty`. A missing own id and a not-found read SHALL show the error state. It SHALL offer no search over other users: finding people the caller does not follow stays with `premium-search`.
+`NewMessageScreen` SHALL show a top bar titled `chat_new_message` with a back arrow, and the people the caller follows as shared `UserRow`s, newest follow first, read through the shipped `FollowListFlow` (`FollowListTab.Following`, the caller's own id from `SelfUserIdProvider`) and paged with the shared `LoadMoreController`. Loading, empty and error states SHALL be the shared list-state kit inside a pull-to-refresh container; the empty copy is `chat_new_message_empty` ("Kamu belum mengikuti siapa pun. Buka profil seseorang untuk mengikuti atau mengirim pesan."). A failed pull-to-refresh SHALL keep the loaded people. A missing own id and a not-found read SHALL show the error state. It SHALL offer no search over other users: finding people the caller does not follow stays with `premium-search`.
 
 Tapping a person SHALL call `ChatFlow.createOrReturn(userId)`:
-- `Ready` SHALL pop the screen and push `ChatThreadRoute` with the returned id and the row's display identity, so back from the thread returns to the Pesan list.
+- `Ready` SHALL pop the screen and push `ChatThreadRoute` with the returned id and the row's display identity, so back from the thread returns to the Pesan list. An answer that arrives after the user left the screen SHALL change nothing, and a second back tap SHALL NOT close the list.
 - Any other outcome SHALL show the snackbar copy the post card's send action uses for it (`timelineChatMessage`) and keep the screen open.
 - A tap while a call is in flight SHALL be ignored.
 
-`NewMessageViewModel` SHALL expose one `uiState` through `stateIn`, with the navigation target and the failure message as nullable one-shots cleared by a callback. A user id SHALL only be the call argument; it SHALL NOT be rendered, logged or put in a route.
+`NewMessageViewModel` SHALL expose one `uiState` through `stateIn`, with the navigation target and the failure message as nullable one-shots cleared by a callback. A user id SHALL only be the call argument and the list key; it SHALL NOT be rendered, logged or put in a route.
 
 #### Scenario: The button opens the list of followed people
 
@@ -254,6 +254,7 @@ Tapping a person SHALL call `ChatFlow.createOrReturn(userId)`:
 
 #### Scenario: A failed load offers a retry
 
+- **GIVEN** nothing is loaded yet
 - **WHEN** the first page fails, or the caller's own id cannot be resolved
 - **THEN** the error state with a retry is shown AND retrying loads again
 
@@ -284,7 +285,7 @@ The `ConversationListRoute`-scoped `ConversationListViewModel` SHALL expose exac
 
 #### Scenario: Empty list projects to Empty, not Error
 - **WHEN** the endpoint returns `200` with an empty conversation array
-- **THEN** the outcome is `Loaded(conversations = [], nextCursor = null)` AND the projection (post-initial-load) is `ConversationListUiState.Empty` (rendering `chat_list_empty`), distinct from `Error`
+- **THEN** the outcome is `Loaded(conversations = [], nextCursor = null)` AND the projection (post-initial-load) is `ConversationListUiState.Empty` (rendering `chat_list_empty`, "Belum ada percakapan. Ketuk tombol Pesan baru untuk memulai."), distinct from `Error`
 
 #### Scenario: Terminal 401 projects to SessionRedirect
 - **WHEN** the load results in a terminal 401 after the `Auth` refresh fails
@@ -371,7 +372,7 @@ All three routes SHALL be pushed onto the ROOT back stack (overlaying the sectio
 
 `ConversationListViewModel` SHALL expose:
 - `onThreadOpened(conversationId)`: rewrites the retained `Loaded` outcome so that row's `unreadCount` is 0. `ConversationListScreen` calls it on a row tap, before the hoisted `onOpenThread`. If a list read (any page of it) is in flight at the tap, that read predates the thread's mark-read, so when it lands the row stays at 0.
-- `onResumed()`: the screen forwards every `ON_RESUME` via `LifecycleEventEffect`. The first call is skipped, because the construction load covers it. Each later call runs a silent re-read of the active search (or of the plain list): `isRefreshing` stays false and the list stays mounted. The re-read covers everything on screen: it starts at page 1 and follows the cursor until it holds at least as many rows as the retained `Loaded` list, or the list ends. It then replaces the retained list in one step, so no row keeps a preview, name or count from before the re-read. A load-more still in flight at that moment is dropped and issued again for the new cursor. A `NetworkError` or retryable `Error` result on any of its pages keeps the retained `Loaded` list: a background re-read never swaps content for the error state. At most one such read runs at a time (construction, pull-to-refresh, a search or a silent re-read): a resume or a pull while one is in flight is absorbed, so results never land out of order. A changed search is the one exception: it cancels the read in flight and starts its own (§ "The conversation list searches by person").
+- `onResumed()`: the screen forwards every `ON_RESUME` via `LifecycleEventEffect`. The first call is skipped, because the construction load covers it. Each later call runs a silent re-read of the active search (or of the plain list): `isRefreshing` stays false and the list stays mounted. The re-read covers everything on screen: it starts at page 1 and follows the cursor until it holds at least as many rows as the retained `Loaded` list, or the list ends. It then replaces the retained list in one step, so no row keeps a preview, name or count from before the re-read. A load-more still in flight at that moment is dropped and issued again for the new cursor. A page that had failed is requested again too, so its retry footer does not outlive the re-read. When a list that had ended has a further page now, that page is requested without a new scroll, because the end-of-list trigger has already fired. A `NetworkError` or retryable `Error` result on any of its pages keeps the retained `Loaded` list: a background re-read never swaps content for the error state. At most one such read runs at a time (construction, pull-to-refresh, a search or a silent re-read): a resume or a pull while one is in flight is absorbed, so results never land out of order. A changed search is the one exception: it cancels the read in flight and starts its own (§ "The conversation list searches by person").
 
 The single `uiState` (`combine(_outcome, initialLoad, activeQuery).stateIn(...)` over the pure `conversationListUiState`) SHALL stay the only screen state. The local clear SHALL edit `_outcome` rather than add a flow.
 
@@ -439,6 +440,18 @@ The single `uiState` (`combine(_outcome, initialLoad, activeQuery).stateIn(...)`
 - **GIVEN** a load-more in flight for the old cursor, and a silent re-read that lands first with a new cursor
 - **WHEN** the old load-more answers
 - **THEN** its rows are not appended AND the next page is requested for the new cursor
+
+#### Scenario: A silent re-read repeats a page that had failed
+
+- **GIVEN** page 1 loaded and the retry footer showing after page 2 failed
+- **WHEN** the user returns to the list and the silent re-read succeeds
+- **THEN** page 2 is requested again without a tap AND the retry footer is gone once it loads
+
+#### Scenario: A new last row is loaded after a return
+
+- **GIVEN** every conversation is loaded and the list has ended
+- **WHEN** the user returns after opening a new conversation and the silent re-read reports a further page
+- **THEN** that page is requested without a scroll AND the new conversation is in the list
 
 #### Scenario: A load-more that lands during the silent re-read is covered by it
 

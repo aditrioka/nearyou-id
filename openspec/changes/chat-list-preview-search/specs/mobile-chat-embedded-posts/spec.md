@@ -8,7 +8,7 @@ The send outcome SHALL map to the share result with no generic fallthrough:
 - a `403` → a distinct blocked result;
 - a `SendOutcome.RateLimited` (the Free 50/day chat cap — the share is a chat send and consumes the same daily bucket) → a distinct rate-limited result carrying `retryAfterSeconds`;
 - any other non-`Sent` outcome → a distinct failed result;
-- a successful send → navigate to the conversation thread.
+- a successful send → navigate to the conversation thread. An answer that arrives after the user left the picker SHALL NOT navigate, and a second back tap SHALL NOT close the screen below it.
 
 On the rate-limited result the picker SHALL show the shared `DailyCapUpsellDialog` (`mobile-cap-upsell-dialog`, frame 18) with the `chat_cap_upsell` body and the live countdown, NOT the generic failed snackbar, and SHALL NOT navigate to the thread. The dialog's visibility is the picker ViewModel's nullable `shareResult` one-shot, left set while the dialog shows and cleared via `clearShareResult()` on "Tutup" / scrim / back / auto-dismiss. "Aktifkan Premium" SHALL clear it AND invoke the picker's hoisted `onActivatePremium`, which `appEntryProvider` wires to push `PaywallRoute(PaywallEntry.CHAT_CAP)`.
 

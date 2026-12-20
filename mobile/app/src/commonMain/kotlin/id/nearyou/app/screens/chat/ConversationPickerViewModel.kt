@@ -61,6 +61,7 @@ class ConversationPickerViewModel(
     val outcome: StateFlow<ConversationListOutcome?> = _outcome.asStateFlow()
 
     private val initialLoad = MutableStateFlow(true)
+    private var loadInFlight = false
 
     /** The single list state — reuses the conversation-list projection (identical list shape). */
     val uiState: StateFlow<ConversationListUiState> =
@@ -101,12 +102,13 @@ class ConversationPickerViewModel(
 
     /** Error-retry — re-fetch the conversation list. */
     fun reload() {
-        if (initialLoad.value) return
+        if (loadInFlight) return
         loadMoreController.reset()
         load(initial = false)
     }
 
     private fun load(initial: Boolean) {
+        loadInFlight = true
         viewModelScope.launch {
             try {
                 _outcome.value = conversationsFlow.loadPage()
@@ -115,6 +117,7 @@ class ConversationPickerViewModel(
             } catch (_: Throwable) {
                 _outcome.value = ConversationListOutcome.NetworkError
             } finally {
+                loadInFlight = false
                 if (initial) initialLoad.value = false
             }
         }

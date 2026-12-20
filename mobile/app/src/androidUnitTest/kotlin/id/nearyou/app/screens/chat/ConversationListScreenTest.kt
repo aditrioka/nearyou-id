@@ -26,7 +26,9 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -284,6 +286,7 @@ class ConversationListScreenTest {
             onNodeWithText(DELETED).assertExists()
             onNodeWithText("@akun_dihapus").assertDoesNotExist()
             onNodeWithContentDescription(PREMIUM_BADGE).assertDoesNotExist()
+            onNodeWithTag(CONVERSATION_ROW_TIME_TAG, useUnmergedTree = true).assertDoesNotExist()
         }
     }
 
@@ -571,6 +574,10 @@ class ConversationListScreenTest {
             onNodeWithTag(SEARCH_FIELD_TAG).performImeAction()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(noMatches("zzz")).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText(EMPTY).assertDoesNotExist()
+
+            // The no-match state can be pulled too, and the pull keeps the search.
+            onNodeWithTag(CONVERSATION_LIST_TAG).performTouchInput { swipeDown() }
+            waitUntil(timeoutMillis = 5_000) { fake.calls.count { it == ("zzz" to null) } == 2 }
 
             onNodeWithTag(SEARCH_CLEAR_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().size == 2 }

@@ -1,5 +1,6 @@
 package id.nearyou.app.screens.chat
 
+import android.os.Looper
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -43,6 +44,7 @@ import id.nearyou.app.screens.routing.TestNavHost
 import id.nearyou.app.screens.username.FakeSelfUserIdProvider
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.ui.components.LOAD_MORE_RETRY_TAG
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
 import org.koin.core.context.startKoin
@@ -50,6 +52,7 @@ import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -98,9 +101,11 @@ class NewMessageScreenTest {
         }
     }
 
+    private var openedThreads = 0
+
     private fun ComposeUiTest.showScreen(onBack: () -> Unit = {}) {
         installKoin()
-        setContent { KoinContext { NearYouTheme { NewMessageScreen(onBack = onBack, onOpenThread = {}) } } }
+        setContent { KoinContext { NearYouTheme { NewMessageScreen(onBack = onBack, onOpenThread = { openedThreads++ }) } } }
     }
 
     private fun ComposeUiTest.waitForRows(count: Int) =
@@ -183,6 +188,7 @@ class NewMessageScreenTest {
             onNodeWithTag(NEW_MESSAGE_ROW_TAG).performClick()
             waitForText(SEND_BLOCKED)
             onAllNodesWithTag(NEW_MESSAGE_ROW_TAG).assertCountEquals(1)
+            assertEquals(0, openedThreads)
         }
     }
 
@@ -216,6 +222,49 @@ class NewMessageScreenTest {
                 listOf(ConversationListRoute, ChatThreadRoute("conv-1", "rina_jkt", "Rina Kusuma", partnerIsPremium = true)),
                 backStack.toList(),
             )
+        }
+    }
+
+    // The frozen clock keeps the closed screen on display for the second tap.
+    @Test
+    fun secondBackTap_doesNotCloseTheList() {
+        people.responder = { _, _ -> FakeFollowListFlow.page(listOf("u1"), null) }
+        installKoin()
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(ConversationListRoute, NewMessageRoute, onBackStack = { backStack = it }) } }
+            waitForRows(1)
+            mainClock.autoAdvance = false
+            onNodeWithTag(NEW_MESSAGE_BACK_TAG).performClick()
+            onNodeWithTag(NEW_MESSAGE_BACK_TAG).performClick()
+            assertEquals(listOf<NavKey>(ConversationListRoute), backStack.toList())
+        }
+    }
+
+    // The answer and the back land in one frame, so the screen acts on the answer after it was closed.
+    @Test
+    fun answerInTheFrameOfABack_opensNoThread_andKeepsTheList() {
+        people.responder = { _, _ -> FakeFollowListFlow.page(listOf("u1"), null) }
+        chat.createOutcome = CreateConversationOutcome.Ready("conv-1")
+        val gate = CompletableDeferred<Unit>()
+        chat.createGate = gate
+        installKoin()
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(ConversationListRoute, NewMessageRoute, onBackStack = { backStack = it }) } }
+            waitForRows(1)
+            onNodeWithTag(NEW_MESSAGE_ROW_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { chat.createdRecipientIds.isNotEmpty() }
+            mainClock.autoAdvance = false
+            gate.complete(Unit)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(NewMessageRoute, backStack.last(), "precondition: the answer is in, and not acted on yet")
+            runOnUiThread { backStack.removeLastOrNull() }
+            repeat(5) {
+                mainClock.advanceTimeByFrame()
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            assertEquals(listOf<NavKey>(ConversationListRoute), backStack.toList())
         }
     }
 }

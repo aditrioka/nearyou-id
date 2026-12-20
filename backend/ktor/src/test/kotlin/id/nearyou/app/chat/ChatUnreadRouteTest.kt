@@ -51,6 +51,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import javax.sql.DataSource
 
@@ -701,6 +702,9 @@ class ChatUnreadRouteTest : StringSpec({
 internal class CountingDataSource(private val delegate: DataSource) : DataSource by delegate {
     val statements = AtomicInteger()
 
+    /** The text of each prepared statement, in order. */
+    val sql = CopyOnWriteArrayList<String>()
+
     override fun getConnection(): Connection = wrap(delegate.connection)
 
     override fun getConnection(
@@ -711,6 +715,7 @@ internal class CountingDataSource(private val delegate: DataSource) : DataSource
     private fun wrap(conn: Connection): Connection =
         Proxy.newProxyInstance(Connection::class.java.classLoader, arrayOf(Connection::class.java)) { _, method, args ->
             if (method.name in STATEMENT_FACTORIES) statements.incrementAndGet()
+            if (method.name == "prepareStatement") sql += args[0] as String
             try {
                 method.invoke(conn, *(args ?: emptyArray()))
             } catch (e: InvocationTargetException) {

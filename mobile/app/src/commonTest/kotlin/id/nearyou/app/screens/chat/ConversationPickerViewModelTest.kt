@@ -9,6 +9,7 @@ import id.nearyou.app.chat.FakeChatFlow
 import id.nearyou.app.chat.FakeConversationsFlow
 import id.nearyou.app.chat.PartnerProfileDto
 import id.nearyou.app.chat.SendOutcome
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -165,6 +166,7 @@ class ConversationPickerViewModelTest {
             assertNull(viewModel.shareResult.value)
             viewModel.tearDown()
         }
+
     // mobile-chat-embedded-posts: a conversation past the first page can be picked too.
     @Test
     fun furtherPageIsAppendedAndCanBePicked() =
@@ -207,6 +209,23 @@ class ConversationPickerViewModelTest {
             viewModel.onRetryLoadMore()
             advanceUntilIdle()
             assertEquals(listOf<Pair<String?, String?>>(null to null, null to "c2", null to "c2"), convs.calls)
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun secondRetryDuringAReadIsAbsorbed() =
+        test {
+            val convs = FakeConversationsFlow(outcome = ConversationListOutcome.NetworkError)
+            val viewModel = vm(convs, FakeChatFlow())
+            advanceUntilIdle()
+            val gate = CompletableDeferred<Unit>()
+            convs.loadGate = gate
+            viewModel.reload()
+            viewModel.reload()
+            assertEquals(2, convs.loadInvocationCount)
+            gate.complete(Unit)
+            viewModel.reload()
+            assertEquals(3, convs.loadInvocationCount, "a retry after the answer reads again")
             viewModel.tearDown()
         }
 }

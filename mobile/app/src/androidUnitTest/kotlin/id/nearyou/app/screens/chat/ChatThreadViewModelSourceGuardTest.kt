@@ -14,8 +14,8 @@ private fun String.stripComments(): String {
 /**
  * `profile-send-message` — the `mobile-chat` scenario "The thread ViewModel carries no create-or-return
  * entry": `ChatThreadViewModel` is keyed on an existing conversation id and is never a create-or-return
- * caller (the callers are the other-user profile "Kirim pesan" via `ProfileViewModel` and the post-card send action
- * via `TimelineChatController`, mobile-post-card-send-message). Guards against
+ * caller (the callers are the other-user profile "Kirim pesan" via `ProfileViewModel`, the post-card send action
+ * via `TimelineChatController`, and "Pesan baru" via `NewMessageViewModel`). Guards against
  * the deleted placeholder (`startConversation` / `startedConversationId` / `startOutcome`) creeping back.
  * Not a `*ScreenTest`, so it runs in every variant.
  */

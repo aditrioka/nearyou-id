@@ -16,7 +16,7 @@ Every conversation row that `GET /api/v1/conversations` and `GET /api/v1/convers
 - A `user_blocks` row in either direction SHALL NOT remove the preview: history stays readable after a block, and the preview is a line of that history. The query site SHALL carry `// @allow-no-block-exclusion: chat-history-readable-after-block`.
 - The preview SHALL be read in the same SQL statement as the rows (no per-row query), and only for the rows of the returned page. `chat_messages_conv_idx (conversation_id, created_at DESC)` SHALL serve it.
 
-`conversation.last_message_at` keeps its meaning and stays the list's sort key. It also moves for a message the caller cannot see, so a client SHALL show `last_message.created_at`, not `last_message_at`, as the time of the row.
+`conversation.last_message_at` keeps its meaning and stays the list's sort key. A client SHALL show `last_message.created_at`, not `last_message_at`, as the time of the row, so the time and the text always belong to the same message.
 
 #### Scenario: The partner's newest message is the preview
 
@@ -99,7 +99,7 @@ Every conversation row that `GET /api/v1/conversations` and `GET /api/v1/convers
 
 `GET /api/v1/conversations` SHALL accept an optional `q` parameter that narrows the caller's own list to conversations whose partner's `username` or `display_name` contains the query, case-insensitively. The `\`, `%` and `_` characters in the query SHALL be matched literally.
 
-**Normalisation and limits.** The server SHALL drop U+0000, trim surrounding whitespace, reject more than 60 Unicode code points with `400 Bad Request` (`error.code = "invalid_request"`), then NFKC-normalise and drop ONE leading `@`. A missing `q`, or one that is blank after this, SHALL mean no filter.
+**Normalisation and limits.** The server SHALL drop U+0000, trim surrounding whitespace, reject more than 60 Unicode code points with `400 Bad Request` (`error.code = "invalid_request"`), then NFKC-normalise, drop ONE leading `@` and trim again. A missing `q`, or one that is blank after this, SHALL mean no filter.
 
 **What is searched.** The match SHALL run on the joined `visible_users` columns, before the placeholder `COALESCE`. A partner whom `visible_users` hides (shadow-banned or deleted) therefore never matches, neither by their real name nor by the placeholder text. Message text SHALL NOT be searched.
 

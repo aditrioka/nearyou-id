@@ -77,6 +77,7 @@ class HttpClientCoordinateMaskTest {
             // radius_m is not a coordinate — the mask is scoped, not blanket, so it stays visible.
             assertTrue(joined.contains("radius_m=20000"), "non-coordinate params must stay visible:\n$joined")
         }
+
     // mobile-chat § "The debug request log does not show the search text".
     @Test
     fun `conversation search log line masks the typed name`() =

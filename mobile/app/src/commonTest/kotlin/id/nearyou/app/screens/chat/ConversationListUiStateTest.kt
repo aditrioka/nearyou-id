@@ -78,7 +78,7 @@ class ConversationListUiStateTest {
 
     @Test
     fun `a conversation without a visible message has no preview and no time`() {
-        // conversation.last_message_at is set: a message this viewer cannot see moved it.
+        // conversation.last_message_at is set, and the row still shows no time.
         val row = rowOf(item("c1", lastMessage = null))
         assertNull(row.preview)
         assertNull(row.lastMessageAtIso)

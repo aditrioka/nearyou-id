@@ -1290,7 +1290,7 @@ SELECT page.*, lm.content AS lm_content, lm.created_at AS lm_created_at, lm.is_o
 
 The same sender filter and order as the message list, so the line is always the message at the bottom of the thread. There is no block predicate: the history stays readable after a block.
 
-**Search**: `q` (at most 60 characters after trimming, NFKC, one leading `@` removed) keeps the conversations whose partner's `username` or `display_name` contains it: `strpos(LOWER(...), LOWER(:q)) > 0` on the `visible_users` join. It is literal, so `%` and `_` are not wildcards. A hidden partner has no name there and never matches. `q` combines with the cursor.
+**Search**: `q` (at most 60 characters after trimming, then NFKC, one leading `@` removed, trimmed again) keeps the conversations whose partner's `username` or `display_name` contains it: `strpos(LOWER(...), LOWER(:q)) > 0` on the `visible_users` join. It is literal, so `%` and `_` are not wildcards. A hidden partner has no name there and never matches. `q` combines with the cursor.
 
 **Empty conversations**: the list adds `(c.last_message_at IS NOT NULL OR c.created_by = :viewer)`. A conversation without a message is listed only for its creator. The by-id read does not have this rule.
 

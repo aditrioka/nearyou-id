@@ -80,11 +80,11 @@ SELECT page.*, lm.content AS lm_content, lm.is_own AS lm_is_own,
 
 ### D3 — The row time comes from the preview message
 
-`conversation.last_message_at` is bumped by every send, including one the caller cannot see. The row now shows `last_message.created_at`, so the time and the text always belong to the same message. Order and cursor stay on `conversation.last_message_at`: they are an index-free sort today, and changing them would make the keyset depend on the viewer.
+The row now shows `last_message.created_at` instead of `conversation.last_message_at`, so the time and the text always belong to the same message. Order and cursor stay on `conversation.last_message_at`: they are an index-free sort today, and changing them would make the keyset depend on the viewer.
 
 ### D4 — Search is a filter on the list query
 
-U+0000 is dropped (Postgres cannot store it, the `ContentLengthGuard` rule), then `q` is trimmed, checked against 60 Unicode code points (the width of `username`, the wider column), NFKC-normalised and stripped of one leading `@`. The length is checked before NFKC, which can lengthen a string, so the app's own 60-character cap always passes. Too long returns `400 invalid_request`. A blank result means no filter. The match is `strpos(LOWER(column), LOWER(q)) > 0` on `username` and `display_name` of the joined `visible_users` row. `strpos` is literal, so there is no wildcard to escape.
+U+0000 is dropped (Postgres cannot store it, the `ContentLengthGuard` rule), then `q` is trimmed, checked against 60 Unicode code points (the width of `username`, the wider column), NFKC-normalised, stripped of one leading `@` and trimmed again. The length is checked before NFKC, which can lengthen a string, so the app's own 60-character cap always passes. Too long returns `400 invalid_request`. A blank result means no filter. The match is `strpos(LOWER(column), LOWER(q)) > 0` on `username` and `display_name` of the joined `visible_users` row. `strpos` is literal, so there is no wildcard to escape.
 
 - The join is `visible_users`, so a hidden partner has NULL names and never matches. The placeholder text is added later by `COALESCE` and is not searched. A search can not confirm who is behind "Akun Dihapus".
 - The scan is bounded by the caller's own participations (`conversation_participants_user_active_idx`). No text index is needed.
@@ -104,7 +104,7 @@ The by-id read does not get this rule. It serves deep links and the thread heade
 
 - The field text is its own `MutableStateFlow` exposed with `asStateFlow()`, so typing never waits for a combine. It is capped at 60 code points with the existing `SearchQueryGuard.cap`, which gains a limit parameter (its default stays the post search's 100), so the server never rejects it. The HTTP client's debug log masks the value of `q`, for this list and for the post search alike; `mobile-search` drops its note that `q` stays visible.
 - A change of the trimmed text waits 300 ms, then cancels any running list read, resets load-more, clears the outcome (the list shows the standard loading state, as the search screen does) and loads page 1 for the new query. Clearing the field does the same without the wait.
-- The in-flight check becomes "the load job is active" instead of a boolean, and only the current job touches the shared flags (`initialLoad`, `isRefreshing`, the rows cleared during a load). A cancelled read cannot then clear the flags of the read that replaced it.
+- A search cancels the running load job, and only the current job touches the shared flags (`initialLoad`, `isRefreshing`, the rows cleared during a load). A cancelled read cannot then clear the flags of the read that replaced it.
 - Starting a search sets `isRefreshing` to false and never raises it, so the loading state and the pull spinner are never shown together.
 - Text equal to the active search cancels a pending wait. Otherwise "r" typed and deleted would still filter the list under an empty field.
 
@@ -114,7 +114,7 @@ Today a return to the list replaces the outcome with page 1. With paging that wo
 
 Merging a fresh page 1 into the retained rows was the alternative. It costs one request whatever the depth, but a row past page 1 would keep its old text after a moderator removed the message, or a partner's name after a shadow-ban, until a pull-to-refresh: neither change moves the row. Moderated text must not outlive a return to the list, so the extra requests are the better trade.
 
-A load-more may still start or finish while the re-read runs. `ProfilePostsViewModel` blocks that, but there the end-of-list trigger would be lost: it fires once, when the end comes into view. The re-read looks at the current row count after each page, so appended rows are covered too. If a load-more is still in flight when the re-read lands, its cursor belongs to the replaced list: it is dropped (`LoadMoreController.reset()`) and issued again.
+A load-more may still start or finish while the re-read runs. `ProfilePostsViewModel` blocks that, but there the end-of-list trigger would be lost: it fires once, when the end comes into view. The re-read looks at the current row count after each page, so appended rows are covered too. If a load-more is still in flight when the re-read lands, its cursor belongs to the replaced list: it is dropped (`LoadMoreController.reset()`) and issued again. The same happens for a page that had failed, and for a list that had ended and has a further page now, because that trigger will not fire again for the same rows.
 
 The profile post lists solve the same question the other way: `ProfilePostsViewModel.refresh()` skips the silent re-read once a page was appended (`mobile-profile-post-tabs`). A post list can wait for a pull. A conversation list cannot: skipping would leave unread badges wrong on the main path, open a chat and come back. `docs/11` § 2.3 gets one line that names both choices and when to use which.
 
@@ -143,7 +143,7 @@ The search screen and the Pesan list need the same field: leading search icon, t
 ## Risks / Trade-offs
 
 - **[A shadow-banned partner who sends many messages makes the preview probe walk past them]** → the walk is bounded by that one conversation and uses the index. Same cost as opening the thread.
-- **[The row order can differ from the shown times for a masked partner]** → accepted. The order is unchanged, and the shown time is the honest one.
+- **[The row order follows `last_message_at`, the shown time follows the preview]** → accepted. The order is unchanged.
 - **[A user who scrolled far costs one request per loaded page on each return]** → one indexed statement each, sent one after another, and only while that list is open.
 - **[A new empty conversation sorts at the end of a list longer than one page]** → existing order (`NULLS LAST`). It moves to the top with its first message.
 

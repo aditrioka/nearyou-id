@@ -89,10 +89,8 @@ internal val CONVERSATION_LIST_SELECT: String =
  * The sender filter and the order are the ones of [ChatRepository.listMessages], so the preview is always the message at
  * the bottom of the opened thread. Keep the two in step. A block does not hide it (history stays readable). Redacted
  * text is dropped here, so it never leaves the database.
- *
- * `internal`: ChatListPreviewSearchRouteTest plans it to pin the index and the page-first order.
  */
-internal fun withLastMessage(pageSql: String): String {
+private fun withLastMessage(pageSql: String): String {
     // @allow-no-block-exclusion: chat-history-readable-after-block
     return """
         SELECT page.*,

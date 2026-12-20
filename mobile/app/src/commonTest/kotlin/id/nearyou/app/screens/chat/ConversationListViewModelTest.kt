@@ -453,9 +453,29 @@ class ConversationListViewModelTest {
         vm.onResumed()
         opened = true
         vm.onResumed()
-        assertEquals(listOf("a", "b"), vm.ids())
-        vm.onLoadMore()
+        // Without a scroll: at the end of a complete list the trigger has fired already.
         assertEquals(listOf("a", "b", "new"), vm.ids())
+    }
+
+    @Test
+    fun `a silent re-read repeats a page that had failed`() {
+        val flow = FakeConversationsFlow()
+        var online = false
+        flow.responder = { _, cursor ->
+            when {
+                cursor == null -> page("a", next = "c2")
+                online -> page("b")
+                else -> ConversationListOutcome.NetworkError
+            }
+        }
+        val vm = ConversationListViewModel(flow)
+        vm.onResumed()
+        vm.onLoadMore()
+        assertEquals(true, vm.loadMoreError.value)
+        online = true
+        vm.onResumed()
+        assertEquals(listOf("a", "b"), vm.ids())
+        assertEquals(false, vm.loadMoreError.value)
     }
 
     // chat-list-preview-search: the person search (design D6)
@@ -572,7 +592,11 @@ class ConversationListViewModelTest {
         val search = CompletableDeferred<Unit>()
         var gated = false
         flow.responder = { query, _ ->
-            if (query != null) search.await() else if (gated) pull.await()
+            if (query != null) {
+                search.await()
+            } else if (gated) {
+                pull.await()
+            }
             page(query ?: "plain")
         }
         val vm = ConversationListViewModel(flow)

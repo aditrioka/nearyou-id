@@ -247,7 +247,6 @@ private fun SearchTopBar(
     onClear: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val keyboard = LocalSoftwareKeyboardController.current
     Row(
         modifier =
             Modifier

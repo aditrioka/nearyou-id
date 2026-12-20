@@ -69,8 +69,7 @@ private fun ConversationListItemDto.toRow(): ConversationRow =
         partnerUsername = partner.username,
         partnerDisplayName = partner.displayName,
         partnerIsPremium = partner.isPremium,
-        // The preview message's own time, not `conversation.last_message_at`: that one also moves for a message
-        // this viewer cannot see.
+        // The preview message's own time, so the time and the text belong to the same message.
         lastMessageAtIso = lastMessage?.createdAt,
         unreadCount = unreadCount,
         preview = lastMessage?.toPreview(),

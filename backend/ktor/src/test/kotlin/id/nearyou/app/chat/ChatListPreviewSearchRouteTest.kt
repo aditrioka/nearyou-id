@@ -109,7 +109,7 @@ class ChatListPreviewSearchRouteTest : StringSpec({
         other: UUID,
     ): UUID = repository.findOrCreate1to1(creator, other).conversation.id
 
-    // Moves last_message_at like a real send does, also for a sender the viewer cannot see.
+    // Moves last_message_at like a real send does.
     fun message(
         conversationId: UUID,
         senderId: UUID,
@@ -494,6 +494,9 @@ class ChatListPreviewSearchRouteTest : StringSpec({
     }
 
     "the preview read uses the conversation index and runs above the page's LIMIT" {
+        // The statement the list endpoint really sends, not a copy of it. Captured first: the DROP below locks the table.
+        val counting = CountingDataSource(dataSource)
+        ChatRepository(counting).listMyConversations(UUID.randomUUID(), cursor = null, limit = 51)
         // On a near-empty table the planner may cost the sender index lower; drop that competitor inside the rolled-back
         // txn (owner-only DDL, so the migrator role), as the unread EXPLAIN test does.
         TestDb.migratorConnection().use { conn ->
@@ -504,10 +507,10 @@ class ChatListPreviewSearchRouteTest : StringSpec({
                     it.execute("DROP INDEX chat_messages_sender_idx")
                 }
                 val plan = mutableListOf<String>()
-                val page = "$CONVERSATION_LIST_SELECT\n ORDER BY c.last_message_at DESC NULLS LAST, c.created_at DESC, c.id DESC\n LIMIT 51"
-                conn.prepareStatement("EXPLAIN (COSTS OFF) ${withLastMessage(page)}").use { ps ->
+                conn.prepareStatement("EXPLAIN (COSTS OFF) ${counting.sql.single()}").use { ps ->
                     ps.setObject(1, UUID.randomUUID())
                     ps.setObject(2, UUID.randomUUID())
+                    ps.setInt(3, 51)
                     ps.executeQuery().use { rs -> while (rs.next()) plan += rs.getString(1) }
                 }
                 withClue(plan.joinToString("\n")) {
