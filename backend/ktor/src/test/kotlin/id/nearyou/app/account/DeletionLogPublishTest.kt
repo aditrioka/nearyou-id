@@ -144,6 +144,22 @@ private fun Connection.seedPerson(peer: UUID): UUID {
     return id
 }
 
+/** The table `restore-reconcile.sh` loads the off-site log into, for this session only. */
+private fun Connection.restoredLog() =
+    run(
+        "CREATE TEMP TABLE restored_deletion_log " +
+            "(id uuid, user_id uuid, executed_at timestamptz, source text, private boolean)",
+    )
+
+private fun Connection.restoredEntry(
+    userId: UUID,
+    private: Boolean?,
+) = run(
+    "INSERT INTO restored_deletion_log VALUES (gen_random_uuid(), ?, NOW() - INTERVAL '2 days', 'user', ?::boolean)",
+    userId,
+    private,
+)
+
 private fun Connection.seedDueRequest(userId: UUID): UUID {
     val id = UUID.randomUUID()
     run(
@@ -348,13 +364,14 @@ class BackupReconcileParityTest : StringSpec({
         TestDb.migratorConnection().use { conn ->
             conn.autoCommit = false
             try {
-                conn.run("CREATE TEMP TABLE restored_deletion_log (id uuid, user_id uuid, executed_at timestamptz, source text, private boolean)")
-                // (opt-in in the backup, private in the log) to the recorded outcome.
+                conn.restoredLog()
+                // (opt-in in the backup, private in the log) to the recorded outcome: turned private after the
+                // backup; turned public after it, or the Premium ended; an entry without the value.
                 val people =
                     mapOf(
-                        (false to true) to true, // turned private after the backup
-                        (true to false) to false, // turned public after the backup, or the Premium ended
-                        (false to null) to true, // an entry without the value
+                        (false to true) to true,
+                        (true to false) to false,
+                        (false to null) to true,
                     ).map { (state, private) ->
                         val (inBackup, inLog) = state
                         val id = conn.seedPeer()
@@ -364,11 +381,7 @@ class BackupReconcileParityTest : StringSpec({
                             inBackup,
                             id,
                         )
-                        conn.run(
-                            "INSERT INTO restored_deletion_log VALUES (gen_random_uuid(), ?, NOW() - INTERVAL '2 days', 'user', ?::boolean)",
-                            id,
-                            inLog,
-                        )
+                        conn.restoredEntry(id, inLog)
                         Triple(id, state, private)
                     }
                 conn.createStatement().use { it.execute(reconcileSql) }
@@ -389,13 +402,14 @@ class BackupReconcileParityTest : StringSpec({
         TestDb.migratorConnection().use { conn ->
             conn.autoCommit = false
             try {
-                conn.run("CREATE TEMP TABLE restored_deletion_log (id uuid, user_id uuid, executed_at timestamptz, source text, private boolean)")
+                conn.restoredLog()
 
-                // (window in the backup, a pending request or not) to whether the window moves.
+                // (window in the backup, a pending request or not) to whether the window moves. The first was
+                // extended to the old deletion date, the second looks over.
                 val people =
                     listOf(
-                        Triple("NOW() + INTERVAL '40 days'", true, true), // extended to the old deletion date
-                        Triple("NOW() - INTERVAL '1 hour'", true, true), // looks over
+                        Triple("NOW() + INTERVAL '40 days'", true, true),
+                        Triple("NOW() - INTERVAL '1 hour'", true, true),
                         Triple("NULL", true, false),
                         Triple("NOW() + INTERVAL '1 day'", false, false),
                     ).map { (window, pending, moves) ->
@@ -403,7 +417,8 @@ class BackupReconcileParityTest : StringSpec({
                         conn.run("UPDATE users SET private_profile_opt_in = TRUE, privacy_flip_scheduled_at = $window WHERE id = ?", id)
                         if (pending) {
                             conn.run(
-                                "INSERT INTO deletion_requests (user_id, scheduled_hard_delete_at, source) VALUES (?, NOW() + INTERVAL '10 days', 'user')",
+                                "INSERT INTO deletion_requests (user_id, scheduled_hard_delete_at, source) " +
+                                    "VALUES (?, NOW() + INTERVAL '10 days', 'user')",
                                 id,
                             )
                         }
@@ -494,8 +509,8 @@ class BackupReconcileParityTest : StringSpec({
 
                 // Rolled back afterwards: reconcile.sql writes an audit row, and those cannot be deleted.
                 conn.autoCommit = false
-                conn.run("CREATE TEMP TABLE restored_deletion_log (id uuid, user_id uuid, executed_at timestamptz, source text, private boolean)")
-                conn.run("INSERT INTO restored_deletion_log VALUES (gen_random_uuid(), ?, NOW() - INTERVAL '2 days', 'user', TRUE)", viaReconcile)
+                conn.restoredLog()
+                conn.restoredEntry(viaReconcile, private = true)
                 conn.createStatement().use { it.execute(reconcileSql) }
 
                 rowCounts(viaReconcile) shouldBe rowCounts(viaWorker)

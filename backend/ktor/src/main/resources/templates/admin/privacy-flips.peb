@@ -4,7 +4,7 @@
 
 {% block content %}
 <h2>Privacy Flip Monitor</h2>
-<p class="pg-sub">Users with a pending private↔public flip (privacy_flip_scheduled_at) — IN_WINDOW (mid 72 h grace) + OVERDUE (stuck past deadline; worker/webhook-bug signal). An owner/admin can resolve an OVERDUE row in place.</p>
+<p class="pg-sub">Users with a pending private↔public flip (privacy_flip_scheduled_at) — IN_WINDOW (grace still running) + OVERDUE (stuck past deadline; worker/webhook-bug signal). An owner/admin can resolve an OVERDUE row in place.</p>
 
 {# Monitor over `users` rows with a scheduled privacy flip, plus the per-row
    OVERDUE resolve write (admin-privacy-flip-resolve; owner/admin only). Every

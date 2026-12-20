@@ -3,6 +3,7 @@ package id.nearyou.app.timeline
 import id.nearyou.app.TestDb
 import id.nearyou.app.account.AccountHardDeleteWorker
 import id.nearyou.app.admin.PrivacyFlipWorker
+import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import id.nearyou.app.admin.postedits.PostEditsTestSupport
 import id.nearyou.app.infra.r2.NoOpObjectStore
 import id.nearyou.app.infra.repo.JdbcNotificationRepository
@@ -146,11 +147,14 @@ class DeletedPrivateAccountFeedTest : StringSpec({
     }
 
     afterTest {
-        // The migrator: main_app may not delete from deletion_log (V50).
-        TestDb.migratorConnection().use { conn ->
-            conn.prepareStatement("DELETE FROM deletion_log WHERE user_id = ANY(?)").use { ps ->
-                ps.setArray(1, conn.createArrayOf("uuid", seededUsers.toTypedArray()))
-                ps.executeUpdate()
+        // The owner: both logs are append-only for the runtime role (V50, V43). The flip worker's audit rows
+        // would otherwise lead the audit-log page that other specs read.
+        withAuditLogImmutabilityBypassed { owner ->
+            listOf("deletion_log WHERE user_id", "admin_actions_log WHERE target_id").forEach {
+                owner.prepareStatement("DELETE FROM $it::text = ANY(?)").use { ps ->
+                    ps.setArray(1, owner.createArrayOf("text", seededUsers.map(UUID::toString).toTypedArray()))
+                    ps.executeUpdate()
+                }
             }
         }
         seededUsers.forEach {

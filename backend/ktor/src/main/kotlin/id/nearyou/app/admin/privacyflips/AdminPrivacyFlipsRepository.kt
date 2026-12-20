@@ -58,8 +58,8 @@ const val STATUS_OVERDUE: String = "overdue"
  *
  * ONE write path, [resolve] (`admin-privacy-flip-resolve`): settle a single
  * OVERDUE row in one transaction — the worker's flip for a non-premium user, a
- * schedule-only clear for a user who is premium again — with one immutable
- * audit row, gated by the distinct [PrivacyFlipResolveRateLimiter] cap.
+ * schedule-only clear for a deleted account or a user who is premium again — with
+ * one immutable audit row, gated by the distinct [PrivacyFlipResolveRateLimiter] cap.
  */
 class AdminPrivacyFlipsRepository(
     private val dataSource: DataSource,

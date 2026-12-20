@@ -2,6 +2,7 @@ package id.nearyou.app.account
 
 import id.nearyou.app.TestDb
 import id.nearyou.app.admin.PrivacyFlipWorker
+import id.nearyou.app.admin.auth.withAuditLogImmutabilityBypassed
 import id.nearyou.app.admin.postedits.PostEditsTestSupport
 import id.nearyou.app.infra.r2.NoOpObjectStore
 import id.nearyou.app.infra.repo.JdbcNotificationRepository
@@ -42,9 +43,7 @@ class PendingDeletionPrivacyTest : StringSpec({
     val emitter = DbNotificationEmitter(JdbcNotificationRepository(dataSource))
     val dispatched = mutableListOf<UUID>()
     val requests = AccountDeletionRepository(dataSource)
-    val account = AccountDeletionService(requests, emitter) { dispatched += it }
     val events = SubscriptionEventRepository()
-    val subscriptions = SubscriptionService(dataSource, events, emitter, { dispatched += it })
     val settings = PrivateProfileRepository(dataSource)
     val deletionWorker = AccountHardDeleteWorker(dataSource, deletionLogStore = NoOpObjectStore)
     val flipWorker = PrivacyFlipWorker(dataSource)
@@ -63,6 +62,13 @@ class PendingDeletionPrivacyTest : StringSpec({
                 st.executeQuery(sql).use { rs -> buildList { while (rs.next()) add(read(rs)) } }
             }
         }
+
+    /** Counts a push only when another connection can read the notification, so one sent before the commit is missing. */
+    fun dispatch(id: UUID) {
+        dispatched += query("SELECT id FROM notifications WHERE id = '$id'") { it.getObject(1, UUID::class.java) }
+    }
+    val account = AccountDeletionService(requests, emitter) { dispatch(it) }
+    val subscriptions = SubscriptionService(dataSource, events, emitter, { dispatch(it) })
 
     /** [window] is SQL: `NULL`, or an expression on `NOW()`. */
     fun seedUser(
@@ -87,8 +93,7 @@ class PendingDeletionPrivacyTest : StringSpec({
     fun notifications(
         user: UUID,
         type: String,
-    ): List<UUID> =
-        query("SELECT id FROM notifications WHERE user_id = '$user' AND type = '$type'") { it.getObject(1, UUID::class.java) }
+    ): List<UUID> = query("SELECT id FROM notifications WHERE user_id = '$user' AND type = '$type'") { it.getObject(1, UUID::class.java) }
 
     /** The one warning names the stored window and was pushed. */
     fun expectOneWarning(user: UUID) {
@@ -122,12 +127,13 @@ class PendingDeletionPrivacyTest : StringSpec({
     ) {
         execute("UPDATE users SET privacy_flip_scheduled_at = privacy_flip_scheduled_at - INTERVAL '$days days' WHERE id = '$user'")
         execute(
-            "UPDATE deletion_requests SET scheduled_hard_delete_at = scheduled_hard_delete_at - INTERVAL '$days days' WHERE user_id = '$user'",
+            "UPDATE deletion_requests SET scheduled_hard_delete_at = scheduled_hard_delete_at - INTERVAL '$days days' " +
+                "WHERE user_id = '$user'",
         )
         flipWorker.execute()
     }
 
-    /** Posts are dated tomorrow so they top the shared test database; a public control post rules out an empty feed. */
+    /** Posts are dated tomorrow so they top the shared test database; an older public control post proves the page reaches them. */
     suspend fun expectPost(
         post: UUID,
         listed: Boolean,
@@ -135,7 +141,7 @@ class PendingDeletionPrivacyTest : StringSpec({
     ) {
         val viewer = seedUser(optIn = false)
         val control =
-            PostEditsTestSupport.seedPost(dataSource, seedUser(optIn = false), createdAt = Instant.now().plus(2, ChronoUnit.DAYS))
+            PostEditsTestSupport.seedPost(dataSource, seedUser(optIn = false), createdAt = Instant.now().plus(23, ChronoUnit.HOURS))
         mapOf(
             "Nearby" to nearby.nearby(viewer, PostEditsTestSupport.LAT, PostEditsTestSupport.LON, 20_000, null).rows.map { it.id },
             "Global" to global.global(viewer, null).rows.map { it.id },
@@ -145,8 +151,7 @@ class PendingDeletionPrivacyTest : StringSpec({
         }
     }
 
-    fun seedPost(author: UUID): UUID =
-        PostEditsTestSupport.seedPost(dataSource, author, createdAt = Instant.now().plus(1, ChronoUnit.DAYS))
+    fun seedPost(author: UUID): UUID = PostEditsTestSupport.seedPost(dataSource, author, createdAt = Instant.now().plus(1, ChronoUnit.DAYS))
 
     suspend fun hardDelete(user: UUID) {
         pass(user, days = 30)
@@ -155,11 +160,14 @@ class PendingDeletionPrivacyTest : StringSpec({
     }
 
     afterTest {
-        // The migrator: main_app may not delete from deletion_log (V50).
-        TestDb.migratorConnection().use { conn ->
-            conn.prepareStatement("DELETE FROM deletion_log WHERE user_id = ANY(?)").use { ps ->
-                ps.setArray(1, conn.createArrayOf("uuid", seededUsers.toTypedArray()))
-                ps.executeUpdate()
+        // The owner: both logs are append-only for the runtime role (V50, V43). The flip worker's audit rows
+        // would otherwise lead the audit-log page that other specs read.
+        withAuditLogImmutabilityBypassed { owner ->
+            listOf("deletion_log WHERE user_id", "admin_actions_log WHERE target_id").forEach {
+                owner.prepareStatement("DELETE FROM $it::text = ANY(?)").use { ps ->
+                    ps.setArray(1, owner.createArrayOf("text", seededUsers.map(UUID::toString).toTypedArray()))
+                    ps.executeUpdate()
+                }
             }
         }
         seededUsers.forEach {
@@ -186,6 +194,37 @@ class PendingDeletionPrivacyTest : StringSpec({
         expectPost(post, listed = false, clue = "day 4")
         hardDelete(user)
         expectPost(post, listed = false, clue = "deleted")
+    }
+
+    "a window that passed while the account still read as premium does not make it public when the Premium ends" {
+        // #606: a BILLING_ISSUE that arrived after the EXPIRATION left the old window behind.
+        val leftover = "NOW() - INTERVAL '1 day'"
+        val waiting = seedUser(subscription = "premium_billing_retry", window = leftover)
+        val post = seedPost(waiting)
+        val deletion = account.requestDeletion(waiting)
+        expire(waiting)
+        window(waiting) shouldBe thirtyDaysAfter(deletion)
+        expectNoWarning(waiting)
+        expectPost(post, listed = false, clue = "Premium over")
+        hardDelete(waiting)
+        expectPost(post, listed = false, clue = "deleted")
+
+        val live = seedUser(subscription = "premium_billing_retry", window = leftover)
+        expire(live)
+        expectWindowIn72Hours(live)
+        expectOneWarning(live)
+    }
+
+    "a second expiration does not revive a window that is over" {
+        listOf(false, true).forEach { pending ->
+            withClue("deletion pending: $pending") {
+                val user = seedUser(window = "NOW() - INTERVAL '1 hour'")
+                val before = window(user)
+                if (pending) account.requestDeletion(user)
+                expire(user)
+                window(user) shouldBe before
+            }
+        }
     }
 
     "a deletion requested inside the 72-hour window extends it" {
@@ -266,7 +305,10 @@ class PendingDeletionPrivacyTest : StringSpec({
         }
         // A request from before this rule: its window was never extended, so it is not made longer either.
         val soon = seedUser(window = "NOW() + INTERVAL '1 day'")
-        execute("INSERT INTO deletion_requests (user_id, scheduled_hard_delete_at, source) VALUES ('$soon', NOW() + INTERVAL '9 days', 'user')")
+        execute(
+            "INSERT INTO deletion_requests (user_id, scheduled_hard_delete_at, source) " +
+                "VALUES ('$soon', NOW() + INTERVAL '9 days', 'user')",
+        )
         val before = window(soon)
         account.cancelDeletion(soon) shouldBe true
         window(soon) shouldBe before

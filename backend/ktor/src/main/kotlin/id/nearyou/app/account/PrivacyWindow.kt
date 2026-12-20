@@ -16,7 +16,8 @@ import java.util.UUID
  *
  * Both functions lock the `users` row first and test the window in a later statement. Under READ COMMITTED an
  * UPDATE that tests the window itself matches no row while an overlapping EXPIRATION is uncommitted, so it would
- * neither wait nor see it. Callers write `deletion_requests` before calling, the order the hard-delete worker uses.
+ * neither wait nor see it. Callers that write `deletion_requests` do so first, the order the hard-delete worker uses.
+ * `dev/backup/reconcile.sql` repeats the 30-day margin for a restored database: change both together.
  */
 
 /**

@@ -152,8 +152,8 @@ class JdbcUserFollowsRepository(
         // gate still prevents the edge (mapped to the same constant 404). A
         // target shadow-banned in that same window is NOT re-checked — the
         // edge commits, which is accepted: lists filter hidden users at read
-        // time and counts are deliberately raw (D1). A target hard-deleted in
-        // that window IS re-checked below.
+        // time and counts are deliberately raw (D1). A hard delete of either
+        // account in that window IS re-checked below.
         id.nearyou.app.infra.db.UserPairLock.acquire(conn, follower, followee)
         conn.prepareStatement(
             """
@@ -174,9 +174,10 @@ class JdbcUserFollowsRepository(
         // The hard delete removes every follow of the account, and the private gate relies on that: an
         // edge that slipped in afterwards would keep showing a private account's posts. The row lock
         // waits for a tombstone in progress, or makes it wait until this edge can be deleted (#718).
-        conn.prepareStatement(SQL_LOCK_LIVE_TARGET).use { ps ->
-            ps.setObject(1, followee)
-            ps.executeQuery().use { rs -> if (!rs.next()) throw UserNotFoundException() }
+        conn.prepareStatement(SQL_LOCK_LIVE_PAIR).use { ps ->
+            ps.setObject(1, follower)
+            ps.setObject(2, followee)
+            ps.executeQuery().use { rs -> if (!(rs.next() && rs.next())) throw UserNotFoundException() }
         }
         try {
             conn.prepareStatement(
@@ -279,8 +280,9 @@ class JdbcUserFollowsRepository(
         )
         const val SQL_SELF_EXISTS: String = "SELECT 1 FROM users WHERE id = ?"
 
-        @AllowMissingBlockJoin("row lock on the follow target inside followInTx, which has just checked the block in both directions")
-        const val SQL_LOCK_LIVE_TARGET: String = "SELECT 1 FROM users WHERE id = ? AND deleted_at IS NULL FOR KEY SHARE"
+        @AllowMissingBlockJoin("row lock on the follow pair inside followInTx, which has just checked the block in both directions")
+        const val SQL_LOCK_LIVE_PAIR: String =
+            "SELECT 1 FROM users WHERE id IN (?, ?) AND deleted_at IS NULL ORDER BY id FOR KEY SHARE"
 
         /**
          * Other-viewer resolution — `visible_users` (shadow-ban + soft-delete safe) plus

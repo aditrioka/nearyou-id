@@ -91,8 +91,8 @@ class PrivacyFlipWorker(
         // — that row stays OVERDUE for the admin resolve action
         // (admin-privacy-flip-resolve design D5).
         // before_state captures the ACTUAL prior private flag (true for real flips,
-        // since only the EXPIRATION webhook sets the deadline and only for private
-        // users). The admin_id literal matches SYSTEM_ACTOR_ID (drift caught by the
+        // since only the EXPIRATION webhook starts a window and only for private
+        // users; PrivacyWindow.kt just moves a running one). The admin_id literal matches SYSTEM_ACTOR_ID (drift caught by the
         // audit-row test asserting admin_id == SYSTEM_ACTOR_ID + the FK to the
         // seeded sentinel). `action_type` parallels the unban worker's
         // `system_unban_applied` (admin_actions_log.action_type is a plain

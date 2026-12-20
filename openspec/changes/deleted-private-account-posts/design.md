@@ -67,7 +67,7 @@ All of them use the fragment or drop deleted authors, so the rule changes in one
 | Following | Never: the follows are deleted with the account | Unchanged |
 | Post detail and everything read by a post id, chat cards | Open | Open (operator decision, #716) |
 
-A deleted account cannot gain a follower, because following it answers `404`. One race was open: a follow that passed this check just before the deletion could be saved just after it, and that follower would keep seeing the posts. The follow transaction now locks the target's row and checks `deleted_at` again, so either the follow is refused or the deletion removes it.
+A deleted account cannot gain a follower, because following it answers `404`. One race was open: a follow that passed this check just before the deletion could be saved just after it, and that follower would keep seeing the posts. The follow transaction now locks the rows of both accounts and checks `deleted_at` again, so either the follow is refused or the deletion removes it. The follower's row is included because a deleted follower would otherwise stay in the target's follower count.
 
 ### D3. Nobody else changes the outcome
 
@@ -92,13 +92,15 @@ While a deletion is pending, the window ends 30 days after the planned deletion 
 - **The person restores the account:** if no other request is pending, a window longer than 72 hours is cut to 72 hours from now, and a `privacy_flip_warning` with the new date is sent. They get the usual notice, not a profile that is suddenly public.
 - **The person turns the private profile off, or renews:** as today. Both clear the window. The app offers the switch only to Premium callers, so someone whose Premium ended has to restore the account to have their posts public again. That is the same limit the 72-hour window has today.
 
+One state needs more than an extension. A `BILLING_ISSUE` that arrives after the `EXPIRATION` leaves an account that reads as premium with a window in the past (#606), and the next `EXPIRATION` would keep that date and make the profile public at once. The profile was private until that event, so the webhook now starts a fresh 72 hours, with or without a pending deletion.
+
 While a deletion is pending the `EXPIRATION` event sends no flip warning, because its date would be wrong. The `subscription_expired` notification is unchanged.
 
 **Why extend the date and not add a condition to the rule:** the rule reads only the `users` row. A lookup in `deletion_requests` would add a subquery to every read, which is what made an earlier version of Nearby slow (`private-profile-timeline-gate` D3). **Why 30 days after the deletion date:** the worker runs daily and retries a failed row on the next run, so the window must outlast several failed runs.
 
 **Order of locks.** A request and a restore first write their own row (`deletion_requests`), then lock the `users` row **by id alone**, and test the window only in the statement after that. The lock is therefore taken even when there is no window yet. An update with the condition in its `WHERE` would match no row, wait for nobody, and miss an `EXPIRATION` that runs at the same time. The worker takes the two rows in the same order. The webhook writes the `users` row first and reads the pending request in a second statement, so whichever of the two commits last sees the other.
 
-**Cost.** An account whose Premium has ended stays private for as long as a deletion is pending, and restoring and asking again can be repeated every month. The operator accepted this on 2026-12-18 (option A, without a guard).
+**Cost.** A private profile can outlast its Premium for as long as a deletion is pending, with no overall limit. The operator accepted this on 2026-12-18 (option A, without a guard).
 
 ### D5. Accounts that were deleted before this change
 

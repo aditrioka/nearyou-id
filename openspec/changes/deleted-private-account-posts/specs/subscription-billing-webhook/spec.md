@@ -2,7 +2,7 @@
 
 ### Requirement: EXPIRATION schedules and re-activation clears the 72h privacy flip
 
-On an `EXPIRATION` event for a live user whose `private_profile_opt_in = TRUE`, the backend SHALL — within the SAME transaction that downgrades `subscription_status` to `free` — set `users.privacy_flip_scheduled_at = COALESCE(users.privacy_flip_scheduled_at, NOW() + INTERVAL '72 hours')` and emit a `privacy_flip_warning` in-app notification for that user. The `COALESCE` makes scheduling idempotent: a re-delivered or subsequent `EXPIRATION` MUST NOT move an already-set deadline (a pending deletion is the only exception, below). The `privacy_flip_warning` notification SHALL carry `actor_user_id = NULL`, `target_type = NULL`, `target_id = NULL`, and `body_data` carrying the scheduled deadline as `privacy_flip_scheduled_at` (per the V10 notification catalog); its FCM push SHALL be dispatched after the transaction commits (mirroring the existing `subscription_expired` dispatch path), so a rolled-back transaction pushes nothing.
+On an `EXPIRATION` event for a live user whose `private_profile_opt_in = TRUE`, the backend SHALL — within the SAME transaction that downgrades `subscription_status` to `free` — set `users.privacy_flip_scheduled_at = COALESCE(users.privacy_flip_scheduled_at, NOW() + INTERVAL '72 hours')` and emit a `privacy_flip_warning` in-app notification for that user. The `COALESCE` makes scheduling idempotent: a re-delivered or subsequent `EXPIRATION` MUST NOT move an already-set deadline. There are two exceptions: a pending deletion (below), and a deadline that passed while `subscription_status` still read as premium (a `BILLING_ISSUE` that arrived after the `EXPIRATION`). Such a profile was private until this event, so the backend SHALL schedule a fresh `NOW() + INTERVAL '72 hours'`. The `privacy_flip_warning` notification SHALL carry `actor_user_id = NULL`, `target_type = NULL`, `target_id = NULL`, and `body_data` carrying the scheduled deadline as `privacy_flip_scheduled_at` (per the V10 notification catalog); its FCM push SHALL be dispatched after the transaction commits (mirroring the existing `subscription_expired` dispatch path), so a rolled-back transaction pushes nothing.
 
 For a user whose `private_profile_opt_in = FALSE`, the backend SHALL NOT set `privacy_flip_scheduled_at` and SHALL NOT emit a `privacy_flip_warning` notification — the `subscription_status` downgrade to `free` and the `subscription_expired` notification are unchanged for all users.
 
@@ -26,6 +26,10 @@ The acting hourly worker that performs the flip once the deadline elapses is spe
 - **WHEN** an authenticated `EXPIRATION` event is processed for a private user without a pending deletion request who already has a non-NULL `privacy_flip_scheduled_at` from a prior expiration (e.g. a second EXPIRATION redelivery carrying a distinct `revenuecat_event_id`)
 - **THEN** `users.privacy_flip_scheduled_at` retains its existing earlier value (the `COALESCE` keeps the first-set deadline; the deadline is never pushed later)
 
+#### Scenario: A deadline that passed while the account read as premium starts again
+- **WHEN** an authenticated `EXPIRATION` event is processed for a live private user whose `subscription_status` is `premium_billing_retry` and whose `privacy_flip_scheduled_at` is in the past
+- **THEN** `subscription_status` becomes `free` AND `users.privacy_flip_scheduled_at` is `NOW() + INTERVAL '72 hours'` AND one `privacy_flip_warning` carries that deadline; with a pending deletion the window is extended instead and no warning is written
+
 #### Scenario: Re-activation clears a pending privacy flip
 - **WHEN** an authenticated `INITIAL_PURCHASE` or `RENEWAL` event is processed for a user who has a non-NULL `privacy_flip_scheduled_at` (re-subscribed inside the 72h window)
 - **THEN** that user's `subscription_status` becomes `premium_active` AND `users.privacy_flip_scheduled_at` becomes `NULL`
@@ -44,4 +48,4 @@ The acting hourly worker that performs the flip once the deadline elapses is spe
 
 #### Scenario: Expiration while a deletion is pending
 - **WHEN** an authenticated `EXPIRATION` event is processed for a private account with a pending deletion request
-- **THEN** `privacy_flip_scheduled_at` is 30 days after that request's `scheduled_hard_delete_at` AND no `privacy_flip_warning` is written AND the `subscription_expired` notification is
+- **THEN** `privacy_flip_scheduled_at` is 30 days after that request's `scheduled_hard_delete_at` AND no `privacy_flip_warning` is written AND the `subscription_expired` notification is still written

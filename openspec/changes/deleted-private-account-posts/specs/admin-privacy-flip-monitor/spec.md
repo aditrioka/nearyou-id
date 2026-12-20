@@ -1,5 +1,39 @@
 ## MODIFIED Requirements
 
+### Requirement: Per-row IN_WINDOW / OVERDUE classification
+
+The system SHALL classify every rendered row against a **single request-scoped evaluation instant** (one consistent point in time computed once per request): a row whose `privacy_flip_scheduled_at` is strictly after the evaluation instant SHALL be classified **IN_WINDOW** (mid-grace; the canonical 72h-downgrade-window population per `docs/07-Operations.md`, and accounts with a pending deletion, whose deadline is 30 days after the planned deletion per `account-deletion`), and a row whose `privacy_flip_scheduled_at` is at-or-before the evaluation instant SHALL be classified **OVERDUE** (past its deadline but not yet cleared by the worker — a stuck-row / webhook-handler-bug signal). The boundary is **closed on the OVERDUE side**: a row whose `privacy_flip_scheduled_at` equals the evaluation instant exactly SHALL be OVERDUE (the IN_WINDOW test is strict `>`). The OVERDUE bucket is INTENTIONALLY outside the canonical in-window predicate; the monitor surfaces it as the documented stuck-row extension. The classification AND the `status` filter SHALL be evaluated against the SAME single evaluation instant within one request, so the row's rendered class and the `status`-filtered result set cannot disagree (no read-vs-filter skew, even at the boundary instant). An IN_WINDOW row SHALL render the time remaining until the flip; an OVERDUE row SHALL render how long it has been overdue.
+
+#### Scenario: A future-dated flip is classified IN_WINDOW
+
+- **GIVEN** an authenticated session AND a row whose `privacy_flip_scheduled_at` is in the future
+- **WHEN** `GET /admin/privacy-flips` is served
+- **THEN** that row SHALL be rendered with the IN_WINDOW status (and a time-remaining indication)
+
+#### Scenario: A past-dated, uncleared flip is classified OVERDUE
+
+- **GIVEN** an authenticated session AND a row whose `privacy_flip_scheduled_at` is in the past (the worker has not cleared it)
+- **WHEN** `GET /admin/privacy-flips` is served
+- **THEN** that row SHALL be rendered with the OVERDUE status (and an overdue-by indication) — the stuck-row signal is visible, not hidden by the canonical in-window predicate
+
+#### Scenario: Both buckets appear together when unfiltered
+
+- **GIVEN** an authenticated session AND at least one IN_WINDOW row AND at least one OVERDUE row
+- **WHEN** `GET /admin/privacy-flips` is served with no `status` filter
+- **THEN** the rendered table SHALL contain BOTH the IN_WINDOW row(s) AND the OVERDUE row(s), each carrying its respective classification
+
+#### Scenario: A flip scheduled exactly at the evaluation instant is classified OVERDUE (boundary fencepost)
+
+- **GIVEN** an authenticated session AND a deterministic evaluation instant (e.g. a fixed injected clock) AND a row whose `privacy_flip_scheduled_at` equals that evaluation instant exactly
+- **WHEN** `GET /admin/privacy-flips` is served
+- **THEN** that row SHALL be classified OVERDUE (the IN_WINDOW test is strict `>`; equality falls to the at-or-before OVERDUE branch)
+
+#### Scenario: The boundary row classifies and filters identically (no read-vs-filter skew)
+
+- **GIVEN** an authenticated session AND a deterministic evaluation instant AND a row whose `privacy_flip_scheduled_at` equals that instant exactly (classified OVERDUE per the boundary rule)
+- **WHEN** `GET /admin/privacy-flips?status=overdue` is served AND, separately, `GET /admin/privacy-flips?status=in_window` is served
+- **THEN** the boundary row SHALL appear under `status=overdue` AND SHALL NOT appear under `status=in_window` — the same evaluation instant drives both the rendered class and the `status` predicate, so a row can never be OVERDUE in the table yet excluded by `status=overdue` (or vice versa)
+
 ### Requirement: The resolve endpoint settles one OVERDUE row by subscription state and writes one audit row
 
 The system SHALL serve `POST /admin/privacy-flips/{user_id}/resolve` as an authenticated route wired INSIDE the `authenticate(ADMIN_AUTH_NAME)` block. The success path requires a valid session, a valid CSRF token, an owner/admin role, and a non-blank reason. On that path it SHALL, in ONE database transaction:

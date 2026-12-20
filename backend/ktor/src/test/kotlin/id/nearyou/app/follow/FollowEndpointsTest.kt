@@ -409,19 +409,26 @@ class FollowEndpointsTest : StringSpec({
     }
 
     // The hard delete removes every follow of the account, and the private gate relies on it (#718).
-    suspend fun raceHardDelete(deleteFirst: Boolean) {
+    suspend fun raceHardDelete(
+        deleteFirst: Boolean,
+        ofFollower: Boolean = false,
+    ) {
         fun exec(sql: String) = dataSource.connection.use { conn -> conn.createStatement().use { it.executeUpdate(sql) } }
         val (a, ta) = seedUser()
         val (b, _) = seedUser()
+        val gone = if (ofFollower) a else b
         try {
             val requestId = UUID.randomUUID()
-            exec("INSERT INTO deletion_requests (id, user_id, scheduled_hard_delete_at, source) VALUES ('$requestId', '$b', NOW(), 'user')")
-            exec("INSERT INTO user_fcm_tokens (user_id, platform, token) VALUES ('$b', 'android', 'race-$b')")
+            exec(
+                "INSERT INTO deletion_requests (id, user_id, scheduled_hard_delete_at, source) " +
+                    "VALUES ('$requestId', '$gone', NOW(), 'user')",
+            )
+            exec("INSERT INTO user_fcm_tokens (user_id, platform, token) VALUES ('$gone', 'android', 'race-$gone')")
             val worker = AccountHardDeleteWorker(dataSource, deletionLogStore = NoOpObjectStore)
             dataSource.otherSession().use { holder ->
                 if (deleteFirst) {
                     // The worker stops here: the tombstone is written and the follows are already deleted.
-                    holder.createStatement().use { it.executeUpdate("UPDATE user_fcm_tokens SET token = token WHERE user_id = '$b'") }
+                    holder.createStatement().use { it.executeUpdate("UPDATE user_fcm_tokens SET token = token WHERE user_id = '$gone'") }
                     val deletion = inBackground { worker.executeImmediate(requestId) }
                     val workerPid = holder.awaitWaiterOn(holder.backendPid())
                     val follow = inBackground { runCatching { service.follow(a, b) } }
@@ -438,6 +445,7 @@ class FollowEndpointsTest : StringSpec({
                 }
             }
             countFollow(a, b) shouldBe 0
+            if (ofFollower) return
             withFollows {
                 createClient { install(ClientCN) { json() } }
                     .post("/api/v1/follows/$b") { header(HttpHeaders.Authorization, "Bearer $ta") }
@@ -446,7 +454,7 @@ class FollowEndpointsTest : StringSpec({
         } finally {
             // The migrator: main_app may not delete from deletion_log (V50).
             TestDb.migratorConnection().use { conn ->
-                conn.createStatement().use { it.executeUpdate("DELETE FROM deletion_log WHERE user_id = '$b'") }
+                conn.createStatement().use { it.executeUpdate("DELETE FROM deletion_log WHERE user_id = '$gone'") }
             }
             cleanup(a, b)
         }
@@ -458,6 +466,11 @@ class FollowEndpointsTest : StringSpec({
 
     "a hard delete that waits for a follow of its target removes the edge" {
         raceHardDelete(deleteFirst = false)
+    }
+
+    "a hard delete of the follower leaves no edge either, whichever commits first" {
+        raceHardDelete(deleteFirst = true, ofFollower = true)
+        raceHardDelete(deleteFirst = false, ofFollower = true)
     }
 
     suspend fun refusedInTransaction(refusal: Exception) {

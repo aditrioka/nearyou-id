@@ -36,7 +36,7 @@ When the cancelled request had extended the 72-hour privacy window (§ "A pendin
 
 ### Requirement: A pending deletion keeps a private profile private
 
-While an account has a pending deletion request (`executed_at IS NULL AND cancelled_at IS NULL`, any `source`), its 72-hour privacy window SHALL NOT run out before the deletion. Whenever the account has a window that is still running and a pending request, `privacy_flip_scheduled_at` SHALL be set to the latest `scheduled_hard_delete_at` of its pending requests plus 30 days. This SHALL happen in the transaction that creates the second of the two:
+While an account has a pending deletion request (`executed_at IS NULL AND cancelled_at IS NULL`, any `source`), its 72-hour privacy window SHALL NOT run out before the deletion. Whenever the account has a window that is still running and a pending request, `privacy_flip_scheduled_at` SHALL be moved to the latest `scheduled_hard_delete_at` of its pending requests plus 30 days; a later date already stored SHALL be kept. This SHALL happen in the transaction that creates the second of the two:
 
 - when a deletion is requested (by the user or by an Apple event) while a window is running;
 - when an `EXPIRATION` event starts a window while a deletion is pending (`subscription-billing-webhook`).

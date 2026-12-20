@@ -6,7 +6,7 @@ The route handler SHALL resolve the path `user_id` under the `user-profile-read`
 
 The pre-insert in-transaction guard MUST remain: `followInTx` takes the canonical user-pair advisory lock and re-checks bidirectional `user_blocks` inside the transaction, so a block that lands between the resolution gate and the INSERT still prevents the edge; that path MUST map to the SAME constant 404 (no 409 path remains). The FK-violation backstop (SQLSTATE `23503` on INSERT) MUST also map to the same constant 404.
 
-The same transaction MUST lock the target's `users` row (`FOR KEY SHARE`) and re-check `deleted_at IS NULL` before the INSERT; a target that was hard-deleted after the resolution gate maps to the same constant 404. The hard delete removes every follow of the account, and the private gate relies on that (`account-hard-delete-worker`).
+The same transaction MUST lock the `users` rows of both accounts (`FOR KEY SHARE`) and re-check `deleted_at IS NULL` before the INSERT; when either account was hard-deleted after the resolution gate, the response is the same constant 404. The hard delete removes every follow of the account, and the private gate relies on that (`account-hard-delete-worker`).
 
 #### Scenario: Unknown target rejected
 - **WHEN** caller A calls `POST /api/v1/follows/<uuid that does not exist>`
@@ -42,5 +42,5 @@ The same transaction MUST lock the target's `users` row (`FOR KEY SHARE`) and re
 
 #### Scenario: A hard delete landing mid-flight leaves no edge
 - **GIVEN** caller A whose resolution gate for B has passed
-- **WHEN** the hard delete of B commits before, or overlaps with, A's `follows` INSERT
+- **WHEN** the hard delete of A or of B commits before, or overlaps with, A's `follows` INSERT
 - **THEN** no `follows` row `(A, B)` exists afterwards AND, when the delete came first, the response is the constant 404

@@ -80,9 +80,12 @@ class SubscriptionEventRepository {
             when (privacyFlip) {
                 PrivacyFlipAction.NONE -> ""
                 PrivacyFlipAction.CLEAR -> ", privacy_flip_scheduled_at = NULL"
+                // A deadline that passed while the row still read premium (#606) never took effect: the
+                // profile was private until this event, so it gets a fresh window, not an instant flip.
                 PrivacyFlipAction.SCHEDULE_IF_PRIVATE ->
                     ", privacy_flip_scheduled_at = CASE WHEN private_profile_opt_in AND deleted_at IS NULL " +
-                        "THEN COALESCE(privacy_flip_scheduled_at, NOW() + INTERVAL '72 hours') " +
+                        "THEN COALESCE(CASE WHEN subscription_status = 'free' OR privacy_flip_scheduled_at > NOW() " +
+                        "THEN privacy_flip_scheduled_at END, NOW() + INTERVAL '72 hours') " +
                         "ELSE privacy_flip_scheduled_at END"
             }
         val sql =
