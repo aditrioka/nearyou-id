@@ -84,7 +84,7 @@ Domain `nearyou.id` terdaftar di Hostinger. Langkah berikut memindah DNS managem
   - [ ] Play Integrity API
 - [ ] Set **billing alert budget** Rp500.000/hari per project (proteksi)
 - [ ] Download Play Integrity API public key (untuk verifikasi attestation)
-- [~] Request log exclusion untuk route Nearby di sink `_Default` — staging done 2026-12-18. Prod: wajib sebelum request user pertama; command di `docs/07-Operations.md` § Request log exclusion for Nearby
+- [~] Log settings untuk posisi request Nearby (request log, Cloud Trace, Postgres log) — staging done 2026-12-20. Prod: wajib sebelum request user pertama; langkahnya di `docs/07-Operations.md` § Log settings for the Nearby request position
 
 **Notes**:
 - GCP project ID prod: _________________

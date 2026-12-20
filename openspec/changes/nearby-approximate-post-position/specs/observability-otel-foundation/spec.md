@@ -29,6 +29,7 @@ NO span produced by `:backend:ktor` SHALL ever carry these attribute keys or val
 - **Raw JWT claims** (`sub`, `aud`, `iss`, custom claims). The truncated SHA-256 token correlation id pattern from [`internal-endpoint-auth/spec.md:18`](/openspec/specs/internal-endpoint-auth/spec.md) is the only sanctioned anonymization shape for token-related identifiers. The compile-time lint forbids the `jwt.sub` / `jwt.aud` / `jwt.iss` keys anywhere, AND a raw claim value (`.sub`, or `.subject` read off a token `payload` / `decoded` / `claims` / `jwt`) under ANY attribute key.
 - **Location data** — a post's coordinates (`actual_location` or `display_location`) and a caller's position.
   - Forbid any attribute key whose tokens include a location token (`location`, `lat`, `latitude`, `lng`, `lon`, `longitude`, `coord`, `coordinate`, and their plural / compound forms enumerated in § "`OtelForbiddenAttributeRule` checks attribute-key positions"). No location key is sanctioned, not even `display_location`.
+  - Spans record exception messages, so an exception message SHALL NOT carry a position either.
   - The spatial-fuzzing invariant (non-admin paths use `display_location`, never `actual_location`) is unchanged.
   - (Amended by `nearby-approximate-post-position`; the exact key `display_location` was sanctioned before, and nothing wrote it.)
 - **Raw user-private content** — raw post `content`, raw chat message `content`, raw search query strings (e.g. the `q` query parameter on the search endpoint). The span attribute surface is observable to operators with read access, and these surfaces are user-private content. Their values have no recognizable shape, so no layer can match them by value.
@@ -57,6 +58,10 @@ This requirement is enforced via three defense-in-depth layers:
 - **GIVEN** a hypothetical PR adds `Span.setAttribute("user.id", userId.toString())` (raw UUID)
 - **WHEN** a reviewer applies this requirement
 - **THEN** the change is rejected; the PR must use `UserIdHasher.hash(userId)` instead (the compile-time lint also fires on this shape — § "`OtelForbiddenAttributeRule` checks attribute-key positions")
+
+#### Scenario: The out-of-envelope error carries no position
+- **WHEN** Nearby is requested with a position just outside the envelope
+- **THEN** the exception's text contains no digit
 
 #### Scenario: A location attribute is rejected under any key
 - **GIVEN** a hypothetical PR adds `Span.setAttribute("display_location", fuzzedWkt)`, or an equivalent write under `display_lat`, `actual_location`, `geo.lat` or any other location-token key

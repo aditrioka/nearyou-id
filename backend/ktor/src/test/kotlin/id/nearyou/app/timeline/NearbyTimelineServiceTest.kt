@@ -1,21 +1,28 @@
 package id.nearyou.app.timeline
 
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.classic.spi.ThrowableProxyUtil
+import ch.qos.logback.core.read.ListAppender
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.TestDb
 import id.nearyou.app.admin.postedits.PostEditsTestSupport
 import id.nearyou.app.auth.configureUserJwt
 import id.nearyou.app.auth.jwt.JwtIssuer
 import id.nearyou.app.auth.jwt.RsaKeyLoader
 import id.nearyou.app.auth.jwt.TestKeys
+import id.nearyou.app.common.installAppStatusPages
 import id.nearyou.app.core.domain.ratelimit.InMemoryRateLimiter
 import id.nearyou.app.image.imageDeliveryUrls
 import id.nearyou.app.infra.repo.JdbcPostsTimelineRepository
 import id.nearyou.app.infra.repo.JdbcUserRepository
-import id.nearyou.app.post.LocationOutOfBoundsException
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
@@ -25,14 +32,13 @@ import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.install
 import io.ktor.server.auth.Authentication
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.server.plugins.statuspages.StatusPages
-import io.ktor.server.response.respond
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.slf4j.LoggerFactory
 import java.sql.Date
 import java.time.Instant
 import java.time.LocalDate
@@ -245,16 +251,7 @@ class NearbyTimelineServiceTest : StringSpec({
                         },
                     )
                 }
-                install(StatusPages) {
-                    exception<LocationOutOfBoundsException> { call, _ ->
-                        call.respond(
-                            HttpStatusCode.BadRequest,
-                            mapOf(
-                                "error" to mapOf("code" to "location_out_of_bounds", "message" to "envelope"),
-                            ),
-                        )
-                    }
-                }
+                installAppStatusPages()
                 install(Authentication) { configureUserJwt(keys, users, java.time.Instant::now) }
                 // Unconfigured delivery-URL builder (null config) — this spec does not assert imageUrl;
                 // the image-attached-posts surfacing is covered by ImageUrlSurfacingTest.
@@ -1553,6 +1550,39 @@ class NearbyTimelineServiceTest : StringSpec({
             }
         } finally {
             cleanup(viewer, author)
+        }
+    }
+
+    "a query that reaches its time limit gives the normal server error, without the position" {
+        val (viewer, vt) = seedUser()
+        val logger = LoggerFactory.getLogger("id.nearyou.app.Application") as Logger
+        val logged = ListAppender<ILoggingEvent>().apply { start() }
+        logger.addAppender(logged)
+        val path = "/api/v1/timeline/nearby?lat=-6.1987&lng=106.8123&radius_m=20000"
+        try {
+            withTimeline {
+                // The lock keeps the query waiting for the whole 5 seconds. Only the table owner may take it. If the
+                // limit is ever lost, the server ends this session after 15 s and the test fails instead of hanging.
+                TestDb.migratorConnection().use { blocker ->
+                    blocker.autoCommit = false
+                    blocker.createStatement().use {
+                        it.execute("SET LOCAL idle_in_transaction_session_timeout = '15s'")
+                        it.execute("LOCK TABLE posts IN ACCESS EXCLUSIVE MODE")
+                    }
+                    val stopped = client.get(path) { header(HttpHeaders.Authorization, "Bearer $vt") }
+                    stopped.status shouldBe HttpStatusCode.InternalServerError
+                    stopped.bodyAsText() shouldBe """{"error":{"code":"internal_error","message":"Internal server error"}}"""
+                    blocker.rollback()
+                }
+                client.get(path) { header(HttpHeaders.Authorization, "Bearer $vt") }.status shouldBe HttpStatusCode.OK
+            }
+            val text = logged.list.joinToString("\n") { it.formattedMessage + "\n" + ThrowableProxyUtil.asString(it.throwableProxy) }
+            text shouldContain "canceling statement due to user request"
+            text shouldNotContain "6.1987"
+            text shouldNotContain "106.8123"
+        } finally {
+            logger.detachAppender(logged)
+            cleanup(viewer)
         }
     }
 })

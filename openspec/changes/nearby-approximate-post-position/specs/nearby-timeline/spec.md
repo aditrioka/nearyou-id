@@ -27,13 +27,31 @@ Nearby SHALL use an approximate position for every post: its `display_location` 
 - **THEN** the post is listed
 
 #### Scenario: The planner expects a realistic number of rows
-- **GIVEN** 300 posts within the radius and current statistics
+- **GIVEN** a table with 300 positions within the radius and current statistics
 - **WHEN** the radius filter is planned on its own
 - **THEN** the estimated number of rows is above 50
 
 #### Scenario: The pool keeps planning with the bound values
 - **WHEN** `DataSourceFactory` creates a pool
 - **THEN** its driver property `prepareThreshold` is `0`
+
+### Requirement: The Nearby query has a time limit
+
+The database driver SHALL stop the Nearby query after 5 seconds. The limit SHALL apply to this query only.
+
+- A stopped query SHALL give the normal server error: HTTP 500 with `error.code = "internal_error"`.
+- Neither that response nor the error log SHALL contain the caller's position.
+- The limit SHALL stay below the database's log threshold for slow statements, because such a log entry carries the bound values and the caller's position is not stored (`docs/06-Security-Privacy.md` § Retention Policy). `docs/07-Operations.md` § Log settings for the Nearby request position lists the settings to compare in each environment.
+
+#### Scenario: A query that reaches the limit
+- **GIVEN** a table lock that keeps the Nearby query waiting
+- **WHEN** a viewer requests Nearby
+- **THEN** the response is HTTP 500 with the normal `internal_error` body once the limit is reached AND neither the response nor the logged error contains the position
+
+#### Scenario: The endpoint works again afterwards
+- **GIVEN** a Nearby query was stopped by the limit and the lock is gone
+- **WHEN** the same viewer requests Nearby again
+- **THEN** the response is HTTP 200
 
 ## MODIFIED Requirements
 
@@ -282,6 +300,8 @@ The `authorUsername` and `authorDisplayName` fields (added by `mobile-timeline-c
 2. A post inside the radius whose cell is out of range is not listed, in both arms.
 3. The index condition keeps a post on the far side of a cell that is just in range, for every allowed radius and in four directions.
 4. The row estimate of the radius filter on its own is realistic.
+
+`NearbyTimelineServiceTest` SHALL also cover a query that reaches its time limit, against the app's own error mapping.
 
 `DataSourceFactoryTest` (no database) SHALL check that the pool keeps `prepareThreshold = 0`.
 

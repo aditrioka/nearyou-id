@@ -953,6 +953,8 @@ AND ST_Distance(<approximate position of p>, ST_SetSRID(ST_MakePoint(:lng, :lat)
 ```
 The box is always larger than the radius needs, so it never drops a row: rounding moves a point by at most 785 m, and a degree is never shorter than 108 km up to 12° of latitude. It is not `ST_DWithin`, because PostGIS estimates far too few rows for that on geography, and the planner can then pick a slow plan in a busy area (#717). The good estimate needs the bound values at planning time, so it depends on `prepareThreshold=0` in `DataSourceFactory`. Measure Nearby again before changing either.
 
+The driver stops this query after 5 seconds (`QUERY_TIMEOUT_SECONDS`), and the request then gives the normal `internal_error`. Why the limit exists: `07-Operations.md` § Log settings for the Nearby request position.
+
 **Following** — mirrors `infra/supabase/src/main/kotlin/id/nearyou/app/infra/repo/JdbcPostsFollowingRepository.kt`. Update both when changing the canonical query shape (refreshed 2026-06-10, audit finding 02-M3; author-identity join added by `mobile-timeline-card-redesign`). **Deliberately NO own-content self arm here** (`shadow-ban-feed-self-visibility`): self-follow is impossible (V6 `follows_no_self_follow` CHECK + app-layer 400 `cannot_follow_self`), so own posts never appear in Following for ANY user — adding the Nearby/Global self arm would invert the shadow-ban oracle (a banned user would see own posts where a normal user sees none). Pinned by the `following-timeline` spec requirement "Following carries NO own-content self-arm (deliberate)". No private gate either: every listed author is followed, and a follow is what lifts the gate.
 ```sql
 SELECT p.id,

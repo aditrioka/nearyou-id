@@ -88,9 +88,21 @@ With a realistic estimate PostgreSQL walks the timeline index and stops after on
 
 The estimate needs the real values at planning time. The backend gives them, because `DataSourceFactory` sets `prepareThreshold=0` (required by the connection pooler). With a generic plan the estimate falls back to a guess, so if that setting ever changes, this query has to be measured again. The query comment says so, and `DataSourceFactoryTest` fails when the setting is gone.
 
-### D5. Remove the trace exception instead of keeping it unused
+### D5. A time limit of 5 seconds on this query
+
+Some databases log a statement that runs for a long time, with its bound values. On staging that starts at 10 seconds. The caller's position is request-only, so the Nearby query has to end before it can reach such a log. Nothing stopped it before that; the socket timeout is 30 seconds.
+
+`ps.queryTimeout = 5`, as `JdbcPostgresProbe` already does. A stopped query never reaches the slow-statement log, its error text is constant, and the connection stays usable. The route then gives the normal server error. Checked locally with the real query and driver and a low log threshold: a finished slow query is logged with its values, a stopped one is not.
+
+The limit is for this query only: no role setting, no migration. A Nearby answer that takes longer than 5 seconds is of no use to the reader anyway.
+
+The driver stops a query with a cancel request. There is no connection pooler in a local run, so that path is not tested with one.
+
+### D6. Remove the trace exception instead of keeping it unused
 
 `display_location` was the one location key the lint rule let through on a span, for a writer that was never built. Without it the rule is simpler: every location key fires. The general `@AllowForbiddenSpanAttribute("<reason>")` annotation stays for all keys, so a future need has to state its reason in the code.
+
+Exception messages are recorded on spans too, so the out-of-bounds error gets a constant message.
 
 `docs/06` does not list location data for the trace backend, so its processor disclosure is already right.
 
@@ -99,6 +111,7 @@ The estimate needs the real values at planning time. The backend gives them, bec
 - **A post near the edge of the radius may appear or disappear** → accepted by the operator. It affects a band of at most 0.8 km on radii from 10 to 100 km.
 - **A shown distance may differ by one kilometre from before** → accepted by the operator. The value was already approximate.
 - **The box could be too small in some corner of the envelope** → a test places posts on the far side of a cell that is just in range, for every radius and in four directions.
+- **A Nearby query slower than 5 seconds now fails instead of finishing late** → it frees its connection, and the faster filter makes such a query unlikely.
 - **The plan could get worse again without a visible error** → one test checks the row estimate of the filter on its own, another the pool setting it depends on.
 - **Local timings come from an emulated database image** → they only compare the two forms. The real time is measured on staging after the merge.
 
@@ -106,4 +119,4 @@ The estimate needs the real values at planning time. The backend gives them, bec
 
 No schema change and no change to the app or its configuration. A rollback is a revert.
 
-One setup step belongs to every environment: the request log leaves the Nearby route out (`docs/07` § Request log exclusion for Nearby). It is done on staging (2026-12-18) and is listed for production. It does not depend on this release.
+Every environment needs the log settings in `docs/07` § Log settings for the Nearby request position. They are done on staging (2026-12-20) and listed for production. Only the limit of D5 comes with this release.

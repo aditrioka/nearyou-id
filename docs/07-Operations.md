@@ -231,9 +231,11 @@ Staging runs on free tiers that go idle: Supabase Free pauses a project after 7 
 
 ---
 
-### Request log exclusion for Nearby
+### Log settings for the Nearby request position
 
-`GET /api/v1/timeline/nearby` carries the caller's position in its URL, and Cloud Run writes request URLs to its request log. A caller's position is request-only (`06-Security-Privacy.md` § Retention Policy), so the `_Default` log sink of every environment leaves this route out:
+`GET /api/v1/timeline/nearby` carries the caller's position in its URL. The position is request-only (`06-Security-Privacy.md` § Retention Policy), so every environment needs these three steps before its first user request.
+
+**1. Cloud Run request log.** The `_Default` log sink leaves this route out:
 
 ```bash
 gcloud logging sinks update _Default --project=<project> \
@@ -242,8 +244,25 @@ gcloud logging sinks update _Default --project=<project> \
 
 Check it a few minutes later: request Nearby and another route, then read the request log. Only the other route is there. Cloud Run metrics still count the Nearby requests. The exclusion covers new entries only; older ones leave with the log's normal retention.
 
-- **Staging:** applied and checked on 2026-12-18.
-- **Production:** run it when the project is created, before the first user request.
+**2. Cloud Trace.** Cloud Run can create trace entries of its own, apart from the app's exporter. After the first Nearby requests, look in Cloud Trace for an entry that shows the query string. There should be none.
+
+**3. Postgres log.** Compare these settings:
+
+```sql
+SELECT name, setting, unit FROM pg_settings
+ WHERE name IN ('log_min_duration_statement', 'log_parameter_max_length_on_error', 'auto_explain.log_min_duration');
+```
+
+| Setting | Staging | Needed |
+|---|---|---|
+| `log_min_duration_statement` | `-1` (off) | Off, or above the limit of the Nearby query |
+| `log_parameter_max_length_on_error` | `0` | `0` |
+| `auto_explain.log_min_duration` | `10000` ms | Off, not loaded, or above the limit of the Nearby query |
+
+The limit of the Nearby query is 5 seconds (`QUERY_TIMEOUT_SECONDS` in `JdbcPostsTimelineRepository`).
+
+- **Staging:** step 1 applied and checked on 2026-12-18. Steps 2 and 3 checked on 2026-12-20; Cloud Trace held no entries at all, so production has to repeat step 2.
+- **Production:** all three steps when the project is created.
 
 ---
 
