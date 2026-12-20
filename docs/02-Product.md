@@ -99,7 +99,7 @@ All admin actions:
 
 When a user with `private_profile_opt_in = TRUE` downgrades to Free (RevenueCat `EXPIRATION` or grace elapse):
 
-1. Webhook handler sets `users.privacy_flip_scheduled_at = NOW() + INTERVAL '72 hours'` (idempotent via `COALESCE`)
+1. Webhook handler sets `users.privacy_flip_scheduled_at = NOW() + INTERVAL '72 hours'` (idempotent via `COALESCE`; a deadline that passed while the account still read as premium counts as not set)
 2. Inserts a `notifications` row, `type = 'privacy_flip_warning'`, scheduled deadline in `body_data`
 3. Sends FCM push + in-app banner (user-facing text: `03-UX-Design.md`)
 4. Re-subscribe before the deadline: handler clears `privacy_flip_scheduled_at` on the `premium_active` transition

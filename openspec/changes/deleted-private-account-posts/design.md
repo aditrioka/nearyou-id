@@ -79,7 +79,7 @@ A deleted account cannot gain a follower, because following it answers `404`. On
 | Deletion request and restore (D4, the window only) | They change a window only while it is running, and a deleted account has none. A request or restore that waits for the worker finds the window cleared |
 | Settings (`PATCH /api/v1/user/private-profile`) | The route already rejects a deleted account. The `UPDATE` gains `deleted_at IS NULL`, so a request that races the worker cannot undo it, the same guard `PATCH /api/v1/user/profile` has |
 
-A source test lists the files that may write `private_profile_opt_in`, so a new writer fails the build until somebody checks this table.
+A source test lists every write of `private_profile_opt_in`, so a new one fails the build until somebody checks this table.
 
 ### D4. The 72-hour window does not run out while a deletion is pending
 

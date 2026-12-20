@@ -17,7 +17,10 @@ enum class PrivacyFlipAction {
     /** No privacy-flip column change (BILLING_ISSUE, CANCELLATION). */
     NONE,
 
-    /** EXPIRATION: schedule a 72h flip for private profiles, idempotent via COALESCE. Never for a deleted account. */
+    /**
+     * EXPIRATION: schedule a 72h flip for private profiles. Keeps a deadline that is already set, unless it
+     * passed while the row still read premium. Never for a deleted account.
+     */
     SCHEDULE_IF_PRIVATE,
 
     /** INITIAL_PURCHASE / RENEWAL: clear any pending flip on re-activation. */

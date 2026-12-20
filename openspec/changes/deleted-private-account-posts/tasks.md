@@ -32,7 +32,7 @@ Database tests unless another kind is named.
 - [x] 3.10 `AdminPrivacyFlipResolveRouteTest`: the soft-deleted case now expects `cleared`, the opt-in kept, and a message that names a deleted account
 - [x] 3.11 `UserPrivateProfileRoutesTest` or a repository test: a write to a deleted row changes nothing
 - [x] 3.12 `BackupReconcileParityTest`: thirteen tombstone columns; the private state comes from the log (turned private or public after the backup, no value); a pending request that starts again (D4)
-- [x] 3.13 Source test: exactly the known files write `private_profile_opt_in`, also from a `SET` clause built in pieces
+- [x] 3.13 Source test: exactly the known writes of `private_profile_opt_in` exist, also from a `SET` clause built in pieces
 - [x] 3.14 `DeletionLogPublishTest`: the line carries `private`, also after the Premium ended
 - [x] 3.15 `FollowEndpointsTest`: a follow that overlaps the hard delete of the target or of the follower, with the delete first and with the follow first, leaves no edge; when the delete came first the follow is refused, and the route answers the constant `404`
 - [x] 3.16 `dev/backup/local-drill.sh`: the deleted person is private in the dump and public in the log, and the first copy of the entry has no value

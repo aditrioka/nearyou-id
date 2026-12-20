@@ -23,7 +23,7 @@ The acting hourly worker that performs the flip once the deadline elapses is spe
 - **THEN** that user's `subscription_status` becomes `free` AND `users.privacy_flip_scheduled_at` remains `NULL` AND no `privacy_flip_warning` notification is written AND the `subscription_expired` notification is still written
 
 #### Scenario: A re-delivered expiration does not move an already-set deadline
-- **WHEN** an authenticated `EXPIRATION` event is processed for a private user without a pending deletion request who already has a non-NULL `privacy_flip_scheduled_at` from a prior expiration (e.g. a second EXPIRATION redelivery carrying a distinct `revenuecat_event_id`)
+- **WHEN** an authenticated `EXPIRATION` event is processed for a private user without a pending deletion request whose `subscription_status` is already `free` and who has a non-NULL `privacy_flip_scheduled_at` from a prior expiration (e.g. a second EXPIRATION redelivery carrying a distinct `revenuecat_event_id`)
 - **THEN** `users.privacy_flip_scheduled_at` retains its existing earlier value (the `COALESCE` keeps the first-set deadline; the deadline is never pushed later)
 
 #### Scenario: A deadline that passed while the account read as premium starts again
