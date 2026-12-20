@@ -1561,12 +1561,13 @@ class NearbyTimelineServiceTest : StringSpec({
         val path = "/api/v1/timeline/nearby?lat=-6.1987&lng=106.8123&radius_m=20000"
         try {
             withTimeline {
-                // The lock keeps the query waiting for the whole 5 seconds. Only the table owner may take it. If the
-                // limit is ever lost, the server ends this session after 15 s and the test fails instead of hanging.
+                // The lock keeps the query waiting until its limit of 5 seconds. The server ends this session after 9 s,
+                // so a limit that is lost, or raised to the 10 s from which staging logs slow statements, fails the test.
                 TestDb.migratorConnection().use { blocker ->
                     blocker.autoCommit = false
                     blocker.createStatement().use {
-                        it.execute("SET LOCAL idle_in_transaction_session_timeout = '15s'")
+                        it.execute("SET LOCAL lock_timeout = '5s'")
+                        it.execute("SET LOCAL idle_in_transaction_session_timeout = '9s'")
                         it.execute("LOCK TABLE posts IN ACCESS EXCLUSIVE MODE")
                     }
                     val stopped = client.get(path) { header(HttpHeaders.Authorization, "Bearer $vt") }
