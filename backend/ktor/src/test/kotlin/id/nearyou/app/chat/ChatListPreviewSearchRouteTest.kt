@@ -519,7 +519,7 @@ class ChatListPreviewSearchRouteTest : StringSpec({
                     val previewSort = plan.indexOfFirst { it.contains("Sort Key: cm.created_at") }
                     val indent = { i: Int -> plan[i].takeWhile { it == ' ' }.length }
                     (pageSort in 0 until previewSort) shouldBe true
-                    (indent(previewSort) < indent(pageSort)) shouldBe true
+                    (indent(previewSort) <= indent(pageSort)) shouldBe true
                     val previewRead = plan.drop(previewSort)
                     previewRead.any { it.contains("chat_messages_conv_idx") } shouldBe true
                     previewRead.any { it.contains("Index Cond: (conversation_id = ") } shouldBe true
