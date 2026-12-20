@@ -202,7 +202,7 @@ Runs once at post creation; result stored as `city_name`.
 ### Shared Timeline Mechanics
 
 - Cursor-based pagination, 20-50 posts/page; **cursor format**: base64-encoded `{created_at_microsec}:{post_id}` tuple, stable secondary sort by `post_id`
-- PostGIS `ST_DWithin` + GIST index on `display_location` (Nearby only; Global and Following skip the spatial filter)
+- PostGIS radius filter + GIST index on `display_location` (Nearby only; Global and Following skip the spatial filter). Nearby filters and measures from a post's approximate position, a cell of about 1.1 km
 - Private profiles: Nearby and Global leave out a private author's posts unless the viewer follows them (§ Privacy Tiers); the page is filled with the next posts, so it is not shorter
 - Scroll limit: two layers, soft per-session + hard rolling per-hour (Business Model, `01-Business.md`)
 

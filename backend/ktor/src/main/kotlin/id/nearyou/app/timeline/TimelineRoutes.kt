@@ -242,7 +242,7 @@ fun Application.timelineRoutes(
                 if (lat !in NearbyTimelineService.LAT_MIN..NearbyTimelineService.LAT_MAX ||
                     lng !in NearbyTimelineService.LNG_MIN..NearbyTimelineService.LNG_MAX
                 ) {
-                    throw LocationOutOfBoundsException(lat, lng)
+                    throw LocationOutOfBoundsException()
                 }
                 if (radius !in NearbyTimelineService.ALLOWED_RADII_M) {
                     call.respondError(
@@ -268,7 +268,7 @@ fun Application.timelineRoutes(
                     return@get
                 }
                 // Pre-check runs AFTER cursor parsing but BEFORE the (expensive) PostGIS
-                // ST_DWithin query. The rolling pre-check is consulted before the session
+                // query. The rolling pre-check is consulted before the session
                 // pre-check; on rolling hard-cap the response is shaped without the DB
                 // round-trip.
                 val sanitizedSessionId =

@@ -231,6 +231,22 @@ Staging runs on free tiers that go idle: Supabase Free pauses a project after 7 
 
 ---
 
+### Request log exclusion for Nearby
+
+`GET /api/v1/timeline/nearby` carries the caller's position in its URL, and Cloud Run writes request URLs to its request log. A caller's position is request-only (`06-Security-Privacy.md` § Retention Policy), so the `_Default` log sink of every environment leaves this route out:
+
+```bash
+gcloud logging sinks update _Default --project=<project> \
+    --add-exclusion='name=nearby-request-urls,filter=resource.type="cloud_run_revision" AND log_id("run.googleapis.com/requests") AND httpRequest.requestUrl:"/api/v1/timeline/nearby"'
+```
+
+Check it a few minutes later: request Nearby and another route, then read the request log. Only the other route is there. Cloud Run metrics still count the Nearby requests.
+
+- **Staging:** applied and checked on 2026-12-18.
+- **Production:** run it when the project is created, before the first user request.
+
+---
+
 ### Artifact Registry cleanup policy
 
 Every staging deploy pushes a new `nearyou-backend-staging` image to the `nearyou-backend` repository. With no cleanup policy the repository had grown to 19 GB by October 2026 (977 versions since April), well past the 0.5 GB free tier. [`dev/scripts/artifact-registry-cleanup-policy.json`](/dev/scripts/artifact-registry-cleanup-policy.json) keeps the 30 most recent versions and deletes anything older than a day outside them. Thirty versions is about ten deploys, because each push stores an image index plus two child manifests. Artifact Registry never deletes a child manifest while its index is kept, so a kept image stays pullable, and the last ten deploys stay available for rollback. Cleanup runs in the background about once a day.

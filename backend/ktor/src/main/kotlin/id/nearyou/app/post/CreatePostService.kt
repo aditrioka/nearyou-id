@@ -98,7 +98,7 @@ class CreatePostService(
         // 2. Envelope check — Indonesia + 12-mile maritime buffer per docs/08 Phase 1 item 21.
         //    Polygon-precise `admin_regions` check is a separate change.
         if (latitude !in LAT_MIN..LAT_MAX || longitude !in LNG_MIN..LNG_MAX) {
-            throw LocationOutOfBoundsException(latitude, longitude)
+            throw LocationOutOfBoundsException()
         }
 
         // 2.5. Daily cap — 10/day Free, Premium skips (docs/05 § Layer 2; 02-M2).
@@ -273,8 +273,8 @@ data class CreatedPost(
     val createdAt: Instant,
 )
 
-class LocationOutOfBoundsException(val latitude: Double, val longitude: Double) :
-    RuntimeException("coordinate ($latitude, $longitude) is outside the Indonesia envelope")
+/** Carries no coordinate: exception messages are recorded on spans, where location data is not allowed. */
+class LocationOutOfBoundsException : RuntimeException("coordinate is outside the Indonesia envelope")
 
 /**
  * Thrown when the Free-tier daily post cap is exhausted (docs/05 § Layer 2;

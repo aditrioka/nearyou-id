@@ -1531,12 +1531,14 @@ class NearbyTimelineServiceTest : StringSpec({
         val (viewer, vt) = seedUser()
         val (author, _) = seedUser()
         try {
-            // Due north of the viewer: about 1.2, 7.4 and 7.6 km away.
+            // Due north of the viewer, measured from the centre of the post's cell
+            // (nearby-approximate-post-position): about 1.1, 6.6 and 7.7 km. The last post itself is
+            // 7.4 km away, which would round to 7.
             val expected =
                 mapOf(
                     seedPost(author, -6.2 + 0.0109, 106.8).toString() to 5000.0,
-                    seedPost(author, -6.2 + 0.0669, 106.8).toString() to 7000.0,
-                    seedPost(author, -6.2 + 0.0687, 106.8).toString() to 8000.0,
+                    seedPost(author, -6.2 + 0.0649, 106.8).toString() to 7000.0,
+                    seedPost(author, -6.2 + 0.0669, 106.8).toString() to 8000.0,
                 )
             withTimeline {
                 val resp =
