@@ -31,7 +31,7 @@
 
 ## 6. Verify and ship
 
-- [ ] 6.1 Rebase after #728 and repeat 2.4
+- [x] 6.1 Rebase after #728 and repeat 2.4
 - [ ] 6.2 Local gate on fresh containers (docs/13 §5), plus `:infra:supabase:test`, which that gate does not run
 - [ ] 6.3 Local end-to-end check: the real Nearby response for posts in one cell from a build of `main` and a build of this branch (synthetic data)
 - [ ] 6.4 Four-lens review and one regression scan; the review line is in the PR body
