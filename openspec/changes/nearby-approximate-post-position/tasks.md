@@ -8,7 +8,7 @@
 - [x] 2.1 `JdbcPostsTimelineRepository`: both arms use `WITHIN_RADIUS_SQL`, and the distance uses `APPROXIMATE_LOCATION_SQL` (D1, D2, D3)
 - [x] 2.2 `NearbyApproximatePositionTest`: one cell, one answer, in both arms; a cell that is out of range; the far side of a cell that is just in range, for every radius; the row estimate of the filter (D3, D4)
 - [x] 2.3 `NearbyTimelineServiceTest`: `distanceM` is measured from the cell
-- [ ] 2.3a `DataSourceFactoryTest`: the pool keeps `prepareThreshold=0` (D4)
+- [x] 2.3a `DataSourceFactoryTest`: the pool keeps `prepareThreshold=0` (D4)
 - [x] 2.4 Compare the new query with a plain reference query on a large synthetic data set: same rows, same order, first page and later pages, with custom and generic plans
 - [ ] 2.5 Compare the timings of both queries with the #717 data set, with and without parallel workers, first page and later page, 20 km and 100 km (local, emulated image: a comparison only). Stop if the new one is not better
 
