@@ -246,7 +246,7 @@ Check it a few minutes later: request Nearby and another route, then read the re
 
 **2. Cloud Trace.** Cloud Run can create trace entries of its own, apart from the app's exporter. After the first Nearby requests, look in Cloud Trace for an entry that shows the query string. There should be none.
 
-**3. Postgres log.** Compare these settings. They can differ per role, so run this as `main_app`:
+**3. Postgres log.** Compare these settings. They can differ per role, so run this as `main_app`, or read the server values and check that `main_app` has no override (`pg_roles.rolconfig`, `pg_db_role_setting`):
 
 ```sql
 SELECT name, setting, unit FROM pg_settings
@@ -254,18 +254,18 @@ SELECT name, setting, unit FROM pg_settings
                 'log_statement', 'log_min_duration_sample', 'log_transaction_sample_rate');
 ```
 
-| Setting | Staging | Needed |
+| Setting | Staging (server value, no override for `main_app`) | Needed |
 |---|---|---|
 | `log_min_duration_statement` | `-1` (off) | Off, or above the limit of the Nearby query |
 | `log_parameter_max_length_on_error` | `0` | `0` |
 | `auto_explain.log_min_duration` | `10000` ms | Off, not loaded, or above the limit of the Nearby query |
-| `log_statement` | not read yet | Any value except `all` |
-| `log_min_duration_sample` | not read yet | `-1` (off), or above the limit of the Nearby query |
-| `log_transaction_sample_rate` | not read yet | `0` |
+| `log_statement` | `ddl` | Any value except `all` |
+| `log_min_duration_sample` | `-1` (off) | `-1` (off), or above the limit of the Nearby query |
+| `log_transaction_sample_rate` | `0` (off) | `0` |
 
 The limit of the Nearby query is 5 seconds (`QUERY_TIMEOUT_SECONDS` in `JdbcPostsTimelineRepository`).
 
-- **Staging:** step 1 applied and checked on 2026-12-18. Step 2 and the first three settings of step 3 checked on 2026-12-20. Cloud Trace held no entries at all, so production has to repeat step 2.
+- **Staging:** step 1 applied and checked on 2026-12-18. Steps 2 and 3 checked on 2026-12-20. Cloud Trace held no entries at all, so production has to repeat step 2.
 - **Production:** all three steps when the project is created.
 
 ---

@@ -218,11 +218,11 @@ NO span produced by `:backend:ktor` SHALL ever carry these attribute keys or val
   - **Values with a stable marker** are compile-time-enforced by `OtelForbiddenAttributeRule` Tier 2 (§ "`OtelForbiddenAttributeRule` fences forbidden span-attribute writes"): JWT shape, PEM private key, JWKS RSA, credentialed `redis://` / `rediss://` / `postgres(ql)://` connection URIs, Google OAuth `GOCSPX-` client secrets / `ya29.` (incl. metadata-server `ya29.c.`) access tokens / `1//` refresh tokens, Supabase `sb_secret_` keys, raw Grafana Cloud `glc_` tokens, OpenAI keys (`sk-proj-` / `sk-svcacct-` / `sk-admin-`, or the `T3BlbkFJ` marker), RevenueCat / Stripe-style `sk_` keys.
   - **Prefix-less opaque secrets** have no value shape any regex can recognise: project-issued refresh tokens (`SecureRandom` base64url), Supabase GoTrue refresh tokens, operator-generated webhook / HMAC / AES secrets, Cloudflare API tokens, Resend API keys (`re_…` — rejected as a value pattern because the prefix collides with `re_threshold`-style identifiers), and the stored OTLP exporter credential (`otel-grafana-otlp-token` is a base64 Basic-auth wrapping, so its `glc_` prefix is not visible). Their values are defended by code review only — no layer can match them by value. The `Authorization` header reaches no span because `KtorServerTelemetry` is installed without a captured-request-headers configuration. The attribute KEYS that would carry them (`refresh_token`, `client_secret`, `authorization`, …) are compile-time-enforced by the credential-key check.
 - **Raw JWT claims** (`sub`, `aud`, `iss`, custom claims). The truncated SHA-256 token correlation id pattern from [`internal-endpoint-auth/spec.md:18`](/openspec/specs/internal-endpoint-auth/spec.md) is the only sanctioned anonymization shape for token-related identifiers. The compile-time lint forbids the `jwt.sub` / `jwt.aud` / `jwt.iss` keys anywhere, AND a raw claim value (`.sub`, or `.subject` read off a token `payload` / `decoded` / `claims` / `jwt`) under ANY attribute key.
-- **Raw `actual_location` GIS coordinates** from `posts`.
-  - Forbid any attribute key whose tokens include a location token (`location`, `lat`, `latitude`, `lng`, `lon`, `longitude`, `coord`, `coordinate`, and their plural / compound forms enumerated in § "`OtelForbiddenAttributeRule` checks attribute-key positions") unless explicitly sanctioned.
-  - **The one explicit sanction is the exact key `display_location`**, carrying the post's `display_location` column value: the HMAC-fuzzed coordinate, the only one that non-admin read paths may use. Derived or look-alike keys (`display_lat`, `display_lng`, `display_actual_location`) are NOT sanctioned — they could carry an unfuzzed viewer coordinate. The spatial-fuzzing invariant (non-admin paths use `display_location`, never `actual_location`) is unchanged.
-  - The change that adds the first `display_location` span-attribute writer MUST also amend the Grafana Cloud processor disclosure in [`docs/06-Security-Privacy.md`](/docs/06-Security-Privacy.md) § Consent Flow (today: "hashed user IDs, parameterized SQL, route patterns") to name fuzzed post location, in the same PR. No writer exists today.
-  - (Amended by `otel-attribute-rule-spec-parity`; previously even `display_location`-derived numbers were unsanctioned.)
+- **Location data** — a post's coordinates (`actual_location` or `display_location`) and a caller's position.
+  - Forbid any attribute key whose tokens include a location token (`location`, `lat`, `latitude`, `lng`, `lon`, `longitude`, `coord`, `coordinate`, and their plural / compound forms enumerated in § "`OtelForbiddenAttributeRule` checks attribute-key positions"). No location key is sanctioned, not even `display_location`.
+  - Spans record exception messages, so an exception message SHALL NOT carry a position either.
+  - The spatial-fuzzing invariant (non-admin paths use `display_location`, never `actual_location`) is unchanged.
+  - (Amended by `nearby-approximate-post-position`; the exact key `display_location` was sanctioned before, and nothing wrote it.)
 - **Raw user-private content** — raw post `content`, raw chat message `content`, raw search query strings (e.g. the `q` query parameter on the search endpoint). The span attribute surface is observable to operators with read access, and these surfaces are user-private content. Their values have no recognizable shape, so no layer can match them by value.
   - The search query reaches span attributes only through the raw-URL attributes above, which layer 1 strips; a layer-3 test backs this. Span event attributes are not stripped by key (exception messages are only pattern-scrubbed, below), and an exception message can embed a URL (a Ktor client timeout names the full request URL). So outbound request URLs MUST NOT carry user content, and handlers MUST NOT put it in exception messages; code review enforces this.
   - Post and chat content reach no span attribute through any instrumentation in use: no request or response body is recorded, and JDBC statements are sanitized. A leak needs a developer-written attribute, span name or event, which code review rejects. Chat content is additionally layer-3 tested.
@@ -250,10 +250,14 @@ This requirement is enforced via three defense-in-depth layers:
 - **WHEN** a reviewer applies this requirement
 - **THEN** the change is rejected; the PR must use `UserIdHasher.hash(userId)` instead (the compile-time lint also fires on this shape — § "`OtelForbiddenAttributeRule` checks attribute-key positions")
 
-#### Scenario: `display_location` is the sanctioned location attribute key
-- **GIVEN** a hypothetical PR adds `Span.setAttribute("display_location", fuzzedWkt)` where the value comes from the `display_location` column
+#### Scenario: The out-of-envelope error carries no position
+- **WHEN** Nearby is requested with a position just outside the envelope
+- **THEN** the exception's text contains no digit
+
+#### Scenario: A location attribute is rejected under any key
+- **GIVEN** a hypothetical PR adds `Span.setAttribute("display_location", fuzzedWkt)`, or an equivalent write under `display_lat`, `actual_location`, `geo.lat` or any other location-token key
 - **WHEN** a reviewer applies this requirement
-- **THEN** the change is acceptable only if the same PR amends the Grafana Cloud processor disclosure in `docs/06-Security-Privacy.md` § Consent Flow AND an equivalent write under `display_lat` / `actual_location` / `geo.lat` / any other location-token key is rejected
+- **THEN** the change is rejected (the compile-time lint also fires on these keys — § "`OtelForbiddenAttributeRule` checks attribute-key positions")
 
 #### Scenario: No raw post content appears in any span
 - **GIVEN** a hypothetical PR that writes a post's raw `content` into a span attribute, span name or span event (e.g. `withSpan("post.create", mapOf("content" to request.content))`)
@@ -675,8 +679,7 @@ All four allowlist gates MUST support the detekt-test `lint(String)` synthetic-f
     - Exercised across `principal`, `actor`, `subject`, `owner`, `user.id`, `enduser.id`, `account`, `service.account.id`.
 19. **Raw JWT / OIDC claim value under any key**: `claims.sub` (on `service.account.id`, in a `withSpan` map, and on a neutral key), `credential.payload.subject`, `decoded.subject` and `decoded!!.subject` all fire.
 20. **Location key tokens**:
-    - Fire: `geo.lat`, `actual_location`, `userCoords` (camelCase), `userGPSLocation` (acronym), `latitude`, `lng`, `coordinates`, `geohash`, `display_lat`, `display_actual_location`; and `userCoords` as a `withSpan` map key.
-    - Pass via the exact-key sanction: `display_location`, `displayLocation`.
+    - Fire: `geo.lat`, `actual_location`, `userCoords` (camelCase), `userGPSLocation` (acronym), `latitude`, `lng`, `coordinates`, `geohash`, `display_location`, `displayLocation`, `display.location`, `display_lat`, `display_actual_location`; and `userCoords` as a `withSpan` map key.
     - Pass as look-alikes: `latency_ms`, `cloud.platform`, `memory.allocation`, `coordinator`.
     - Pass as non-AKP location words: SQL text, a `"latitude"` request-param literal, an `"actual_lat"` export-map key.
 21. **Credential key tokens**:
@@ -753,13 +756,12 @@ In an AKP the rule SHALL fire when any of these checks matches:
 
    The following SHALL NOT fire: hashed values (`UserIdHasher.hash(…)`, `ServiceAccountIdHasher.hash(…)`), role or name strings, call selectors such as `getUserId()`, and UUIDs under non-alias keys (e.g. `conversation_id`).
 3. **Location key.** A token is one of `location`, `locations`, `geolocation`, `lat`, `lats`, `latitude`, `latitudes`, `lng`, `lon`, `longitude`, `longitudes`, `latlng`, `latlon`, `latlong`, `coord`, `coords`, `coordinate`, `coordinates`, `geohash`, `geom`, `geometry`, `geography`, `wkt`.
-   - Exception: the **exact key `display_location`** (tokens exactly `[display, location]`, so `display.location` and `displayLocation` too) is the one sanctioned location key and SHALL NOT fire.
-   - Every other location key fires, including `display_lat` (which could carry a raw viewer coordinate) and `display_actual_location`.
+   - There is no exception: `display_location` fires like every other location key.
 4. **Credential key.** A token is one of `password`, `passwd`, `secret`, `secrets`, `bearer`, `authorization`, `apikey` or `cookie`; OR adjacent tokens form `refresh token`, `access token`, `id token`, `api key`, `private key` or `service role`.
 5. **Raw JWT / OIDC claim value, any key.** The peeled paired value is a name or property reference whose terminal identifier is `sub`, or `subject` whose PEELED receiver's terminal identifier is `payload`, `decoded`, `claims` or `jwt` (`decoded!!.subject` included). A bare `.subject` (`email.subject`) is not evidence.
 6. **Raw client IP value, any key.** The peeled paired value is a name or property reference whose terminal identifier is `clientIp` — the canonical request-context accessor (`call.clientIp`) read directly. `IpHasher.hash(call.clientIp)` is a call and does NOT fire.
 
-The path allowlist and the `@AllowForbiddenSpanAttribute("<non-blank reason>")` bypass (§ "Allowlist for `OtelForbiddenAttributeRule`") SHALL apply to these checks unchanged (for a hoisted key literal, at each use site as described above). A literal SHALL be reported at most once, however many checks match it. The sanctioned `display_location` key is sanctioned by NAME only — that its value is the `display_location` column (not a raw or viewer coordinate) is defended by code review.
+The path allowlist and the `@AllowForbiddenSpanAttribute("<non-blank reason>")` bypass (§ "Allowlist for `OtelForbiddenAttributeRule`") SHALL apply to these checks unchanged (for a hoisted key literal, at each use site as described above). A literal SHALL be reported at most once, however many checks match it.
 
 **Known limits** (documented in the rule KDoc). The runtime stripper, the CI span-capture tests where a category has one, and code review remain the backstop for each of these:
 - Maps built in another file, through `buildMap { }`, or composed with `+`.
@@ -770,6 +772,7 @@ The path allowlist and the `@AllowForbiddenSpanAttribute("<non-blank reason>")` 
 - Identifiers embedded in a multi-entry string template (`"user:$userId"`) — only single-entry templates are peeled.
 - Unseparated all-lowercase compound keys (`refreshtoken`, `userid`, `actuallocation`) — tokenization needs a separator or case boundary.
 - User-referencing keys outside the alias token set (e.g. `author_id`).
+- Location keys outside the location token set (e.g. `position`, which is also the ordinary word for a place in a list).
 - P3, P4(b), V3 and hoisted-key resolution match names across the whole file, not by lexical scope, so a same-named declaration can over-match.
 
 #### Scenario: `setAttribute("user_id", …)` fires
@@ -834,14 +837,12 @@ The path allowlist and the `@AllowForbiddenSpanAttribute("<non-blank reason>")` 
 - **WHEN** a non-allowlisted file contains any of:
   - `span.setAttribute("geo.lat", lat)`
   - `span.setAttribute("actual_location", wkt)`
+  - `span.setAttribute("display_location", fuzzed)`
+  - `span.setAttribute("displayLocation", fuzzed)`
   - `span.setAttribute("display_lat", lat)`
   - `span.setAttribute("display_actual_location", v)`
   - `withSpan("op", mapOf("userCoords" to c)) { }`
 - **THEN** the rule fires on each key literal
-
-#### Scenario: Only the exact `display_location` key is sanctioned
-- **WHEN** a non-allowlisted file contains `span.setAttribute("display_location", fuzzed)` OR `span.setAttribute("displayLocation", fuzzed)`
-- **THEN** the rule does NOT fire
 
 #### Scenario: Look-alike keys and non-key location words do NOT fire
 - **WHEN** a non-allowlisted file contains `span.setAttribute("latency_ms", ms)`, `span.setAttribute("cloud.platform", p)`, `span.setAttribute("memory.allocation", a)` or `span.setAttribute("coordinator", c)`, OR the non-AKP literals `"SELECT ST_Y(display_location::geometry) AS lat"`, `"latitude"`, `"actual_lat"`

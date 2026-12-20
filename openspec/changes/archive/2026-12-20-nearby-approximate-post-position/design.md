@@ -114,7 +114,7 @@ Exception messages are recorded on spans too, so the out-of-bounds error gets a 
 - **A later edit could move the distance check after the `LIMIT` of an arm** → a test fills a page with newer posts that are in the box but out of range.
 - **A Nearby query slower than 5 seconds now fails instead of finishing late** → it frees its connection, and the faster filter makes such a query unlikely.
 - **The plan could get worse again without a visible error** → one test checks the row estimate of the filter on its own, another the pool setting it depends on.
-- **Local timings come from an emulated database image** → they only compare the two forms. Both servers in turns, 120,000 synthetic posts, all four radii, first and deep page: the new form is faster in every case, 0.15 s against 0.25 to 1.8 s with parallel workers, and 0.01 s against more than 20 s for three of four cases without them. The real time is measured on staging after the merge.
+- **Local timings come from an emulated database image** → they only compare the two forms. Both servers in turns, 120,000 synthetic posts, all four radii, first and deep page: the new form is faster in every case (median 0.15 s against 0.25 to 1.8 s). The real time is measured on staging after the merge.
 
 ## Migration Plan
 

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the HTTP contract for `GET /api/v1/timeline/nearby` — the first read endpoint that surfaces visible, geographically-relevant posts to authenticated viewers. Specifies authentication, required query parameters, coordinate envelope and radius validation, the canonical SQL query (joining `visible_posts` with bidirectional `user_blocks` exclusion), keyset cursor format, server-side distance computation, per-page cap, response shape, and integration test coverage.
+Defines the HTTP contract for `GET /api/v1/timeline/nearby` — the first read endpoint that surfaces visible, geographically-relevant posts to authenticated viewers. Specifies authentication, required query parameters, coordinate envelope and radius validation, the canonical SQL query (joining `visible_posts` with bidirectional `user_blocks` exclusion), keyset cursor format, server-side distance computation from a post's approximate position, the time limit of the query, per-page cap, response shape, and integration test coverage.
 
 See `docs/05-Implementation.md § Timeline Implementation` for the canonical Nearby query and `docs/08-Roadmap-Risk.md` Phase 1 item 30 for cap rationale.
 ## Requirements
@@ -62,15 +62,15 @@ The endpoint SHALL reject requests where `lat` is outside `[-11.0, 6.5]` or `lng
 
 The endpoint's data query SHALL be the canonical Nearby query from `docs/05-Implementation.md` § Timeline Implementation. As of `shadow-ban-feed-self-visibility`, the canonical shape is a viewer-aware `UNION ALL` of two arms inside a derived table, with the V7/V8 projection joins applied OUTSIDE the union:
 
-- **Visible arm** (everyone else's posts): `FROM visible_posts` (NOT `FROM posts`) restricted to `p.author_id <> :viewer`, with `ST_DWithin(display_location, ST_MakePoint(:lng, :lat)::geography, :radius_m)`, AND two NOT-IN subqueries excluding `user_blocks` rows in BOTH directions:
+- **Visible arm** (everyone else's posts): `FROM visible_posts` (NOT `FROM posts`) restricted to `p.author_id <> :viewer`, with the radius filter (§ "Nearby uses a post's approximate position"), AND two NOT-IN subqueries excluding `user_blocks` rows in BOTH directions:
   - `author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = :viewer)` (viewer-blocked authors hidden)
   - `author_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = :viewer)` (authors-who-blocked-viewer hidden)
 - **Private gate (visible arm).** A post whose author is effectively private SHALL be listed only when the viewer follows that author: `NOT <effective private> OR p.author_id IN (SELECT followee_id FROM follows WHERE follower_id = :viewer)`.
   - "Effectively private" SHALL come from the shared `effectivePrivateSql` fragment over the arm's `users` row, so it covers the Premium opt-in and the 72-hour window after Premium ends (`private-profile`). The query MUST NOT carry its own copy of the formula.
   - The gate SHALL sit inside the visible arm, before that arm's `LIMIT`, so hidden posts never shorten a page or end paging early.
   - The self arm carries no gate: the author always sees their own posts.
-- **Self arm** (the viewer's own posts — the docs/05 own-content exception applied at the feed layer): `FROM posts` with `p.author_id = :viewer AND p.deleted_at IS NULL` and the SAME `ST_DWithin` spatial filter on `display_location`. The self arm MUST NOT filter `is_auto_hidden` (the author sees their own auto-hidden posts — the same author bypass the reply-list query has carried since V8) and MUST NOT filter the author's `users.is_shadow_banned` (self-visibility for shadow-banned authors is the purpose of the arm). The self arm MUST keep `deleted_at IS NULL` — the author does NOT regain visibility of their own soft-deleted posts. The self arm carries NO `user_blocks` subqueries: it only ever returns rows authored by the viewer, and self-blocks are impossible (`user_blocks` CHECK).
-- The two arms MUST be disjoint (`author_id <> :viewer` on the visible arm) so `UNION ALL` cannot duplicate a row. Each arm MUST be parenthesized and carry its own keyset predicate `(p.created_at, p.id) < (:c, :i)` (omitted on the first page), its own `ORDER BY p.created_at DESC, p.id DESC`, and its own `LIMIT 31` (the parameterized page-size + 1 probe limit), so each arm remains independently index-serviceable (the V4 partial indexes for the visible arm; `posts_author_idx` for the self arm) with top-N early exit. The outer query re-sorts the merged arms by `(created_at DESC, id DESC)` and applies the final `LIMIT 31`. The distance (`distance_m` via `ST_Distance`) SHALL be computed in the outer SELECT from the `display_location` column both arms project through. The query SHALL NOT select a post's coordinates.
+- **Self arm** (the viewer's own posts — the docs/05 own-content exception applied at the feed layer): `FROM posts` with `p.author_id = :viewer AND p.deleted_at IS NULL` and the SAME radius filter. The self arm MUST NOT filter `is_auto_hidden` (the author sees their own auto-hidden posts — the same author bypass the reply-list query has carried since V8) and MUST NOT filter the author's `users.is_shadow_banned` (self-visibility for shadow-banned authors is the purpose of the arm). The self arm MUST keep `deleted_at IS NULL` — the author does NOT regain visibility of their own soft-deleted posts. The self arm carries NO `user_blocks` subqueries: it only ever returns rows authored by the viewer, and self-blocks are impossible (`user_blocks` CHECK).
+- The two arms MUST be disjoint (`author_id <> :viewer` on the visible arm) so `UNION ALL` cannot duplicate a row. Each arm MUST be parenthesized and carry its own keyset predicate `(p.created_at, p.id) < (:c, :i)` (omitted on the first page), its own `ORDER BY p.created_at DESC, p.id DESC`, and its own `LIMIT 31` (the parameterized page-size + 1 probe limit), so each arm remains independently index-serviceable (the V4 partial indexes for the visible arm; `posts_author_idx` for the self arm) with top-N early exit. The outer query re-sorts the merged arms by `(created_at DESC, id DESC)` and applies the final `LIMIT 31`. The distance (`distance_m` via `ST_Distance`) SHALL be computed in the outer SELECT from the post's approximate position (§ "Nearby uses a post's approximate position"), derived from the `display_location` column both arms project through. The query SHALL NOT select a post's coordinates.
 
 The V7 `LEFT JOIN post_likes pl ON pl.post_id = p.id AND pl.user_id = :viewer` projecting `(pl.user_id IS NOT NULL) AS liked_by_viewer` SHALL be applied to the union's result. The LEFT JOIN is PK-scoped (`post_likes_pk = (post_id, user_id)`), so at most one `post_likes` row matches per row — the join MUST NOT fan out rows, MUST NOT alter `COUNT(*)` over the result, MUST NOT appear in the outer `ORDER BY`, and MUST NOT appear in either arm's keyset predicate.
 
@@ -238,7 +238,7 @@ A successful response SHALL be HTTP 200 with body:
 **Location fields.** The app shows a city name and a rounded distance, so a post object SHALL carry only `city_name` and `distanceM` about where a post is.
 
 - A post object SHALL carry no key other than the ones above plus the optional `imageUrl` and `editedAt`. In particular it SHALL NOT carry the post's coordinates under any name. This also holds for the viewer's own self-arm rows.
-- The `distanceM` field, WHEN PRESENT, MUST be the distance the app shows, in meters: the value computed by `ST_Distance(display_location, ST_MakePoint(:lng, :lat)::geography)` in the SQL query, passed through `DistanceRenderer.roundMeters` (`distance-rendering`). It is therefore always a whole number of kilometres and never below `5000.0`.
+- The `distanceM` field, WHEN PRESENT, MUST be the distance the app shows, in meters: the distance from the caller to the post's approximate position (§ "Nearby uses a post's approximate position"), computed by `ST_Distance` in the SQL query and passed through `DistanceRenderer.roundMeters` (`distance-rendering`). It is therefore always a whole number of kilometres and never below `5000.0`.
 
 **Hidden distance.** As of the `hide-distance` capability, `distanceM` is **conditionally present**: it MUST be OMITTED from a post's response object (via the app-wide `explicitNulls = false`; neither a number nor `null` on the wire) when the symmetric hide-distance rule applies to that (author, viewer) pair — i.e. when the post author's hide-distance preference is effective OR the requesting viewer's preference is effective (effectiveness = `hide_distance_opt_in = TRUE AND subscription_status IN ('premium_active','premium_billing_retry')`, per the `hide-distance` capability). Suppressing `distanceM` MUST NOT change which posts are returned, their order, the radius filter, or the `city_name` value — only the presence of the distance number. The canonical query is extended to project the **author's** effective-hide input from the existing per-arm author join (no new JOIN); the **viewer's** effective-hide is read from the auth principal (no per-request `users` SELECT in the timeline handler — preserving the `timeline-read-rate-limit` invariant), not from the query.
 
@@ -258,10 +258,10 @@ The `authorUsername` and `authorDisplayName` fields (added by `mobile-timeline-c
 
 #### Scenario: Self-arm rows carry the same location fields as any other row
 - **WHEN** shadow-banned caller A's own post appears in A's Nearby response
-- **THEN** it has no coordinate key, like every other row (no `actual_location` leak on the own-content path), and `distanceM` (when present) is measured from `display_location` and rounded like every other row
+- **THEN** it has no coordinate key, like every other row (no `actual_location` leak on the own-content path), and `distanceM` (when present) is measured from the approximate position and rounded like every other row
 
 #### Scenario: distanceM is the shown distance in meters when present
-- **WHEN** the response contains posts whose distance is NOT hidden AND whose `ST_Distance(display_location, viewer_loc)` is approximately 1234.5, 7400 and 7600 meters
+- **WHEN** the response contains posts whose distance is NOT hidden AND whose approximate positions are about 1.1, 6.6 and 7.7 km from the caller, the last one for a post that is 7.4 km away itself
 - **THEN** their `distanceM` values are exactly `5000.0`, `7000.0` and `8000.0` (numbers, NOT formatted strings such as "5km")
 
 #### Scenario: distanceM is omitted when the hide-distance rule applies
@@ -328,11 +328,26 @@ The `authorUsername` and `authorDisplayName` fields (added by `mobile-timeline-c
 17. `reply_count` key present on every post (iterate response; assert key presence).
 18. LEFT JOIN LATERAL cardinality invariant with replies: 35 visible posts with 200 collective replies → 35 returned, not 200+35.
 19. No post object has a key outside the specified shape (no coordinate key), for another author's post and for the caller's own post.
-20. `distanceM` is the rounded distance, for a post nearer than 5 km and for one farther away.
+20. `distanceM` is the rounded distance to the post's approximate position, for a post nearer than 5 km and for two farther away, one of which would round to another kilometre from its own position.
+
+`NearbyApproximatePositionTest` (tagged `database`) SHALL cover, against the same kind of database:
+1. Posts in one cell are listed together at the same distance, in both arms, although one of them is outside the radius itself.
+2. A post inside the radius whose cell is out of range is not listed, in both arms.
+3. The index condition keeps a post on the far side of a cell that is just in range, for every allowed radius and in four directions.
+4. The row estimate of the radius filter on its own is realistic.
+5. Newer posts that meet the index condition but are out of range do not use up the page, in both arms.
+
+`NearbyTimelineServiceTest` SHALL also cover a query that reaches its time limit, against the app's own error mapping.
+
+`DataSourceFactoryTest` (no database) SHALL check that the pool keeps `prepareThreshold = 0`.
 
 #### Scenario: Test class exists
 - **WHEN** running `./gradlew :backend:ktor:test --tests '*NearbyTimelineServiceTest*'`
-- **THEN** the class is discovered AND every scenario above corresponds to at least one `@Test` method
+- **THEN** the class is discovered AND every scenario above that names it corresponds to at least one `@Test` method
+
+#### Scenario: The approximate position has its own test class
+- **WHEN** running `./gradlew :backend:ktor:test --tests '*NearbyApproximatePositionTest*'`
+- **THEN** the class is discovered AND each of its five items above corresponds to at least one `@Test` method
 
 ### Requirement: Response projects city_name on every post as of V11
 
@@ -356,13 +371,14 @@ The Nearby canonical SQL (see existing `nearby-timeline` requirement "Canonical 
 
 V11 MUST NOT remove, rename, or change the type of any Nearby response field that existed before it. The addition of `city_name` is the only response-shape change from V10 to V11 on the Nearby endpoint.
 
-Only two later changes altered a field that already existed. Both are specified in the "Response shape" requirement:
+Only three later changes altered a field that already existed. All are specified in the "Response shape" requirement:
 
 - `hide-distance`: `distanceM` is omitted when the symmetric hide-distance rule applies.
 - `timeline-display-only-location`: `latitude` and `longitude` are removed, and `distanceM` is rounded to the distance the app shows. Its name, type and unit stay the same.
+- `nearby-approximate-post-position`: `distanceM` is measured to the post's approximate position. Its name, type, unit and rounding stay the same.
 
 #### Scenario: distanceM present and rounded when not hidden
-- **WHEN** a post in a Nearby response has `ST_Distance(display_location, viewer_loc)` ≈ 1234.5 meters AND the hide-distance rule does NOT apply to it
+- **WHEN** a post in a Nearby response has an approximate position about 1.1 km from the caller AND the hide-distance rule does NOT apply to it
 - **THEN** `response.posts[i].distanceM` is `5000.0`
 
 #### Scenario: distanceM omitted only via the hide-distance rule
@@ -393,7 +409,7 @@ The `GET /api/v1/timeline/nearby` route handler SHALL delegate read-side rate-li
 The route handler MUST:
 
 - Run the rolling pre-check + session pre-check BEFORE the canonical Nearby SQL query (per `timeline-read-rate-limit` § "Limiter ordering and pre-execution before DB"). Pre-check key shapes are `{scope:rate_timeline_rolling}:{user:<user_id>}` and `{scope:rate_timeline_session}:{session:<user_id>__<sanitized_session_id>}`.
-- On rolling-cap `RateLimited`: return HTTP 200 with `{ "posts": [], "nextCursor": null, "upsell": { "hard": true } }`. Do NOT execute the canonical Nearby SQL query (which is especially expensive for Nearby due to the PostGIS `ST_DWithin` + `ST_Distance` cost on `display_location`). The existing Nearby query, block-exclusion, and `liked_by_viewer` / `reply_count` / `city_name` projection requirements remain unchanged for the non-cap-hit path.
+- On rolling-cap `RateLimited`: return HTTP 200 with `{ "posts": [], "nextCursor": null, "upsell": { "hard": true } }`. Do NOT execute the canonical Nearby SQL query (which is especially expensive for Nearby due to the PostGIS cost of the radius filter and the distance). The existing Nearby query, block-exclusion, and `liked_by_viewer` / `reply_count` / `city_name` projection requirements remain unchanged for the non-cap-hit path.
 - On a successful response (rolling pre-check admitted, query executed, returning `N` posts where `0 ≤ N ≤ 30`): bump both buckets via `(N - 1).coerceAtLeast(0)` additional best-effort `tryAcquire` calls (1 already consumed at pre-check). Build the response per the existing Nearby response shape PLUS the optional `upsell` object per the `timeline-read-rate-limit` contract.
 - Validate the `X-Session-Id` header per `timeline-read-rate-limit` § "X-Session-Id header validation"; substitute with `no-session` on missing or malformed values.
 - For Premium callers (`subscription_status IN ('premium_active', 'premium_billing_retry')`): SKIP both pre-checks and post-increment entirely. Run the canonical Nearby query and respond per the existing shape; never include the `upsell` field.
@@ -402,7 +418,7 @@ The existing Nearby requirements ("Canonical query joins visible_posts and exclu
 
 #### Scenario: Free Nearby read at rolling cap returns empty + upsell.hard
 - **WHEN** Free-tier caller A's rolling bucket holds 150 entries AND A issues `GET /api/v1/timeline/nearby?lat=-6.2&lng=106.8&radius_m=1000`
-- **THEN** the response is HTTP 200 with body `{ "posts": [], "nextCursor": null, "upsell": { "hard": true } }` AND zero `posts` SELECTs were issued to Postgres for the request AND no PostGIS `ST_DWithin` execution
+- **THEN** the response is HTTP 200 with body `{ "posts": [], "nextCursor": null, "upsell": { "hard": true } }` AND zero `posts` SELECTs were issued to Postgres for the request AND no PostGIS function execution
 
 #### Scenario: Free Nearby read at session-soft-cap still returns posts
 - **WHEN** Free-tier caller A's session bucket (under `X-Session-Id: SID`) is at 50/50 capacity AND the rolling bucket holds 80/150 entries AND A issues a Nearby read
@@ -422,7 +438,7 @@ The existing Nearby requirements ("Canonical query joins visible_posts and exclu
 
 #### Scenario: Nearby PostGIS query NOT executed on cap-hit
 - **WHEN** Free-tier caller A's rolling bucket is at 150/150 AND A issues a Nearby read with valid `lat`/`lng`/`radius_m`
-- **THEN** the response is HTTP 200 with `posts = []` + `upsell.hard = true` AND zero PostGIS function invocations are issued (no `ST_DWithin`, no `ST_Distance`)
+- **THEN** the response is HTTP 200 with `posts = []` + `upsell.hard = true` AND zero PostGIS function invocations are issued
 
 #### Scenario: Nearby per-page cap and post-increment math
 - **WHEN** Free-tier caller A is at slot 0/150 rolling AND issues a Nearby read returning the page-cap of 30 posts
@@ -492,4 +508,62 @@ The value SHALL come from the shared scalar fragment `POST_EDITED_AT_SQL` (`(SEL
 
 - **WHEN** the shared `POST_EDITED_AT_SQL` fragment is planned alone for one outer row inside a rolled-back transaction with `enable_seqscan = off`
 - **THEN** the plan reads `post_edits` through `post_edits_post_id_idx` or `post_edits_temporal_idx` AND contains no `Seq Scan on post_edits`
+
+### Requirement: Nearby uses a post's approximate position
+
+Nearby SHALL use an approximate position for every post: its `display_location` rounded to a `0.01` degree grid, `ST_SnapToGrid(display_location::geometry, 0.01)::geography`. Inside the coordinate envelope such a cell is about 1.1 km in both directions, and its centre is at most 785 m from any point in it.
+
+- **One position.** The radius filter of both arms and the distance (`distance_m`) SHALL use the approximate position. A post SHALL be listed when the distance from the caller to it is at most `radius_m`. `display_location` itself SHALL serve only as the source of the approximate position and for the index condition below.
+- **Index condition.** The radius filter SHALL also carry a bounding-box condition on `display_location`, so that the spatial index can serve the query. This condition SHALL never change the result: it SHALL keep every post that the distance condition keeps.
+- **Row estimate.** The index condition SHALL use a form for which PostgreSQL estimates the number of matching rows from the column statistics, and SHALL NOT use `ST_DWithin`. The estimate needs the bound values at planning time, so the pool in `DataSourceFactory` SHALL keep `prepareThreshold = 0`.
+- **One definition.** Both arms SHALL use the same shared SQL fragment for the filter, and the filter and the distance SHALL use the same shared fragment for the position.
+- The caller's position SHALL be used as sent. The request, the response shape and the error codes do not change, and the approximate position SHALL NOT be returned.
+- The approximate position SHALL be computed in the query. How a post's position is created and stored does not change.
+
+#### Scenario: Posts in one cell are treated alike
+- **GIVEN** two posts in one cell whose centre is 19.9 km north of the caller, 19.4 km and 20.5 km away themselves, by another author, and two more at the same positions by the caller
+- **WHEN** the caller requests Nearby with `radius_m=20000`
+- **THEN** all four posts are listed AND all four have the same distance
+
+#### Scenario: A post whose cell is out of range is not listed
+- **GIVEN** a post that is 19.9 km from the caller, in a cell whose centre is 20.5 km away, by another author, and one more by the caller
+- **WHEN** the caller requests Nearby with `radius_m=20000`
+- **THEN** neither post is listed
+
+#### Scenario: Posts out of range do not use up a page
+- **GIVEN** one post within the radius and 31 newer posts that meet the index condition but are out of range, by another author, and the same again by the caller
+- **WHEN** the caller requests the first page of Nearby
+- **THEN** exactly the two posts within the radius are listed
+
+#### Scenario: The index condition never drops a post
+- **GIVEN** for each allowed radius and for a caller to the north, east, south and west, a cell whose centre is 20 m inside the radius, and a post on the far side of that cell
+- **WHEN** the caller requests Nearby with that radius
+- **THEN** the post is listed
+
+#### Scenario: The planner expects a realistic number of rows
+- **GIVEN** a table with 300 positions within the radius and current statistics
+- **WHEN** the radius filter is planned on its own
+- **THEN** the estimated number of rows is above 50
+
+#### Scenario: The pool keeps planning with the bound values
+- **WHEN** `DataSourceFactory` creates a pool
+- **THEN** its driver property `prepareThreshold` is `0`
+
+### Requirement: The Nearby query has a time limit
+
+The database driver SHALL stop the Nearby query after 5 seconds. The limit SHALL apply to this query only.
+
+- A stopped query SHALL give the normal server error: HTTP 500 with `error.code = "internal_error"`.
+- Neither that response nor the error log SHALL contain the caller's position.
+- The limit SHALL stay below the database's log threshold for slow statements, because such a log entry carries the bound values and the caller's position is not stored (`docs/06-Security-Privacy.md` § Retention Policy). `docs/07-Operations.md` § Log settings for the Nearby request position lists the settings to compare in each environment.
+
+#### Scenario: A query that reaches the limit
+- **GIVEN** a table lock that keeps the Nearby query waiting
+- **WHEN** a viewer requests Nearby
+- **THEN** the response is HTTP 500 with the normal `internal_error` body once the limit is reached AND neither the response nor the logged error contains the position
+
+#### Scenario: The endpoint works again afterwards
+- **GIVEN** a Nearby query was stopped by the limit and the lock is gone
+- **WHEN** the same viewer requests Nearby again
+- **THEN** the response is HTTP 200
 
