@@ -158,16 +158,17 @@ The load-more lifecycle SHALL be implemented in ONE shared, Compose-free control
 - **WHEN** `loadMore()` is invoked again before the first completes
 - **THEN** the fetch lambda is invoked exactly once (the second call is ignored by the in-flight guard)
 
-#### Scenario: All five paginated surfaces delegate to the shared controller
+#### Scenario: The paginated surfaces delegate to the shared controller
 
-- **WHEN** inspecting the load-more implementation and the ViewModels for the Nearby, Following, Global, Notifications, and post-detail-Replies surfaces
-- **THEN** ONE shared commonMain controller class implements the append/guard/cursor/end-reached lifecycle AND each of the five ViewModels delegates to its own instance of that class (no per-surface duplicate of the lifecycle)
+- **WHEN** inspecting the load-more implementation and the ViewModels for the Nearby, Following, Global, Notifications, post-detail-Replies, profile-posts, block-list, conversation-list, share-to-chat-picker and new-message surfaces
+- **THEN** ONE shared commonMain controller class implements the append/guard/cursor/end-reached lifecycle AND each of these ViewModels delegates to its own instance of that class (no per-surface duplicate of the lifecycle)
 
 ### Requirement: A list stays pinned to the top when items are prepended
 
-Two lists SHALL keep a viewer who is **at the top** pinned there when a data change prepends items:
+Three lists SHALL keep a viewer who is **at the top** pinned there when a data change prepends items:
 - **The shared timeline feed list (`PostFeedList`)**, for example on a pull-to-refresh or on the feed reload after the viewer's own post (`mobile-post-creation` § "Successful post returns to Home and refreshes the Nearby and Global feeds").
 - **The notifications list** (`mobile-notifications-list`), on a pull-to-refresh or an unread-count reload that brings in a new row.
+- **The conversation list** (`mobile-chat`), on a re-read that moves a conversation to the top.
 
 "At the top" means first visible item index 0 with scroll offset 0. Without the pin, `LazyColumn` keeps the previous first item's key in view, and the newly prepended item sits just above the viewport with only its bottom edge visible.
 
@@ -193,10 +194,10 @@ A viewer who has scrolled down SHALL keep their position, anchored on their firs
 - **WHEN** a pull-to-refresh returns a new unread row ahead of it
 - **THEN** the new row is rendered with its unclipped top at or below the list top AND the old row has moved down
 
-#### Scenario: Both lists route through the one shared helper
+#### Scenario: Every pinned list routes through the one shared helper
 
-- **WHEN** inspecting `PostFeedList.kt` and `NotificationsScreen.kt`
-- **THEN** each calls `PinToTopOnPrepend(...)` AND neither calls `requestScrollToItem` directly
+- **WHEN** inspecting `PostFeedList.kt`, `NotificationsScreen.kt` and `ConversationListScreen.kt`
+- **THEN** each calls `PinToTopOnPrepend(...)` AND none calls `requestScrollToItem` directly
 
 ### Requirement: Post and notification times render as relative ages
 

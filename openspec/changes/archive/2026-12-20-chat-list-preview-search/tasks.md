@@ -50,6 +50,6 @@
 
 - [x] 6.1 `./gradlew ktlintCheck :mobile:app:ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest :mobile:app:testStagingDebugUnitTest` on fresh containers (PG 54314, Redis 63814), `--no-daemon`, in the hub's Gradle turn
 - [x] 6.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64`
-- [ ] 6.3 Local end-to-end check with two test accounts against Ktor 8114, on Android and iOS: preview (partner, own, redacted, shared post), search, paging past 50, new message, an empty conversation absent for the other person; before and after next to the mockup frame; evidence stays out of git
+- [x] 6.3 Local end-to-end check with two test accounts against Ktor 8114, on Android and iOS: preview (partner, own, redacted, shared post), search, paging past 50, new message, an empty conversation absent for the other person; before and after next to the mockup frame; evidence stays out of git
 - [x] 6.4 Review: four lenses (shadow-ban, block and redaction read path), at most two at a time; tally in the PR body
-- [ ] 6.5 Archive: sync the deltas; refresh the `chat-conversations` and `mobile-chat` Purpose lines; close #489; update #590
+- [x] 6.5 Archive: sync the deltas; refresh the `chat-conversations` and `mobile-chat` Purpose lines; close #489; update #590
