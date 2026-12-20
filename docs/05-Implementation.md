@@ -343,7 +343,7 @@ CREATE INDEX username_history_user_idx ON username_history(user_id, changed_at D
 
 ### Coordinate Storage Policy + Posts Schema
 
-Posts carry 2 geography columns: `display_location` (fuzzed ≤500m via HMAC-derived jitter; Nearby query + distance render) and `actual_location` (admin analytics + moderation + reverse geocoding only). Mirrors V4 + V11/V13 column adds.
+Posts carry 2 geography columns: `display_location` (fuzzed ≤500m via HMAC-derived jitter; the source of a post's approximate position in Nearby) and `actual_location` (admin analytics + moderation + reverse geocoding only). Mirrors V4 + V11/V13 column adds.
 
 ```sql
 CREATE TABLE posts (

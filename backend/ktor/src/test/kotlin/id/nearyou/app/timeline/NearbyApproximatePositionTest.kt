@@ -148,22 +148,24 @@ class NearbyApproximatePositionTest : StringSpec({
     }
 
     "the planner expects a realistic number of posts in a busy area (issue #717)" {
-        // Plans the radius filter ALONE: a joined EXPLAIN is plan-unstable (see PostEditedAtIndexTest). ANALYZE needs
-        // the table owner, so this runs as the migrator. Everything is rolled back.
+        // Plans the radius filter ALONE: a joined EXPLAIN is plan-unstable (see PostEditedAtIndexTest). The posts are
+        // in a temporary table, so the estimate does not depend on other specs' posts and `posts` is not analyzed.
         val plan =
             TestDb.migratorConnection().use { conn ->
-                conn.autoCommit = false
-                try {
-                    val author = insertUser(conn)
-                    // 300 posts spread over about 11 km.
-                    for (i in 0 until 300) insertPost(conn, author, lat = -6.25 + (i % 20) * 0.005, lng = 106.75 + (i / 20) * 0.0066)
-                    conn.createStatement().use { it.execute("ANALYZE posts") }
-                    conn.prepareStatement("EXPLAIN SELECT 1 FROM posts p WHERE $WITHIN_RADIUS_SQL").use { ps ->
-                        ps.bindRadiusFilter(lat = -6.2, lng = 106.8, radiusMeters = 20_000)
-                        ps.executeQuery().use { rs -> buildString { while (rs.next()) appendLine(rs.getString(1)) } }
-                    }
-                } finally {
-                    conn.rollback()
+                conn.createStatement().use {
+                    it.execute(
+                        """
+                        CREATE TEMP TABLE busy_area AS
+                        SELECT ST_SetSRID(ST_MakePoint(106.75 + (i / 20) * 0.0066, -6.25 + (i % 20) * 0.005), 4326)::geography
+                               AS display_location
+                          FROM generate_series(0, 299) AS i
+                        """.trimIndent(),
+                    )
+                    it.execute("ANALYZE busy_area")
+                }
+                conn.prepareStatement("EXPLAIN SELECT 1 FROM busy_area p WHERE $WITHIN_RADIUS_SQL").use { ps ->
+                    ps.bindRadiusFilter(lat = -6.2, lng = 106.8, radiusMeters = 20_000)
+                    ps.executeQuery().use { rs -> buildString { while (rs.next()) appendLine(rs.getString(1)) } }
                 }
             }
         withClue("EXPLAIN:\n$plan") {
