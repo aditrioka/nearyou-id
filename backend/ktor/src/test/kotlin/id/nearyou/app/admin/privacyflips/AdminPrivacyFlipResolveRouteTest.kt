@@ -233,16 +233,22 @@ class AdminPrivacyFlipResolveRouteTest : StringSpec({
         }
     }
 
-    "5.6 — a soft-deleted free OVERDUE user is resolvable (flip applied + audit row)" {
+    "5.6 — a soft-deleted free OVERDUE user keeps the opt-in; only the schedule is cleared + audit row" {
         val admin = seedAdmin()
         val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)
         val u = seedUser("flip_soft_deleted", deletedAt = eval.minusSeconds(3600))
 
         AdminAuthTestSupport.withAdminApp(dataSource, clock = { eval }) { client ->
-            client.resolve(token, u).bodyAsText() shouldContain "Flip applied"
-            state(u).isPrivate shouldBe false
+            client.resolve(token, u).bodyAsText() shouldContain "because the account is deleted"
+            state(u).isPrivate shouldBe true // the opt-in keeps a deleted account's posts hidden (#718)
             state(u).scheduledAt.shouldBeNull()
             resolves(u) shouldBe 1
+            val row =
+                AdminAuthTestSupport.latestAuditRows(dataSource, admin.id)
+                    .first { it.actionType == "privacy_flip_resolved" }
+            val after = Json.parseToJsonElement(row.afterState!!).jsonObject
+            after["resolution"]!!.jsonPrimitive.content shouldBe "cleared"
+            after["private_profile_opt_in"]!!.jsonPrimitive.boolean shouldBe true
         }
     }
 

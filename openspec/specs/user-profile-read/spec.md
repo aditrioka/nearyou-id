@@ -136,14 +136,9 @@ The response MUST NOT include any suspension field (`suspendedUntil` or equivale
 
 ### Requirement: Privacy state is self-only
 
-`isPrivate` MUST be populated only when `isSelf = true`. For any other-user read it MUST be `null`. When `isSelf = true`, `isPrivate` MUST be the canonical "effective private" value from `docs/05-Implementation.md` § Effective private:
+`isPrivate` MUST be populated only when `isSelf = true`. For any other-user read it MUST be `null`. When `isSelf = true`, `isPrivate` MUST be the canonical "effectively private" value that `private-profile` § When an account is effectively private defines, read through the shared SQL fragment.
 
-```
-isPrivate = (private_profile_opt_in = TRUE AND subscription_status IN ('premium_active','premium_billing_retry'))
-            OR (privacy_flip_scheduled_at IS NOT NULL AND now() < privacy_flip_scheduled_at)
-```
-
-The premium-status conjunct is required — private profile is a Premium-only feature, so a Free user with a stale `private_profile_opt_in = TRUE` MUST read `isPrivate = false`. The second term is the 72-hour privacy-flip grace short-circuit; it is forward-looking plumbing (the `/internal/privacy-flip-worker` that sets `privacy_flip_scheduled_at` is DESIGN-status per `docs/05-Implementation.md`, so in practice the column is null today — the term is included for forward-compatibility, not a live flow). The value is `false` when neither term holds.
+A Free user with a stale `private_profile_opt_in = TRUE` and no running 72-hour window therefore reads `isPrivate = false`, because the private profile is a Premium feature. The value is `true` inside the window.
 
 #### Scenario: Privacy flag requires the premium-status conjunct
 - **WHEN** a self-reading viewer has `private_profile_opt_in = TRUE` AND `subscription_status = 'premium_active'` (and no grace scheduled)

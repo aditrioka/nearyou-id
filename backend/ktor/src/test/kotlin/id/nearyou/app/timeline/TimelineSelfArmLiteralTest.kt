@@ -25,6 +25,7 @@ import java.nio.file.Path
  *    would invert the shadow-ban oracle).
  *  - The private-author gate (`private-profile-timeline-gate`): its shared formula, its plan-safe
  *    `IN` form, and the exact set of reads that carry it.
+ *  - The writers of `private_profile_opt_in`: each must leave a deleted account's row alone.
  */
 class TimelineSelfArmLiteralTest : StringSpec({
 
@@ -104,27 +105,44 @@ class TimelineSelfArmLiteralTest : StringSpec({
         src shouldNotContain "author_id = ?"
     }
 
+    /** The file name once per match, comment lines left out. */
+    fun sourcesMatching(pattern: Regex): List<String> =
+        listOf("backend/ktor/src/main/kotlin", "infra/supabase/src/main/kotlin").flatMap { root ->
+            Files.walk(repoRoot().resolve(root)).use { paths ->
+                paths.filter { it.toString().endsWith(".kt") }.toList()
+            }
+        }.flatMap { path ->
+            val code = Files.readAllLines(path).filterNot { it.trimStart().startsWith("*") || it.trimStart().startsWith("//") }
+            pattern.findAll(code.joinToString("\n")).map { path.fileName.toString().removeSuffix(".kt") }
+        }
+
     // Post detail, edits, replies, likes and chat embeds stay readable by id, and Following needs no gate
     // (private-profile-timeline-gate D2 + D4). Gating one of them alone would open a post without its replies.
     "exactly these reads hide effectively-private authors" {
-        val callers =
-            listOf("backend/ktor/src/main/kotlin", "infra/supabase/src/main/kotlin").flatMap { root ->
-                Files.walk(repoRoot().resolve(root)).use { paths ->
-                    paths
-                        .filter { it.toString().endsWith(".kt") && it.fileName.toString() != "EffectivePrivateSql.kt" }
-                        .filter { Files.readString(it).contains("effectivePrivateSql(") }
-                        .map { it.fileName.toString().removeSuffix(".kt") }
-                        .toList()
-                }
-            }
-        callers shouldContainExactlyInAnyOrder
+        // Plus the hard-delete worker, which reads nothing with it: it stores the outcome.
+        sourcesMatching(Regex("""effectivePrivateSql\(""")).distinct() - "EffectivePrivateSql" shouldContainExactlyInAnyOrder
             listOf(
+                "AccountHardDeleteWorker",
                 "JdbcPostsGlobalRepository",
                 "JdbcPostsGuestRepository",
                 "JdbcPostsTimelineRepository",
                 "JdbcProfilePostsRepository",
                 "JdbcSearchRepository",
                 "JdbcUserProfileReader",
+            )
+    }
+
+    // On a deleted account this column keeps the posts hidden for good (#718). A new writer belongs here only once
+    // it skips deleted rows, like the first four; the hard-delete worker is the one that stores the outcome.
+    "exactly these writes of private_profile_opt_in exist" {
+        // `col = …` and the row form `(col, …) = (…)`.
+        sourcesMatching(Regex("""private_profile_opt_in(?:[^()]*\))?\s*=(?!=)""")) shouldContainExactlyInAnyOrder
+            listOf(
+                "PrivateProfileRepository",
+                "PrivateProfileRepository",
+                "PrivacyFlipWorker",
+                "AdminPrivacyFlipsRepository",
+                "AccountHardDeleteWorker",
             )
     }
 })

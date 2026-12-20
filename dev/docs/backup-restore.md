@@ -190,6 +190,7 @@ accounts back just the same. Do step 1, restore it in the Supabase dashboard, th
 10. Tell users what is missing. Everything after the dump is gone: new accounts, posts and messages. Single
     posts or replies deleted after the dump are back, because only **account** deletions are replayed.
     Pending deletion requests start their 30 days again, so nobody who cancelled after the dump is deleted.
+    If such an account was inside its 72-hour privacy window, its posts stay hidden until then too.
     Anyone who asked for deletion after the dump has to ask again, unless you have the export from step 1:
     then add those requests to `deletion_requests` yourself.
 

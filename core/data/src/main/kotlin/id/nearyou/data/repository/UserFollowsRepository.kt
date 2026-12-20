@@ -104,8 +104,8 @@ interface UserFollowsRepository {
      *  - INSERT is `ON CONFLICT (follower_id, followee_id) DO NOTHING` — returns `true`
      *    when a row was inserted (new follow edge), `false` when the conflict absorbed
      *    the INSERT (re-follow is a no-op, so no notification should be emitted).
-     *  - On FK violation (SQLState 23503, target user does not exist), throws
-     *    [UserNotFoundException].
+     *  - When either account was hard-deleted since the visibility gate, or on an FK violation
+     *    (SQLState 23503, target user does not exist), throws [UserNotFoundException].
      *  - Self-follow is NOT checked here (the service layer rejects it before the call);
      *    the V6 CHECK constraint remains defense-in-depth.
      */

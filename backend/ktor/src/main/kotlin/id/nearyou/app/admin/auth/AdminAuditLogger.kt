@@ -748,7 +748,7 @@ class AdminAuditLogger(
      * 'user'`, `target_id` = the user id. [beforeState] is the locked
      * `{private_profile_opt_in, privacy_flip_scheduled_at, subscription_status}`;
      * [afterState] adds the `resolution` branch (`applied` = the worker's flip,
-     * `cleared` = schedule-only for a premium user). The mandatory [reason] is the
+     * `cleared` = schedule-only for a premium user or a deleted account). The mandatory [reason] is the
      * operator justification. `adminId` is the acting human admin, never the
      * `system` sentinel.
      */

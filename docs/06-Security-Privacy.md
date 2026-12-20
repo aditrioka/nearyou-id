@@ -344,6 +344,7 @@ Request recorded in `deletion_requests` (`05-Implementation.md`).
 - PII nulled: `display_name`, `bio`, `google_id_hash`, `apple_id_hash`, `device_fingerprint_hash`, `date_of_birth`, `email`
 - Username replaced with `deleted_user_<uuid_prefix>`
 - `invite_code_prefix` rotated to a random value (`'0'` + 7 hex — the leading `0` is outside the base32 alphabet live codes use, so it never collides with one): the old code was shared with third parties by design, so keeping it would let anyone who knew it link the tombstone back to the person (issue #347). The code was already unredeemable (invite resolution filters `deleted_at IS NULL`); rotation removes the linkage.
+- `private_profile_opt_in` set to whether the account was effectively private at that moment, and `privacy_flip_scheduled_at` cleared (see Posts below)
 - `analytics_consent` deliberately **retained**: it is the record of what the user consented to (lawful-basis evidence under UU PDP Art. 20–22), not profile data, and no processing reads it after the tombstone (the account cannot sign in).
 - Profile endpoint: 404 or user-facing "Akun Dihapus" placeholder
 
@@ -360,7 +361,7 @@ Request recorded in `deletion_requests` (`05-Implementation.md`).
 **Anonymize/Tombstone** (remain, with sender/author becoming user-facing "Akun Dihapus"):
 - Chat messages (preserved for the other participant's UX)
 - Embedded-post snapshots in chat (`chat_messages.embedded_post_snapshot` — the frozen copy of the author's handle + display name is scrubbed **at rest** to the tombstoned `deleted_user_…` / "Akun Dihapus" in the hard-delete transaction; the shared post content is retained like the post itself)
-- Posts + location field. A private account's posts do not surface in Nearby or Global while the stored subscription still makes it effectively private: every follow is deleted with the account, so nobody passes the follower gate (`05-Implementation.md` § Effective private). Once the Premium ends and the 72h window passes, they do surface, anonymized (open question: [#718](https://github.com/aditrioka/nearyou-id/issues/718))
+- Posts + location field. The posts of an account that was private when it was deleted are listed to nobody, for good: the tombstone records the private state, so a later change of the subscription or the end of the 72h window has no effect, and every follow is deleted with the account (`05-Implementation.md` § Effective private; operator decision 2026-12-18, [#718](https://github.com/aditrioka/nearyou-id/issues/718)). They still open by their id, like every private account's posts
 - Replies
 - Likes (count remains accurate)
 - Reports submitted by the user (audit integrity)
