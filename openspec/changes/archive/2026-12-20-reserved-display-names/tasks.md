@@ -27,7 +27,7 @@
 
 ## 6. Verification
 
-- [ ] 6.1 Local gate per `docs/13` § 4 and § 5 on fresh containers, Android unit tests, and the iOS tests plus framework link.
-- [ ] 6.2 Local end-to-end check on the Android emulator against a local backend, before and after. Evidence goes to the session notes folder and is never committed.
+- [x] 6.1 Local gate per `docs/13` § 4 and § 5 on fresh containers, Android unit tests, and the iOS tests plus framework link.
+- [x] 6.2 Local end-to-end check on the Android emulator against a local backend, before and after. Evidence goes to the session notes folder and is never committed.
 - [x] 6.3 `openspec validate reserved-display-names --strict`.
-- [ ] 6.4 At archive: refresh the Purpose of `openspec/specs/profile-edit/spec.md` by hand.
+- [x] 6.4 At archive: refresh the Purpose of `openspec/specs/profile-edit/spec.md` by hand.
