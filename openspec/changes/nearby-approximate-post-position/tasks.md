@@ -1,15 +1,15 @@
 ## 1. Before code
 
-- [ ] 1.1 Tests first: the new Nearby cases (2.2, 2.3), the exception test (5.2) and the changed lint cases (3.2) fail on the unchanged code
+- [x] 1.1 Tests first: the new Nearby cases (2.2, 2.3), the exception test (5.2) and the changed lint cases (3.2) fail on the unchanged code
 - [ ] 1.2 Capture the current Nearby response for posts in one cell from a local backend (synthetic data)
 
 ## 2. Nearby
 
-- [ ] 2.1 `JdbcPostsTimelineRepository`: both arms use `WITHIN_RADIUS_SQL`, and the distance uses `APPROXIMATE_LOCATION_SQL` (D1, D2, D3)
-- [ ] 2.2 `NearbyApproximatePositionTest`: one cell, one answer, in both arms; a cell that is out of range; the far side of a cell that is just in range, for every radius; the row estimate of the filter (D3, D4)
-- [ ] 2.3 `NearbyTimelineServiceTest`: `distanceM` is measured from the cell
+- [x] 2.1 `JdbcPostsTimelineRepository`: both arms use `WITHIN_RADIUS_SQL`, and the distance uses `APPROXIMATE_LOCATION_SQL` (D1, D2, D3)
+- [x] 2.2 `NearbyApproximatePositionTest`: one cell, one answer, in both arms; a cell that is out of range; the far side of a cell that is just in range, for every radius; the row estimate of the filter (D3, D4)
+- [x] 2.3 `NearbyTimelineServiceTest`: `distanceM` is measured from the cell
 - [ ] 2.3a `DataSourceFactoryTest`: the pool keeps `prepareThreshold=0` (D4)
-- [ ] 2.4 Compare the new query with a plain reference query on a large synthetic data set: same rows, same order, first page and later pages, with custom and generic plans
+- [x] 2.4 Compare the new query with a plain reference query on a large synthetic data set: same rows, same order, first page and later pages, with custom and generic plans
 - [ ] 2.5 Compare the timings of both queries with the #717 data set, with and without parallel workers, first page and later page, 20 km and 100 km (local, emulated image: a comparison only). Stop if the new one is not better
 
 ## 3. Trace exception
@@ -26,7 +26,7 @@
 ## 5. Also fixed
 
 - [x] 5.1 `LocationOutOfBoundsException` has a constant message without the position
-- [ ] 5.2 `LocationOutOfBoundsExceptionTest` checks the exception text
+- [x] 5.2 `LocationOutOfBoundsExceptionTest` checks the exception text
 
 ## 6. Verify and ship
 
