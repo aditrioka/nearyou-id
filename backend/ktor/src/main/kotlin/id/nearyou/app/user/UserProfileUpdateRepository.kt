@@ -1,5 +1,6 @@
 package id.nearyou.app.user
 
+import id.nearyou.app.core.domain.lint.AllowMissingBlockJoin
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -8,12 +9,13 @@ import java.util.UUID
 import javax.sql.DataSource
 
 /**
- * Own-row write of `users.display_name` + `users.bio` for the `profile-edit` capability.
+ * Own-row write of `users.display_name` + `users.bio`, and the read of the stored name, for the `profile-edit`
+ * capability.
  *
  * The `id` is always the verified JWT `sub` (the route takes no `user_id` parameter), so the
- * write is scoped to the caller's row. Neither column is `username` nor a privacy flag, so no
+ * statements are scoped to the caller's row. Neither column is `username` nor a privacy flag, so no
  * `@allow-*-write` annotation applies; the shadow-ban / block read rules match `FROM` / `JOIN`,
- * not `UPDATE`.
+ * not `UPDATE`, and the read states its exemption on [SQL_STORED_NAME].
  *
  * `deleted_at IS NULL` keeps a save that races the hard-delete worker from writing the name and bio back
  * onto a tombstoned row: the worker holds the row lock through its cascade, and READ COMMITTED re-checks
@@ -41,7 +43,20 @@ class UserProfileUpdateRepository(
             }
         }
 
+    /** The caller's stored display name, or `null` without a row. Read only when a new name is reserved. */
+    suspend fun storedDisplayName(userId: UUID): String? =
+        withContext(dbDispatcher) {
+            dataSource.connection.use { conn ->
+                conn.prepareStatement(SQL_STORED_NAME).use { ps ->
+                    ps.setObject(1, userId)
+                    ps.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+                }
+            }
+        }
+
     private companion object {
+        @AllowMissingBlockJoin("own-row self read scoped to id = caller; a user cannot block themselves")
+        const val SQL_STORED_NAME = "SELECT display_name FROM users WHERE id = ?"
         const val SQL_UPDATE = "UPDATE users SET display_name = ?, bio = ? WHERE id = ? AND deleted_at IS NULL"
     }
 }

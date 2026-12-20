@@ -16,6 +16,9 @@ enum class EditProfileError {
     /** `400 content_moderated_profanity` — a keyword-moderation hit. */
     MODERATED,
 
+    /** `400 display_name_reserved` — the name imitates the brand, our staff or the deleted-account label. */
+    NAME_RESERVED,
+
     /** Any other `400`, or `413` — e.g. the server's NFKC count went over the limit. */
     INVALID,
 

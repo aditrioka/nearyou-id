@@ -17,6 +17,7 @@ import id.nearyou.app.auth.routes.TokenPairResponse
 import id.nearyou.app.auth.routes.authRoutes
 import id.nearyou.app.auth.session.RefreshTokenService
 import id.nearyou.app.auth.session.TransactionalLogoutService
+import id.nearyou.app.common.AppJson
 import id.nearyou.app.core.domain.ratelimit.InMemoryRateLimiter
 import id.nearyou.app.infra.redis.NoOpRateLimiter
 import id.nearyou.app.infra.repo.IdentifierType
@@ -208,7 +209,7 @@ class SignupFlowTest : StringSpec({
         val svc = buildSignupService()
         testApplication {
             application {
-                install(ContentNegotiation) { json() }
+                install(ContentNegotiation) { json(AppJson) }
                 signupRoutes(svc, AuthRateLimiter(NoOpRateLimiter()))
             }
             block(svc)
@@ -271,12 +272,31 @@ class SignupFlowTest : StringSpec({
                         rs.next() shouldBe true
                         rs.getString("username").length shouldBeLessThanOrEqual 60
                         body.username shouldBe rs.getString("username")
-                        rs.getString("display_name") shouldNotBe ""
+                        rs.getString("display_name") shouldBe body.username
                         rs.getDate("date_of_birth").toLocalDate() shouldBe LocalDate.of(1995, 3, 14)
                         rs.getString("google_id_hash") shouldBe sha256Hex("g-sub-default")
                         rs.getString("invite_code_prefix").shouldMatch(Regex("^[a-z2-7]{8}$"))
                         rs.getInt("token_version") shouldBe 0
                         rs.getString("subscription_status") shouldBe "free"
+                    }
+                }
+            }
+        }
+    }
+
+    "a display name in the signup body is ignored: the generated username is stored" {
+        withSignup { _ ->
+            val response =
+                client.post("/api/v1/auth/signup") {
+                    contentType(ContentType.Application.Json)
+                    setBody("""{"provider":"google","id_token":"ok","date_of_birth":"1995-03-14","display_name":"Admin NearYou"}""")
+                }
+            response.status shouldBe HttpStatusCode.Created
+            dataSource.connection.use { conn ->
+                conn.createStatement().use { st ->
+                    st.executeQuery("SELECT username, display_name FROM users").use { rs ->
+                        rs.next() shouldBe true
+                        rs.getString("display_name") shouldBe rs.getString("username")
                     }
                 }
             }

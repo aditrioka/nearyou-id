@@ -19,6 +19,7 @@ class ProfileEditRepository(
             is ProfileEditApiResult.HttpError ->
                 when {
                     result.status == 400 && result.errorCode == MODERATED_CODE -> ProfileEditOutcome.Moderated
+                    result.status == 400 && result.errorCode == NAME_RESERVED_CODE -> ProfileEditOutcome.NameReserved
                     result.status == 400 || result.status == 413 -> ProfileEditOutcome.Invalid
                     result.status == 429 -> ProfileEditOutcome.RateLimited
                     else -> {
@@ -30,5 +31,6 @@ class ProfileEditRepository(
 
     private companion object {
         const val MODERATED_CODE = "content_moderated_profanity"
+        const val NAME_RESERVED_CODE = "display_name_reserved"
     }
 }

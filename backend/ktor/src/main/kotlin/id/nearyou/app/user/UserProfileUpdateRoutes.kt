@@ -30,6 +30,16 @@ private val INVALID_REQUEST_BODY =
 private val RATE_LIMITED_BODY =
     mapOf("error" to mapOf("code" to "rate_limited", "message" to "Too many failed profile saves. Try again later."))
 
+// The app shows its own copy for this code; the list is not a secret, so the reason is stated.
+private val NAME_RESERVED_BODY =
+    mapOf(
+        "error" to
+            mapOf(
+                "code" to "display_name_reserved",
+                "message" to "Nama ini tidak bisa dipakai karena menyerupai tim NearYouID atau akun sistem. Coba nama lain.",
+            ),
+    )
+
 // The auth boundary's own answer for a tombstoned account (AuthPlugin: soft-deleted → token_revoked).
 private val TOKEN_REVOKED_BODY =
     mapOf("error" to mapOf("code" to "token_revoked", "message" to "Token is invalid or revoked."))
@@ -39,7 +49,8 @@ private val TOKEN_REVOKED_BODY =
  *
  * Identity comes solely from the verified JWT principal; the route accepts no `user_id`
  * parameter (no IDOR surface). Validation / moderation failures surface as the shared
- * StatusPages envelopes (`content_empty`, `content_too_long`, `content_moderated_profanity`).
+ * StatusPages envelopes (`content_empty`, `content_too_long`, `content_moderated_profanity`);
+ * a reserved display name is answered here (`display_name_reserved`).
  *
  * PII discipline: logs only the content-free event name — never the token, `sub`, or body.
  */
@@ -80,6 +91,10 @@ fun Application.userProfileUpdateRoutes(service: UserProfileUpdateService) {
                         log.info("event=profile_text_rate_limited")
                         call.response.header(HttpHeaders.RetryAfter, result.retryAfterSeconds.toString())
                         call.respond(HttpStatusCode.TooManyRequests, RATE_LIMITED_BODY)
+                    }
+                    UserProfileUpdateService.Result.NameReserved -> {
+                        log.info("event=profile_text_name_reserved")
+                        call.respond(HttpStatusCode.BadRequest, NAME_RESERVED_BODY)
                     }
                     UserProfileUpdateService.Result.AccountGone ->
                         call.respond(HttpStatusCode.Unauthorized, TOKEN_REVOKED_BODY)

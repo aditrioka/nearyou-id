@@ -496,6 +496,107 @@ class UserProfileUpdateRoutesTest : StringSpec({
         }
     }
 
+    "a reserved display name rejects the whole save with its own code" {
+        val (uid, jwt) = seedUser(displayName = "Raka", bio = "lama")
+        try {
+            withApp {
+                // The last two hide a ZWSP and a ZWJ inside the word.
+                listOf("NearYou Official", "Akun Dihapus", "Ad\\u200Bmin", "Ad\\u200Dmin").forEach { name ->
+                    val resp = patchProfile(jwt, """{"displayName":"$name","bio":"baru"}""")
+                    resp.status shouldBe HttpStatusCode.BadRequest
+                    obj(resp.bodyAsText()).errorCode() shouldBe "display_name_reserved"
+                }
+            }
+            row(uid) shouldBe Row("Raka", "lama")
+            queueRowCount(uid) shouldBe 0
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "the reserved-name check runs after the length guard and before moderation" {
+        val (uid, jwt) = seedUser(displayName = "Raka", bio = "lama")
+        try {
+            withApp {
+                listOf(
+                    "Admin ${"x".repeat(50)}" to "content_too_long",
+                    "Admin kasar" to "display_name_reserved",
+                ).forEach { (name, code) ->
+                    val resp = patchProfile(jwt, """{"displayName":"$name","bio":"baru"}""")
+                    resp.status shouldBe HttpStatusCode.BadRequest
+                    obj(resp.bodyAsText()).errorCode() shouldBe code
+                }
+            }
+            row(uid) shouldBe Row("Raka", "lama")
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "a user who already has a reserved name can still change the bio, but not move to another reserved name" {
+        val (uid, jwt) = seedUser(displayName = "Admin Toko", bio = null)
+        try {
+            withApp {
+                patchProfile(jwt, """{"displayName":"Admin Toko","bio":"Buka jam 8"}""").status shouldBe HttpStatusCode.OK
+                row(uid) shouldBe Row("Admin Toko", "Buka jam 8")
+
+                val renamed = patchProfile(jwt, """{"displayName":"Admin Toko Baru","bio":"Buka jam 9"}""")
+                renamed.status shouldBe HttpStatusCode.BadRequest
+                obj(renamed.bodyAsText()).errorCode() shouldBe "display_name_reserved"
+            }
+            row(uid) shouldBe Row("Admin Toko", "Buka jam 8")
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "reserved words in the bio are allowed" {
+        val (uid, jwt) = seedUser(displayName = "Raka")
+        try {
+            withApp {
+                patchProfile(jwt, """{"displayName":"Raka","bio":"Admin NearYou fans"}""").status shouldBe HttpStatusCode.OK
+            }
+            row(uid) shouldBe Row("Raka", "Admin NearYou fans")
+        } finally {
+            cleanup(uid)
+        }
+    }
+
+    "a reserved name spends a failed-save slot; a server fault while reading the stored name does not" {
+        val (uid, jwt) = seedUser(displayName = "Raka")
+        val limiter = InMemoryRateLimiter()
+
+        fun capped(source: DataSource) =
+            UserProfileUpdateService(
+                repository = UserProfileUpdateRepository(source),
+                contentGuard = ContentLengthGuard(mapOf("user.display_name" to 50, "user.bio" to 160)),
+                textModerator = TextModerator(ProfileTextListLoader()),
+                rateLimiter = limiter,
+                failedSaveCap = 1,
+            )
+        val down =
+            object : DataSource by dataSource {
+                override fun getConnection(): Connection = throw SQLException("db down")
+            }
+        try {
+            // A reserved name reads the stored name first, so the fault is in the read and not in the write.
+            repeat(2) { shouldThrow<SQLException> { capped(down).update(uid, "Admin", null) } }
+            withApp(capped(dataSource)) {
+                patchProfile(jwt, """{"displayName":"Raka P"}""").status shouldBe HttpStatusCode.OK
+
+                val reserved = patchProfile(jwt, """{"displayName":"Admin"}""")
+                reserved.status shouldBe HttpStatusCode.BadRequest
+                obj(reserved.bodyAsText()).errorCode() shouldBe "display_name_reserved"
+                val limited = patchProfile(jwt, """{"displayName":"Raka Pratama"}""")
+                limited.status shouldBe HttpStatusCode.TooManyRequests
+                obj(limited.bodyAsText()).errorCode() shouldBe "rate_limited"
+            }
+            row(uid) shouldBe Row("Raka P", null)
+        } finally {
+            cleanup(uid)
+        }
+    }
+
     "failed saves are capped (429 + Retry-After) and a success hands its slot back" {
         val (uid, jwt) = seedUser(displayName = "Raka")
         val capped =
