@@ -92,6 +92,7 @@ INSERT INTO users (id, username, display_name, bio, email, google_id_hash, devic
     (:'dina', 'dina_drill', 'Dina Drill', 'bio dina', 'dina@example.com', 'google-dina', 'device-dina', '1990-01-01', 'dinadril'),
     (:'budi', 'budi_drill', 'Budi Drill', 'bio budi', 'budi@example.com', 'google-budi', 'device-budi', '1991-02-02', 'budidril'),
     (:'citra', 'citra_drill', 'Citra Drill', 'bio citra', 'citra@example.com', 'google-citra', 'device-citra', '1992-03-03', 'citradri');
+UPDATE users SET private_profile_opt_in = TRUE WHERE id = :'dina';
 INSERT INTO posts (id, author_id, content, display_location, actual_location)
 SELECT 'f0570000-0000-4000-8000-000000000001', :'dina', 'post dina', p, p
   FROM (SELECT ST_SetSRID(ST_MakePoint(106.83, -6.18), 4326)::geography AS p) loc;
@@ -152,11 +153,13 @@ TIERS="$(s3 s3api list-objects-v2 --bucket tiers --query 'Contents[].Key' --outp
 echo "$TIERS"
 [[ "$TIERS" == "monthly 20260107,monthly 20260207,weekly 20260107,weekly 20260207,weekly 20260208,yearly 20260107" ]] || fail "wrong prefixes"
 
-step "After the dump: dina's account is hard-deleted, the worker's log object lands in the other bucket"
+step "After the dump: dina turns public and is hard-deleted, the worker's log object lands in the other bucket"
 OLD_LINE="{\"id\":\"10900000-0000-4000-8000-000000000000\",\"user_id\":\"10900000-0000-4000-8000-00000000000a\",\"executed_at\":\"2026-01-01T00:00:00Z\",\"source\":\"user\"}"
 LOG_LINE="{\"id\":\"10900000-0000-4000-8000-000000000001\",\"user_id\":\"$DINA\",\"executed_at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\",\"source\":\"user\"}"
 # Two objects holding the same entry: the worker republishes a trailing window on every run.
-for N in 1 2; do printf '%s\n' "$OLD_LINE" "$LOG_LINE" | s3 s3 cp - "s3://media/deletion-log/2026/01/0$N/run.jsonl"; done
+# The first one is from before the log carried `private`, so the restore has to take the second.
+printf '%s\n' "$OLD_LINE" "$LOG_LINE" | s3 s3 cp - "s3://media/deletion-log/2026/01/01/run.jsonl"
+printf '%s\n' "$OLD_LINE" "${LOG_LINE%\}},\"private\":false}" | s3 s3 cp - "s3://media/deletion-log/2026/01/02/run.jsonl"
 
 RESTORE_ENV=(-e "AGE_IDENTITY=$AGE_IDENTITY" -e BACKUP_BUCKET=backups -e DELETION_LOG_BUCKET=media)
 run_restore() { docker run --rm --network "$NET" "${PLATFORM[@]}" "${S3_ENV[@]}" "${RESTORE_ENV[@]}" "$@" "$IMAGE" /backup/restore-reconcile.sh; }
@@ -204,7 +207,8 @@ SELECT count(*) FROM (
     UNION ALL SELECT 1 FROM deletion_requests WHERE user_id = :'dina' AND executed_at IS NULL
     UNION ALL SELECT 1 FROM chat_messages WHERE embedded_post_snapshot::text ILIKE '%dina_drill%' OR embedded_post_snapshot::text ILIKE '%dina drill%'
     UNION ALL SELECT 1 FROM users WHERE id = :'dina' AND (deleted_at IS NULL OR username NOT LIKE 'deleted_user_%' OR display_name <> 'Akun Dihapus'
-        OR coalesce(bio, email, google_id_hash, device_fingerprint_hash) IS NOT NULL OR date_of_birth <> '1900-01-01' OR invite_code_prefix = 'dinadril')
+        OR coalesce(bio, email, google_id_hash, device_fingerprint_hash) IS NOT NULL OR date_of_birth <> '1900-01-01' OR invite_code_prefix = 'dinadril'
+        OR private_profile_opt_in) -- private in the dump, public when deleted
 ) leftovers;
 SQL
 )"

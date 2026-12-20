@@ -154,6 +154,17 @@ class RevenueCatWebhookRoutesTest : StringSpec({
 
     fun privacyFlipIsNull(userId: UUID): Boolean = privacyFlipAt(userId) == null
 
+    fun optIn(userId: UUID): Boolean =
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("SELECT private_profile_opt_in FROM users WHERE id = ?").use { ps ->
+                ps.setObject(1, userId)
+                ps.executeQuery().use { rs ->
+                    rs.next()
+                    rs.getBoolean(1)
+                }
+            }
+        }
+
     // The privacy_flip_warning body_data carries the deadline in Postgres-native
     // timestamptz form; compare it as ::timestamptz to the user's stored column,
     // never string-match (jsonb does not render Instant.toString()).
@@ -774,6 +785,28 @@ class RevenueCatWebhookRoutesTest : StringSpec({
             countNotifications(u, "subscription_expired") shouldBe 1
         } finally {
             cleanup(u)
+        }
+    }
+
+    "5.7 EXPIRATION on a deleted account schedules no flip and warns nobody (#718)" {
+        // The second one was deleted before the worker cleared the window.
+        listOf("NULL", "NOW() + INTERVAL '1 day'").forEach { window ->
+            val u = seedUser(status = "premium_active", privateProfile = true)
+            try {
+                dataSource.connection.use { conn ->
+                    conn.createStatement().use {
+                        it.executeUpdate("UPDATE users SET deleted_at = NOW(), privacy_flip_scheduled_at = $window WHERE id = '$u'")
+                    }
+                }
+                val before = privacyFlipAt(u)
+                service.process(incoming("EXPIRATION", "rc_del_$u", u)) shouldBe SubscriptionService.Result.Ok
+                status(u) shouldBe "free"
+                privacyFlipAt(u) shouldBe before
+                optIn(u) shouldBe true
+                countNotifications(u, "privacy_flip_warning") shouldBe 0
+            } finally {
+                cleanup(u)
+            }
         }
     }
 

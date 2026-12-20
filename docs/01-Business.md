@@ -123,7 +123,7 @@ March 2026 Google Play fee reform: US/UK/EEA subscription fees become 10% servic
 - **Webhook authentication (mandatory)**: `Authorization: Bearer <shared_secret>` validated against GCP Secret Manager; `X-RevenueCat-Signature` HMAC-SHA256 if enabled in the RevenueCat Dashboard; signature mismatch → reject + audit-log the attempt
 - **Billing fail handling**: 7-day grace on a 3-state status, schema-enforced via CHECK (constraint: `05-Implementation.md`) — `free` / `premium_active` (normal) / `premium_billing_retry` (`BILLING_ISSUE` webhook received, grace timer running, Premium access REMAINS active); after 7 days or `EXPIRATION` with `BILLING_ERROR` reason → `free`
 - **Cancellation vs expiration**: `CANCELLATION` keeps `premium_active` until the period ends; only `EXPIRATION` flips to `free`
-- **Privacy flip grace**: downgraded users with a private profile are NOT auto-flipped — push + in-app banner (user-facing): "Private profile akan jadi public dalam 72 jam. Tap untuk Premium ulang atau confirm switch public."
+- **Privacy flip grace**: downgraded users with a private profile are NOT auto-flipped — push + in-app banner (user-facing): "Private profile akan jadi public dalam 72 jam. Tap untuk Premium ulang atau confirm switch public." Exception: while an account deletion is pending the profile stays private (`02-Product.md` § Privacy Downgrade Flow)
 - **Downgrade**: Premium → Free — Nearby cap reverts to 20km, premium features disabled, private profile flips per the 72h grace above
 
 ### Subscription Analytics Integrity

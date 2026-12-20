@@ -1,7 +1,7 @@
 # account-hard-delete-worker Specification
 
 ## Purpose
-The account-hard-delete-worker capability is the internal Cloud-Scheduler worker (`/internal/account-hard-delete-worker`, internal-endpoint OIDC + system-actor attribution) that executes due account deletions per `docs/06`'s **tombstone** model. Per due `deletion_requests` row, claimed with `FOR UPDATE SKIP LOCKED` and processed in its own transaction, it: tombstones the user (`deleted_at` + PII erasure — placeholder/sentinel for `NOT NULL` columns), scrubs the user's identity out of every chat embedded-post snapshot of a post they authored (`chat_messages.embedded_post_author_id`, locked before the tombstone to match admin redaction's lock order), cascade-DELETEs ephemeral/relational data (tokens, both-direction follows + blocks, FCM, addressed notifications), RETAINS authored content anonymized (posts/replies/likes/edits/chat/reports render "Akun Dihapus"), writes an append-only `deletion_log` row, and stamps `executed_at` — atomic, idempotent, and concurrency-safe. Tombstoned authors' posts surface anonymized across the feed surfaces, except that an effectively private author's posts leave Nearby and Global, because the deletion removed every follow; profile/search/metrics keep excluding them.
+The account-hard-delete-worker capability is the internal Cloud-Scheduler worker (`/internal/account-hard-delete-worker`, internal-endpoint OIDC + system-actor attribution) that executes due account deletions per `docs/06`'s **tombstone** model. Per due `deletion_requests` row, claimed with `FOR UPDATE SKIP LOCKED` and processed in its own transaction, it: tombstones the user (`deleted_at` + PII erasure — placeholder/sentinel for `NOT NULL` columns), scrubs the user's identity out of every chat embedded-post snapshot of a post they authored (`chat_messages.embedded_post_author_id`, locked before the tombstone to match admin redaction's lock order), cascade-DELETEs ephemeral/relational data (tokens, both-direction follows + blocks, FCM, addressed notifications), RETAINS authored content anonymized (posts/replies/likes/edits/chat/reports render "Akun Dihapus"), writes an append-only `deletion_log` row, and stamps `executed_at` — atomic, idempotent, and concurrency-safe. Tombstoned authors' posts surface anonymized across the feed surfaces, except that a private author's posts leave Nearby and Global for good: the tombstone records in `private_profile_opt_in` whether the account was effectively private, later subscription events do not change it, and the deletion removed every follow. Profile/search/metrics keep excluding them.
 ## Requirements
 ### Requirement: deletion_log schema (append-only)
 
@@ -55,9 +55,10 @@ For each due request, the worker SHALL, in one transaction, tombstone the user: 
 - Reset the residual Apple-identity flag `apple_relay_email = FALSE` (part of the Apple cluster; `docs/06:325`'s list omits it but the shipped schema carries it).
 - Rotate `invite_code_prefix` (`NOT NULL UNIQUE`, the HMAC invite code the user shared with third parties) to `'0' || left(gen_random_uuid()::text, 7)`: the leading `'0'` is outside the base32 alphabet live codes use, so it never collides with a live code, and a known code no longer links to the tombstone (issue #347). A rare tombstone-vs-tombstone collision fails the row's transaction, which stays due and retries with a fresh value next run.
 - Deliberately RETAIN `analytics_consent` — the consent record is lawful-basis evidence (docs/06 § Account Deletion), and nothing processes it after the tombstone.
+- Record the privacy outcome: set `private_profile_opt_in` to whether the account is effectively private at that moment (the canonical formula of `private-profile`, including the 72-hour window), and set `privacy_flip_scheduled_at = NULL`. The stored opt-in alone is not enough: a Free account can hold an old opt-in that has no effect, and such an account is public.
 - Rename `username = 'deleted_user_' || left(id::text, 8)` (collision-free, widened as needed to preserve the `username` UNIQUE constraint).
 
-The `username` (and `display_name`) UPDATE site MUST carry the `// @allow-username-write: deletion` allowlist annotation (the username-write lint invariant) and MUST stay within the 60-char `username` ceiling. The user ROW is NOT row-deleted — it persists as a tombstone so retained content (posts/replies/chat) can anonymize against it.
+The `username` (and `display_name`) UPDATE site MUST carry the `// @allow-username-write: deletion` allowlist annotation (the username-write lint invariant) and MUST stay within the 60-char `username` ceiling. The `private_profile_opt_in` write MUST carry `// @allow-privacy-write: deletion`. The user ROW is NOT row-deleted — it persists as a tombstone so retained content (posts/replies/chat) can anonymize against it.
 
 #### Scenario: Tombstone erases the PII set
 - **WHEN** the worker hard-deletes a user
@@ -66,6 +67,14 @@ The `username` (and `display_name`) UPDATE site MUST carry the `// @allow-userna
 #### Scenario: A tombstoned user cannot sign back in to the same account
 - **WHEN** the (nulled) `google_id_hash` / `apple_id_hash` are searched for at a later sign-in
 - **THEN** no account resolves (the identity hashes are gone) — consistent with Account-Recovery-None-by-design; a fresh sign-in creates a brand-new account
+
+#### Scenario: The tombstone records whether the account was private
+- **WHEN** the worker hard-deletes an account with the opt-in on and `premium_active`, one with the opt-in on and `premium_billing_retry`, and a `free` one inside its 72-hour window
+- **THEN** each row has `private_profile_opt_in = TRUE` AND `privacy_flip_scheduled_at IS NULL`
+
+#### Scenario: The tombstone records a public account as public
+- **WHEN** the worker hard-deletes an account without the opt-in, a `free` one with an old opt-in and no window, and a `free` one whose window is over
+- **THEN** each row has `private_profile_opt_in = FALSE` AND `privacy_flip_scheduled_at IS NULL`
 
 ### Requirement: Hard-delete cascade-deletes ephemeral and relational data
 
@@ -111,7 +120,7 @@ This worker is the "tombstone / hard-delete worker (separate future change)" tha
 
 A tombstoned (hard-deleted) author's non-hidden, non-soft-deleted **posts** SHALL remain visible in the post-listing read surfaces — the Nearby and Global timelines and post detail — with the author identity rendered as the server-set placeholder (`display_name = 'Akun Dihapus'`, `username = deleted_user_…`; the identity join reads raw `users`, since `visible_posts` already excludes shadow-banned authors). The shadow-ban, post-soft-delete and bidirectional-block predicates on those surfaces, and the private-profile gate on Nearby and Global, MUST continue to apply (`visible_posts` V28 is the view-level mechanism; the timeline + single-post identity join switches from `visible_users` to `users`). Following does not list them: the cascade deletes every follow of the account, and that feed shows only followed authors. Profile read, search, and active-user metrics are deliberately NOT relaxed — a tombstoned user stays a `404` profile, non-discoverable in search, and uncounted as active. **Reply lists and reply/like counters are out of this surfacing's scope (design D10):** a tombstoned replier's reply is RETAINED in the DB but filtered from the public reply list + `reply_count` by the unchanged `visible_users` contributor-filter, exactly as a shadow-banned replier is — account deletion changes neither.
 
-**Deletion alone does not make a private account's posts public.** The tombstone keeps `private_profile_opt_in`, `subscription_status` and `privacy_flip_scheduled_at`, and the cascade deletes every `follows` row of the account. While those columns still make the author effectively private (`private-profile`), no viewer passes the follower exemption, so the posts are listed to nobody in Nearby and Global. Once the formula stops applying (the Premium ends and its 72-hour window passes), the posts surface anonymized to every signed-in viewer, like any other deleted account's.
+**The posts of an account that was private when it was deleted stay hidden for good** (operator decision 2026-12-18, [#718](https://github.com/aditrioka/nearyou-id/issues/718)). The tombstone records that the account was effectively private, and the cascade deletes every `follows` row of the account. The private gate therefore lists these posts to nobody in Nearby, Global and the liked list, whatever happens to the subscription or the 72-hour window afterwards. Reads by a post id the caller already holds are not affected (`private-profile`). An account deleted before this rule shipped, with `private_profile_opt_in = TRUE` still stored, counts as private.
 
 #### Scenario: A tombstoned author's post appears in each feed surface, anonymized
 - **WHEN** an author who is not effectively private and has a visible post is hard-deleted, and a viewer loads the **Nearby** and **Global** timelines that would include that post
@@ -154,9 +163,33 @@ A tombstoned (hard-deleted) author's non-hidden, non-soft-deleted **posts** SHAL
 - **THEN** the tombstoned user is NOT counted (they are gone for "active user" purposes)
 
 #### Scenario: A deleted private account's posts stay out of Nearby and Global
-- **GIVEN** an effectively private author with a visible post, whose account is then hard-deleted
+- **GIVEN** an author who is effectively private through Premium, billing retry or the 72-hour window, with a visible post, whose account is then hard-deleted
 - **WHEN** any other viewer, including a former follower, requests Nearby and Global
 - **THEN** the post appears in neither response
+
+#### Scenario: The Premium of a deleted private account ends later
+- **GIVEN** a private Premium author with a visible post, whose account is hard-deleted
+- **WHEN** an `EXPIRATION` event arrives for the account, more than 72 hours pass, and the privacy-flip worker runs
+- **THEN** the post is still absent from Nearby, Global, the guest feed and the liked list of a viewer who liked it
+
+#### Scenario: A private account is deleted inside its 72-hour window
+- **GIVEN** a `free` author with the opt-in on, inside the 72-hour window, whose account is hard-deleted
+- **WHEN** the time at which the window would have ended has passed
+- **THEN** the author's posts are still absent from Nearby, Global, the guest feed and the liked list
+
+#### Scenario: A renewal after the deletion changes nothing
+- **GIVEN** a deleted account that was private
+- **WHEN** a `RENEWAL` event and then another `EXPIRATION` event arrive for it
+- **THEN** its posts are still absent from Nearby and Global
+
+#### Scenario: An account deleted before this rule is covered
+- **GIVEN** a deleted account with `private_profile_opt_in = TRUE`, `subscription_status = 'free'` and an elapsed or missing window, with a visible post
+- **WHEN** a viewer requests Nearby and Global
+- **THEN** the post appears in neither response
+
+#### Scenario: A deleted private account's post still opens by its id
+- **WHEN** a viewer who holds the id of a post by a deleted private account calls `GET /api/v1/posts/{id}`
+- **THEN** the response is `200` with the author shown as "Akun Dihapus"
 
 ### Requirement: Hard-delete writes a deletion-log row and marks the request executed, in one transaction
 
@@ -224,7 +257,7 @@ In the SAME per-row transaction as the tombstone (after the `users` tombstone `U
 
 ### Requirement: Hard-delete worker publishes the deletion log off-site
 
-After its deletions are committed, every worker run, and every immediate deletion that tombstoned an account, SHALL write the `deletion_log` rows of the last 30 days as one new JSONL object under `deletion-log/<yyyy>/<MM>/<dd>/` in the configured object store, one line per row with exactly `id`, `user_id`, `executed_at` and `source`. Each write MUST use a key that has not been used before, so that the bucket can forbid overwriting. A run with nothing due MUST still publish when such rows exist, so that a copy that failed earlier is made up for. With no rows in the window it writes nothing.
+After its deletions are committed, every worker run, and every immediate deletion that tombstoned an account, SHALL write the `deletion_log` rows of the last 30 days as one new JSONL object under `deletion-log/<yyyy>/<MM>/<dd>/` in the configured object store, one line per row with exactly `id`, `user_id`, `executed_at`, `source` and `private`. `private` is the privacy outcome the tombstone recorded (`private_profile_opt_in` of the deleted row); a restored backup cannot work it out again (`database-backup`). Each write MUST use a key that has not been used before, so that the bucket can forbid overwriting. A run with nothing due MUST still publish when such rows exist, so that a copy that failed earlier is made up for. With no rows in the window it writes nothing.
 
 Publishing MUST NOT affect the deletions: a store that fails, hangs (bounded by a timeout) or is not configured MUST NOT fail the run, change its result, or change the response to Apple's server-to-server call. A failure SHALL be logged with a count and an error class, and no user id.
 
@@ -251,4 +284,8 @@ Publishing MUST NOT affect the deletions: a store that fails, hangs (bounded by 
 #### Scenario: Old entries are not repeated forever
 - **WHEN** a `deletion_log` row is older than 30 days
 - **THEN** later runs do not include it
+
+#### Scenario: The log says whether the account was private
+- **WHEN** the worker hard-deletes an effectively private account, its Premium ends, and the worker runs again
+- **THEN** the account's line has `"private": true` in both objects
 

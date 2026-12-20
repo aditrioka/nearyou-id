@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The user-facing side of the Premium private-profile perk: `PATCH` / `GET /api/v1/user/private-profile` — the sanctioned `@allow-privacy-write: user_settings` writer of `users.private_profile_opt_in` (the reserved Settings-flow entry on the privacy-flag-write lint allowlist) and the state read that seeds the mobile Settings "Profil privat" toggle. The write is permitted for any tier ("write-anytime + read-gated", mirroring `hide-distance`); effectiveness is governed by the canonical effective-private formula, which this capability references but does not alter. An opt-out additionally clears any pending `privacy_flip_scheduled_at` — the docs/03 "confirm switch public" action — so toggling public mid-grace takes effect immediately. Read-hiding is limited to listed follower-only gates: the shipped `premium-search` gate and, since `profile-post-tabs` (operator decision 2026-12-06), the other-user profile post list, the profile header location, and other authors' posts in the caller's liked list, since `guest-global-browse`, the guest feed, which leaves out every effectively private author because a guest follows nobody, and, since `private-profile-timeline-gate` (operator decision 2026-12-16), the signed-in Nearby and Global timelines. Following needs no gate, because it lists only followed authors. Profile identity and counts, post detail, chat and notifications stay unhidden.
+The user-facing side of the Premium private-profile perk: `PATCH` / `GET /api/v1/user/private-profile` — the sanctioned `@allow-privacy-write: user_settings` writer of `users.private_profile_opt_in` (the reserved Settings-flow entry on the privacy-flag-write lint allowlist) and the state read that seeds the mobile Settings "Profil privat" toggle. The write is permitted for any tier ("write-anytime + read-gated", mirroring `hide-distance`); effectiveness is governed by the canonical effective-private formula, which this capability references but does not alter. The write reaches live accounts only; for a deleted account the opt-in is the outcome the tombstone recorded. An opt-out additionally clears any pending `privacy_flip_scheduled_at` — the docs/03 "confirm switch public" action — so toggling public mid-grace takes effect immediately. Read-hiding is limited to listed follower-only gates: the shipped `premium-search` gate and, since `profile-post-tabs` (operator decision 2026-12-06), the other-user profile post list, the profile header location, and other authors' posts in the caller's liked list, since `guest-global-browse`, the guest feed, which leaves out every effectively private author because a guest follows nobody, and, since `private-profile-timeline-gate` (operator decision 2026-12-16), the signed-in Nearby and Global timelines. Following needs no gate, because it lists only followed authors. Profile identity and counts, post detail, chat and notifications stay unhidden.
 ## Requirements
 ### Requirement: PATCH /api/v1/user/private-profile writes the opt-in for the authenticated caller
 
@@ -66,33 +66,6 @@ The backend SHALL expose `GET /api/v1/user/private-profile` (Bearer JWT via `AUT
 - **WHEN** `GET /api/v1/user/private-profile` is called with no valid JWT
 - **THEN** the response is `401`
 
-### Requirement: private_profile_opt_in is effective only while the user is Premium (canonical formula, unchanged)
-
-A user's private-profile preference SHALL be **effective** if and only if `private_profile_opt_in = TRUE AND subscription_status IN ('premium_active','premium_billing_retry')`, OR the 72h privacy-flip grace short-circuit applies (`privacy_flip_scheduled_at IS NOT NULL AND privacy_flip_scheduled_at > now()`). This is the canonical effective-private formula (`docs/05-Implementation.md` § Effective private).
-
-- **Where it is implemented:** in `JdbcUserProfileReader` (the self `is_private` projection) and in every private read gate: the `premium-search` Premium private-profile gate, the profile post lists, header location and liked list (`profile-post-lists`, `user-profile-read`), the guest feed (`guest-global-feed`), and the signed-in Nearby and Global timelines (`nearby-timeline`, `global-timeline`).
-- **Shared fragment:** the gates SHALL share one SQL fragment for the formula, so a gate cannot drift from it, as the search gate once did by dropping the grace term.
-- **Scope of this capability:** it does NOT alter the formula; it adds the user-facing writer that sets the opt-in.
-
-A Free user with a stale `private_profile_opt_in = TRUE` is treated as NOT effectively private.
-
-#### Scenario: Premium-active user with the opt-in is effective
-- **WHEN** a user has `private_profile_opt_in = TRUE` AND `subscription_status = 'premium_active'`
-- **THEN** the user's private-profile preference is effective
-
-#### Scenario: Free user with a stale opt-in is not effective
-- **WHEN** a user has `private_profile_opt_in = TRUE` AND `subscription_status = 'free'` AND no future `privacy_flip_scheduled_at`
-- **THEN** the user's private-profile preference is NOT effective
-
-#### Scenario: The existing search gate is the read enforcement (unchanged)
-- **WHEN** an effectively-private Premium author A's posts are searched by a viewer V who does NOT follow A
-- **THEN** A's posts are excluded from V's search results (the shipped `premium-search` Premium private-profile gate). The other read gates are listed in § "Private-profile read-hiding is limited to the listed gates"
-
-#### Scenario: Every gate honours the grace window
-- **GIVEN** a Free author A whose `privacy_flip_scheduled_at` is in the future, a post P by A that viewer V liked, and V does not follow A
-- **WHEN** V searches for P, lists A's profile posts, reads A's profile, lists V's own liked posts, and reads Nearby and Global
-- **THEN** the search excludes P, the profile list answers `403 profile_private`, the profile read omits `locationCity`, AND the liked list, Nearby and Global exclude P
-
 ### Requirement: Private-profile read-hiding is limited to the listed gates
 
 This capability SHALL add ONLY the user-facing opt-in writer and the Settings toggle. The private-profile read effect SHALL be exactly:
@@ -145,4 +118,49 @@ Their continued non-hiding is intentional (declared per docs/12 §3), not a gap 
 #### Scenario: No other new private-hiding field or endpoint is introduced
 - **WHEN** this change ships
 - **THEN** no read endpoint other than search, the profile post list, the profile-read `locationCity` field, the liked list, the guest feed, and the Nearby and Global timelines hides anything because of a private profile AND the self-only `is_private` projection in `user-profile-read` is unchanged
+
+### Requirement: When an account is effectively private (canonical formula)
+
+A user's private-profile preference SHALL be **effective** if and only if `private_profile_opt_in = TRUE AND (subscription_status IN ('premium_active','premium_billing_retry') OR deleted_at IS NOT NULL)`, OR the 72h privacy-flip grace short-circuit applies (`privacy_flip_scheduled_at IS NOT NULL AND privacy_flip_scheduled_at > now()`). This is the canonical effective-private formula (`docs/05-Implementation.md` § Effective private).
+
+**A deleted account needs no subscription.** That is the `deleted_at` term. The deletion records in that column whether the account was effectively private at that moment (`account-hard-delete-worker`). No subscription event, timer, admin action or settings write SHALL change it afterwards.
+
+- **Where it is implemented:** in `JdbcUserProfileReader` (the self `is_private` projection) and in every private read gate: the `premium-search` Premium private-profile gate, the profile post lists, header location and liked list (`profile-post-lists`, `user-profile-read`), the guest feed (`guest-global-feed`), and the signed-in Nearby and Global timelines (`nearby-timeline`, `global-timeline`).
+- **Shared fragment:** the gates SHALL share one SQL fragment for the formula, so a gate cannot drift from it, as the search gate once did by dropping the grace term.
+- **Scope of this capability:** it adds the user-facing writer that sets the opt-in. That write SHALL leave a deleted account's row unchanged.
+
+**The window is held while a deletion is pending.** While the account has a pending deletion request, the 72-hour window SHALL NOT run out before the deletion does: its deadline is moved to 30 days after the planned deletion (`account-deletion`).
+
+A live Free user with a stale `private_profile_opt_in = TRUE` is treated as NOT effectively private.
+
+#### Scenario: Premium-active user with the opt-in is effective
+- **WHEN** a user has `private_profile_opt_in = TRUE` AND `subscription_status = 'premium_active'`
+- **THEN** the user's private-profile preference is effective
+
+#### Scenario: Free user with a stale opt-in is not effective
+- **WHEN** a live user has `private_profile_opt_in = TRUE` AND `subscription_status = 'free'` AND no future `privacy_flip_scheduled_at`
+- **THEN** the user's private-profile preference is NOT effective
+
+#### Scenario: The existing search gate is the read enforcement (unchanged)
+- **WHEN** an effectively-private Premium author A's posts are searched by a viewer V who does NOT follow A
+- **THEN** A's posts are excluded from V's search results (the shipped `premium-search` Premium private-profile gate). The other read gates are listed in § "Private-profile read-hiding is limited to the listed gates"
+
+#### Scenario: Every gate honours the grace window
+- **GIVEN** a Free author A whose `privacy_flip_scheduled_at` is in the future, a post P by A that viewer V liked, and V does not follow A
+- **WHEN** V searches for P, lists A's profile posts, reads A's profile, lists V's own liked posts, and reads Nearby and Global
+- **THEN** the search excludes P, the profile list answers `403 profile_private`, the profile read omits `locationCity`, AND the liked list, Nearby and Global exclude P
+
+#### Scenario: A deleted account stays private without a subscription
+- **GIVEN** a deleted account with `private_profile_opt_in = TRUE`, `subscription_status = 'free'` and no future `privacy_flip_scheduled_at`
+- **WHEN** Nearby, Global or a viewer's liked list would include one of its posts
+- **THEN** the account is effectively private AND the post is not listed
+
+#### Scenario: A settings write that races the deletion changes nothing
+- **GIVEN** an account that was effectively private when it was deleted
+- **WHEN** an opt-out or opt-in write for that account reaches the database after the deletion
+- **THEN** its `users` row is unchanged
+
+#### Scenario: Only the known writers touch the opt-in
+- **WHEN** the backend sources are scanned for writes to `private_profile_opt_in`
+- **THEN** exactly the settings writer, the privacy-flip worker, the admin resolve and the hard-delete worker are found
 

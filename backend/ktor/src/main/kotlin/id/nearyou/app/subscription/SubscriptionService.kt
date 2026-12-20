@@ -1,5 +1,7 @@
 package id.nearyou.app.subscription
 
+import id.nearyou.app.account.emitPrivacyFlipWarning
+import id.nearyou.app.account.holdPrivacyWindow
 import id.nearyou.app.notifications.NotificationEmitter
 import id.nearyou.data.repository.NotificationDispatcher
 import id.nearyou.data.repository.NotificationType
@@ -32,7 +34,8 @@ import javax.sql.DataSource
  * `source = 'referral'` event and activates Premium; unknown event types are
  * benign no-ops that record nothing. On `EXPIRATION` the handler also schedules the 72h
  * privacy flip for private profiles (idempotent COALESCE) + emits a
- * `privacy_flip_warning`; purchase/renewal clear any pending flip on
+ * `privacy_flip_warning` (while a deletion is pending it extends the window
+ * instead and stays silent); purchase/renewal clear any pending flip on
  * re-activation — both in the same transaction (privacy-flip-worker capability;
  * the acting `/internal/privacy-flip-worker` applies the flip once the deadline
  * elapses). The time-based grace-elapse downgrade remains deferred to its own
@@ -163,20 +166,15 @@ class SubscriptionService(
                                     )?.let(emittedIds::add)
                                 }
                                 // A private profile whose grace was just scheduled gets a
-                                // privacy_flip_warning carrying the deadline (privacy-flip-worker).
+                                // privacy_flip_warning carrying the deadline (privacy-flip-worker). While a
+                                // deletion is pending the window is extended instead, and that date concerns nobody.
                                 if (transition.privacyFlip == PrivacyFlipAction.SCHEDULE_IF_PRIVATE &&
                                     applied.wasPrivate &&
-                                    applied.privacyFlipScheduledAt != null
+                                    applied.privacyFlipScheduledAt != null &&
+                                    !holdPrivacyWindow(conn, event.userId)
                                 ) {
-                                    notifications.emit(
-                                        conn = conn,
-                                        recipientId = event.userId,
-                                        actorUserId = null,
-                                        type = NotificationType.PRIVACY_FLIP_WARNING,
-                                        targetType = null,
-                                        targetId = null,
-                                        bodyData = privacyFlipWarningBody(applied.privacyFlipScheduledAt),
-                                    )?.let(emittedIds::add)
+                                    notifications.emitPrivacyFlipWarning(conn, event.userId, applied.privacyFlipScheduledAt)
+                                        ?.let(emittedIds::add)
                                 }
                                 conn.commit()
                                 Result.Ok
@@ -216,11 +214,6 @@ class SubscriptionService(
     private fun billingIssueBody(): JsonObject =
         buildJsonObject {
             put("grace_end_at", JsonPrimitive(clock().plus(Duration.ofDays(GRACE_DAYS)).toString()))
-        }
-
-    private fun privacyFlipWarningBody(scheduledAt: Instant): JsonObject =
-        buildJsonObject {
-            put("privacy_flip_scheduled_at", JsonPrimitive(scheduledAt.toString()))
         }
 
     private data class Transition(

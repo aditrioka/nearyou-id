@@ -5,6 +5,7 @@ import ch.qos.logback.core.read.ListAppender
 import id.nearyou.app.TestDb
 import id.nearyou.app.infra.r2.NoOpObjectStore
 import id.nearyou.app.infra.r2.ObjectStore
+import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -55,7 +56,7 @@ private class CapturingStore(
 
 private fun Connection.run(
     sql: String,
-    vararg args: Any,
+    vararg args: Any?,
 ): Int =
     prepareStatement(sql).use { ps ->
         args.forEachIndexed { i, a -> ps.setObject(i + 1, a) }
@@ -143,6 +144,22 @@ private fun Connection.seedPerson(peer: UUID): UUID {
     return id
 }
 
+/** The table `restore-reconcile.sh` loads the off-site log into, for this session only. */
+private fun Connection.restoredLog() =
+    run(
+        "CREATE TEMP TABLE restored_deletion_log " +
+            "(id uuid, user_id uuid, executed_at timestamptz, source text, private boolean)",
+    )
+
+private fun Connection.restoredEntry(
+    userId: UUID,
+    private: Boolean?,
+) = run(
+    "INSERT INTO restored_deletion_log VALUES (gen_random_uuid(), ?, NOW() - INTERVAL '2 days', 'user', ?::boolean)",
+    userId,
+    private,
+)
+
 private fun Connection.seedDueRequest(userId: UUID): UUID {
     val id = UUID.randomUUID()
     run(
@@ -205,7 +222,8 @@ class DeletionLogPublishTest : StringSpec({
 
         store.objects.keys.single() shouldMatch Regex("^deletion-log/\\d{4}/\\d{2}/\\d{2}/\\d{8}T\\d{6}Z-[0-9a-f-]{36}\\.jsonl$")
         val entry = entries(store, user).single()
-        entry.keys shouldBe setOf("id", "user_id", "executed_at", "source")
+        entry.keys shouldBe setOf("id", "user_id", "executed_at", "source", "private")
+        entry.getValue("private").jsonPrimitive.content shouldBe "false"
         dataSource.connection.use { conn ->
             conn.one("SELECT id, executed_at, source FROM deletion_log WHERE user_id = ?", user) {
                 entry.getValue("id").jsonPrimitive.content shouldBe it.getString(1)
@@ -213,6 +231,21 @@ class DeletionLogPublishTest : StringSpec({
                 entry.getValue("source").jsonPrimitive.content shouldBe it.getString(3)
             }
         }
+    }
+
+    "the copy says that the account was private, also after its Premium ended" {
+        val store = CapturingStore()
+        val user = seed()
+        dataSource.connection.use {
+            it.run("UPDATE users SET private_profile_opt_in = TRUE, subscription_status = 'premium_active' WHERE id = ?", user)
+        }
+        request(user)
+        val worker = AccountHardDeleteWorker(runtime, deletionLogStore = store)
+        runBlocking { worker.execute() }
+        dataSource.connection.use { it.run("UPDATE users SET subscription_status = 'free' WHERE id = ?", user) }
+        runBlocking { worker.execute() }
+
+        entries(store, user).map { it.getValue("private").jsonPrimitive.content } shouldBe listOf("true", "true")
     }
 
     "a failed copy does not fail the run, and the next run makes up for it under another key" {
@@ -323,8 +356,97 @@ class BackupReconcileParityTest : StringSpec({
     "reconcile.sql names the same cascade tables and tombstone columns as the worker" {
         deletedTables(workerSource).size shouldBe 6
         deletedTables(reconcileSql) shouldBe deletedTables(workerSource)
-        tombstoneColumns(workerSource).size shouldBe 11
+        tombstoneColumns(workerSource).size shouldBe 13
         tombstoneColumns(reconcileSql) shouldBe tombstoneColumns(workerSource)
+    }
+
+    "reconcile.sql takes the private state from the log, not from the restored row" {
+        TestDb.migratorConnection().use { conn ->
+            conn.autoCommit = false
+            try {
+                conn.restoredLog()
+                // (opt-in in the backup, private in the log) to the recorded outcome: turned private after the
+                // backup; turned public after it, or the Premium ended; an entry without the value.
+                val people =
+                    mapOf(
+                        (false to true) to true,
+                        (true to false) to false,
+                        (false to null) to true,
+                    ).map { (state, private) ->
+                        val (inBackup, inLog) = state
+                        val id = conn.seedPeer()
+                        conn.run(
+                            "UPDATE users SET private_profile_opt_in = ?, subscription_status = 'premium_active', " +
+                                "privacy_flip_scheduled_at = NOW() + INTERVAL '1 day' WHERE id = ?",
+                            inBackup,
+                            id,
+                        )
+                        conn.restoredEntry(id, inLog)
+                        Triple(id, state, private)
+                    }
+                conn.createStatement().use { it.execute(reconcileSql) }
+                people.forEach { (id, state, private) ->
+                    withClue("(in the backup, in the log) = $state") {
+                        conn.one("SELECT private_profile_opt_in, privacy_flip_scheduled_at FROM users WHERE id = ?", id) {
+                            it.getBoolean(1) to it.getTimestamp(2)
+                        } shouldBe (private to null)
+                    }
+                }
+            } finally {
+                conn.rollback()
+            }
+        }
+    }
+
+    "reconcile.sql moves the privacy window of a deletion that starts again" {
+        TestDb.migratorConnection().use { conn ->
+            conn.autoCommit = false
+            try {
+                conn.restoredLog()
+
+                // (window in the backup, a pending request or not) to whether the window moves. The first was
+                // extended to the old deletion date, the second looks over.
+                val people =
+                    listOf(
+                        Triple("NOW() + INTERVAL '40 days'", true, true),
+                        Triple("NOW() - INTERVAL '1 hour'", true, true),
+                        Triple("NULL", true, false),
+                        Triple("NOW() + INTERVAL '1 day'", false, false),
+                    ).map { (window, pending, moves) ->
+                        val id = conn.seedPeer()
+                        conn.run("UPDATE users SET private_profile_opt_in = TRUE, privacy_flip_scheduled_at = $window WHERE id = ?", id)
+                        if (pending) {
+                            conn.run(
+                                "INSERT INTO deletion_requests (user_id, scheduled_hard_delete_at, source) " +
+                                    "VALUES (?, NOW() + INTERVAL '10 days', 'user')",
+                                id,
+                            )
+                        }
+                        Triple(id, window, moves)
+                    }
+
+                fun window(id: UUID) =
+                    conn.one("SELECT privacy_flip_scheduled_at FROM users WHERE id = ?", id) { it.getTimestamp(1)?.toInstant() }
+                val before = people.associate { (id) -> id to window(id) }
+                conn.createStatement().use { it.execute(reconcileSql) }
+                people.forEach { (id, inBackup, moves) ->
+                    withClue("window in the backup: $inBackup") {
+                        if (moves) {
+                            conn.one(
+                                "SELECT u.privacy_flip_scheduled_at = d.scheduled_hard_delete_at + INTERVAL '30 days' " +
+                                    "AND d.scheduled_hard_delete_at = NOW() + INTERVAL '30 days' " +
+                                    "FROM users u JOIN deletion_requests d ON d.user_id = u.id WHERE u.id = ?",
+                                id,
+                            ) { it.getBoolean(1) } shouldBe true
+                        } else {
+                            window(id) shouldBe before[id]
+                        }
+                    }
+                }
+            } finally {
+                conn.rollback()
+            }
+        }
     }
 
     "reconcile.sql leaves the same state as the worker" {
@@ -377,6 +499,7 @@ class BackupReconcileParityTest : StringSpec({
                         id,
                     ) { it.getString(1) }
 
+                conn.run("UPDATE users SET private_profile_opt_in = TRUE, subscription_status = 'premium_active' WHERE id = ANY(?)", people)
                 val before = rowCounts(viaWorker)
                 before.values.count { it > 0 } shouldNotBe 0
                 val worker = AccountHardDeleteWorker(runtime, deletionLogStore = NoOpObjectStore)
@@ -386,8 +509,8 @@ class BackupReconcileParityTest : StringSpec({
 
                 // Rolled back afterwards: reconcile.sql writes an audit row, and those cannot be deleted.
                 conn.autoCommit = false
-                conn.run("CREATE TEMP TABLE restored_deletion_log (id uuid, user_id uuid, executed_at timestamptz, source text)")
-                conn.run("INSERT INTO restored_deletion_log VALUES (gen_random_uuid(), ?, NOW() - INTERVAL '2 days', 'user')", viaReconcile)
+                conn.restoredLog()
+                conn.restoredEntry(viaReconcile, private = true)
                 conn.createStatement().use { it.execute(reconcileSql) }
 
                 rowCounts(viaReconcile) shouldBe rowCounts(viaWorker)

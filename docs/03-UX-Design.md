@@ -111,7 +111,7 @@ Shown once per new account, on the device that signed up, after the consent scre
 **Downgrade flow privacy flip**: downgrading to Free with a private profile does NOT auto-flip it. Send push + in-app banner:
 > "Private profile akan jadi public dalam 72 jam. Tap untuk Premium ulang atau confirm switch public."
 
-The banner countdown is personalized per user; during the 72h window the client treats the profile as private in every rendering path.
+The banner countdown is personalized per user; during the 72h window the client treats the profile as private in every rendering path. While an account deletion is pending the profile stays private and this notice is not sent; restoring the account starts a fresh 72 hours and sends it.
 
 **Username on downgrade**: the custom username stays as last-set (not reverted); further changes disabled until Premium is renewed. In-app banner, shown at the top of Settings and as the "Ganti Username" gate body to a Free user who customized before (the self-profile `usernameLastChangedAt` is non-null; hidden while a just-confirmed purchase waits for the webhook):
 > "Username @{username} tetap milikmu. Untuk mengubahnya lagi, aktifkan Premium."
