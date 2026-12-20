@@ -30,7 +30,7 @@
 - [x] 4.5 `ConversationPickerViewModel` / `Screen`: load-more and footer
 - [x] 4.6 `NewMessageRoute` (NavKeys, `navSavedStateConfiguration`, `appEntryProvider`), `NewMessageViewModel`, `NewMessageScreen`; `TimelineChatMessage` copy mapping shared instead of copied
 - [x] 4.7 Strings: `chat_preview_own`, `chat_list_search_hint`, `chat_list_no_matches`, `chat_new_message`, `chat_new_message_empty`
-- [ ] 4.8 `mobile-ui-foundation` checklist pass (tokens, strings, 48 dp targets, content descriptions, large font, light and dark)
+- [x] 4.8 `mobile-ui-foundation` checklist pass (tokens, strings, 48 dp targets, content descriptions, large font, light and dark)
 - [x] 4.9 docs/11 § 2.3: the paged case of the silent re-read (skip, or cover every loaded row). docs/02 § 5: filtering one's own conversations by person is free. `chat_list_empty` names the new-message button
 - [x] 4.10 docs/03: the Pesan list section (preview, search, paging, new message, empty conversation) and the frame-2 status tags in `dev/mockups/nearyou-screens-mockup.html`
 
