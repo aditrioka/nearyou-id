@@ -1296,7 +1296,7 @@ The same sender filter and order as the message list, so the line is always the 
 
 ### Unread Count + Mark-Read (`chat-unread-badge`)
 
-`conversation_participants.last_read_at` (V15) is the caller's read cursor. The V15 column comment's "future chat-read-receipts change" is this one; there are no read receipts, so a partner's `last_read_at` is never serialized.
+`conversation_participants.last_read_at` (V15) is the caller's read cursor. The V15 column comment's "future chat-read-receipts change" is this one; there are no read receipts, so a partner's `last_read_at` is never serialized. The caller's own value is part of their account data export (`06-Security-Privacy.md` § Data Export Scope Matrix).
 
 **Mark read**: `PATCH /api/v1/chat/:conversation_id/read` returns `204`. An unknown conversation and a non-active participant both get the same bodiless `404`. The route is not rate-limited and runs no block check. Each call writes the caller's own participant row (a primary-key update, no fan-out), even when nothing is unread.
 
