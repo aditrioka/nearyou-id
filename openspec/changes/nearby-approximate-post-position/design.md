@@ -111,6 +111,7 @@ Exception messages are recorded on spans too, so the out-of-bounds error gets a 
 - **A post near the edge of the radius may appear or disappear** → accepted by the operator. It affects a band of at most 0.8 km on radii from 10 to 100 km.
 - **A shown distance may differ by one kilometre from before** → accepted by the operator. The value was already approximate.
 - **The box could be too small in some corner of the envelope** → a test places posts on the far side of a cell that is just in range, for every radius and in four directions.
+- **A later edit could move the distance check after the `LIMIT` of an arm** → a test fills a page with newer posts that are in the box but out of range.
 - **A Nearby query slower than 5 seconds now fails instead of finishing late** → it frees its connection, and the faster filter makes such a query unlikely.
 - **The plan could get worse again without a visible error** → one test checks the row estimate of the filter on its own, another the pool setting it depends on.
 - **Local timings come from an emulated database image** → they only compare the two forms. The real time is measured on staging after the merge.

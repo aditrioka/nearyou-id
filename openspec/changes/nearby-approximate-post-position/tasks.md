@@ -5,7 +5,7 @@
 ## 2. Nearby
 
 - [x] 2.1 `JdbcPostsTimelineRepository`: both arms use `WITHIN_RADIUS_SQL`, and the distance uses `APPROXIMATE_LOCATION_SQL` (D1, D2, D3)
-- [x] 2.2 `NearbyApproximatePositionTest`: one cell, one answer, in both arms; a cell that is out of range; the far side of a cell that is just in range, for every radius; the row estimate of the filter (D3, D4)
+- [x] 2.2 `NearbyApproximatePositionTest`: one cell, one answer, in both arms; a cell that is out of range; newer posts out of range that would fill a page; the far side of a cell that is just in range, for every radius; the row estimate of the filter (D3, D4)
 - [x] 2.3 `NearbyTimelineServiceTest`: `distanceM` is measured from the cell
 - [x] 2.3a `DataSourceFactoryTest`: the pool keeps `prepareThreshold=0` (D4)
 - [x] 2.4 Compare the new query with a plain reference query on a large synthetic data set: same rows, same order, first page and later pages, with custom and generic plans
@@ -32,7 +32,7 @@
 ## 6. Verify and ship
 
 - [ ] 6.1 Rebase after #728 and repeat 2.4
-- [ ] 6.2 Local gate on fresh containers (docs/13 §5)
+- [ ] 6.2 Local gate on fresh containers (docs/13 §5), plus `:infra:supabase:test`, which that gate does not run
 - [ ] 6.3 Local end-to-end check: the real Nearby response for posts in one cell from a build of `main` and a build of this branch (synthetic data)
 - [ ] 6.4 Four-lens review and one regression scan; the review line is in the PR body
 - [ ] 6.5 Archive on the same PR, with the Purpose of `distance-rendering` updated by hand (a delta cannot change it); the hub merges after green CI

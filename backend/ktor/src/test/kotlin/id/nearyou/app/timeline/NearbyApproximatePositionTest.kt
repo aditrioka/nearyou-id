@@ -44,6 +44,7 @@ class NearbyApproximatePositionTest : StringSpec({
         return id
     }
 
+    /** `actual_location` is 3 km away from [lat], [lng], so a case fails when the query reads it. */
     fun insertPost(
         conn: Connection,
         author: UUID,
@@ -54,7 +55,8 @@ class NearbyApproximatePositionTest : StringSpec({
         conn.prepareStatement(
             """
             INSERT INTO posts (id, author_id, content, display_location, actual_location)
-            SELECT ?, ?, 'cell', g, g FROM (SELECT ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography AS g) AS t
+            SELECT ?, ?, 'cell', g::geography, ST_Translate(g, 0, 0.03)::geography
+              FROM (SELECT ST_SetSRID(ST_MakePoint(?, ?), 4326) AS g) AS t
             """.trimIndent(),
         ).use { ps ->
             ps.setObject(1, id)
@@ -113,12 +115,27 @@ class NearbyApproximatePositionTest : StringSpec({
         }
     }
 
+    "newer posts out of range do not use up the page, in both arms" {
+        withViewerAndAuthor { conn, viewer, author ->
+            // The newer posts are in a corner of the bounding box, 28 km away: only the distance check drops them.
+            // They fill a whole page, so that check has to run before the LIMIT of each arm.
+            val inRange =
+                listOf(author, viewer).map { who ->
+                    insertPost(conn, who, lat = -8.5, lng = 130.0).also {
+                        repeat(31) { insertPost(conn, who, lat = -8.32, lng = 130.18) }
+                    }
+                }
+            nearby(viewer, lat = -8.5, lng = 130.0, radiusMeters = 20_000).map { it.id } shouldContainExactlyInAnyOrder inRange
+        }
+    }
+
     // The index condition must keep every post whose cell is in range. The hardest case is a post on the far side
-    // of a cell whose centre is just inside the radius, straight north, east, south or west of the viewer.
+    // of a cell whose centre is just inside the radius, straight north, east, south or west of the viewer. At this
+    // longitude all four directions need the margin of the box at 10 km; further east the box is wider than it looks.
     NearbyTimelineService.ALLOWED_RADII_M.forEach { radius ->
         "a post on the far side of a cell that is just in range is listed: $radius m" {
             withViewerAndAuthor { conn, viewer, author ->
-                val (cellLat, cellLng) = -8.5 to 130.0
+                val (cellLat, cellLng) = -8.5 to 95.0
                 // Bearing from the cell to the viewer, and the far side of the cell seen from there.
                 mapOf(0 to (-0.0049 to 0.0), 90 to (0.0 to -0.0049), 180 to (0.0049 to 0.0), 270 to (0.0 to 0.0049))
                     .forEach { (bearing, far) ->

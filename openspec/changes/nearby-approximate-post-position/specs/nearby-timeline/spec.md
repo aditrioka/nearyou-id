@@ -21,6 +21,11 @@ Nearby SHALL use an approximate position for every post: its `display_location` 
 - **WHEN** the caller requests Nearby with `radius_m=20000`
 - **THEN** neither post is listed
 
+#### Scenario: Posts out of range do not use up a page
+- **GIVEN** one post within the radius and 31 newer posts that meet the index condition but are out of range, by another author, and the same again by the caller
+- **WHEN** the caller requests the first page of Nearby
+- **THEN** exactly the two posts within the radius are listed
+
 #### Scenario: The index condition never drops a post
 - **GIVEN** for each allowed radius and for a caller to the north, east, south and west, a cell whose centre is 20 m inside the radius, and a post on the far side of that cell
 - **WHEN** the caller requests Nearby with that radius
@@ -300,6 +305,7 @@ The `authorUsername` and `authorDisplayName` fields (added by `mobile-timeline-c
 2. A post inside the radius whose cell is out of range is not listed, in both arms.
 3. The index condition keeps a post on the far side of a cell that is just in range, for every allowed radius and in four directions.
 4. The row estimate of the radius filter on its own is realistic.
+5. Newer posts that meet the index condition but are out of range do not use up the page, in both arms.
 
 `NearbyTimelineServiceTest` SHALL also cover a query that reaches its time limit, against the app's own error mapping.
 
@@ -311,7 +317,7 @@ The `authorUsername` and `authorDisplayName` fields (added by `mobile-timeline-c
 
 #### Scenario: The approximate position has its own test class
 - **WHEN** running `./gradlew :backend:ktor:test --tests '*NearbyApproximatePositionTest*'`
-- **THEN** the class is discovered AND each of its four items above corresponds to at least one `@Test` method
+- **THEN** the class is discovered AND each of its five items above corresponds to at least one `@Test` method
 
 ### Requirement: Existing Nearby response fields unchanged
 
