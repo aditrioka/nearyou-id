@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Provide moderators an admin surface (`GET /admin/privacy-flips`, admin board frame 17) over the `users` rows with a pending privacy flip (`privacy_flip_scheduled_at IS NOT NULL`) — the 72h private↔public downgrade-grace population. Each row is classified, against a single request-scoped evaluation instant, as **IN_WINDOW** (still mid-grace — the canonical `docs/07-Operations.md` population) or **OVERDUE** (deadline passed but the worker has not cleared the row — a stuck-row / webhook-handler-bug signal surfaced deliberately beyond the canonical in-window predicate). It serves support tickets ("why is my profile still private / went public?") and anomaly detection (mass-scheduling events, stuck rows past the deadline). The monitor renders an ascending keyset-paginated table (most-overdue / soonest first) with composable `status` (in_window/overdue) and `q` (UUID / exact case-insensitive username) filters and an in-window-vs-overdue count summary whose OVERDUE total is the anomaly signal. It is index-served by the existing V2 partial index `users_privacy_flip_idx` (no migration), enforces identity-only PII discipline (username/display_name/id + flip state, no location/email/DOB; usernames deep-link to the shipped `/admin/users?q=` lookup), and HTML-escapes all user-controlled output. Viewing is read-only (no audit row, no mutation); the one write is the owner/admin **resolve** of an OVERDUE row (`POST /admin/privacy-flips/{user_id}/resolve`, `admin-privacy-flip-resolve`, #277), which replaced the out-of-band worker fix. It is CSRF-gated, reason-required, rate-limited at 10/admin/hour on a distinct audit-ledger counter, and runs in one transaction that re-checks the locked `subscription_status` (exactly `free` → the worker's flip under `@allow-privacy-write: admin_resolve`; any other status → schedule-only clear, never resetting the opt-in) and writes one `privacy_flip_resolved` audit row. The fourth instance of the read-only-admin-viewer pattern, extended with one sibling-pattern write.
+Provide moderators an admin surface (`GET /admin/privacy-flips`, admin board frame 17) over the `users` rows with a pending privacy flip (`privacy_flip_scheduled_at IS NOT NULL`) — the 72h private↔public downgrade-grace population. Each row is classified, against a single request-scoped evaluation instant, as **IN_WINDOW** (still mid-grace — the canonical `docs/07-Operations.md` population) or **OVERDUE** (deadline passed but the worker has not cleared the row — a stuck-row / webhook-handler-bug signal surfaced deliberately beyond the canonical in-window predicate). It serves support tickets ("why is my profile still private / went public?") and anomaly detection (mass-scheduling events, stuck rows past the deadline). The monitor renders an ascending keyset-paginated table (most-overdue / soonest first) with composable `status` (in_window/overdue) and `q` (UUID / exact case-insensitive username) filters and an in-window-vs-overdue count summary whose OVERDUE total is the anomaly signal. It is index-served by the existing V2 partial index `users_privacy_flip_idx` (no migration), enforces identity-only PII discipline (username/display_name/id + flip state, no location/email/DOB; usernames deep-link to the shipped `/admin/users?q=` lookup), and HTML-escapes all user-controlled output. Viewing is read-only (no audit row, no mutation); the one write is the owner/admin **resolve** of an OVERDUE row (`POST /admin/privacy-flips/{user_id}/resolve`, `admin-privacy-flip-resolve`, #277), which replaced the out-of-band worker fix. It is CSRF-gated, reason-required, rate-limited at 10/admin/hour on a distinct audit-ledger counter, and runs in one transaction that re-checks the locked `subscription_status` (exactly `free` on a live account → the worker's flip under `@allow-privacy-write: admin_resolve`; any other status or a deleted account → schedule-only clear, never resetting the opt-in) and writes one `privacy_flip_resolved` audit row. The fourth instance of the read-only-admin-viewer pattern, extended with one sibling-pattern write.
 ## Requirements
 ### Requirement: Authenticated GET /admin/privacy-flips renders the privacy-flip monitor table
 
@@ -37,7 +37,7 @@ The system SHALL serve `GET /admin/privacy-flips` as an authenticated route, wir
 
 ### Requirement: Per-row IN_WINDOW / OVERDUE classification
 
-The system SHALL classify every rendered row against a **single request-scoped evaluation instant** (one consistent point in time computed once per request): a row whose `privacy_flip_scheduled_at` is strictly after the evaluation instant SHALL be classified **IN_WINDOW** (mid-grace; the canonical 72h-downgrade-window population per `docs/07-Operations.md`), and a row whose `privacy_flip_scheduled_at` is at-or-before the evaluation instant SHALL be classified **OVERDUE** (past its deadline but not yet cleared by the worker — a stuck-row / webhook-handler-bug signal). The boundary is **closed on the OVERDUE side**: a row whose `privacy_flip_scheduled_at` equals the evaluation instant exactly SHALL be OVERDUE (the IN_WINDOW test is strict `>`). The OVERDUE bucket is INTENTIONALLY outside the canonical in-window predicate; the monitor surfaces it as the documented stuck-row extension. The classification AND the `status` filter SHALL be evaluated against the SAME single evaluation instant within one request, so the row's rendered class and the `status`-filtered result set cannot disagree (no read-vs-filter skew, even at the boundary instant). An IN_WINDOW row SHALL render the time remaining until the flip; an OVERDUE row SHALL render how long it has been overdue.
+The system SHALL classify every rendered row against a **single request-scoped evaluation instant** (one consistent point in time computed once per request): a row whose `privacy_flip_scheduled_at` is strictly after the evaluation instant SHALL be classified **IN_WINDOW** (mid-grace; the canonical 72h-downgrade-window population per `docs/07-Operations.md`, and accounts with a pending deletion, whose deadline is 30 days after the planned deletion per `account-deletion`), and a row whose `privacy_flip_scheduled_at` is at-or-before the evaluation instant SHALL be classified **OVERDUE** (past its deadline but not yet cleared by the worker — a stuck-row / webhook-handler-bug signal). The boundary is **closed on the OVERDUE side**: a row whose `privacy_flip_scheduled_at` equals the evaluation instant exactly SHALL be OVERDUE (the IN_WINDOW test is strict `>`). The OVERDUE bucket is INTENTIONALLY outside the canonical in-window predicate; the monitor surfaces it as the documented stuck-row extension. The classification AND the `status` filter SHALL be evaluated against the SAME single evaluation instant within one request, so the row's rendered class and the `status`-filtered result set cannot disagree (no read-vs-filter skew, even at the boundary instant). An IN_WINDOW row SHALL render the time remaining until the flip; an OVERDUE row SHALL render how long it has been overdue.
 
 #### Scenario: A future-dated flip is classified IN_WINDOW
 
@@ -334,21 +334,22 @@ The bare collection path `/admin/privacy-flips` SHALL expose only `GET`. It SHAL
 
 The system SHALL serve `POST /admin/privacy-flips/{user_id}/resolve` as an authenticated route wired INSIDE the `authenticate(ADMIN_AUTH_NAME)` block. The success path requires a valid session, a valid CSRF token, an owner/admin role, and a non-blank reason. On that path it SHALL, in ONE database transaction:
 
-1. **Lock and re-check.** Lock the target `users` row and re-read its `private_profile_opt_in`, `privacy_flip_scheduled_at`, and `subscription_status` inside that transaction.
-2. **Branch on the re-read `subscription_status`:**
-   - When `subscription_status = 'free'` exactly, it SHALL **apply** the worker's flip: set `private_profile_opt_in = FALSE` AND `privacy_flip_scheduled_at = NULL`. The resolution is `applied`.
+1. **Lock and re-check.** Lock the target `users` row and re-read its `private_profile_opt_in`, `privacy_flip_scheduled_at`, `subscription_status`, and `deleted_at` inside that transaction.
+2. **Branch on the re-read row:**
+   - When `subscription_status = 'free'` exactly AND `deleted_at IS NULL`, it SHALL **apply** the worker's flip: set `private_profile_opt_in = FALSE` AND `privacy_flip_scheduled_at = NULL`. The resolution is `applied`.
    - For ANY other status (`premium_active`, `premium_billing_retry`, or any status added later), it SHALL **clear the schedule only**: set `privacy_flip_scheduled_at = NULL` and leave `private_profile_opt_in` unchanged. While the stored subscription reads premium, the action fails closed on privacy: the opt-in is never reset. The resolution is `cleared`.
+   - For a deleted account (`deleted_at IS NOT NULL`), whatever its status, it SHALL also **clear the schedule only**. The stored opt-in records that the account was private, and resetting it would list its posts again (`private-profile`). The resolution is `cleared`.
 3. **Audit.** Write exactly one `admin_actions_log` row:
    - `action_type = 'privacy_flip_resolved'`, `target_type = 'user'`, `target_id = {user_id}`;
    - the acting admin's id and the admin-supplied `reason`;
    - `before_state` = `{private_profile_opt_in, privacy_flip_scheduled_at, subscription_status}` as read under the lock;
    - `after_state` = `{private_profile_opt_in, privacy_flip_scheduled_at: null, subscription_status, resolution}`.
 
-The `subscription_status` itself SHALL NOT change. The `private_profile_opt_in = FALSE` write SHALL carry the `// @allow-privacy-write: admin_resolve` allowlist annotation declared in `openspec/project.md` § Coding Conventions. Soft-deleted users follow the same branch rule.
+The `subscription_status` itself SHALL NOT change. The `private_profile_opt_in = FALSE` write SHALL carry the `// @allow-privacy-write: admin_resolve` allowlist annotation declared in `openspec/project.md` § Coding Conventions.
 
 #### Scenario: Resolving a non-premium OVERDUE row applies the flip
 
-- **GIVEN** an authenticated owner/admin session with a valid CSRF token AND a user with `subscription_status = 'free'`, `private_profile_opt_in = TRUE`, and an elapsed `privacy_flip_scheduled_at`
+- **GIVEN** an authenticated owner/admin session with a valid CSRF token AND a live user (`deleted_at IS NULL`) with `subscription_status = 'free'`, `private_profile_opt_in = TRUE`, and an elapsed `privacy_flip_scheduled_at`
 - **WHEN** the client sends `POST /admin/privacy-flips/{user_id}/resolve` with a non-blank `reason`
 - **THEN** that user's `private_profile_opt_in` SHALL be `FALSE` AND `privacy_flip_scheduled_at` SHALL be `NULL`
 - **AND** exactly one `admin_actions_log` row SHALL be written with `action_type = 'privacy_flip_resolved'`, `target_type = 'user'`, `target_id = {user_id}`, the acting admin's id, the supplied reason, and `after_state.resolution = "applied"`
@@ -369,16 +370,18 @@ The `subscription_status` itself SHALL NOT change. The `private_profile_opt_in =
 
 #### Scenario: The audit row snapshots the locked before-state
 
-- **GIVEN** an authenticated owner/admin session AND a `free` user with `private_profile_opt_in = TRUE` and an elapsed `privacy_flip_scheduled_at = D`
+- **GIVEN** an authenticated owner/admin session AND a live `free` user with `private_profile_opt_in = TRUE` and an elapsed `privacy_flip_scheduled_at = D`
 - **WHEN** the resolve succeeds
 - **THEN** the audit row's `before_state` SHALL record `private_profile_opt_in = true`, `privacy_flip_scheduled_at = D`, and `subscription_status = "free"`
 - **AND** its `after_state` SHALL record `private_profile_opt_in = false`, `privacy_flip_scheduled_at = null`, `subscription_status = "free"`, and `resolution = "applied"`
 
 #### Scenario: A soft-deleted OVERDUE row can be resolved
 
-- **GIVEN** an authenticated owner/admin session AND a `free` user with `deleted_at IS NOT NULL` and an elapsed `privacy_flip_scheduled_at` (left for the monitor by the worker's `deleted_at IS NULL` guard)
+- **GIVEN** an authenticated owner/admin session AND a `free` user with `deleted_at IS NOT NULL`, `private_profile_opt_in = TRUE` and an elapsed `privacy_flip_scheduled_at` (an account deleted before the deletion worker cleared the schedule itself)
 - **WHEN** the client sends the resolve `POST` with a non-blank `reason`
-- **THEN** the flip SHALL be applied (`private_profile_opt_in = FALSE`, `privacy_flip_scheduled_at = NULL`) AND one `privacy_flip_resolved` audit row SHALL be written
+- **THEN** `privacy_flip_scheduled_at` SHALL be `NULL` AND `private_profile_opt_in` SHALL remain `TRUE`
+- **AND** one `privacy_flip_resolved` audit row SHALL be written with `after_state.resolution = "cleared"`
+- **AND** the in-band outcome message SHALL name a deleted account as a possible reason
 
 ### Requirement: The resolve action is session-, CSRF-, and owner/admin-role-gated, in order
 

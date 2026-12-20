@@ -98,7 +98,7 @@ When `{user_id}` equals the caller, the list SHALL be read on the own-content pa
 
 When the resolved other-user target is **effectively private** and the caller has no `follows` edge to the target, the endpoint SHALL respond `403` with `{"error":{"code":"profile_private"}}` and no posts.
 
-- **Effectively private** uses the canonical formula (`docs/05-Implementation.md` § Effective private): `private_profile_opt_in = TRUE AND subscription_status IN ('premium_active','premium_billing_retry')`, OR the 72-hour grace `privacy_flip_scheduled_at IS NOT NULL AND privacy_flip_scheduled_at > now()`.
+- **Effectively private** uses the canonical formula in `private-profile` § When an account is effectively private, through the shared SQL fragment. A deleted target never reaches this check: it answers `404`.
 - A caller who follows the target SHALL get the normal `200` list.
 - A Free target with a stale opt-in (and no grace) is not effectively private, so the list is returned.
 

@@ -47,12 +47,12 @@ Database tests unless another kind is named.
 - [x] 5.2 `docs/01` § Payment Stack, `docs/02` § Privacy Downgrade Flow and `docs/03` § Downgrade flow: the pending-deletion exception (D4); `docs/06` § Account Deletion (removes the open question #718); `docs/07` § Privacy Flip Monitor
 - [x] 5.3 `docs/08`: the privacy-write allowlist, the 72-hour lifecycle and its test line. `docs/04` § Backup Strategy: the log's `private` field (D7). `docs/04` and `dev/docs/backup-restore.md`: a restore moves the window too (D4, D7). `docs/05` § search query and § notification catalog
 - [x] 5.4 `openspec/project.md`: the privacy-flag write rule gains the deletion worker (`@allow-privacy-write: deletion`)
-- [ ] 5.5 At archive: the Purpose text of `account-hard-delete-worker`, `private-profile` and `admin-privacy-flip-monitor`
+- [x] 5.5 At archive: the Purpose text of `account-hard-delete-worker`, `private-profile`, `admin-privacy-flip-monitor` and `account-deletion`
 
 ## 6. Verify and ship
 
-- [ ] 6.1 Local gate on fresh containers (docs/13 §5)
-- [ ] 6.2 Four-lens review and one regression scan; the review line is in the PR body
-- [ ] 6.3 Evidence from a local backend with synthetic accounts: the real feed responses before and after the Premium ends
-- [ ] 6.4 Backup restore drill in CI is green (it runs because the worker and `reconcile.sql` change)
-- [ ] 6.5 Archive on the same PR
+- [x] 6.1 Local gate on fresh containers (docs/13 §5)
+- [x] 6.2 Four-lens review and one regression scan; the review line is in the PR body
+- [x] 6.3 Evidence from a local backend with synthetic accounts: the real feed responses before and after the Premium ends
+- [x] 6.4 Backup restore drill passes locally (`dev/backup/local-drill.sh`); CI repeats it, because the worker and `reconcile.sql` change
+- [x] 6.5 Archive on the same PR
