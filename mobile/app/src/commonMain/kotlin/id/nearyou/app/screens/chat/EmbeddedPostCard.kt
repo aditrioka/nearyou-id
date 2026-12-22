@@ -15,16 +15,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
 import id.nearyou.app.ui.components.LetterAvatar
 import id.nearyou.app.ui.components.PostIdentityText
 import id.nearyou.app.ui.components.PostLocationMeta
+import id.nearyou.app.ui.components.relativeAgeLabel
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.chat_shared_post_deleted
 import id.nearyou.resources.generated.resources.chat_shared_post_edited_banner
 import id.nearyou.resources.generated.resources.chat_shared_post_label
+import id.nearyou.resources.generated.resources.post_card_handle
 import org.jetbrains.compose.resources.stringResource
 
 /** Test tag on the shared-post context card (a live, tappable card). */
@@ -86,16 +89,22 @@ fun EmbeddedPostCard(
                     modifier = Modifier.padding(top = 4.dp).testTag(EMBEDDED_POST_DELETED_TAG),
                 )
             } else {
+                // One spoken part: VoiceOver reads at most five texts of the card, and it has seven.
+                val identity =
+                    listOf(
+                        snapshot.authorDisplayName,
+                        stringResource(Res.string.post_card_handle, snapshot.authorUsername),
+                        relativeAgeLabel(snapshot.createdAt),
+                    ).joinToString()
                 Row(
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier.padding(top = 8.dp).clearAndSetSemantics { contentDescription = identity },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     LetterAvatar(
                         displayName = snapshot.authorDisplayName,
                         username = snapshot.authorUsername,
-                        // Decorative: VoiceOver reads at most five texts of a card, and the content is one of them.
-                        modifier = Modifier.size(32.dp).clearAndSetSemantics {},
+                        modifier = Modifier.size(32.dp),
                     )
                     // Frame 5 `.meta`: the shared post identity ("@handle · <post date>", the PostCard meta row).
                     PostIdentityText(

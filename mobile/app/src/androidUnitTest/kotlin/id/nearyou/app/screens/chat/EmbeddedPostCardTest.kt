@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
 import id.nearyou.app.theme.NearYouTheme
+import id.nearyou.app.ui.components.voiceOverParts
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
 import org.koin.core.context.startKoin
@@ -23,6 +24,7 @@ import org.robolectric.annotation.Config
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Clock
@@ -90,16 +92,14 @@ class EmbeddedPostCardTest {
                     }
                 }
             }
-            onNodeWithText("Raka Pratama").assertExists()
-            onNodeWithText("@raka").assertExists()
+            onNodeWithText("Raka Pratama", useUnmergedTree = true).assertExists()
+            onNodeWithText("@raka", useUnmergedTree = true).assertExists()
             // The shared post identity meta: "@handle · <post age>" (frame 5 `.meta`, "@dewi.kuliner · 18 mnt").
-            onNodeWithText("18 mnt").assertExists()
+            onNodeWithText("18 mnt", useUnmergedTree = true).assertExists()
             onNodeWithText("halo dunia ini postingan").assertExists()
             onNodeWithText("Jakarta").assertExists()
             // content-author-premium: a shared post carries no Premium flag, so its card shows no badge.
             onNodeWithContentDescription("Akun Premium").assertDoesNotExist()
-            // The initials would push the content past the five texts VoiceOver reads.
-            onNodeWithText("RP").assertDoesNotExist()
             // Tapping a live card navigates (onTap fires).
             onNodeWithTag(EMBEDDED_POST_CARD_TAG).performClick()
             assertTrue(tapped, "tapping a live context card invokes onTap")
@@ -117,6 +117,17 @@ class EmbeddedPostCardTest {
             }
             onNodeWithTag(EMBEDDED_POST_EDITED_BANNER_TAG, useUnmergedTree = true).assertExists()
             onNodeWithText("Diedit sejak dibagikan").assertExists()
+            // The most this card can hold, and VoiceOver still reaches the last text.
+            assertEquals(
+                listOf(
+                    "Postingan dibagikan",
+                    "Raka Pratama, @raka, 18 mnt",
+                    "halo dunia ini postingan",
+                    "Jakarta",
+                    "Diedit sejak dibagikan",
+                ),
+                voiceOverParts("halo dunia ini postingan"),
+            )
         }
 
     @Test

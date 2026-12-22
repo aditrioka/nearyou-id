@@ -53,7 +53,7 @@
 - [x] 4.7 Card send action: `partnerIsPremium` true and false in the pushed `ChatThreadRoute`; the chat shared-post card has no badge
 - [x] 4.8 `UserRow`: a long name keeps the badge visible
 - [ ] 4.9 iOS flow tests: the badge on a Global card, in the post-detail header and on a reply row
-- [x] 4.10 `voiceOverParts` test helper with the iOS five-part rule: every text of the card header, the card, the search card, the post-detail header and a reply name line is reached
+- [x] 4.10 `voiceOverParts` test helper with the iOS five-part rule: every text of the card header, the card, the search card, the post-detail header, a reply name line and the chat shared-post card is reached
 
 ## 5. Docs
 
