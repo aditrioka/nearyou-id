@@ -4,12 +4,15 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.resources.generated.resources.Res
@@ -20,6 +23,7 @@ import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 private const val REPORT_TAG = "reportDialogUnderTest"
 private const val SUBMIT = "Kirim laporan" // profile_report_submit
@@ -117,5 +121,20 @@ class ReportDialogTest {
             onNodeWithText("Spam").assertExists() // sanity: dialog rendered
             onNodeWithTag(REPORT_DIALOG_NOTE_TAG).performTextInput("a".repeat(201))
             onNodeWithText(SUBMIT).assertIsNotEnabled()
+        }
+
+    // Each reason row is a 48dp touch target (mobile-design-system), not the bare 24dp radio + label.
+    @Test
+    fun everyReasonRow_isAtLeastFortyEightDpTall() =
+        runComposeUiTest {
+            setContent {
+                NearYouTheme {
+                    ReportDialog(title = Res.string.report_title_post, onSubmit = { _, _ -> }, onDismiss = {}, testTag = REPORT_TAG)
+                }
+            }
+            listOf("Spam", "Ujaran kebencian (SARA)", "Pelecehan", "Konten dewasa", "Misinformasi", "Lainnya").forEach { label ->
+                val height = onNodeWithText(label).getBoundsInRoot().height
+                assertTrue(height >= 48.dp, "$label row is $height tall")
+            }
         }
 }

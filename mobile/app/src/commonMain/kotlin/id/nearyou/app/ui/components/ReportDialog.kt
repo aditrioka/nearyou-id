@@ -3,9 +3,12 @@ package id.nearyou.app.ui.components
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -21,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.isReportNoteWithinLimit
 import id.nearyou.resources.generated.resources.Res
@@ -68,12 +72,15 @@ fun ReportDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(title)) },
         text = {
-            Column(modifier = Modifier.selectableGroup()) {
+            // Six 48dp rows plus the note field outgrow a small screen with the keyboard open or at 200% text:
+            // the content scrolls so the note stays reachable (the AlertDialog keeps both buttons in view).
+            Column(modifier = Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
                 ReportReasonCategory.entries.forEach { category ->
                     Row(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .selectable(
                                     selected = selected == category,
                                     role = Role.RadioButton,
