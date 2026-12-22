@@ -4,6 +4,7 @@ import id.nearyou.app.core.domain.lint.AllowContentWriteWithoutModeration
 import id.nearyou.app.core.domain.lint.AllowMissingBlockJoin
 import id.nearyou.app.core.domain.lint.AllowRawPostsRead
 import id.nearyou.app.infra.db.UserPairLock
+import id.nearyou.app.user.personCitySql
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import java.sql.Connection
@@ -198,6 +199,8 @@ data class ConversationListRow(
     val unreadCount: Int,
     /** The newest message the caller may see in this conversation; null when there is none. */
     val lastMessage: LastMessagePreview?,
+    /** The partner's city, on the by-id read only ([personCitySql]); null on the list. */
+    val partnerLocationCity: String? = null,
 )
 
 /**
@@ -388,19 +391,28 @@ open class ChatRepository(
      * so the participant joins, the partner masking and the no-block-filter posture cannot drift from the
      * list. `null` when the conversation is unknown OR the caller is not an active participant (never
      * joined, or left) — the route collapses both to one 404.
+     *
+     * `chat-thread-header-menu`: the one read that also carries the partner's city, through the profile's
+     * [personCitySql] (which hides it after a block either way, though the conversation itself stays readable).
      */
     fun findMyConversation(
         viewerId: UUID,
         conversationId: UUID,
     ): ConversationListRow? {
         // @allow-no-block-exclusion: chat-history-readable-after-block
-        val sql = withLastMessage("$CONVERSATION_LIST_SELECT\n WHERE c.id = ?")
+        val sql =
+            "SELECT conv.*, ${personCitySql(personId = "conv.partner_id", viewerId = "conv.viewer_id")}" +
+                " AS partner_location_city FROM (" + withLastMessage("$CONVERSATION_LIST_SELECT\n WHERE c.id = ?") +
+                ") conv"
         dataSource.connection.use { conn ->
             conn.prepareStatement(sql).use { ps ->
                 ps.setObject(1, viewerId)
                 ps.setObject(2, viewerId)
                 ps.setObject(3, conversationId)
-                ps.executeQuery().use { rs -> return if (rs.next()) rs.toConversationListRow() else null }
+                ps.executeQuery().use { rs ->
+                    if (!rs.next()) return null
+                    return rs.toConversationListRow().copy(partnerLocationCity = rs.getString("partner_location_city"))
+                }
             }
         }
     }

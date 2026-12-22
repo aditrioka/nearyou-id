@@ -33,7 +33,8 @@ data class ConversationDto(
  * deleted partner is masked server-side via `LEFT JOIN visible_users` + COALESCE placeholders
  * (`username = 'akun_dihapus'`, `display_name = 'Akun Dihapus'`, `is_premium = FALSE`) — the row still
  * surfaces, only the identity is hidden. [id] is the partner's user UUID (PII) and MUST NOT be rendered
- * or carried into UI state / the back stack.
+ * or carried into UI state / the back stack, with two exceptions (`chat-thread-header-menu`): the thread's one-shot
+ * profile target, and `ProfileRoute`, whose resource key it already is.
  */
 @Serializable
 data class PartnerProfileDto(
@@ -41,6 +42,8 @@ data class PartnerProfileDto(
     val username: String,
     @SerialName("display_name") val displayName: String,
     @SerialName("is_premium") val isPremium: Boolean,
+    /** The partner's public city, only on the by-id read (`chat-thread-header-menu`); null when absent. */
+    @SerialName("location_city") val locationCity: String? = null,
 )
 
 /**

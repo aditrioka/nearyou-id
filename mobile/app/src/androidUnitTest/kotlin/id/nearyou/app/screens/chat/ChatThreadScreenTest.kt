@@ -25,6 +25,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -46,6 +47,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
+import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.chat.ChatMessageDto
 import id.nearyou.app.chat.ChatThreadOutcome
@@ -53,12 +55,22 @@ import id.nearyou.app.chat.FakeChatFlow
 import id.nearyou.app.chat.FakeChatRealtimeSubscriber
 import id.nearyou.app.chat.PendingPostEmbed
 import id.nearyou.app.chat.SendOutcome
+import id.nearyou.app.chat.ThreadPartner
+import id.nearyou.app.chat.ThreadPartnerOutcome
 import id.nearyou.app.chat.ViewerIdProvider
+import id.nearyou.app.data.block.BlockOutcome
+import id.nearyou.app.data.block.BlockSubmitter
+import id.nearyou.app.data.block.FakeBlockSubmitter
+import id.nearyou.app.data.like.FakeLikeFlow
+import id.nearyou.app.data.like.LikeFlow
 import id.nearyou.app.data.post.FakePostDeleteBackend
 import id.nearyou.app.data.post.PostDeleteRepository
+import id.nearyou.app.data.profile.FakeProfilePostsFlow
+import id.nearyou.app.data.profile.ProfilePostsFlow
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportOutcome
 import id.nearyou.app.data.report.ReportSubmitter
+import id.nearyou.app.data.report.ReportTargetType
 import id.nearyou.app.infra.revenuecat.OfferingsResult
 import id.nearyou.app.infra.revenuecat.PurchaseController
 import id.nearyou.app.infra.supabaserealtime.ChatMessageInbound
@@ -72,10 +84,14 @@ import id.nearyou.app.notifications.NotificationPromptOneShot
 import id.nearyou.app.post.FakePostEditFlow
 import id.nearyou.app.post.PostEditFlow
 import id.nearyou.app.post.PostRefreshOutcome
+import id.nearyou.app.profile.FakeProfileFlow
+import id.nearyou.app.profile.ProfileFlow
+import id.nearyou.app.profile.ProfileOutcome
 import id.nearyou.app.screens.paywall.FakePurchaseController
 import id.nearyou.app.screens.routing.ChatThreadRoute
 import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.screens.routing.PaywallRoute
+import id.nearyou.app.screens.routing.ProfileRoute
 import id.nearyou.app.screens.routing.TestNavHost
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.ui.components.DAILY_CAP_DIALOG_CLOSE_TAG
@@ -129,6 +145,10 @@ private const val CHAT_CAP_19M =
     "Kamu sudah mengirim 50 pesan hari ini. Upgrade ke Premium untuk chat tanpa batas, atau tunggu reset dalam 19 mnt."
 
 private const val SHARED_EDITED_AT = "2026-06-01T09:00:00Z"
+private const val MENU_VIEW_PROFILE = "Lihat profil"
+private const val MENU_REPORT = "Laporkan"
+private const val BLOCK_SUCCESS = "Pengguna telah diblokir"
+private const val REPORT_SUCCESS = "Laporan terkirim. Tim moderasi akan meninjau."
 private const val EDITED_BANNER = "Diedit sejak dibagikan"
 
 // An embed-only message sharing [postId], its snapshot captured at [SHARED_EDITED_AT] with [content].
@@ -175,6 +195,7 @@ class ChatThreadScreenTest {
     private lateinit var reportSubmitter: FakeReportSubmitter
     private lateinit var notificationController: FakeNotificationPermissionController
     private lateinit var promptOneShot: FakeNotificationPromptOneShot
+    private lateinit var blockSubmitter: FakeBlockSubmitter
 
     private fun installKoin(
         history: ChatThreadOutcome = ChatThreadOutcome.Loaded(emptyList(), null),
@@ -184,9 +205,15 @@ class ChatThreadScreenTest {
         notificationStatus: NotificationPermissionStatus = NotificationPermissionStatus.GRANTED,
         rationaleAlreadyShown: Boolean = false,
         postEdits: FakePostEditFlow = FakePostEditFlow(),
+        // chat-thread-header-menu: the header's partner reads (one per call, the last repeats) and the menu's block.
+        partnerOutcomes: List<ThreadPartnerOutcome> = listOf(ThreadPartnerOutcome.Unavailable),
+        blockOutcome: BlockOutcome = BlockOutcome.Blocked,
+        // The "Lihat profil" host test composes the pushed ProfileRoute: bind the profile screen's seams too.
+        profileGraph: Boolean = false,
     ) {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
-        flow = FakeChatFlow(historyOutcomes = historyOutcomes, sendOutcome = sendOutcome)
+        flow = FakeChatFlow(historyOutcomes = historyOutcomes, sendOutcome = sendOutcome, partnerOutcomes = partnerOutcomes)
+        blockSubmitter = FakeBlockSubmitter(blockOutcome)
         realtime = FakeChatRealtimeSubscriber()
         reportSubmitter = FakeReportSubmitter(reportOutcome)
         notificationController = FakeNotificationPermissionController(notificationStatus)
@@ -198,6 +225,19 @@ class ChatThreadScreenTest {
                     single<ChatRealtimeSubscriber> { realtime }
                     single<ViewerIdProvider> { ViewerIdProvider { VIEWER } }
                     single<ReportSubmitter> { reportSubmitter }
+                    single<BlockSubmitter> { blockSubmitter }
+                    if (profileGraph) {
+                        single<ProfileFlow> {
+                            FakeProfileFlow(ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile(userId = OTHER)))
+                        }
+                        single<SelfUserIdProvider> {
+                            object : SelfUserIdProvider {
+                                override suspend fun selfUserId(): String = VIEWER
+                            }
+                        }
+                        single<ProfilePostsFlow> { FakeProfilePostsFlow() }
+                        single<LikeFlow> { FakeLikeFlow() }
+                    }
                     single<PostEditFlow> { postEdits }
                     single<PostDeleteRepository> { FakePostDeleteBackend().repository }
                     single<NotificationPermissionController> { notificationController }
@@ -956,6 +996,206 @@ class ChatThreadScreenTest {
             onNodeWithText(REDACTED).performTouchInput { longClick() }
             // No report affordance: an already-redacted message is not reportable (gate `!isRedacted`).
             onNodeWithTag(CHAT_MESSAGE_REPORT_ITEM_TAG).assertDoesNotExist()
+        }
+    }
+
+    // --- chat-thread-header-menu ---
+
+    private fun loadedPartner(city: String? = "Jakarta Selatan") =
+        ThreadPartnerOutcome.Loaded(ThreadPartner(OTHER, "dewi.kuliner", "Dewi Lestari", isPremium = false, locationCity = city))
+
+    private fun ComposeUiTest.openMenu() {
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CHAT_THREAD_MENU_TAG).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag(CHAT_THREAD_MENU_TAG).performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(MENU_REPORT).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun theCityLineReplacesTheHandle_withNoDistance() {
+        installKoin(partnerOutcomes = listOf(loadedPartner(), loadedPartner(city = null)))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CHAT_THREAD_CITY_TAG).fetchSemanticsNodes().isNotEmpty() }
+            // The line holds the city and nothing else: no handle, no distance.
+            val lineTexts =
+                onAllNodes(hasAnyAncestor(hasTestTag(CHAT_THREAD_CITY_TAG)), useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .mapNotNull { node -> node.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text } }
+            assertEquals(listOf("Jakarta Selatan"), lineTexts)
+            onNodeWithText("@dewi.kuliner").assertDoesNotExist()
+
+            onNodeWithTag(CHAT_THREAD_LIST_TAG).performTouchInput { swipeDown() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("@dewi.kuliner").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(CHAT_THREAD_CITY_TAG).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun theTopBarFollowsTheHeaderSignal() {
+        installKoin(partnerOutcomes = listOf(loadedPartner()))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(partnerDisplayName = "Dewi L"), onBack = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Dewi Lestari").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Dewi L").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun theMenuListsThreeItemsForALoadedPartner() {
+        installKoin(partnerOutcomes = listOf(loadedPartner()))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}) } } }
+            openMenu()
+            onNodeWithTag(CHAT_THREAD_MENU_TAG).assertContentDescriptionEquals("Opsi lainnya")
+            val tops =
+                listOf(MENU_VIEW_PROFILE, "Blokir @dewi.kuliner", MENU_REPORT).map {
+                    onNodeWithText(it).fetchSemanticsNode().positionInRoot.y
+                }
+            assertEquals(tops.sorted(), tops, "Lihat profil, Blokir, Laporkan — in that order")
+        }
+    }
+
+    @Test
+    fun noMenuButtonWithoutALoadedPartner() {
+        installKoin()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { flow.loadPartnerCount == 1 }
+            waitForIdle()
+            onNodeWithTag(CHAT_THREAD_MENU_TAG).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun cancellingTheBlockDialogDoesNothing() {
+        installKoin(partnerOutcomes = listOf(loadedPartner()))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}) } } }
+            openMenu()
+            onNodeWithText("Blokir @dewi.kuliner").performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CHAT_BLOCK_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Batal").performClick()
+            waitForIdle()
+            onNodeWithTag(CHAT_BLOCK_DIALOG_TAG).assertDoesNotExist()
+            assertEquals(0, blockSubmitter.submitCount)
+        }
+    }
+
+    @Test
+    fun aConfirmedBlock_showsTheBanner_keepsTheMessages_andLeavesOnlyLaporkan() {
+        installKoin(
+            ChatThreadOutcome.Loaded(listOf(dto("m1", content = "STAYS")), null),
+            partnerOutcomes = listOf(loadedPartner(), ThreadPartnerOutcome.Unavailable),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}) } } }
+            openMenu()
+            onNodeWithText("Blokir @dewi.kuliner").performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CHAT_BLOCK_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Blokir").performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(BLOCK_SUCCESS).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(OTHER, blockSubmitter.lastUserId)
+            onNodeWithTag(CHAT_THREAD_BLOCKED_BANNER_TAG).assertExists()
+            onNodeWithText("STAYS").assertExists()
+            onNodeWithTag(CHAT_THREAD_CITY_TAG).assertDoesNotExist()
+
+            openMenu()
+            onNodeWithText(MENU_VIEW_PROFILE).assertDoesNotExist()
+            onNodeWithText("Blokir @dewi.kuliner").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun theMenuReportIsAUserReport_andTheMessageReportIsUnchanged() {
+        installKoin(
+            ChatThreadOutcome.Loaded(listOf(dto("m1", sender = OTHER, content = "REPORT_ME")), null),
+            partnerOutcomes = listOf(loadedPartner()),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}) } } }
+            openMenu()
+            onNodeWithText(MENU_REPORT).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CHAT_PARTNER_REPORT_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Laporkan pengguna ini").assertExists()
+            onNodeWithText("Kirim laporan").performClick()
+            waitUntil(timeoutMillis = 5_000) { reportSubmitter.submitCount == 1 }
+            assertEquals(ReportTargetType.USER, reportSubmitter.lastTarget)
+            assertEquals(OTHER, reportSubmitter.lastTargetId)
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(REPORT_SUCCESS).fetchSemanticsNodes().isNotEmpty() }
+
+            onNodeWithText("REPORT_ME").performTouchInput { longClick() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CHAT_MESSAGE_REPORT_ITEM_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(CHAT_MESSAGE_REPORT_ITEM_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CHAT_REPORT_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Laporkan pesan ini").assertExists()
+            onNodeWithText("Kirim laporan").performClick()
+            waitUntil(timeoutMillis = 5_000) { reportSubmitter.submitCount == 2 }
+            assertEquals(ReportTargetType.CHAT_MESSAGE, reportSubmitter.lastTarget)
+            assertEquals("m1", reportSubmitter.lastTargetId)
+        }
+    }
+
+    // Lihat profil under the real host: the top entry becomes the partner's profile, and coming back does not push again.
+    @Test
+    fun lihatProfilOpensThePartnersProfile() {
+        installKoin(partnerOutcomes = listOf(loadedPartner()), profileGraph = true)
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(route(), onBackStack = { backStack = it }) } }
+            openMenu()
+            onNodeWithText(MENU_VIEW_PROFILE).performClick()
+            waitUntil(timeoutMillis = 5_000) { backStack.last() is ProfileRoute }
+            assertEquals(ProfileRoute(OTHER), backStack.last())
+            assertEquals(2, backStack.size)
+
+            runOnUiThread { backStack.removeLastOrNull() }
+            waitForIdle()
+            assertEquals(listOf<NavKey>(route()), backStack.toList(), "coming back does not open the profile again")
+        }
+    }
+
+    @Test
+    fun promptShownOnOpeningAThreadWithAReceivedMessage() {
+        installKoin(
+            ChatThreadOutcome.Loaded(listOf(dto("m1", sender = OTHER, content = "HALO")), null),
+            notificationStatus = NotificationPermissionStatus.NOT_DETERMINED,
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(RATIONALE).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(RATIONALE_CONFIRM).performClick()
+            waitUntil(timeoutMillis = 5_000) { notificationController.requestCount == 1 }
+            assertTrue(promptOneShot.claimed)
+        }
+    }
+
+    // The one-shot is per install: another thread with a received message does not show it again.
+    @Test
+    fun receivedMessageAfterThePromptWasShown_doesNotShowItAgain() {
+        installKoin(
+            ChatThreadOutcome.Loaded(listOf(dto("m1", sender = OTHER, content = "HALO")), null),
+            notificationStatus = NotificationPermissionStatus.NOT_DETERMINED,
+            rationaleAlreadyShown = true,
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("HALO").fetchSemanticsNodes().isNotEmpty() }
+            waitForIdle()
+            onNodeWithText(RATIONALE).assertDoesNotExist()
+            assertEquals(0, notificationController.requestCount)
+        }
+    }
+
+    @Test
+    fun promptShownWhenTheFirstMessageArrivesLive() {
+        installKoin(notificationStatus = NotificationPermissionStatus.NOT_DETERMINED)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { realtime.active }
+            waitForIdle()
+            onNodeWithText(RATIONALE).assertDoesNotExist()
+            runBlocking { realtime.emit(inbound(MSG_NEW_ID, content = "LIVE_MSG", createdAt = "2026-06-01T11:00:00Z")) }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(RATIONALE).fetchSemanticsNodes().isNotEmpty() }
         }
     }
 

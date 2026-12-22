@@ -10,6 +10,8 @@ import kotlinx.coroutines.CompletableDeferred
  * until completed (the in-flight window a double-tap test needs); [createdRecipientIds] records each call.
  * [historyGate], when set, suspends [loadHistory] the same way (the in-flight window of a refresh).
  * [markReadConversationIds] records each [markRead] call; [markReadGate] holds one in flight.
+ * [partnerOutcomes] is a queue consumed one-per [loadPartner] call (the last entry repeats); call n takes its outcome
+ * first and then awaits `partnerGates[n-1]` when present, so a test can hold two reads and release them in any order.
  */
 class FakeChatFlow(
     historyOutcomes: List<ChatThreadOutcome> = listOf(ChatThreadOutcome.Loaded(emptyList(), null)),
@@ -30,7 +32,21 @@ class FakeChatFlow(
     var markReadGate: CompletableDeferred<Unit>? = null,
     // mobile-post-card-send-message: when set, suspends [send] until completed (observes the optimistic row).
     var sendGate: CompletableDeferred<Unit>? = null,
+    partnerOutcomes: List<ThreadPartnerOutcome> = listOf(ThreadPartnerOutcome.Unavailable),
+    val partnerGates: MutableList<CompletableDeferred<Unit>> = mutableListOf(),
 ) : ChatFlow {
+    private val partnerQueue = ArrayDeque(partnerOutcomes)
+
+    var loadPartnerCount: Int = 0
+        private set
+
+    override suspend fun loadPartner(conversationId: String): ThreadPartnerOutcome {
+        loadPartnerCount++
+        val outcome = if (partnerQueue.size > 1) partnerQueue.removeFirst() else partnerQueue.first()
+        partnerGates.getOrNull(loadPartnerCount - 1)?.await()
+        return outcome
+    }
+
     private val queue = ArrayDeque(historyOutcomes)
 
     var loadHistoryCount: Int = 0

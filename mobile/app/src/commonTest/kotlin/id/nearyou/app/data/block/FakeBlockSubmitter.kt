@@ -6,6 +6,7 @@ import id.nearyou.app.network.HttpClientFactory
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 
 /**
  * Test-only [BlockSubmitter] returning a pre-programmed [BlockOutcome] and recording the submitted
@@ -16,6 +17,8 @@ import io.ktor.http.HttpStatusCode
  */
 class FakeBlockSubmitter(
     private val outcome: BlockOutcome = BlockOutcome.Blocked,
+    // chat-thread-header-menu: when set, holds [submit] in flight (the double-confirm window).
+    var gate: CompletableDeferred<Unit>? = null,
 ) : BlockSubmitter(neverCalledClient()) {
     var submitCount: Int = 0
         private set
@@ -25,6 +28,7 @@ class FakeBlockSubmitter(
     override suspend fun submit(userId: String): BlockOutcome {
         submitCount++
         lastUserId = userId
+        gate?.await()
         return outcome
     }
 }

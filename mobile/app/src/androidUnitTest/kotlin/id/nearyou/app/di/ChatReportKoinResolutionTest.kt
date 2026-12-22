@@ -4,6 +4,7 @@ import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.TokenStore
 import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.chat.ViewerIdProvider
+import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.location.FakeLocationPermissionController
 import id.nearyou.app.location.LocationPermissionController
@@ -66,5 +67,8 @@ class ChatReportKoinResolutionTest {
         assertNotNull(koin.get<ViewerIdProvider>())
         // chat-embed-live-edit-banner: the thread's per-card live edit read.
         assertNotNull(koin.get<PostEditFlow>())
+        // chat-thread-header-menu: the header menu's block goes through the same shared seam as the profile's.
+        val blockSubmitter = koin.get<BlockSubmitter>()
+        assertSame(blockSubmitter, koin.get<BlockSubmitter>(), "BlockSubmitter is a shared singleton")
     }
 }

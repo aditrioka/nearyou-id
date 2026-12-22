@@ -1,8 +1,8 @@
 ## 1. Backend (design D1, D2)
 
-- [ ] 1.1 `personCitySql(personId, viewerId)` as a top-level function in `JdbcUserProfileReader.kt`: the full scalar subquery (`visible_users` lookup, bidirectional `user_blocks` exclusion, effective-private + follows gate, newest `visible_posts` city), both arguments checked against the `?` / `alias.column` shape; `SQL_OTHER` calls `personCitySql("vu.id", "?")` and `readOtherProfile`'s bind indices follow
-- [ ] 1.2 `ChatRepository.findMyConversation`: wrap the by-id read with `personCitySql("conv.partner_id", "conv.viewer_id") AS partner_location_city`; `ConversationListRow.partnerLocationCity` (null on the list)
-- [ ] 1.3 `PartnerProfileDto.locationCity` (`location_city`, omitted when null) and the route mapping
+- [x] 1.1 `personCitySql(personId, viewerId)` as a top-level function in `JdbcUserProfileReader.kt`: the full scalar subquery (`visible_users` lookup, bidirectional `user_blocks` exclusion, effective-private + follows gate, newest `visible_posts` city), both arguments checked against the `?` / `alias.column` shape; `SQL_OTHER` calls `personCitySql("vu.id", "?")` and `readOtherProfile`'s bind indices follow
+- [x] 1.2 `ChatRepository.findMyConversation`: wrap the by-id read with `personCitySql("conv.partner_id", "conv.viewer_id") AS partner_location_city`; `ConversationListRow.partnerLocationCity` (null on the list)
+- [x] 1.3 `PartnerProfileDto.locationCity` (`location_city`, omitted when null) and the route mapping
 - [ ] 1.4 Lint: `BlockExclusionJoinRule` / `RawFromPostsRule` pass with no new allowlist entry; `TimelineSelfArmLiteralTest` gains the pin "`personCitySql(` is called only by `JdbcUserProfileReader` and `ChatRepository`", and its `effectivePrivateSql(` pin stays as it is
 
 ## 2. Backend tests (database-tagged, one per scenario)
@@ -22,42 +22,42 @@
 
 ## 3. Mobile data layer (design D3)
 
-- [ ] 3.1 `PartnerProfileDto.locationCity` (`location_city`, default null); amend the DTO's comment to name the one-shot profile target and `ProfileRoute` as the only places the partner id goes
-- [ ] 3.2 `ChatFlow.loadPartner` + `ThreadPartner` / `ThreadPartnerOutcome`; `ChatRepository` implementation over `getConversation` (diagnostic carries the status only)
-- [ ] 3.3 Fakes: `FakeChatFlow` gains `partnerOutcomes` (a queue), `loadPartnerCount` and `partnerGate`, mirroring `historyOutcomes` / `historyGate`; `FakeBlockSubmitter` gains a gate
+- [x] 3.1 `PartnerProfileDto.locationCity` (`location_city`, default null); amend the DTO's comment to name the one-shot profile target and `ProfileRoute` as the only places the partner id goes
+- [x] 3.2 `ChatFlow.loadPartner` + `ThreadPartner` / `ThreadPartnerOutcome`; `ChatRepository` implementation over `getConversation` (diagnostic carries the status only)
+- [x] 3.3 Fakes: `FakeChatFlow` gains `partnerOutcomes` (a queue), `loadPartnerCount` and `partnerGates` (one gate per call, so two reads can be released in any order), mirroring `historyOutcomes` / `historyGate`; `FakeBlockSubmitter` gains a gate
 
 ## 4. Mobile UI (design D3–D7)
 
-- [ ] 4.1 `ChatThreadViewModel`: route display fields as constructor arguments; private partner id (never kept for a masked partner); one `chrome: StateFlow<ThreadChrome>` (header, `menuMessage`, `openProfileUserId`, only-Laporkan flag, `hasStoredMessage`); partner read on create, `retry()` and after a block, latest read wins (cancel the job in flight), only `Loaded` of an unmasked partner writing the header
-- [ ] 4.2 Menu actions: block via `BlockSubmitter` with an in-flight guard (a `Blocked` result sets `SendOutcome.Blocked`, drops the city and sets the only-Laporkan flag), report via `ReportSubmitter` (`USER`), result copy per design D4; with no partner id every action is a no-op
-- [ ] 4.3 `ChatThreadTopBar`: identity from `chrome.header`, the city line (frame 5 `.st` measurements from `dev/scripts/mockup-measure.sh`), the menu button and `DropdownMenu`
-- [ ] 4.4 `ChatThreadScreen`: inject `BlockSubmitter` with `koinInject()` beside the other seams; collect `chrome`; composable-local dialog flags; `BlockConfirmDialog`, `ReportDialog(profile_report_reason_title)`, snackbar copy; `onOpenProfile`; the prompt runs on a send AND when `chrome.hasStoredMessage` turns true
-- [ ] 4.5 `BackStackExtensions.openProfile(userId)` (pop back to `ProfileRoute(userId)` under the thread, else push); the thread entry in `AppEntryProvider` passes it as `onOpenProfile`
-- [ ] 4.6 String `chat_menu_view_profile` = "Lihat profil"
+- [x] 4.1 `ChatThreadViewModel`: route display fields as constructor arguments; private partner id (never kept for a masked partner); one `chrome: StateFlow<ThreadChrome>` (header, `menuMessage`, `openProfileUserId`, only-Laporkan flag, `hasStoredMessage`); partner read on create, `retry()` and after a block, latest read wins (cancel the job in flight), only `Loaded` of an unmasked partner writing the header
+- [x] 4.2 Menu actions: block via `BlockSubmitter` with an in-flight guard (a `Blocked` result sets `SendOutcome.Blocked`, drops the city and sets the only-Laporkan flag), report via `ReportSubmitter` (`USER`), result copy per design D4; with no partner id every action is a no-op
+- [x] 4.3 `ChatThreadTopBar`: identity from `chrome.header`, the city line (frame 5 `.st` measurements from `dev/scripts/mockup-measure.sh`), the menu button and `DropdownMenu`
+- [x] 4.4 `ChatThreadScreen`: inject `BlockSubmitter` with `koinInject()` beside the other seams; collect `chrome`; composable-local dialog flags; `BlockConfirmDialog`, `ReportDialog(profile_report_reason_title)`, snackbar copy; `onOpenProfile`; the prompt runs on a send AND when `chrome.hasStoredMessage` turns true
+- [x] 4.5 `BackStackExtensions.openProfile(userId)` (pop back to `ProfileRoute(userId)` under the thread, else push); the thread entry in `AppEntryProvider` passes it as `onOpenProfile`
+- [x] 4.6 String `chat_menu_view_profile` = "Lihat profil"
 
 ## 5. Mobile tests (one per scenario)
 
 Test names in commonTest and iosTest compile for Kotlin/Native: camelCase or plain words, no commas, parentheses or `#`.
 
 - [ ] 5.1 `ChatRepositoryPartnerTest` (MockEngine): "The partner read maps the by-id body", plus a `200` with body `{}` → `Unavailable`
-- [ ] 5.2 `ChatThreadHeaderTest` (ViewModel, `partnerGate` to observe the first state): "The header shows the route first, then the server's partner", "A failed read keeps the route identity without a menu, and a refresh retries", "A failed refresh keeps the loaded partner", "An older read cannot overwrite a newer one" (two gated reads released in reverse order), "A masked partner gets no city and no menu"
+- [ ] 5.2 `ChatThreadHeaderMenuTest` (ViewModel, one file with 5.4; `partnerGates` to observe the first state): "The header shows the route first, then the server's partner", "A failed read keeps the route identity without a menu, and a refresh retries", "A failed refresh keeps the loaded partner", "An older read cannot overwrite a newer one" (two gated reads released in reverse order), "A masked partner gets no city and no menu"
 - [ ] 5.3 Source scan: "The header never holds the partner id"
-- [ ] 5.4 `ChatThreadMenuTest` (ViewModel): the one-shot `openProfileUserId` is set and cleared, "Blocking from the menu" (city gone even when the re-read fails), "A second block while one is in flight is not sent" (gated `FakeBlockSubmitter`, one call), "A failed or rate-limited block shows its copy", "Reporting the partner from the menu" (four outcomes)
-- [ ] 5.5 `screens/routing` helper test: "Lihat profil returns to the profile the thread came from"
+- [ ] 5.4 `ChatThreadHeaderMenuTest` (ViewModel): the one-shot `openProfileUserId` is set and cleared, "Blocking from the menu" (city gone even when the re-read fails), "A second block while one is in flight is not sent" (gated `FakeBlockSubmitter`, one call), "A failed or rate-limited block shows its copy", "Reporting the partner from the menu" (four outcomes)
+- [ ] 5.5 `screens/routing/OpenProfileTest`: "Lihat profil returns to the profile the thread came from"
 - [ ] 5.6 `ChatThreadScreenTest` (Robolectric): "The city line replaces the handle, with no distance", "The menu lists three items for a loaded partner", "No menu button without a loaded partner", "Cancelling the block dialog does nothing", "The top bar follows the header signal", a confirmed block shows the banner, keeps the messages and leaves only "Laporkan"; the menu report shows `profile_report_reason_title` and sends `USER` + the partner id, while a long-pressed message still reports as `CHAT_MESSAGE` with `report_title_chat_message`
 - [ ] 5.7 Host test under `TestNavHost(ChatThreadRoute)` (as `ConversationPickerScreenTest`): "Lihat profil opens the partner's profile" — menu → "Lihat profil" → the top entry is `ProfileRoute(P)`; pop back, `waitForIdle`, and still one push
 - [ ] 5.8 Existing message-report tests pass unchanged: "The message report is unchanged"
 - [ ] 5.9 Prompt: "Prompt shown once on first send" (existing test), "Prompt shown on opening a thread with a received message" and "Prompt shown when the first message arrives live" (screen), "Prompt shown on the thread a share opens" (in `ConversationPickerScreenTest` under the real host, `NOT_DETERMINED`, history holding the viewer's own shared-post message), "An optimistic row does not trigger it" (ViewModel), "Permission denial does not block chat" (existing test)
 - [ ] 5.10 Every test that composes the thread binds `BlockSubmitter`: `ChatThreadScreenTest`'s `installKoin`, the host tests in `ConversationListScreenTest`, `NewMessageScreenTest` and `ConversationPickerScreenTest`; `ChatReportKoinResolutionTest` resolves `BlockSubmitter`; the existing `ChatThread*` tests keep passing (the modified thread scenarios)
-- [ ] 5.11 Any new Robolectric `*ScreenTest` class is added to the Release-variant exclude list in `mobile/app/build.gradle.kts`
+- [x] 5.11 Any new Robolectric `*ScreenTest` class is added to the Release-variant exclude list in `mobile/app/build.gradle.kts`
 
 ## 6. Docs
 
-- [ ] 6.1 `docs/03`: a "Chat Thread Header" section (city, no distance, menu, after a block); "Block User UX" and "Report UX" name the thread menu; the notification-permission line
-- [ ] 6.2 `docs/02` § 5: the thread header shows the partner's city under the profile's rule
-- [ ] 6.3 `docs/05`: the by-id read and `partner.location_city`
-- [ ] 6.4 `openspec/project.md` § Key Architectural Decisions, "Coordinate fuzzing": a note recording the city exception (operator decision 2026-12-18, STG-9) as the canonical record; `docs/06`: where a person's city appears, pointing to it; the reserved-display-names date 2026-12-20 → 2026-12-18 in `docs/06` and in `openspec/changes/archive/2026-12-20-reserved-display-names/proposal.md`
-- [ ] 6.5 Mockup board frame 5: tag the city and the menu as shipped and the distance as left out
+- [x] 6.1 `docs/03`: a "Chat Thread Header" section (city, no distance, menu, after a block); "Block User UX" and "Report UX" name the thread menu; the notification-permission line
+- [x] 6.2 `docs/02` § 5: the thread header shows the partner's city under the profile's rule
+- [x] 6.3 `docs/05`: the by-id read and `partner.location_city`
+- [x] 6.4 `openspec/project.md` § Key Architectural Decisions, "Coordinate fuzzing": a note recording the city exception (operator decision 2026-12-18, STG-9) as the canonical record; `docs/06`: where a person's city appears, pointing to it; the reserved-display-names date 2026-12-20 → 2026-12-18 in `docs/06` and in `openspec/changes/archive/2026-12-20-reserved-display-names/proposal.md`
+- [x] 6.5 Mockup board frame 5: tag the city and the menu as shipped and the distance as left out
 
 ## 7. Gates and verification
 

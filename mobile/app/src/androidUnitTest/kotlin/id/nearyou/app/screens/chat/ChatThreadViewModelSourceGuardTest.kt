@@ -2,6 +2,7 @@ package id.nearyou.app.screens.chat
 
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -28,6 +29,31 @@ class ChatThreadViewModelSourceGuardTest {
         for (token in listOf("startConversation", "startedConversationId", "startOutcome", "createOrReturn")) {
             assertFalse(code.contains(token), "ChatThreadViewModel must not declare/call `$token` (profile + card hosts call it)")
         }
+    }
+
+    // chat-thread-header-menu § "The header never holds the partner id": the header and the route carry no user id;
+    // the only one in the thread's chrome is the one-shot profile target.
+    @Test
+    fun theHeaderNeverHoldsThePartnerId() {
+        val chat = "mobile/app/src/commonMain/kotlin/id/nearyou/app/screens"
+        val state = File(findRepoRoot(), "$chat/chat/ChatThreadUiState.kt").readText().stripComments()
+        val nav = File(findRepoRoot(), "$chat/routing/NavKeys.kt").readText().stripComments()
+        fun properties(
+            code: String,
+            type: String,
+        ): List<String> {
+            val body = code.substringAfter("data class $type(").substringBefore(")")
+            return Regex("""val (\w+)""").findAll(body).map { it.groupValues[1] }.toList()
+        }
+        val idLike = Regex("(?i)(^id$|Id$|uuid)")
+        assertTrue(properties(state, "ThreadHeader").isNotEmpty())
+        assertTrue(properties(nav, "ChatThreadRoute").isNotEmpty())
+        for (type in listOf("ThreadHeader" to state, "ChatThreadRoute" to nav)) {
+            val ids = properties(type.second, type.first).filter { idLike.containsMatchIn(it) && it != "conversationId" }
+            assertTrue(ids.isEmpty(), "${type.first} must not hold a user id: $ids")
+        }
+        val chromeIds = properties(state, "ThreadChrome").filter { idLike.containsMatchIn(it) }
+        assertEquals(listOf("openProfileUserId"), chromeIds)
     }
 
     private fun findRepoRoot(): File {

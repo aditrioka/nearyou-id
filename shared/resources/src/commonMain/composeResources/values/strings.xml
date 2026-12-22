@@ -519,6 +519,9 @@
     <string name="chat_send_blocked">Tidak dapat mengirim pesan ke user ini</string>
     <string name="chat_open_action">Pesan</string>
     <string name="chat_account_deleted">Akun Dihapus</string>
+    <!-- chat-thread-header-menu (mockup frame 5 header menu): opens the partner's profile. Block / report reuse the
+         profile's copy (profile_block_action, profile_report_action and their result toasts). -->
+    <string name="chat_menu_view_profile">Lihat profil</string>
     <!-- chat-unread-badge (mockup frame 2 "badge jumlah belum dibaca"): the row badge caps its label at 99+ and is
          announced with the count, or as "more than 99" at the cap so speech matches the badge. -->
     <string name="chat_unread_overflow">99+</string>

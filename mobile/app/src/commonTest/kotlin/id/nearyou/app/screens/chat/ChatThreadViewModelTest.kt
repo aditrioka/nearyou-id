@@ -8,6 +8,7 @@ import id.nearyou.app.chat.FakeChatRealtimeSubscriber
 import id.nearyou.app.chat.PendingPostEmbed
 import id.nearyou.app.chat.SendOutcome
 import id.nearyou.app.chat.ViewerIdProvider
+import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportOutcome
 import id.nearyou.app.data.report.ReportReasonCategory
@@ -115,6 +116,10 @@ class ChatThreadViewModelTest {
         resubscribeDelayMillis = 3000L,
         deletedPostIds = deletedPostIds,
         pendingEmbed = pendingEmbed,
+        blockSubmitter = FakeBlockSubmitter(),
+        partnerDisplayName = "Dewi Lestari",
+        partnerUsername = "dewi",
+        partnerIsPremium = false,
     )
 
     private fun test(block: suspend TestScope.() -> Unit) =
@@ -734,6 +739,10 @@ class ChatThreadViewModelTest {
                     resubscribeDelayMillis = 3000L,
                     diagnosticLog = { loggedLines += it },
                     deletedPostIds = MutableStateFlow(emptySet()),
+                    blockSubmitter = FakeBlockSubmitter(),
+                    partnerDisplayName = "Dewi Lestari",
+                    partnerUsername = "dewi",
+                    partnerIsPremium = false,
                 )
             advanceUntilIdle()
             // Snapshot any (non-report) log lines from init/realtime, then isolate the report action's

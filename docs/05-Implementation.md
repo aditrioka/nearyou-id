@@ -1307,6 +1307,8 @@ The same sender filter and order as the message list, so the line is always the 
 
 **Empty conversations**: the list adds `(c.last_message_at IS NOT NULL OR c.created_by = :viewer)`. A conversation without a message is listed only for its creator. The by-id read does not have this rule.
 
+**Partner city on the by-id read** (`chat-thread-header-menu`): `GET /api/v1/conversations/:id` adds `partner.location_city`, the text the profile read returns for the same caller and person; the key is absent when there is none. The list never carries it. Both reads call one SQL fragment, `personCitySql(personId, viewerId)` in `JdbcUserProfileReader.kt`, so the rule cannot drift: a scalar subquery over `visible_users` (a shadow-banned or deleted person has no city) with a bidirectional `user_blocks` NOT EXISTS, the private-account gate (`effectivePrivateSql`, a follower still sees it), and the newest `visible_posts` row's `NULLIF(city_name, '')` (`ORDER BY created_at DESC, id DESC`). The by-id read wraps its row: `SELECT conv.*, <fragment>("conv.partner_id", "conv.viewer_id") AS partner_location_city FROM (...) conv`. The conversation itself is still returned after a block; only the city is dropped.
+
 ### Unread Count + Mark-Read (`chat-unread-badge`)
 
 `conversation_participants.last_read_at` (V15) is the caller's read cursor. The V15 column comment's "future chat-read-receipts change" is this one; there are no read receipts, so a partner's `last_read_at` is never serialized. The caller's own value is part of their account data export (`06-Security-Privacy.md` § Data Export Scope Matrix).

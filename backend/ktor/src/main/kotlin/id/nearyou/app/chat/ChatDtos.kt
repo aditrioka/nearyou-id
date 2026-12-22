@@ -48,6 +48,8 @@ data class PartnerProfileDto(
     val username: String,
     @SerialName("display_name") val displayName: String,
     @SerialName("is_premium") val isPremium: Boolean,
+    /** The partner's city on the by-id read only (`chat-thread-header-menu`); omitted when null. */
+    @SerialName("location_city") val locationCity: String? = null,
 )
 
 @Serializable

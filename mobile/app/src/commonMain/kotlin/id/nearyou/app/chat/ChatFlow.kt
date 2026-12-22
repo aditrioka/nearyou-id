@@ -34,6 +34,25 @@ interface ChatFlow {
      * status only and never surfaces in the UI; the thread's next load or partner message retries it.
      */
     suspend fun markRead(conversationId: String): Boolean
+
+    /** The thread header's partner, read from `GET /api/v1/conversations/{id}` (`chat-thread-header-menu`). */
+    suspend fun loadPartner(conversationId: String): ThreadPartnerOutcome
+}
+
+/** The by-id read's partner. [userId] stays inside the thread ViewModel (block / report / profile target only). */
+data class ThreadPartner(
+    val userId: String,
+    val username: String,
+    val displayName: String,
+    val isPremium: Boolean,
+    val locationCity: String?,
+)
+
+/** `200` → [Loaded]; anything else (non-200, transport, unparseable body) → [Unavailable]: the header keeps what it has. */
+sealed interface ThreadPartnerOutcome {
+    data class Loaded(val partner: ThreadPartner) : ThreadPartnerOutcome
+
+    data object Unavailable : ThreadPartnerOutcome
 }
 
 /**

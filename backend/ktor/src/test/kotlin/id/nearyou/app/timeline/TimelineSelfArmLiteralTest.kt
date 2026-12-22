@@ -132,6 +132,13 @@ class TimelineSelfArmLiteralTest : StringSpec({
             )
     }
 
+    // chat-thread-header-menu: a person's city goes through one fragment, which carries its own visible_users lookup,
+    // block check and private gate. A new caller belongs here only once it shows the city under the same rule.
+    "exactly these reads show a person's city" {
+        sourcesMatching(Regex("""personCitySql\(""")).distinct() shouldContainExactlyInAnyOrder
+            listOf("ChatRepository", "JdbcUserProfileReader")
+    }
+
     // On a deleted account this column keeps the posts hidden for good (#718). A new writer belongs here only once
     // it skips deleted rows, like the first four; the hard-delete worker is the one that stores the outcome.
     "exactly these writes of private_profile_opt_in exist" {

@@ -49,3 +49,13 @@ fun NavBackStack<NavKey>.restoreAfterReauth(destination: NavKey?) {
         add(destination)
     }
 }
+
+/**
+ * The chat thread's "Lihat profil" (`chat-thread-header-menu`): when the entry under the top one is already
+ * `ProfileRoute(userId)` (the thread was opened from that profile's "Kirim pesan"), pop back to it instead of stacking
+ * a second copy of the same profile; otherwise push it.
+ */
+fun NavBackStack<NavKey>.openProfile(userId: String) {
+    val target = ProfileRoute(userId)
+    if (size >= 2 && this[size - 2] == target) removeAt(size - 1) else add(target)
+}
