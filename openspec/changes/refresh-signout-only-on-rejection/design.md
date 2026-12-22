@@ -66,7 +66,7 @@ And the `401` on a request that is retried after a *successful* refresh (D4):
 
 **Nobody is stuck with a dead token.** A token is dead when it is unknown, revoked, expired, replayed, or belongs to a deleted or banned account. For each of those our server answers one of the first four rows, as soon as one refresh reaches it. The refresh is tried again on every request that gets a `401` and on every app resume inside the expiry window, so the user leaves the network error at the first refresh that reaches our server: signed in again if the session is alive, at sign-in if it is dead.
 
-In three cases our server can be reachable and still never judge the token: the route is missing (`404`), the server cannot read the request (`400`), or a proxy rule blocks only the refresh path. Then a dead token shows a network error until the cause is fixed, or until the user taps "Keluar" and signs in again. Logout wipes the device even when the server call fails, so it is always a way out. All three are faults on our side, and the `auth-session` spec now forbids them.
+In three cases our server can be reachable and still never judge the token: the route is missing (`404`), the server cannot read the request (`400`), or a proxy rule blocks only the refresh path. Then a dead token shows a network error until the cause is fixed, or until the user taps "Keluar" and signs in again. Logout wipes the device even when the server call fails, so it is always a way out. All three are faults on our side. The `auth-session` spec forbids the second one for as long as installed apps send today's body; the other two are deploy or configuration mistakes.
 
 **`invalid_request` keeps the session.** The server did not look at the token, so this is not a rejection of the session. The app always sends the same well-formed body, so this answer means a server bug or an incompatible server. Keeping the session lets every user recover once the server is fixed; ending it would sign everyone out at once.
 
@@ -86,9 +86,11 @@ The immediate retry is also right for these answers, for #673's reason. A proxy 
 
 The shared client's guard (#595) ends the session when a request still gets `401` with a token that was just refreshed. Today it looks at the status only. A proxy rule can match the request's path and not the refresh path: proxy `401`, refresh `200`, proxy `401`, signed out. That breaks the decided rule, so the guard uses the same test as D1.
 
-Without our body, the guard throws an `IOException` instead of returning the `401`. Every repository maps a returned `401` to its "session expired" placeholder, and without an invalidation nothing would move the user off it (the #595 bug). As an exception it becomes the normal network error with a retry.
+Without our body, the guard throws an `IOException` instead of returning the `401`. Every repository maps a returned `401` to its "session expired" placeholder, and without an invalidation nothing would move the user off it (the #595 bug). As an exception it becomes the normal network error with a "Coba lagi" button.
 
-Every `401` that our server sends to a bearer token carries the body: all three auth providers answer through `respondAuthChallenge`.
+`HttpRequestRetry` wraps the guard and reruns a `GET` on any exception, so the guard's exception is left out of that retry. A rerun would refresh again, successfully: each one rotates the token and writes a `refresh_tokens` row and a login event on our server. A fault in the network must not create that work. One failing `GET` gives one refresh, as today.
+
+Every `401` that our server sends to a bearer token carries the body: all three auth providers answer through `respondAuthChallenge` (`AuthPlugin.kt`), which always sets `error.code`. A search also finds many empty `call.respond(HttpStatusCode.Unauthorized)` in the route files. They do not contradict this: each is the fallback for a missing principal inside an `authenticate` block, and the challenge answers before the handler can run. If one ever did run, the app would keep the session and show a network error, which the decided rule accepts.
 
 *Alternative: leave the guard alone.* Rejected: it would be the one exception to the decided rule, for the price of one condition.
 
@@ -96,9 +98,12 @@ Every `401` that our server sends to a bearer token carries the body: all three 
 
 This change adds no loop. The bounds are the ones a `5xx` has today:
 - One refresh round sends at most two `POST`s.
-- A failing `GET` runs three times with exponential delay (`HttpRequestRetry`), so at most three rounds; other methods run once.
+- A `GET` whose refresh fails runs three times with exponential delay (`HttpRequestRetry`), so at most three rounds; other methods run once.
+- A `GET` that gets a proxy's `401` after a successful refresh (D4) runs once: one round, one `POST`.
 - Parallel requests do not share a *failed* round: Ktor's bearer plugin queues them, and each waiting request then starts its own. A screen with N parallel `GET`s sends at most 6 × N `POST`s, then stops until the user acts or the app resumes.
-- The only screen that keeps trying by itself is an open chat, every 3 s (`ChatThreadViewModel`), as for any other network failure.
+- The only screen that keeps trying by itself is an open chat.
+
+**An open chat.** `ChatThreadViewModel` loops while its realtime connection is down: reload the first page, reconnect (which asks for a realtime token), pause 3 s. The pause is fixed; it does not grow. A chat whose connection is up does not loop. The worst case for our server is a proxy that answers `401` to both the history and the realtime token but lets the refresh through: two refreshes per turn, so at most about 40 a minute, under the limit of 60 a minute per IP. Today the first such `401` signs the user out, which ends the loop, so this repeat is new. A growing pause belongs in `ChatThreadViewModel`, which another change is editing now, so it is not part of this one; the coordinating session was told on 2026-12-22.
 
 If these `POST`s reach our server, its per-minute limit answers `429`, which keeps the session.
 

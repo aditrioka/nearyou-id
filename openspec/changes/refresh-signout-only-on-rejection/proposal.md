@@ -9,7 +9,7 @@ Operator decision (2026-12-18): sign out only when our own server rejects the se
 - **`TokenRefresher` (mobile):** a refresh answer ends the session only when it is a `401` or `403` that carries our server's error body (`{"error":{"code":"…"}}`, with a non-empty string code). That covers the four codes the server sends today (`refresh_token_invalid`, `token_reuse_detected`, `token_revoked`, `account_banned`) and any code added later.
 - Every other answer that is not a token pair (a `3xx`, any other `4xx`, a `401`/`403` without that body, or a `2xx` with something else in it) is treated like a `5xx` is today: the refresh `POST` is retried once, immediately; if that fails too, the refresh throws, the token pair is kept, and the next request or app resume tries again.
 - **Unchanged:** a `5xx`, a failure in transit and a `429`; and a missing refresh token (still a sign-out).
-- **The `401` on a request retried after a successful refresh (#595)** follows the same rule: with our error body it still signs out; without it the request fails as a network error and the session is kept.
+- **The `401` on a request retried after a successful refresh (#595)** follows the same rule: with our error body it still signs out; without it the request fails as a network error, is not rerun, and the session is kept.
 - **Backend: no behavior change.** The `auth-session` spec gains a requirement that writes down what the app now relies on: `POST /api/v1/auth/refresh` refuses a session only with a `401`/`403` that carries the error body, and uses no `401`/`403` for anything else. It also binds the Cloudflare rules in front of the route. A backend test pins each code, and a comment on the handler points to the requirement.
 - **Docs:** docs/05 § Client State Machine for Token Refresh and docs/11 §2.6 state the new rule; docs/07 names it as a limit on Cloudflare rules.
 
@@ -30,7 +30,7 @@ None.
 
 - **Mobile:** `auth/TokenRefresher.kt` and the retry guard in `network/HttpClientFactory.kt`. New tests in `TokenRefresherTest`, `AuthApiClientTest`, `ProactiveTokenRefreshTriggerTest` and `SettingsLogoutViewModelTest`.
 - **Mobile test stubs:** the terminal-`401` tests of the Nearby, Following, Global, search, username, profile-posts and appeal layers stub our server with an empty `401`. Our server never sends that, so the stubs get its real body; what the tests assert does not change.
-- **Other specs:** five mobile specs have a scenario where the refresh "responds 401 (a terminal 401)". They stay as they are: `mobile-auth-signin` now defines that phrase as our server's refusal.
+- **Other specs:** five mobile specs have scenarios where the refresh, or the request retried after it, "responds 401" and the session ends. They stay as they are: `mobile-auth-signin` now says that such an answer carries our error body.
 - **Backend:** tests (`SignInFlowTest`) and one comment (`AuthRoutes.kt`).
 - **Admin:** none.
 - **Docs:** docs/05, docs/07, docs/11.
