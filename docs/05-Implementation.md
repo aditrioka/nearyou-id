@@ -180,6 +180,7 @@ CREATE TABLE users (
     date_of_birth DATE NOT NULL,
     private_profile_opt_in BOOLEAN NOT NULL DEFAULT FALSE,
     privacy_flip_scheduled_at TIMESTAMPTZ,
+    read_receipts_enabled BOOLEAN NOT NULL DEFAULT TRUE,              -- V51 (chat-read-receipts)
     is_shadow_banned BOOLEAN NOT NULL DEFAULT FALSE,
     is_banned BOOLEAN NOT NULL DEFAULT FALSE,
     suspended_until TIMESTAMPTZ,
@@ -1220,6 +1221,8 @@ B receives broadcast (RLS-checked) → render
 B fetches REST history to resync as needed
 ```
 
+A second event, `read_receipt`, goes on the same channel when mark-read moves how far the partner's messages were read (§ Read receipts).
+
 Pointers: sender shadow-ban skips publish (invisible-actor model — see [`openspec/specs/chat-realtime-broadcast/spec.md`](../openspec/specs/chat-realtime-broadcast/spec.md)). Chat-message INSERT + `notifications` emit run in the same transaction; post-commit FCM fan-out (see [`openspec/specs/in-app-notifications/spec.md`](../openspec/specs/in-app-notifications/spec.md)).
 
 **Failure handling**: INSERT-OK + broadcast-fail → Ktor retries 3x exponential backoff, otherwise client fetches via REST. Offline client → on next open, fetch delta via `GET /api/v1/chat/:conversation_id/messages?after=:last_message_id`. Duplicate broadcast → client dedupes by `message_id` UUID.
@@ -1241,6 +1244,7 @@ CREATE TABLE conversation_participants (
     joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     left_at TIMESTAMPTZ,
     last_read_at TIMESTAMPTZ,
+    receipt_read_at TIMESTAMPTZ,   -- V51: the read cursor as shared with the partner (§ Read receipts)
     PRIMARY KEY (conversation_id, user_id)
 );
 
@@ -1330,14 +1334,25 @@ The same sender filter and order as the message list, so the line is always the 
 
 ### Unread Count + Mark-Read (`chat-unread-badge`)
 
-`conversation_participants.last_read_at` (V15) is the caller's read cursor. The V15 column comment's "future chat-read-receipts change" is this one; there are no read receipts, so a partner's `last_read_at` is never serialized. The caller's own value is part of their account data export (`06-Security-Privacy.md` § Data Export Scope Matrix).
+`conversation_participants.last_read_at` (V15) is the caller's read cursor for the unread badge. It is never serialized for the partner. Read receipts use a second cursor, `receipt_read_at` (V51, § Read receipts). The caller's own values of both are part of their account data export (`06-Security-Privacy.md` § Data Export Scope Matrix).
 
-**Mark read**: `PATCH /api/v1/chat/:conversation_id/read` returns `204`. An unknown conversation and a non-active participant both get the same bodiless `404`. The route is not rate-limited and runs no block check. Each call writes the caller's own participant row (a primary-key update, no fan-out), even when nothing is unread.
+**Mark read**: `PATCH /api/v1/chat/:conversation_id/read` returns `204`. An unknown conversation and a non-active participant both get the same bodiless `404`. The route is not rate-limited. Each call locks and writes the caller's own participant row (a primary-key update; its only fan-out is the `read_receipt` publish in § Read receipts), even when nothing is unread. `receipt_read_at` moves with `last_read_at` only while the caller's switch is on and no block exists in either direction with the other participant (left or not):
 
 ```sql
-UPDATE conversation_participants
-   SET last_read_at = GREATEST(last_read_at, NOW())   -- NULL-safe, never moves backwards
- WHERE conversation_id = :conversation_id AND user_id = :caller AND left_at IS NULL;
+UPDATE conversation_participants cp
+   SET last_read_at = GREATEST(cp.last_read_at, NOW()),   -- NULL-safe, never moves backwards
+       receipt_read_at = CASE
+         WHEN (SELECT u.read_receipts_enabled FROM users u WHERE u.id = :caller)
+          AND NOT EXISTS (SELECT 1 FROM conversation_participants o
+                            JOIN user_blocks b
+                              ON (b.blocker_id = :caller AND b.blocked_id = o.user_id)
+                              OR (b.blocker_id = o.user_id AND b.blocked_id = :caller)
+                           WHERE o.conversation_id = cp.conversation_id AND o.user_id <> :caller)
+         THEN GREATEST(cp.receipt_read_at, NOW())
+         ELSE cp.receipt_read_at
+       END
+ WHERE cp.conversation_id = :conversation_id AND cp.user_id = :caller AND cp.left_at IS NULL
+RETURNING cp.receipt_read_at;
 ```
 
 **Unread count**: an item-level `unread_count` on every `GET /api/v1/conversations` and `GET /api/v1/conversations/:id` row. It is one projected column of the shared list SELECT (`me` = the caller's participant row, `other` = the partner's), so there is no per-row query:
@@ -1366,7 +1381,36 @@ What counts:
 - A shadow-banned partner counts 0, the same raw-`users` predicate the message list uses to hide that sender.
 - The count caps at 100, and the client shows "99+".
 
-`chat_messages_conv_idx (conversation_id, created_at DESC)` serves the range scan. The partner is matched as `sender_id <> me.user_id` (a 1:1 conversation has one other sender), which keeps `chat_messages_sender_idx` out of the plan, so the walk never spans the partner's sends in other conversations. The `COALESCE(..., '-infinity')` bound keeps `created_at` in the index condition, where an `IS NULL OR` form would demote it to a per-row filter over the whole history. `created_at` is `NOT NULL`, so the two forms count the same rows. The mobile thread calls mark-read after each successful history load and after each partner realtime message.
+`chat_messages_conv_idx (conversation_id, created_at DESC)` serves the range scan. The partner is matched as `sender_id <> me.user_id` (a 1:1 conversation has one other sender), which keeps `chat_messages_sender_idx` out of the plan, so the walk never spans the partner's sends in other conversations. The `COALESCE(..., '-infinity')` bound keeps `created_at` in the index condition, where an `IS NULL OR` form would demote it to a per-row filter over the whole history. `created_at` is `NOT NULL`, so the two forms count the same rows. The mobile thread calls mark-read after each successful history load and after each partner realtime message, but only while the thread is on screen; a trigger while it is hidden waits for the next show, which loads the first page and then marks.
+
+### Read receipts (`chat-read-receipts`)
+
+**The switch**: `users.read_receipts_enabled` (V51, default `TRUE`, every tier). `GET` / `PATCH /api/v1/user/read-receipts` read and write the caller's own value as `{"readReceipts": <boolean>}`. Off means the caller neither sends nor sees receipts.
+
+**What the partner sees**: `GET /api/v1/chat/:conversation_id/messages` carries an optional `partner_read_through`, the `created_at` of the newest message the caller sent at or before the partner's `receipt_read_at`. It is the same on every page and absent whenever no receipt applies: either switch off, a block either way, a partner who left or is not in `visible_users` (shadow-banned or deleted), or no own message read yet. The partner's cursors are never serialized. The client ticks its own confirmed messages with `created_at <= partner_read_through`.
+
+```sql
+SELECT m.created_at
+  FROM conversation_participants p
+  JOIN visible_users vu ON vu.id = p.user_id AND vu.read_receipts_enabled
+  JOIN chat_messages m
+    ON m.conversation_id = p.conversation_id
+   AND m.sender_id = :caller
+   AND m.created_at <= p.receipt_read_at
+ WHERE p.conversation_id = :conversation_id
+   AND p.user_id <> :caller
+   AND p.left_at IS NULL
+   AND (SELECT u.read_receipts_enabled FROM users u WHERE u.id = :caller)   -- own row: a shadow-banned caller still sees receipts
+   AND NOT EXISTS (SELECT 1 FROM user_blocks b
+                    WHERE (b.blocker_id = :caller AND b.blocked_id = p.user_id)
+                       OR (b.blocker_id = p.user_id AND b.blocked_id = :caller))
+ ORDER BY m.created_at DESC
+ LIMIT 1;
+```
+
+`chat_messages_conv_idx (conversation_id, created_at DESC)` or `chat_messages_sender_idx` serves it with a backward scan from the bound; there is no sequential scan of `chat_messages`.
+
+**Live update**: when mark-read moves the value the partner would read, the route publishes a `read_receipt` broadcast on `conversation:<id>` after the commit, with exactly `conversation_id`, `reader_id` and `read_through`. It does not publish when the value did not move, a block exists, the recipient left, has the switch off or is not in `visible_users`, or the reader is shadow-banned. A failed publish logs `event=chat_read_receipt_publish_failed` and keeps the `204`. Receipts send no push and create no notification.
 
 ### Block Enforcement in Chat
 

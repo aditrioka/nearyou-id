@@ -46,12 +46,15 @@ data class ChatMessageDto(
 
 /**
  * The list-messages envelope, mirroring the shipped `MessageListResponse`: `messages` + a
- * `@SerialName("next_cursor")` snake_case cursor (tolerates absence/null).
+ * `@SerialName("next_cursor")` snake_case cursor (tolerates absence/null) + the optional
+ * `partner_read_through` (chat-read-receipts): the `created_at` of the newest own message the partner has
+ * read, absent whenever no receipt applies.
  */
 @Serializable
 data class MessageListResponseDto(
     val messages: List<ChatMessageDto>,
     @SerialName("next_cursor") val nextCursor: String? = null,
+    @SerialName("partner_read_through") val partnerReadThrough: String? = null,
 )
 
 /**

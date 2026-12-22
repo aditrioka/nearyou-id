@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +24,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.chat.ChatFlow
@@ -101,6 +104,9 @@ const val CHAT_THREAD_DAY_CHIP_TAG: String = "chatThreadDayChip"
 
 /** Test tag on a bubble's send time. */
 const val CHAT_THREAD_MESSAGE_TIME_TAG: String = "chatThreadMessageTime"
+
+/** The done_all read-receipt tick on an own message the partner has read (chat-read-receipts). */
+const val CHAT_THREAD_MESSAGE_READ_TAG: String = "chatThreadMessageRead"
 
 /** Test tag on the long-press "Laporkan" menu item (mobile-chat-message-report). */
 const val CHAT_MESSAGE_REPORT_ITEM_TAG: String = "chatMessageReportItem"
@@ -196,6 +202,13 @@ fun ChatThreadScreen(
     val reportMessage by viewModel.reportMessage.collectAsStateWithLifecycle()
     val pendingEmbed by viewModel.pendingEmbed.collectAsStateWithLifecycle()
     val chrome by viewModel.chrome.collectAsStateWithLifecycle()
+
+    // Mark-read only while the thread is on screen (mobile-chat § "An open thread marks the conversation read"):
+    // ON_RESUME / ON_PAUSE (LifecycleEventEffect also delivers ON_RESUME when it starts observing a resumed
+    // lifecycle, so coming back into composition counts) and leaving composition (a screen pushed on top, popped).
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onScreenShown() }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { viewModel.onScreenHidden() }
+    DisposableEffect(viewModel) { onDispose { viewModel.onScreenHidden() } }
 
     var input by rememberSaveable { mutableStateOf("") }
     // Saveable: the one-shot below is already claimed, so a config change must not drop an open rationale.

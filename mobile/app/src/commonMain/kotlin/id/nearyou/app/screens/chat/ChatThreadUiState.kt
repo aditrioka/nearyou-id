@@ -31,6 +31,8 @@ data class ChatMessage(
     // the snapshot is still present → "deleted" card state.
     val embeddedPostId: String? = null,
     val embeddedPostSnapshot: EmbeddedPostSnapshot? = null,
+    // An optimistic send still carrying its client id (not yet confirmed by the server): never ticked.
+    val isPending: Boolean = false,
 )
 
 /** Maps a REST/realtime DTO to the merge model — content is forced null when redacted (defensive; the
@@ -71,6 +73,10 @@ data class ChatMessageRow(
     val editedSinceShared: Boolean = false,
     // Frame 5: this row starts a local calendar day, so the thread draws a day chip above it ([markDayStarts]).
     val startsDay: Boolean = false,
+    // An optimistic own send not yet confirmed by the server ([ChatMessage.isPending]).
+    val isPending: Boolean = false,
+    // chat-read-receipts: the partner has read this own message ([foldReadThrough]); draws the done_all tick.
+    val isRead: Boolean = false,
 ) {
     /** True when this row should render the shared-post context card (a non-redacted embed message). */
     val hasEmbeddedPost: Boolean get() = !isRedacted && embeddedPostSnapshot != null
@@ -164,7 +170,24 @@ fun chatMessageRows(
             embeddedPostSnapshot = snapshot,
             editedSinceShared =
                 snapshot != null && livePostId != null && editedSinceShared(snapshot.editedAt, liveEditedAt[livePostId]),
+            isPending = message.isPending,
         )
+    }
+
+/**
+ * chat-read-receipts: marks each row the partner has read. A row is read only when it is the viewer's own, confirmed
+ * by the server (not [ChatMessageRow.isPending]), and its `createdAt <= readThrough`. A redacted own row follows the
+ * same rule (the value is only a time bound). A null [readThrough] means no row is read. Pure, so it is unit-tested.
+ */
+fun foldReadThrough(
+    rows: List<ChatMessageRow>,
+    readThrough: Instant?,
+): List<ChatMessageRow> =
+    rows.map { row ->
+        val read =
+            readThrough != null && row.isOwn && !row.isPending &&
+                Instant.parseOrNull(row.createdAtIso)?.let { it <= readThrough } == true
+        if (read == row.isRead) row else row.copy(isRead = read)
     }
 
 /**

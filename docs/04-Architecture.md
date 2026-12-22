@@ -183,12 +183,12 @@ The **media module** from earlier drafts (upload validation, Vision Safe Search,
 
 ```kotlin
 interface ChatRealtimeClient {
-    fun subscribe(conversationId: String): Flow<ChatMessage>
-    suspend fun unsubscribe(conversationId: String)
+    suspend fun publish(conversationId: UUID, message: ChatMessageBroadcast): PublishResult
+    suspend fun publishReadReceipt(conversationId: UUID, receipt: ReadReceiptBroadcast): PublishResult
 }
 ```
 
-Implementations: `:infra:supabase` (`SupabaseBroadcastChatClient`, default during pre-swap Months 1-14); `:infra:ktor-ws` (`KtorWebSocketChatClient`, developed from Month 14+, backed by Redis Streams).
+Implementations: `:infra:supabase` (`SupabaseBroadcastChatClient`, default during pre-swap Months 1-14); `:infra:ktor-ws` (`KtorWebSocketChatClient`, developed from Month 14+, backed by Redis Streams). This is the publish side only (the send route and, since `chat-read-receipts`, the mark-read route). The receive side is the mobile `ChatRealtimeSubscriber` in `:infra:supabase-realtime` (`11-Engineering-Standards.md` § Pattern Registry, realtime-consumer seam).
 
 ---
 
