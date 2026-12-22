@@ -87,7 +87,7 @@ If the lookup fails, no post is created. It has a time limit of 5 seconds, like 
 - **Area density gate.** Unchanged code. It counts the shown position that is stored, so posts that share a shown position count in one cell.
 - **Editing** changes the text only. The shown position stays.
 - **`city_name`** still comes from the real position.
-- **Changing `JITTER_SECRET`.** Shown positions are taken over from stored posts, so a new secret changes only new places. A full change recalculates all stored posts, deleted ones included, per author from the oldest to the newest and with the rule of D1. Recalculating each post on its own would split places again. `docs/05` and `docs/08` say this.
+- **Changing `JITTER_SECRET`.** Shown positions are taken over from stored posts, so a new secret changes only new places. A full change recalculates all stored posts, deleted ones included, per author from the oldest to the newest and with the rule of D1, compared only with posts already recalculated and with post creation paused. Recalculating each post on its own would split places again. `docs/05` and `docs/08` say this.
 
 ## Risks / Trade-offs
 

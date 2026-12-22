@@ -557,16 +557,21 @@ class PostCreationCallOrderTest : StringSpec({
             java.io.File("src/main/kotlin/id/nearyou/app/post/CreatePostService.kt").readText()
 
         val moderatorMarker = source.indexOf("textModerator.moderate")
+        val rejectMarker = source.indexOf("throw ContentModeratedProfanityException(")
+        val placeMarker = source.indexOf("posts.findPlacePosition(")
         val displayMarker = source.indexOf("JitterEngine.offsetByBearing")
         val areaGateMarker = source.indexOf("areaDensityLimiter.tryAcquire")
         val insertMarker = source.indexOf("posts.create(")
 
         require(moderatorMarker > 0) { "textModerator.moderate not found" }
+        require(rejectMarker > moderatorMarker) { "the moderator's Reject short-circuit not found" }
+        require(placeMarker > 0) { "posts.findPlacePosition not found" }
         require(displayMarker > 0) { "JitterEngine.offsetByBearing (display derivation) not found" }
         require(areaGateMarker > 0) { "areaDensityLimiter.tryAcquire not found" }
         require(insertMarker > 0) { "posts.create() not found" }
 
-        (moderatorMarker < areaGateMarker) shouldBe true
+        (rejectMarker < placeMarker) shouldBe true
+        (placeMarker < displayMarker) shouldBe true
         (displayMarker < areaGateMarker) shouldBe true
         (areaGateMarker < insertMarker) shouldBe true
         // Only one area-gate call site, and it is above the INSERT (never below it).

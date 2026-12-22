@@ -128,7 +128,7 @@ During the 72h window the user is **still effectively private** via app-layer sh
 
 ### Coordinate Storage Policy (Anti-Triangulation)
 
-Posts carry 2 geography columns: `display_location` (fuzzed; Nearby derives a post's approximate position from it for the filter and the distance) and `actual_location` (precise — admin/moderation/reverse-geocoding). Fuzz is deterministic per `post_id`, non-reversible without the server secret, distributed 50-500m along bearing 0-2π uniform (the 50 m floor is load-bearing — it prevents near-zero offsets that would leak `actual_location`; canonical envelope in `openspec/specs/coordinate-jitter/spec.md`).
+Posts carry 2 geography columns: `display_location` (fuzzed; Nearby derives a post's approximate position from it for the filter and the distance) and `actual_location` (precise — admin/moderation/reverse-geocoding). Posts by one author from one place share one `display_location`: a new post takes over the author's oldest one within 750m. A new place gets a shift that is deterministic per `post_id`, non-reversible without the server secret, and distributed 50-500m along bearing 0-2π uniform. The 50 m floor is load-bearing for a new shift; a post that takes over an earlier `display_location` can be closer to it, and never more than 750m away. Canonical: `openspec/specs/coordinate-jitter/spec.md`.
 
 > HMAC-based jitter algorithm, query rules, GIST index policy: `05-Implementation.md`.
 

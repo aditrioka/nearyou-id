@@ -85,7 +85,7 @@ Development phases, dev tooling with CI lint rules, risk register. Related files
 10. Refresh token reuse detection + family revocation logic + full schema with UNIQUE index on `token_hash`
 11. Client state machine for token refresh (priority order, preemptive, mutex single-flight, 30s overlap, dual-token aware)
 12. Token version revocation (Redis cache + invalidation hooks + DB fallback)
-13. Post creation + PostGIS storage (dual column: `actual_location` NOT NULL + `display_location` NOT NULL with **HMAC-SHA256(JITTER_SECRET, post_id) jitter**)
+13. Post creation + PostGIS storage (dual column: `actual_location` NOT NULL + `display_location` NOT NULL with **HMAC-SHA256(JITTER_SECRET, post_id) jitter** for a new place; posts by one author from one place share a `display_location`)
 14. `renderDistance` implementation with fuzz-first / floor 5km / round-to-1km ordering in `:shared:distance`
 15. Nearby + Following + Global timeline queries (Nearby filters and measures with a position derived from `display_location`) — **all shipped, trio complete**: Nearby (`nearby-timeline-with-blocks`, V5); Following (`following-timeline-with-follow-cascade`, V6); Global (`global-timeline-with-region-polygons`, V11 + V12) — detail: [archive](archive/08-Shipped-Detail.md)
 16. **Block user feature** (schema + endpoints + cascade follow removal + CI lint) — **all shipped**: `nearby-timeline-with-blocks` (V5) + follow-cascade via `following-timeline-with-follow-cascade` — detail: [archive](archive/08-Shipped-Detail.md)
@@ -295,7 +295,7 @@ KMP code is ~70% shared; iOS incremental ~1.3-1.5x.
    - Post edit concurrency tested
    - 1:1 conversation slot race tested (10 concurrent invite attempts)
    - NSE iOS preview toggle tested on a physical device
-   - **Jitter reversibility impossibility test** (unit test: same `post_id` always produces the same `display_location`; without JITTER_SECRET, cannot derive `actual_location`)
+   - **Jitter reversibility impossibility test** (unit test: same `post_id` always produces the same shift; without JITTER_SECRET, cannot derive `actual_location`)
    - **`renderDistance` test matrix** (4.5km fuzz+floor+round = "5km"; 7.4km = "7km"; 7.6km = "8km")
    - **Backup `age` decrypt + restore reconciliation test** (dump decrypt + apply deletion log + verify no tombstoned resurrected) — automated in CI and as a monthly staging job (#534); run it once against production before launch
    - **Age gate tests**: DOB <18 rejected, DOB exactly 18 years old accepted, DOB change attempts blocked, DB CHECK constraint rejects direct insert of under-18 DOB
@@ -494,7 +494,7 @@ Go live on **Play Store** (Android-first, 2026-10-03); the App Store release fol
 | Token revocation latency max 5 minutes (cache TTL) | Matches industry norm, not destructive in window |
 | Banned user can read chat for max 1 hour (Supabase JWT TTL) | Write rejected instantly via REST, read is non-destructive |
 | Shadow ban leak surfaces multi-device | Sophisticated adversary will detect in 24-48 hours. Friction + time buy, not invisible shield. |
-| Coordinate jitter precision loss (~500m) | Acceptable for social app, 5km floor dominant anyway |
+| Coordinate jitter precision loss (~500m, at most 750m at a known place) | Acceptable for social app, 5km floor dominant anyway |
 | Referral activity gate false negative edge case | Manual grant path supported, acceptable vs abuse prevention ROI |
 | Chat messages retained after sender tombstone | UX continuity for other participant > strict cascade, PII already nulled via tombstone |
 | No account linking (Google + Apple = 2 accounts) | MVP simplicity + identifier ban stickiness; re-evaluate post-MVP if user volume |
@@ -597,7 +597,7 @@ Lock the MAU threshold for migrating to Supabase Third-Party Auth. Default: 10k 
 
 ### 20. JITTER_SECRET Rotation Strategy
 
-Long-lived secret by design. Rotation requires re-fuzzing the entire posts table (Cloud Run Jobs batch). Trigger rotation only if compromise is detected. Document the incident runbook in Pre-Phase 1.
+Long-lived secret by design. Rotation requires re-fuzzing the entire posts table (Cloud Run Jobs batch), per author from the oldest post to the newest, so that posts from one place keep sharing a shown position (`05-Implementation.md` § Jitter Generation). Trigger rotation only if compromise is detected. Document the incident runbook in Pre-Phase 1.
 
 ### 21. Redis Streams vs Self-Hosted Redis Post-Scale
 

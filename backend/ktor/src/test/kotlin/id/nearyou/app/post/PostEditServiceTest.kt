@@ -153,7 +153,7 @@ class PostEditServiceTest : StringSpec({
                 ps.setObject(1, id)
                 ps.setObject(2, authorId)
                 ps.setString(3, content)
-                ps.setDouble(4, 106.8)
+                ps.setDouble(4, 106.802)
                 ps.setDouble(5, -6.2)
                 ps.setDouble(6, 106.8)
                 ps.setDouble(7, -6.2)
@@ -165,12 +165,12 @@ class PostEditServiceTest : StringSpec({
         return id
     }
 
-    data class PostState(val content: String, val updatedAt: java.time.Instant?, val actualLocationWkt: String)
+    data class PostState(val content: String, val updatedAt: java.time.Instant?, val locationsWkt: String)
 
     fun postState(id: UUID): PostState =
         dataSource.connection.use { conn ->
             conn.prepareStatement(
-                "SELECT content, updated_at, ST_AsText(actual_location) AS loc FROM posts WHERE id = ?",
+                "SELECT content, updated_at, ST_AsText(actual_location) || ST_AsText(display_location) AS loc FROM posts WHERE id = ?",
             ).use { ps ->
                 ps.setObject(1, id)
                 ps.executeQuery().use { rs ->
@@ -241,7 +241,7 @@ class PostEditServiceTest : StringSpec({
             after.content shouldBe "after edit"
             (after.updatedAt != null) shouldBe true
             // Location is unchanged by the content edit.
-            after.actualLocationWkt shouldBe before.actualLocationWkt
+            after.locationsWkt shouldBe before.locationsWkt
         } finally {
             cleanup(author)
         }

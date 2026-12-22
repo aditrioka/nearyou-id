@@ -47,6 +47,12 @@ data class PostEditEligibility(
     val softDeleted: Boolean,
 )
 
+/** A stored `display_location`. */
+data class ShownPosition(
+    val lat: Double,
+    val lng: Double,
+)
+
 interface PostRepository {
     /**
      * Insert a new `posts` row inside the caller's transaction. Returns the
@@ -57,6 +63,19 @@ interface PostRepository {
         conn: Connection,
         row: NewPostRow,
     ): UUID
+
+    /**
+     * The oldest `display_location` among the author's stored posts that is at most [withinMeters] from the given
+     * position, or `null`. Deleted and hidden posts count (`coordinate-jitter` § "Posts by one author from one place
+     * share a shown position"). Throws `java.sql.SQLException` on failure and after 5 seconds.
+     */
+    fun findPlacePosition(
+        conn: Connection,
+        authorId: UUID,
+        lat: Double,
+        lng: Double,
+        withinMeters: Double,
+    ): ShownPosition?
 
     /**
      * Select-for-edit: locks the author's own, in-window, non-deleted post row
