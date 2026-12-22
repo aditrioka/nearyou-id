@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The `mobile-referral` capability is the mobile app's referral surface: a parameterless `ReferralRoute` mapping to a `ReferralScreen` + `ReferralViewModel` that displays the user's shareable invite code with a copy-to-clipboard action, the "X dari 5" progress toward the 5-referral inviter reward plus a distinct reward-unlocked state, and explanatory reward copy — reached from a Settings "Undang teman" entry row. It is open to all tiers (no Premium gate; `docs/01-Business.md` § Referral System makes participation universal — the rewards are Premium grants, but sharing and progress are not gated), backed by a `ReferralApiClient` + `ReferralRepository` data layer over the `referral-read` endpoint, with all copy sourced from `:shared:resources`. The v1 sharing affordance is copy-to-clipboard; a native system share-sheet is an explicit deferred requirement tracked by a follow-up issue. It exists to give users a way to find, copy, and track their referral code so the open-signup virality + Premium-grant loop has a usable mobile entry point.
+The `mobile-referral` capability is the mobile app's referral surface: a parameterless `ReferralRoute` mapping to a `ReferralScreen` + `ReferralViewModel` that displays the user's shareable invite code with a copy-to-clipboard action and a share action, the "X dari 5" progress toward the 5-referral inviter reward plus a distinct reward-unlocked state, and explanatory reward copy — reached from a Settings "Undang teman" entry row. It is open to all tiers (no Premium gate; `docs/01-Business.md` § Referral System makes participation universal — the rewards are Premium grants, but sharing and progress are not gated), backed by a `ReferralApiClient` + `ReferralRepository` data layer over the `referral-read` endpoint, with all copy sourced from `:shared:resources`. The code can be copied to the clipboard or sent as a short invitation text through the phone's own share menu. It exists to give users a way to find, copy, and track their referral code so the open-signup virality + Premium-grant loop has a usable mobile entry point.
 
 ## Requirements
 ### Requirement: ReferralRoute is a parameterless NavKey on the serializable back stack
@@ -90,11 +90,51 @@ The referral surface SHALL NOT be Premium-gated: `ReferralRoute` SHALL carry no 
 - **WHEN** they tap "Undang teman" in Settings
 - **THEN** they land on `ReferralScreen` showing their code and progress AND no paywall/upsell is shown AND no navigation to the paywall occurs
 
-### Requirement: Native share-sheet is deferred to a follow-up
+### Requirement: ReferralScreen shares the invite code through the system share menu
 
-A native system share-sheet (Android `Intent.ACTION_SEND` / iOS `UIActivityViewController`, requiring an `expect/actual` platform glue) is **explicitly out of scope** for this change (a `docs/12-Integration-Contracts.md` §3 deferred layer). The v1 sharing affordance SHALL be copy-to-clipboard only. This deferral is tracked by `follow-up` issue [#434](https://github.com/aditrioka/nearyou-id/issues/434). A future change MAY add the share-sheet by MODIFYING this requirement.
+In the loaded state, `ReferralScreen` SHALL show a "Bagikan" action next to the copy action, labelled via a `:shared:resources` string. One tap SHALL open the platform's own share menu once, with the text of the `:shared:resources` string `referral_share_message` with the user's invite code filled in. While the code is loading or failed to load, the action SHALL NOT be shown and nothing SHALL be shared. The copy action stays available beside it.
 
-#### Scenario: v1 ships copy-to-clipboard and no native share-sheet
-- **WHEN** inspecting the referral surface in this change
-- **THEN** the only sharing affordance is the copy-to-clipboard action AND no native share-sheet `expect/actual` is introduced AND `follow-up` issue [#434](https://github.com/aditrioka/nearyou-id/issues/434) tracks the deferred share-sheet
+The shared text SHALL contain the invite code and SHALL say that it is entered at sign-up. It SHALL NOT promise a reward, because the reward depends on conditions the sender cannot see (`docs/01-Business.md` § Referral System), and it SHALL NOT contain a link while no public store page or website exists.
+
+The share menu SHALL be opened through a commonMain `TextSharer` interface with one implementation per platform, bound in each platform's Koin module (`docs/11-Engineering-Standards.md` § 2.5):
+- Android: `Intent.ACTION_SEND` with type `text/plain`, through the system chooser.
+- iOS: `UIActivityViewController`, with a popover anchor set before it is presented whenever it has a popover controller, so it opens on an iPad.
+
+Like the rest of the surface, the action SHALL be available to all tiers.
+
+#### Scenario: One tap shares the invitation once
+- **GIVEN** a loaded `ReferralScreen` with `inviteCode = "a3f7k2mq"` and a fake `TextSharer`
+- **WHEN** "Bagikan" is tapped once
+- **THEN** the sharer receives exactly one call, with the text "Yuk, gabung di NearYouID! Masukkan kode undanganku saat mendaftar: a3f7k2mq"
+
+#### Scenario: Nothing can be shared before the code is loaded
+- **GIVEN** a `ReferralScreen` whose referral state is loading, or failed to load
+- **WHEN** the screen is composed
+- **THEN** no "Bagikan" action is shown AND the sharer receives no call
+
+#### Scenario: The shared text promises no reward and has no link
+- **WHEN** inspecting the text passed to the sharer
+- **THEN** it contains neither "Premium" nor "http"
+
+#### Scenario: Android opens the system chooser with plain text
+- **GIVEN** a foreground Activity
+- **WHEN** the Android `TextSharer` shares a text
+- **THEN** that Activity starts exactly one `ACTION_CHOOSER` intent wrapping an `ACTION_SEND` intent of type `text/plain` whose `EXTRA_TEXT` is the text
+
+#### Scenario: Android without a foreground Activity does nothing
+- **GIVEN** no Activity in the foreground
+- **WHEN** the Android `TextSharer` shares a text
+- **THEN** no intent is started AND no exception is thrown
+
+#### Scenario: The iOS popover is anchored to the presenting view
+- **WHEN** the iOS anchoring function is applied to a popover controller and a presenting view
+- **THEN** the popover's source view is the presenting view AND it allows no arrow
+
+#### Scenario: The iOS sharer anchors before it presents
+- **WHEN** inspecting the source of the iOS `TextSharer`
+- **THEN** it applies the anchoring function to the share menu's popover controller before it presents the share menu
+
+#### Scenario: The sharer resolves from the app's own Koin graph
+- **WHEN** the app's Koin graph is started on Android and on iOS
+- **THEN** `TextSharer` resolves to that platform's implementation
 
