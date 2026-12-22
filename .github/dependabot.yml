@@ -34,8 +34,8 @@ updates:
 
       # Ktor stays on 3.4.x: Ktor 3.5.0 (KTOR-9546) makes the OTel-instrumented
       # client hang on every outbound call, which twice failed the staging startup
-      # probe (#220). Move to 3.5+ only together with an OTel instrumentation
-      # release that carries the fix (libs.versions.toml Ktor note).
+      # probe (#220). Our OTel instrumentation carries the fix since 2026-12-22, so
+      # 3.5+ can move in its own PR with a staging check (libs.versions.toml Ktor note).
       - dependency-name: "io.ktor*"
         versions: [">= 3.5.0"]
 
@@ -87,11 +87,12 @@ updates:
         update-types: ["version-update:semver-minor"]
       - dependency-name: "androidx.datastore:*"
         update-types: ["version-update:semver-minor"]
-      # Gradle 9.6 removed an internal API that AGP 8.x applies through
-      # (`agp_8x_incompatible`; #646 failed lint + test on 9.9.3). The wrapper
-      # moves past 9.5 only with the AGP 9 migration.
+      # Gradle 9.2 is the last line tested with our AGP 8.11 (9.3 starts at AGP
+      # 8.13), and Kotlin 2.3.21 is fully supported up to 9.3.0. Gradle 9.6 breaks
+      # AGP 8.x outright (`agp_8x_incompatible`; #646 failed lint + test on 9.9.3).
+      # The wrapper moves past 9.2 only with the AGP migration.
       - dependency-name: "gradle-wrapper"
-        versions: [">= 9.6"]
+        versions: [">= 9.3"]
 
   # Third-party actions are pinned to full commit SHAs with a `# vX.Y.Z`
   # comment; Dependabot bumps the SHA and the comment together.

@@ -1,5 +1,8 @@
 package id.nearyou.app.infra.remoteconfig
 
+import com.google.auth.oauth2.AccessToken
+import com.google.auth.oauth2.GoogleCredentials
+import com.sun.net.httpserver.HttpServer
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
@@ -7,13 +10,16 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.net.InetSocketAddress
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Tests for [FirebaseRemoteConfigServerPublisher]. The REST round-trip is
  * replaced with an in-memory [ServerTemplateTransport] fake (mirrors the read
  * side's [ConfigSource] substitution in [RemoteConfigClientTest]) so tests need
- * no real Firebase project — the production binding [HttpServerTemplateTransport]
- * is exercised at staging deploy time via the smoke step.
+ * no real Firebase project. The production binding [HttpServerTemplateTransport] is
+ * covered here only for its access-token check; its real round-trip is exercised at
+ * staging deploy time via the smoke step.
  */
 class RemoteConfigPublisherTest : StringSpec({
 
@@ -119,6 +125,42 @@ class RemoteConfigPublisherTest : StringSpec({
         ((root["version"] as JsonObject)["versionNumber"] as JsonPrimitive).content shouldBe "42"
     }
 
+    "a missing or empty access token fails the publish and sends no request" {
+        val sentAuthorization = CopyOnWriteArrayList<String?>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            sentAuthorization += exchange.requestHeaders.getFirst("Authorization")
+            exchange.sendResponseHeaders(403, -1)
+            exchange.close()
+        }
+        server.start()
+        try {
+            fun publisherWithToken(token: AccessToken?) =
+                FirebaseRemoteConfigServerPublisher(
+                    HttpServerTemplateTransport(
+                        credentials = FixedTokenCredentials(token),
+                        projectId = "test-project",
+                        baseUrl = "http://127.0.0.1:${server.address.port}",
+                    ),
+                )
+
+            listOf(null, AccessToken("", null)).forEach { token ->
+                val publisher = publisherWithToken(token)
+                publisher.publishServerParameter("search_enabled", "true", expectedEtag = "etag-1") shouldBe
+                    PublishResult.Failed("get:IllegalStateException")
+                publisher.fetchServerTemplate(setOf("search_enabled")).shouldBeNull()
+            }
+            sentAuthorization shouldBe emptyList()
+
+            // Control: with a token the same setup does reach the server.
+            publisherWithToken(AccessToken("fake-token", null))
+                .publishServerParameter("search_enabled", "true", expectedEtag = "etag-1") shouldBe PublishResult.WriteUnavailable
+            sentAuthorization shouldBe listOf("Bearer fake-token")
+        } finally {
+            server.stop(0)
+        }
+    }
+
     "NoOpRemoteConfigPublisher is unconfigured, fetches nothing, and writes are unavailable" {
         NoOpRemoteConfigPublisher.isConfigured() shouldBe false
         NoOpRemoteConfigPublisher.fetchServerTemplate(setOf("search_enabled")).shouldBeNull()
@@ -139,6 +181,11 @@ private fun valueOf(
 
 private fun publisherWith(getResponse: TemplateHttpResponse): FirebaseRemoteConfigServerPublisher =
     FirebaseRemoteConfigServerPublisher(FakeTransport(getResponse))
+
+/** Credentials whose refresh leaves [token] as it is. */
+private class FixedTokenCredentials(token: AccessToken?) : GoogleCredentials(newBuilder().setAccessToken(token)) {
+    override fun refreshIfExpired() = Unit
+}
 
 private class FakeTransport(
     private val getResponse: TemplateHttpResponse,
