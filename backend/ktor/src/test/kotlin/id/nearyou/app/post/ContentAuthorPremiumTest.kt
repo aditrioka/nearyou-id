@@ -2,6 +2,7 @@ package id.nearyou.app.post
 
 import id.nearyou.app.TestDb
 import id.nearyou.app.admin.postedits.PostEditsTestSupport
+import id.nearyou.app.auth.configureGuestJwt
 import id.nearyou.app.auth.configureUserJwt
 import id.nearyou.app.auth.jwt.JwtIssuer
 import id.nearyou.app.auth.jwt.RsaKeyLoader
@@ -11,6 +12,8 @@ import id.nearyou.app.config.StubRemoteConfig
 import id.nearyou.app.engagement.ReplyService
 import id.nearyou.app.engagement.replyRoutes
 import id.nearyou.app.guard.ContentLengthGuard
+import id.nearyou.app.guest.GuestTimelineService
+import id.nearyou.app.guest.guestTimelineRoutes
 import id.nearyou.app.image.imageDeliveryUrls
 import id.nearyou.app.infra.redis.NoOpRateLimiter
 import id.nearyou.app.infra.repo.JdbcModerationQueueRepository
@@ -18,6 +21,7 @@ import id.nearyou.app.infra.repo.JdbcNotificationRepository
 import id.nearyou.app.infra.repo.JdbcPostReplyRepository
 import id.nearyou.app.infra.repo.JdbcPostsFollowingRepository
 import id.nearyou.app.infra.repo.JdbcPostsGlobalRepository
+import id.nearyou.app.infra.repo.JdbcPostsGuestRepository
 import id.nearyou.app.infra.repo.JdbcPostsTimelineRepository
 import id.nearyou.app.infra.repo.JdbcProfilePostsRepository
 import id.nearyou.app.infra.repo.JdbcSearchRepository
@@ -164,6 +168,7 @@ class ContentAuthorPremiumTest : StringSpec({
                 install(ContentNegotiation) { json(AppJson) }
                 install(Authentication) {
                     configureUserJwt(keys, JdbcUserRepository(dataSource), Instant::now)
+                    configureGuestJwt(keys)
                 }
                 timelineRoutes(NearbyTimelineService(JdbcPostsTimelineRepository(dataSource)), limiter, imageUrls)
                 followingTimelineRoutes(FollowingTimelineService(JdbcPostsFollowingRepository(dataSource)), limiter, imageUrls)
@@ -172,6 +177,7 @@ class ContentAuthorPremiumTest : StringSpec({
                 singlePostRoutes(PostReadService(JdbcSinglePostRepository(dataSource)))
                 replyRoutes(replies, ContentLengthGuard(mapOf("reply.content" to 280)))
                 searchRoutes(SearchService(JdbcSearchRepository(dataSource), SearchRateLimiter(NoOpRateLimiter()), StubRemoteConfig()))
+                guestTimelineRoutes(GuestTimelineService(JdbcPostsGuestRepository(dataSource)), limiter)
                 userProfileRoutes(UserProfileService(JdbcUserProfileReader(dataSource)))
             }
             block()
@@ -261,6 +267,7 @@ class ContentAuthorPremiumTest : StringSpec({
                     "Following" to read("/api/v1/timeline/following", token),
                     "Global" to read("/api/v1/timeline/global", token),
                     "liked list" to read("/api/v1/user/liked-posts", token),
+                    "guest feed" to read("/api/v1/guest/timeline/global", "Guest ${issuer.issueGuestToken()}"),
                 )
             val search = read("/api/v1/search?q=$word", token)
             val replyList = read("/api/v1/posts/$thread/replies", token)
