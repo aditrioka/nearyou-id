@@ -45,7 +45,7 @@ The screen resolves it with `koinInject` and calls it in the button's `onClick`,
 
 **Android.** `Intent(ACTION_SEND)`, type `text/plain`, `EXTRA_TEXT`, wrapped in `Intent.createChooser(…, null)` and started from the foreground Activity in the existing `CurrentActivityHolder`. Starting from the Activity keeps the menu in the app's own task, so Back returns to the referral screen. The holder is empty only while the app is paused, and then there is no tap to handle. The chooser also handles a phone with no app that accepts text: it shows its own message, so no `ActivityNotFoundException` can reach us.
 
-**iOS.** `UIActivityViewController` with the text, presented from the top view controller. On an iPad it is shown as a popover, and UIKit throws if the popover has no anchor. So the sharer sets `sourceView` to the presenting view, `sourceRect` to that view's bounds, and no arrow. That puts the menu in the middle of the screen. Anchoring to the exact button would need the button's window position from Compose, which buys nothing here.
+**iOS.** `UIActivityViewController` with the text, presented from the top view controller. On an iPad it is shown as a popover, and UIKit throws if the popover has no anchor. So the sharer sets `sourceView` to the presenting view and allows no arrow. `sourceRect` stays unset: since iOS 13.2 the popover then follows the source view, also after a rotation or in Split View (`UIPopoverPresentationController.h`; our minimum is iOS 16). Where exactly the menu lands is seen on an iPad only. Anchoring to the button itself would need its window position from Compose, which buys nothing here.
 
 `GoogleSignInClient` and `IosImagePicker` each hold an identical private `topViewController()`. It becomes one `internal` function in `iosMain`, used by all three. The copy in `:infra:admob` stays: it is another module, and it differs.
 
@@ -62,7 +62,9 @@ Alternative for the operator: append "Kalau kamu aktif, kamu bisa dapat 1 minggu
 
 ### D4 — Two buttons side by side, "Bagikan" filled
 
-"Salin kode" becomes an `OutlinedButton` and "Bagikan" is the filled `Button`, equal widths, with "Bagikan" on the right. Two filled buttons next to each other would have equal weight, and sharing is what the screen is for: its explainer starts with "Bagikan kode undanganmu". The row is a `FlowRow` with weighted children, already used in `ProfileHeader`, so the buttons go on separate lines when large text no longer fits instead of breaking a word.
+"Salin kode" becomes an `OutlinedButton` and "Bagikan" is the filled `Button`, equal widths, with "Bagikan" on the right. Two filled buttons next to each other would have equal weight, and sharing is what the screen is for: its explainer starts with "Bagikan kode undanganmu". The row is a `FlowRow` (the component `ProfileHeader` uses for its actions) with equally weighted buttons, so they go on separate lines when large text no longer fits instead of breaking a word. Between the two, on a narrow phone, "Salin kode" can take two lines beside a one-line "Bagikan"; the device check looks at that size and at the largest one.
+
+Alternative: two full-width buttons, one under the other. It avoids the uneven middle size but pushes the progress down and is not what was asked ("next to").
 
 The buttons exist only in the loaded state, so while the code is loading or failed there is nothing to tap.
 
@@ -72,9 +74,10 @@ The buttons exist only in the loaded state, so while the code is loading or fail
 - State: unchanged. `ReferralViewModel` keeps its single `StateFlow` (`docs/11` § 2.2).
 - UI: M3 components, theme tokens, copy from `:shared:resources`, mockup frame 20 updated in the same PR (`docs/11` § 2.8).
 - No new library, no Pattern Registry entry, no deviation.
+- `docs/11` § 5 skips the iOS simulator for each change during the staging push. This change runs one anyway, because its task asks for it: the iOS half is new platform UI that no unit test can show.
 
 ## Risks / Trade-offs
 
-- [The iPad popover is the one path a normal iPhone check cannot show] → a unit test checks that the anchor is set; the device check uses an iPad simulator if one is available, otherwise the PR says it was not run.
-- [A fast double tap can open two share menus on Android, because the app is paused only after the first one starts] → accepted. Back closes them one by one, and nothing is sent without a choice in the menu.
+- [The iPad popover is the one path an iPhone cannot show: there `UIActivityViewController` has no popover controller] → a unit test checks the anchoring function, a source pin checks that `IosTextSharer` calls it before presenting, and an iPad simulator run is asked for. Without that run the PR says so.
+- [A fast double tap could open two share menus: on Android the app is paused only after the first one starts, on iOS the second tap would present from the first menu] → accepted. They close one by one, and nothing is sent without a choice in the menu. The device check tries it on both.
 - [Some apps ignore or rewrite shared text] → accepted; "Salin kode" stays for that.

@@ -13,7 +13,7 @@ The shared text SHALL contain the invite code and SHALL say that it is entered a
 
 The share menu SHALL be opened through a commonMain `TextSharer` interface with one implementation per platform, bound in each platform's Koin module (`docs/11-Engineering-Standards.md` § 2.5):
 - Android: `Intent.ACTION_SEND` with type `text/plain`, through the system chooser.
-- iOS: `UIActivityViewController`, with a popover anchor set whenever the sheet has a popover controller, so it opens on an iPad.
+- iOS: `UIActivityViewController`, with a popover anchor set before it is presented whenever it has a popover controller, so it opens on an iPad.
 
 Like the rest of the surface, the action SHALL be available to all tiers.
 
@@ -41,9 +41,13 @@ Like the rest of the surface, the action SHALL be available to all tiers.
 - **WHEN** the Android `TextSharer` shares a text
 - **THEN** no intent is started AND no exception is thrown
 
-#### Scenario: The iOS share menu has an anchor when it is a popover
-- **WHEN** the iOS `TextSharer` builds its share menu for a presenting view and the menu has a popover controller (an iPad)
-- **THEN** the popover's source view is the presenting view AND its source rectangle is that view's bounds
+#### Scenario: The iOS popover is anchored to the presenting view
+- **WHEN** the iOS anchoring function is applied to a popover controller and a presenting view
+- **THEN** the popover's source view is the presenting view AND it allows no arrow
+
+#### Scenario: The iOS sharer anchors before it presents
+- **WHEN** inspecting the source of the iOS `TextSharer`
+- **THEN** it applies the anchoring function to the share menu's popover controller before it presents the share menu
 
 #### Scenario: The sharer resolves from the app's own Koin graph
 - **WHEN** the app's Koin graph is started on Android and on iOS
