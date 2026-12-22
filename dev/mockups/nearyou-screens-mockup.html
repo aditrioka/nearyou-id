@@ -493,6 +493,8 @@
   .ref .r-label { font-size:14px; line-height:20px; font-weight:500; margin-top:24px; }
   .ref .r-code { margin-top:8px; background:var(--surface-variant); border-radius:12px;
     padding:20px 16px; text-align:center; font-size:24px; line-height:32px; }
+  .ref .r-actions { display:flex; gap:8px; margin-top:12px; }
+  .ref .r-actions .btn { flex:1; }
   .ref .r-count { font-size:24px; line-height:32px; margin-top:4px; }
   .ref .r-reward { margin-top:16px; background:var(--primary-container); color:var(--on-primary-container);
     border-radius:12px; padding:16px; font-size:14px; line-height:20px; }
@@ -1919,7 +1921,10 @@
         <div class="r-body">Bagikan kode undanganmu. Setiap teman yang mendaftar dan aktif mendapat 1 minggu Premium — kamu juga dapat 1 minggu Premium saat referral ke-5 berhasil.</div>
         <div class="r-label">Kode undanganmu</div>
         <div class="r-code">k7m2qx9p</div>
-        <span class="btn filled" style="width:100%; margin-top:12px;">Salin kode</span>
+        <div class="r-actions">
+          <span class="btn outline">Salin kode</span>
+          <span class="btn filled">Bagikan</span>
+        </div>
         <div class="r-label" style="margin-top:28px;">Referral berhasil</div>
         <div class="r-count">5 dari 5</div>
         <div class="r-reward">Hadiah inviter sudah kamu klaim. Terima kasih sudah mengajak teman!</div>
@@ -1932,14 +1937,15 @@
       <p>Sub-layar Pengaturan › LAINNYA › “Undang teman” (baris entrinya kini digambar di frame 16)
         dengan pola <i>ConsentSettingsScreen</i> / <i>BlockedUsersScreen</i>: <i>SettingsTopBar</i> + kolom
         scroll padding 24/16. Copy persis strings.xml shipped (<i>referral_title/explainer/code_heading/
-        copy_action/progress_heading/progress/reward_unlocked</i>, snackbar <i>referral_code_copied</i>)
-        · kode undangan di Surface <code>surfaceVariant</code> (shapes.medium, headlineSmall) · M3 Button
-        “Salin kode” → clipboard + Snackbar · progres “X dari 5” (docs/01 § Referral System: 1 minggu
+        copy_action/share_action/progress_heading/progress/reward_unlocked</i>, snackbar <i>referral_code_copied</i>)
+        · kode undangan di Surface <code>surfaceVariant</code> (shapes.medium, headlineSmall) · M3 OutlinedButton
+        “Salin kode” → clipboard + Snackbar, M3 Button “Bagikan” → menu berbagi bawaan ponsel dengan teks
+        <i>referral_share_message</i> (tanpa janji hadiah, tanpa tautan) · progres “X dari 5” (docs/01 § Referral System: 1 minggu
         Premium untuk teman, hadiah inviter di referral ke-5) · kartu <code>primaryContainer</code> hanya
         saat <code>inviterRewardClaimed</code>; sebelum itu progres saja (mis. “3 dari 5”). Loading =
         “Sedang memuat…”, error = pesan generik + “Coba lagi”. Terbuka untuk semua tier — tanpa
         paywall/upsell (spec <code>mobile-referral</code>). Kode sintetis.</p>
-      <span class="tag ada">Sudah ada di app — mobile-referral (#426)</span>
+      <span class="tag ada">Sudah ada di app — mobile-referral (#426), Bagikan (#434)</span>
     </div>
   </article>
 
