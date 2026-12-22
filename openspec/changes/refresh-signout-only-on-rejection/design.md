@@ -117,6 +117,10 @@ A logout and a sign-in write the token store without waiting for a refresh in fl
 
 A small gap stays between that read and the write. Closing it needs the logout and the sign-in to take the refresher's lock, which is a larger change for a window of milliseconds.
 
+The platform stores answer `null` both for "no pair" and for "cannot be read just now". Taking the second for a logout would drop a rotated pair, and the next refresh would replay a used token. So a `null` is read once more, here and at the start of a refresh.
+
+One rare case stays, and it was worse before: the user logs out during a slow refresh, signs in again before it ends, and the first request of the new session still carries the old access token that Ktor cached. Ktor gives that request its original `401`, so the screen shows the "session expired" placeholder although the new session is valid. The new pair is kept, and a restart of the app shows the feed. Until now the old answer ended or replaced the new session.
+
 ## Standards conformance
 
 Builds on docs/11 §2.6 (one shared `HttpClient`, single-flight refresh, session invalidation only in `auth/TokenRefresher.kt`). It reuses the existing `BackendErrorBody`. No new pattern. docs/11 §2.6 registers the refresh retry as an exception "in transit or with a `5xx`"; that wording is widened in this change. State holders and navigation are untouched.

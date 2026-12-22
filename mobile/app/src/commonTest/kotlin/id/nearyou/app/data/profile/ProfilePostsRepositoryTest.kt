@@ -144,7 +144,7 @@ class ProfilePostsRepositoryTest {
     fun `a terminal 401 maps to SessionExpired`() =
         runTest {
             // A token is present so the Auth plugin attempts a refresh; both the read AND the refresh answer
-            // 401 → terminal 401.
+            // our server's 401 → terminal 401.
             val repo = repository(tokenStore = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", 1L))) { respondSessionRefused() }
             assertEquals(ProfilePostsOutcome.SessionExpired, repo.loadUserPosts("u1", null))
         }

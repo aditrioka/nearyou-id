@@ -130,7 +130,7 @@ class NearbyTimelineRepositoryTest {
     fun `terminal 401 maps to SessionExpired never NetworkError`() =
         runTest {
             // A token is present so the Auth plugin attempts a refresh; both the fetch AND the refresh
-            // POST return 401 → terminal 401 → SessionExpired (NOT NetworkError, NOT Error).
+            // POST return our server's 401 → terminal 401 → SessionExpired (NOT NetworkError, NOT Error).
             val store = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", 1L))
             val repo = repository(tokenStore = store) { respondSessionRefused() }
 

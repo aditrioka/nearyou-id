@@ -382,7 +382,9 @@ class SignInFlowTest : StringSpec({
 
                 response.status shouldBe refusal.status
                 response.contentType()?.withoutParameters() shouldBe ContentType.Application.Json
-                val code = Json.parseToJsonElement(response.bodyAsText()).jsonObject["error"]!!.jsonObject["code"]!!.jsonPrimitive
+                val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+                body.keys shouldBe setOf("error") // no token leaves with a refusal
+                val code = body["error"]!!.jsonObject["code"]!!.jsonPrimitive
                 code.isString shouldBe true
                 code.content shouldBe refusal.code
             }
@@ -415,12 +417,13 @@ class SignInFlowTest : StringSpec({
                 }.body()
 
             val response =
-                client.post("/api/v1/auth/refresh") {
+                jsonClient.post("/api/v1/auth/refresh") {
                     contentType(ContentType.Application.Json)
                     setBody("""{"refresh_token":"${signin.refreshToken}"}""")
                 }
 
             response.status shouldBe HttpStatusCode.OK
+            response.body<TokenPairResponse>().refreshToken shouldNotBe signin.refreshToken
         }
     }
 

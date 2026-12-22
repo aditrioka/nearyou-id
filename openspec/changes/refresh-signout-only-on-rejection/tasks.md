@@ -4,7 +4,7 @@
 - [ ] 1.2 `TokenRefresher.postRefresh`: return the decoded token pair or "refused"; `429` throws `RefreshRateLimitedException` as today; everything else, a `2xx` that is not a token pair included, throws an `IOException` with the HTTP status only and no decoding error as its cause (design D2, D3), so the existing single retry and the existing "keep the pair" path apply
 - [ ] 1.3 `terminalUnauthorizedGuard` in `HttpClientFactory.kt`: a `401` on the retried request that is not our server's refusal throws an `IOException` instead of ending the session, and `HttpRequestRetry` does not rerun a `GET` on that exception (design D4)
 - [ ] 1.4 KDoc and comments in both files that say "any other non-success" or "rejected refresh" name the new rule
-- [ ] 1.5 `TokenRefresher.performRefresh`: drop the answer when the store no longer holds the refresh token that was sent (design D6)
+- [ ] 1.5 `TokenRefresher.performRefresh`: drop the answer when the store no longer holds the refresh token that was sent, and read a `null` once more (design D6)
 
 ## 2. Mobile tests
 
@@ -18,13 +18,14 @@
 - [ ] 2.8 `ProactiveTokenRefreshTriggerTest` (proactive path): HTML `403` → pair kept, and the next resume refreshes again; the rejection test answers with the server's error body
 - [ ] 2.9 `SettingsLogoutViewModelTest`: access token rejected and every refresh an HTML `403` → "Keluar" still clears the store and raises `loggedOut`, with two refresh `POST`s and exactly one clear (today one `POST` and two clears, so the test fails without the change)
 - [ ] 2.10 Terminal-`401` stubs send our server's error body instead of an empty one, for the refresh and for the retried request: `NearbyTimelineRepositoryTest`, `FollowingTimelineRepositoryTest`, `GlobalTimelineRepositoryTest`, `SearchRepositoryTest` (three tests; the suggestion test also asserts that the store is empty, because `Unavailable` alone is also the network-error outcome), `UsernameRepositoryTest`, `ProfilePostsRepositoryTest`, `AppealRepositoryTest`, `AppealScreenTest`, `FollowingTimelineScreenTest`; grep `androidUnitTest`, `iosTest` and `androidInstrumentedTest` for more
-- [ ] 2.11 `TokenRefresherTest`: a logout during the `POST`, then a `200` → the store stays empty; a new sign-in during the `POST`, then a refusal → the new pair is kept, no invalidation
+- [ ] 2.11 `TokenRefresherTest`: a logout during the `POST`, then a `200` → the store stays empty; a new sign-in during the `POST`, then a refusal → the new pair is kept, no invalidation; a store that answers `null` once, at the start or after the `POST` → the rotated pair is written
 
 ## 3. Backend: pin the contract
 
 - [ ] 3.1 `SignInFlowTest`: each refusal (unknown, revoked and expired token; replay after the overlap; soft-deleted owner; owner gone; banned owner; suspended owner) → its status, `application/json`, and `error.code` as a JSON string (`isString`)
 - [ ] 3.2 `SignInFlowTest`: an unreadable refresh body → `400 invalid_request`; the raw body `{"refresh_token":"…"}` → `200`
 - [ ] 3.3 `AuthRoutes.kt`: a comment on the refresh handler that a `401`/`403` with our body ends the session in every installed app, with the name of the requirement
+- [ ] 3.4 `AuthMiddlewareTest`: the stale `token_version` `401` on an authenticated route is `application/json` with `error.code` as a JSON string (design D4 reads it)
 
 ## 4. Docs
 

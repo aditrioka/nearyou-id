@@ -157,7 +157,7 @@ class TokenRefresher(
     }
 
     private suspend fun performRefresh(client: HttpClient): TokenPair? {
-        val refreshToken = tokenStore.read()?.refreshToken
+        val refreshToken = storedRefreshToken()
         if (refreshToken == null) {
             sessionInvalidator.invalidate()
             return null
@@ -177,7 +177,7 @@ class TokenRefresher(
             }
         // A logout or a new sign-in replaced the pair while the POST ran (neither takes [mutex]). The answer is about a
         // session that is gone: writing its tokens would sign the user back in, and a refusal would end the new session.
-        if (tokenStore.read()?.refreshToken != refreshToken) return null
+        if (storedRefreshToken() != refreshToken) return null
         if (body == null) {
             // Our server refused the token (terminal) → clear the store + signal the re-route.
             sessionInvalidator.invalidate()
@@ -192,6 +192,12 @@ class TokenRefresher(
         tokenStore.write(tokens)
         return tokens
     }
+
+    /**
+     * Read twice on `null`, because the platform stores also answer `null` when the Keystore or Keychain cannot be read
+     * just now. Taking that for a logout would delete a good pair, or drop a rotated one, which ends in reuse detection.
+     */
+    private suspend fun storedRefreshToken(): String? = (tokenStore.read() ?: tokenStore.read())?.refreshToken
 
     /** One round-trip: the new tokens, or `null` when our server refused the token. Every other answer throws. */
     private suspend fun postRefresh(

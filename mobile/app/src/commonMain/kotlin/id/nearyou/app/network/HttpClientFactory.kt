@@ -250,8 +250,9 @@ object HttpClientFactory {
  * session is kept and the request fails as a network error (#677). Returning that `401` instead would strand the
  * screen on its "session expired" placeholder, because every repository reads a returned `401` as terminal.
  *
- * A `401` Auth returns without a retry is a refused refresh, which [TokenRefresher] has already invalidated; the
- * refresh POST carries no bearer header; a signed-out request carries none either.
+ * A `401` Auth returns without a retry is a refused refresh, which [TokenRefresher] has already invalidated, or one
+ * whose answer it dropped because the session was replaced meanwhile. The refresh POST carries no bearer header; a
+ * signed-out request carries none either.
  */
 private fun terminalUnauthorizedGuard(tokenRefresher: TokenRefresher) =
     createClientPlugin("TerminalUnauthorized") {

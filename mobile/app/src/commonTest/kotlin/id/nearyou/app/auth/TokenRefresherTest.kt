@@ -406,6 +406,26 @@ class TokenRefresherTest {
             assertEquals(0, store.clearCount)
         }
 
+    // The platform stores answer null for "cannot be read just now" too (Keystore, Keychain). That is not a logout.
+    @Test
+    fun storeThatCannotBeReadOnce_isNotALogout() =
+        runTest {
+            listOf(1, 2).forEach { failingRead ->
+                val delegate = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", PAST_EPOCH))
+                var reads = 0
+                val store =
+                    object : TokenStore by delegate {
+                        override suspend fun read(): TokenPair? = if (++reads == failingRead) null else delegate.read()
+                    }
+                val invalidator = SessionInvalidator(store)
+                val httpClient = client(delegate, invalidator) { respond(REFRESH_OK_BODY, HttpStatusCode.OK, JSON_CT) }
+
+                assertNotNull(TokenRefresher(store, invalidator) { 0L }.refresh(httpClient), "null on read $failingRead")
+                assertEquals("rt-new", delegate.read()?.refreshToken, "the rotated pair is written")
+                assertEquals(0, delegate.clearCount)
+            }
+        }
+
     @Test
     fun rateLimitedRefresh_throwsTransient_keepsTokens_andDoesNotInvalidate() =
         runTest {
