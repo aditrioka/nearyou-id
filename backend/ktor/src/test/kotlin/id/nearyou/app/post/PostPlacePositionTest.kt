@@ -21,6 +21,8 @@ import id.nearyou.app.infra.repo.ShownPosition
 import id.nearyou.app.moderation.ModerationList
 import id.nearyou.app.moderation.ModerationListLoader
 import id.nearyou.app.moderation.TextModerator
+import id.nearyou.distance.JitterEngine
+import id.nearyou.distance.LatLng
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
@@ -55,11 +57,14 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.toKotlinUuid
 
 /**
  * `coordinate-jitter` § "Posts by one author from one place share a shown position", one case per scenario.
  * Positions are synthetic and far from the seed area of the timeline specs.
  */
+@OptIn(ExperimentalUuidApi::class)
 @Tags("database")
 class PostPlacePositionTest : StringSpec({
 
@@ -76,7 +81,7 @@ class PostPlacePositionTest : StringSpec({
         contentGuard = ContentLengthGuard(mapOf("post.content" to 280)),
         textModerator = TextModerator(AllowAll),
         moderationQueue = JdbcModerationQueueRepository(),
-        jitterSecret = ByteArray(32) { it.toByte() },
+        jitterSecret = SECRET,
         areaDensityLimiter = AreaPostDensityLimiter(rateLimiter = limiter),
     )
 
@@ -182,7 +187,8 @@ class PostPlacePositionTest : StringSpec({
         val rows = stored(author)
         rows shouldHaveSize 3
         rows.map { it.shown }.distinct() shouldHaveSize 1
-        rows.first().meters.shouldBeBetween(50.0, 500.0, SPHEROID_MARGIN)
+        val shift = JitterEngine.offsetByBearing(LatLng(LAT, LNG), rows.first().id.toKotlinUuid(), SECRET)
+        rows.first().shown shouldBe ShownPosition(shift.lat, shift.lng)
     }
 
     "a post 240 m away stores the same shown position" {
@@ -358,6 +364,7 @@ class PostPlacePositionTest : StringSpec({
     }
 })
 
+private val SECRET = ByteArray(32) { it.toByte() }
 private const val LAT = -10.60
 private const val LNG = 103.20
 private const val METERS_PER_DEGREE = 110_610.0

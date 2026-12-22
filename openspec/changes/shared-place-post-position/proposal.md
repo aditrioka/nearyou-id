@@ -4,9 +4,9 @@ A post's shown position (`display_location`) stands for the place where it was w
 
 ## What Changes
 
-- **Posts by the same author from the same place share one shown position (operator decision, 2026-12-22).** A new post takes over the shown position of an earlier post by the same author when that position is within 750 m of where the new post is written. If several fit, the oldest is used.
+- **Posts by the same author from the same place share one shown position (operator decision, 2026-12-22).** A new post takes over the shown position of an earlier post by the same author when that position is within 750 m of the position sent with the new post. If several fit, the oldest is used.
 - **A new place gets a new shown position, as today:** a random shift of 50 to 500 m, derived from the post id and the server secret.
-- **A shown position is never more than 750 m from the place where the post was written**, also when someone posts while moving.
+- **A shown position is never more than 750 m from the position sent with the post**, also when someone posts while moving.
 - **A deleted post still counts** while its row exists.
 - **The 50 m minimum in `docs/02` now applies to a new shift only.** A post that takes over an earlier shown position can be closer to it. Nearby shows distances from a cell of about 1.1 km, not from the shown position itself.
 
