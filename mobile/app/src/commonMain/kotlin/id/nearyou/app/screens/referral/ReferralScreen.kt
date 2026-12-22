@@ -3,6 +3,7 @@ package id.nearyou.app.screens.referral
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -10,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -30,6 +32,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.referral.ReferralRepository
 import id.nearyou.app.screens.settings.SettingsCenteredMessage
 import id.nearyou.app.screens.settings.SettingsTopBar
+import id.nearyou.app.share.TextSharer
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_retry
 import id.nearyou.resources.generated.resources.error_generic
@@ -41,6 +44,8 @@ import id.nearyou.resources.generated.resources.referral_explainer
 import id.nearyou.resources.generated.resources.referral_progress
 import id.nearyou.resources.generated.resources.referral_progress_heading
 import id.nearyou.resources.generated.resources.referral_reward_unlocked
+import id.nearyou.resources.generated.resources.referral_share_action
+import id.nearyou.resources.generated.resources.referral_share_message
 import id.nearyou.resources.generated.resources.referral_title
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -51,8 +56,9 @@ import org.koin.compose.koinInject
  * owning its own Scaffold + back bar (the `ConsentSettingsScreen` / `BlockedUsersScreen` Settings
  * sub-surface idiom, built from the `mobile-design-system` substrate; mockup frame 20 "Undang teman"
  * of `dev/mockups/nearyou-screens-mockup.html` mirrors it). Displays the user's shareable invite code with a copy-to-clipboard action
- * ([LocalClipboardManager]), the "X dari 5" inviter-reward progress, a distinct reward-unlocked state,
- * and explanatory copy. All copy via `:shared:resources`, under `NearYouTheme`.
+ * ([LocalClipboardManager]) and a share action (the phone's own share menu, [TextSharer]), the "X dari 5"
+ * inviter-reward progress, a distinct reward-unlocked state, and explanatory copy. All copy via
+ * `:shared:resources`, under `NearYouTheme`.
  *
  * The surface is **open to all tiers** (design D3) — it carries no paywall/upsell. The displayed values
  * are the read endpoint's reported server state; the screen computes no reward and grants nothing.
@@ -60,6 +66,7 @@ import org.koin.compose.koinInject
 @Composable
 fun ReferralScreen(onBack: () -> Unit) {
     val repository = koinInject<ReferralRepository>()
+    val textSharer = koinInject<TextSharer>()
     val viewModel = viewModel { ReferralViewModel(repository) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -92,24 +99,28 @@ fun ReferralScreen(onBack: () -> Unit) {
                         Text(text = stringResource(Res.string.cta_retry))
                     }
                 }
-                is ReferralUiState.Loaded ->
+                is ReferralUiState.Loaded -> {
+                    val shareMessage = stringResource(Res.string.referral_share_message, state.inviteCode)
                     ReferralLoadedContent(
                         state = state,
                         onCopy = {
                             clipboardManager.setText(AnnotatedString(state.inviteCode))
                             scope.launch { snackbarHostState.showSnackbar(codeCopiedText) }
                         },
+                        onShare = { textSharer.share(shareMessage) },
                     )
+                }
             }
         }
     }
 }
 
-/** The loaded body: explainer, the invite code + copy action, progress, and the reward-unlocked state. */
+/** The loaded body: explainer, the invite code + copy and share actions, progress, and the reward-unlocked state. */
 @Composable
 private fun ReferralLoadedContent(
     state: ReferralUiState.Loaded,
     onCopy: () -> Unit,
+    onShare: () -> Unit,
 ) {
     Text(
         text = stringResource(Res.string.referral_explainer),
@@ -136,11 +147,17 @@ private fun ReferralLoadedContent(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
         )
     }
-    Button(
-        onClick = onCopy,
+    // Side by side; on separate lines once large text no longer fits.
+    FlowRow(
         modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(text = stringResource(Res.string.referral_copy_action))
+        OutlinedButton(onClick = onCopy, modifier = Modifier.weight(1f)) {
+            Text(text = stringResource(Res.string.referral_copy_action))
+        }
+        Button(onClick = onShare, modifier = Modifier.weight(1f)) {
+            Text(text = stringResource(Res.string.referral_share_action))
+        }
     }
 
     Text(

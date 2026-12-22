@@ -1,13 +1,11 @@
 package id.nearyou.app.auth
 
 import cocoapods.GoogleSignIn.GIDSignIn
+import id.nearyou.app.topViewController
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import platform.UIKit.UIApplication
-import platform.UIKit.UIViewController
-import platform.UIKit.UIWindow
 import kotlin.coroutines.resume
 
 // GIDSignInErrorCode.canceled == -5 (kGIDSignInErrorDomain). The numeric value is stable
@@ -90,21 +88,4 @@ actual class GoogleSignInClient : GoogleSignInGateway {
                 }
             }
         }
-}
-
-/**
- * Walk from the key window's root view controller down the presented-VC chain to find the
- * topmost presenter for the Google Sign-In sheet.
- */
-@OptIn(ExperimentalForeignApi::class)
-private fun topViewController(): UIViewController? {
-    val windows = UIApplication.sharedApplication.windows
-    val keyWindow =
-        windows.firstOrNull { (it as? UIWindow)?.isKeyWindow() == true } as? UIWindow
-            ?: windows.firstOrNull() as? UIWindow
-    var top = keyWindow?.rootViewController
-    while (top?.presentedViewController != null) {
-        top = top.presentedViewController
-    }
-    return top
 }

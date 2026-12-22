@@ -9,12 +9,12 @@
 
 ## 2. Implementation (design D1, D2, D4)
 
-- [ ] 2.1 `share/TextSharer.kt` in `commonMain`
-- [ ] 2.2 `share/AndroidTextSharer.kt` over `CurrentActivityHolder`; bind it in the Android `platformModule`
-- [ ] 2.3 One `internal fun topViewController()` in `iosMain`, replacing the private copies in `GoogleSignInClient` and `IosImagePicker`
-- [ ] 2.4 `share/IosTextSharer.kt` with the popover anchor; bind it in the iOS `platformModule`
-- [ ] 2.5 Strings `referral_share_action` and `referral_share_message`, in the `mobile-referral` block of `strings.xml`
-- [ ] 2.6 `ReferralScreen`: "Salin kode" (outlined) and "Bagikan" (filled) in a `FlowRow` with equal weights; update the screen's KDoc
+- [x] 2.1 `share/TextSharer.kt` in `commonMain`
+- [x] 2.2 `share/AndroidTextSharer.kt` over `CurrentActivityHolder`; bind it in the Android `platformModule`
+- [x] 2.3 One `internal fun topViewController()` in `iosMain`, replacing the private copies in `GoogleSignInClient` and `IosImagePicker`
+- [x] 2.4 `share/IosTextSharer.kt` with the popover anchor; bind it in the iOS `platformModule`
+- [x] 2.5 Strings `referral_share_action` and `referral_share_message`, in the `mobile-referral` block of `strings.xml`
+- [x] 2.6 `ReferralScreen`: "Salin kode" (outlined) and "Bagikan" (filled) in a `FlowRow` with equal weights; update the screen's KDoc
 
 ## 3. Mockup
 
