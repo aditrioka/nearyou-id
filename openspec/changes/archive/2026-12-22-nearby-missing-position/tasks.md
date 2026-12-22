@@ -37,12 +37,12 @@
 - [x] 5.9 `CreatePostRepositoryTest`: granted and no fresh position, while the provider holds an older one → `PositionUnavailable`, zero requests, `lastKnown()` called zero times; another exception → `LocationUnavailable`
 - [x] 5.10 `PostCreationUiStateTest` and `PostCreationScreenTest`: the new banner, its text and "Coba lagi", which submits again; the permission banner keeps its text and "Buka Pengaturan"
 - [x] 5.11 `NearbyTimelineFlowIosTest` and `PostCreationFlowIosTest`: the missing-position text on iOS
-- [ ] 5.12 iOS limit for a delivered position (design D7): `LocationTuning.maxDeliveredFixAge`, `CLLocation.isOlderThan` and the check in the one-shot delegate. `IosLocationAgeTest`: exactly 30 minutes and 5 seconds in the future → accepted, a millisecond over → refused; the delegate refuses 31 minutes and uses 12 minutes and 5 seconds in the future. `LocationSourceGuardTest` pins the check
+- [x] 5.12 iOS limit for a delivered position (design D7): `LocationTuning.maxDeliveredFixAge`, `CLLocation.isOlderThan` and the check in the one-shot delegate. `IosLocationAgeTest`: exactly 30 minutes and 5 seconds in the future → accepted, a millisecond over → refused; the delegate refuses 31 minutes and uses 12 minutes and 5 seconds in the future. `LocationSourceGuardTest` pins the check
 
 ## 6. Docs
 
 - [x] 6.1 docs/03 § Location Permission: no fresh position → the older one with the line; none → the message; a post needs a fresh one
-- [ ] 6.2 At archive: the Purpose text of `mobile-nearby-timeline` says "six explicit states"; it becomes seven, with the missing position
+- [x] 6.2 At archive: the Purpose text of `mobile-nearby-timeline` says "six explicit states"; it becomes seven, with the missing position
 
 ## 7. Verification
 
@@ -51,4 +51,4 @@
 - [x] 7.3 Implementation review by one general reviewer
 - [x] 7.4 Android emulator against a local backend, old and new build: location on with a position older than 90 seconds and no new one, and location switched off, in Nearby and in the composer; light and dark. Images stay outside the repository
 - [x] 7.5 iOS simulator: a position older than 90 seconds and no new one, and no position held. If the older position is not readable there, say so in design § Risks
-- [ ] 7.6 After 5.12: the local gate, the mobile tests and the iOS tests again, and a short review of that change
+- [x] 7.6 After 5.12: the local gate, the mobile tests and the iOS tests again, and a short review of that change

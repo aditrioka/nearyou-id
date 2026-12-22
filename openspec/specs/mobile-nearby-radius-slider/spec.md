@@ -71,7 +71,7 @@ The resolved tier SHALL also honour a confirmed client purchase, the `purchaseCo
 
 As a server-authoritative backstop, a Nearby fetch that returns HTTP 403 `radius_premium_only` SHALL be mapped to the SAME Premium upsell surface as the client-side snap-back (never surfaced as a raw error), and the control SHALL revert to 20 km. This includes the webhook-lag window after a confirmed purchase. This 403 handling SHALL be owned by the **ViewModel layer**. The repository surfaces the parsed `error.code` as `NearbyFetchResult.PremiumGated`, outside `NearbyTimelineOutcome`, and the ViewModel owns the interpretation (revert to 20 km + upsell). It SHALL NOT introduce a new `NearbyTimelineOutcome` member: the `mobile-nearby-timeline` status→outcome mapping (401 → `SessionExpired`, other non-2xx → the retryable `Error`/`NetworkError` fallback) is unchanged, and the `radius_premium_only` upsell is a ViewModel-level interpretation layered above it.
 
-The backstop SHALL cover **every** Nearby fetch path through one gate mapping: the initial load, pull-to-refresh, the error-state retry, a radius selection, and load-more.
+The backstop SHALL cover **every** Nearby fetch path through one gate mapping: the initial load, pull-to-refresh, the retry from the error state and from the position-unavailable state, a radius selection, and load-more.
 
 - **Repository.** The repository's shared status mapping SHALL return `NearbyFetchResult.PremiumGated` for this 403 from both `loadFirstPage` and `loadMore`. Every other result SHALL be `NearbyFetchResult.Loaded(<the unchanged outcome>)`. There SHALL be no separate radius-change fetch method: a radius selection is a page-1 load at the newly selected radius.
 - **ViewModel.** Every page-1 fetch SHALL go through one fetch function. Every `PremiumGated` result at a non-20 km radius SHALL go through one handler that reverts the control to 20 km and raises the upsell.
@@ -105,7 +105,7 @@ The backstop SHALL cover **every** Nearby fetch path through one gate mapping: t
 
 #### Scenario: The error-state retry maps a radius_premium_only 403 to the upsell
 
-- **GIVEN** the Nearby feed showing the retryable error state at a 50 km selection (the selection's fetch failed before any HTTP call)
+- **GIVEN** the Nearby feed showing the position-unavailable state at a 50 km selection (no request was sent), and separately the retryable error state at a 50 km selection (the connection failed)
 - **WHEN** the viewer taps retry and the retried fetch at 50 km returns HTTP 403 `radius_premium_only`
 - **THEN** the radius upsell is raised AND the control reverts to 20 km AND page 1 is re-fetched at 20 km AND the 403 is NOT rendered as the connectivity error
 

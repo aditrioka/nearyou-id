@@ -41,7 +41,7 @@ What the user reaches after this change:
 
 `LocationProvider` gets `suspend fun lastKnown(): LatLng?`. `current()` keeps its rule. `NearbyTimelineRepository` calls `current()` first and `lastKnown()` only when that fails. The composer never calls it.
 
-This keeps the two rules apart in the type: whoever calls `current()` cannot get an old position by accident, and Nearby knows that the position is an older one because it asked for it.
+This keeps the two rules apart in the type: whoever calls `current()` cannot get the position of `lastKnown()` by accident (how old a position from `current()` itself can be on iOS is D7), and Nearby knows that the position is an older one because it asked for it.
 
 Two details matter:
 - `CachingLocationProvider` passes `lastKnown()` through and **does not keep the result**. If it did, the composer would get the older position from memory as a fresh one for the next 60 seconds.
@@ -89,7 +89,7 @@ The feed waits for the fresh attempt before it falls back, so the first load can
 
 ### D7: A position iOS delivers may be at most 30 minutes old
 
-`requestLocation()` can answer with an old position, and until now the app took it as fresh, for the feed and for posts. Measured on a simulator (iOS 26.3) with simulated positions, so not on a real iPhone: 113, 121, 182, 255 and 698 seconds old. Once it was 0 seconds after 13 minutes of silence. No upper limit was found. The 90-second limit covers only the stored position that is read first.
+`requestLocation()` can answer with an old position, and until now the app took it as fresh, for the feed and for posts. Measured on a simulator (iOS 26.3) with simulated positions, so not on a real iPhone: 113, 121, 182, 255 and 698 seconds old. Once it was 0 seconds after 13 minutes of silence. No upper limit was found. The ages come from the real `requestLocation()` answer in a throwaway build. Its stored position was too old or missing, so that the app got as far as asking. The 90-second limit covers only the stored position that is read first.
 
 A post needs a fresh position (operator decision, 2026-12-18), and a position of any age does not fit that. So the iOS provider refuses a delivered position older than 30 minutes, with one constant in `LocationTuning`. The refusal is the existing `LocationUnavailableException`, so the feed goes on to the older position with its line (D1, D3) and the composer sends nothing (D5).
 
@@ -114,7 +114,7 @@ UI: no mockup frame shows an error, an empty state or a notice on Beranda (frame
 - **A refresh without a fresh position takes up to 12 seconds each time.** → The loaded feed stays on screen meanwhile, as today.
 - **Each radius change waits as well.** A Premium reader who moves the radius slider while only an older position exists also waits up to 12 seconds per change, because each change asks for a fresh position first. → Accepted: it is the same wait as a refresh, and only without a fresh position.
 - **The consent text.** It says "Lokasi hanya diambil saat kamu membuka halaman ini". That stays true: the app still reads a position only while the page is open. What is new is that the position may have been recorded by the phone up to 24 hours earlier. → The text stays as it is; the operator can decide otherwise.
-- **An older position leaks into a post.** → `current()` never reads the older position, the decorator does not keep the older one, and a test runs a submit against a provider that holds only an older position.
+- **An older position leaks into a post.** → `current()` returns nothing from the system's store past 90 seconds and, on iOS, nothing delivered past 30 minutes (D7). The decorator does not keep the older one, and a test runs a submit against a provider that holds only an older position.
 - **Position in logs.** → The diagnostic line stays type-only; the older position goes into the same masked query parameters. The source guard also covers the new code.
 
 ## Migration Plan
