@@ -4,7 +4,7 @@ A post's shown position (`display_location`) stands for the place where it was w
 
 ## What Changes
 
-- **Posts by the same author from the same place share one shown position.** A new post takes over the shown position of an earlier post by the same author when that position is within 750 m of where the new post is written. If several fit, the oldest is used.
+- **Posts by the same author from the same place share one shown position (operator decision, 2026-12-22).** A new post takes over the shown position of an earlier post by the same author when that position is within 750 m of where the new post is written. If several fit, the oldest is used.
 - **A new place gets a new shown position, as today:** a random shift of 50 to 500 m, derived from the post id and the server secret.
 - **A shown position is never more than 750 m from the place where the post was written**, also when someone posts while moving.
 - **A deleted post still counts** while its row exists.
@@ -20,8 +20,9 @@ None.
 
 ### Modified Capabilities
 
-- `coordinate-jitter`: new requirement for the shared shown position.
-- `post-creation`: the distance between the two stored positions is 50 to 500 m for a new place and at most 750 m for a shared one; the reason for creating the id in the app is reworded.
+- `coordinate-jitter`: new requirement for the shared shown position; the reason why reverse geocoding uses the real position names the new limit.
+- `post-creation`: the distance between the two stored positions is 50 to 500 m for a new place and at most 750 m for a shared one; the scenario now names the great-circle distance; the reason for creating the id in the app is reworded.
+- `nearby-timeline`: the 5 second limit is no longer said to apply to the Nearby query only. Nearby itself does not change.
 
 ## Impact
 

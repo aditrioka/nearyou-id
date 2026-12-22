@@ -6,7 +6,7 @@
 
 **Goals**
 
-- Posts by one author from one place share one shown position. A place is the position that the app sends with the post.
+- Posts by one author from one place share one shown position. Two positions count as one place when they find the same shown position (D1).
 - The shown position stays close to the real one, with a fixed limit.
 - The create path keeps reading no `actual_location`.
 
@@ -66,7 +66,7 @@ The lookup has no minimum distance. The 50 m minimum belongs to a new shift.
 
 ### D3. Every stored row counts
 
-The lookup has no condition on `deleted_at` or `is_auto_hidden`. Deleting a post and writing it again gives the same shown position. When the retention sweep removes the last row of a place, 30 days after its deletion (`scheduled-retention-cleanup`), the place is new again.
+The lookup has no condition on `deleted_at` or `is_auto_hidden`. Deleting a post and writing it again gives the same shown position. The place is new again once the retention sweep has removed its last row, at least 30 days after the deletion and later while a post is under moderation (`scheduled-retention-cleanup`).
 
 This is an own-content read, limited to the caller's `author_id`. It needs the raw table, because `visible_posts` leaves these rows out, and it returns nothing to the client.
 
@@ -93,7 +93,7 @@ If the lookup fails, no post is created. It has a time limit of 5 seconds, like 
 
 - **A shown position can be 750 m from the post instead of 500 m** → only for posts written around a known place, not at it. Distances are shown in whole kilometres from 5 km up.
 - **The app asks the phone for an approximate position only** → when the phone reports one spot at two positions that are further apart than the limit, the two get their own shown positions.
-- **A place is new again once all its rows are removed** → see D3. A row is kept for 30 days after its deletion.
+- **A place is new again once all its rows are removed** → see D3.
 - **A later edit could reverse the order, leave deleted rows out or read `actual_location`** → one test each.
 - **One more read per post** → see D5.
 

@@ -2,14 +2,15 @@
 
 ### Requirement: Posts by one author from one place share a shown position
 
-A place is the position that the create request carries. When a post is created, the system SHALL look for the oldest stored post (`created_at`, then `id`) of the same author whose `display_location` is at most 750 m from the position of the new post.
+When a post is created, the system SHALL look for the oldest stored post (`created_at`, then `id`) of the same author whose `display_location` is at most 750 m from the position in the create request. The place is known if there is such a post, and new if there is not.
 
-- **Known place.** If there is one, the new post SHALL store exactly the same `display_location`.
-- **New place.** If there is none, `display_location` SHALL be calculated by `JitterEngine.offsetByBearing` from the position and the id of the new post.
+- **Known place.** The new post SHALL store exactly the same `display_location`.
+- **New place.** `display_location` SHALL be calculated by `JitterEngine.offsetByBearing` from the position and the id of the new post.
+- **Limit.** A post's `display_location` SHALL be at most 750 m from its `actual_location`.
 - **Which rows count.** Every stored post of the author SHALL count, soft-deleted and auto-hidden posts included. Posts of other authors SHALL NOT count.
 - **What is read.** The lookup SHALL use `display_location` only. It MUST NOT read `actual_location`.
 - **Order.** The lookup SHALL run after the moderator's `Verdict.Reject` short-circuit and before the per-area density gate. The gate SHALL use the position that the post stores.
-- **Failure.** If the lookup fails or takes longer than 5 seconds, no post SHALL be created. Neither the response nor the error log SHALL contain the position.
+- **Failure.** If the lookup fails or takes longer than 5 seconds, no post SHALL be created. The response SHALL be the normal server error: HTTP 500 with `error.code = "internal_error"`. Neither that response nor the error log SHALL contain the position.
 - **Two posts at the same moment.** Both MAY be treated as a new place. Later posts from there then use the older of the two.
 
 A post's `display_location` SHALL NOT change after the post is created, by later posts or by an edit.
@@ -22,7 +23,7 @@ A post's `display_location` SHALL NOT change after the post is created, by later
 #### Scenario: A short distance away
 - **GIVEN** an author has no posts
 - **WHEN** the author creates a post and then another one 240 m away
-- **THEN** both rows store the same `display_location`
+- **THEN** both rows store the same `display_location` AND that of the first row has not changed
 
 #### Scenario: Another place
 - **GIVEN** an author has no posts
@@ -59,4 +60,20 @@ A post's `display_location` SHALL NOT change after the post is created, by later
 
 #### Scenario: A failed lookup creates no post
 - **WHEN** the lookup fails or reaches its time limit
-- **THEN** no `posts` row is created AND the per-area density gate has not counted a post AND neither the response nor the error log contains the position
+- **THEN** the response is HTTP 500 with the normal `internal_error` body AND no `posts` row is created AND the per-area density gate has not counted a post AND neither the response nor the error log contains the position
+
+## MODIFIED Requirements
+
+### Requirement: Reverse-geocode uses actual_location per product spec
+
+The polygon-containment subquery executed by `posts_set_city_tg` MUST use `actual_location`, not `display_location`. This matches `docs/02-Product.md` § "Polygon-Based Reverse Geocoding" which states: *"Queries use `actual_location` (not `display_location`, since accuracy matters for administrative boundaries)."* The rationale is that the shown position can be up to 750 m away, across a kotamadya-scale boundary; using `display_location` would mis-label many Jakarta posts.
+
+The same rule applies transitively to the optional backfill job (see `region-polygons` capability): if the backfill is implemented, it MUST read `actual_location`, not `display_location`.
+
+#### Scenario: Trigger uses actual_location
+- **WHEN** reading the function body of `posts_set_city_fn`
+- **THEN** the polygon-containment call is `ST_Contains(geom::geometry, NEW.actual_location::geometry)` (NOT `display_location`)
+
+#### Scenario: Backfill uses actual_location (if implemented)
+- **WHEN** the optional `BackfillPostCityJob` SQL or any equivalent SQL migration is authored
+- **THEN** it references `p.actual_location` (NOT `p.display_location`) as the point argument to `ST_Contains`

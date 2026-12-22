@@ -6,11 +6,11 @@ The endpoint SHALL determine `display_location` in the app layer (`coordinate-ji
 
 #### Scenario: Both geographies populated on the inserted row
 - **WHEN** a successful POST completes and the author has no shown position within 750 m
-- **THEN** the inserted row's `actual_location` and `display_location` are both non-null AND the distance between them (`ST_Distance` on `geography`) is between 50 and 500 meters inclusive
+- **THEN** the inserted row's `actual_location` and `display_location` are both non-null AND the great-circle distance between them is between 50 and 500 meters inclusive
 
 #### Scenario: Distance at a known place
 - **WHEN** a successful POST completes and the author already has a shown position within 750 m
-- **THEN** the inserted row's `actual_location` and `display_location` are both non-null AND the distance between them is at most 750 meters
+- **THEN** the inserted row's `actual_location` and `display_location` are both non-null AND the distance between them (`ST_Distance` on `geography`, as the lookup measures it) is at most 750 meters
 
 ### Requirement: post_id is UUIDv7 generated in the app layer
 
