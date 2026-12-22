@@ -12,7 +12,7 @@
 
 ## 3. Docs
 
-- [x] 3.1 `docs/05` § Jitter Generation (the rule, the 50 to 500 m formula, changing the secret), § Coordinate Storage Policy, § Query Rules
+- [x] 3.1 `docs/05` § Jitter Generation (the rule, the 50 to 500 m formula, changing the secret), § Coordinate Storage Policy, § Query Rules, § Layer 4
 - [x] 3.2 `docs/02` § Coordinate Storage Policy; `docs/08` (post creation item, test list, precision, secret); `docs/07` § Log settings; `docs/10` secret line; `dev/README.md`; the comment in `CoordinateJitterRule`; the note on the mockup board; the `JITTER_SECRET` comment in `dev/.env.example`
 
 ## 4. Verify and ship

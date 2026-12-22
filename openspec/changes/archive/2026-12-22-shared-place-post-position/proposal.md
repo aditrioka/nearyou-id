@@ -27,6 +27,6 @@ None.
 ## Impact
 
 - **Backend:** one query in `JdbcPostRepository`, one step in `CreatePostService`, and tests.
-- **Docs:** `docs/05` (§ Jitter Generation, § Coordinate Storage Policy, § Query Rules), `docs/02` (§ Coordinate Storage Policy), `docs/07` (log settings: the lookup has the same time limit as the Nearby query), `docs/08` (items on the shift, its tests, its precision and the secret), one line in `docs/10` and in `dev/README.md`, one comment in `CoordinateJitterRule` and one note on the mockup board.
+- **Docs:** `docs/05` (§ Jitter Generation, § Coordinate Storage Policy, § Query Rules, § Layer 4), `docs/02` (§ Coordinate Storage Policy), `docs/07` (log settings: the lookup has the same time limit as the Nearby query), `docs/08` (items on the shift, its tests, its precision and the secret), one line in `docs/10`, `dev/README.md` and `dev/.env.example`, one comment in `CoordinateJitterRule` and one note on the mockup board.
 - **Mobile and admin:** none.
 - **Unchanged:** how a new shift is calculated (`JitterEngine`), Nearby and its grid, `actual_location`, `city_name`, post editing, and every rule about who sees a post.

@@ -48,7 +48,7 @@ A row means a known place: the new post stores exactly that point. No row means 
 - **Only `display_location` is read.** The position of the new post is a parameter.
 - **Exact copy.** The point is read and written as two doubles, so the stored values are equal.
 
-Why 750 m: a new shift is at most 500 m, so a post within 250 m of the first post at a place always finds a shown position: that of the place, or an older one that also fits. A place gets at most one new shift while its posts are stored. A post more than 1,250 m away never shares the shift of the first post. Between the two it depends on where the shown position is.
+Why 750 m: a new shift is at most 500 m, so a post within 250 m of a post that got a new shift always finds a shown position: that one, or an older one that also fits. A place gets at most one new shift while its posts are stored. A post more than 1,250 m away never shares that shift. Between the two it depends on where the shown position is.
 
 The rule has one limit, 750 m. A place that lies close to that limit from an older shown position can use either of the two. Both are at most 750 m away, and no further shift is added.
 
@@ -92,11 +92,11 @@ If the lookup fails, no post is created. It has a time limit of 5 seconds, like 
 ## Risks / Trade-offs
 
 - **A shown position can be 750 m from the post instead of 500 m** → only for posts written around a known place, not at it. Distances are shown in whole kilometres from 5 km up.
-- **The app asks the phone for an approximate position only** → when the phone reports one spot at two positions that are further apart than the limit, the two get their own shown positions.
+- **The app asks the phone for an approximate position only** → when the phone reports one spot at two positions that do not find the same shown position (D1), each gets its own.
 - **A place is new again once all its rows are removed** → see D3.
 - **A later edit could reverse the order, leave deleted rows out or read `actual_location`** → one test each.
 - **One more read per post** → see D5.
 
 ## Migration Plan
 
-No schema change and no configuration. Stored posts keep their position, and the first of them within 750 m becomes the position of its place. A rollback is a revert: later posts get their own shift again.
+No schema change and no configuration. Stored posts keep their position. A new post takes over the shown position of the oldest one within 750 m. A rollback is a revert: later posts get their own shift again.

@@ -197,5 +197,5 @@ class JdbcPostsTimelineRepository(
 
 // The driver stops a slower query, which then fails like any other server error. The limit has to stay below the
 // database's log threshold for slow statements: those entries carry the bound values, and the caller's position is
-// request-only (docs/07 § Log settings for the Nearby request position). JdbcPostRepository.findPlacePosition uses it too.
+// request-only (docs/07 § Log settings for the Nearby request position). JdbcPostRepository.findPlacePosition has the same limit.
 internal const val QUERY_TIMEOUT_SECONDS = 5

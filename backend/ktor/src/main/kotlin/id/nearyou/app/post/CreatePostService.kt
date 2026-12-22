@@ -261,8 +261,8 @@ class CreatePostService(
         const val LNG_MIN: Double = 94.0
         const val LNG_MAX: Double = 142.0
 
-        // A new shift is at most 500 m, so a post within 250 m of a place's first post always finds a shown position
-        // (openspec/specs/coordinate-jitter).
+        // A new shift is at most 500 m, so a post within 250 m of a post that got a new shift always finds a shown
+        // position (openspec/specs/coordinate-jitter).
         const val PLACE_RADIUS_METERS: Double = 750.0
     }
 }
