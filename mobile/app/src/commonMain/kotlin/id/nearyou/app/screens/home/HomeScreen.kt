@@ -59,7 +59,7 @@ const val HOME_FEED_PAGER_TAG: String = "homeFeedPager"
  * consumed padding. The composer FAB is an **icon-only** `FloatingActionButton` (the `+` glyph, no
  * visible label; `contentDescription = cta_post`) rendered in this inset-free body's bottom-end overlay
  * (`Box`), NOT in a nested `Scaffold` — and because it is part of [HomeScreen] it shows only on the Home
- * section (never Notifikasi / Profil).
+ * section (never Notifikasi / Pesan / Profil).
  *
  * Pager↔tab-row sync (design D2): `PrimaryTabRow(selectedTabIndex = pagerState.currentPage)`; tapping a
  * tab animates the pager to that page (`animateScrollToPage`); a settled swipe writes the page back into

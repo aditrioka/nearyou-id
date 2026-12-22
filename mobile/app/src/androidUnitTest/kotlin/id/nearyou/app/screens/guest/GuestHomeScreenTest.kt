@@ -15,6 +15,9 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -61,6 +64,7 @@ import id.nearyou.app.screens.shell.SHELL_NAV_HOME_TAG
 import id.nearyou.app.screens.shell.SHELL_NAV_NOTIFICATIONS_TAG
 import id.nearyou.app.screens.shell.SHELL_NAV_PROFILE_TAG
 import id.nearyou.app.screens.shell.SHELL_SEARCH_ACTION_TAG
+import id.nearyou.app.screens.shell.SHELL_TOP_APP_BAR_TAG
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.ui.components.POST_CARD_IDENTITY_TAG
 import id.nearyou.app.ui.components.POST_CARD_KEBAB_TAG
@@ -187,9 +191,8 @@ class GuestHomeScreenTest {
             val xs = items.map { (tag) -> onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.x }
             assertEquals(xs.sorted(), xs, "Beranda, Notifikasi, Pesan, Profil")
             onAllNodesWithContentDescription("belum dibaca", substring = true, useUnmergedTree = true).assertCountEquals(0)
-            onNodeWithTag(SHELL_SEARCH_ACTION_TAG).assertExists()
-            // The removed app-bar chat action was described exactly "Pesan".
-            onAllNodesWithContentDescription("Pesan").assertCountEquals(0)
+            onNode(hasTestTag(SHELL_SEARCH_ACTION_TAG) and hasAnyAncestor(hasTestTag(SHELL_TOP_APP_BAR_TAG))).assertExists()
+            onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag(SHELL_TOP_APP_BAR_TAG))).assertCountEquals(1)
         }
 
     @Test

@@ -712,6 +712,31 @@ class ConversationListViewModelTest {
     }
 
     @Test
+    fun `a count re-read keeps the list mounted with no indicator and a failed one keeps the list`() {
+        val flow = FakeConversationsFlow(outcome = unreadList("c1" to 1))
+        val vm = ConversationListViewModel(flow)
+        val refreshing = mutableListOf<Boolean>()
+        CoroutineScope(Dispatchers.Main).launch { vm.isRefreshing.collect { refreshing.add(it) } }
+        vm.activateUiState()
+        vm.onUnreadConversationCount(1)
+        val gate = CompletableDeferred<Unit>()
+        flow.loadGate = gate
+        flow.outcome = unreadList("c2" to 1, "c1" to 1)
+        vm.onUnreadConversationCount(2)
+        assertEquals(2, flow.loadInvocationCount, "precondition: the count re-read is in flight")
+        assertTrue(vm.uiState.value is ConversationListUiState.Content, "the list stays mounted while it is held")
+        gate.complete(Unit)
+        assertEquals(listOf("c2", "c1"), vm.ids())
+        flow.loadGate = null
+        flow.outcome = ConversationListOutcome.NetworkError
+        vm.onUnreadConversationCount(3)
+        assertEquals(3, flow.loadInvocationCount)
+        assertEquals(listOf("c2", "c1"), vm.ids(), "a failed count re-read keeps the list")
+        assertTrue(vm.uiState.value is ConversationListUiState.Content)
+        assertTrue(refreshing.none { it }, "a count re-read never shows the pull indicator")
+    }
+
+    @Test
     fun `a drop after reading everything still re-reads`() {
         val flow = FakeConversationsFlow(outcome = unreadList("c1" to 1, "c2" to 2))
         val vm = ConversationListViewModel(flow)
@@ -809,6 +834,67 @@ class ConversationListViewModelTest {
         assertEquals(listOf<Pair<String?, String?>>(null to null, "rina" to null, "rina" to null), flow.calls)
         val shown = (vm.outcome.value as ConversationListOutcome.Loaded).conversations.single()
         assertEquals("rina" to 2, shown.conversation.id to shown.unreadCount, "the trailing re-read keeps the search and shows its result")
+    }
+
+    @Test
+    fun `a search replaces a re-read queued during a load-more`() {
+        val flow = FakeConversationsFlow()
+        val more = CompletableDeferred<Unit>()
+        val plain = CompletableDeferred<Unit>()
+        flow.responder = { query, cursor ->
+            when {
+                cursor != null -> {
+                    withContext(NonCancellable) { more.await() }
+                    page("c")
+                }
+                query == null && flow.calls.size > 1 -> {
+                    withContext(NonCancellable) { plain.await() }
+                    ConversationListOutcome.Loaded(listOf(item("n", 1), item("a")), null)
+                }
+                query == null -> ConversationListOutcome.Loaded(listOf(item("a"), item("b")), "c2")
+                else -> page(query)
+            }
+        }
+        val vm = ConversationListViewModel(flow)
+        vm.onUnreadConversationCount(0)
+        vm.onLoadMore()
+        vm.onUnreadConversationCount(1)
+        vm.searchNow("rina")
+        plain.complete(Unit)
+        more.complete(Unit)
+        assertEquals(listOf<Pair<String?, String?>>(null to null, null to "c2", "rina" to null), flow.calls, "no plain re-read starts")
+        assertEquals(listOf("rina"), vm.ids(), "a plain list never lands under the search")
+    }
+
+    @Test
+    fun `a pull replaces a re-read queued during a load-more`() {
+        val flow = FakeConversationsFlow()
+        val more = CompletableDeferred<Unit>()
+        val pull = CompletableDeferred<Unit>()
+        flow.responder = { _, cursor ->
+            when {
+                cursor != null -> {
+                    more.await()
+                    page("c")
+                }
+                flow.calls.size > 1 -> {
+                    pull.await()
+                    ConversationListOutcome.Loaded(listOf(item("n", 1), item("a")), null)
+                }
+                else -> ConversationListOutcome.Loaded(listOf(item("a"), item("b")), "c2")
+            }
+        }
+        val vm = ConversationListViewModel(flow)
+        vm.onUnreadConversationCount(0)
+        vm.onLoadMore()
+        vm.onUnreadConversationCount(1)
+        vm.reload()
+        assertEquals(listOf<Pair<String?, String?>>(null to null, null to "c2", null to null), flow.calls, "one page-1 read")
+        assertEquals(true, vm.isRefreshing.value)
+        pull.complete(Unit)
+        assertEquals(false, vm.isRefreshing.value, "the indicator ends with the one read")
+        assertEquals("n", vm.ids().first())
+        assertEquals(3, flow.calls.size, "no trailing re-read: the pull covers the count")
     }
 
     // Activates the WhileSubscribed(5000) uiState share (on the Unconfined Main) so uiState.value reflects

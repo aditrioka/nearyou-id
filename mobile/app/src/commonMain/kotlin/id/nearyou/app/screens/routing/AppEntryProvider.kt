@@ -59,7 +59,7 @@ import org.koin.compose.koinInject
  *    sign-up on resume → `replaceAll(RootRoute)`.
  *  - [SignInRoute] → [SignInScreen] — success → `replaceAll(HomeRoute)`; 404 no-account → `add(AgeGateRoute)`;
  *    back from an age gate that has stored a session → `replaceAll(RootRoute)`.
- *  - [HomeRoute] → [AppShellScreen] — the bottom-nav section shell (Home / Notifikasi / Profil); the Home
+ *  - [HomeRoute] → [AppShellScreen] — the bottom-nav section shell (Home / Notifikasi / Pesan / Profil); the Home
  *    section hosts the feed tab host + composer FAB → `add(PostCreationRoute)`, and a feed card tap →
  *    `add(PostDetailRoute(...))` — both on the root stack (above the shell).
  *  - [AgeGateRoute] → [AgeGateScreen] — success → `replaceAll(ConsentRoute)`; account-exists / absent

@@ -104,7 +104,7 @@ class AppShellFlowIosTest {
                                 ),
                                 null,
                             ),
-                    ).apply { unreadCount = chatUnreadCount }
+                    ).apply { this.unreadCount = chatUnreadCount }
                 }
                 single<NearbyTimelineFlow> {
                     FakeNearbyTimelineFlow(NearbyTimelineOutcome.Loaded(listOf(fakeNearbyPost(content = "NEARBY_POST")), null, null))

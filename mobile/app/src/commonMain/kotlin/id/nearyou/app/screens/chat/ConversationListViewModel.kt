@@ -116,6 +116,8 @@ class ConversationListViewModel(
     /** Pull-to-refresh + error-retry both call this — re-fetches page 1 while keeping content mounted. */
     fun reload() {
         if (loadInFlight) return
+        // This read is newer than a queued count report; left queued, the reset below would start it alongside.
+        reReadQueued = false
         loadMoreController.reset()
         load(silent = false)
     }
@@ -154,6 +156,8 @@ class ConversationListViewModel(
     /** Replaces whatever is loaded or loading with [query]'s first page, under the standard loading state. */
     private fun search(query: String?) {
         loadJob?.cancel()
+        // As in reload(): the reset settles a load-more, which would run a queued plain re-read under the new search.
+        reReadQueued = false
         loadMoreController.reset()
         _isRefreshing.value = false
         _outcome.value = null

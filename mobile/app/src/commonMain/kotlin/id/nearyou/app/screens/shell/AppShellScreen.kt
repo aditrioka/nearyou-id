@@ -91,12 +91,12 @@ private val noPushArrivals: StateFlow<Long> = MutableStateFlow(0L)
 
 /**
  * The authenticated app **section shell** (`mobile-home-tab-host` § "Bottom navigation is a top-level
- * section shell"). A Material 3 `Scaffold` whose `bottomBar` is a `NavigationBar` of three top-level
- * sections — **Home / Notifikasi / Profil** — over a body that renders the selected section's content via
- * `when(selectedSection)` (design D3): Home → [HomeScreen] (the feed tab host + composer FAB), Notifikasi
- * → [NotificationsScreen], Profil → the live self [ProfileScreen] (`mobile-profile`; `targetUserId = null`
- * → the VM resolves the self id from the session; its settings gear invokes [onOpenSettings] → a
- * `SettingsRoute` push, #288).
+ * section shell"). A Material 3 `Scaffold` whose `bottomBar` is a `NavigationBar` of four top-level
+ * sections — **Home / Notifikasi / Pesan / Profil** — over a body that renders the selected section's content
+ * via `when(selectedSection)` (design D3): Home → [HomeScreen] (the feed tab host + composer FAB), Notifikasi
+ * → [NotificationsScreen], Pesan → [ConversationListScreen] (chat-bottom-nav-section), Profil → the live self
+ * [ProfileScreen] (`mobile-profile`; `targetUserId = null` → the VM resolves the self id from the session; its
+ * settings gear invokes [onOpenSettings] → a `SettingsRoute` push, #288).
  *
  * This shell `Scaffold` is the **single inset-owning `Scaffold`** for the authenticated surface
  * (mobile-design-system § "The app shell owns a single Scaffold and window insets" / design D1): the
@@ -115,7 +115,8 @@ private val noPushArrivals: StateFlow<Long> = MutableStateFlow(0L)
  * without re-fetch (design D3/D7), exactly as the feed tabs survive tab switches. Two exceptions: the self
  * profile's VM does one silent re-read on each resume, so a returning Profil section is fresh (#498); and the
  * notifications VM reloads page 1 when the forwarded unread count changed and exceeds its loaded unread rows
- * (STG-45, `mobile-notifications-list`).
+ * (STG-45, `mobile-notifications-list`); the conversation list's VM re-reads silently on each later Pesan entry and on
+ * the same count rule with the unread-conversation count (`mobile-chat`, chat-bottom-nav-section).
  * `selectedSection` is a `@Serializable` [Section] in `rememberSaveable` (iOS-safe; default [Section.Home]).
  * There is **no** per-section `NavDisplay` and **no** section-root `NavKey`.
  *
@@ -125,7 +126,7 @@ private val noPushArrivals: StateFlow<Long> = MutableStateFlow(0L)
  * above the shell, so they overlay the bottom bar). [onOpenPost] absorbs #159's feed-card → post-detail
  * tap through the shell (design D9); [onOpenPostReply] is the cards' reply shortcut
  * (`mobile-inline-post-actions` — the call site pushes with `focusReplyComposer = true`) — the
- * Notifikasi / Profil sections wire neither card callback.
+ * Notifikasi / Pesan / Profil sections wire neither card callback.
  *
  * The Notifikasi nav item carries an unread **badge** sourced from `GET /api/v1/notifications/unread-count`,
  * owned by the shell-scoped [AppShellViewModel] (audit 05-#9 — off this composable, docs/11 §2.2). The VM
@@ -299,6 +300,9 @@ const val SHELL_NAV_PROFILE_TAG: String = "shellNavProfile"
 /** Test tag on the Home app-bar search action (mobile-search) — Home-section-only entry point. */
 const val SHELL_SEARCH_ACTION_TAG: String = "shellSearchAction"
 
+/** Test tag on the Home app bar (signed-in shell and guest home), so a test can count its actions. */
+const val SHELL_TOP_APP_BAR_TAG: String = "shellTopAppBar"
+
 /**
  * The Home section's pinned centered brand-logo app bar (mockup frames 1 + 19): the bundled
  * `logo_brand_light`/`logo_brand_dark` vector selected by [isSystemInDarkTheme] (the SignInScreen
@@ -319,6 +323,7 @@ internal fun HomeBrandTopBar(onOpenSearch: () -> Unit) {
     val dark = isSystemInDarkTheme()
     val logo = if (dark) Res.drawable.logo_brand_dark else Res.drawable.logo_brand_light
     CenterAlignedTopAppBar(
+        modifier = Modifier.testTag(SHELL_TOP_APP_BAR_TAG),
         title = {
             Image(
                 painter = painterResource(logo),

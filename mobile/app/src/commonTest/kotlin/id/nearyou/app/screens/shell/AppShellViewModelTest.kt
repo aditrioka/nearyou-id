@@ -157,6 +157,30 @@ class AppShellViewModelTest {
     }
 
     @Test
+    fun aStalledChatRead_doesNotHoldTheNotificationRead() {
+        val notifications = FakeNotificationsFlow(unreadCountValue = 1)
+        val chats = FakeConversationsFlow().apply { unreadCount = 1 }
+        val arrivals = MutableStateFlow(0L)
+        val viewModel = AppShellViewModel(notifications, chats, arrivals)
+        viewModel.activateUiState()
+
+        chats.unreadGate = CompletableDeferred()
+        notifications.unreadCountValue = 6
+        arrivals.value = 1
+
+        assertEquals(2, notifications.unreadCountInvocationCount, "the notification read ran beside the held chat read")
+        assertEquals(6L, viewModel.uiState.value.unreadCount)
+    }
+
+    @Test
+    fun aFailedFirstChatRead_showsNoNumber() {
+        val viewModel = AppShellViewModel(FakeNotificationsFlow(unreadCountValue = 1), FakeConversationsFlow().apply { unreadCount = null })
+        viewModel.activateUiState()
+        assertEquals(0, viewModel.uiState.value.chatUnreadCount)
+        assertEquals(1L, viewModel.uiState.value.unreadCount, "the notification count is unaffected")
+    }
+
+    @Test
     fun refreshChatUnreadCount_reReadsOnlyTheChatCount_andAFailureKeepsIt() {
         val notifications = FakeNotificationsFlow(unreadCountValue = 1)
         val chats = FakeConversationsFlow().apply { unreadCount = 2 }

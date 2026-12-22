@@ -304,6 +304,7 @@ An empty search result SHALL render `stringResource(Res.string.chat_list_no_matc
 - **On a later report, it SHALL run a silent re-read when both hold:** (a) the count differs from the previously reported count; (b) the count exceeds the number of loaded rows with `unreadCount > 0`.
 - **An unchanged count, or one the loaded unread rows already cover, SHALL NOT read.**
 - **A qualifying report that arrives while any list read is in flight SHALL queue exactly one trailing silent re-read** and SHALL NOT start a concurrent read. The trailing re-read runs when that read settles, and only if the last reported count still exceeds the settled list's unread rows.
+- **A search or a pull-to-refresh SHALL drop a queued re-read.** Its own read is newer than the queued count, and it SHALL remain the only read in flight.
 
 The re-read keeps the list mounted (`isRefreshing` stays false) and never swaps content for the error state, as the resume re-read does. Two limits are accepted, as for Notifikasi: a net-zero change between reports does not re-read, and under an active search the loaded rows are the search results, so a qualifying change re-reads the search.
 
@@ -336,6 +337,11 @@ The re-read keeps the list mounted (`isRefreshing` stays false) and never swaps 
 - **GIVEN** a ViewModel with no loaded unread rows and a last report of 0, and a pull-to-refresh whose read is still in flight
 - **WHEN** `onUnreadConversationCount(1)` and then `onUnreadConversationCount(2)` are reported, and then the in-flight read completes
 - **THEN** no read starts while the refresh is in flight AND exactly one trailing silent re-read runs after it completes AND its result is shown
+
+#### Scenario: A search or a pull replaces a re-read queued during a load-more
+- **GIVEN** a ViewModel whose qualifying report was queued while a further page was in flight
+- **WHEN** a search starts (or, separately, a pull-to-refresh) before that page answers
+- **THEN** no queued plain re-read starts AND the search (or the pull) is the only page-1 read AND a search shows only its own result AND the pull's indicator ends with its one read
 
 #### Scenario: A queued re-read is skipped when the settled list already holds the rows
 - **GIVEN** a ViewModel whose construction load is still in flight, whose first report (0) was recorded, and whose next report (1) was queued

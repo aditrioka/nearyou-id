@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -91,6 +92,7 @@ import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.plugin
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
 import org.koin.core.context.startKoin
@@ -168,7 +170,7 @@ private fun wcagContrast(
 
 /**
  * Render + interaction coverage of the `AppShellScreen` section shell (mobile-home-shell-redesign tasks
- * 10.1 + the `mobile-home-tab-host` shell requirements): the three bottom-nav sections + section
+ * 10.1 + the `mobile-home-tab-host` shell requirements): the four bottom-nav sections + section
  * switching swapping the body, the icon-only composer FAB on the Home section only (asserted via its
  * `contentDescription`), the Profil placeholder, the Notifikasi badge show-at-`count>0` / hide-at-`0`,
  * the Notifikasi section rendering `NotificationsScreen`, the no-re-fetch-on-section-switch invariant via
@@ -274,9 +276,8 @@ class AppShellScreenTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithTag(SHELL_SEARCH_ACTION_TAG).assertExists()
-            // The removed chat action was the only node described exactly "Pesan" (chat_open_action).
-            onAllNodesWithContentDescription(SECTION_CHAT).assertCountEquals(0)
+            onNode(hasTestTag(SHELL_SEARCH_ACTION_TAG) and hasAnyAncestor(hasTestTag(SHELL_TOP_APP_BAR_TAG))).assertExists()
+            onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag(SHELL_TOP_APP_BAR_TAG))).assertCountEquals(1)
         }
     }
 
@@ -373,11 +374,18 @@ class AppShellScreenTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Dewi Lestari").fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(SHELL_NAV_HOME_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            // The return's re-read is held: a kept ViewModel shows its rows meanwhile, a recreated one its skeleton.
+            val held = CompletableDeferred<Unit>()
+            chats.responder = { query, _ ->
+                held.await()
+                ConversationListOutcome.Loaded(if (query == "rina") listOf(rina) else listOf(rina, dewi), null)
+            }
             onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
-            onNodeWithText(CHAT_LOADING).assertDoesNotExist()
-            waitForIdle()
+            waitUntil(timeoutMillis = 5_000) { chats.loadInvocationCount == 2 }
             onNodeWithText(CHAT_LOADING).assertDoesNotExist()
             onNodeWithText("Dewi Lestari").assertExists()
+            held.complete(Unit)
+            waitForIdle()
             assertEquals(2, chats.loadInvocationCount, "the first load and the return's silent re-read")
 
             onNodeWithTag(SEARCH_FIELD_TAG).performTextInput("rina")
@@ -914,20 +922,27 @@ class AppShellScreenTest {
         }
     }
 
-    // mobile-home-tab-host § "Non-Home sections render no shell top app bar" — Notifikasi/Profil keep
-    // their in-body headers; the logo app bar leaves composition.
+    // mobile-home-tab-host § "Non-Home sections render no shell top app bar" — Notifikasi / Pesan / Profil keep
+    // their in-body headers; the logo app bar and its search action leave composition.
     @Test
     fun nonHomeSections_renderNoShellTopAppBar() {
         installKoin()
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(SHELL_SEARCH_ACTION_TAG).assertExists()
             onNodeWithText(SECTION_NOTIFICATIONS).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(NOTIF_COPY, substring = true).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithContentDescription(APP_NAME).assertDoesNotExist()
+            onNodeWithTag(SHELL_SEARCH_ACTION_TAG).assertDoesNotExist()
+            onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_LIST_HEADER_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithContentDescription(APP_NAME).assertDoesNotExist()
+            onNodeWithTag(SHELL_SEARCH_ACTION_TAG).assertDoesNotExist()
             onNodeWithText(SECTION_PROFILE).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_FOLLOWERS_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithContentDescription(APP_NAME).assertDoesNotExist()
+            onNodeWithTag(SHELL_SEARCH_ACTION_TAG).assertDoesNotExist()
         }
     }
 

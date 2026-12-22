@@ -41,7 +41,9 @@ import id.nearyou.app.screens.routing.ChatThreadRoute
 import id.nearyou.app.screens.routing.HomeRoute
 import id.nearyou.app.screens.routing.NewMessageRoute
 import id.nearyou.app.screens.routing.TestNavHost
+import id.nearyou.app.screens.shell.SHELL_NAV_CHAT_TAG
 import id.nearyou.app.screens.shell.ShellTestFakes
+import id.nearyou.app.screens.timeline.NEARBY_TIMELINE_LIST_TAG
 import id.nearyou.app.screens.username.FakeSelfUserIdProvider
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.ui.components.LOAD_MORE_RETRY_TAG
@@ -207,7 +209,8 @@ class NewMessageScreenTest {
         }
     }
 
-    // Under the REAL appEntryProvider a pick replaces this screen with the thread, so back returns to the Pesan section.
+    // Under the REAL appEntryProvider, opened from the Pesan section: a pick replaces this screen with the thread, and back
+    // from the thread returns to Pesan (still selected).
     @Test
     fun pick_underHost_replacesTheScreenWithTheThread() {
         val person = FakeFollowListFlow.user("u1", premium = true).copy(username = "rina_jkt", displayName = "Rina Kusuma")
@@ -216,7 +219,10 @@ class NewMessageScreenTest {
         installKoin()
         lateinit var backStack: NavBackStack<NavKey>
         runComposeUiTest {
-            setContent { KoinContext { TestNavHost(HomeRoute, NewMessageRoute, onBackStack = { backStack = it }) } }
+            setContent { KoinContext { TestNavHost(HomeRoute, onBackStack = { backStack = it }) } }
+            onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_LIST_NEW_MESSAGE_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(CONVERSATION_LIST_NEW_MESSAGE_TAG).performClick()
             waitForRows(1)
             onNodeWithTag(NEW_MESSAGE_ROW_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { backStack.last() is ChatThreadRoute }
@@ -224,6 +230,9 @@ class NewMessageScreenTest {
                 listOf(HomeRoute, ChatThreadRoute("conv-1", "rina_jkt", "Rina Kusuma", partnerIsPremium = true)),
                 backStack.toList(),
             )
+            runOnIdle { backStack.removeLastOrNull() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_LIST_HEADER_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertDoesNotExist()
         }
     }
 
