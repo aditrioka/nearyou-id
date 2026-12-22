@@ -52,7 +52,7 @@
 - [x] 4.6 Search tap: the flag survives the resolved and the unavailable path; notification target carries it
 - [x] 4.7 Card send action: `partnerIsPremium` true and false in the pushed `ChatThreadRoute`; the chat shared-post card has no badge
 - [x] 4.8 `UserRow`: a long name keeps the badge visible
-- [ ] 4.9 iOS flow tests: the badge on a Global card, in the post-detail header and on a reply row
+- [x] 4.9 iOS flow tests: the badge on a Global card, in the post-detail header and on a reply row
 - [x] 4.10 `voiceOverParts` test helper with the iOS five-part rule: every text of the card header, the card, the search card, the post-detail header, a reply name line and the chat shared-post card is reached
 
 ## 5. Docs
@@ -62,9 +62,9 @@
 
 ## 6. Gates and verification
 
-- [ ] 6.1 `./gradlew ktlintCheck :mobile:app:ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest`
-- [ ] 6.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64`
-- [ ] 6.3 Implementation review, findings applied
+- [x] 6.1 `./gradlew ktlintCheck :mobile:app:ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest`
+- [x] 6.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64`
+- [x] 6.3 Implementation review, findings applied
 - [ ] 6.4 Device check on Android and iOS against a local backend: every surface, light and dark, a long name at a large font size, TalkBack and VoiceOver reading; SEBELUM / SESUDAH images, not committed
 - [ ] 6.5 Staging check per P.3
 - [ ] 6.6 Archive: deltas synced, the new spec has a real Purpose line
