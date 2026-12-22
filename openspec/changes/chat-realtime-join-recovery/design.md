@@ -55,8 +55,10 @@ A watcher combines the SDK's socket status and channel status:
 
 - Socket not connected: nothing to do, the SDK is repairing it.
 - Channel joined: nothing to do.
-- Socket connected, channel joining: fail after 30 seconds. This includes the token request, whose own limit is 15 seconds per attempt.
-- Socket connected, channel neither joined nor joining: fail after 1 second. The second covers the short moments in which the SDK has changed one of the two values and not yet the other.
+- Socket connected, channel joining: fail after 30 seconds. This includes the token request. One attempt of it may take 15 seconds, and a cold start of our server has taken 16.5, so a shorter limit would end joins that are about to succeed. A longer one only keeps a dead join waiting.
+- Socket connected, channel neither joined nor joining: fail after 1 second. No join is on its way in this state, so there is nothing to wait for. The second covers the short moments in which the SDK has changed one of the two values and not yet the other.
+
+Alternative: one limit for "not joined", whatever the socket does. It is simpler, but the limit would have to be longer than the SDK's reconnect plus the token request, so 30 seconds or more. A refused join or a closed channel, which is certain at once, would then wait that long. And a phone without a network would end the flow every time the limit passes, so the pause would have grown to 60 seconds when the network returns. The SDK alone is back after about 7 seconds.
 
 The provider adds one more rule: **a second token request before the first one led to a join ends the flow.** The SDK asks for a token only to join. A second request therefore means that the socket dropped before the join was done. The SDK would join late without anyone noticing, and the first request, still running, could send a second join or report a failure into the healthy subscription. Ending the flow brings the reload and the growing pause instead.
 
@@ -65,7 +67,7 @@ Two SDK settings make these rules complete:
 - `maxAttempts = 1`: a refusal sets the channel to not joined at once. Otherwise the SDK first waits two seconds and then starts the retry that blocks the message loop.
 - `disconnectOnNoSubscriptions = false`: a channel closed by the server leaves the socket connected. Otherwise that case would look like a dropped socket that the SDK is repairing.
 
-The time limits are constants in the module, not configuration.
+The two limits are constants in the module, not configuration.
 
 ### D4. One join when the thread was opened offline
 
