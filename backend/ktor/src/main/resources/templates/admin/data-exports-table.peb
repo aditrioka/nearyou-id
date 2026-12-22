@@ -15,9 +15,7 @@
    the `_csrf` hidden field populates; the HTMX-fragment render omits it (the layout's
    htmx:configRequest hook adds the X-CSRF-Token header from the meta tag). #}
 <div id="data-exports-table">
-{% if message is not null %}
-    <p class="outcome-message">{{ message }}</p>
-{% endif %}
+{% include "outcome-message.peb" %}
 {% if quotaCap is not null %}
     <p class="quota">{{ icon("speed") }}Trigger actions this hour: <b>{{ quotaUsed }}/{{ quotaCap }}</b></p>
 {% endif %}

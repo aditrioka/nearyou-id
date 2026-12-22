@@ -256,7 +256,7 @@ class ChatRedactionRouteTest : StringSpec({
                 header("HX-Request", "true")
                 contentType(ContentType.Application.FormUrlEncoded)
                 setBody(formBody("_csrf" to AdminAuthTestSupport.csrfFor(token), "reason" to "first"))
-            }.status shouldBe HttpStatusCode.OK
+            }.bodyAsText() shouldContain AdminAuthTestSupport.OUTCOME_GREEN
             // second redaction (HTMX) → in-band "already redacted"
             val res =
                 client.post("/admin/chat-messages/$msg/redact") {
@@ -266,7 +266,7 @@ class ChatRedactionRouteTest : StringSpec({
                     setBody(formBody("_csrf" to AdminAuthTestSupport.csrfFor(token), "reason" to "second"))
                 }
             res.status shouldBe HttpStatusCode.OK
-            res.bodyAsText() shouldContain "already redacted"
+            res.bodyAsText() shouldContain "${AdminAuthTestSupport.OUTCOME_NEUTRAL}Message is already redacted. No change made."
         }
     }
 

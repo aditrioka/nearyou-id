@@ -14,6 +14,7 @@ import id.nearyou.app.timeline.LocationProvider
 import id.nearyou.distance.LatLng
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
+import kotlin.time.Duration
 
 /**
  * Android real [LocationProvider] actual — `FusedLocationProviderClient` with **coarse/approximate**
@@ -28,7 +29,7 @@ import kotlin.coroutines.resume
  *   `getCurrentLocation(priority, token)` overload that had no bound), `setMaxUpdateAgeMillis` (a recent
  *   system-cached fix is accepted), and `setGranularity(GRANULARITY_COARSE)`.
  * - If neither yields a coordinate it throws [LocationUnavailableException] — the granted-but-no-fix
- *   path the Nearby gate / composer map to the existing retryable state.
+ *   path. Nearby then reads [lastKnown]; the composer tells the user that there is no position.
  *
  * The acquired coordinate is returned to the caller ONLY — it is NEVER logged
  * (`openspec/specs/mobile-location` § "Acquired coordinate is never logged"); this class makes no
@@ -37,10 +38,9 @@ import kotlin.coroutines.resume
  * gate; the Fused calls themselves are permission-checked by the OS.
  */
 class AndroidLocationProvider(
-    context: Context,
+    private val client: FusedLocationProviderClient,
 ) : LocationProvider {
-    private val client: FusedLocationProviderClient =
-        LocationServices.getFusedLocationProviderClient(context)
+    constructor(context: Context) : this(LocationServices.getFusedLocationProviderClient(context))
 
     override suspend fun current(): LatLng {
         val request =
@@ -56,22 +56,27 @@ class AndroidLocationProvider(
         // duration in the background (2026-06-10 audit, 07-#11).
         val cts = CancellationTokenSource()
         val location =
-            client.lastLocation.awaitOrNull()?.takeIf { it.isWithinMaxAge() }
+            client.lastLocation.awaitOrNull()?.takeIf { it.isWithin(LocationTuning.maxCachedFixAge) }
                 ?: client.getCurrentLocation(request, cts.token).awaitOrNull(onCancel = { cts.cancel() })
                 ?: throw LocationUnavailableException()
         return LatLng(lat = location.latitude, lng = location.longitude)
     }
+
+    override suspend fun lastKnown(): LatLng? =
+        client.lastLocation
+            .awaitOrNull()
+            ?.takeIf { it.isWithin(LocationTuning.maxLastKnownFixAge) }
+            ?.let { LatLng(lat = it.latitude, lng = it.longitude) }
 }
 
 /**
- * True when [this] fix is younger than [LocationTuning.maxCachedFixAge] on the monotonic
- * `elapsedRealtimeNanos` clock (immune to wall-clock changes; an unset/zeroed timestamp reads as too
- * old and falls through to a fresh acquisition). The age is computed for the reuse decision only — it
- * is never logged.
+ * True when [this] fix is at most [maxAge] old on the monotonic `elapsedRealtimeNanos` clock (immune to
+ * wall-clock changes); a timestamp in the future is refused. The age is computed for the reuse decision
+ * only — it is never logged.
  */
-private fun Location.isWithinMaxAge(): Boolean {
+private fun Location.isWithin(maxAge: Duration): Boolean {
     val ageMillis = (SystemClock.elapsedRealtimeNanos() - elapsedRealtimeNanos) / 1_000_000
-    return ageMillis in 0..LocationTuning.maxCachedFixAge.inWholeMilliseconds
+    return ageMillis in 0..maxAge.inWholeMilliseconds
 }
 
 /**

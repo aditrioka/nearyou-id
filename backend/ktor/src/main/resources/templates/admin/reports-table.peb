@@ -33,9 +33,7 @@
    from the meta tag instead. The hidden filter inputs let a no-JS resolution
    303-redirect (and an HTMX re-render) preserve the active filters. #}
 <div id="reports-table">
-{% if message is not null %}
-    <p class="outcome-message">{{ message }}</p>
-{% endif %}
+{% include "outcome-message.peb" %}
 {% if hasRows %}
     {% for row in rows %}
     <article class="rcard{% if row.status != 'pending' %} muted{% endif %}">

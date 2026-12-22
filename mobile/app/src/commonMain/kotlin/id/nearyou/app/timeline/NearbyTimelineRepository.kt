@@ -10,7 +10,8 @@ import id.nearyou.distance.LatLng
 const val NEARBY_RADIUS_M: Int = 20_000
 
 /**
- * Orchestrates a Nearby first-page fetch: acquire the coordinate from [locationProvider] → call
+ * Orchestrates a Nearby first-page fetch: acquire the coordinate from [locationProvider] (a fresh one, else
+ * the phone's older one, else [NearbyTimelineOutcome.PositionUnavailable] without a request) → call
  * `GET /api/v1/timeline/nearby` (at the caller-supplied `radiusM`, default [NEARBY_RADIUS_M]; per-process
  * [SessionIdProvider] header) → map the HTTP **status** to exactly one [NearbyTimelineOutcome] (design
  * D6). There is no generic "load failed" fallthrough; `401` is delegated to the shipped `Auth` plugin
@@ -27,22 +28,12 @@ class NearbyTimelineRepository(
     private val diagnosticLog: (String) -> Unit = {},
 ) : NearbyTimelineFlow {
     override suspend fun loadFirstPage(radiusM: Int): NearbyFetchResult {
-        // Catch the location failure AT the repository boundary (docs/11 §2.6: exceptions
-        // don't cross into ViewModels) — previously LocationUnavailableException escaped to
-        // the VM's blanket catch, which mapped it to NetworkError with ZERO diagnostics
-        // (2026-06-10 audit, 06 medium). CreatePostRepository already did this correctly.
-        // Type-only logging for the same coordinate-hygiene reason as below.
+        // Fresh first; the older position only when that fails (nearby-missing-position design D6).
+        val fresh = positionOrNull { locationProvider.current() }
         val location =
-            try {
-                locationProvider.current()
-            } catch (cancellation: kotlin.coroutines.cancellation.CancellationException) {
-                throw cancellation
-            } catch (failure: Throwable) {
-                // "position", not "location", in the tag: DiagnosticSinkWiringTest's source scan
-                // rejects the latter substring inside diagnosticLog(...) arguments.
-                diagnosticLog("nearby_position_unavailable: ${failure::class.simpleName}")
-                return NearbyFetchResult.Loaded(NearbyTimelineOutcome.NetworkError)
-            }
+            fresh
+                ?: positionOrNull { locationProvider.lastKnown() }
+                ?: return NearbyFetchResult.Loaded(NearbyTimelineOutcome.PositionUnavailable)
         val result =
             apiClient.fetchNearby(
                 lat = location.lat,
@@ -56,8 +47,25 @@ class NearbyTimelineRepository(
             anchor = location,
             networkErrorTag = "nearby_network_error",
             invalidRequestTag = "nearby_invalid_request",
+            fromLastKnownPosition = fresh == null,
         )
     }
+
+    /**
+     * Catches a failed position read AT the repository boundary (docs/11 §2.6: exceptions don't cross into
+     * ViewModels). Type-only logging, for the same coordinate-hygiene reason as in [toOutcome].
+     */
+    private suspend fun positionOrNull(read: suspend () -> LatLng?): LatLng? =
+        try {
+            read()
+        } catch (cancellation: kotlin.coroutines.cancellation.CancellationException) {
+            throw cancellation
+        } catch (failure: Throwable) {
+            // "position", not "location", in the tag: DiagnosticSinkWiringTest's source scan
+            // rejects the latter substring inside diagnosticLog(...) arguments.
+            diagnosticLog("nearby_position_unavailable: ${failure::class.simpleName}")
+            null
+        }
 
     override suspend fun loadMore(
         cursor: String,
@@ -92,11 +100,12 @@ class NearbyTimelineRepository(
         anchor: LatLng,
         networkErrorTag: String,
         invalidRequestTag: String,
+        fromLastKnownPosition: Boolean = false,
     ): NearbyFetchResult =
         if (this is NearbyApiResult.HttpError && status == 403 && errorCode == "radius_premium_only") {
             NearbyFetchResult.PremiumGated
         } else {
-            NearbyFetchResult.Loaded(toOutcome(anchor, networkErrorTag, invalidRequestTag))
+            NearbyFetchResult.Loaded(toOutcome(anchor, networkErrorTag, invalidRequestTag, fromLastKnownPosition))
         }
 
     /**
@@ -109,6 +118,7 @@ class NearbyTimelineRepository(
         anchor: LatLng,
         networkErrorTag: String,
         invalidRequestTag: String,
+        fromLastKnownPosition: Boolean,
     ): NearbyTimelineOutcome =
         when (this) {
             is NearbyApiResult.Success ->
@@ -117,6 +127,7 @@ class NearbyTimelineRepository(
                     nextCursor = body.nextCursor,
                     upsell = body.upsell,
                     anchor = anchor,
+                    fromLastKnownPosition = fromLastKnownPosition,
                 )
             is NearbyApiResult.NetworkError -> {
                 // Log the exception TYPE, not cause.message: a timeout exception's message can embed the

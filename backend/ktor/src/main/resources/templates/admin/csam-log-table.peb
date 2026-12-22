@@ -18,9 +18,7 @@
    so the `_csrf` hidden field populates; the HTMX-fragment render omits it (the
    layout's htmx:configRequest hook adds the X-CSRF-Token header from the meta tag). #}
 <div id="csam-log-table">
-{% if message is not null %}
-    <p class="outcome-message">{{ message }}</p>
-{% endif %}
+{% include "outcome-message.peb" %}
 <div class="summary">
     <p class="summary-total">Pending Kominfo filing: {{ pendingCount }}</p>
 </div>

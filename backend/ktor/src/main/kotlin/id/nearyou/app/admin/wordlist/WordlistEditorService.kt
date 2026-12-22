@@ -78,7 +78,7 @@ class WordlistEditorService(
      */
     fun publish(request: WordlistEditRequest): WordlistEditOutcome {
         val reason = request.reason.trim()
-        if (reason.isEmpty()) return WordlistEditOutcome.Invalid("A reason is required.")
+        if (reason.isEmpty()) return WordlistEditOutcome.Invalid("A reason is required. No change made.")
 
         if (!publisher.isConfigured()) return WordlistEditOutcome.WriteUnavailable
         val snapshot =
@@ -192,7 +192,7 @@ class WordlistEditorService(
         const val AUDIT_SAMPLE: Int = 20
 
         const val WRITE_UNAVAILABLE_MESSAGE: String =
-            "Writes unavailable — the Remote Config write role is not configured on this admin service."
+            "Writes unavailable — the Remote Config write role is not configured on this admin service. No change made."
 
         const val EMPTY_LIST_MESSAGE: String =
             "A wordlist cannot be emptied — an empty list disables this moderation layer (it falls back + alerts). " +

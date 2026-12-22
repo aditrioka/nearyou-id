@@ -49,4 +49,7 @@ class CachingLocationProvider(
                 }
             }
         }
+
+    /** Passed through and deliberately NOT held: held, the composer would get it from [current] as a fresh fix. */
+    override suspend fun lastKnown(): LatLng? = delegate.lastKnown()
 }

@@ -43,8 +43,8 @@ import kotlin.test.assertTrue
  * Unit coverage of [NearbyTimelineViewModel] — the `HomeRoute`-scoped holder for the Nearby feed's
  * load state (the reload-on-return fix, `mobile-nav-swap-to-navigation3` Decision 5). Pins: the first
  * page loads exactly once on construction, [NearbyTimelineViewModel.reload] re-fetches (pull-to-refresh
- * + error retry), a load failure maps to the EXISTING retryable [NearbyTimelineOutcome.NetworkError]
- * (no new outcome member), and the split-loading contract (design D3): a reload toggles `isRefreshing`
+ * + error retry), an unexpected exception maps to the retryable [NearbyTimelineOutcome.NetworkError] (a missing
+ * position arrives as an outcome, not as an exception), and the split-loading contract (design D3): a reload toggles `isRefreshing`
  * (NOT `isInitialLoad`) and RETAINS the prior outcome so the screen keeps rendering `Content`.
  *
  * `viewModelScope` dispatches on `Dispatchers.Main`; an [UnconfinedTestDispatcher] is installed as Main
@@ -125,13 +125,13 @@ class NearbyTimelineViewModelTest {
 
     @Test
     fun loadFailure_mapsToExistingNetworkError() {
-        val fake = FakeNearbyTimelineFlow(failWith = IllegalStateException("granted but no fix"))
+        val fake = FakeNearbyTimelineFlow(failWith = IllegalStateException("unexpected"))
         val viewModel = viewModelWith(fake)
         viewModel.activateUiState()
         assertEquals(
             NearbyTimelineOutcome.NetworkError,
             viewModel.outcome.value,
-            "a coordinate/network failure maps to the existing retryable NetworkError (no new outcome member)",
+            "an exception that escapes the flow maps to the retryable NetworkError",
         )
         assertTrue(viewModel.uiState.value is NearbyTimelineUiState.Error, "and uiState projects to Error")
     }
@@ -485,12 +485,16 @@ class NearbyTimelineViewModelTest {
     @Test
     fun errorRetryAt50km_radiusPremiumOnly403_showsTheUpsell_notTheNetworkError() {
         // The #518 repro: the self read degraded optimistically to Premium-known, the 50 km selection's fetch
-        // failed before any HTTP call (no location fix → NetworkError), and "Coba lagi" re-issues 50 km → 403.
+        // failed before the server saw it (no position, or no connection), and "Coba lagi" re-issues 50 km → 403.
+        listOf(NearbyTimelineOutcome.PositionUnavailable, NearbyTimelineOutcome.NetworkError).forEach(::assertRetryRaisesTheUpsell)
+    }
+
+    private fun assertRetryRaisesTheUpsell(failure: NearbyTimelineOutcome) {
         val fake = FakeNearbyTimelineFlow(loadedPage1(null, fakeNearbyPost(id = "p1")))
         val viewModel = viewModelWith(fake, profileFlow = premiumProfile())
-        fake.firstPageOutcome = NearbyTimelineOutcome.NetworkError
+        fake.firstPageOutcome = failure
         viewModel.selectRadius(50_000)
-        assertEquals(NearbyTimelineOutcome.NetworkError, viewModel.outcome.value, "the 50 km fetch failed pre-HTTP")
+        assertEquals(failure, viewModel.outcome.value, "the 50 km fetch never reached the server")
         assertEquals(50_000, viewModel.selectedRadiusM.value, "the control is still on 50 km")
 
         fake.gatedRadii = setOf(50_000)
@@ -703,20 +707,45 @@ class NearbyTimelineViewModelTest {
         assertEquals(loads, flow.loadInvocationCount, "no refetch either way")
     }
 
+    // nearby-missing-position: the mark belongs to the loaded page.
+    @Test
+    fun olderPositionMark_survivesAnAppendAndADelete_andGoesWithAFreshReload() {
+        val page1 =
+            loadedPage1("c1", fakeNearbyPost(id = "mine", authorUserId = "own"), fakeNearbyPost(id = "p1"))
+                .copy(fromLastKnownPosition = true)
+        val fake =
+            FakeNearbyTimelineFlow(
+                outcome = page1,
+                loadMorePages = listOf(NearbyTimelineOutcome.Loaded(listOf(fakeNearbyPost(id = "p2")), null, null)),
+            )
+        val viewModel = viewModelWith(fake)
+        viewModel.activateUiState()
+
+        viewModel.onLoadMore()
+        viewModel.deleteActionFor("mine", "own")!!.invoke()
+        viewModel.onDeleteConfirmed()
+        assertEquals(listOf("p1", "p2"), viewModel.contentIds())
+        assertTrue(viewModel.uiState.value.fromLastKnownPosition, "the page is still the one from the older position")
+
+        fake.firstPageOutcome = page1.copy(fromLastKnownPosition = false)
+        viewModel.reload()
+        assertFalse(viewModel.uiState.value.fromLastKnownPosition, "a reload with a fresh position removes the mark")
+    }
+
     @Test
     fun deletingTheLastPost_projectsEmpty() {
         val viewModel = viewModelWith(FakeNearbyTimelineFlow(loadedWith(fakeNearbyPost(id = "mine", authorUserId = "own"))))
         viewModel.activateUiState()
         viewModel.deleteActionFor("mine", "own")!!.invoke()
         viewModel.onDeleteConfirmed()
-        assertEquals(NearbyTimelineUiState.Empty, viewModel.uiState.value)
+        assertEquals(NearbyTimelineUiState.Empty(), viewModel.uiState.value)
     }
 
     @Test
     fun capCopy_isDecidedFromTheRawPage_soAPageEmptiedByDeletionIsEmpty_notHardLimit() {
         val hard = UpsellDto(hard = true)
         assertEquals(
-            NearbyTimelineUiState.Empty,
+            NearbyTimelineUiState.Empty(),
             nearbyTimelineUiState(NearbyTimelineOutcome.Loaded(listOf(fakeNearbyPost(id = "mine")), null, hard), false, setOf("mine")),
         )
         assertEquals(

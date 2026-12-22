@@ -18,9 +18,7 @@
    header from the meta tag). It reuses the shared `form.expedite` in-row action
    style (frames 15/18). #}
 <div id="privacy-flips-table">
-{% if message is not null %}
-    <p class="outcome-message">{{ message }}</p>
-{% endif %}
+{% include "outcome-message.peb" %}
 {% if quotaCap is not null %}
     <p class="quota">{{ icon("speed") }}Resolve actions this hour: <b>{{ quotaUsed }}/{{ quotaCap }}</b></p>
 {% endif %}

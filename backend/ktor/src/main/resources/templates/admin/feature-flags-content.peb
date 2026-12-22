@@ -10,9 +10,7 @@
    optimistic-concurrency token captured at render. #}
 {% import "icons.peb" %}
 <div id="ff-content">
-{% if message is not null %}
-    <p class="outcome-message">{{ message }}</p>
-{% endif %}
+{% include "outcome-message.peb" %}
 
 {% if not writeAvailable %}
     <div class="banner warn">{{ icon("warning") }}

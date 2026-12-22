@@ -6,9 +6,7 @@
    the HTMX render relies on the layout's X-CSRF-Token header hook. #}
 {% import "icons.peb" %}
 <div id="admin-accounts-table">
-{% if message is not null %}
-    <p class="outcome-message{% if refused %} muted{% endif %}">{{ message }}</p>
-{% endif %}
+{% include "outcome-message.peb" %}
 {% if link is not null %}
     <div class="banner ok" role="status">{{ icon("key") }}
         <span><b>Enrollment link for {{ link.email }} — shown once.</b> Send it over a private channel. It works once
