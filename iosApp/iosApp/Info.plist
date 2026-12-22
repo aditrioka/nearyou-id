@@ -20,6 +20,12 @@
 	     the iosMain `apiBaseUrl` actual via NSBundle.objectForInfoDictionaryKey("ApiBaseUrl"). -->
 	<key>ApiBaseUrl</key>
 	<string>$(APP_API_BASE_URL)</string>
+	<!-- Supabase Realtime for chat, driven by SUPABASE_URL / SUPABASE_ANON_KEY in the active xcconfig. Read by
+	     the iosMain `supabaseConfig` actual; without these keys realtime never connects (REST-only chat). -->
+	<key>SupabaseUrl</key>
+	<string>$(SUPABASE_URL)</string>
+	<key>SupabaseAnonKey</key>
+	<string>$(SUPABASE_ANON_KEY)</string>
 	<!-- mobile-admob-ads-foundation: the Google Mobile Ads SDK REQUIRES this key at launch or the app
 	     terminates with GADInvalidInitializationException. Google's official iOS TEST application ID —
 	     mirrors the Android posture (infra/admob AndroidManifest.xml ships the Android test app ID
