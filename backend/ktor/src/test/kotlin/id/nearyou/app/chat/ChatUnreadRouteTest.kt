@@ -597,7 +597,35 @@ class ChatUnreadRouteTest : StringSpec({
     // ---- § GET /api/v1/conversations/unread-count (chat-bottom-nav-section) --------------
 
     "the unread-conversation count rejects an unauthenticated call with 401" {
-        withChat { countResponse(null).status shouldBe HttpStatusCode.Unauthorized }
+        withChat {
+            val resp = countResponse(null)
+            resp.status shouldBe HttpStatusCode.Unauthorized
+            Json.parseToJsonElement(resp.bodyAsText()).jsonObject["error"]!!.jsonObject["code"]!!.jsonPrimitive.content shouldBe
+                "token_revoked"
+        }
+    }
+
+    "the unread-conversation count skips a conversation the list does not show" {
+        val (a, tokA) = seedUser()
+        val (b, _) = seedUser()
+        try {
+            // No send path leaves a message without moving last_message_at; this state stands in for one that did. The
+            // list shows a conversation with no last message only to its creator (b), so a's count skips it too.
+            val c = conv(b, a)
+            seedMessage(c, b)
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("UPDATE conversations SET last_message_at = NULL WHERE id = ?").use { ps ->
+                    ps.setObject(1, c)
+                    ps.executeUpdate()
+                }
+            }
+            withChat {
+                listRowsWithUnread(tokA) shouldBe 0
+                unreadConversations(tokA) shouldBe 0
+            }
+        } finally {
+            cleanup(a, b)
+        }
     }
 
     "the unread-conversation count counts conversations, not messages" {

@@ -6,6 +6,7 @@ A Ktor route SHALL be registered at `GET /api/v1/conversations/unread-count` und
 
 The count SHALL be computed over the list's own select (`CONVERSATION_LIST_SELECT`), so the rule for "unread" is the list's rule and the two cannot disagree:
 - only conversations in which both the caller and the other participant are still active (`left_at IS NULL`);
+- only rows the list returns: a conversation with no message is listed only for its creator, and the count repeats that filter;
 - the partner's unredacted messages after the caller's `last_read_at`;
 - a conversation with a block in either direction, or with a shadow-banned partner, counts as 0.
 
@@ -13,7 +14,7 @@ Zero conversations with unread messages SHALL return `{ "count": 0 }` with HTTP 
 
 #### Scenario: Unauthenticated rejected
 - **WHEN** the route is called without a Bearer token
-- **THEN** the response is HTTP 401 `unauthenticated`
+- **THEN** the response is HTTP 401 with `error.code = "token_revoked"` (the shared `auth-jwt` challenge body)
 
 #### Scenario: Counts conversations, not messages
 - **GIVEN** Alice has three conversations: one with 2 unread partner messages, one with 1, and one fully read
@@ -44,6 +45,11 @@ Zero conversations with unread messages SHALL return `{ "count": 0 }` with HTTP 
 - **GIVEN** a caller with a mix of unread, read, blocked, shadow-banned and soft-deleted-partner conversations
 - **WHEN** the caller requests the count and every page of `GET /api/v1/conversations`
 - **THEN** the count equals the number of rows that `GET /api/v1/conversations` (all pages) returns with `unread_count > 0`
+
+#### Scenario: A conversation the list does not show does not count
+- **GIVEN** a conversation created by the partner that holds a partner message but has no `last_message_at` (a state no send path leaves)
+- **WHEN** the caller requests the count and the list
+- **THEN** the list omits the conversation (listed only for its creator) AND the count is 0
 
 #### Scenario: The count is capped at 100
 - **GIVEN** Alice has 101 conversations with unread messages
