@@ -29,7 +29,7 @@ The app's location-based nature is ambiguous between "posts from this location" 
 
 ### Login Wall
 
-Switching to Nearby/Following triggers it; Post/Like/Reply/Follow/Chat, opening a post, viewing a profile, search, and the Notifikasi and Profil sections all require login. It is a bottom sheet whose title names the action, with "Masuk" and "Nanti saja" (mockup frames 21 and 22).
+Switching to Nearby/Following triggers it; Post/Like/Reply/Follow/Chat, opening a post, viewing a profile, search, and the Notifikasi, Pesan and Profil sections all require login. It is a bottom sheet whose title names the action, with "Masuk" and "Nanti saja" (mockup frames 21 and 22).
 
 ### Auth Flow
 
@@ -247,6 +247,8 @@ Toggle "Tampilkan preview pesan chat di notifikasi", default OFF; ON then body =
 
 ## Chat List (Pesan)
 
+Pesan is a bottom-nav section between Notifikasi and Profil (mockup frame 2, `chat-bottom-nav-section`): the list is the section's body, under a title-only header with no back arrow and no bell, and the Home app bar keeps only search. The Pesan item shows the number of conversations with unread messages, counted by the row rule in § Chat List Unread Badge; it reads "99+" above 99 and stays while Pesan is selected, like the Notifikasi badge. Opening a thread or "Pesan baru" covers the shell, and back returns to Pesan.
+
 Each row shows the partner's name over the last message, on one line, with that message's time (mockup frame 2, `chat-list-preview-search`):
 - Your own message reads "Kamu: …", a shared post reads "Postingan dibagikan", and a moderator-removed message reads "Pesan ini telah dihapus". A conversation without messages shows the @username and no time. On an unread row the line is bold.
 - **Search** ("Cari percakapan") filters your conversations by the other person's name or username, never by message text. It is free. Nothing found: "Tidak ada percakapan dengan '{text}'. Coba nama atau username lain."
@@ -258,7 +260,7 @@ Each row shows the partner's name over the last message, on one line, with that 
 
 ## Chat List Unread Badge
 
-Each Pesan row with unread messages shows an unread count badge under its time label (mockup frame 2), and that time label turns primary and bold. The badge is the M3 `Badge` in `primary`, and a count over 99 reads "99+" (a screen reader hears "Lebih dari 99 pesan belum dibaca"). Unread means the partner's messages since you last had the thread open. A moderator-removed message, a partner you blocked or who blocked you, and a shadow-banned partner never add to it. Opening a thread marks it read, and so does a message that arrives while it is open. The badge is gone when you return to the list, and the list re-reads on every return. The thread marks read only while it is on screen (`mobile-chat` § "An open thread marks the conversation read"). Whether the partner learns how far you read is § Chat Read Receipts.
+Each Pesan row with unread messages shows an unread count badge under its time label (mockup frame 2), and that time label turns primary and bold. The badge is the M3 `Badge` in `primary`, and a count over 99 reads "99+" (a screen reader hears "Lebih dari 99 pesan belum dibaca"). Unread means the partner's messages since you last had the thread open. A moderator-removed message, a partner you blocked or who blocked you, and a shadow-banned partner never add to it. Opening a thread marks it read, and so does a message that arrives while it is open. The badge is gone when you return to the list, and the list re-reads on every return. The Pesan nav item's number counts the conversations that have such a badge, so it uses the same exclusions; it is re-read on start, on a foreground return, on a push, and when you leave Pesan. The thread marks read only while it is on screen (`mobile-chat` § "An open thread marks the conversation read"). Whether the partner learns how far you read is § Chat Read Receipts.
 
 ---
 
@@ -392,7 +394,7 @@ The authenticated surface applies window insets in exactly **one** place — the
 
 ### Material 3 icon set per destination
 
-Bottom-nav sections, the composer FAB, and post-card affordances use **real Material 3 icon glyphs** — NOT brand-tinted placeholder dots — delivered as bundled XML vector drawables in `:shared:resources` (the `logo_brand_*.xml` idiom) accessed via `painterResource(Res.drawable.*)`, so the app ships exactly the glyphs it uses without the heavy `material-icons-extended` artifact. Canonical glyphs: bottom-nav **Home / Notifications / Person** (outlined when unselected, filled when selected); composer **add** (`+`); composer privacy-note **shield** (`verified_user`, decorative — added by `mobile-mockup-visual-conformance` per mockup frame 6); post-card **location** (place/pin), **like** (outlined↔filled), **reply** (chat bubble), **send** (paper plane — the "kirim pesan" action between reply and like, rendered only when the host offers it: never on the viewer's own post; `mobile-post-card-send-message`) — the post **time** renders as plain TEXT in the card's identity header (the clock glyph was removed by `mobile-timeline-card-redesign`, per mockup frames 1/19). **Exception — feed tabs are text-only**: a `PrimaryTabRow` text label under the M3 underline indicator, NO icon and NO dot (matching the operator's X / Niche-style references).
+Bottom-nav sections, the composer FAB, and post-card affordances use **real Material 3 icon glyphs** — NOT brand-tinted placeholder dots — delivered as bundled XML vector drawables in `:shared:resources` (the `logo_brand_*.xml` idiom) accessed via `painterResource(Res.drawable.*)`, so the app ships exactly the glyphs it uses without the heavy `material-icons-extended` artifact. Canonical glyphs: bottom-nav **Home / Notifications / Chat bubble / Person** (outlined when unselected, filled when selected); composer **add** (`+`); composer privacy-note **shield** (`verified_user`, decorative — added by `mobile-mockup-visual-conformance` per mockup frame 6); post-card **location** (place/pin), **like** (outlined↔filled), **reply** (chat bubble), **send** (paper plane — the "kirim pesan" action between reply and like, rendered only when the host offers it: never on the viewer's own post; `mobile-post-card-send-message`) — the post **time** renders as plain TEXT in the card's identity header (the clock glyph was removed by `mobile-timeline-card-redesign`, per mockup frames 1/19). **Exception — feed tabs are text-only**: a `PrimaryTabRow` text label under the M3 underline indicator, NO icon and NO dot (matching the operator's X / Niche-style references).
 
 ### Label visibility
 
@@ -409,4 +411,4 @@ Every scrollable list surface distinguishes **initial load** (no content yet) fr
 
 ### Single-language Bahasa Indonesia
 
-All user-facing labels are a single language — Bahasa Indonesia — with no EN/ID mix within a surface, all sourced via `:shared:resources` `stringResource(Res.string.<name>)`. (Feed tab labels are `Sekitar` / `Mengikuti` / `Global` to match the `Beranda` / `Notifikasi` / `Profil` bottom-nav sections.) Runtime user-selectable language switching is **deferred** (GitHub issue [#203](https://github.com/aditrioka/nearyou-id/issues/203) `mobile-localization-language-switching`, label `follow-up`) — this rule is satisfied by normalizing the catalog copy, not by an in-app language picker.
+All user-facing labels are a single language — Bahasa Indonesia — with no EN/ID mix within a surface, all sourced via `:shared:resources` `stringResource(Res.string.<name>)`. (Feed tab labels are `Sekitar` / `Mengikuti` / `Global` to match the `Beranda` / `Notifikasi` / `Pesan` / `Profil` bottom-nav sections.) Runtime user-selectable language switching is **deferred** (GitHub issue [#203](https://github.com/aditrioka/nearyou-id/issues/203) `mobile-localization-language-switching`, label `follow-up`) — this rule is satisfied by normalizing the catalog copy, not by an in-app language picker.

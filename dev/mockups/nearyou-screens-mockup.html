@@ -657,7 +657,8 @@
         display name, @username, waktu, pin coral + kota +
         jarak (≥5km), teks, gambar, aksi <b>balas / kirim pesan / suka</b> (suka aktif = coral)
         · nama author Premium ber-<b>shimmer</b> warna tier · FAB composer · NavigationBar 4 seksi.</p>
-      <span class="tag usulan">End-state usulan — + tab Pesan (4 seksi)</span>
+      <span class="tag ada">Sudah ada di app — NavigationBar 4 seksi; item Pesan memuat angka percakapan belum dibaca, "99+" di atas 99 (chat-bottom-nav-section)</span>
+      <span class="tag ada">Beda dari frame: badge Notifikasi berupa titik tanpa angka; app bar tetap punya ikon cari di kanan</span>
     </div>
   </article>
 
@@ -761,8 +762,9 @@
       <p>SearchBar M3 · ListItem 2 baris: avatar (dot online = success), display name, chat terakhir,
         waktu + badge jumlah belum dibaca (primary) · FAB <i>edit_square</i> untuk pesan baru
         · chat 1:1, batas 2000 karakter per spec.</p>
-      <span class="tag ada">Sudah ada di app — ConversationListScreen (#247), dibuka dari Beranda; pratinjau pesan, SearchBar, FAB pesan baru (#727)</span>
-      <span class="tag usulan">Usulan — seksi bottom-nav Pesan</span>
+      <span class="tag ada">Sudah ada di app — ConversationListScreen (#247); pratinjau pesan, SearchBar, FAB pesan baru (#727)</span>
+      <span class="tag ada">Sudah ada di app — seksi bottom-nav Pesan, header judul saja tanpa tombol kembali (chat-bottom-nav-section)</span>
+      <span class="tag ada">Sengaja tidak dibangun: lonceng di app bar Pesan (Notifikasi ada di bar bawah)</span>
     </div>
   </article>
 
@@ -1969,7 +1971,6 @@
         </svg>
         <span style="position:absolute; right:8px; display:flex;">
           <span class="iconbtn"><span class="ms">search</span></span>
-          <span class="iconbtn"><span class="ms">chat_bubble</span></span>
         </span>
       </header>
       <div class="tabs">
@@ -2021,6 +2022,9 @@
           <span class="ind"><span class="ms">notifications</span></span><span class="lbl">Notifikasi</span>
         </div>
         <div class="navitem">
+          <span class="ind"><span class="ms">chat_bubble</span></span><span class="lbl">Pesan</span>
+        </div>
+        <div class="navitem">
           <span class="ind"><span class="ms">person</span></span><span class="lbl">Profil</span>
         </div>
       </nav>
@@ -2034,7 +2038,7 @@
         tanpa menu ⋮ dan tanpa "kirim pesan"; tanpa iklan · tap lain (Sekitar, Mengikuti, suka, balas,
         kartu, penulis, +, cari, pesan, Notifikasi, Profil) membuka frame 22 tanpa pindah tab ·
         keadaan tanpa postingan (kosong, batas per jam, jaringan dibatasi, gagal memuat) memakai pesan di
-        tengah + tombol login. TopAppBar dan 3 seksi bawah mengikuti app yang sudah jalan.</p>
+        tengah + tombol login. TopAppBar (cari saja) dan 4 seksi bawah mengikuti app yang sudah jalan; Pesan juga membuka frame 22 (chat-bottom-nav-section).</p>
       <span class="tag usulan">guest-global-browse (#713)</span>
     </div>
   </article>
@@ -2056,7 +2060,6 @@
         </svg>
         <span style="position:absolute; right:8px; display:flex;">
           <span class="iconbtn"><span class="ms">search</span></span>
-          <span class="iconbtn"><span class="ms">chat_bubble</span></span>
         </span>
       </header>
       <div class="tabs">
@@ -2103,6 +2106,9 @@
         </div>
         <div class="navitem">
           <span class="ind"><span class="ms">notifications</span></span><span class="lbl">Notifikasi</span>
+        </div>
+        <div class="navitem">
+          <span class="ind"><span class="ms">chat_bubble</span></span><span class="lbl">Pesan</span>
         </div>
         <div class="navitem">
           <span class="ind"><span class="ms">person</span></span><span class="lbl">Profil</span>
