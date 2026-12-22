@@ -10,7 +10,7 @@ A long name SHALL give way to the badge, not the reverse: the display name stays
 
 The badge SHALL NOT be a tap target of its own. Inside the tappable identity header it is read by a screen reader as part of the author: the name, then "Akun Premium", then the handle and the age.
 
-A screen reader joins at most five text parts of one tappable element (TalkBack's collector, which Compose copies on iOS). The avatar's initials and the `·` separator are decorative, so on the post card and the search result card they SHALL be left out of the accessibility tree. Without this the badge would push the age off a Premium author's card, and the text off a search result.
+On iOS, VoiceOver gets at most the first five text parts of one tappable element; Compose drops the rest. TalkBack has no such limit. The avatar's initials and the `·` separators are decorative, so on the post card and the search result card they SHALL be left out of the accessibility tree. Without this the badge would push the age off a Premium author's card and the text off a search result, and the location row's separator would push out the "Diedit" label. No text of the card SHALL come after the fifth part of its tappable element.
 
 #### Scenario: A Premium author's card shows the badge
 
@@ -31,6 +31,11 @@ A screen reader joins at most five text parts of one tappable element (TalkBack'
 
 - **WHEN** the card is composed with `authorIsPremium = true`
 - **THEN** the identity header's accessibility text is, in order, the display name, the badge's "Akun Premium", the handle and the age, with neither the avatar's initials nor the separator
+
+#### Scenario: VoiceOver reaches the last text of a full card
+
+- **WHEN** the card is composed with an image, a city, a distance and an edit
+- **THEN** the card's accessibility text has five parts, in order: the content, the image's description, the city, the distance and the "Diedit" label
 
 #### Scenario: The chat shared-post card has no badge
 

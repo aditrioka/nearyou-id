@@ -94,7 +94,7 @@ fun EmbeddedPostCard(
                     LetterAvatar(
                         displayName = snapshot.authorDisplayName,
                         username = snapshot.authorUsername,
-                        // Decorative: a screen reader reads at most five texts of a card, and the content is one of them.
+                        // Decorative: VoiceOver reads at most five texts of a card, and the content is one of them.
                         modifier = Modifier.size(32.dp).clearAndSetSemantics {},
                     )
                     // Frame 5 `.meta`: the shared post identity ("@handle · <post date>", the PostCard meta row).

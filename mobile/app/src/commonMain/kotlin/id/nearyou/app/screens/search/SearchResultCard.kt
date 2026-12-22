@@ -51,7 +51,7 @@ fun SearchResultCard(
                 LetterAvatar(
                     displayName = hit.authorDisplayName,
                     username = hit.authorUsername,
-                    // The name says it already, and a screen reader joins at most five texts of the card.
+                    // The name says it already, and VoiceOver reads at most five texts of the card.
                     modifier = Modifier.clearAndSetSemantics {},
                 )
                 PostIdentityText(

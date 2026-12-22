@@ -16,7 +16,7 @@ The blocker was a product question (may others see the badge on content?) and mi
 - **Post detail** gets the flag from the card that opened it, so the badge is there on the first paint, and refreshes it with the existing freshness read.
 - **Card to chat.** Opening a chat from a card now passes the flag, so the thread header shows the partner's badge at once. Until now it passed `false` because the timeline wire had no flag.
 - **Found while reading the code**: in `UserRow` (follow lists, search suggestions, new-message picker) a long name pushes the badge out of the row. Fixed in the same PR, reported under "Also fixed".
-- **Screen readers.** They join at most five text parts of one tappable card, and today's card already has five. The decorative initials and separator leave the accessibility tree, so the badge does not push out the age. Search result cards now also get their text read; until now it was the sixth part. See design D7.
+- **Screen readers.** On iOS, VoiceOver gets at most five text parts of one tappable card, and today's card already has five. The decorative initials and separator leave the accessibility tree, so the badge does not push out the age. Search result cards now also get their text read; until now it was the sixth part. See design D7.
 
 **A declared difference from the mockup.** Frames 1 and 7 also tint the author's name. In the board that tint is the tenure-tier colour with its shine animation (`pname-sapphire`, `pname-gold`). Both are out of scope for this change, and the profile and chat list show a plain name beside the badge today. So the name stays plain here too. See design D7.
 

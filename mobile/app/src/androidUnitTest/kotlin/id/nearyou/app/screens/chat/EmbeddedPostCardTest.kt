@@ -98,7 +98,7 @@ class EmbeddedPostCardTest {
             onNodeWithText("Jakarta").assertExists()
             // content-author-premium: a shared post carries no Premium flag, so its card shows no badge.
             onNodeWithContentDescription("Akun Premium").assertDoesNotExist()
-            // The initials would push the content past the five texts a screen reader reads.
+            // The initials would push the content past the five texts VoiceOver reads.
             onNodeWithText("RP").assertDoesNotExist()
             // Tapping a live card navigates (onTap fires).
             onNodeWithTag(EMBEDDED_POST_CARD_TAG).performClick()

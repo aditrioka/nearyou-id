@@ -55,7 +55,7 @@ internal fun PostIdentityText(
                 text = stringResource(Res.string.post_card_meta_separator),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                // Decorative. A screen reader joins at most five texts of a card, so this one stays out.
+                // Decorative. VoiceOver reads at most five texts of a card, so this one stays out.
                 modifier = Modifier.clearAndSetSemantics {},
             )
             Text(
@@ -113,12 +113,15 @@ internal fun PostLocationMeta(
             modifier = Modifier.size(pinSize).testTag(POST_CARD_PIN_TAG),
         )
         if (hasCity) MetaText(cityName)
-        if (hasCity && distanceM != null) MetaText(stringResource(Res.string.post_card_meta_separator))
+        if (hasCity && distanceM != null) MetaText(stringResource(Res.string.post_card_meta_separator), Modifier.clearAndSetSemantics {})
         if (distanceM != null) MetaText(DistanceRenderer.render(distanceM))
     }
 }
 
 @Composable
-private fun MetaText(text: String) {
-    Text(text = text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun MetaText(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(text = text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
 }

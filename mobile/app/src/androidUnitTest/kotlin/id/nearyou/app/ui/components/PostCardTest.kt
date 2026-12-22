@@ -10,7 +10,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -21,7 +20,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -34,6 +32,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import id.nearyou.app.theme.NearYouTheme
+import id.nearyou.distance.DistanceRenderer
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -491,22 +490,18 @@ class PostCardTest {
             onNodeWithContentDescription(PREMIUM_BADGE, useUnmergedTree = true).assertDoesNotExist()
         }
 
-    // TalkBack and VoiceOver join at most five text parts of one tappable element, so the decorative initials and the
-    // separator stay out and the age stays in.
+    // With the badge, an image, a distance and an edit: the most a card can hold. VoiceOver must reach the last text of both.
     @Test
-    fun screenReadersGetTheNameTheBadgeTheHandleAndTheAge() =
+    fun voiceOverReadsEveryTextOfTheHeaderAndOfTheCard() =
         runComposeUiTest {
-            setContent { Card(model = model(authorIsPremium = true)) }
-            val parts =
-                onAllNodes(hasAnyAncestor(hasTestTag(POST_CARD_IDENTITY_TAG)), useUnmergedTree = true)
-                    .fetchSemanticsNodes()
-                    // The unmerged tree still lists what a cleared node hides; a screen reader does not get it.
-                    .filter { node -> generateSequence(node.parent) { it.parent }.none { it.config.isClearingSemantics } }
-                    .mapNotNull { node ->
-                        node.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }
-                            ?: node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
-                    }
-            assertEquals(listOf("Raka Pratama", PREMIUM_BADGE, "@raka.jkt", AGE), parts)
+            val editedAt = (Clock.System.now() - 5.minutes - 30.seconds).toString()
+            val post = model(content = "ISI", authorIsPremium = true, imageUrl = "https://img.example/abc/p1/public", editedAt = editedAt)
+            setContent { Card(model = post) }
+            assertEquals(listOf("Raka Pratama", PREMIUM_BADGE, "@raka.jkt", AGE), voiceOverParts("Raka Pratama"))
+            assertEquals(
+                listOf("ISI", "Gambar pada postingan", "Jakarta Selatan", DistanceRenderer.render(5400.0), "Diedit 5 menit lalu"),
+                voiceOverParts("ISI"),
+            )
         }
 
     /** How the text node was laid out. */

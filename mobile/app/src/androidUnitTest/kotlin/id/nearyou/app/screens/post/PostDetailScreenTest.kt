@@ -100,6 +100,7 @@ import id.nearyou.app.ui.components.DAILY_CAP_DIALOG_PREMIUM_TAG
 import id.nearyou.app.ui.components.DAILY_CAP_DIALOG_TAG
 import id.nearyou.app.ui.components.LOAD_MORE_FOOTER_TAG
 import id.nearyou.app.ui.components.LOAD_MORE_RETRY_TAG
+import id.nearyou.app.ui.components.voiceOverParts
 import id.nearyou.distance.DistanceRenderer
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -1709,6 +1710,9 @@ class PostDetailScreenTest {
                 val replyName = onNodeWithText("Premium Penjawab", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
                 assertTrue(replyBadge.center.y in replyName.top..replyName.bottom, "badge $replyBadge is on the name line $replyName")
                 assertTrue(replyBadge.left >= replyName.right, "badge $replyBadge comes after the name $replyName")
+                // VoiceOver still reaches the last text of the name line, the time.
+                val replyTime = voiceOverParts("Penjawab Biasa").last()
+                assertEquals(listOf("Premium Penjawab", "Akun Premium", "·", replyTime), voiceOverParts("Premium Penjawab"))
             }
         }
     }
@@ -1723,6 +1727,9 @@ class PostDetailScreenTest {
                 }
                 awaitFollowToggle() // the read has landed
                 onAllNodesWithContentDescription("Akun Premium", useUnmergedTree = true).assertCountEquals(if (premiumNow) 1 else 0)
+                // The header is one tappable element now, and VoiceOver still reaches its last text, the handle.
+                val header = listOfNotNull("RP", "Raka Pratama", "Akun Premium".takeIf { premiumNow }, "@raka.jkt")
+                assertEquals(header, voiceOverParts("Raka Pratama"))
             }
         }
     }

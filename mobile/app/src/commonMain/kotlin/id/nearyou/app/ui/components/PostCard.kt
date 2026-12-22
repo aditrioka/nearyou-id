@@ -208,7 +208,7 @@ fun PostCard(
                     LetterAvatar(
                         displayName = model.authorDisplayName,
                         username = model.authorUsername,
-                        // The name says it already, and a screen reader joins at most five texts of the header.
+                        // The name says it already, and VoiceOver reads at most five texts of the header.
                         modifier = Modifier.testTag(POST_CARD_AVATAR_TAG).clearAndSetSemantics {},
                     )
                     PostIdentityText(

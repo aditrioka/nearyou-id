@@ -67,6 +67,7 @@ import id.nearyou.app.search.fakeSuggestion
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.ui.components.SEARCH_CLEAR_TAG
 import id.nearyou.app.ui.components.SEARCH_FIELD_TAG
+import id.nearyou.app.ui.components.voiceOverParts
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
@@ -439,8 +440,10 @@ class SearchScreenTest {
                     hasAnyDescendant(hasContentDescription("Akun Premium")),
                 useUnmergedTree = true,
             ).assertExists()
-            // Decorative: the initials stay out of what a screen reader gets.
-            onAllNodesWithText("DL").assertCountEquals(0)
+            // The whole card is one tappable element: VoiceOver reads the name, the badge, the handle, the age and the text.
+            val spoken = voiceOverParts("PREMIUM_HIT")
+            assertEquals(listOf("Dewi Lestari", "Akun Premium", "@dewi.kuliner"), spoken.take(3))
+            assertEquals("PREMIUM_HIT", spoken.last())
         }
     }
 
