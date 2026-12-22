@@ -3,18 +3,23 @@ package id.nearyou.app.infra.supabaserealtime
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.realtime.Realtime
+import io.github.jan.supabase.realtime.RealtimeChannel
 import io.github.jan.supabase.realtime.broadcastFlow
 import io.github.jan.supabase.realtime.channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.merge
 import kotlinx.datetime.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -41,8 +46,10 @@ import kotlin.uuid.Uuid
  * never persisted or logged — it lives only for the lifetime of the socket connection inside the SDK.
  *
  * **Lifecycle.** [subscribe] returns a cold [Flow]: collecting it creates the client, joins the channel,
- * and emits each inbound `chat_message` broadcast; cancelling collection runs the `finally` block which
- * closes the client (tearing down the channel + socket). The flow never completes on its own.
+ * and emits each inbound `chat_message` and `read_receipt` broadcast (one join, both events, merged by
+ * [realtimeEvents]), plus [ChatRealtimeRejoined] on each rejoin after a drop ([rejoins]); cancelling
+ * collection runs the `finally` block which closes the client (tearing down the channel + socket). The
+ * flow never completes on its own.
  */
 @OptIn(ExperimentalUuidApi::class)
 class SupabaseChatRealtimeSubscriber(
@@ -50,7 +57,7 @@ class SupabaseChatRealtimeSubscriber(
     private val supabaseKey: String,
     private val tokenProvider: RealtimeTokenProvider,
 ) : ChatRealtimeSubscriber {
-    override fun subscribe(conversationId: Uuid): Flow<ChatMessageInbound> =
+    override fun subscribe(conversationId: Uuid): Flow<ChatRealtimeEvent> =
         flow {
             val client = createClient()
             try {
@@ -60,12 +67,18 @@ class SupabaseChatRealtimeSubscriber(
                         // policy against the HS256 token's `sub` before authorizing the subscription.
                         isPrivate = true
                     }
-                // broadcastFlow deserializes the broadcast message's `payload` (the 9-key snake_case
-                // object) into RealtimeBroadcastPayload; subscribe() joins the channel. Map → the
-                // vendor-free inbound model (embedded_* dropped, redaction_reason never read).
-                val inbound = channel.broadcastFlow<RealtimeBroadcastPayload>(BROADCAST_EVENT).map { it.toInbound() }
+                // Both events ride the one channel, joined once. broadcastFlow is a cold callbackFlow: each listener
+                // registers when realtimeEvents collects it, just after the join (as before). A broadcast in that
+                // moment is missed like one sent before the join; the next resync or load brings it back.
+                // The raw `payload` objects are decoded by realtimeEvents (vendor-free, unit-tested).
+                val messages = channel.broadcastFlow<JsonObject>(BROADCAST_EVENT)
+                val receipts = channel.broadcastFlow<JsonObject>(READ_RECEIPT_EVENT)
                 channel.subscribe()
-                emitAll(inbound)
+                // The SDK's reconnect first sets every channel UNSUBSCRIBED, then rejoins (SUBSCRIBING,
+                // SUBSCRIBED). The drop lasts its reconnect delay (seconds), so the turn back to SUBSCRIBED is
+                // never conflated away.
+                val joined = channel.status.map { it == RealtimeChannel.Status.SUBSCRIBED }
+                emitAll(merge(realtimeEvents(messages, receipts), rejoins(joined)))
             } finally {
                 // Non-suspend teardown: closing the client unsubscribes every channel + closes the
                 // realtime socket. Runs on collection cancellation (route popped / ViewModel cleared).
@@ -87,6 +100,9 @@ class SupabaseChatRealtimeSubscriber(
     companion object {
         /** Broadcast event name — MUST match the publisher's `BROADCAST_EVENT` (`:infra:supabase`). */
         const val BROADCAST_EVENT: String = "chat_message"
+
+        /** Read-receipt event name — MUST match the publisher's `READ_RECEIPT_EVENT` (`:infra:supabase`). */
+        const val READ_RECEIPT_EVENT: String = "read_receipt"
 
         /** Topic prefix supabase-kt receives; it prepends `realtime:` to form the wire identifier. */
         const val CHANNEL_TOPIC_PREFIX: String = "conversation:"
@@ -115,8 +131,61 @@ internal data class RealtimeBroadcastPayload(
     @SerialName("embedded_post_edit_id") val embeddedPostEditId: String? = null,
 )
 
-/** Lenient JSON for decoding the embedded-post snapshot JsonElement at the infra boundary. */
+/** Lenient JSON for decoding the broadcast payloads and the embedded-post snapshot at the infra boundary. */
 private val embeddedSnapshotJson = Json { ignoreUnknownKeys = true }
+
+/** The `read_receipt` payload: exactly the three keys the publisher writes. */
+@Serializable
+internal data class ReadReceiptPayload(
+    @SerialName("conversation_id") val conversationId: String,
+    @SerialName("reader_id") val readerId: String,
+    @SerialName("read_through") val readThrough: String,
+)
+
+/**
+ * The per-event decode and the merge of one channel's two broadcast flows, in arrival order. Vendor-free,
+ * so it is unit-tested with plain flows. A `read_receipt` payload that does not parse is dropped and
+ * logged without its values; it never ends the flow or stops `chat_message` events. A `chat_message`
+ * payload decodes exactly as before this event existed.
+ */
+@OptIn(ExperimentalUuidApi::class)
+internal fun realtimeEvents(
+    messages: Flow<JsonObject>,
+    receipts: Flow<JsonObject>,
+): Flow<ChatRealtimeEvent> =
+    merge(
+        messages.map { embeddedSnapshotJson.decodeFromJsonElement(RealtimeBroadcastPayload.serializer(), it).toInbound() },
+        receipts.mapNotNull { it.toReadReceiptOrNull() },
+    )
+
+/**
+ * One [ChatRealtimeRejoined] each time [joined] turns true again after its first true (the first join, which
+ * the caller's own first-page load runs just before). Vendor-free, so it is unit-tested with plain flows.
+ */
+internal fun rejoins(joined: Flow<Boolean>): Flow<ChatRealtimeRejoined> =
+    flow {
+        var everJoined = false
+        joined.distinctUntilChanged().collect { now ->
+            if (!now) return@collect
+            if (everJoined) emit(ChatRealtimeRejoined)
+            everJoined = true
+        }
+    }
+
+@OptIn(ExperimentalUuidApi::class)
+private fun JsonObject.toReadReceiptOrNull(): ReadReceiptInbound? =
+    try {
+        val payload = embeddedSnapshotJson.decodeFromJsonElement(ReadReceiptPayload.serializer(), this)
+        ReadReceiptInbound(
+            conversationId = Uuid.parse(payload.conversationId),
+            readerId = Uuid.parse(payload.readerId),
+            readThrough = kotlin.time.Instant.parse(payload.readThrough),
+        )
+    } catch (e: IllegalArgumentException) {
+        // SerializationException and the Uuid / Instant parse failures are all IllegalArgumentException.
+        println("event=chat_read_receipt_dropped error_class=${e::class.simpleName}")
+        null
+    }
 
 @OptIn(ExperimentalUuidApi::class)
 internal fun RealtimeBroadcastPayload.toInbound(): ChatMessageInbound =

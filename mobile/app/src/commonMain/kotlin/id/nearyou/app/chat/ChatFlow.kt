@@ -61,10 +61,12 @@ sealed interface ThreadPartnerOutcome {
  */
 sealed interface ChatThreadOutcome {
     /** HTTP 200. Raw parsed [messages] (incl. each `sender_id` UUID the projection uses ONLY for the
-     *  own-vs-other decision, never rendered) + the snake_case [nextCursor] (older-page cursor). */
+     *  own-vs-other decision, never rendered) + the snake_case [nextCursor] (older-page cursor) + the
+     *  [partnerReadThrough] ISO time (chat-read-receipts; null when no receipt applies). */
     data class Loaded(
         val messages: List<ChatMessageDto>,
         val nextCursor: String?,
+        val partnerReadThrough: String? = null,
     ) : ChatThreadOutcome
 
     /** HTTP 5xx / transport / unenumerated non-2xx — retryable. */

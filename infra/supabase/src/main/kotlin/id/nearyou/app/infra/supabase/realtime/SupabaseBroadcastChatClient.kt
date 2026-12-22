@@ -3,6 +3,7 @@ package id.nearyou.app.infra.supabase.realtime
 import id.nearyou.app.core.domain.chat.ChatMessageBroadcast
 import id.nearyou.app.core.domain.chat.ChatRealtimeClient
 import id.nearyou.app.core.domain.chat.PublishResult
+import id.nearyou.app.core.domain.chat.ReadReceiptBroadcast
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpRequestTimeoutException
@@ -78,10 +79,22 @@ class SupabaseBroadcastChatClient(
     override suspend fun publish(
         conversationId: UUID,
         message: ChatMessageBroadcast,
+    ): PublishResult = send(conversationId, BROADCAST_EVENT, payloadFor(message))
+
+    /** The `read_receipt` event on the same channel, transport and retry loop as [publish] (`chat-read-receipts`). */
+    override suspend fun publishReadReceipt(
+        conversationId: UUID,
+        receipt: ReadReceiptBroadcast,
+    ): PublishResult = send(conversationId, READ_RECEIPT_EVENT, readReceiptPayloadFor(receipt))
+
+    private suspend fun send(
+        conversationId: UUID,
+        event: String,
+        payload: JsonObject,
     ): PublishResult {
         val channelIdentifier = chatBroadcastChannelIdentifier(conversationId)
         val topic = channelIdentifier.removePrefix(REALTIME_PREFIX)
-        val requestBody = buildBroadcastRequest(topic, message)
+        val requestBody = buildBroadcastRequest(topic, event, payload)
 
         var lastError: Throwable = LastErrorPlaceholder
         for (attemptIndex in 0 until TOTAL_ATTEMPTS) {
@@ -117,7 +130,8 @@ class SupabaseBroadcastChatClient(
 
     private fun buildBroadcastRequest(
         topic: String,
-        message: ChatMessageBroadcast,
+        event: String,
+        payload: JsonObject,
     ): JsonObject =
         buildJsonObject {
             put(
@@ -126,9 +140,9 @@ class SupabaseBroadcastChatClient(
                     add(
                         buildJsonObject {
                             put("topic", JsonPrimitive(topic))
-                            put("event", JsonPrimitive(BROADCAST_EVENT))
+                            put("event", JsonPrimitive(event))
                             put("private", JsonPrimitive(true))
-                            put("payload", payloadFor(message))
+                            put("payload", payload)
                         },
                     )
                 },
@@ -160,6 +174,14 @@ class SupabaseBroadcastChatClient(
                 // chat-foundation read-path render policy).
             }
 
+        /** Exactly three keys (`chat-realtime-broadcast` § Read-receipt event); never a cursor or content. */
+        internal fun readReceiptPayloadFor(receipt: ReadReceiptBroadcast): JsonObject =
+            buildJsonObject {
+                put("conversation_id", JsonPrimitive(receipt.conversationId.toString()))
+                put("reader_id", JsonPrimitive(receipt.readerId.toString()))
+                put("read_through", JsonPrimitive(receipt.readThrough.toString()))
+            }
+
         /**
          * Build the publisher-side channel identifier for [conversationId]. Exposed for
          * test layering: ChatRealtimeBroadcastTest captures `conversationId` from a
@@ -175,6 +197,7 @@ class SupabaseBroadcastChatClient(
         const val CHANNEL_TOPIC_PREFIX: String = "conversation:"
         const val BROADCAST_PATH: String = "/realtime/v1/api/broadcast"
         const val BROADCAST_EVENT: String = "chat_message"
+        const val READ_RECEIPT_EVENT: String = "read_receipt"
         const val HEADER_API_KEY: String = "apikey"
         const val HEADER_AUTHORIZATION: String = "Authorization"
 

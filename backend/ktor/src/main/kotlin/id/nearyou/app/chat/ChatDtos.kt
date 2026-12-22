@@ -105,6 +105,8 @@ data class ConversationListResponse(
 data class MessageListResponse(
     val messages: List<JsonObject>,
     @SerialName("next_cursor") val nextCursor: String? = null,
+    // chat-read-receipts: omitted when null (app-wide explicitNulls = false).
+    @SerialName("partner_read_through") val partnerReadThrough: String? = null,
 )
 
 @Serializable

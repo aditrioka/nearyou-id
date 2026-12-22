@@ -116,6 +116,9 @@ import id.nearyou.app.profile.ProfileRepository
 import id.nearyou.app.push.FcmTokenApiClient
 import id.nearyou.app.push.FcmTokenRegistrar
 import id.nearyou.app.push.PushTapNavSignal
+import id.nearyou.app.readreceipts.DefaultReadReceiptsRepository
+import id.nearyou.app.readreceipts.ReadReceiptsApiClient
+import id.nearyou.app.readreceipts.ReadReceiptsRepository
 import id.nearyou.app.referral.DefaultReferralRepository
 import id.nearyou.app.referral.ReferralApiClient
 import id.nearyou.app.referral.ReferralRepository
@@ -413,6 +416,9 @@ val mobileModule =
         // the screen tests; reuses the shared bearer-authed HttpClient.
         single { HideDistanceApiClient(get()) }
         single<HideDistanceRepository> { DefaultHideDistanceRepository(get()) }
+        // chat-read-receipts: the Settings "Tanda dibaca" switch, the same seam shape as hide-distance.
+        single { ReadReceiptsApiClient(get()) }
+        single<ReadReceiptsRepository> { DefaultReadReceiptsRepository(get()) }
 
         // private-profile capability — the Settings Premium toggle seam (the sanctioned `user_settings`
         // privacy-flag writer). ApiClient (GET state + PATCH) → DefaultPrivateProfileRepository bound

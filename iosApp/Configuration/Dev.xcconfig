@@ -12,6 +12,10 @@ ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon-Dev
 // to localhost is permitted by the Info.plist `NSAllowsLocalNetworking` ATS exception. `//` is an
 // xcconfig comment, so build it from $(NY_SLASH) (inherited from Config.xcconfig) — see Config.xcconfig.
 APP_API_BASE_URL=http:$(NY_SLASH)$(NY_SLASH)localhost:8080
+// Local Supabase (CLI default port), as the Android dev flavor's 10.0.2.2:54321; override both on the
+// xcodebuild command line for a real local stack.
+SUPABASE_URL=http:$(NY_SLASH)$(NY_SLASH)localhost:54321
+SUPABASE_ANON_KEY=REPLACE_WITH_DEV_SUPABASE_ANON_KEY
 
 // GID is inherited from Config.xcconfig (staging client). A real `.dev` iOS OAuth client is not
 // provisioned, so Google Sign-In won't complete on a dev build — acceptable for UI/dev testing.

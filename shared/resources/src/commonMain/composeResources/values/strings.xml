@@ -370,6 +370,8 @@
     <!-- mobile-notification-preview-toggle: the device-local notification content-privacy toggle
          (docs/03 § "User Toggle in Settings"; default OFF/private). -->
     <string name="settings_row_chat_preview">Tampilkan preview pesan chat di notifikasi</string>
+    <string name="settings_row_read_receipts">Tanda dibaca</string>
+    <string name="settings_row_read_receipts_sub">Kalau dimatikan, kamu juga tidak melihat tanda dibaca orang lain</string>
     <string name="settings_row_privacy_data_sub">Analitik, laporan crash, personalisasi iklan</string>
     <string name="settings_row_legal">Ketentuan &amp; kebijakan privasi</string>
     <string name="settings_row_logout">Keluar</string>
@@ -385,6 +387,7 @@
          toggle, and the non-trapping error when the toggle's PATCH fails. FLAGGED FOR UX REVIEW. -->
     <string name="settings_private_profile_premium_only">Fitur Premium. Aktifkan Premium untuk profil privat.</string>
     <string name="settings_private_profile_error">Gagal memperbarui pengaturan. Coba lagi.</string>
+    <string name="settings_read_receipts_error">Gagal memperbarui pengaturan. Coba lagi.</string>
     <string name="settings_save">Simpan</string>
     <string name="settings_logout_title">Keluar dari akun?</string>
     <string name="settings_logout_body">Kamu perlu masuk lagi dengan Google untuk memakai NearYouID.</string>
@@ -520,6 +523,8 @@
     <string name="chat_thread_input_placeholder">Tulis pesan…</string>
     <string name="chat_send">Kirim pesan</string>
     <string name="chat_message_redacted">Pesan ini telah dihapus</string>
+    <!-- chat-read-receipts: the content description of the done_all tick on an own message the partner has read. -->
+    <string name="chat_message_read">Dibaca</string>
     <string name="chat_send_blocked">Tidak dapat mengirim pesan ke user ini</string>
     <string name="chat_open_action">Pesan</string>
     <string name="chat_account_deleted">Akun Dihapus</string>
