@@ -28,8 +28,8 @@
 ## 5. Verification
 
 - [x] 5.1 Real browser against a local server, before and after, at 1280 px and at 390 px (the panel has no dark theme, so one theme is enough). Real answers: reserved usernames (plain text, a row far down the page, corrected and sent again, an old outcome line), chat redaction (plain text, already redacted), user unban as moderator (fragment 403), empty 403 for a broken CSRF token and for a missing role, 413, no connection, refused passkey registration, a form without JavaScript, a form sent after the session ended, a filter without a connection. Answers that the local server cannot give are fed to the browser by request interception: complete `img` and `script` tags in a plain-text body and in a fragment, a proxy page, a 502, a refusal whose form was replaced in the meantime, and a redirect that ends at the dashboard.
-- [ ] 5.2 Full gate on fresh containers: `./gradlew --no-daemon ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, plus the static-asset pin check.
-- [ ] 5.3 Implementation review; apply its findings.
+- [x] 5.2 Full gate on fresh containers: `./gradlew --no-daemon ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, plus the static-asset pin check.
+- [x] 5.3 Implementation review; apply its findings.
 
 ## Preflight
 
