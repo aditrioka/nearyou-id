@@ -1,11 +1,11 @@
 ## 1. Failing tests first
 
-- [ ] 1.1 `ReferralScreenTest` (Robolectric) with a `FakeTextSharer` that records its texts: "One tap shares the invitation once" (exact text, one call), "Nothing can be shared before the code is loaded" (loading, and error), "The shared text promises no reward and has no link"
-- [ ] 1.2 `ReferralSourceGuardTest`: pin `stringResource(Res.string.referral_share_action)` and that `referral_share_message` is read through `stringResource`; the existing pins stay
-- [ ] 1.3 `AndroidTextSharerTest` (Robolectric): "Android opens the system chooser with plain text", "Android without a foreground Activity does nothing"
-- [ ] 1.4 `IosTextSharerIosTest`: "The iOS popover is anchored to the presenting view"; a pin in `ReferralSourceGuardTest`: "The iOS sharer anchors before it presents"
-- [ ] 1.5 Binding: "The sharer resolves from the app's own Koin graph" (one case in the commonTest `KoinInitTest`, which starts the real graph on Android and on iOS)
-- [ ] 1.6 iOS render: `ReferralFlowIosTest` taps "Bagikan" on the loaded screen with the fake sharer, so the shared composable runs on Kotlin/Native too
+- [x] 1.1 `ReferralScreenTest` (Robolectric) with a `FakeTextSharer` that records its texts: "One tap shares the invitation once" (exact text, one call), "Nothing can be shared before the code is loaded" (loading, and error), "The shared text promises no reward and has no link"
+- [x] 1.2 `ReferralSourceGuardTest`: pin `stringResource(Res.string.referral_share_action)` and that `referral_share_message` is read through `stringResource`; the existing pins stay
+- [x] 1.3 `AndroidTextSharerTest` (Robolectric): "Android opens the system chooser with plain text", "Android without a foreground Activity does nothing"
+- [x] 1.4 `IosTextSharerIosTest`: "The iOS popover is anchored to the presenting view"; a pin in `ReferralSourceGuardTest`: "The iOS sharer anchors before it presents"
+- [x] 1.5 Binding: "The sharer resolves from the app's own Koin graph" (one case in the commonTest `KoinInitTest`, which starts the real graph on Android and on iOS)
+- [x] 1.6 iOS render: `ReferralFlowIosTest` taps "Bagikan" on the loaded screen with the fake sharer, so the shared composable runs on Kotlin/Native too
 
 ## 2. Implementation (design D1, D2, D4)
 
@@ -18,7 +18,7 @@
 
 ## 3. Mockup
 
-- [ ] 3.1 Mockup board frame 20: both buttons, and the caption's copy list and tag
+- [x] 3.1 Mockup board frame 20: both buttons, and the caption's copy list and tag
 
 ## 4. Gates and verification
 
