@@ -114,6 +114,11 @@ class PostCreationUiStateTest {
             PostCreationBanner.LOCATION_UNAVAILABLE,
             postCreationUiState("halo", PostCreationOutcome.LocationUnavailable, false).banner,
         )
+        assertEquals(
+            PostCreationBanner.POSITION_UNAVAILABLE,
+            postCreationUiState("halo", PostCreationOutcome.PositionUnavailable, false).banner,
+            "a missing position is not a missing permission",
+        )
         assertEquals(PostCreationBanner.NETWORK, postCreationUiState("halo", PostCreationOutcome.NetworkError, false).banner)
         assertEquals(
             PostCreationBanner.NETWORK,

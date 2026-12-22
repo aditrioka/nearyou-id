@@ -10,9 +10,7 @@
    in attribute position, not only in element text. The .tbl-wrap wrapper
    provides the frame-4b overflow-x scroll below ~900 px. #}
 <div id="rejected-identifiers-table">
-{% if message is not null %}
-    <p class="outcome-message">{{ message }}</p>
-{% endif %}
+{% include "outcome-message.peb" %}
     {# Per-reason / per-type count summary scoped to the active filters. Counts
        the WHOLE filtered set (not just this page) so a rejection-volume spike
        is visible at a glance. Styled as pill chips (board frame 10). #}

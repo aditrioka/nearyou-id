@@ -136,7 +136,7 @@ private class SecurityView(
         call: ApplicationCall,
         message: String,
     ) {
-        if (call.isHtmx()) return respond(call, message, applied = true)
+        if (call.isHtmx()) return respond(call, message)
         call.response.header(HttpHeaders.Location, PAGE_PATH)
         call.respond(HttpStatusCode.SeeOther)
     }
@@ -144,7 +144,6 @@ private class SecurityView(
     suspend fun respond(
         call: ApplicationCall,
         message: String? = null,
-        applied: Boolean = false,
         pending: PendingPasskey? = null,
         status: HttpStatusCode = HttpStatusCode.OK,
     ) {
@@ -179,7 +178,6 @@ private class SecurityView(
                 put("restricted", passkeyRequired && passkeys.isEmpty())
                 put("idleMinutes", sessionIdleTimeout.toMinutes())
                 put("labelMax", LABEL_MAX)
-                put("applied", applied)
                 message?.let { put("message", it) }
                 pending?.let {
                     put("pending", mapOf("challengeId" to it.challengeId.toString(), "label" to it.label, "options" to it.optionsJson))

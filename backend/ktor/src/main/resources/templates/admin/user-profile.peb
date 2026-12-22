@@ -27,9 +27,7 @@
     <p class="pg-sub">Profile, history, and moderation actions · <a href="/admin/users">back to lookup</a></p>
 {% endif %}
 
-{% if message is not null %}
-    <p class="outcome-message">{{ message }}</p>
-{% endif %}
+{% include "outcome-message.peb" with {"refused": true} %}
 
 {% if profile is not null %}
     <section class="user-profile cardlet">

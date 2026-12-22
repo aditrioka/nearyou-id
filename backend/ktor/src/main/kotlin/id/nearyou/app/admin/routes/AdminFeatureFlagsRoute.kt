@@ -82,7 +82,7 @@ fun Route.adminFeatureFlags(
 private fun ToggleOutcome.toMessage(key: String): Pair<String, HttpStatusCode> =
     when (this) {
         ToggleOutcome.Applied -> "Updated $key." to HttpStatusCode.OK
-        is ToggleOutcome.Invalid -> message to HttpStatusCode.BadRequest
+        is ToggleOutcome.Invalid -> "$message No change made." to HttpStatusCode.BadRequest
         ToggleOutcome.NoOp -> "No change — $key is already set to that value." to HttpStatusCode.OK
         ToggleOutcome.RateLimited -> {
             val cap = FeatureFlagToggleRateLimiter.FEATURE_FLAG_TOGGLE_CAP
@@ -91,7 +91,7 @@ private fun ToggleOutcome.toMessage(key: String): Pair<String, HttpStatusCode> =
         ToggleOutcome.Stale -> "Flags changed since this page loaded. Reload and retry. No change made." to HttpStatusCode.OK
         ToggleOutcome.WriteUnavailable ->
             "Writes unavailable — the admin service needs the Remote Config write role. No change made." to HttpStatusCode.OK
-        ToggleOutcome.Failed -> "Publish failed. No change made." to HttpStatusCode.OK
+        ToggleOutcome.Failed -> "Publish failed. Reload the page to see whether the change was made." to HttpStatusCode.OK
     }
 
 /**
@@ -184,4 +184,4 @@ private fun entryCountSummary(raw: String?): String {
 }
 
 private const val EM_DASH = "—"
-private const val MSG_UNKNOWN_PARAM = "Unknown or non-editable parameter."
+private const val MSG_UNKNOWN_PARAM = "Unknown or non-editable parameter. No change made."

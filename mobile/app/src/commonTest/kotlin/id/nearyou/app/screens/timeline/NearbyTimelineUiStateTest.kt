@@ -7,6 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 /**
  * Pure coverage of the [nearbyTimelineUiState] projection (design D6/D7 + D3) — the outcome→state
@@ -51,7 +52,7 @@ class NearbyTimelineUiStateTest {
     @Test
     fun `loaded empty with no upsell maps to Empty`() {
         assertEquals(
-            NearbyTimelineUiState.Empty,
+            NearbyTimelineUiState.Empty(),
             nearbyTimelineUiState(NearbyTimelineOutcome.Loaded(emptyList(), null, null), isInitialLoad = false),
         )
     }
@@ -61,7 +62,7 @@ class NearbyTimelineUiStateTest {
         // A refresh from the empty state (retained Loaded(empty) + isInitialLoad = false) stays Empty —
         // it does NOT flip to the Loading skeleton (design D3 / spec § pull-to-refresh-from-non-Content).
         assertEquals(
-            NearbyTimelineUiState.Empty,
+            NearbyTimelineUiState.Empty(),
             nearbyTimelineUiState(NearbyTimelineOutcome.Loaded(emptyList(), null, null), isInitialLoad = false),
         )
     }
@@ -85,6 +86,28 @@ class NearbyTimelineUiStateTest {
     fun `NetworkError and Error both map to the Error state`() {
         assertEquals(NearbyTimelineUiState.Error, nearbyTimelineUiState(NearbyTimelineOutcome.NetworkError, isInitialLoad = false))
         assertEquals(NearbyTimelineUiState.Error, nearbyTimelineUiState(NearbyTimelineOutcome.Error, isInitialLoad = false))
+    }
+
+    @Test
+    fun `PositionUnavailable maps to its own state not to Error`() {
+        assertEquals(
+            NearbyTimelineUiState.PositionUnavailable,
+            nearbyTimelineUiState(NearbyTimelineOutcome.PositionUnavailable, isInitialLoad = false),
+        )
+    }
+
+    @Test
+    fun `the older-position mark reaches Content SoftLimit and Empty and is off by default`() {
+        val content = NearbyTimelineOutcome.Loaded(onePost, null, null)
+        val soft = content.copy(upsell = UpsellDto(soft = true))
+        val empty = content.copy(posts = emptyList())
+        for (loaded in listOf(content, soft, empty)) {
+            val fresh = nearbyTimelineUiState(loaded, isInitialLoad = false)
+            val older = nearbyTimelineUiState(loaded.copy(fromLastKnownPosition = true), isInitialLoad = false)
+            assertFalse(fresh.fromLastKnownPosition, "$fresh")
+            assertTrue(older.fromLastKnownPosition, "$older")
+            assertEquals(fresh::class, older::class, "the mark does not change which state is shown")
+        }
     }
 
     @Test

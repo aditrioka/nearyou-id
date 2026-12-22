@@ -15,9 +15,7 @@
    no-JS `_csrf` field; the HTMX render omits it and the layout's
    htmx:configRequest hook sends X-CSRF-Token instead (as reports-table.peb). #}
 <div id="moderation-queue-table">
-{% if message is not null %}
-    <p class="outcome-message">{{ message }}</p>
-{% endif %}
+{% include "outcome-message.peb" %}
 {% if hasRows %}
     {% for row in rows %}
     <article class="rcard{% if row.status != 'pending' %} muted{% endif %}" id="mq-{{ row.id }}">

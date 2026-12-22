@@ -517,7 +517,7 @@ class AdminAccountsRouteTest : StringSpec({
             val body = client.form("$PATH/${waiting.admin.id}/reissue-enrollment", token).bodyAsText()
             val fresh = ENROLL_LINK.find(body).shouldNotBeNull().groupValues[1]
             fresh shouldNotBe waiting.token
-            body shouldContain "<p class=\"outcome-message\">"
+            body shouldContain AdminAuthTestSupport.OUTCOME_GREEN
             client.get("/admin/enroll/${waiting.token}").status shouldBe HttpStatusCode.NotFound
             client.get("/admin/enroll/$fresh").status shouldBe HttpStatusCode.OK
             val audit = AdminAccountTestSupport.auditRowsFor(ds, waiting.admin.id).single()
@@ -861,7 +861,7 @@ class AdminAccountsRouteTest : StringSpec({
                 val refused = client.form("$PATH/${owner.id}/deactivate", token).bodyAsText()
                 refused shouldContain "last active owner"
                 // A refusal is not a success: it renders in the neutral outcome style.
-                refused shouldContain "<p class=\"outcome-message muted\">"
+                refused shouldContain AdminAuthTestSupport.OUTCOME_NEUTRAL
                 client.form("$PATH/${owner.id}/role", token, listOf("role" to "admin")).bodyAsText() shouldContain "last active owner"
             }
         }

@@ -22,6 +22,7 @@ private class CountingLocationProvider(
     private val fix: LatLng = LatLng(lat = -7.25, lng = 112.75),
     private val gate: CompletableDeferred<Unit>? = null,
     private val throwOnCurrent: Throwable? = null,
+    private val older: LatLng? = null,
 ) : LocationProvider {
     var count = 0
         private set
@@ -32,6 +33,8 @@ private class CountingLocationProvider(
         throwOnCurrent?.let { throw it }
         return fix
     }
+
+    override suspend fun lastKnown(): LatLng? = older
 }
 
 /**
@@ -116,5 +119,31 @@ class CachingLocationProviderTest {
 
             assertEquals(1, device.count, "concurrent cold-holder calls must single-flight to one acquisition")
             assertEquals(listOf(fix, fix), results, "both callers observe the one freshly-acquired fix")
+        }
+
+    // nearby-missing-position: an older position kept as a warm fix would reach the composer as a fresh one.
+    @Test
+    fun `an older position is passed through and never becomes a warm fix`() =
+        runTest {
+            val older = LatLng(lat = -6.9, lng = 107.6)
+            val device = CountingLocationProvider(throwOnCurrent = LocationUnavailableException(), older = older)
+            val provider = CachingLocationProvider(device, TestTimeSource(), window)
+
+            assertEquals(older, provider.lastKnown())
+            assertFailsWith<LocationUnavailableException> { provider.current() }
+            assertEquals(1, device.count, "current() must still ask the device")
+        }
+
+    @Test
+    fun `reading an older position leaves the held warm fix alone`() =
+        runTest {
+            val device = CountingLocationProvider(fix, older = LatLng(lat = -6.9, lng = 107.6))
+            val provider = CachingLocationProvider(device, TestTimeSource(), window)
+
+            provider.current()
+            provider.lastKnown()
+
+            assertEquals(fix, provider.current())
+            assertEquals(1, device.count, "the warm fix is still held")
         }
 }

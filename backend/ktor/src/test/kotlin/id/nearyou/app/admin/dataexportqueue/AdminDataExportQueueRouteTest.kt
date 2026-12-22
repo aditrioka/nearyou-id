@@ -1,6 +1,8 @@
 package id.nearyou.app.admin.dataexportqueue
 
 import com.zaxxer.hikari.HikariDataSource
+import id.nearyou.app.account.DataExportProcessOutcome
+import id.nearyou.app.account.DataExportSingleProcessor
 import id.nearyou.app.admin.auth.AdminAuthProvider
 import id.nearyou.app.admin.auth.AdminAuthTestSupport
 import io.kotest.core.annotation.Tags
@@ -309,6 +311,25 @@ class AdminDataExportQueueRouteTest : StringSpec({
                     .first { it.actionType == "data_export_triggered" }
             logged.reason!! shouldContain "scheduler stalled"
             logged.beforeState!! shouldContain "failed"
+        }
+    }
+
+    "a re-run that ends as failed is not shown as a success" {
+        val token = AdminAuthTestSupport.seedSession(dataSource, seedAdmin().id)
+        val req = DataExportQueueTestSupport.seedRequest(dataSource, seedUser("rerun_fails"), status = "failed")
+        AdminAuthTestSupport.withAdminApp(
+            dataSource,
+            dataExportProcessor = DataExportSingleProcessor { DataExportProcessOutcome.FAILED },
+        ) { client ->
+            val body =
+                client.post("/admin/data-exports/$req/trigger") {
+                    header(HttpHeaders.Cookie, cookie(token))
+                    header("X-CSRF-Token", AdminAuthTestSupport.csrfFor(token))
+                    header("HX-Request", "true")
+                    contentType(ContentType.Application.FormUrlEncoded)
+                    setBody("reason=r")
+                }.bodyAsText()
+            body shouldContain "${AdminAuthTestSupport.OUTCOME_NEUTRAL}Export re-run triggered, but processing failed"
         }
     }
 

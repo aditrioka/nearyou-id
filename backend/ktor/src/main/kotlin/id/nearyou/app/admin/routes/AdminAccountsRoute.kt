@@ -231,12 +231,7 @@ private class AccountsView(
                 put("roles", AdminAccountValidation.ROLES)
                 put("quotaUsed", principal?.let { rateLimiter.countInTrailingHour(it.adminId) } ?: 0)
                 put("quotaCap", AdminAccountActionRateLimiter.ADMIN_ACCOUNT_ACTION_CAP)
-                message?.let {
-                    put("message", it)
-                    // ponytail: every refusal constant below ends with the same sentence; a
-                    // refusal renders in the neutral style, not the success one.
-                    put("refused", it.endsWith(NO_CHANGE))
-                }
+                message?.let { put("message", it) }
                 link?.let {
                     put(
                         "link",
@@ -315,7 +310,6 @@ private const val FIELD_EMAIL = "email"
 private const val FIELD_DISPLAY_NAME = "display_name"
 private const val FIELD_ROLE = "role"
 
-private const val NO_CHANGE = "No change made."
 private const val MSG_CREATED = "Admin created. Send the enrollment link below; it is shown only once."
 private const val MSG_REISSUED = "New enrollment link issued; the previous link no longer works."
 private const val MSG_DEACTIVATED = "Admin deactivated; their sessions were revoked."
