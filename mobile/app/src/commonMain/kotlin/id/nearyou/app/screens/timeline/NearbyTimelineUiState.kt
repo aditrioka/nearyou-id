@@ -47,7 +47,7 @@ private fun NearbyPostDto.toUi(): NearbyTimelinePost =
 
 /**
  * Pure, Compose-free projection of the Nearby screen UI state, mirroring `mobile-age-gate`'s
- * `AgeGateUiState`. The six states are deterministic functions of the [NearbyTimelineOutcome] +
+ * `AgeGateUiState`. The states are deterministic functions of the [NearbyTimelineOutcome] +
  * in-flight flag (no wall-clock / platform dependency), and carry NO PII — the [Content] / [SoftLimit]
  * posts are [NearbyTimelinePost] (author id already dropped).
  */

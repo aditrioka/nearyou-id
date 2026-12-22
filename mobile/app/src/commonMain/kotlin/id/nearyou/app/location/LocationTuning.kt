@@ -9,13 +9,14 @@ import kotlin.time.Duration.Companion.seconds
  *
  * The three layers **nest** — `60s` in-process ⊂ `90s` system-cache ⊂ `12s` cold-acquire ceiling — and
  * all sit well under the coarse-fix usefulness horizon: a city-block "near me" coordinate does not move
- * meaningfully across 1–2 minutes of foreground use. The specs assert the *behaviour* (bounded /
+ * meaningfully across 1–2 minutes of foreground use. [maxLastKnownFixAge] is the exception: it is not a
+ * freshness window, and the feed says so when it is used. The specs assert the *behaviour* (bounded /
  * reused / re-acquired), not these exact milliseconds, so a future tune against lived on-device latency
  * is a one-edit here without churning spec scenarios.
  *
  * `internal` so the commonMain decorator + Koin binding and the androidMain / iosMain platform actuals
  * share one source of truth. Values are [Duration]s converted at each use site: `inWholeMilliseconds`
- * for the Android `CurrentLocationRequest`, whole seconds for the iOS `NSDate` `timestamp` comparison,
+ * for the Android `CurrentLocationRequest`, seconds for the iOS `NSDate` `timestamp` comparison,
  * and the [Duration] directly for the decorator window + the iOS `withTimeout`.
  */
 internal object LocationTuning {

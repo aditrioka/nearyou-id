@@ -46,8 +46,7 @@ class IosLocationProvider : LocationProvider {
     // the retained-delegate set main-thread-confined.
     override suspend fun current(): LatLng =
         withContext(Dispatchers.Main) {
-            val manager = CLLocationManager()
-            manager.desiredAccuracy = kCLLocationAccuracyReduced
+            val manager = coarseLocationManager()
 
             manager.cachedFixWithin(LocationTuning.maxCachedFixAge)?.let { return@withContext it }
 
@@ -75,9 +74,12 @@ class IosLocationProvider : LocationProvider {
 
     override suspend fun lastKnown(): LatLng? =
         withContext(Dispatchers.Main) {
-            CLLocationManager().cachedFixWithin(LocationTuning.maxLastKnownFixAge)
+            coarseLocationManager().cachedFixWithin(LocationTuning.maxLastKnownFixAge)
         }
 }
+
+/** Every read goes through this: a user who switched on "Precise Location" must still send a coarse one. */
+private fun coarseLocationManager(): CLLocationManager = CLLocationManager().apply { desiredAccuracy = kCLLocationAccuracyReduced }
 
 /**
  * `CLLocationManager.location` when it is at most [maxAge] old, so a recent fix costs no cold

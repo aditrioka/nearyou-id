@@ -139,6 +139,15 @@ class LocationSourceGuardTest {
         // timestamp cannot reach one — the no-coordinate-logging invariant is structurally guaranteed.
     }
 
+    // nearby-missing-position: no iOS test can put a position in the system store, so the wiring is pinned here.
+    @Test
+    fun iosProvider_readsTheOlderPosition_coarse_andWithItsOwnAgeLimit() {
+        assertTrue(iosProvider.contains("cachedFixWithin(LocationTuning.maxCachedFixAge)"), "current() reuses only a recent fix")
+        assertTrue(iosProvider.contains("cachedFixWithin(LocationTuning.maxLastKnownFixAge)"), "lastKnown() reads up to 24 hours back")
+        val managers = Regex("""CLLocationManager\(\)""").findAll(iosProvider).count()
+        assertEquals(1, managers, "one factory creates every manager, so none can miss the reduced accuracy")
+    }
+
     // nearby-missing-position: the older position is for reading Nearby only, never for a post.
     @Test
     fun onlyTheNearbyRepository_readsTheOlderPosition() {
