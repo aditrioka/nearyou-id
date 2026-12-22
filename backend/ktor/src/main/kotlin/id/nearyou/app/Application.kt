@@ -377,7 +377,7 @@ fun Application.module() {
     // X-Request-Id (Cloudflare/Cloud Run propagation), generates one otherwise,
     // and reflects it on the response for client-side correlation. The
     // CallId × CallLogging pairing is safe ≥ Ktor 3.4.3 (cascading-failure bug
-    // fixed upstream; we're pinned to 3.4.3 — KTOR-9546 blocks the 3.5.x line).
+    // fixed upstream; we're pinned to 3.4.3, see libs.versions.toml).
     install(CallId) {
         retrieveFromHeader(HttpHeaders.XRequestId)
         generate { UUID.randomUUID().toString() }

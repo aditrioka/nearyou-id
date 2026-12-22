@@ -315,7 +315,7 @@ class HttpServerTemplateTransport(
     private fun freshToken(): String {
         val scoped = credentials.createScoped(SCOPES)
         scoped.refreshIfExpired()
-        return scoped.accessToken.tokenValue
+        return checkNotNull(scoped.accessToken) { "no access token after refresh" }.tokenValue
     }
 
     private fun HttpResponse<String>.toTemplateResponse(): TemplateHttpResponse =

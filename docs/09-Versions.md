@@ -73,3 +73,17 @@ One dated block instead of nine near-identical rows; full rationale + planned-up
 - **Alignment:** `material3` (JetBrains) 1.10.0-alpha05 → **1.11.0-alpha07** (the CMP-1.11.x-aligned artifact; alpha line deliberate — stable 1.9.0 strips Expressive APIs).
 - **Routine minors/patches:** `kotlin` 2.3.20 → **2.3.21**; kotlinx trio bumped together — `kotlinx-coroutines` 1.10.2 → **1.11.0**, `kotlinx-serialization` 1.9.0 → **1.11.0** (hides user input from JSON parse-exception messages — PII-safe logging win), `kotlinx-datetime` 0.7.1 → **0.8.0** (TimeZone serialization deprecated); `lettuce` 6.5.0 → **6.8.2** (last 6.x); `hikaricp` 6.3.2 → **6.3.3** (last 6.x).
 - **Deliberately deferred** (each is a real migration, not a casual bump — triggers in docs/11 §1): Kotlin 2.4.0, AGP 8.13/9.x, kotest 6.x, Flyway 12.x, HikariCP 7.x, Lettuce 7.x, DataStore 1.2.1-KMP. Next review 2026-Q3.
+
+## 2026-12-22 Currency Batch (Dependabot minor + patch groups)
+
+One dated block for the 22 minors of the `gradle-minor` group and the `gradle-patch` navigation3 bump. Release notes were read for every entry; only what matters to this repo is listed. Where a table row above shows another version, this block wins.
+
+- **Security fixes:** `logback` 1.5.32 → **1.6.8** (CVE-2026-19880 and CVE-2026-104721, crafted MDC values in file name patterns and email addresses; our config writes to the console only). `java-jwt` 4.5.0 → **4.6.2** (an out-of-range date claim no longer escapes as an uncaught exception). `jwks-rsa` 0.23.0 → **0.24.2** (jackson-databind and guava).
+- **OpenTelemetry, moved by hand as a set:** instrumentation 2.28.1-alpha → **2.34.0-alpha**, SDK BOM 1.62.0 → **1.68.0** (the version that instrumentation BOM requests; Dependabot leaves it alone on purpose), semconv 1.30.0-rc.1 → **1.45.0** (the version the instrumentation compiles against). 2.29.0 carries the Ktor 3.5 client-hang fix (KTOR-9546), so the Ktor hold can now be lifted in its own change. Redis spans gain `server.address` and `server.port` (our Redis host, not a client address) and failed Redis commands now have error status.
+- **`firebase-admin`** 9.8.0 → **9.12.0**: its google-auth library now marks `accessToken` nullable, which broke `:infra:remote-config` until `RemoteConfigPublisher` checked it. `Message.setToken` is deprecated in favour of `fid`, and still works.
+- **`sentry` + `sentry-logback`** 8.58.0 → **8.68.0**: `sendDefaultPii` is deprecated and goes away in 9.0, where the default collects user data. Set `dataCollection` explicitly before moving to 9.
+- **`aws.sdk.kotlin:s3`** 1.6.92 → **1.9.57**: built with Kotlin 2.4, so the backend runtime gets kotlin-stdlib 2.4.x while we compile with 2.3.21. JVM only; no iOS target uses it.
+- **`lettuce`** 6.8.2 → **6.9.0**: commands fail faster while disconnected, but only with `REJECT_COMMANDS` or auto-reconnect off. We set neither.
+- **`flyway`** 11.10.5 → **11.20.3**, **`google-cloud-vision`** 3.89.0 → **3.103.0**, **`h2`** 2.4.240 → **2.5.252** (tests only): nothing that touches our use.
+- **Android app:** `tink-android` 1.16.0 → **1.24.0**, `googleid` 1.1.1 → **1.2.1**, `play-services-location` 21.3.0 → **21.4.0** (changes `LocationRequest`; we use `CurrentLocationRequest`), `appcompat` 1.7.1 → **1.8.0** (catalog entry only, no module uses it), `navigation3-ui` 1.1.1 → **1.1.2** (iOS klib built with Kotlin 2.3.20, safe for our 2.3.21).
+- **Tests and build:** `robolectric` 4.14.1 → **4.18.1** (drops SDK 23 and below; our tests run on 33). Gradle wrapper 9.1.0 → **9.5.1** (stays below 9.6, see Held pins).
