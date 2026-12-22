@@ -1,0 +1,52 @@
+## ADDED Requirements
+
+### Requirement: An older system position is readable apart from a fresh one
+
+`LocationProvider` SHALL offer `suspend fun lastKnown(): LatLng?` next to `current()`. It SHALL return the position that the operating system already holds when that position is at most **24 hours** old, and `null` otherwise: nothing held, too old, a timestamp in the future, or a failed platform read. It SHALL start no acquisition and SHALL NOT wait for a fix. Android SHALL read `FusedLocationProviderClient.lastLocation` and measure its age on the monotonic `elapsedRealtimeNanos` clock; iOS SHALL read `CLLocationManager.location` and measure its age from `timestamp`. The limit SHALL be one named constant in `LocationTuning`.
+
+`current()` SHALL keep its rule: a system position past the 90-second window is never returned by it. The caching decorator SHALL pass `lastKnown()` through to the wrapped provider and SHALL NOT keep the result, so a later `current()` can never return an older position as a fresh one.
+
+Only the Nearby feed SHALL call `lastKnown()`. Creating a post SHALL NOT (`mobile-post-creation` § "Outcome mapping …"). The older position is under the same rule as a fresh one: it is never logged.
+
+#### Scenario: A 12-minute-old position is refused as fresh and offered as older
+- **GIVEN** the Android provider over a fused client whose `lastLocation` is 12 minutes old and whose `getCurrentLocation` yields `null`
+- **WHEN** `current()` and then `lastKnown()` are invoked
+- **THEN** `current()` throws `LocationUnavailableException` AND `lastKnown()` returns that position without a further `getCurrentLocation` call
+
+#### Scenario: The 24-hour limit holds on Android
+- **GIVEN** the Android provider over a fused client whose `lastLocation` is exactly 24 hours old, one millisecond older than that, dated in the future, `null`, or a failed task
+- **WHEN** `lastKnown()` is invoked for each
+- **THEN** only the first returns the position; the others return `null` AND none throws
+
+#### Scenario: The age limits hold on iOS
+- **GIVEN** a `CLLocation` with a `timestamp` 12 minutes ago, one 25 hours ago, and one in the future
+- **WHEN** the iOS provider's age check is applied with the 90-second limit and with the 24-hour limit
+- **THEN** the 12-minute position is refused at 90 seconds and accepted at 24 hours AND the other two are refused at both
+
+#### Scenario: The decorator does not turn an older position into a warm one
+- **GIVEN** the caching decorator over a fake device source whose `current()` throws and whose `lastKnown()` returns a position
+- **WHEN** `lastKnown()` is invoked and then `current()`
+- **THEN** `lastKnown()` returns the position AND `current()` asks the device again and throws `LocationUnavailableException`
+
+#### Scenario: Both platforms implement it and only Nearby uses it
+- **WHEN** inspecting the mobile sources with comments stripped
+- **THEN** `AndroidLocationProvider`, `IosLocationProvider` and `CachingLocationProvider` each override `lastKnown()` AND outside the providers and the interface the only caller is `NearbyTimelineRepository` AND none of these files passes a position or its timestamp to a logging call
+
+## MODIFIED Requirements
+
+### Requirement: Location acquisition is bounded — no unbounded wait
+
+The real device-location provider SHALL bound each acquisition so that a granted-but-no-timely-fix surfaces `LocationUnavailableException` within a bounded duration rather than waiting indefinitely. The Android provider SHALL pass a `CurrentLocationRequest` carrying `setDurationMillis(...)` to `getCurrentLocation` (so the request expires instead of hanging). The iOS provider SHALL bound its one-shot `requestLocation()` acquisition with a coroutine timeout as a defensive ceiling above `requestLocation()`'s internal ~10s self-timeout. On timeout the provider SHALL throw the **existing** `LocationUnavailableException` — NO new exception type is introduced. What the user then sees is each consumer's contract (`mobile-nearby-timeline` § "Fetch outcome mapping …", `mobile-post-creation` § "Outcome mapping …"); no consumer SHALL present it as a network failure.
+
+#### Scenario: Android getCurrentLocation is duration-bounded
+- **WHEN** inspecting `AndroidLocationProvider`
+- **THEN** it builds a `CurrentLocationRequest` with `setDurationMillis(...)` and passes it to `getCurrentLocation` (NOT the 2-arg `getCurrentLocation(priority, token)` overload)
+
+#### Scenario: iOS acquisition is timeout-bounded
+- **WHEN** inspecting `IosLocationProvider`
+- **THEN** the one-shot `requestLocation()` acquisition is wrapped in a coroutine timeout (e.g. `withTimeout`/`withTimeoutOrNull`) that resolves to `LocationUnavailableException` on expiry
+
+#### Scenario: A delegate timeout surfaces as LocationUnavailableException through the decorator
+- **GIVEN** the caching decorator wrapping a fake device source that throws `LocationUnavailableException` (the granted-but-no-fix path)
+- **WHEN** `current()` is invoked with no valid warm fix held
+- **THEN** `current()` throws `LocationUnavailableException` (the exception is propagated, not swallowed, and no stale/sentinel coordinate is returned)
