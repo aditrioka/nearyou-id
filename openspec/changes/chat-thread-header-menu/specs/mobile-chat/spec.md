@@ -6,12 +6,13 @@
 - `200` → `Loaded(ThreadPartner(userId, username, displayName, isPremium, locationCity))`, where `locationCity` is `partner.location_city` (null when the key is absent);
 - any non-200, a transport failure or an unparseable body → `Unavailable`.
 
-`ChatThreadViewModel` SHALL call it once when it is created, again on every `retry()`, and again after a successful block from the menu. It SHALL keep the partner's `userId` in a private field and expose `header: StateFlow<ThreadHeader>` (`displayName`, `username`, `isPremium`, `city`, `hasMenu`), which never contains the user id:
-- before the first `Loaded`, and after an `Unavailable`, the header SHALL carry the route's display fields, `city = null` and `hasMenu = false`;
-- after a `Loaded`, it SHALL carry the read's display fields and `city`, and `hasMenu = true`;
-- a masked partner (`isMaskedPartner`: the `akun_dihapus` placeholder or a blank name) SHALL have `city = null` and `hasMenu = false` in every case.
+`ChatThreadViewModel` SHALL take the route's display fields as constructor arguments and call `loadPartner` once when it is created, again on every `retry()`, and again after a successful block from the menu. It SHALL keep the partner's `userId` in a private field and expose ONE `chrome: StateFlow<ThreadChrome>` for the thread's header, menu and prompt signals. `ThreadChrome.header` is a `ThreadHeader` (`displayName`, `username`, `isPremium`, `city`, `hasMenu`), which never contains the user id:
+- until the first `Loaded`, the header SHALL carry the route's display fields, `city = null` and `hasMenu = false`;
+- a `Loaded` SHALL replace it with the read's display fields and `city`, and `hasMenu = true`;
+- an `Unavailable` SHALL leave the header as it is: a failed refresh never removes a loaded city or menu;
+- a masked partner (`isMaskedPartner`: the `akun_dihapus` placeholder or a blank name) SHALL have `city = null` and `hasMenu = false`, and the ViewModel SHALL NOT keep its user id.
 
-`ChatThreadTopBar` SHALL render from `header`. Under the name it SHALL show the filled pin (`ic_post_location`, 13dp, `locationPin`) and the city in `bodySmall` / `onSurfaceVariant` with a 4dp gap when `city` is non-null (mockup frame 5 `.st`), and the `@username` otherwise. It SHALL NOT show a distance.
+`ChatThreadTopBar` SHALL render from `chrome.header`. Under the name it SHALL show the filled pin (`ic_post_location`, 13dp, `locationPin`) and the city in `bodySmall` / `onSurfaceVariant` with a 4dp gap when `city` is non-null (mockup frame 5 `.st`), and the `@username` otherwise. It SHALL NOT show a distance.
 
 #### Scenario: The partner read maps the by-id body
 - **GIVEN** a Ktor MockEngine answering `GET /api/v1/conversations/{X}` with a partner that has `location_city` "Jakarta Selatan", then one without the key, then a `404`, then a transport failure
@@ -21,17 +22,22 @@
 #### Scenario: The header shows the route first, then the server's partner
 - **GIVEN** a route with display name "Dewi L" and a partner read that returns display name "Dewi Lestari" and city "Jakarta Selatan"
 - **WHEN** the thread ViewModel is created and the read returns
-- **THEN** `header` first carries "Dewi L", no city and no menu, AND then "Dewi Lestari", city "Jakarta Selatan" and `hasMenu = true`
+- **THEN** `chrome.header` first carries "Dewi L", no city and no menu, AND then "Dewi Lestari", city "Jakarta Selatan" and `hasMenu = true`
 
 #### Scenario: A failed read keeps the route identity without a menu, and a refresh retries
 - **GIVEN** a partner read that returns `Unavailable`, then `Loaded`
 - **WHEN** the thread opens, then the user pulls to refresh
-- **THEN** `header` carries the route fields with `hasMenu = false` after the first read AND the loaded partner with `hasMenu = true` after the refresh
+- **THEN** `chrome.header` carries the route fields with `hasMenu = false` after the first read AND the loaded partner with `hasMenu = true` after the refresh
+
+#### Scenario: A failed refresh keeps the loaded partner
+- **GIVEN** a partner read that returns `Loaded` with city "Bandung", then `Unavailable`
+- **WHEN** the thread opens, then the user pulls to refresh
+- **THEN** `chrome.header` still carries city "Bandung" and `hasMenu = true` after the refresh
 
 #### Scenario: A masked partner gets no city and no menu
 - **GIVEN** a partner read that returns the `akun_dihapus` placeholder
 - **WHEN** the read returns
-- **THEN** `header` shows the `chat_account_deleted` label semantics, `city = null` and `hasMenu = false`
+- **THEN** `chrome.header` shows the `chat_account_deleted` label semantics, `city = null` and `hasMenu = false` AND a menu action has no id to act on
 
 #### Scenario: The city line replaces the handle, with no distance
 - **WHEN** the top bar renders a header with city "Jakarta Selatan", and then one with no city
@@ -39,18 +45,18 @@
 
 #### Scenario: The header never holds the partner id
 - **WHEN** inspecting `ThreadHeader` and `ChatThreadRoute`
-- **THEN** neither declares a user-id property
+- **THEN** neither declares a user-id property AND the only user id in `ThreadChrome` is the one-shot `openProfileUserId`
 
 ### Requirement: The thread menu opens the profile, blocks and reports the partner
 
-While `header.hasMenu` is true, `ChatThreadTopBar` SHALL show an `IconButton` with `ic_more_vert` and the `profile_actions_menu_description` content description ("Opsi lainnya"). It SHALL open a `DropdownMenu` with, in this order:
-- **"Lihat profil"** (`chat_menu_view_profile`): the ViewModel SHALL set the one-shot `openProfileUserId: StateFlow<String?>` to the partner id; the screen SHALL call `onOpenProfile(id)` and then clear it; the host SHALL push `ProfileRoute(id)` onto the root back stack.
+While `chrome.header.hasMenu` is true, `ChatThreadTopBar` SHALL show an `IconButton` with `ic_more_vert` and the `profile_actions_menu_description` content description ("Opsi lainnya"). It SHALL open a `DropdownMenu` with, in this order:
+- **"Lihat profil"** (`chat_menu_view_profile`): the ViewModel SHALL set the one-shot `chrome.openProfileUserId` to the partner id; the screen SHALL call `onOpenProfile(id)` and then clear it; the host SHALL call the back-stack helper `openProfile(id)`, which pops back to the entry under the thread when that entry is `ProfileRoute(id)` and pushes `ProfileRoute(id)` otherwise.
 - **"Blokir @{username}"** (`profile_block_action`): the shared `BlockConfirmDialog`, then the shared `BlockSubmitter.submit(partnerId)`.
 - **"Laporkan"** (`profile_report_action`): the shared `ReportDialog` titled `profile_report_reason_title`, then the shared `ReportSubmitter` with `ReportTargetType.USER` and the partner id.
 
 There SHALL be no second block or report implementation. The partner id SHALL leave the ViewModel only as the block / report call argument and the one-shot profile target; it SHALL NOT be rendered, logged, or put in `ChatThreadRoute`.
 
-The ViewModel SHALL map each result to one value of a one-shot `menuMessage`, shown as a snackbar and then cleared:
+The ViewModel SHALL map each result to one value of the one-shot `chrome.menuMessage`, shown as a snackbar and then cleared:
 
 | Result | Copy |
 |---|---|
@@ -61,7 +67,7 @@ The ViewModel SHALL map each result to one value of a one-shot `menuMessage`, sh
 | Report `RateLimited` | `profile_report_rate_limited` |
 | Block or report `NetworkError` | `profile_action_failed` |
 
-After a `Blocked` result the thread SHALL stay open with its history, the send bar SHALL show the `chat_send_blocked` banner at once (as for a blocked send), and the header SHALL re-read the partner. The long-press message report SHALL keep its own dialog and mapping.
+After a `Blocked` result the thread SHALL stay open with its history; the ViewModel SHALL set its send outcome to `SendOutcome.Blocked`, so the send bar shows the `chat_send_blocked` banner at once (as for a blocked send); the header SHALL re-read the partner; and for the rest of this visit the menu SHALL list only "Laporkan". The long-press message report SHALL keep its own dialog and mapping.
 
 #### Scenario: The menu lists three items for a loaded partner
 - **GIVEN** a header with `hasMenu = true` and username "dewi"
@@ -80,7 +86,12 @@ After a `Blocked` result the thread SHALL stay open with its history, the send b
 #### Scenario: Blocking from the menu
 - **GIVEN** a loaded partner with id P and a block seam that returns `Blocked`
 - **WHEN** the user taps "Blokir @dewi" and confirms in the dialog
-- **THEN** `BlockSubmitter.submit(P)` is called once, the snackbar shows "Pengguna telah diblokir", the `chat_send_blocked` banner shows without a send, the loaded messages stay visible, AND the partner is read again
+- **THEN** `BlockSubmitter.submit(P)` is called once, the snackbar shows "Pengguna telah diblokir", the `chat_send_blocked` banner shows without a send, the loaded messages stay visible, the partner is read again, AND the menu then lists only "Laporkan"
+
+#### Scenario: Lihat profil returns to the profile the thread came from
+- **GIVEN** a back stack `[…, ProfileRoute(P), ChatThreadRoute(X)]`, and separately `[…, ConversationListRoute, ChatThreadRoute(X)]`
+- **WHEN** `openProfile(P)` runs on each
+- **THEN** the first becomes `[…, ProfileRoute(P)]` AND the second becomes `[…, ConversationListRoute, ChatThreadRoute(X), ProfileRoute(P)]`
 
 #### Scenario: Cancelling the block dialog does nothing
 - **WHEN** the user taps "Blokir @dewi" and then "Batal"
@@ -106,7 +117,7 @@ After a `Blocked` result the thread SHALL stay open with its history, the send b
 
 The mobile app SHALL ship a Compose Multiplatform screen `ChatThreadScreen` reached via the `ChatThreadRoute` NavKey. It SHALL render a top bar with the partner identity (first from the route, then from the conversation read of § "The thread header reads its conversation and shows the partner's city"), a scrollable message list with own-vs-other alignment (own = sent by the viewer), and a bottom input bar (`chat_thread_input_placeholder` + a send action). The initial-load vs refresh behavior SHALL follow the `mobile-design-system` canonical pattern. The screen SHALL render under `NearYouTheme`.
 
-The `ChatThreadRoute`-scoped `ChatThreadViewModel` SHALL expose exactly ONE content `uiState: StateFlow<ChatThreadUiState>` produced via `combine(_historyOutcome, initialLoad, _rows) { … }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChatThreadUiState.Loading)`, whose projection delegates to the unchanged pure `chatThreadUiState(outcome, isInitialLoad, rows)` function (reused, not reimplemented) — so the (history-outcome + initial-load + merged-rows)→state mapping is owned by the ViewModel and is NOT recomputed in the composable (docs/11 §2.2). The initial-load flag SHALL be an INTERNAL (private) `MutableStateFlow` reflected only through `uiState` (which projects to `Loading` until the first history outcome arrives); it SHALL NOT be a separate public flow. The raw `historyOutcome` (a `StateFlow<ChatThreadOutcome?>`) AND the realtime-merged `rows` (a `StateFlow<List<ChatMessageRow>>` — the REST + optimistic + realtime id-deduped list) SHALL remain exposed as the ViewModel's domain-state seams that the white-box realtime/merge tests read. `ChatThreadScreen` SHALL collect that single `uiState` via `collectAsStateWithLifecycle()` and SHALL NOT recompute `chatThreadUiState(...)` in the composable over separately-collected `historyOutcome` / `isInitialLoad` / `rows` flows. The orthogonal send-bar sub-state (`sendBarState(sendOutcome, sendInFlight)`), the report one-shots (`reportTargetMessageId` / `reportMessage`), the `header`, the menu one-shots (`menuMessage` / `openProfileUserId`) and `hasStoredMessage` SHALL stay SEPARATE signals (independently-varying / nullable one-shots, per docs/11 §2.2) and SHALL NOT be folded into the content `uiState`.
+The `ChatThreadRoute`-scoped `ChatThreadViewModel` SHALL expose exactly ONE content `uiState: StateFlow<ChatThreadUiState>` produced via `combine(_historyOutcome, initialLoad, _rows) { … }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ChatThreadUiState.Loading)`, whose projection delegates to the unchanged pure `chatThreadUiState(outcome, isInitialLoad, rows)` function (reused, not reimplemented) — so the (history-outcome + initial-load + merged-rows)→state mapping is owned by the ViewModel and is NOT recomputed in the composable (docs/11 §2.2). The initial-load flag SHALL be an INTERNAL (private) `MutableStateFlow` reflected only through `uiState` (which projects to `Loading` until the first history outcome arrives); it SHALL NOT be a separate public flow. The raw `historyOutcome` (a `StateFlow<ChatThreadOutcome?>`) AND the realtime-merged `rows` (a `StateFlow<List<ChatMessageRow>>` — the REST + optimistic + realtime id-deduped list) SHALL remain exposed as the ViewModel's domain-state seams that the white-box realtime/merge tests read. `ChatThreadScreen` SHALL collect that single `uiState` via `collectAsStateWithLifecycle()` and SHALL NOT recompute `chatThreadUiState(...)` in the composable over separately-collected `historyOutcome` / `isInitialLoad` / `rows` flows. The orthogonal send-bar sub-state (`sendBarState(sendOutcome, sendInFlight)`), the report one-shots (`reportTargetMessageId` / `reportMessage`) and the `chrome` flow (header, menu one-shots, `hasStoredMessage`) SHALL stay SEPARATE signals (independently-varying / nullable one-shots, per docs/11 §2.2) and SHALL NOT be folded into the content `uiState`.
 
 #### Scenario: Own vs other alignment
 - **GIVEN** a thread with one message from the viewer and one from the partner
@@ -142,13 +153,13 @@ The `ChatThreadRoute`-scoped `ChatThreadViewModel` SHALL expose exactly ONE cont
 
 #### Scenario: The top bar follows the header signal
 - **WHEN** inspecting `ChatThreadScreen`
-- **THEN** the top bar's identity, city and menu come from the ViewModel's `header` collected via `collectAsStateWithLifecycle()`, not from the route directly
+- **THEN** the top bar's identity, city and menu come from the ViewModel's `chrome` collected via `collectAsStateWithLifecycle()`, not from the route directly
 
 ### Requirement: First-message notification-permission prompt
 
 The first time a user successfully sends a message in a thread, AND the first time a thread shows a stored message (a per-install one-shot for both), the app SHALL show the `notif_permission_rationale` rationale and then the platform notification-permission request, when the OS status is `NOT_DETERMINED`.
 
-A stored message is one the REST history or the realtime stream holds, whoever sent it: a received message, a post shared through the share picker, or an earlier message of the user. An optimistic row that the server has not accepted SHALL NOT count. The ViewModel SHALL expose this as `hasStoredMessage: StateFlow<Boolean>`.
+A stored message is one the REST history or the realtime stream holds, whoever sent it: a received message, a post shared through the share picker, or an earlier message of the user. An optimistic row that the server has not accepted SHALL NOT count. The ViewModel SHALL expose this as `chrome.hasStoredMessage`.
 
 This SHALL reuse the app's existing permission seam (`NotificationPermissionController` + `NotificationPromptOneShot`, no duplicate permission machinery) and SHALL be independent of FCM token registration. A denied permission SHALL NOT block sending.
 
@@ -175,7 +186,7 @@ This SHALL reuse the app's existing permission seam (`NotificationPermissionCont
 #### Scenario: An optimistic row does not trigger it
 - **GIVEN** an empty conversation and a send that is still in flight
 - **WHEN** the optimistic bubble appears
-- **THEN** `hasStoredMessage` is false AND no rationale is shown until the send succeeds
+- **THEN** `chrome.hasStoredMessage` is false AND no rationale is shown until the send succeeds
 
 #### Scenario: Permission denial does not block chat
 - **WHEN** the user denies the notification permission

@@ -27,56 +27,61 @@ The pieces exist elsewhere:
 | Layer | This change |
 |---|---|
 | Backend | The by-id read projects `partner_location_city` through a SQL fragment shared with the profile read. |
-| Wire | `partner.location_city` on `GET /api/v1/conversations/{id}`, absent when null. Additive. |
+| Wire | `partner.location_city` on `GET /api/v1/conversations/{id}`, absent when null. Additive; the app's `Json` ignores unknown keys, so older builds are unaffected. |
 | Mobile | `ChatFlow.loadPartner`, the thread header (city line, identity from the server, menu), block and report from the menu, the prompt trigger. Android and iOS share all of it (commonMain). |
 | Admin | None. A menu report is a `user` report; the shipped report queue shows those already. |
 
 ## Decisions
 
-### D1 — One city rule, written once
+### D1 — One city rule, written once, safe for any caller
 
-The profile's city expression moves out of `JdbcUserProfileReader.SQL_OTHER` into one function in the `user` package:
+The profile's city expression moves out of `SQL_OTHER` into one top-level function in `JdbcUserProfileReader.kt`. It is a complete scalar subquery: it finds the person in `visible_users` and applies the bidirectional `user_blocks` exclusion itself, so a later caller cannot forget either.
 
 ```kotlin
-internal fun personCitySql(person: String, viewer: String): String = """
-    CASE
-        WHEN ${effectivePrivateSql(person)}
-             AND NOT EXISTS (SELECT 1 FROM follows WHERE follower_id = $viewer AND followee_id = $person.id)
-        THEN NULL
-        ELSE (SELECT NULLIF(vp.city_name, '')
-                FROM visible_posts vp
-               WHERE vp.author_id = $person.id
-               ORDER BY vp.created_at DESC, vp.id DESC
-               LIMIT 1)
-    END"""
+internal fun personCitySql(personId: String, viewerId: String): String = """
+    (SELECT CASE
+                WHEN ${effectivePrivateSql("city_u")}
+                     AND NOT EXISTS (SELECT 1 FROM follows f
+                                      WHERE f.follower_id = $viewerId AND f.followee_id = city_u.id)
+                THEN NULL
+                ELSE (SELECT NULLIF(city_p.city_name, '')
+                        FROM visible_posts city_p
+                       WHERE city_p.author_id = city_u.id
+                       ORDER BY city_p.created_at DESC, city_p.id DESC
+                       LIMIT 1)
+            END
+       FROM visible_users city_u
+      WHERE city_u.id = $personId
+        AND NOT EXISTS (SELECT 1 FROM user_blocks city_b
+                         WHERE (city_b.blocker_id = $viewerId AND city_b.blocked_id = city_u.id)
+                            OR (city_b.blocker_id = city_u.id AND city_b.blocked_id = $viewerId)))"""
 ```
 
-`person` is a `visible_users` alias and `viewer` is a SQL expression: `?` in the profile read (so its bind order does not change) and the page's viewer column in the chat read. Both arguments are compile-time constants at every call site and are checked against a plain identifier or `?` shape, as `effectivePrivateSql` checks its alias.
+- Both arguments are SQL expressions fixed at the call site: `?` or `alias.column`. They are checked against that shape, as `effectivePrivateSql` checks its alias, so the fragment can never splice anything else.
+- The profile read calls `personCitySql("vu.id", "?")`. Its viewer is now bound three times inside the fragment (follows, then the two block sides), so `readOtherProfile`'s bind indices shift. The profile's outer block check stays; the inner one is redundant there and costs one index probe.
+- The fragment contains `user_blocks` with both `blocker_id =` and `blocked_id =`, so `BlockExclusionJoinRule` passes without an allowlist entry.
+- Living in `JdbcUserProfileReader.kt` keeps the pinned `effectivePrivateSql(` caller list in `TimelineSelfArmLiteralTest` unchanged. That test gains one more pin: `personCitySql(` is called only by `JdbcUserProfileReader` and `ChatRepository`.
 
-Why not have the app call `GET /api/v1/users/{partnerId}` for the city: that is a second request on every thread open, it reads counts the thread does not show, and it would put the partner id into a profile request from the chat screen only to read one string. Why not copy the SQL: the two would drift, and the location rule is the one place where drift leaks.
+Why not have the app call `GET /api/v1/users/{partnerId}` for the city: a second request on every thread open, counts the thread does not show, and a profile read that 404s on a block where the chat must still open. Why not copy the SQL: the location rule is the one place where drift leaks.
 
 ### D2 — Only the by-id read carries the city
 
 `findMyConversation` wraps its existing query once more:
 
 ```sql
-SELECT conv.*,
-       (SELECT <personCitySql("pu", "conv.viewer_id")>
-          FROM visible_users pu
-         WHERE pu.id = conv.partner_id
-           AND NOT EXISTS (SELECT 1 FROM user_blocks ub
-                            WHERE (ub.blocker_id = conv.viewer_id AND ub.blocked_id = pu.id)
-                               OR (ub.blocker_id = pu.id AND ub.blocked_id = conv.viewer_id))) AS partner_location_city
-  FROM ( /* the by-id read with its last message */ ) conv
+SELECT conv.*, <personCitySql("conv.partner_id", "conv.viewer_id")> AS partner_location_city
+  FROM ( /* the by-id read with its last message, unchanged */ ) conv
 ```
 
-- A hidden or deleted partner has no `visible_users` row, so the city is NULL.
-- A block in either direction makes it NULL. The profile read 404s in that case; chat history stays readable after a block (`docs/02` § 5), so the conversation still returns, without the city.
-- A private partner the caller does not follow gets NULL from the shared rule.
+The cases fall out of D1:
+
+- A hidden or deleted partner has no `visible_users` row, so the city is NULL. (Posts of a deleted author stay in `visible_posts`; the `visible_users` lookup is what hides them here.)
+- A block in either direction makes it NULL. The profile read 404s in that case. Chat history stays readable after a block (`docs/02` § 5), so the conversation still returns, without the city. The shipped spec sentence "SHALL NOT filter on `user_blocks`" is narrowed to the returned row, so a later clean-up cannot remove the city's block check in its name.
+- A private partner the caller does not follow gets NULL from the shared rule (grace window and the stored outcome of a deleted account included).
 
 The list does not carry it: no row in the list shows a city, and the rule costs one `visible_posts` probe per row. `ConversationListRow` gets a nullable `partnerLocationCity`, which the list leaves null and `PartnerProfileDto` drops under `explicitNulls = false`.
 
-**The location exception.** `openspec/project.md` limits non-admin location reads to `display_location`. `city_name` is not a coordinate. The `posts_set_city_tg` trigger, the one sanctioned reverse-geocode path, writes it from the stored point, and it is the public label every post card and the profile header already show. The operator accepted it in the chat header as an explicit exception on 2026-12-18 (STG-9), on these terms: the same text as on post cards and the profile, the same visibility rules, no coordinate, and no distance to a person. The spec and `docs/06` record it. No `display_location` or `actual_location` is read by this change.
+**The location exception.** `openspec/project.md` § Coding Conventions limits non-admin location reads to `display_location`. `city_name` is not a coordinate. The `posts_set_city_tg` trigger, the one sanctioned reverse-geocode path, writes it from the stored point, and it is the public label every post card and the profile header already show. The operator accepted it in the chat header as an explicit exception on 2026-12-18 (STG-9), on these terms: the same text as on post cards and the profile, the same visibility rules, no coordinate, and no distance to a person. The canonical record is a note under the spatial rule in `openspec/project.md`; `docs/06` and the spec point to it. No `display_location` or `actual_location` is read by this change.
 
 ### D3 — The thread reads its partner on entry
 
@@ -85,37 +90,30 @@ The list does not carry it: no row in the list shows a city, and the rule costs 
 - `Loaded(ThreadPartner(userId, username, displayName, isPremium, locationCity))`
 - `Unavailable`: a 404, any other non-200, a transport failure or an unparseable body.
 
-The ViewModel calls it once on creation, again on every `retry()` (pull-to-refresh) and after a successful block. It keeps `userId` in a private field and exposes `header: StateFlow<ThreadHeader>`:
+The ViewModel calls it once on creation, again on every `retry()` (pull-to-refresh) and after a successful block. The route's display fields become constructor arguments, so the first header paints at once.
 
-```kotlin
-data class ThreadHeader(
-    val displayName: String,
-    val username: String,
-    val isPremium: Boolean,
-    val city: String?,
-    val hasMenu: Boolean,
-)
-```
+- Only `Loaded` writes the header. `Unavailable` leaves whatever the header holds: the route values with no menu before the first success, the last loaded partner after one. A failed refresh never takes the city or the menu away.
+- A loaded partner replaces the route values with the server's, so a partner who was renamed or hidden since the list was read shows correctly.
+- A masked partner (`akun_dihapus`, the existing `isMaskedPartner` test) gets no city and no menu, and the ViewModel does not keep its id. The server still returns the real id for a hidden partner; nothing on the thread can use it.
+- The partner id stays in a private field. It leaves the ViewModel only as the block or report argument and as the one-shot profile target (D4). `ConversationsApiClient`'s `PartnerProfileDto` comment, which forbids the id in UI state and on the back stack, is amended to name this one-shot and `ProfileRoute`, the existing resource key.
 
-The first value comes from the route, so the header paints at once. A loaded partner replaces it with the server's values, so a partner who was renamed or hidden since the list was read shows correctly. `Unavailable` keeps the route values and no menu; the next pull-to-refresh tries again. A masked partner (`akun_dihapus`, the existing `isMaskedPartner` test) never has a menu or a city.
-
-The header is a separate signal from the content `uiState`, like the send bar and the report one-shots (docs/11 § 2.2): it changes independently of the message list.
-
-The subtitle line shows the pin and the city when `city` is non-null, else `@username`, as today. Frame 5's `.st` line: 12sp (`bodySmall`), `onSurfaceVariant`, a 13dp filled pin in `locationPin`, 4dp gap. It reuses the `ic_post_location` drawable the profile header and post cards use.
+The subtitle line shows the pin and the city when the header has a city, else `@username`, as today. Frame 5's `.st` line: 12sp (`bodySmall`), `onSurfaceVariant`, a 13dp filled pin in `locationPin`, 4dp gap. It reuses the `ic_post_location` drawable the profile header and post cards use.
 
 ### D4 — The menu reuses the profile's actions
 
-An `IconButton` with `ic_more_vert` ("Opsi lainnya", the profile kebab's description) sits in the `TopAppBar` actions while `hasMenu` is true. Its `DropdownMenu` has:
+An `IconButton` with `ic_more_vert` ("Opsi lainnya", the profile kebab's description) sits in the `TopAppBar` actions while the header has a menu. Its `DropdownMenu` has:
 
 | Item | Copy | Effect |
 |---|---|---|
-| Lihat profil | new string `chat_menu_view_profile` | one-shot `openProfileUserId: StateFlow<String?>`; the screen calls `onOpenProfile(id)` and clears it; the host pushes `ProfileRoute(id)` |
+| Lihat profil | new string `chat_menu_view_profile` | one-shot `openProfileUserId`; the screen calls `onOpenProfile(id)` and clears it |
 | Blokir @{username} | `profile_block_action` | `BlockConfirmDialog` → `BlockSubmitter.submit(userId)` |
 | Laporkan | `profile_report_action` | `ReportDialog(title = profile_report_reason_title)` → `ReportSubmitter.submit(ReportTargetType.USER, userId, …)` |
 
-`ProfileRoute` already carries a user id as its resource key. `ChatThreadRoute` still carries none; the id goes from the ViewModel to the host only at the moment of the tap.
+- The host opens the profile through a new back-stack helper `openProfile(userId)` in `BackStackExtensions.kt`: when the entry under the thread is already `ProfileRoute(userId)` (the thread was opened from that profile's "Kirim pesan"), it pops back to it; otherwise it pushes `ProfileRoute(userId)`. `ProfileRoute` already carries a user id as its resource key; `ChatThreadRoute` still carries none.
+- The two dialogs' open flags are composable-local `remember` state, as `ProfilePostsSection` holds the profile's.
+- A menu report is a `user` report, the same as the profile's: it carries no conversation context. Reporting a specific message stays the long-press path.
 
-Results reuse the profile's copy through one thread-level one-shot `menuMessage`:
+Results reuse the profile's copy through one one-shot `menuMessage`:
 
 | Outcome | Copy |
 |---|---|
@@ -130,26 +128,35 @@ The message-report path stays as it is: its own dialog title and its own mapping
 
 ### D5 — After a block the thread stays
 
-The profile closes after a block. The thread does not: the history stays readable after a block (`docs/02` § 5), and the user may want to report a message from it. A successful block sets a private `blockedHere` flag that `sendBarState` treats like a `Blocked` send, so the send-blocked banner shows at once instead of after the next failed send. The header re-reads the partner, so the city goes away (D2). The menu stays: blocking again is a no-op on the server (`ON CONFLICT DO NOTHING`), and reporting after a block is allowed.
+The profile closes after a block. The thread does not: the history stays readable after a block (`docs/02` § 5), and the user may want to report a message from it.
+
+- A `Blocked` result sets the existing send outcome to `SendOutcome.Blocked`, so `sendBarState` shows the send-blocked banner at once, exactly as after a blocked send. The next send clears and re-sets it from the server's answer.
+- The header re-reads the partner, so the city goes away (D2).
+- The menu then offers only "Laporkan" for the rest of this visit: blocking again would be a no-op, and the profile now 404s. A later visit shows all three again. A repeat block is idempotent on the server (`ON CONFLICT DO NOTHING`, 204) and the profile shows its not-found state, as from any other entry point.
 
 ### D6 — The notification prompt follows a stored message
 
-`docs/03` asks for the permission "at the first chat message sent/received". The thread asks only after a send. The ViewModel adds `hasStoredMessage: StateFlow<Boolean>`, true once the REST history or the realtime stream holds a message (optimistic rows do not count). The screen runs the same check as after a send (OS status `NOT_DETERMINED` and the per-install one-shot claimed) when it becomes true. That covers three paths with one rule:
+`docs/03` asks for the permission "at the first chat message sent/received". The thread asks only after a send. A thread now knows when it holds a stored message: one in the REST history or the realtime stream (optimistic rows do not count). The screen runs the same check as after a send (OS status `NOT_DETERMINED` and the per-install one-shot claimed) when that first becomes true. One rule covers:
 
 - a received message, on opening the thread or arriving while it is open;
 - a post shared through the share picker, whose thread opens with that message;
-- an older conversation the user already wrote in.
+- an older conversation of the user's own, on a fresh install. That case goes a little past "received"; it is the same once-per-install prompt and needs no second rule.
 
 The send trigger stays, for a new conversation whose first message is the user's. The one-shot keeps it to one prompt per install.
+
+### D7 — One new state signal
+
+docs/11 § 2.2 asks for one `StateFlow` per ViewModel with one-shots as nullable fields, and lists ViewModels with several flows as debt. The shipped `mobile-chat` spec, though, requires this thread's send bar and message-report one-shots to stay separate from the content `uiState`. This change does not consolidate them (that is a `mobile-chat` requirement change of its own) and does not add five more flows either: the header, `menuMessage`, `openProfileUserId`, the "only Laporkan" flag and `hasStoredMessage` are fields of one `chrome: StateFlow<ThreadChrome>`.
 
 ## Standards conformance (docs/11)
 
 | Concern | Pattern used |
 |---|---|
-| State holder | Route-scoped `ChatThreadViewModel`; the content `uiState` is unchanged; header, menu message and profile target are separate `StateFlow`s (§ 2.2). |
-| One-shot navigation | Nullable `StateFlow` cleared by the screen after it navigates, as `ProfileViewModel`'s open-chat target. |
+| State holder | Route-scoped `ChatThreadViewModel`; the content `uiState` is unchanged; the new signals are one `chrome` flow with nullable one-shots (§ 2.2, D7). |
+| One-shot navigation | A nullable field cleared by the screen after it navigates (§ 2.2). |
+| Navigation | `ProfileRoute` pushed (or popped back to) by a `BackStackExtensions` helper; no user id in `ChatThreadRoute`. |
 | Data layer | `ChatFlow` interface + `ChatRepository`, over the existing `ConversationsApiClient`; non-2xx is a value. |
-| Block / report | Shared `BlockSubmitter` / `ReportSubmitter`, `BlockConfirmDialog` / `ReportDialog`. No second path. |
+| Block / report | Shared `BlockSubmitter` / `ReportSubmitter` (Koin singles injected in the screen, which builds the ViewModel), `BlockConfirmDialog` / `ReportDialog`. No second path. |
 | Backend layering | Repository SQL, route maps to DTO; shared SQL fragment as a function, like `effectivePrivateSql`. |
 | Strings | One new string in `:shared:resources`; everything else reuses profile copy. |
 
@@ -159,8 +166,13 @@ No new pattern, so no Pattern Registry change.
 
 - **A stranger's city in a chat.** The partner may be someone the user has never followed. That is already true of the profile: anyone who can open the chat can open the profile and see the same city. The rule hides it in the same cases, and adds the block case the profile covers with a 404.
 - **One more request per thread open.** The by-id read is one indexed row plus one `visible_posts` probe. It does not block the first paint.
-- **Subtitle swap.** The line can switch from `@username` to the city when the read returns. It is one line of small text in the header; holding the line empty until the read returns would be worse on a slow network.
-- **Prompt on opening an old thread.** A user who wrote before this change and never saw the prompt sees it the first time they open such a thread. That is the "first message sent/received" moment `docs/03` describes, once per install.
+- **Subtitle swap.** The line can switch from `@username` to the city when the read returns. It is one line of small text; holding it empty until the read returns would be worse on a slow network.
+- **Prompt on opening an old thread.** A user who wrote before this change and never saw the prompt sees it the first time they open such a thread, once per install.
+
+## Verification
+
+- Local end-to-end with two accounts against a local backend, on Android and on iOS. The STG-9 brief asks for before/after evidence on both platforms next to frame 5, so the iOS simulator run is in scope here despite the Android-only default for staging-push changes.
+- No staging branch deploy and no staging write in this run (STG-9 brief). The hub checks staging after the merge, as for `chat-list-preview-search`.
 
 ## Migration Plan
 

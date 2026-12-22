@@ -4,17 +4,17 @@
 
 `GET /api/v1/conversations/{conversation_id}` SHALL carry `partner.location_city`: the partner's city as the profile header shows it (`user-profile-read` § "The header location is the newest visible post's city"). It SHALL be the non-empty `city_name` of the partner's newest post in `visible_posts`, newest by `(created_at DESC, id DESC)`.
 
-The profile read and this read SHALL compute it with ONE shared SQL fragment, so the two rules cannot drift.
+The profile read and this read SHALL compute it with ONE shared SQL fragment, so the two rules cannot drift. The fragment SHALL look the person up in `visible_users` and SHALL apply the bidirectional `user_blocks` exclusion itself, so no caller can leave either out.
 
 The key SHALL be absent when any of these holds:
 - the partner has no visible post, or the newest one has no city;
 - the partner is effectively private (the canonical formula, grace included) AND the caller does not follow them;
 - a `user_blocks` row exists in either direction between the caller and the partner;
-- the partner is shadow-banned or deleted (no `visible_users` row).
+- the partner is shadow-banned or deleted (no `visible_users` row), even though a deleted author's posts stay in `visible_posts`.
 
 `GET /api/v1/conversations` SHALL NOT carry `partner.location_city` on any row.
 
-The value is a place name, never a coordinate or a distance. No `actual_location` or `display_location` is read for it. This is an explicit exception to the rule that non-admin location comes only from `display_location`, accepted by the operator on 2026-12-18. `city_name` is the public label the `posts_set_city_tg` trigger writes, the same text every post card and the profile header already show, under the same visibility rules.
+The value is a place name, never a coordinate or a distance. No `actual_location` or `display_location` is read for it. This is an explicit exception to the rule that non-admin location comes only from `display_location` (`openspec/project.md` § Coding Conventions, spatial rule), accepted by the operator on 2026-12-18 and recorded under that rule. `city_name` is the public label the `posts_set_city_tg` trigger writes, the same text every post card and the profile header already show, under the same visibility rules.
 
 #### Scenario: The city is the partner's newest visible post's city
 - **GIVEN** A and B in conversation X, and B's visible posts, newest first, have `city_name` "Jakarta Selatan" and "Bandung"
@@ -41,15 +41,25 @@ The value is a place name, never a coordinate or a distance. No `actual_location
 - **WHEN** A calls `GET /api/v1/conversations/{X}`
 - **THEN** the `partner` object is the `akun_dihapus` placeholder AND has no `location_city` key
 
+#### Scenario: A deleted partner has no city
+- **GIVEN** A and B in conversation X, B has a post with a city, and B's account has `deleted_at` set
+- **WHEN** A calls `GET /api/v1/conversations/{X}`
+- **THEN** the `partner` object is the `akun_dihapus` placeholder AND has no `location_city` key
+
 #### Scenario: The list never carries the city
 - **GIVEN** A and B in conversation X, and B has a visible post with a city
 - **WHEN** A calls `GET /api/v1/conversations`
 - **THEN** the row for X has no `partner.location_city` key
 
 #### Scenario: The chat read and the profile read agree
-- **GIVEN** A and B in conversation X, in each of these states: B public with a city; B private and not followed by A; B private and followed by A
+- **GIVEN** A and B in conversation X, B has visible posts with a city, in each of these states: B public; B private and not followed by A; B private and followed by A; B inside the 72-hour privacy-flip grace window and not followed by A; B's opt-in left over from a lapsed Premium (not effectively private); A shadow-banned
 - **WHEN** A calls `GET /api/v1/conversations/{X}` and `GET /api/v1/users/{B}`
 - **THEN** in every state `partner.location_city` equals the profile's `locationCity` (both absent, or both the same text)
+
+#### Scenario: A block hides the city where the profile is gone
+- **GIVEN** A and B in conversation X, B has a visible post with a city, and a `user_blocks` row A→B (and separately B→A)
+- **WHEN** A calls `GET /api/v1/users/{B}` and `GET /api/v1/conversations/{X}`
+- **THEN** the profile read returns `404` AND the conversation read returns `200` with no `partner.location_city` key
 
 ## MODIFIED Requirements
 
@@ -70,7 +80,7 @@ The read SHALL be the List-conversations query narrowed to `c.id = :conversation
 
 The two list-only filters SHALL NOT apply here: the `q` filter, and the rule that hides an empty conversation from the participant who did not create it. Any active participant can read the conversation by id.
 
-Like the list, it SHALL NOT filter on `user_blocks` in either direction ("Existing conversations remain visible in history", `docs/02-Product.md`). The query site SHALL carry `// @allow-no-block-exclusion: chat-history-readable-after-block`.
+Like the list, it SHALL NOT filter the returned row on `user_blocks` in either direction ("Existing conversations remain visible in history", `docs/02-Product.md`). The partner city does filter on `user_blocks` (§ "Partner city on the by-id read"). The query site SHALL carry `// @allow-no-block-exclusion: chat-history-readable-after-block`.
 
 Response mapping:
 - An unknown conversation id, and a conversation the caller is not an active participant in (never joined, or `left_at` set), SHALL both produce the same bodiless `404 Not Found`. The read does not reveal whether the conversation exists.
