@@ -81,7 +81,7 @@ The cases fall out of D1:
 
 The list does not carry it: no row in the list shows a city, and the rule costs one `visible_posts` probe per row. `ConversationListRow` gets a nullable `partnerLocationCity`, which the list leaves null and `PartnerProfileDto` drops under `explicitNulls = false`.
 
-**The location exception.** `openspec/project.md` § Coding Conventions limits non-admin location reads to `display_location`. `city_name` is not a coordinate. The `posts_set_city_tg` trigger, the one sanctioned reverse-geocode path, writes it from the stored point, and it is the public label every post card and the profile header already show. The operator accepted it in the chat header as an explicit exception on 2026-12-18 (STG-9), on these terms: the same text as on post cards and the profile, the same visibility rules, no coordinate, and no distance to a person. The canonical record is a note under the spatial rule in `openspec/project.md`; `docs/06` and the spec point to it. No `display_location` or `actual_location` is read by this change.
+**The location exception.** `openspec/project.md` § Key Architectural Decisions ("Coordinate fuzzing") says non-admin reads use `display_location` only. The spatial lint rule under § Coding Conventions is about `ST_DWithin` / `ST_Distance` and is not touched. `city_name` is not a coordinate. The `posts_set_city_tg` trigger, the one sanctioned reverse-geocode path, writes it from the stored point, and it is the public label every post card and the profile header already show. The operator accepted it in the chat header as an explicit exception on 2026-12-18 (STG-9), on these terms: the same text as on post cards and the profile, the same visibility rules, no coordinate, and no distance to a person. The canonical record is a note under "Coordinate fuzzing" in `openspec/project.md`; `docs/06` and the spec point to it. No `display_location` or `actual_location` is read by this change.
 
 ### D3 — The thread reads its partner on entry
 
@@ -90,7 +90,7 @@ The list does not carry it: no row in the list shows a city, and the rule costs 
 - `Loaded(ThreadPartner(userId, username, displayName, isPremium, locationCity))`
 - `Unavailable`: a 404, any other non-200, a transport failure or an unparseable body.
 
-The ViewModel calls it once on creation, again on every `retry()` (pull-to-refresh) and after a successful block. The route's display fields become constructor arguments, so the first header paints at once.
+The ViewModel calls it once on creation, again on every `retry()` (pull-to-refresh) and after a successful block. The latest read wins: a new read cancels the job in flight, so a slow early answer cannot bring back a city after a block. The route's display fields become constructor arguments, so the first header paints at once.
 
 - Only `Loaded` writes the header. `Unavailable` leaves whatever the header holds: the route values with no menu before the first success, the last loaded partner after one. A failed refresh never takes the city or the menu away.
 - A loaded partner replaces the route values with the server's, so a partner who was renamed or hidden since the list was read shows correctly.
@@ -131,8 +131,10 @@ The message-report path stays as it is: its own dialog title and its own mapping
 The profile closes after a block. The thread does not: the history stays readable after a block (`docs/02` § 5), and the user may want to report a message from it.
 
 - A `Blocked` result sets the existing send outcome to `SendOutcome.Blocked`, so `sendBarState` shows the send-blocked banner at once, exactly as after a blocked send. The next send clears and re-sets it from the server's answer.
-- The header re-reads the partner, so the city goes away (D2).
+- The header drops its city at once and re-reads the partner, which returns no city (D2). Dropping it locally keeps it gone even when the re-read fails.
+- While a block is in flight, a second confirm is ignored, so the seam is called once.
 - The menu then offers only "Laporkan" for the rest of this visit: blocking again would be a no-op, and the profile now 404s. A later visit shows all three again. A repeat block is idempotent on the server (`ON CONFLICT DO NOTHING`, 204) and the profile shows its not-found state, as from any other entry point.
+- A block by the partner is not revealed. The by-id read does not say who blocked whom, so the menu stays whole; the city is absent, as it is for a partner with no city; "Lihat profil" shows the profile's not-found state; the send-blocked banner appears on the next send, as today.
 
 ### D6 — The notification prompt follows a stored message
 

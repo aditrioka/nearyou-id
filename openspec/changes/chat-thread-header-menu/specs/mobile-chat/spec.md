@@ -6,9 +6,9 @@
 - `200` → `Loaded(ThreadPartner(userId, username, displayName, isPremium, locationCity))`, where `locationCity` is `partner.location_city` (null when the key is absent);
 - any non-200, a transport failure or an unparseable body → `Unavailable`.
 
-`ChatThreadViewModel` SHALL take the route's display fields as constructor arguments and call `loadPartner` once when it is created, again on every `retry()`, and again after a successful block from the menu. It SHALL keep the partner's `userId` in a private field and expose ONE `chrome: StateFlow<ThreadChrome>` for the thread's header, menu and prompt signals. `ThreadChrome.header` is a `ThreadHeader` (`displayName`, `username`, `isPremium`, `city`, `hasMenu`), which never contains the user id:
+`ChatThreadViewModel` SHALL take the route's display fields as constructor arguments and call `loadPartner` once when it is created, again on every `retry()`, and again after a successful block from the menu. The latest read SHALL win: a new read cancels the one in flight, so an older answer can never overwrite a newer one. It SHALL keep the partner's `userId` in a private field and expose ONE `chrome: StateFlow<ThreadChrome>` for the thread's header, menu and prompt signals. `ThreadChrome.header` is a `ThreadHeader` (`displayName`, `username`, `isPremium`, `city`, `hasMenu`), which never contains the user id:
 - until the first `Loaded`, the header SHALL carry the route's display fields, `city = null` and `hasMenu = false`;
-- a `Loaded` SHALL replace it with the read's display fields and `city`, and `hasMenu = true`;
+- a `Loaded` of an unmasked partner SHALL replace it with the read's display fields and `city`, and `hasMenu = true`;
 - an `Unavailable` SHALL leave the header as it is: a failed refresh never removes a loaded city or menu;
 - a masked partner (`isMaskedPartner`: the `akun_dihapus` placeholder or a blank name) SHALL have `city = null` and `hasMenu = false`, and the ViewModel SHALL NOT keep its user id.
 
@@ -34,10 +34,15 @@
 - **WHEN** the thread opens, then the user pulls to refresh
 - **THEN** `chrome.header` still carries city "Bandung" and `hasMenu = true` after the refresh
 
+#### Scenario: An older read cannot overwrite a newer one
+- **GIVEN** a partner read on create that is still in flight, and a pull-to-refresh whose read returns city "Bandung" first
+- **WHEN** the first read then returns city "Jakarta Selatan"
+- **THEN** `chrome.header` keeps city "Bandung"
+
 #### Scenario: A masked partner gets no city and no menu
 - **GIVEN** a partner read that returns the `akun_dihapus` placeholder
 - **WHEN** the read returns
-- **THEN** `chrome.header` shows the `chat_account_deleted` label semantics, `city = null` and `hasMenu = false` AND a menu action has no id to act on
+- **THEN** `chrome.header` shows the `chat_account_deleted` label semantics, `city = null` and `hasMenu = false` AND calling the ViewModel's view-profile, block or report action makes no seam call and sets no profile target
 
 #### Scenario: The city line replaces the handle, with no distance
 - **WHEN** the top bar renders a header with city "Jakarta Selatan", and then one with no city
@@ -54,7 +59,7 @@ While `chrome.header.hasMenu` is true, `ChatThreadTopBar` SHALL show an `IconBut
 - **"Blokir @{username}"** (`profile_block_action`): the shared `BlockConfirmDialog`, then the shared `BlockSubmitter.submit(partnerId)`.
 - **"Laporkan"** (`profile_report_action`): the shared `ReportDialog` titled `profile_report_reason_title`, then the shared `ReportSubmitter` with `ReportTargetType.USER` and the partner id.
 
-There SHALL be no second block or report implementation. The partner id SHALL leave the ViewModel only as the block / report call argument and the one-shot profile target; it SHALL NOT be rendered, logged, or put in `ChatThreadRoute`.
+There SHALL be no second block or report implementation. While a block is in flight, a second block SHALL NOT be submitted. The menu SHALL NOT depend on whether the partner has blocked the caller: the read does not say, and the thread does not reveal it. The partner id SHALL leave the ViewModel only as the block / report call argument and the one-shot profile target; it SHALL NOT be rendered, logged, or put in `ChatThreadRoute`.
 
 The ViewModel SHALL map each result to one value of the one-shot `chrome.menuMessage`, shown as a snackbar and then cleared:
 
@@ -67,7 +72,7 @@ The ViewModel SHALL map each result to one value of the one-shot `chrome.menuMes
 | Report `RateLimited` | `profile_report_rate_limited` |
 | Block or report `NetworkError` | `profile_action_failed` |
 
-After a `Blocked` result the thread SHALL stay open with its history; the ViewModel SHALL set its send outcome to `SendOutcome.Blocked`, so the send bar shows the `chat_send_blocked` banner at once (as for a blocked send); the header SHALL re-read the partner; and for the rest of this visit the menu SHALL list only "Laporkan". The long-press message report SHALL keep its own dialog and mapping.
+After a `Blocked` result the thread SHALL stay open with its history; the ViewModel SHALL set its send outcome to `SendOutcome.Blocked`, so the send bar shows the `chat_send_blocked` banner at once (as for a blocked send); the header SHALL drop its city at once and re-read the partner; and for the rest of this visit the menu SHALL list only "Laporkan". The long-press message report SHALL keep its own dialog and mapping.
 
 #### Scenario: The menu lists three items for a loaded partner
 - **GIVEN** a header with `hasMenu = true` and username "dewi"
@@ -86,12 +91,17 @@ After a `Blocked` result the thread SHALL stay open with its history; the ViewMo
 #### Scenario: Blocking from the menu
 - **GIVEN** a loaded partner with id P and a block seam that returns `Blocked`
 - **WHEN** the user taps "Blokir @dewi" and confirms in the dialog
-- **THEN** `BlockSubmitter.submit(P)` is called once, the snackbar shows "Pengguna telah diblokir", the `chat_send_blocked` banner shows without a send, the loaded messages stay visible, the partner is read again, AND the menu then lists only "Laporkan"
+- **THEN** `BlockSubmitter.submit(P)` is called once, the snackbar shows "Pengguna telah diblokir", the `chat_send_blocked` banner shows without a send, the loaded messages stay visible, the header has no city even if the re-read fails, the partner is read again, AND the menu then lists only "Laporkan"
 
 #### Scenario: Lihat profil returns to the profile the thread came from
 - **GIVEN** a back stack `[…, ProfileRoute(P), ChatThreadRoute(X)]`, and separately `[…, ConversationListRoute, ChatThreadRoute(X)]`
 - **WHEN** `openProfile(P)` runs on each
 - **THEN** the first becomes `[…, ProfileRoute(P)]` AND the second becomes `[…, ConversationListRoute, ChatThreadRoute(X), ProfileRoute(P)]`
+
+#### Scenario: A second block while one is in flight is not sent
+- **GIVEN** a loaded partner and a block seam that has not answered yet
+- **WHEN** the user confirms "Blokir @dewi" twice
+- **THEN** the block seam receives one call
 
 #### Scenario: Cancelling the block dialog does nothing
 - **WHEN** the user taps "Blokir @dewi" and then "Batal"

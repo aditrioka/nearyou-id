@@ -14,7 +14,7 @@ The key SHALL be absent when any of these holds:
 
 `GET /api/v1/conversations` SHALL NOT carry `partner.location_city` on any row.
 
-The value is a place name, never a coordinate or a distance. No `actual_location` or `display_location` is read for it. This is an explicit exception to the rule that non-admin location comes only from `display_location` (`openspec/project.md` § Coding Conventions, spatial rule), accepted by the operator on 2026-12-18 and recorded under that rule. `city_name` is the public label the `posts_set_city_tg` trigger writes, the same text every post card and the profile header already show, under the same visibility rules.
+The value is a place name, never a coordinate or a distance. No `actual_location` or `display_location` is read for it. This is an explicit exception to the rule that non-admin reads use `display_location` only (`openspec/project.md` § Key Architectural Decisions, "Coordinate fuzzing"), accepted by the operator on 2026-12-18 and recorded under that rule. The spatial lint rule (§ Coding Conventions) is untouched: no `ST_DWithin` / `ST_Distance` is involved. `city_name` is the public label the `posts_set_city_tg` trigger writes, the same text every post card and the profile header already show, under the same visibility rules.
 
 #### Scenario: The city is the partner's newest visible post's city
 - **GIVEN** A and B in conversation X, and B's visible posts, newest first, have `city_name` "Jakarta Selatan" and "Bandung"
