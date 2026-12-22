@@ -12,7 +12,7 @@ A second problem is the opposite: a refusal that does reach the page ("... No ch
 - **Screen readers hear it.** The error area is a live region that is in the page from the start.
 - **Refusals look neutral on every surface.** One shared template line renders all outcome messages. A message that says nothing was changed, or that something failed, gets the neutral style. Everything else keeps the success style. The few refusal texts that did not say so now end with "No change made."
 - **One wrong promise is corrected.** "Publish failed. No change made." (feature flags, wordlists) can be untrue when the connection breaks during the publish. It now asks the admin to reload and look.
-- **An expired session opens the sign-in page in the window.** Until now htmx put the whole sign-in page inside the form's target. Page behaviour only; the session gate answers as before.
+- **An expired session opens the sign-in page in the window.** Until now htmx put the whole sign-in page inside the form's target. The same goes for the two other pages a redirect of the gate can end at, the dashboard and the security page. Page behaviour only; the session gate answers as before.
 - **Unchanged:** the forms without JavaScript, the session and CSRF gates, the content security policy, and the login page.
 
 ## Capabilities
@@ -29,7 +29,7 @@ _None._
 ## Impact
 
 - **Admin panel**: `admin/static/admin.js` and `admin.css` (with their pins in `htmx.min.js.SHA256SUMS`), `layout.peb`, a new `outcome-message.peb`, and the 19 templates that rendered the message line themselves.
-- **Admin routes**: only texts (`AdminFeatureFlagsRoute`, `AdminWordlistEditorRoute`, `AdminReportResolutionRoute`, `AdminReferralGrantsRoute`, `WordlistEditorService`) and two model flags that are no longer needed (`AdminAccountsRoute`, `AccountSecurityRoute`).
+- **Admin routes**: only texts (`AdminFeatureFlagsRoute`, `AdminWordlistEditorRoute`, `AdminReportResolutionRoute`, `AdminReferralGrantsRoute`, `AdminReservedUsernamesRoute`, `WordlistEditorService`) and two model flags that are no longer needed (`AdminAccountsRoute`, `AccountSecurityRoute`).
 - **API, mobile, schema, secrets, configuration**: none. No migration.
 - **Docs**: `docs/11` § 3.6 gets the pattern, so a new surface uses it instead of adding its own.
 - Closes #709.

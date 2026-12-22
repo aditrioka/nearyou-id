@@ -317,6 +317,7 @@ class AdminUserModerationRouteTest : StringSpec({
                 }
             res.status shouldBe HttpStatusCode.Forbidden
             res.bodyAsText() shouldContain "CSAM-origin ban requires the owner role"
+            res.bodyAsText() shouldContain AdminAuthTestSupport.OUTCOME_NEUTRAL
         }
         UserModerationTestSupport.loadUser(dataSource, uid).isBanned shouldBe true
         UserModerationTestSupport.auditRowsForTarget(dataSource, uid, "user_unbanned") shouldHaveSize 0

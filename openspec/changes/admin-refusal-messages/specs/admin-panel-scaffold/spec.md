@@ -10,7 +10,7 @@ The reason SHALL be chosen as follows:
 - a `4xx` answer with a `text/plain` body: the body;
 - a `4xx` answer with a `text/html` body: the text of its first `.outcome-message` element;
 - a `4xx` answer without such a reason (empty, JSON, or an HTML page without that element): a fixed sentence for its status;
-- a `5xx` answer, or no answer: a fixed sentence that asks the admin to reload the page to see whether the change was made. The body SHALL NOT be shown.
+- a `5xx` answer, or no answer: a fixed sentence that asks the admin to reload the page to see whether the change was made, or, for a `GET` request, to reload the page and try again. The body SHALL NOT be shown.
 
 The reason SHALL be written as text only (`textContent`), never as HTML. Every `403` with an empty body SHALL show the same sentence, whether the CSRF gate, a role gate or a missing session caused it.
 
@@ -49,8 +49,9 @@ Status codes, response bodies, the session and CSRF gates, the content security 
 
 #### Scenario: Server error or no answer
 
-- **WHEN** an HTMX request is answered with a `5xx`, or the server cannot be reached
+- **WHEN** an HTMX form post is answered with a `5xx`, or the server cannot be reached
 - **THEN** the error area SHALL ask the admin to reload the page to see whether the change was made
+- **AND** for a filter or pager link (`GET`) it SHALL ask to reload the page and try again, without speaking of a change
 - **AND** the area SHALL NOT say that no change was made, and SHALL NOT show the response body
 
 #### Scenario: The next request clears the area
@@ -99,7 +100,7 @@ Status codes, response bodies, the session and CSRF gates, the content security 
 
 ### Requirement: An expired session opens the sign-in page in the window
 
-When the final address of an HTMX answer is `/admin/login`, `admin.js` SHALL NOT let HTMX swap that answer into the page and SHALL send the whole window to `/admin/login`. This is page behaviour only: the session gate SHALL keep answering `302` to `/admin/login`, and the session, cookie and CSRF rules SHALL stay as they are.
+When the final address of an HTMX answer is `/admin/login`, `admin.js` SHALL NOT let HTMX swap that answer into the page and SHALL send the whole window there. The same SHALL hold for the two other whole pages at which a request can end after a redirect of the session gate: `/admin/` (the session is valid again when the sign-in page is asked for) and `/admin/security` (a passkey is missing). This is page behaviour only: the session gate SHALL keep answering `302` to `/admin/login`, and the session, cookie and CSRF rules SHALL stay as they are.
 
 #### Scenario: A form is sent after the session ended
 
@@ -108,10 +109,16 @@ When the final address of an HTMX answer is `/admin/login`, `admin.js` SHALL NOT
 - **THEN** the gate SHALL answer `302` to `/admin/login`, as before
 - **AND** the window SHALL show the sign-in page at `/admin/login`, and the sign-in form SHALL NOT appear inside the earlier page
 
+#### Scenario: The session is valid again before the sign-in page is asked for
+
+- **GIVEN** a form post that the gate answered with `302` to `/admin/login` because of a short database failure
+- **WHEN** the browser follows it and the sign-in page answers `302` to `/admin/`, because the session is still valid
+- **THEN** the window SHALL show the dashboard, and the dashboard SHALL NOT appear inside the earlier page
+
 #### Scenario: The script checks the final address
 
 - **WHEN** the source of `admin.js` is scanned
-- **THEN** it SHALL have exactly one `htmx:beforeSwap` hook that compares the final address with `/admin/login`, cancels the swap and sends the window there
+- **THEN** it SHALL have exactly one `htmx:beforeSwap` hook, which compares the final address with these three fixed addresses, cancels the swap and sends the window there
 
 ### Requirement: Outcome messages show a refusal in the neutral style
 

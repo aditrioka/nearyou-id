@@ -83,11 +83,11 @@
     // its reason in one live error area"): HTMX swaps no 4xx or 5xx answer, so the
     // reason goes into the layout's error area. Always as text: a body can repeat what
     // the admin typed, or come from a proxy.
-    function refusalReason(xhr) {
+    function refusalReason(xhr, readOnly) {
         var status = xhr.status;
         if (status === 0 || status >= 500) {
             return (status ? 'The server could not finish this request (' + status + ').' : 'The server could not be reached.') +
-                ' Reload the page to see whether the change was made.';
+                (readOnly ? ' Reload the page and try again.' : ' Reload the page to see whether the change was made.');
         }
         var type = xhr.getResponseHeader('Content-Type') || '';
         var reason = '';
@@ -128,7 +128,7 @@
                 if (xhr.status > 0 && xhr.status < 400) {
                     return;
                 }
-                var reason = refusalReason(xhr);
+                var reason = refusalReason(xhr, evt.detail.requestConfig.verb === 'get');
                 if (passkeyStatus) {
                     // Its button stays disabled and its challenge is used up.
                     passkeyStatus.textContent = '';
@@ -144,12 +144,15 @@
         });
     }
 
-    // Expired session: the gate's 302 is followed, so HTMX would put the sign-in page
-    // into the form's target. Open it in the window instead.
+    // Expired session: the gate's 302 is followed, so HTMX would put a whole page into
+    // the form's target: the sign-in page, the dashboard (when the session is valid
+    // again by then) or the security page (when a passkey is missing). Open it in the
+    // window instead.
     document.addEventListener('htmx:beforeSwap', function (evt) {
-        if (evt.detail.pathInfo.responsePath === '/admin/login') {
+        var path = evt.detail.pathInfo.responsePath;
+        if (['/admin/login', '/admin/', '/admin/security'].indexOf(path) !== -1) {
             evt.preventDefault();
-            window.location.assign('/admin/login');
+            window.location.assign(path);
         }
     });
 

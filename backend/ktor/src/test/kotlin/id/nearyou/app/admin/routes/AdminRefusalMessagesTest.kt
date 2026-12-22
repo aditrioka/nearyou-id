@@ -121,10 +121,11 @@ class AdminRefusalMessagesTest : StringSpec({
     }
 
     "empty refusal: a CSRF failure and a missing role answer the same bare 403" {
-        val token = session(role = "moderator")
+        val owner = session()
+        val moderator = session(role = "moderator")
         AdminAuthTestSupport.withAdminApp(dataSource, remoteConfigPublisher = StubPublisher()) { client ->
-            val csrf = client.hxPost(FLAG_PATH, token, "value" to "true", "reason" to "r", csrf = "wrong")
-            val role = client.hxPost(FLAG_PATH, token, "value" to "true", "reason" to "r", "etag" to ETAG)
+            val csrf = client.hxPost(FLAG_PATH, owner, "value" to "true", "reason" to "r", "etag" to ETAG, csrf = "wrong")
+            val role = client.hxPost(FLAG_PATH, moderator, "value" to "true", "reason" to "r", "etag" to ETAG)
             for (res in listOf(csrf, role)) {
                 res.status shouldBe HttpStatusCode.Forbidden
                 res.type() shouldBe null
@@ -167,10 +168,12 @@ class AdminRefusalMessagesTest : StringSpec({
         suspend fun publish(
             value: String,
             publisher: StubPublisher,
+            path: String = FLAG_PATH,
+            field: String = "value",
         ): String {
             var body = ""
             AdminAuthTestSupport.withAdminApp(dataSource, remoteConfigPublisher = publisher) { client ->
-                val res = client.hxPost(FLAG_PATH, token, "value" to value, "reason" to "r", "etag" to ETAG)
+                val res = client.hxPost(path, token, field to value, "reason" to "r", "etag" to ETAG)
                 res.status shouldBe HttpStatusCode.OK
                 body = res.bodyAsText()
             }
@@ -179,8 +182,10 @@ class AdminRefusalMessagesTest : StringSpec({
         publish("true", StubPublisher()) shouldContain "${OUTCOME_GREEN}Updated search_enabled."
         publish("false", StubPublisher()) shouldContain "${OUTCOME_NEUTRAL}No change"
         // The write may have reached Remote Config before the connection broke.
-        publish("true", StubPublisher(PublishResult.Failed("put_http_503"))) shouldContain
-            "${OUTCOME_NEUTRAL}Publish failed. Reload the page to see whether the change was made.</p>"
+        val failed = StubPublisher(PublishResult.Failed("put_http_503"))
+        val text = "${OUTCOME_NEUTRAL}Publish failed. Reload the page to see whether the change was made.</p>"
+        publish("true", failed) shouldContain text
+        publish("a\nb\nc", failed, "/admin/feature-flags/wordlists/profanity", "entries") shouldContain text
     }
 })
 

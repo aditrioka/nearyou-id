@@ -6,7 +6,6 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
-import io.kotest.matchers.string.shouldNotContain
 import java.io.File
 
 /**
@@ -70,16 +69,22 @@ class AdminTemplateStyleTest : StringSpec({
         REQUEST_ERROR_AREA.findAll(layout).count() shouldBe 1
         js shouldContain "document.querySelector('[data-request-error]')"
         js.split("htmx:beforeRequest").size - 1 shouldBe 1
-        js shouldContain "errorText.textContent = reason;"
-        js shouldNotContain "htmx:responseError"
-        js shouldNotContain "htmx:sendError"
+        js.split("errorText.").size - 1 shouldBe 2 // clear and write
+        listOf(
+            "errorText.textContent = reason;",
+            "errorArea.hidden = false;",
+            "xhr.addEventListener('load', report);",
+            "xhr.addEventListener('error', report);",
+            "document.querySelectorAll('.outcome-message').forEach(function (line) {",
+        ).forEach { js shouldContain it }
         HTML_SINK.findAll(js).map { it.value }.toList().shouldBeEmpty()
-        layout shouldNotContain "responseHandling"
+        OTHER_ERROR_HANDLING.findAll(js + layout).map { it.value }.toList().shouldBeEmpty()
     }
 
-    "expired session: admin.js opens the sign-in page in the window instead of swapping it" {
+    "expired session: admin.js opens the page the gate redirects to in the window instead of swapping it" {
         val js = resource("admin/static/admin.js").readText().replace(JS_COMMENT, "")
         SIGN_IN_NOT_SWAPPED.findAll(js).count() shouldBe 1
+        js.split("htmx:beforeSwap").size - 1 shouldBe 1
     }
 
     "only the shared template renders an outcome message" {
@@ -120,11 +125,19 @@ private val JS_COMMENT = Regex("""/\*[\s\S]*?\*/|^\s*//.*$""", RegexOption.MULTI
 private val REQUEST_ERROR_AREA = Regex("""role="alert">\s*<div class="banner err" data-request-error hidden>""")
 private val SIGN_IN_NOT_SWAPPED =
     Regex(
-        """'htmx:beforeSwap', function \(evt\) \{\s*if \(evt\.detail\.pathInfo\.responsePath === '/admin/login'\) \{""" +
-            """\s*evt\.preventDefault\(\);\s*window\.location\.assign\('/admin/login'\);""",
+        """'htmx:beforeSwap', function \(evt\) \{\s*var path = evt\.detail\.pathInfo\.responsePath;""" +
+            """\s*if \(\['/admin/login', '/admin/', '/admin/security'\]\.indexOf\(path\) !== -1\) \{""" +
+            """\s*evt\.preventDefault\(\);\s*window\.location\.assign\(path\);""",
     )
 private val HTML_SINK =
-    Regex("""innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|importNode|adoptNode|document\.write|htmx\.swap""")
+    Regex(
+        """innerHTML|outerHTML|insertAdjacentHTML|setHTML|createContextualFragment|importNode|adoptNode|""" +
+            """document\.write|htmx\.swap|\.(append|prepend|replaceWith|replaceChildren|appendChild|insertBefore)\b""",
+    )
+
+// A second way to handle a refused request, beside the one hook.
+private val OTHER_ERROR_HANDLING =
+    Regex("""responseHandling|shouldSwap|htmx:(responseError|sendError|afterRequest|afterOnLoad|afterSwap)""")
 private val CSS_CLASS = Regex("""\.([a-zA-Z][\w-]*)""")
 
 private val UNWRAPPED_TABLE = Regex("""(?<!<div class="tbl-wrap">\s{0,40})<table class="tbl""")

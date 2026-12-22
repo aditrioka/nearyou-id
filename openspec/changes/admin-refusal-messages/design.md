@@ -16,7 +16,7 @@ The panel is server-rendered Pebble with htmx 2.0.4. htmx swaps `2xx` and `3xx` 
 | 400, 413, 500 | JSON envelope | malformed request, body over the size limit, unexpected error |
 | any | the proxy's own page or text | the proxy in front of the server |
 
-Not in the list, because they never reach an htmx request as an error: appeal review (3) and moderation-queue flagging (3) are plain forms, the chat-redaction page with a malformed id (1) is a plain page view, `429` exists only on the sign-in and enrollment forms, and used-up quotas answer `200` with a message. There is no `409` or `422`. An expired session answers `302` to the login page, which the browser follows, so htmx sees a `200` (see D6).
+Not in the list, because they never reach an htmx request as an error: appeal review (3) and moderation-queue flagging (3) are plain forms, as are warn, ban, shadow-ban and un-shadow-ban on the user profile (their malformed id answers a `400` page), the profile and chat-redaction pages with a malformed id are plain page views, `429` exists only on the sign-in and enrollment forms, and used-up quotas answer `200` with a message. There is no `409` or `422`. An expired session answers `302` to the login page, which the browser follows, so htmx sees a `200` (see D6).
 
 ## Goals / Non-Goals
 
@@ -54,6 +54,7 @@ Fixed sentences:
 | other 4xx | The server refused this request (`<status>`). No change made. |
 | 5xx | The server could not finish this request (`<status>`). Reload the page to see whether the change was made. |
 | no answer | The server could not be reached. Reload the page to see whether the change was made. |
+| 5xx or no answer to a `GET` (filter, pager) | The same first sentence, then: Reload the page and try again. |
 
 A CSRF refusal, a missing role and a missing session principal get the same `403` sentence. The status code is all the browser gets today, and the page adds nothing to it. "No change made" is true for every answer that gets a fixed `4xx` sentence, because all of them are sent before the write. The one `4xx` that can follow a write is the chat-redaction `404` when the message disappears right after its redaction. It has a text of its own, which does not say "no change", and the listener adds nothing to it.
 
@@ -75,15 +76,17 @@ A failed passkey registration can only be repeated after a reload, because its b
 
 `outcome-message.peb` renders the message line for all surfaces, with `role="status"`. It is neutral when the text contains "No change", "Nothing was" or "failed", or when the including template says that its messages are always refusals (user moderation result, user profile, CSAM metadata).
 
-The rule reads the text on purpose: account management already works like that, the panel's texts already follow it, and a text that says "no change" can then never be green. The alternative, a flag on each of about 60 outcomes in 16 routes, is more code and can disagree with its text. The texts that lack the sentence get it: the unknown feature-flag parameter and every invalid flag value (one place in the route), the missing wordlist reason, wordlist writes unavailable, "No matching report." and "No matching queue item.".
+The rule reads the text on purpose: account management already works like that, the panel's texts already follow it, and a text that says "no change" can then never be green. The alternative, a flag on each of about 60 outcomes in 16 routes, is more code and can disagree with its text. The texts that lack the sentence get it: the unknown feature-flag parameter and every invalid flag value (one place in the route), the missing wordlist reason, wordlist writes unavailable, "No matching report.", "No matching queue item." and a bulk upload of reserved usernames that adds nothing.
 
-"failed" covers the messages of an action that was started and then broke off: a data-export re-run that ends as failed, a referral grant that was recorded but not dispatched (its text now says "failed"), and a failed publish of a flag or a wordlist. For these "No change made" would be wrong and green would be wrong too.
+"failed" covers the messages of an action that was started and then broke off: a data-export re-run that ends as failed, a referral grant whose dispatch failed, and a failed publish of a flag or a wordlist. For these "No change made" would be wrong and green would be wrong too. The text of the failed dispatch now says "failed" and asks to check RevenueCat, instead of saying that Premium did not activate, which is not certain when the connection broke. A dispatch that is skipped because RevenueCat is not configured stays green: the grant is recorded and nothing failed.
 
 "Publish failed. No change made." promised too much: when the connection to Remote Config breaks after the write was sent, the value may have changed. The text becomes "Publish failed. Reload the page to see whether the change was made."
 
 ### D6. An expired session opens the sign-in page in the window
 
-The gate answers `302` to `/admin/login`. The browser follows it, htmx sees a `200` and puts the whole sign-in page into the target of the form. That is the same kind of confusing answer that this change removes, and the fix is one small hook in the same file (found while working on this change): on `htmx:beforeSwap`, when the final address is `/admin/login`, cancel the swap and send the window there.
+The gate answers `302` to `/admin/login`. The browser follows it, htmx sees a `200` and puts the whole sign-in page into the target of the form. That is the same kind of confusing answer that this change removes, and the fix is one small hook in the same file (found while working on this change): on `htmx:beforeSwap`, when the final address is `/admin/login` or one of the two below, cancel the swap and send the window there.
+
+The gate can also lead to two other whole pages: to `/admin/`, when a short database failure caused the redirect and the session is valid again by the time the sign-in page is asked for, and to `/admin/security`, when a passkey is missing. The hook treats them the same way. No htmx request of the panel uses one of the three as its own address.
 
 The final address decides, not the body: `pathInfo.responsePath` is the path and query of `xhr.responseURL`, which the browser sets and the body cannot change. The gate, its `302` and the CSRF handling are not touched. What was typed into the form is lost, as it is today; a form cannot be finished without a session.
 

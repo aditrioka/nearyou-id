@@ -440,7 +440,7 @@ class AdminReferralGrantsRouteTest : StringSpec({
                     contentType(ContentType.Application.FormUrlEncoded)
                     setBody("user_id=$u&reason=SUP-FAIL")
                 }.bodyAsText()
-            body shouldContain "Premium did not activate"
+            body shouldContain "Check in RevenueCat whether Premium is active before you retry."
             body shouldContain "rc 500" // the surfaced failure reason
             body shouldContain AdminAuthTestSupport.OUTCOME_NEUTRAL
             AdminAuthTestSupport.latestAuditRows(dataSource, admin.id)

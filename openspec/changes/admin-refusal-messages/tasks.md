@@ -27,7 +27,7 @@
 
 ## 5. Verification
 
-- [x] 5.1 Real browser against a local server, before and after, at 1280 px and at 390 px (the panel has no dark theme, so one theme is enough). Real answers: reserved usernames (plain text, a row far down the page, corrected and sent again, an old outcome line), chat redaction (plain text, already redacted), user unban as moderator (fragment 403), empty 403 for a broken CSRF token and for a missing role, 413, no connection, refused passkey registration, a form without JavaScript, a form sent after the session ended. Answers that the local server cannot give are fed to the browser by request interception: complete `img` and `script` tags in a plain-text body and in a fragment, a proxy page, a 502, and a refusal whose form was replaced in the meantime.
+- [x] 5.1 Real browser against a local server, before and after, at 1280 px and at 390 px (the panel has no dark theme, so one theme is enough). Real answers: reserved usernames (plain text, a row far down the page, corrected and sent again, an old outcome line), chat redaction (plain text, already redacted), user unban as moderator (fragment 403), empty 403 for a broken CSRF token and for a missing role, 413, no connection, refused passkey registration, a form without JavaScript, a form sent after the session ended, a filter without a connection. Answers that the local server cannot give are fed to the browser by request interception: complete `img` and `script` tags in a plain-text body and in a fragment, a proxy page, a 502, a refusal whose form was replaced in the meantime, and a redirect that ends at the dashboard.
 - [ ] 5.2 Full gate on fresh containers: `./gradlew --no-daemon ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, plus the static-asset pin check.
 - [ ] 5.3 Implementation review; apply its findings.
 
@@ -46,11 +46,12 @@
 | HTML characters in the input stay text | 1.3 (answer), 5.1 (page) |
 | Empty 403 | 1.3 (answer), 5.1 (page) |
 | Server error or no answer | 5.1 |
-| The next request clears the area; an old outcome line; a row far down the page; refused passkey registration | 5.1 |
+| The next request clears the area; an old outcome line; the form left the page before its answer came; a row far down the page; refused passkey registration | 5.1 |
 | Only signed-in pages have the area | 1.2 |
 | The script writes text only | 1.1 |
 | Refusals are neutral, successes stay green, a marked message | 1.4 |
 | Not-found redaction (chat) | 1.3 |
 | One template renders the line | 1.1 |
 | A form is sent after the session ended | 1.5 (answer), 5.1 (page) |
+| The session is valid again before the sign-in page is asked for | 5.1 |
 | The script checks the final address | 1.5 |
