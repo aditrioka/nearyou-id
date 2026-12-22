@@ -96,6 +96,14 @@
     <label for="nav-toggle" class="nav-scrim" aria-hidden="true"></label>
     {% endif %}
     <main>
+        {% if csrfToken is not null %}
+        {# Why a refused or failed HTMX request did nothing: admin.js writes the reason
+           here, as text. The live region is in the page from the start, so screen
+           readers announce what appears in it. #}
+        <div class="request-error" role="alert">
+            <div class="banner err" data-request-error hidden>{{ icon("error") }}<span></span></div>
+        </div>
+        {% endif %}
         {% block content %}{% endblock %}
     </main>
 </body>

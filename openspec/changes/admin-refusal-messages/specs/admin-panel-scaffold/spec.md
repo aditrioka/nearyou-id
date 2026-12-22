@@ -97,6 +97,22 @@ Status codes, response bodies, the session and CSRF gates, the content security 
 - **AND** it SHALL contain no `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `createContextualFragment`, `importNode`, `adoptNode`, `document.write` or `htmx.swap`
 - **AND** the layout's `htmx-config` SHALL contain no `responseHandling` entry
 
+### Requirement: An expired session opens the sign-in page in the window
+
+When the final address of an HTMX answer is `/admin/login`, `admin.js` SHALL NOT let HTMX swap that answer into the page and SHALL send the whole window to `/admin/login`. This is page behaviour only: the session gate SHALL keep answering `302` to `/admin/login`, and the session, cookie and CSRF rules SHALL stay as they are.
+
+#### Scenario: A form is sent after the session ended
+
+- **GIVEN** a page of the panel whose session has ended in the meantime
+- **WHEN** a form on it is sent through HTMX
+- **THEN** the gate SHALL answer `302` to `/admin/login`, as before
+- **AND** the window SHALL show the sign-in page at `/admin/login`, and the sign-in form SHALL NOT appear inside the earlier page
+
+#### Scenario: The script checks the final address
+
+- **WHEN** the source of `admin.js` is scanned
+- **THEN** it SHALL have exactly one `htmx:beforeSwap` hook that compares the final address with `/admin/login`, cancels the swap and sends the window there
+
 ### Requirement: Outcome messages show a refusal in the neutral style
 
 Every in-page outcome message of the admin panel SHALL be rendered by one shared template, as an element with the class `outcome-message` and `role="status"`. The template SHALL add the class `muted` (neutral style) when the message says that nothing was changed or that the action failed, that is, when it contains "No change", "Nothing was" or "failed", or when the including surface marks its messages as refusals. All other messages SHALL keep the success style.

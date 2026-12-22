@@ -501,7 +501,7 @@ a.cardlet p { font-size: 12px; color: var(--on-surface-variant); margin-top: 4px
   padding: 8px 12px;
   margin-top: 14px;
 }
-/* neutral variant — a fail-soft notice, not a success (CSAM decrypt unavailable) */
+/* neutral variant — a refusal or a failure, not a success (outcome-message.peb) */
 .outcome-message.muted { background: var(--sc); color: var(--on-surface-variant); }
 .empty-state {
   text-align: center;
@@ -905,6 +905,11 @@ body.bare > main {
 .banner.warn { margin-top: 12px; background: var(--warning-container); color: var(--on-warning-container); }
 /* error banner — the CSAM "no Kominfo filing yet" pending signal (frame 13 .banner.err) */
 .banner.err { margin-top: 14px; background: var(--error-container); color: var(--on-error-container); }
+.banner[hidden] { display: none; }
+/* the reason of a refused HTMX request (layout.peb, written by admin.js): in view
+   from any row of a long table, below the drawer's scrim (z-index 25) */
+.request-error { position: sticky; top: 8px; z-index: 20; }
+.request-error > .banner { margin: 0 0 14px; }
 /* a filter-shaped action form directly inside a card (frame 13 handler) */
 .cardlet > form.filters { margin-top: 8px; }
 /* …and the explanatory line under it (frame 13: 11px muted note) */

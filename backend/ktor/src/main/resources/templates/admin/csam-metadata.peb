@@ -9,7 +9,7 @@
    fail-soft `unavailable` case (key unset / encrypted_metadata NULL → no 500). All
    values are Pebble-autoescaped. #}
 {% if unavailable %}
-<p class="outcome-message muted">{{ message }}</p>
+{% include "outcome-message.peb" with {"refused": true} %}
 {% else %}
 <dl class="kv">
     <dt>Uploader user id</dt><dd><span class="code">{{ uploaderUserId }}</span></dd>

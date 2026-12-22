@@ -639,7 +639,7 @@ class AdminUserModerationRouteTest : StringSpec({
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
             val res = client.get("/admin/users/${UUID.randomUUID()}") { header(HttpHeaders.Cookie, cookie(token)) }
             res.status shouldBe HttpStatusCode.OK
-            res.bodyAsText() shouldContain "No matching user"
+            res.bodyAsText() shouldContain "${AdminAuthTestSupport.OUTCOME_NEUTRAL}No matching user"
         }
     }
 

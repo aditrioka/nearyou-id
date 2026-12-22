@@ -442,6 +442,7 @@ class AdminReferralGrantsRouteTest : StringSpec({
                 }.bodyAsText()
             body shouldContain "Premium did not activate"
             body shouldContain "rc 500" // the surfaced failure reason
+            body shouldContain AdminAuthTestSupport.OUTCOME_NEUTRAL
             AdminAuthTestSupport.latestAuditRows(dataSource, admin.id)
                 .count { it.actionType == "referral_manual_grant" } shouldBe 1 // attempt still recorded
         }

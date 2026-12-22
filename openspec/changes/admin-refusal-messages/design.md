@@ -16,13 +16,13 @@ The panel is server-rendered Pebble with htmx 2.0.4. htmx swaps `2xx` and `3xx` 
 | 400, 413, 500 | JSON envelope | malformed request, body over the size limit, unexpected error |
 | any | the proxy's own page or text | the proxy in front of the server |
 
-Not in the list, because they never reach an htmx request as an error: appeal review (3) and moderation-queue flagging (3) are plain forms, the chat-redaction page with a malformed id (1) is a plain page view, `429` exists only on the sign-in and enrollment forms, and used-up quotas answer `200` with a message. There is no `409` or `422`. An expired session answers `302` to the login page, which the browser follows, so htmx sees a `200`; that stays as it is.
+Not in the list, because they never reach an htmx request as an error: appeal review (3) and moderation-queue flagging (3) are plain forms, the chat-redaction page with a malformed id (1) is a plain page view, `429` exists only on the sign-in and enrollment forms, and used-up quotas answer `200` with a message. There is no `409` or `422`. An expired session answers `302` to the login page, which the browser follows, so htmx sees a `200` (see D6).
 
 ## Goals / Non-Goals
 
 **Goals:** every refused or failed htmx request says why on the page, with one mechanism, safely, and audibly for screen readers. A refusal never looks like a success.
 
-**Non-Goals:** changing any status code, gate or validation rule; how an expired session is handled; the plain forms.
+**Non-Goals:** changing any status code, gate or validation rule; the plain forms.
 
 ## Decisions
 
@@ -80,6 +80,14 @@ The rule reads the text on purpose: account management already works like that, 
 "failed" covers the messages of an action that was started and then broke off: a data-export re-run that ends as failed, a referral grant that was recorded but not dispatched (its text now says "failed"), and a failed publish of a flag or a wordlist. For these "No change made" would be wrong and green would be wrong too.
 
 "Publish failed. No change made." promised too much: when the connection to Remote Config breaks after the write was sent, the value may have changed. The text becomes "Publish failed. Reload the page to see whether the change was made."
+
+### D6. An expired session opens the sign-in page in the window
+
+The gate answers `302` to `/admin/login`. The browser follows it, htmx sees a `200` and puts the whole sign-in page into the target of the form. That is the same kind of confusing answer that this change removes, and the fix is one small hook in the same file (found while working on this change): on `htmx:beforeSwap`, when the final address is `/admin/login`, cancel the swap and send the window there.
+
+The final address decides, not the body: `pathInfo.responsePath` is the path and query of `xhr.responseURL`, which the browser sets and the body cannot change. The gate, its `302` and the CSRF handling are not touched. What was typed into the form is lost, as it is today; a form cannot be finished without a session.
+
+Alternative: answer htmx requests with `HX-Redirect` in the gate. Not chosen, because it changes the gate for a problem of the page.
 
 ## Standards conformance
 

@@ -79,15 +79,78 @@
         window.history.replaceState(null, '', '/admin/login');
     }
 
-    // HTMX swaps no error answer, so a failed finishing post would leave the
-    // confirm button disabled and silent.
-    ['htmx:responseError', 'htmx:sendError'].forEach(function (name) {
-        document.addEventListener(name, function (evt) {
-            var status = document.querySelector('[data-passkey-status]');
-            if (status && evt.target.querySelector('[data-passkey]')) {
-                status.textContent = 'The passkey could not be registered. Reload the page and start again.';
+    // Refused requests (admin-panel-scaffold "A refused or failed HTMX request shows
+    // its reason in one live error area"): HTMX swaps no 4xx or 5xx answer, so the
+    // reason goes into the layout's error area. Always as text: a body can repeat what
+    // the admin typed, or come from a proxy.
+    function refusalReason(xhr) {
+        var status = xhr.status;
+        if (status === 0 || status >= 500) {
+            return (status ? 'The server could not finish this request (' + status + ').' : 'The server could not be reached.') +
+                ' Reload the page to see whether the change was made.';
+        }
+        var type = xhr.getResponseHeader('Content-Type') || '';
+        var reason = '';
+        if (type.indexOf('text/plain') === 0) {
+            reason = xhr.responseText.trim();
+        } else if (type.indexOf('text/html') === 0) {
+            // An inert document: it runs no script and loads nothing.
+            var line = new DOMParser().parseFromString(xhr.responseText, 'text/html').querySelector('.outcome-message');
+            reason = line ? line.textContent.trim() : '';
+        }
+        if (reason) {
+            return reason;
+        }
+        if (status === 403) {
+            // One sentence for every bare 403: it must not tell a CSRF refusal from a role refusal.
+            return 'The server refused this action (403). No change made. Reload the page and try again. ' +
+                'If it still fails, your account may not be allowed to do it.';
+        }
+        return status === 413
+            ? 'That is too much to send at once (413). No change made.'
+            : 'The server refused this request (' + status + '). No change made.';
+    }
+
+    // One hook for the whole panel. It listens to the request itself, because HTMX fires
+    // its error events on the form, which another answer may have replaced by then.
+    var errorArea = document.querySelector('[data-request-error]');
+    if (errorArea) {
+        var errorText = errorArea.querySelector('span');
+        document.addEventListener('htmx:beforeRequest', function (evt) {
+            var xhr = evt.detail.xhr;
+            var passkeyStatus = evt.target.querySelector('[data-passkey]') && document.querySelector('[data-passkey-status]');
+            errorArea.hidden = true;
+            errorText.textContent = '';
+            document.querySelectorAll('.outcome-message').forEach(function (line) {
+                line.remove();
+            });
+            function report() {
+                if (xhr.status > 0 && xhr.status < 400) {
+                    return;
+                }
+                var reason = refusalReason(xhr);
+                if (passkeyStatus) {
+                    // Its button stays disabled and its challenge is used up.
+                    passkeyStatus.textContent = '';
+                    if (reason.indexOf('Reload the page') === -1) {
+                        reason += ' Reload the page and start again.';
+                    }
+                }
+                errorText.textContent = reason;
+                errorArea.hidden = false;
             }
+            xhr.addEventListener('load', report);
+            xhr.addEventListener('error', report);
         });
+    }
+
+    // Expired session: the gate's 302 is followed, so HTMX would put the sign-in page
+    // into the form's target. Open it in the window instead.
+    document.addEventListener('htmx:beforeSwap', function (evt) {
+        if (evt.detail.pathInfo.responsePath === '/admin/login') {
+            evt.preventDefault();
+            window.location.assign('/admin/login');
+        }
     });
 
     // Back/forward cache: a page restored from it never reaches the server, so

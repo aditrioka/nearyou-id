@@ -12,6 +12,7 @@ A second problem is the opposite: a refusal that does reach the page ("... No ch
 - **Screen readers hear it.** The error area is a live region that is in the page from the start.
 - **Refusals look neutral on every surface.** One shared template line renders all outcome messages. A message that says nothing was changed, or that something failed, gets the neutral style. Everything else keeps the success style. The few refusal texts that did not say so now end with "No change made."
 - **One wrong promise is corrected.** "Publish failed. No change made." (feature flags, wordlists) can be untrue when the connection breaks during the publish. It now asks the admin to reload and look.
+- **An expired session opens the sign-in page in the window.** Until now htmx put the whole sign-in page inside the form's target. Page behaviour only; the session gate answers as before.
 - **Unchanged:** the forms without JavaScript, the session and CSRF gates, the content security policy, and the login page.
 
 ## Capabilities
@@ -22,7 +23,7 @@ _None._
 
 ### Modified Capabilities
 
-- `admin-panel-scaffold`, ADDED: "A refused or failed HTMX request shows its reason in one live error area" and "Outcome messages show a refusal in the neutral style".
+- `admin-panel-scaffold`, ADDED: "A refused or failed HTMX request shows its reason in one live error area", "An expired session opens the sign-in page in the window" and "Outcome messages show a refusal in the neutral style".
 - `admin-chat-message-redaction`, MODIFIED: "Dual-mode HTMX / no-JS response". The spec said that a message that no longer exists is reported inside the page. The shipped code has always answered `404` with a text. The spec now says so, because the new error area makes that text visible.
 
 ## Impact
