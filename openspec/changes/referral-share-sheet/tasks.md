@@ -15,6 +15,7 @@
 - [x] 2.4 `share/IosTextSharer.kt` with the popover anchor; bind it in the iOS `platformModule`
 - [x] 2.5 Strings `referral_share_action` and `referral_share_message`, in the `mobile-referral` block of `strings.xml`
 - [x] 2.6 `ReferralScreen`: "Salin kode" (outlined) and "Bagikan" (filled) in a `FlowRow` with equal weights; update the screen's KDoc
+- [x] 2.7 Large text on a narrow screen: `ReferralFlowIosTest` at 320 dp and 1.8x (real text widths, which Robolectric lacks), then wrap on the whole label with a gap between the stacked buttons
 
 ## 3. Mockup
 
@@ -24,7 +25,7 @@
 
 - [ ] 4.1 `./gradlew ktlintCheck :mobile:app:ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest :mobile:app:testStagingDebugUnitTest :mobile:app:compileProductionReleaseKotlinAndroid` on fresh containers with the docs/13 § 5 environment
 - [ ] 4.2 `./gradlew :mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64`
-- [ ] 4.3 Device check on the Android emulator and the iOS simulator: the screen and the open share menu, light and dark, plus text at 1.5x and at the largest size, and a fast double tap; Back or closing the menu returns to the screen. Nothing is sent to a contact or service
+- [ ] 4.3 Device check on the Android emulator and the iOS simulator: the screen and the open share menu, light and dark, plus text at 1.5x and at the largest size, also with the largest display size, and a fast double tap; Back or closing the menu returns to the screen. Nothing is sent to a contact or service
 - [ ] 4.4 iPad simulator: the share menu opens and does not crash, if a simulator is allowed; otherwise the PR says it was not run
 - [ ] 4.5 Before/after evidence for the operator, never committed
 - [ ] 4.6 Archive: sync the delta; refresh the `mobile-referral` Purpose line, which still calls the share menu deferred

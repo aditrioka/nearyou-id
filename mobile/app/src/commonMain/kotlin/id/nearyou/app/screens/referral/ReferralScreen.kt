@@ -4,9 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -147,15 +149,18 @@ private fun ReferralLoadedContent(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
         )
     }
-    // Side by side; on separate lines once large text no longer fits.
+    // Side by side; on separate lines once large text no longer fits. FlowRow wraps on a weighted child's
+    // minimum width, its longest word, which is too late here: IntrinsicSize.Max makes that the whole label.
     FlowRow(
         modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        OutlinedButton(onClick = onCopy, modifier = Modifier.weight(1f)) {
+        val equalWidth = Modifier.weight(1f).width(IntrinsicSize.Max)
+        OutlinedButton(onClick = onCopy, modifier = equalWidth) {
             Text(text = stringResource(Res.string.referral_copy_action))
         }
-        Button(onClick = onShare, modifier = Modifier.weight(1f)) {
+        Button(onClick = onShare, modifier = equalWidth) {
             Text(text = stringResource(Res.string.referral_share_action))
         }
     }
