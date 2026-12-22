@@ -29,14 +29,14 @@
 - [x] 5.1 `NearbyTimelineRepositoryTest`: a fresh position → not marked and `lastKnown()` not called; `lastKnown()` throws → `PositionUnavailable`; a cancellation from either read propagates; `loadMore` reads no position
 - [x] 5.2 `CachingLocationProviderTest`: `lastKnown()` returns the wrapped provider's value; a `current()` after it still asks the device; a held warm position stays as it is
 - [x] 5.3 `AndroidLocationProviderTest`: exactly 24 hours → returned; a moment older → `null`; a timestamp in the future → `null`; nothing held → `null`; a failed platform read → `null`; `lastKnown()` starts no `getCurrentLocation`
-- [ ] 5.4 `iosTest`: a `CLLocation` of 12 minutes is refused at the 90-second limit and accepted at 24 hours; older than 24 hours and in the future are refused
+- [x] 5.4 `iosTest`: a `CLLocation` of 12 minutes is refused at the 90-second limit and accepted at 24 hours; older than 24 hours and in the future are refused
 - [x] 5.5 `LocationSourceGuardTest`: the no-logging scan covers the older position; no file other than the Nearby repository, the interface and the providers calls `lastKnown()`
 - [x] 5.6 `NearbyTimelineUiStateTest`: `PositionUnavailable` → its state; the mark on `Content`, `SoftLimit` and `Empty`, and `false` by default
 - [x] 5.7 `NearbyTimelineViewModelTest`: a refresh that gets a fresh position removes the mark; appending a page and removing a card keep it; retry from the missing-position state fetches again at the selected radius, and a 403 on that retry still raises the upsell (`mobile-nearby-radius-slider`)
 - [x] 5.8 `NearbyTimelineScreenTest` and `NearbyLocationGateScreenTest`: the missing-position text and "Coba lagi", without the network text, and the tap and the pull gesture each fetch again; the gate test gets the outcome `PositionUnavailable` from its fake flow instead of an exception, which only reaches the ViewModel's catch-all; the line with cards, with the soft limit and with the empty state; no line with a fresh position
 - [x] 5.9 `CreatePostRepositoryTest`: granted and no fresh position, while the provider holds an older one → `PositionUnavailable`, zero requests, `lastKnown()` called zero times; another exception → `LocationUnavailable`
 - [x] 5.10 `PostCreationUiStateTest` and `PostCreationScreenTest`: the new banner, its text and "Coba lagi", which submits again; the permission banner keeps its text and "Buka Pengaturan"
-- [ ] 5.11 `NearbyTimelineFlowIosTest` and `PostCreationFlowIosTest`: the missing-position text on iOS
+- [x] 5.11 `NearbyTimelineFlowIosTest` and `PostCreationFlowIosTest`: the missing-position text on iOS
 
 ## 6. Docs
 
@@ -45,8 +45,8 @@
 
 ## 7. Verification
 
-- [ ] 7.1 Local gate: `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` on throwaway containers, and `:mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest`
-- [ ] 7.2 iOS locally: `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64`
-- [ ] 7.3 Implementation review by one general reviewer
-- [ ] 7.4 Android emulator against a local backend, old and new build: location on with a position older than 90 seconds and no new one, and location switched off, in Nearby and in the composer; light and dark. Images stay outside the repository
+- [x] 7.1 Local gate: `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` on throwaway containers, and `:mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest`
+- [x] 7.2 iOS locally: `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64`
+- [x] 7.3 Implementation review by one general reviewer
+- [x] 7.4 Android emulator against a local backend, old and new build: location on with a position older than 90 seconds and no new one, and location switched off, in Nearby and in the composer; light and dark. Images stay outside the repository
 - [ ] 7.5 iOS simulator: a position older than 90 seconds and no new one, and no position held. If the older position is not readable there, say so in design § Risks
