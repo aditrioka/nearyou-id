@@ -50,8 +50,9 @@ sealed interface NearbyFetchResult {
 }
 
 /**
- * Every Nearby fetch maps to EXACTLY one member, keyed on the HTTP **status** / transport-failure
- * type — NOT on a parsed `error.code` — with no generic "load failed" fallthrough (design D6).
+ * Every Nearby fetch maps to EXACTLY one member, keyed on having a position at all, then on the HTTP
+ * **status** / transport-failure type — NOT on a parsed `error.code` — with no generic "load failed"
+ * fallthrough (design D6).
  *
  * The rate-limit hard cap is ALSO a `200` (empty `posts` + `upsell.hard`), so it is carried inside
  * [Loaded] (not a distinct member); the screen derives the hard/soft presentation from the parsed
@@ -75,7 +76,13 @@ sealed interface NearbyTimelineOutcome {
         // anchor (design D4). VM-held request state ONLY: it is NEVER projected to the UI state, rendered,
         // or logged. Nullable + default so commonTest fakes that don't model the anchor still construct Loaded.
         val anchor: LatLng? = null,
+        // True when [anchor] is the phone's older position, not a fresh one — the screen says so.
+        val fromLastKnownPosition: Boolean = false,
     ) : NearbyTimelineOutcome
+
+    /** No fresh and no older position, so no request was sent — retryable, with its own copy. MUST NOT map
+     *  to [NetworkError]: the connection was never tried. */
+    data object PositionUnavailable : NearbyTimelineOutcome
 
     /** HTTP 5xx, transport/IO failure, or any unenumerated non-2xx status — retryable (connectivity copy). */
     data object NetworkError : NearbyTimelineOutcome

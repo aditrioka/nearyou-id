@@ -71,6 +71,7 @@ import id.nearyou.resources.generated.resources.ic_post_image
 import id.nearyou.resources.generated.resources.ic_post_location
 import id.nearyou.resources.generated.resources.ic_privacy_shield
 import id.nearyou.resources.generated.resources.location_open_settings
+import id.nearyou.resources.generated.resources.position_unavailable
 import id.nearyou.resources.generated.resources.post_create_attach_image
 import id.nearyou.resources.generated.resources.post_create_attach_image_cd
 import id.nearyou.resources.generated.resources.post_create_cap_upsell
@@ -237,6 +238,7 @@ fun PostCreationScreen(
                 PostCreationBanner.LOCATION_OUT_OF_BOUNDS -> stringResource(Res.string.post_create_error_location)
                 PostCreationBanner.CONTENT_REJECTED -> stringResource(Res.string.post_create_error_moderated)
                 PostCreationBanner.LOCATION_UNAVAILABLE -> stringResource(Res.string.post_create_location_unavailable)
+                PostCreationBanner.POSITION_UNAVAILABLE -> stringResource(Res.string.position_unavailable)
                 PostCreationBanner.NETWORK -> stringResource(Res.string.signin_error_network)
             }
         }
@@ -395,7 +397,7 @@ fun PostCreationScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 // The LocationUnavailable banner offers the OS-settings deep link (the terminal-denial
-                // path forward); NetworkError/Error offer a retry that re-submits. The other banners
+                // path forward); PositionUnavailable/NetworkError/Error offer a retry that re-submits. The other banners
                 // (content_empty / too_long / out_of_bounds / moderated) are resolved by re-editing +
                 // re-tapping the CTA, so they carry no extra control.
                 when (uiState.banner) {
@@ -406,7 +408,7 @@ fun PostCreationScreen(
                         ) {
                             Text(text = stringResource(Res.string.location_open_settings))
                         }
-                    PostCreationBanner.NETWORK ->
+                    PostCreationBanner.POSITION_UNAVAILABLE, PostCreationBanner.NETWORK ->
                         OutlinedButton(
                             onClick = viewModel::onSubmit,
                             modifier = Modifier.fillMaxWidth(),

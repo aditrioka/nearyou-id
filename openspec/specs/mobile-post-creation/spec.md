@@ -95,15 +95,17 @@ The mobile app SHALL ship a composable `PostCreationScreen` (file: `mobile/app/s
 
 ### Requirement: Outcome mapping is HTTP-status + error.code driven with no generic fallthrough
 
-`CreatePostRepository.submit(content)` SHALL FIRST consult `LocationPermissionController.status()` and acquire the device coordinate ONLY when permission is granted — the shipped `AndroidLocationProvider.current()` has no permission guard and can throw a synchronous `SecurityException` if called under a denied permission, so it MUST NOT be reached un-gated. The repository SHALL map each submit result to exactly one member of a sealed `PostCreationOutcome` — `Success`, `ContentEmpty`, `ContentTooLong`, `LocationOutOfBounds`, `ContentRejected`, `LocationUnavailable`, `RateLimited`, `NetworkError`, `Error` — with no generic "submit failed" wildcard fallthrough. The mapping SHALL be:
+`CreatePostRepository.submit(content)` SHALL FIRST consult `LocationPermissionController.status()` and acquire the device coordinate ONLY when permission is granted — the shipped `AndroidLocationProvider.current()` has no permission guard and can throw a synchronous `SecurityException` if called under a denied permission, so it MUST NOT be reached un-gated. The repository SHALL map each submit result to exactly one member of a sealed `PostCreationOutcome` — `Success`, `ContentEmpty`, `ContentTooLong`, `LocationOutOfBounds`, `ContentRejected`, `LocationUnavailable`, `PositionUnavailable`, `RateLimited`, `NetworkError`, `Error` — with no generic "submit failed" wildcard fallthrough. The mapping SHALL be:
 - **Permission `DENIED`** → `LocationUnavailable` immediately; NO `current()` call and NO `POST` is issued (the OS shows nothing for a terminal denial; the "Buka Pengaturan" CTA is the path forward).
 - **Permission `NOT_DETERMINED`** → call `LocationPermissionController.request()` (the contextual OS prompt); if the result is not `GRANTED` → `LocationUnavailable` (no `POST`); if `GRANTED` → continue as the granted path.
-- **Permission `GRANTED`** → acquire `LocationProvider.current()`; if it throws `LocationUnavailableException` (the granted-but-no-fix path) → `LocationUnavailable` (no `POST`); otherwise issue `POST /api/v1/posts` and map its result:
+- **Permission `GRANTED`** → acquire `LocationProvider.current()`; if it throws `LocationUnavailableException` (the granted-but-no-fix path) → `PositionUnavailable` (no `POST`); if it throws anything else but a cancellation → `LocationUnavailable` (no `POST`); otherwise issue `POST /api/v1/posts` and map its result:
   - **HTTP 201** → `Success` (carrying the parsed `id`). A `Verdict.Flag` (UU-ITE soft flag) post is returned by the backend as a normal 201 and SHALL be treated as `Success` (it is not an error; the row was created and silently queued).
   - **HTTP 400** → keyed on the parsed `error.code`: `content_empty` → `ContentEmpty`, `content_too_long` → `ContentTooLong`, `location_out_of_bounds` → `LocationOutOfBounds`, `content_moderated_profanity` → `ContentRejected`; any other/absent 400 code → a retryable `Error` with a diagnostic emitted to logs (NOT a silent no-op, NOT a crash).
   - **HTTP 401** → handled upstream by the shipped Ktor `Auth` `refreshTokens` (terminal 401 → `SessionInvalidator` → `SignInScreen`); the repository MUST NOT reimplement 401 refresh/retry.
   - **HTTP 429** (the Free 10/day post cap — `post-creation` § "Daily post cap"; Premium skips the limiter, so a `429` is a Free cap hit) → `RateLimited(retryAfterSeconds)`, carrying the `Retry-After` seconds parsed by `PostCreationApiClient` onto its `HttpError` (absent/unparseable → `0`). It is a distinct, non-retryable outcome — a retry cannot succeed before the daily reset — and MUST NOT fall into `NetworkError`/`Error`.
   - **HTTP 5xx or network/IO failure** → `NetworkError` (retryable).
+
+A post SHALL be placed only at a position from `current()`. The repository MUST NOT call `LocationProvider.lastKnown()`: the older position is for reading the Nearby feed, and a post must not be placed where the author no longer is.
 
 #### Scenario: 201 maps to Success carrying the id
 - **GIVEN** a `MockEngine` returning 201 with a valid `CreatedPostDto` body
@@ -155,10 +157,15 @@ The mobile app SHALL ship a composable `PostCreationScreen` (file: `mobile/app/s
 - **WHEN** the repository runs `submit("halo")`
 - **THEN** `request()` was invoked exactly once AND `current()` was acquired AND the `POST` was issued AND the outcome is `Success`
 
-#### Scenario: Granted-but-no-fix maps to LocationUnavailable without a POST
-- **GIVEN** a `FakeLocationPermissionController` reporting `GRANTED` AND a `LocationProvider` whose `current()` throws `LocationUnavailableException` AND a `MockEngine` counting requests
+#### Scenario: Granted-but-no-fix maps to PositionUnavailable without a POST
+- **GIVEN** a `FakeLocationPermissionController` reporting `GRANTED` AND a `LocationProvider` whose `current()` throws `LocationUnavailableException` and whose `lastKnown()` would return an older position AND a `MockEngine` counting requests
 - **WHEN** the repository runs `submit("halo")`
-- **THEN** the outcome is `LocationUnavailable` AND the `MockEngine` recorded ZERO requests (no `POST` was issued)
+- **THEN** the outcome is `PositionUnavailable` AND the `MockEngine` recorded ZERO requests (no `POST` was issued) AND `lastKnown()` was called ZERO times
+
+#### Scenario: Another failure of the position read stays LocationUnavailable
+- **GIVEN** a `FakeLocationPermissionController` reporting `GRANTED` AND a `LocationProvider` whose `current()` throws an exception other than `LocationUnavailableException` AND a `MockEngine` counting requests
+- **WHEN** the repository runs `submit("halo")`
+- **THEN** the outcome is `LocationUnavailable` AND the `MockEngine` recorded ZERO requests
 
 #### Scenario: Every submit result maps to exactly one outcome
 - **WHEN** inspecting the repository result mapping and the `PostCreationOutcome` sealed type
@@ -186,8 +193,8 @@ The mobile app SHALL model the screen state as a Compose-free `PostCreationUiSta
 - **THEN** the state is `Loading` AND the submit CTA is disabled
 
 #### Scenario: Each outcome maps to its state
-- **WHEN** the projection is invoked (not in-flight) for `Success`, `ContentEmpty`, `ContentTooLong`, `LocationOutOfBounds`, `ContentRejected`, `LocationUnavailable`, `NetworkError`, and `Error`
-- **THEN** each call returns the corresponding success / per-error banner state deterministically (no wall-clock or platform dependency)
+- **WHEN** the projection is invoked (not in-flight) for `Success`, `ContentEmpty`, `ContentTooLong`, `LocationOutOfBounds`, `ContentRejected`, `LocationUnavailable`, `PositionUnavailable`, `NetworkError`, and `Error`
+- **THEN** each call returns the corresponding success / per-error banner state (`LocationUnavailable` and `PositionUnavailable` give two different banners) deterministically (no wall-clock or platform dependency)
 
 #### Scenario: RateLimited projects no banner
 - **WHEN** the projection is invoked (not in-flight) with a valid content string and `RateLimited(retryAfterSeconds = 60)`
@@ -202,7 +209,8 @@ The screen SHALL render the projected state with all copy via `stringResource`:
 - **ContentTooLong** → a banner with `stringResource(Res.string.post_create_error_too_long)`.
 - **LocationOutOfBounds** → a banner with `stringResource(Res.string.post_create_error_location)`.
 - **ContentRejected** → a banner with `stringResource(Res.string.post_create_error_moderated)` (generic; MUST NOT echo any matched keyword).
-- **LocationUnavailable** → a banner with `stringResource(Res.string.post_create_location_unavailable)` AND a "Buka Pengaturan" control with `stringResource(Res.string.location_open_settings)` that invokes `LocationPermissionController.openAppSettings()`.
+- **LocationUnavailable** (the permission is missing) → a banner with `stringResource(Res.string.post_create_location_unavailable)` AND a "Buka Pengaturan" control with `stringResource(Res.string.location_open_settings)` that invokes `LocationPermissionController.openAppSettings()`.
+- **PositionUnavailable** (the permission is there, the position is not) → a banner with `stringResource(Res.string.position_unavailable)`, the key shared with `mobile-nearby-timeline`, AND a retry control with `stringResource(Res.string.cta_retry)` that submits again. It SHALL NOT ask the user to turn on the permission, and the typed content SHALL be preserved.
 - **NetworkError / Error** → a banner with `stringResource(Res.string.signin_error_network)` AND a retry control with `stringResource(Res.string.cta_retry)`.
 - **RateLimited** (the Free 10/day post cap) → the shared `DailyCapUpsellDialog` (`mobile-cap-upsell-dialog`, mockup frame 18) with the body `stringResource(Res.string.post_create_cap_upsell)` formatted with the live countdown derived from `retryAfterSeconds` — NOT an inline banner. The typed content SHALL be preserved. The dialog's visibility is the `PostCreationViewModel`'s nullable `createOutcome` (docs/11 §2.2); "Tutup" / scrim / back / auto-dismiss SHALL clear it via `onCapDialogDismissed()`; "Aktifkan Premium" SHALL clear it AND invoke the screen's hoisted `onActivatePremium(PaywallEntry.POST_CAP)`, which `appEntryProvider` wires to push `PaywallRoute(POST_CAP)` (the same hoisted callback carries `PaywallEntry.IMAGE_ATTACH` for the Free image-attach gate, `mobile-image-attachment`). The composer stays navigation-free.
 
@@ -218,6 +226,11 @@ The screen SHALL render the projected state with all copy via `stringResource`:
 - **GIVEN** the outcome is `LocationUnavailable`
 - **WHEN** the screen renders AND the "Buka Pengaturan" control is activated
 - **THEN** the rendered tree contains a node whose text matches `stringResource(Res.string.post_create_location_unavailable)` AND activating the control invokes `LocationPermissionController.openAppSettings()`
+
+#### Scenario: PositionUnavailable shows the missing-position copy and a retry control
+- **GIVEN** a `FakeCreatePostFlow` returning `PositionUnavailable` AND the typed content "halo"
+- **WHEN** the screen renders after a submit AND the `cta_retry` control is activated
+- **THEN** the rendered tree contained a node whose text matches `stringResource(Res.string.position_unavailable)` AND neither `stringResource(Res.string.post_create_location_unavailable)` nor `stringResource(Res.string.location_open_settings)` AND the flow is invoked a second time with "halo"
 
 #### Scenario: NetworkError shows network copy and a retry control
 - **WHEN** the outcome is `NetworkError`
@@ -301,7 +314,7 @@ The change SHALL add the composer strings to `shared/resources/src/commonMain/co
 
 ### Requirement: Test coverage for the screen, projection, and networking
 
-The change SHALL ship: (1) a Robolectric `PostCreationScreenTest` (`mobile/app/src/androidUnitTest/...`) covering initial render (title, placeholder, `0/280`, disabled CTA), the location chip + privacy note presence (static catalog copy, no coordinate/city), the counter's bottom-bar placement (bounds comparison per the § "Counter renders in the bottom composer bar" scenario), the absence of an attachment toolbar, typing enabling the CTA, a 281-code-point string disabling the CTA, each error-banner state via a `FakeCreatePostFlow`, and the success→pop behavior — added to the `mobile/app/build.gradle.kts` Release-variant `*ScreenTest` test-exclude list (the `ui-test-manifest` host activity is debug-only); (2) a commonTest `PostCreationUiStateTest` for the pure projection (incl. the code-point counting and the over-limit gate); (3) MockEngine-backed `PostCreationApiClient` / `CreatePostRepository` tests verifying the endpoint path, the bare-`latitude`/`longitude` body shape, 201→`Success`, each 400 `error.code`→outcome, the unknown-400 diagnostic, 5xx/IO→`NetworkError`, and `LocationUnavailableException`→`LocationUnavailable` (no POST issued).
+The change SHALL ship: (1) a Robolectric `PostCreationScreenTest` (`mobile/app/src/androidUnitTest/...`) covering initial render (title, placeholder, `0/280`, disabled CTA), the location chip + privacy note presence (static catalog copy, no coordinate/city), the counter's bottom-bar placement (bounds comparison per the § "Counter renders in the bottom composer bar" scenario), the absence of an attachment toolbar, typing enabling the CTA, a 281-code-point string disabling the CTA, each error-banner state via a `FakeCreatePostFlow`, and the success→pop behavior — added to the `mobile/app/build.gradle.kts` Release-variant `*ScreenTest` test-exclude list (the `ui-test-manifest` host activity is debug-only); (2) a commonTest `PostCreationUiStateTest` for the pure projection (incl. the code-point counting and the over-limit gate); (3) MockEngine-backed `PostCreationApiClient` / `CreatePostRepository` tests verifying the endpoint path, the bare-`latitude`/`longitude` body shape, 201→`Success`, each 400 `error.code`→outcome, the unknown-400 diagnostic, 5xx/IO→`NetworkError`, and `LocationUnavailableException`→`PositionUnavailable` (no POST issued).
 
 #### Scenario: Test classes exist and are discoverable
 
