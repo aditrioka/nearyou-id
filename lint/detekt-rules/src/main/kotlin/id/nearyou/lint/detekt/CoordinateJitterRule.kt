@@ -19,7 +19,7 @@ import org.jetbrains.kotlin.psi.psiUtil.getParentOfType
  * Forbids Kotlin string literals that reference the `actual_location` column in business code.
  *
  * The `coordinate-jitter` capability specifies that non-admin read paths MUST query
- * `display_location` (the HMAC-fuzzed 50–500 m offset computed by `JitterEngine`) and NEVER
+ * `display_location` (the shown position, set by `CreatePostService` when the post is created) and NEVER
  * the raw `actual_location` column. Prior to this rule the invariant was enforced only by
  * code review + a Phase 2 audit item (`docs/08-Roadmap-Risk.md` Phase 2 item 15). This rule
  * moves it to commit time, mirroring the shape of `RawFromPostsRule` and `BlockExclusionJoinRule`.

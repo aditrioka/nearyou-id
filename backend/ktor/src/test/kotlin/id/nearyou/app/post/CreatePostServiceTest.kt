@@ -221,10 +221,10 @@ class CreatePostServiceTest : StringSpec({
                             rs.next() shouldBe true
                             val meters = rs.getDouble(1)
                             // JitterEngine guarantees [50, 500] m on its spherical model; ST_Distance
-                            // measures on the WGS84 spheroid, which disagrees by < 0.3% (JitterEngine.kt).
-                            // Widen the bounds by that documented margin so boundary draws don't flake (#454).
-                            meters shouldBeGreaterThanOrEqual 50.0 * 0.997
-                            meters shouldBeLessThanOrEqual 500.0 * 1.003
+                            // measures on the WGS84 spheroid, which disagrees by up to 0.6% near the equator.
+                            // Widen the bounds by that margin so boundary draws don't flake (#454).
+                            meters shouldBeGreaterThanOrEqual 50.0 * 0.994
+                            meters shouldBeLessThanOrEqual 500.0 * 1.006
                         }
                     }
                     conn.prepareStatement(

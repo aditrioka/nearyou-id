@@ -343,7 +343,7 @@ CREATE INDEX username_history_user_idx ON username_history(user_id, changed_at D
 
 ### Coordinate Storage Policy + Posts Schema
 
-Posts carry 2 geography columns: `display_location` (fuzzed ≤500m via HMAC-derived jitter; the source of a post's approximate position in Nearby) and `actual_location` (admin analytics + moderation + reverse geocoding only). Mirrors V4 + V11/V13 column adds.
+Posts carry 2 geography columns: `display_location` (the shown position: a 50-500m HMAC-derived shift at a new place, the place's earlier shown position at a known one; the source of a post's approximate position in Nearby) and `actual_location` (admin analytics + moderation + reverse geocoding only). Mirrors V4 + V11/V13 column adds.
 
 ```sql
 CREATE TABLE posts (
@@ -382,27 +382,34 @@ The route answers `204` whatever the row count (another user's post, an already-
 
 ### Jitter Generation (HMAC-based, non-reversible)
 
-> Mirrors `shared/distance/src/commonMain/kotlin/id/nearyou/distance/JitterEngine.kt`.
+> Step 1 mirrors `JdbcPostRepository.findPlacePosition` (called by `CreatePostService`), step 2 mirrors `shared/distance/src/commonMain/kotlin/id/nearyou/distance/JitterEngine.kt`.
 
 ```
 JITTER_SECRET = secret from GCP Secret Manager (256-bit random, long-lived)
+
+-- 1. A known place keeps its shown position.
+place = oldest stored post of the author (created_at, id; deleted and hidden posts included)
+        whose display_location is at most 750 m from the new post's position
+if place: display_location = place.display_location
+
+-- 2. A new place gets a shift.
 jitter_seed = HMAC-SHA256(key=JITTER_SECRET, message=post_id.bytes)
 
 bearing_radians = (bytes_to_uint32(jitter_seed[0..4]) / 2^32) * 2π
-distance_meters = (bytes_to_uint32(jitter_seed[4..8]) / 2^32) * 500
+distance_meters = 50 + (bytes_to_uint32(jitter_seed[4..8]) / 2^32) * 450
 
 display_location = offset_by_bearing(actual_location, bearing_radians, distance_meters)
 ```
 
-**Properties**: deterministic per `post_id` (same post always fuzzes to the same point — no averaging attack). Non-reversible without `JITTER_SECRET`. Uniform bearing 0-2π, uniform distance 0-500m (not fixed 500m).
+**Properties**: posts by one author from one place share one shown position (`shared-place-post-position`). A shown position is at most 750m from the position sent with the post (`actual_location`). The shift of a new place is deterministic per `post_id` and non-reversible without `JITTER_SECRET`, with uniform bearing 0-2π and uniform distance 50-500m. The lookup reads `display_location` only, has the time limit of the Nearby query (5 seconds), and a failed lookup creates no post.
 
-**Secret rotation**: long-lived. Rotate only on compromise (requires re-fuzzing the entire posts table via Cloud Run Jobs). Not scheduled.
+**Secret rotation**: long-lived. Rotate only on compromise. Not scheduled. A new secret alone changes new places only, because known places keep their shown position. A full rotation recalculates the entire posts table via Cloud Run Jobs: deleted posts included, per author from the oldest post to the newest, with both steps above. In that run step 1 looks only at posts that the run has already recalculated, never at positions from the old secret, and no post may be created while it runs.
 
 ### Query Rules (CI-lint-audited)
 
 - The Nearby radius filter and distance use a post's approximate position: `display_location` on a 0.01° grid, a cell of about 1.1 km (`nearby-approximate-post-position`).
 - Admin moderation/analytics use `actual_location`.
-- Reverse geocoding `city_name` uses `actual_location` (500m jitter could cross admin boundaries).
+- Reverse geocoding `city_name` uses `actual_location` (the shown position can be up to 750m away, across an admin boundary).
 - 5km floor + 1km rounding applied after fuzzing, on the server, before `distanceM` is sent (`:shared:distance` tests).
 - Timeline responses carry no coordinates, only the rounded distance on Nearby (`timeline-display-only-location`).
 - GIST index on both columns; storage +2x geography is negligible.
@@ -1622,7 +1629,7 @@ Hash tag `{scope:<value>}` ensures same-scope keys land on the same Redis slot (
 
 ### Layer 4: Per Area (anti local spam)
 
-Max 50 new posts per ~1.1 km **geocell** / rolling 1 h. The cell is the post's `display_location` (the HMAC-fuzzed coordinate — never `actual_location`) rounded to a 0.01° lat/lng grid (≈ 1.1 km per side at Indonesian latitudes), counted by the shared Redis-backed sliding-window rate limiter (`AreaPostDensityLimiter` → `RateLimiter.tryAcquireByKey`, key `{scope:area_post}:{cell:<lat>_<lng>}`, capacity 50, window 1 h — no PostGIS query on the hot write path). The 51st post in a cell/window (`count > 50`) is routed to manual review: a `moderation_queue` row with `trigger = 'area_spam'` written in the same transaction as the post INSERT. **Soft flag, not a reject** — the post is still created and returned `201`, stays visible (`is_auto_hidden = FALSE`), and the poster is not told (anti-probing). Applies to ALL tiers (area-keyed, not user-keyed — Premium is NOT exempt, unlike the Layer 2 daily cap). Shipped by `post-area-density-cap` (V36 enum extension); the sliding window supersedes the earlier literal "INCR + EXPIRE" fixed counter (no boundary-reset gaming).
+Max 50 new posts per ~1.1 km **geocell** / rolling 1 h. The cell is the post's `display_location` (the shown position — never `actual_location`) rounded to a 0.01° lat/lng grid (≈ 1.1 km per side at Indonesian latitudes), counted by the shared Redis-backed sliding-window rate limiter (`AreaPostDensityLimiter` → `RateLimiter.tryAcquireByKey`, key `{scope:area_post}:{cell:<lat>_<lng>}`, capacity 50, window 1 h — the count itself needs no PostGIS query). The 51st post in a cell/window (`count > 50`) is routed to manual review: a `moderation_queue` row with `trigger = 'area_spam'` written in the same transaction as the post INSERT. **Soft flag, not a reject** — the post is still created and returned `201`, stays visible (`is_auto_hidden = FALSE`), and the poster is not told (anti-probing). Applies to ALL tiers (area-keyed, not user-keyed — Premium is NOT exempt, unlike the Layer 2 daily cap). Shipped by `post-area-density-cap` (V36 enum extension); the sliding window supersedes the earlier literal "INCR + EXPIRE" fixed counter (no boundary-reset gaming).
 
 ---
 

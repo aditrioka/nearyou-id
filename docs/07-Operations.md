@@ -263,7 +263,7 @@ SELECT name, setting, unit FROM pg_settings
 | `log_min_duration_sample` | `-1` (off) | `-1` (off), or above the limit of the Nearby query |
 | `log_transaction_sample_rate` | `0` (off) | `0` |
 
-The limit of the Nearby query is 5 seconds (`QUERY_TIMEOUT_SECONDS` in `JdbcPostsTimelineRepository`).
+The limit of the Nearby query is 5 seconds (`QUERY_TIMEOUT_SECONDS` in `JdbcPostsTimelineRepository`). Creating a post runs one lookup by position with the same limit (`JdbcPostRepository.findPlacePosition`), so the same settings cover it.
 
 - **Staging:** step 1 applied and checked on 2026-12-18. Steps 2 and 3 checked on 2026-12-20. Cloud Trace held no entries at all, so production has to repeat step 2.
 - **Production:** all three steps when the project is created.

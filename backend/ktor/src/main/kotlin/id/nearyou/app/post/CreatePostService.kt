@@ -30,7 +30,8 @@ import kotlin.uuid.toJavaUuid
 
 /**
  * Post creation orchestration — length guard → coord envelope → daily cap (Free) →
- * text moderation → UUIDv7 → HMAC jitter → per-area density gate → single-INSERT
+ * text moderation → UUIDv7 → shown position (the place's own, else HMAC jitter) →
+ * per-area density gate → single-INSERT
  * (+ optional moderation_queue row in same transaction on Verdict.Flag and/or the
  * Layer 4 area-density `area_spam` soft flag).
  *
@@ -134,8 +135,16 @@ class CreatePostService(
         val kotlinUuid = UuidV7.next(random = idRandom)
         val postId = kotlinUuid.toJavaUuid()
 
-        // 5. Fuzz the coordinate deterministically — docs/05 § Coordinate Fuzzing.
-        val display = JitterEngine.offsetByBearing(LatLng(latitude, longitude), kotlinUuid, jitterSecret)
+        // 5. Shown position — docs/05 § Jitter Generation. A place that the author posted from before keeps its
+        //    shown position; a new place gets a deterministic shift. Its own read, so no transaction waits for the
+        //    density gate's Redis call. If it fails, no post is created.
+        val place =
+            withContext(dbDispatcher) {
+                dataSource.connection.use { posts.findPlacePosition(it, authorId, latitude, longitude, PLACE_RADIUS_METERS) }
+            }
+        val display =
+            place?.let { LatLng(it.lat, it.lng) }
+                ?: JitterEngine.offsetByBearing(LatLng(latitude, longitude), kotlinUuid, jitterSecret)
 
         // 5.5. Per-area density gate — docs/05 § Layer 4 (post-area-density-cap).
         //    AFTER the moderator Reject short-circuit (a rejected, never-created post
@@ -251,6 +260,10 @@ class CreatePostService(
         const val LAT_MAX: Double = 6.5
         const val LNG_MIN: Double = 94.0
         const val LNG_MAX: Double = 142.0
+
+        // A new shift is at most 500 m, so a post within 250 m of a post that got a new shift always finds a shown
+        // position (openspec/specs/coordinate-jitter).
+        const val PLACE_RADIUS_METERS: Double = 750.0
     }
 }
 

@@ -46,6 +46,43 @@ class JdbcPostRepository : PostRepository {
         return row.id
     }
 
+    // Oldest first, so later posts never change the answer. The comparison uses display_location only.
+    // ponytail: the cost grows with all posts around the position, not with the author's. If a spot gets very busy,
+    // add an index on author_id that includes deleted rows (posts_author_idx leaves them out).
+    @AllowRawPostsRead(
+        "place lookup: scoped to author_id = :uid (the caller's own posts); deleted and hidden posts count, and " +
+            "visible_posts leaves them out. Nothing is returned to the client",
+    )
+    @AllowMissingBlockJoin(
+        "place lookup: scoped to author_id = :uid (the caller's own posts); block exclusion is meaningless on one's own content",
+    )
+    override fun findPlacePosition(
+        conn: Connection,
+        authorId: UUID,
+        lat: Double,
+        lng: Double,
+        withinMeters: Double,
+    ): ShownPosition? =
+        conn.prepareStatement(
+            """
+            SELECT ST_Y(display_location::geometry) AS lat, ST_X(display_location::geometry) AS lng
+              FROM posts
+             WHERE author_id = ?
+               AND ST_DWithin(display_location, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?)
+             ORDER BY created_at, id
+             LIMIT 1
+            """.trimIndent(),
+        ).use { ps ->
+            ps.queryTimeout = QUERY_TIMEOUT_SECONDS
+            ps.setObject(1, authorId)
+            ps.setDouble(2, lng)
+            ps.setDouble(3, lat)
+            ps.setDouble(4, withinMeters)
+            ps.executeQuery().use { rs ->
+                if (rs.next()) ShownPosition(lat = rs.getDouble("lat"), lng = rs.getDouble("lng")) else null
+            }
+        }
+
     // The edit `FOR UPDATE` read is scoped to the caller's OWN post
     // (author_id = :uid) — a self-content read. RawFromPostsRule: the author editing
     // their own post legitimately reads raw `posts` (shadow-ban filtering would hide

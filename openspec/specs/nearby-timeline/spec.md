@@ -551,7 +551,7 @@ Nearby SHALL use an approximate position for every post: its `display_location` 
 
 ### Requirement: The Nearby query has a time limit
 
-The database driver SHALL stop the Nearby query after 5 seconds. The limit SHALL apply to this query only.
+The database driver SHALL stop the Nearby query after 5 seconds. The limit SHALL be set on the statement, not on the connection or the pool.
 
 - A stopped query SHALL give the normal server error: HTTP 500 with `error.code = "internal_error"`.
 - Neither that response nor the error log SHALL contain the caller's position.

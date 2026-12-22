@@ -313,7 +313,7 @@ Semua masuk GCP Secret Manager dengan namespace `prod-*` dan `staging-*`. **Sing
 - [ ] **JITTER_SECRET** (prod) - 256-bit random
   - Command: `openssl rand -base64 32`
   - Slot: `prod-jitter-secret`
-  - ⚠️ Long-lived by design, rotation = re-fuzz semua posts
+  - ⚠️ Long-lived by design, rotation = re-fuzz semua posts, per author dari post terlama (`05-Implementation.md` § Jitter Generation)
 - [x] **JITTER_SECRET** (staging) - slot `staging-jitter-secret` v1, wired as `JITTER_SECRET`
 - [~] **age keypair** untuk backup encryption (staging done 2026-12-15, salinan private key sudah di password manager; prod belum)
   - Dibuat otomatis oleh `dev/scripts/provision-backup-staging.sh`, langsung ke slot `staging-backup-age-private-key` (tidak pernah ke disk)

@@ -19,8 +19,8 @@ echo "SUPABASE_JWT_SECRET=$(openssl rand -base64 32)" >> .env
 
 The keypair script also emits `INVITE_CODE_SECRET` + `JITTER_SECRET` — the two
 32-byte HMAC keys used at signup (`users.invite_code_prefix`) and at post
-creation (`posts.display_location` via deterministic HMAC jitter per
-`docs/05-Implementation.md § Coordinate Fuzzing`). No separate steps needed.
+creation (`posts.display_location` of a new place via deterministic HMAC jitter per
+`docs/05-Implementation.md § Jitter Generation`). No separate steps needed.
 
 ## Day-to-day
 
@@ -89,8 +89,9 @@ cd dev && docker compose down -v           # nuke postgres data too
   `{ content, latitude, longitude }` — content ≤ 280 Unicode code points,
   coords inside the Indonesia envelope (`-11..6.5` lat, `94..142` lng). Happy
   path writes both `actual_location` and `display_location` in one INSERT via
-  `ST_SetSRID(ST_MakePoint(lng, lat), 4326)::geography`; display is
-  deterministically fuzzed via HMAC-SHA256(JITTER_SECRET, post_id). Business
+  `ST_SetSRID(ST_MakePoint(lng, lat), 4326)::geography`; display is the
+  author's oldest `display_location` within 750 m, else a deterministic shift
+  via HMAC-SHA256(JITTER_SECRET, post_id). Business
   reads go through the `visible_posts` view (the Detekt rule
   `RawFromPostsRule` flags raw `FROM posts` in main sources).
 
