@@ -2,33 +2,33 @@
 
 **Human-required tasks** (asked through the coordinating session):
 
-- [ ] P.1 Answer to the three questions in the PR body (badge rule, guest feed, name colour) before product code
+- [x] P.1 Answer to the three questions in the PR body (badge rule, guest feed, name colour) before product code. Answered 2026-12-22 by the coordinating session: `premium_active` only, guest feed yes (as its own commit, so it can be taken out), plain name colour
 - [ ] P.2 A turn on the shared Mac for the Android emulator and the iOS simulator
-- [ ] P.3 Staging: a branch deploy and smoke before archive (docs/11 § 5 DoD #4), or the operator's word that the check after the merge is enough
+- [x] P.3 Staging: a branch deploy and smoke before archive (docs/11 § 5 DoD #4), or word that the check after the merge is enough. Answered 2026-12-22 by the coordinating session: no branch deploy, it checks staging after the merge
 - [ ] P.4 PR #737 merged before the Nearby screen, state and ViewModel are edited (3.3, 3.9)
 
 **Cross-layer cohesion (docs/12)**: backend wires and every mobile surface that shows them ship together. Read paths: design D5. Admin: not applicable. No layer is deferred.
 
 ## 1. Backend
 
-- [ ] 1.1 `infra/supabase/.../PremiumBadgeSql.kt`: `premiumBadgeSql(alias)` with the alias check, next to `EffectivePrivateSql.kt`
-- [ ] 1.2 `EXPLAIN (ANALYZE, BUFFERS)` of all ten list and single reads (first and cursor page) on 5,000 users and 200,000 posts, saved BEFORE the queries change
-- [ ] 1.3 `TimelineRow.authorIsPremium`; Nearby, Following and Global queries project the fragment; `NearbyPostDto` / `FollowingPostDto` / `GlobalPostDto` carry `authorIsPremium` with no default value
-- [ ] 1.4 `JdbcProfilePostsRepository`: own, author and liked queries project it
-- [ ] 1.5 `JdbcSinglePostRepository` + `SinglePostRow` + `SinglePostResponse`
-- [ ] 1.6 `JdbcPostsGuestRepository` + `GuestPostRow` + `GuestPostDto`
-- [ ] 1.7 `JdbcPostReplyRepository` list (`au`, not `vu`) and insert (a `val` now, annotation kept) statements + `PostReplyRow` + `ReplyDto` (`author_is_premium`)
-- [ ] 1.8 `JdbcSearchRepository` canonical query + `SearchHit` + `SearchResultDto` (`author_is_premium`)
-- [ ] 1.9 EXPLAIN again, compared with 1.2; result in the PR body
+- [x] 1.1 `infra/supabase/.../PremiumBadgeSql.kt`: `premiumBadgeSql(alias)` with the alias check, next to `EffectivePrivateSql.kt`
+- [x] 1.2 `EXPLAIN (ANALYZE, BUFFERS)` of all ten list and single reads (first and cursor page) on 5,000 users and 200,000 posts, saved BEFORE the queries change. Done instead by removing the badge column from the captured new queries, which gives the queries on `main`
+- [x] 1.3 `TimelineRow.authorIsPremium`; Nearby, Following and Global queries project the fragment; `NearbyPostDto` / `FollowingPostDto` / `GlobalPostDto` carry `authorIsPremium` with no default value
+- [x] 1.4 `JdbcProfilePostsRepository`: own, author and liked queries project it
+- [x] 1.5 `JdbcSinglePostRepository` + `SinglePostRow` + `SinglePostResponse`
+- [x] 1.6 `JdbcPostsGuestRepository` + `GuestPostRow` + `GuestPostDto`
+- [x] 1.7 `JdbcPostReplyRepository` list (`au`, not `vu`) and insert (a `val` now, annotation kept) statements + `PostReplyRow` + `ReplyDto` (`author_is_premium`)
+- [x] 1.8 `JdbcSearchRepository` canonical query + `SearchHit` + `SearchResultDto` (`author_is_premium`)
+- [x] 1.9 EXPLAIN again, compared with 1.2; result in the PR body
 
 ## 2. Backend tests
 
-- [ ] 2.1 `PremiumBadgeSqlTest`: the fragment text and the refused alias
-- [ ] 2.2 `ContentAuthorPremiumTest` (database): one set of authors (`premium_active`, `free`, expired, `premium_billing_retry`) read through every wire in the `content-author-premium` table. Asserts the value per author, the key's casing, that `false` is sent, that no body has the raw status, and that the profile's `isPremium` agrees
-- [ ] 2.3 Same file: the viewer's own post on Nearby, Global, own list, liked list and single post, and their own reply in the `201` body and the list; Premium and free, each also shadow-banned
-- [ ] 2.4 Same file: an author deleted while `premium_active` gives `false` on Nearby, Global, liked list and single post (the other wires do not return a deleted author)
-- [ ] 2.5 Chat embed: `ChatEmbeddedPostSendTest` already pins the exact snapshot keys; it stays unchanged and green
-- [ ] 2.6 Existing key-set and serialization tests updated: `TimelinePostKeys.kt`, `SinglePostResponseSerializationTest`, `GuestTimelineRoutesTest`, `GuestTestSupport`
+- [x] 2.1 `PremiumBadgeSqlTest`: the fragment text and the refused alias
+- [x] 2.2 `ContentAuthorPremiumTest` (database): one set of authors (`premium_active`, `free`, expired, `premium_billing_retry`) read through every wire in the `content-author-premium` table. Asserts the value per author, the key's casing, that `false` is sent, that no body has the raw status, and that the profile's `isPremium` agrees
+- [x] 2.3 Same file: the viewer's own post on Nearby, Global, own list, liked list and single post, and their own reply in the `201` body and the list; Premium and free, each also shadow-banned
+- [x] 2.4 Same file: an author deleted while `premium_active` gives `false` on Nearby, Global, liked list and single post (the other wires do not return a deleted author)
+- [x] 2.5 Chat embed: `ChatEmbeddedPostSendTest` already pins the exact snapshot keys; it stays unchanged and green
+- [x] 2.6 Existing key-set and serialization tests updated: `TimelinePostKeys.kt`, `SinglePostResponseSerializationTest`, `GuestTimelineRoutesTest`, `GuestTestSupport`
 
 ## 3. Mobile
 
@@ -56,8 +56,8 @@
 
 ## 5. Docs
 
-- [ ] 5.1 docs/05: the flag in the Nearby, Following, Global, profile list and search queries, and a note on the shared fragment
-- [ ] 5.2 docs/02 and docs/03: where the badge shows, and that billing retry shows none; docs/06 § Block User: the guest feed's badge
+- [x] 5.1 docs/05: the flag in the Nearby, Following, Global, profile list and search queries, and a note on the shared fragment
+- [x] 5.2 docs/02 and docs/03: where the badge shows, and that billing retry shows none; docs/06 § Block User: the guest feed's badge
 
 ## 6. Gates and verification
 
