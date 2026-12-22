@@ -50,7 +50,7 @@ The client ticks every own message with `createdAt <= partner_read_through`. Com
 
 The value is formatted exactly like a message row's `created_at`, so the two compare equal. It covers redacted messages too: it is only a time bound.
 
-The query uses an existing index, `chat_messages_conv_idx (conversation_id, created_at DESC)` or `chat_messages_sender_idx (sender_id, created_at DESC)` at the planner's choice: a backward scan from the bound that stops at the first own message. No new index. An EXPLAIN test pins that it never plans a sequential scan of `chat_messages`. Its canonical shape, for docs/05 § "Unread Count + Mark-Read":
+The query uses an existing index, `chat_messages_conv_idx (conversation_id, created_at DESC)` or `chat_messages_sender_idx (sender_id, created_at DESC)` at the planner's choice: a backward scan from the bound that stops at the first own message. No new index. An EXPLAIN test pins that it never plans a sequential scan of `chat_messages`. Its canonical shape, for docs/05 § "Read receipts":
 
 ```sql
 SELECT m.created_at
@@ -72,7 +72,7 @@ SELECT m.created_at
  LIMIT 1;
 ```
 
-The caller's own switch is an own-row read of raw `users`, so a shadow-banned caller still gets their value. It carries the same lint annotation as `HideDistanceRepository.SQL_SELECT`.
+The caller's own switch is an own-row read of raw `users`, so a shadow-banned caller still gets their value. A SQL comment says so; it needs no lint annotation, because `RawFromPostsRule` matches only `posts`.
 
 ### D3. Who sees it
 
@@ -167,6 +167,7 @@ The per-event decode and the merge are a pure function over the two raw payload 
 - A first-page load (initial, resync, pull-to-refresh) that has no value clears it to null, so a switch turned off clears the ticks. A load that has a value raises it to the later of the two values. The server value never moves backwards, so a refresh that was in flight while a live event arrived cannot take back a newer tick.
 - A `read_receipt` event raises it to the larger of the two values, and only when `readerId` is the other person. Your own event, and any event that arrives before the viewer id is known, are ignored. Its `read_through` refers to the other person's messages, so applying it to your own would tick the wrong bubbles.
 - A first-page load without a value does not clear a value that a live event set after that load's request started. Without this, a refresh answered just before the other person's first read would remove the tick that event had just shown.
+- A block from the thread menu clears it at once. The server shares nothing across a block, so the next load agrees.
 - Older-page loads do not touch it.
 
 The value is folded into the rows (`ChatMessageRow.isRead`) by a pure function. So the pinned `combine(_historyOutcome, initialLoad, _rows)` signature of `mobile-chat` § "ChatThreadScreen renders the 1:1 thread" stays as it is.

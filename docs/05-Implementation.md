@@ -1324,7 +1324,7 @@ The same sender filter and order as the message list, so the line is always the 
 
 `conversation_participants.last_read_at` (V15) is the caller's read cursor for the unread badge. It is never serialized for the partner. Read receipts use a second cursor, `receipt_read_at` (V51, § Read receipts). The caller's own values of both are part of their account data export (`06-Security-Privacy.md` § Data Export Scope Matrix).
 
-**Mark read**: `PATCH /api/v1/chat/:conversation_id/read` returns `204`. An unknown conversation and a non-active participant both get the same bodiless `404`. The route is not rate-limited. Each call locks and writes the caller's own participant row (a primary-key update, no fan-out), even when nothing is unread. `receipt_read_at` moves with `last_read_at` only while the caller's switch is on and no block exists in either direction with the other participant (left or not):
+**Mark read**: `PATCH /api/v1/chat/:conversation_id/read` returns `204`. An unknown conversation and a non-active participant both get the same bodiless `404`. The route is not rate-limited. Each call locks and writes the caller's own participant row (a primary-key update; its only fan-out is the `read_receipt` publish in § Read receipts), even when nothing is unread. `receipt_read_at` moves with `last_read_at` only while the caller's switch is on and no block exists in either direction with the other participant (left or not):
 
 ```sql
 UPDATE conversation_participants cp

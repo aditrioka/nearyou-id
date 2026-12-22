@@ -161,7 +161,7 @@ private class ReadReceiptsServer(
         )
 }
 
-/** The default binding: a failed seed, so the row stays disabled and off. */
+/** The default binding: a failed seed, so the row stays disabled and draws no switch. */
 private object UnseededReadReceipts : ReadReceiptsRepository {
     override suspend fun load(): Boolean? = null
 
@@ -393,9 +393,10 @@ class SettingsScreenTest {
     fun switchRows_areOneLabelledToggleNodeEach() {
         // A toggle row is a single a11y stop: the row carries Role.Switch + the on/off state together with
         // its title, instead of a labelled row plus a separate unlabelled "Off, switch" node.
-        installKoin()
+        installKoin(readReceipts = ReadReceiptsServer(stored = false).repository)
         runComposeUiTest {
             settingsWithThemeColors()
+            awaitSeeded() // "Tanda dibaca" draws its switch only once seeded
             onAllNodes(isToggleable()).assertCountEquals(4)
             val switchRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
             for (title in listOf(PRIVATE_PROFILE, HIDE_DISTANCE, CHAT_PREVIEW, READ_RECEIPTS)) {
@@ -1288,14 +1289,16 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun readReceipts_aFailedSeedLeavesTheSwitchDisabled() {
+    fun readReceipts_aFailedSeedLeavesTheRowDisabledWithoutASwitch() {
         val server = ReadReceiptsServer(getStatus = HttpStatusCode.InternalServerError)
         installKoin(readReceipts = server.repository)
         runComposeUiTest {
             openSettings()
             waitUntil(timeoutMillis = 5_000) { server.gets == 1 }
             waitForIdle()
-            readReceiptsRow().performScrollTo().assertIsNotEnabled().assertIsOff().performClick()
+            // No switch, so no assumed on or off for a setting that is on by default (design D8).
+            onAllNodes(isToggleable() and hasText(READ_RECEIPTS, substring = true)).assertCountEquals(0)
+            onNodeWithText(READ_RECEIPTS).performScrollTo().assertIsNotEnabled().performClick()
             waitForIdle()
             assertEquals(emptyList(), server.patchBodies)
         }

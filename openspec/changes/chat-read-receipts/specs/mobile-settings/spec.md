@@ -115,7 +115,7 @@ The PRIVASI section SHALL render a Material 3 `Switch` row placed right after "T
 
 It SHALL be available to every tier, with no Premium gate and no upsell.
 
-**Seed.** The row is seeded on screen open by `GET /api/v1/user/read-receipts`. Until that read succeeds, the switch SHALL be disabled, and a tap SHALL send no request. A failed seed leaves it disabled until the screen is opened again; it never shows an assumed value.
+**Seed.** The row is seeded on screen open by `GET /api/v1/user/read-receipts`. Until that read succeeds, the row SHALL be disabled and SHALL draw no switch, so it never shows an assumed on or off, and a tap SHALL send no request. A failed seed leaves it that way until the screen is opened again.
 
 **Toggle.** Once seeded, toggling SHALL send exactly one `PATCH /api/v1/user/read-receipts` with `{"readReceipts": <new value>}` and show the new value at once. While that write is in flight, further taps SHALL be ignored. A failed write (any non-200 or a transport failure) SHALL restore the previous value and show `stringResource(Res.string.settings_read_receipts_error)` in a snackbar.
 
@@ -139,11 +139,11 @@ It SHALL be available to every tier, with no Premium gate and no upsell.
 - **WHEN** the switch is toggled
 - **THEN** the switch returns to on AND the snackbar shows the `settings_read_receipts_error` text
 
-#### Scenario: A failed seed leaves the switch disabled
+#### Scenario: A failed seed leaves the row disabled without a switch
 
 - **GIVEN** a MockEngine answering the GET with `500`
 - **WHEN** `SettingsScreen` is composed and the row is tapped
-- **THEN** the switch is disabled AND no `PATCH /api/v1/user/read-receipts` is recorded
+- **THEN** the row is disabled AND it draws no switch (no on or off state) AND no `PATCH /api/v1/user/read-receipts` is recorded
 
 #### Scenario: A Free caller can change it
 

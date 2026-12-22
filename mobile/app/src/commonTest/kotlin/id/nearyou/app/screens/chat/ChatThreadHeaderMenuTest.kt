@@ -237,6 +237,34 @@ class ChatThreadHeaderMenuTest {
             viewModel.tearDown()
         }
 
+    // chat-read-receipts: the server shares no read state across a block, so the ticks go with the block.
+    @Test
+    fun aBlockFromTheMenuClearsTheTicksAtOnce() =
+        test {
+            val flow =
+                FakeChatFlow(
+                    historyOutcomes =
+                        listOf(
+                            ChatThreadOutcome.Loaded(
+                                listOf(message(sender = VIEWER)),
+                                null,
+                                partnerReadThrough = "2026-06-01T10:00:00Z",
+                            ),
+                        ),
+                    partnerOutcomes = listOf(partner()),
+                )
+            val viewModel = vm(flow, FakeBlockSubmitter(BlockOutcome.Blocked))
+            advanceUntilIdle()
+            assertEquals(listOf(MSG), viewModel.rows.value.filter { it.isRead }.map { it.id }, "ticked before the block")
+            val loads = flow.loadHistoryCount
+
+            viewModel.onBlockConfirmed()
+            advanceUntilIdle()
+            assertEquals(emptyList(), viewModel.rows.value.filter { it.isRead }.map { it.id })
+            assertEquals(loads, flow.loadHistoryCount, "cleared without another history load")
+            viewModel.tearDown()
+        }
+
     @Test
     fun aReadAfterTheBlockNeverBringsTheCityBack() =
         test {

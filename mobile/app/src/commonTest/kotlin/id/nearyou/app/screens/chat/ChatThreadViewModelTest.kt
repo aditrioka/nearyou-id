@@ -827,6 +827,33 @@ class ChatThreadViewModelTest {
             viewModel.tearDown()
         }
 
+    // The trailing call was queued while shown; when the in-flight call returns after the thread came back, it must
+    // not run ahead of the resume's first-page load (the server marks everything up to its NOW()).
+    @Test
+    fun aTrailingMarkQueuedBeforeTheThreadWasHiddenWaitsForTheResumeLoad() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val gate = CompletableDeferred<Unit>()
+            val flow = FakeChatFlow(listOf(ChatThreadOutcome.Loaded(listOf(dto("m1")), null)), markReadGate = gate)
+            val viewModel = vm(flow, sub).shown()
+            advanceUntilIdle()
+            assertEquals(1, flow.markReadConversationIds.size, "the initial mark is in flight")
+            sub.emit(inbound(MSG_ID)) // shown: queues the trailing call
+            advanceUntilIdle()
+            viewModel.onScreenHidden()
+            sub.emit(inbound(SERVER_MSG, createdAt = "2026-06-01T11:01:00Z")) // hidden: the pending flag
+            val resumeLoad = CompletableDeferred<Unit>()
+            flow.historyGate = resumeLoad
+            viewModel.onScreenShown()
+            gate.complete(Unit) // the in-flight call returns before the resume's load does
+            advanceUntilIdle()
+            assertEquals(1, flow.markReadConversationIds.size, "nothing marks ahead of the resume's load")
+            resumeLoad.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(2, flow.markReadConversationIds.size, "exactly one mark follows that load")
+            viewModel.tearDown()
+        }
+
     @Test
     fun aReceiptEventWhileHiddenSetsNoPendingMark() =
         test {

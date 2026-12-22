@@ -39,7 +39,7 @@ A trigger SHALL call `markRead` only while the thread is shown. Mark-read moves 
 
 The thread counts as shown between a lifecycle `ON_RESUME` that `ChatThreadScreen` forwards and the next `ON_PAUSE`. Leaving composition also ends it: another root-stack entry pushed on top, or the thread popped. Coming back into composition while the lifecycle is resumed counts as a resume, because `LifecycleEventEffect` delivers `ON_RESUME` when it starts observing a resumed lifecycle. It starts as not shown.
 
-While the thread is not shown, a trigger SHALL NOT call `markRead`, not even as the trailing call of one in flight. It SHALL set one pending flag instead. On the next `ON_RESUME` with the flag set:
+While the thread is not shown, a trigger SHALL NOT call `markRead`, not even as the trailing call of one in flight. It SHALL set one pending flag instead. A trailing call that was queued while the thread was shown SHALL also become the pending flag when the thread stops being shown, so it never runs on the next resume ahead of that resume's first-page load. On the next `ON_RESUME` with the flag set:
 - if the thread has never been shown before (the initial load finished before the first resume), it SHALL call `markRead` once, because nothing was hidden in between;
 - otherwise it SHALL first load the first page (the same load as a resubscribe resync) and mark read only from that load's `Loaded` outcome, as every first-page load does. If a first-page load is already in flight, it SHALL let that load do it rather than start a second one.
 
@@ -108,6 +108,12 @@ Calls SHALL be conflated: while one is in flight, further triggers collapse into
 - **WHEN** the screen reports `ON_RESUME`
 - **THEN** a first-page load runs before any `markRead` call AND M2 and M3 are in the rows when the one `markRead` call is made
 
+#### Scenario: A trailing mark queued before the thread was hidden waits for the resume's load
+
+- **GIVEN** a shown thread with a `markRead` call in flight, a partner inbound that queued the trailing call, then `ON_PAUSE` and another partner inbound
+- **WHEN** the screen reports `ON_RESUME` and the in-flight call returns before the resume's first-page load does
+- **THEN** no `markRead` call is made before that load's `Loaded` outcome AND exactly one follows it
+
 #### Scenario: A failed load on resume keeps the pending mark
 
 - **GIVEN** a thread with the pending flag set after it had been shown
@@ -137,6 +143,7 @@ Calls SHALL be conflated: while one is in flight, further triggers collapse into
 
 `ChatThreadViewModel` SHALL hold the partner read-through as an `Instant?`:
 - every first-page history load that yields `ChatThreadOutcome.Loaded` (the initial load, a resubscribe resync, a pull-to-refresh) SHALL set it from the response. An absent `partner_read_through` clears it to null, for example after a switch was turned off, unless a read-receipt event was applied after that load's request started; then the held value stays. A present value raises it to the later of the held value and the response. The server value never moves backwards, so a response that was in flight while a live event arrived cannot take back a newer tick;
+- a block from the thread menu that the server confirms (`BlockOutcome.Blocked`) SHALL clear it to null at once. The server shares no read state across a block, so the next load agrees;
 - an older-page load SHALL NOT change it.
 
 A pure function SHALL fold the value into the rows: `ChatMessageRow.isRead` is true only for a row that meets all of these:
@@ -179,6 +186,12 @@ A row with `isRead` SHALL draw `painterResource(Res.drawable.ic_done_all)` right
 - **GIVEN** a thread with no held read-through, a pull-to-refresh in flight, and then a live event that sets T1
 - **WHEN** that refresh returns a first page without `partner_read_through`
 - **THEN** the held value stays T1
+
+#### Scenario: A block from the thread menu clears the ticks at once
+
+- **GIVEN** a thread with ticked own messages
+- **WHEN** the viewer blocks the partner from the thread menu and the block succeeds
+- **THEN** no row shows a receipt icon, before any further history load
 
 #### Scenario: An older page keeps the value
 

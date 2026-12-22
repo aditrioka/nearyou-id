@@ -442,10 +442,10 @@ open class ChatRepository(
      * realtime). Upgrade path: take the newest rendered message id and bound by its `created_at`.
      *
      * ponytail: every call writes a new row version, even when nothing is unread (not rate-limited, by spec). The
-     * blast radius is the caller's own row (a primary-key HOT update; both cursors are unindexed). The extra read and
-     * the publish run only when the shared cursor moved, and a publish needs a partner message past the old cursor,
-     * so publishes never outnumber the partner's sends. If a client ever loops it, skip the write when no partner
-     * message is newer than `last_read_at`.
+     * blast radius is the caller's own row (a primary-key HOT update; both cursors are unindexed). The extra read runs
+     * whenever the shared cursor moved, which `NOW()` makes nearly every call while the switch is on and no block exists.
+     * A publish needs a partner message past the old cursor, so publishes never outnumber the partner's sends. If a
+     * client ever loops it, skip the write when no partner message is newer than `last_read_at`.
      */
     fun markRead(
         conversationId: UUID,
@@ -1215,7 +1215,7 @@ open class ChatRepository(
                          OR (b.blocker_id = p.user_id AND b.blocked_id = ?))
         """
 
-        /** design D2, canonical in docs/05 § "Unread Count + Mark-Read". Index: a backward scan from the bound. */
+        /** design D2, canonical in docs/05 § "Read receipts". Index: a backward scan from the bound. */
         const val SQL_PARTNER_READ_THROUGH = """
             SELECT m.created_at
               FROM conversation_participants p

@@ -260,7 +260,7 @@ class DataExportArchiveService {
         |                               Pesan yang dihapus moderator: kolom content kosong
         |                               dan redacted = true.
         |  - chat_read_state.csv      : kapan terakhir kali kamu membaca tiap percakapan
-        |                               (last_read_at), dan sampai kapan bacaanmu ditunjukkan
+        |                               (last_read_at), dan sampai kapan bacaanmu dibagikan
         |                               ke lawan chat sebagai tanda dibaca (receipt_read_at).
         |                               Kosong = belum pernah tercatat. Status baca
         |                               lawan chat tidak disertakan.

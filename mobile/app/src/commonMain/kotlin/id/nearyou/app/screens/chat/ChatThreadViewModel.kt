@@ -393,6 +393,10 @@ class ChatThreadViewModel(
                 if (outcome == BlockOutcome.Blocked) {
                     _sendOutcome.value = SendOutcome.Blocked
                     _chrome.update { it.copy(header = it.header.copy(city = null), reportOnly = true) }
+                    // The server shares no read state across a block, so the ticks go now, not at the next load.
+                    // ponytail: a first-page load already in flight may bring them back until the next load.
+                    partnerReadThrough = null
+                    recompute()
                     readPartner()
                 }
                 _chrome.update { it.copy(menuMessage = threadBlockMessage(outcome)) }
@@ -435,6 +439,12 @@ class ChatThreadViewModel(
     /** The screen left the screen: its lifecycle `ON_PAUSE`, or it left composition (a screen pushed on top, popped). */
     fun onScreenHidden() {
         shown = false
+        // A trailing call queued while shown becomes the pending flag, so the next show loads the first page before it
+        // marks (it must not fire on resume ahead of that load).
+        if (markReadPending) {
+            markReadPending = false
+            markReadWanted = true
+        }
     }
 
     /** Clears the one-shot [ThreadChrome.menuMessage] after the snackbar showed it. */
@@ -560,8 +570,8 @@ class ChatThreadViewModel(
 
     /**
      * `PATCH …/read` for this conversation (design D3), conflated: while one is in flight, further triggers set
-     * [markReadPending] and the loop issues exactly one trailing call, and only while the thread is still shown (a
-     * trailing call the thread left before becomes the pending flag). The network leg is a must-complete write
+     * [markReadPending] and the loop issues exactly one trailing call ([onScreenHidden] turns a queued one into the
+     * pending flag, so it waits for the next show's first-page load). The network leg is a must-complete write
      * (docs/11 §2.2), so leaving the thread right after the load still lands it. A failure is silent (the repository
      * logs the status); the next load or partner message retries.
      */
@@ -577,11 +587,7 @@ class ChatThreadViewModel(
                 do {
                     markReadPending = false
                     withContext(NonCancellable) { flow.markRead(conversationId) }
-                } while (markReadPending && shown)
-                if (markReadPending) {
-                    markReadPending = false
-                    markReadWanted = true
-                }
+                } while (markReadPending) // only set while shown; onScreenHidden turns it into the pending flag
             } finally {
                 markReadInFlight = false
             }

@@ -447,13 +447,13 @@ fun SettingsScreen(
                 onSwitchChange = { newValue -> viewModel.onChatPreviewToggle(newValue) },
             )
             // "Tanda dibaca" is BACKED (chat-read-receipts): every tier, PATCH /api/v1/user/read-receipts.
-            // Disabled until the seed GET succeeds; the VM reverts on a failed PATCH.
+            // Disabled and without a switch until the seed GET succeeds (no assumed on/off); the VM reverts a failed PATCH.
             SettingsRow(
                 icon = Res.drawable.ic_done_all,
                 title = stringResource(Res.string.settings_row_read_receipts),
                 subtitle = stringResource(Res.string.settings_row_read_receipts_sub),
                 onClick = { viewModel.onReadReceiptsToggle(!readReceiptsChecked) },
-                trailing = SettingsRowTrailing.SwitchControl,
+                trailing = if (readReceiptsSeeded) SettingsRowTrailing.SwitchControl else SettingsRowTrailing.None,
                 switchChecked = readReceiptsChecked,
                 onSwitchChange = { newValue -> viewModel.onReadReceiptsToggle(newValue) },
                 enabled = readReceiptsSeeded,
