@@ -289,6 +289,7 @@ class ContentAuthorPremiumTest : StringSpec({
                             "profile" to read("/api/v1/users/$id", token)["isPremium"]?.toString(),
                         )
                 withClue("$state author") { flags shouldBe flags.mapValues { premium.toString() } }
+                replyList.flag("replies", "id", threadReplies.getValue(state), CAMEL) shouldBe null
             }
         }
     }

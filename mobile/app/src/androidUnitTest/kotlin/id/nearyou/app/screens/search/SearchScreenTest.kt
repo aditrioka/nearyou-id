@@ -439,6 +439,8 @@ class SearchScreenTest {
                     hasAnyDescendant(hasContentDescription("Akun Premium")),
                 useUnmergedTree = true,
             ).assertExists()
+            // Decorative: the initials stay out of what a screen reader gets.
+            onAllNodesWithText("DL").assertCountEquals(0)
         }
     }
 

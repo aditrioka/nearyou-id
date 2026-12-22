@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
@@ -93,7 +94,8 @@ fun EmbeddedPostCard(
                     LetterAvatar(
                         displayName = snapshot.authorDisplayName,
                         username = snapshot.authorUsername,
-                        modifier = Modifier.size(32.dp),
+                        // Decorative: a screen reader reads at most five texts of a card, and the content is one of them.
+                        modifier = Modifier.size(32.dp).clearAndSetSemantics {},
                     )
                     // Frame 5 `.meta`: the shared post identity ("@handle · <post date>", the PostCard meta row).
                     PostIdentityText(

@@ -615,7 +615,7 @@ class HomeTabHostScreenTest {
             assertEquals("44444444-4444-4444-4444-444444444444", top.conversationId)
             assertEquals("dewi.kuliner", top.partnerUsername)
             assertEquals("Dewi Lestari", top.partnerDisplayName)
-            assertEquals(false, top.partnerIsPremium)
+            assertEquals(true, top.partnerIsPremium, "the badge rides into the thread header")
             assertEquals("p1", top.pendingEmbed?.postId)
             assertEquals("GLOBAL_POST", top.pendingEmbed?.snapshot?.content)
             assertEquals(listOf(HomeRoute, top), backStack.toList(), "exactly one thread pushed above Home")

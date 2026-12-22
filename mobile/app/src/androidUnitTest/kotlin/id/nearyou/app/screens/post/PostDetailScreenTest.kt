@@ -16,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -44,6 +46,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
@@ -1362,7 +1365,7 @@ class PostDetailScreenTest {
         val fake =
             FakePostDetailFlow(
                 repliesOutcome = RepliesOutcome.Loaded(emptyList(), nextCursor = null),
-                replyOutcome = ReplyPostOutcome.Success(fakeReply(content = "NEW_REPLY")),
+                replyOutcome = ReplyPostOutcome.Success(fakeReply(content = "NEW_REPLY", authorIsPremium = true)),
             )
         installKoin(fake)
         runComposeUiTest {
@@ -1373,6 +1376,7 @@ class PostDetailScreenTest {
             onNodeWithContentDescription(CTA_REPLY).performClick()
             waitForIdle()
             onNodeWithText("NEW_REPLY").assertExists() // appended locally
+            onAllNodesWithContentDescription("Akun Premium", useUnmergedTree = true).assertCountEquals(1) // its badge too
             onNodeWithTag(POST_DETAIL_REPLY_COUNT_TAG).assertTextEquals("3") // count bumped
             // The draft is cleared (the VM's replyPosted one-shot).
             onNodeWithTag(
@@ -1704,8 +1708,30 @@ class PostDetailScreenTest {
                 val replyBadge = badges.fetchSemanticsNodes().last().boundsInRoot
                 val replyName = onNodeWithText("Premium Penjawab", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
                 assertTrue(replyBadge.center.y in replyName.top..replyName.bottom, "badge $replyBadge is on the name line $replyName")
+                assertTrue(replyBadge.left >= replyName.right, "badge $replyBadge comes after the name $replyName")
             }
         }
+    }
+
+    @Test
+    fun premiumBadge_inTheHeaderFollowsTheFreshnessRead() {
+        for (premiumNow in listOf(true, false)) {
+            installKoin(FakePostDetailFlow(), resolvedRefresh(authorIsPremium = premiumNow))
+            runComposeUiTest {
+                setContent {
+                    KoinContext { NearYouTheme { PostDetailScreen(route = route(authorIsPremium = !premiumNow), onBack = {}) } }
+                }
+                awaitFollowToggle() // the read has landed
+                onAllNodesWithContentDescription("Akun Premium", useUnmergedTree = true).assertCountEquals(if (premiumNow) 1 else 0)
+            }
+        }
+    }
+
+    /** How the text node was laid out. */
+    private fun SemanticsNode.textLayout(): TextLayoutResult {
+        val results = mutableListOf<TextLayoutResult>()
+        config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+        return results.single()
     }
 
     // NATIVE graphics: real text widths, so the name does overflow and must give way.
@@ -1752,7 +1778,15 @@ class PostDetailScreenTest {
             assertEquals(16f, header.width / density.density, absoluteTolerance = 0.5f)
             assertTrue(header.right <= toggle.left, "header badge $header ends before the toggle $toggle")
             assertEquals(14f, reply.width / density.density, absoluteTolerance = 0.5f)
-            assertTrue(reply.right < replyRow.right, "reply badge $reply leaves room for the time in $replyRow")
+            onAllNodesWithText(longName, useUnmergedTree = true).fetchSemanticsNodes().let { names ->
+                assertEquals(listOf(1, 1), names.map { it.textLayout().lineCount }, "both names stay on one line")
+            }
+            // The row's last text is the time: as wide as it needs to be, and inside the row.
+            val time = onNodeWithTag(POST_DETAIL_REPLY_PROFILE_TAG, useUnmergedTree = true).fetchSemanticsNode().children.last()
+            val wanted = time.textLayout().multiParagraph.maxIntrinsicWidth
+            assertTrue(time.size.width >= wanted, "the time is ${time.size.width} px wide and needs $wanted")
+            assertTrue(time.positionInRoot.x >= reply.right, "the time follows the badge")
+            assertTrue(time.positionInRoot.x + time.size.width <= replyRow.right, "the time ends inside $replyRow")
         }
     }
 
@@ -1761,6 +1795,7 @@ class PostDetailScreenTest {
     private fun resolvedRefresh(
         isAuthor: Boolean = false,
         followedByViewer: Boolean? = false,
+        authorIsPremium: Boolean? = null,
     ) = FakePostEditFlow(
         refreshOutcome =
             PostRefreshOutcome.Loaded(
@@ -1769,6 +1804,7 @@ class PostDetailScreenTest {
                 isAuthor = isAuthor,
                 authorUserId = AUTHOR_UUID,
                 followedByViewer = followedByViewer,
+                authorIsPremium = authorIsPremium,
             ),
     )
 
