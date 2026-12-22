@@ -103,11 +103,15 @@ This change adds no loop. The bounds are the ones a `5xx` has today:
 - Parallel requests do not share a *failed* round: Ktor's bearer plugin queues them, and each waiting request then starts its own. A screen with N parallel `GET`s sends at most 6 × N `POST`s, then stops until the user acts or the app resumes.
 - The only screen that keeps trying by itself is an open chat.
 
-**An open chat.** `ChatThreadViewModel` loops while its realtime connection is down: reload the first page, reconnect (which asks for a realtime token), pause 3 s. The pause is fixed; it does not grow. A chat whose connection is up does not loop. Two cases reach our server:
+**An open chat.** `ChatThreadViewModel` loops while its realtime connection is down: reload the first page, reconnect (which asks for a realtime token), pause. A chat whose connection is up does not loop. The pause was a fixed 3 s. Two cases reach our server, and with a fixed pause they cost:
 - A proxy answers `401` to both the history and the realtime token but lets the refresh through: two refreshes per turn, so at most about 40 a minute, under the limit of 60 a minute per IP.
 - The refresh reaches our server but its answer is useless to the app (a `400`, or a rule that rewrites our `401`): both `GET`s run three rounds of two `POST`s, so 12 per turn of about 9 to 13 s, 55 to 80 a minute. That can use up the limit for everyone behind the same IP: they keep their sessions but cannot refresh until the fault is fixed. A `5xx` already does this today.
 
-Today the first such answer signs the user out, which ends the loop, so both repeats are new. A growing pause belongs in `ChatThreadViewModel`, which another change is editing now, so it is not part of this one. STG-52 lifts this limit in the same loop: the pause doubles from 3 s to about 60 s and resets once a connection works.
+Until now the first such answer signed the user out, which ended the loop, so both repeats are new. The pause therefore doubles after every turn, from 3 s up to 60 s. In the first case the loop then costs at most 10 refreshes in the first minute and 2 a minute after that. In the second it costs at most 60 `POST`s in the first minute (48 when a turn takes 6 s or more, as it does with the retries) and about 11 a minute after that. Opening the chat also reads the partner once, which adds one refresh in the first case and 6 `POST`s in the second.
+
+A realtime message sets the pause back to 3 s. It is the only proof of a working connection that the loop can see: `subscribe` returns before the server confirms the join, and supabase-kt repairs a dropped socket itself without ending the flow. A quiet connection that works never comes back to the pause. If its first message in a long time cannot be read, the reconnect after it can still wait the grown pause; the history reload then brings that message.
+
+The price: after a long fault an open chat can take up to 60 s to go live again. Sending and pull-to-refresh work during that time, and opening the chat again starts at 3 s.
 
 If these `POST`s reach our server, its per-minute limit answers `429`, which keeps the session.
 
@@ -123,7 +127,7 @@ One rare case stays, and it was worse before: the user logs out during a slow re
 
 ## Standards conformance
 
-Builds on docs/11 §2.6 (one shared `HttpClient`, single-flight refresh, session invalidation only in `auth/TokenRefresher.kt`). It reuses the existing `BackendErrorBody`. No new pattern. docs/11 §2.6 registers the refresh retry as an exception "in transit or with a `5xx`"; that wording is widened in this change. State holders and navigation are untouched.
+Builds on docs/11 §2.6 (one shared `HttpClient`, single-flight refresh, session invalidation only in `auth/TokenRefresher.kt`). It reuses the existing `BackendErrorBody`. No new pattern. docs/11 §2.6 registers the refresh retry as an exception "in transit or with a `5xx`"; that wording is widened in this change. The one state holder it touches, `ChatThreadViewModel`, keeps its shape: only the pause in its reconnect loop changes. Navigation is untouched.
 
 ## Risks / Trade-offs
 

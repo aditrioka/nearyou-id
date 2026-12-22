@@ -5,6 +5,7 @@
 - [x] 1.3 `terminalUnauthorizedGuard` in `HttpClientFactory.kt`: a `401` on the retried request that is not our server's refusal throws an `IOException` instead of ending the session, and `HttpRequestRetry` does not rerun a `GET` on that exception (design D4)
 - [x] 1.4 KDoc and comments in both files that say "any other non-success" or "rejected refresh" name the new rule
 - [x] 1.5 `TokenRefresher.performRefresh`: drop the answer when the store no longer holds the refresh token that was sent, and read a `null` once more (design D6)
+- [x] 1.6 `ChatThreadViewModel`: the pause in the reconnect loop doubles from 3 s up to 60 s and goes back to 3 s when a message arrives (design D5)
 
 ## 2. Mobile tests
 
@@ -19,6 +20,7 @@
 - [x] 2.9 `SettingsLogoutViewModelTest`: access token rejected and every refresh an HTML `403` → "Keluar" still clears the store and raises `loggedOut`, with two refresh `POST`s and exactly one clear (today one `POST` and two clears, so the test fails without the change)
 - [x] 2.10 Terminal-`401` stubs send our server's error body instead of an empty one, for the refresh and for the retried request: `NearbyTimelineRepositoryTest`, `FollowingTimelineRepositoryTest`, `GlobalTimelineRepositoryTest`, `SearchRepositoryTest` (three tests; the suggestion test also asserts that the store is empty, because `Unavailable` alone is also the network-error outcome), `UsernameRepositoryTest`, `ProfilePostsRepositoryTest`, `AppealRepositoryTest`, `AppealScreenTest`, `FollowingTimelineScreenTest`; grep `androidUnitTest`, `iosTest` and `androidInstrumentedTest` for more
 - [x] 2.11 `TokenRefresherTest`: a logout during the `POST`, then a `200` → the store stays empty; a new sign-in during the `POST`, then a refusal → the new pair is kept, no invalidation; a store that answers `null` once, at the start or after the `POST` → the rotated pair is written
+- [x] 2.12 `ChatThreadViewModelTest`, in virtual time: with every attempt failing, the pauses are 3, 6, 12, 24, 48, 60, 60 s; the attempt that delivers a message before it fails is followed by 3, 6, 12, 24 s; one history reload per attempt
 
 ## 3. Backend: pin the contract
 

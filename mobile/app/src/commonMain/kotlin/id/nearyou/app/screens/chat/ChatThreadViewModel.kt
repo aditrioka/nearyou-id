@@ -177,11 +177,16 @@ class ChatThreadViewModel(
         // recovery on a dropped/ended subscription (design D4). A realtime failure degrades to REST-only.
         viewModelScope.launch {
             var initial = true
+            var pauseMillis = resubscribeDelayMillis
             while (isActive) {
                 resyncFirstPage(initial = initial)
                 initial = false
                 try {
-                    chatRealtimeSubscriber.subscribe(parseConversationId()).collect { onRealtime(it) }
+                    chatRealtimeSubscriber.subscribe(parseConversationId()).collect {
+                        // A message is the loop's only proof that a connection works: the next pause is short again.
+                        pauseMillis = resubscribeDelayMillis
+                        onRealtime(it)
+                    }
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (_: Throwable) {
@@ -190,8 +195,10 @@ class ChatThreadViewModel(
                 }
                 // The flow ended (transport drop / completion) OR errored. Back off before the next
                 // resync + re-subscribe so a persistent failure cannot hot-loop (the thread stays usable
-                // in REST-only mode meanwhile).
-                delay(resubscribeDelayMillis)
+                // in REST-only mode meanwhile). The pause doubles: a failing turn can cost our server up to
+                // 12 refresh POSTs (mobile-chat § "Reconnect resyncs via REST …").
+                delay(pauseMillis)
+                pauseMillis = (pauseMillis * 2).coerceAtMost(RESUBSCRIBE_MAX_DELAY_MILLIS)
             }
         }
     }
@@ -517,7 +524,10 @@ class ChatThreadViewModel(
     private fun parseConversationId(): Uuid = Uuid.parse(conversationId)
 
     private companion object {
-        /** Backoff between a dropped/ended realtime subscription and the next resync + re-subscribe. */
+        /** First pause between a dropped/ended realtime subscription and the next resync + re-subscribe. */
         const val RESUBSCRIBE_DELAY_MILLIS: Long = 3000L
+
+        /** The pause doubles after every failed turn, up to this. */
+        const val RESUBSCRIBE_MAX_DELAY_MILLIS: Long = 60_000L
     }
 }
