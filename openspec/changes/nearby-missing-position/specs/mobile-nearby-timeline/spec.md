@@ -75,7 +75,7 @@ The screen SHALL render one of seven visual states, all copy via `stringResource
 - **Content** (`Loaded` with non-empty posts) → the post-card list. During a **refresh** of already-loaded content the screen SHALL continue rendering the `Content` state (the post list stays mounted) with the pull-to-refresh spinner shown over it — it MUST NOT revert to the `Loading` skeleton.
 - **Empty** (`Loaded`, empty posts, no `upsell`) → a node with `stringResource(Res.string.timeline_empty_nearby)` AND a "lihat Global" CTA labelled `stringResource(Res.string.cta_see_global)` that invokes a hoisted `onSeeGlobal` callback (wired by the tab host to select the Global tab — `NearbyTimelineScreen` remains navigation-free).
 - **Error** (`NetworkError` or retryable `Error`) → a node with `stringResource(Res.string.signin_error_network)` AND a retry control labelled `stringResource(Res.string.cta_retry)`.
-- **Position unavailable** (`PositionUnavailable`) → a node with `stringResource(Res.string.position_unavailable)` ("*Lokasi kamu belum ditemukan. Pastikan lokasi di HP kamu aktif, lalu coba lagi.*") AND a retry control labelled `stringResource(Res.string.cta_retry)` that re-fetches page 1. It SHALL NOT show `signin_error_network`.
+- **Position unavailable** (`PositionUnavailable`) → a node with `stringResource(Res.string.position_unavailable)` ("*Lokasi kamu belum ditemukan. Pastikan lokasi di HP kamu aktif, lalu coba lagi.*") AND a retry control labelled `stringResource(Res.string.cta_retry)` that re-fetches page 1, inside a scrollable container so that pull-to-refresh works from it as well. It SHALL NOT show `signin_error_network`.
 - **Rate-limit hard** (`Loaded`, empty posts, `upsell.hard = true`) → the shared `HardLimitState` list state: a node with `stringResource(Res.string.timeline_limit_hard)` (distinct from the empty-area copy) AND an "Aktifkan Premium" button (`cta_activate_premium`) that invokes the hoisted `onActivatePremium(PaywallEntry.TIMELINE_CAP)`.
 - **Rate-limit soft** (`Loaded`, non-empty posts, `upsell.soft = true`) → the post list AND, as its first item, the shared non-blocking `SoftLimitBanner`: `stringResource(Res.string.timeline_limit_soft)` AND an "Aktifkan Premium" text button (`cta_activate_premium`) that invokes the hoisted `onActivatePremium(PaywallEntry.TIMELINE_CAP)`.
 
@@ -111,6 +111,12 @@ Both read limits are Free-only: `timeline-read-rate-limit` skips both buckets fo
 - **GIVEN** a counting `FakeNearbyTimelineFlow` whose outcome is `PositionUnavailable`
 - **WHEN** the screen renders AND the `cta_retry` control is activated
 - **THEN** the rendered tree contained a node whose text matches `stringResource(Res.string.position_unavailable)` AND no node with `stringResource(Res.string.signin_error_network)` AND the first page is fetched a second time
+
+#### Scenario: Pull-to-refresh works from the missing-position state
+
+- **GIVEN** a counting `FakeNearbyTimelineFlow` whose outcome is `PositionUnavailable`
+- **WHEN** the pull-to-refresh gesture is performed
+- **THEN** the first page is fetched a second time
 
 #### Scenario: A feed from an older position says so
 

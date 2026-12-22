@@ -24,6 +24,7 @@ None.
 
 - `mobile-location`: ADD "An older system position is readable apart from a fresh one"; MODIFY "Location acquisition is bounded — no unbounded wait" (it forbids a new outcome for a missing position).
 - `mobile-nearby-timeline`: MODIFY the outcome mapping, the screen states, the projection, the permission gate, the provider binding, the load-state and the test-coverage requirements: a missing position is its own outcome and state, and a feed from an older position is marked.
+- `mobile-nearby-radius-slider`: MODIFY "On-entry tier resolution and reactive 403 backstop": its retry scenario starts from a fetch that failed before any request, which is now the missing-position state.
 - `mobile-post-creation`: MODIFY the outcome mapping, the projection, the screen states and the test coverage: a missing position is told apart from a missing permission.
 
 ## Impact

@@ -2,9 +2,9 @@
 
 ### Requirement: An older system position is readable apart from a fresh one
 
-`LocationProvider` SHALL offer `suspend fun lastKnown(): LatLng?` next to `current()`. It SHALL return the position that the operating system already holds when that position is at most **24 hours** old, and `null` otherwise: nothing held, too old, a timestamp in the future, or a failed platform read. It SHALL start no acquisition and SHALL NOT wait for a fix. Android SHALL read `FusedLocationProviderClient.lastLocation` and measure its age on the monotonic `elapsedRealtimeNanos` clock; iOS SHALL read `CLLocationManager.location` and measure its age from `timestamp`. The limit SHALL be one named constant in `LocationTuning`.
+`LocationProvider` SHALL offer `suspend fun lastKnown(): LatLng?` next to `current()`, without a default body, so that the compiler asks every provider for it. It SHALL return the position that the operating system already holds when that position is at most **24 hours** old, and `null` otherwise: nothing held, too old, a timestamp in the future, or a failed platform read. It SHALL start no acquisition and SHALL NOT wait for a fix. Android SHALL read `FusedLocationProviderClient.lastLocation` and measure its age on the monotonic `elapsedRealtimeNanos` clock; iOS SHALL read `CLLocationManager.location` and measure its age from `timestamp`. The limit SHALL be one named constant in `LocationTuning`.
 
-`current()` SHALL keep its rule: a system position past the 90-second window is never returned by it. The caching decorator SHALL pass `lastKnown()` through to the wrapped provider and SHALL NOT keep the result, so a later `current()` can never return an older position as a fresh one.
+`current()` SHALL keep its rule: a position it reads from the system's store (`lastLocation`, `CLLocationManager.location`) is not returned past the 90-second window. The caching decorator SHALL pass `lastKnown()` through to the wrapped provider and SHALL NOT keep the result, so a later `current()` does not return it from memory as a fresh one.
 
 Only the Nearby feed SHALL call `lastKnown()`. Creating a post SHALL NOT (`mobile-post-creation` § "Outcome mapping …"). The older position is under the same rule as a fresh one: it is never logged.
 
@@ -28,9 +28,9 @@ Only the Nearby feed SHALL call `lastKnown()`. Creating a post SHALL NOT (`mobil
 - **WHEN** `lastKnown()` is invoked and then `current()`
 - **THEN** `lastKnown()` returns the position AND `current()` asks the device again and throws `LocationUnavailableException`
 
-#### Scenario: Both platforms implement it and only Nearby uses it
+#### Scenario: Only Nearby uses it and no position is logged
 - **WHEN** inspecting the mobile sources with comments stripped
-- **THEN** `AndroidLocationProvider`, `IosLocationProvider` and `CachingLocationProvider` each override `lastKnown()` AND outside the providers and the interface the only caller is `NearbyTimelineRepository` AND none of these files passes a position or its timestamp to a logging call
+- **THEN** outside the providers and the interface the only caller is `NearbyTimelineRepository` AND neither it nor the providers pass a position or its timestamp to a logging call
 
 ## MODIFIED Requirements
 

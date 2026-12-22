@@ -29,7 +29,7 @@ What the user reaches after this change:
 **Goals:**
 - A missing position never looks like a network problem.
 - Nearby works with an older position, on Android and iOS, and the user knows it.
-- It stays impossible for a post to be placed at an older position.
+- No new way for a post to be placed at an older position.
 
 **Non-Goals:**
 - Shorter waiting times, a position in the background, or fine location.
@@ -45,7 +45,7 @@ This keeps the two rules apart in the type: whoever calls `current()` cannot get
 
 Two details matter:
 - `CachingLocationProvider` passes `lastKnown()` through and **does not keep the result**. If it did, the composer would get the older position from memory as a fresh one for the next 60 seconds.
-- The interface method has a default body that returns `null`. Test doubles then need no change. The decorator and both platform providers must override it, and a test checks each of them.
+- The interface method has no default body. A provider that forgot it would otherwise return `null` without a sound; now it does not compile.
 
 *Alternative: put the fallback inside `current()` on each platform.* It is the smallest diff, but posts would then be placed at an old position.
 
@@ -79,7 +79,7 @@ The mark travels as one Boolean: `NearbyTimelineOutcome.Loaded.fromLastKnownPosi
 
 `PostCreationOutcome.PositionUnavailable` is returned when the permission is granted and `current()` throws `LocationUnavailableException`. It shows the same sentence as Nearby and the existing "Coba lagi" control of the network banner. "Buka Pengaturan" would open the app's permission page, where there is nothing left to switch on.
 
-`LocationUnavailable` stays for a denied or refused permission, and for any other exception from `current()`, such as a permission taken away in that same moment.
+`LocationUnavailable` stays for a denied or refused permission, and for any other exception from `current()`.
 
 ### D6: Fresh first, then older
 
@@ -98,6 +98,7 @@ UI: no mockup frame shows an error, an empty state or a notice on Beranda (frame
 - **The reader travelled since the last position.** The feed is about the old place for up to 24 hours. → The line says so, and every refresh tries a fresh position first.
 - **`CLLocationManager().location` on a new manager may be `nil`.** The shipped 90-second check already reads it this way. → To be checked on the simulator (task 7.5); if it is `nil`, the user gets the new message instead of an older feed, never the network text.
 - **A refresh without a fresh position takes up to 12 seconds each time.** → The loaded feed stays on screen meanwhile, as today.
+- **The consent text.** It says "Lokasi hanya diambil saat kamu membuka halaman ini". That stays true: the app still reads a position only while the page is open. What is new is that the position may have been recorded by the phone up to 24 hours earlier. → The text stays as it is; the operator can decide otherwise.
 - **An older position leaks into a post.** → `current()` is unchanged, the decorator does not keep the older one, and a test runs a submit against a provider that holds only an older position.
 - **Position in logs.** → The diagnostic line stays type-only; the older position goes into the same masked query parameters. The source guard also covers the new code.
 
