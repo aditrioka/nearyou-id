@@ -4,7 +4,7 @@
 
 A content author's **Premium display flag** SHALL be `true` if and only if the author's `users.subscription_status` is `premium_active` AND the account is not deleted (`users.deleted_at IS NULL`). `free` and `premium_billing_retry` SHALL both give `false`. This is the badge rule `user-profile-read` uses for `isPremium`, so an author who shows a badge on a post also shows it on their profile, and the reverse. It is a display fact only. It SHALL NOT be used to grant or refuse any feature: entitlement checks keep their own rule, where `premium_billing_retry` still counts as Premium.
 
-The rule SHALL be declared once, as the SQL fragment `premiumBadgeSql(alias)` in `infra/supabase`, and every query that returns a content author SHALL project it from the author's `users` row that the query already joins. The projection SHALL NOT add a join, a subquery, a predicate or a sort key, and SHALL NOT change which rows a query returns. The fragment SHALL refuse an alias that is not a plain SQL identifier.
+The rule SHALL be declared once, as the SQL fragment `premiumBadgeSql(alias)` in `infra/supabase`, and every query that returns a content author SHALL project it from the same row that supplies the author's display name. On the wires where a shadow-banned caller still sees their own content that row is raw `users`, never `visible_users`: reading it from the view would switch the caller's own badge off and tell them they are banned. The projection SHALL NOT add a join, a subquery, a predicate or a sort key, and SHALL NOT change which rows a query returns. The fragment SHALL refuse an alias that is not a plain SQL identifier.
 
 #### Scenario: An active subscriber has the flag
 
@@ -23,6 +23,12 @@ The rule SHALL be declared once, as the SQL fragment `premiumBadgeSql(alias)` in
 - **GIVEN** a deleted author whose row still says `subscription_status = 'premium_active'` AND whose post stays visible as "Akun Dihapus"
 - **WHEN** a content read returns that post
 - **THEN** the flag is `false`
+
+#### Scenario: A shadow-banned Premium caller sees no difference on their own content
+
+- **GIVEN** a shadow-banned `premium_active` caller with a post they liked and a reply
+- **WHEN** the caller reads it on Nearby, Global, their own post list, their liked list, the single-post read and the reply list, and posts another reply
+- **THEN** the flag is `true` in every response, as it is for a `premium_active` caller who is not banned
 
 #### Scenario: Content and profile agree
 

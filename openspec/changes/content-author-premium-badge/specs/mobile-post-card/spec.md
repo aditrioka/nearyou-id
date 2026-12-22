@@ -8,7 +8,9 @@ The badge SHALL be drawn by the shared `PostIdentityText`, so the post card and 
 
 A long name SHALL give way to the badge, not the reverse: the display name stays on one line, takes only the width that is left, and ends in an ellipsis. This SHALL hold at large font sizes. The name's colour SHALL stay `onSurface`; the tinted name in mockup frames 1 and 7 belongs to the tenure tiers, which are not shipped.
 
-The badge SHALL NOT be a tap target of its own. Inside the tappable identity header it is read by a screen reader as part of the author: the name, then "Akun Premium".
+The badge SHALL NOT be a tap target of its own. Inside the tappable identity header it is read by a screen reader as part of the author: the name, then "Akun Premium", then the handle and the age.
+
+A screen reader joins at most five text parts of one tappable element (TalkBack's collector, which Compose copies on iOS). The avatar's initials and the `·` separator are decorative, so on the post card and the search result card they SHALL be left out of the accessibility tree. Without this the badge would push the age off a Premium author's card, and the text off a search result.
 
 #### Scenario: A Premium author's card shows the badge
 
@@ -25,7 +27,24 @@ The badge SHALL NOT be a tap target of its own. Inside the tappable identity hea
 - **WHEN** the card is composed at 320 dp width and a font scale of 2 with a 50-character display name and `authorIsPremium = true`
 - **THEN** the badge is displayed at its full size inside the card's bounds AND the display name stays on one line
 
+#### Scenario: The badge does not cost the spoken age
+
+- **WHEN** the card is composed with `authorIsPremium = true`
+- **THEN** the identity header's accessibility text is, in order, the display name, the badge's "Akun Premium", the handle and the age, with neither the avatar's initials nor the separator
+
 #### Scenario: The chat shared-post card has no badge
 
 - **WHEN** a chat message with a shared post renders
 - **THEN** the shared-post card has no node with the content description "Akun Premium"
+
+## MODIFIED Requirements
+
+### Requirement: Card renders no author UUID and no raw coordinates
+
+The rendered card tree SHALL NOT contain the author's `author_user_id` UUID nor any raw `latitude`/`longitude` value — only the display identity (`authorDisplayName`, the Premium badge, the @-handle), `city_name`, and the `DistanceRenderer` string represent author/location. The component SHALL NOT log post fields.
+
+#### Scenario: UUID and coordinates absent from the rendered tree
+
+- **GIVEN** a post authored by `author_user_id = "11111111-1111-1111-1111-111111111111"` at `latitude = -6.21`, `longitude = 106.85` with `authorUsername = "raka.jkt"`
+- **WHEN** the card is rendered
+- **THEN** the tree contains NO node whose text contains "11111111-1111-1111-1111-111111111111", "-6.21", or "106.85" AND contains the "@raka.jkt" handle node

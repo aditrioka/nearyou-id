@@ -15,3 +15,20 @@
 - **GIVEN** a Global 200 body whose post object has no `authorIsPremium` key
 - **WHEN** the response is parsed
 - **THEN** parsing succeeds AND the DTO's `authorIsPremium` is `false`
+
+## MODIFIED Requirements
+
+### Requirement: Post card renders only API-returned display fields, no distance, no PII
+
+`GlobalTimelineScreen` and its cards (the shared `mobile-post-card` composable as of `mobile-timeline-card-redesign`) SHALL render only display fields returned by the API: the author **display identity** (`authorDisplayName`, the Premium badge when `authorIsPremium` is `true`, the `authorUsername` handle — per `docs/02-Product.md` § Global Timeline, the city name shows under the author), `content`, `city_name`, the `created_at` value, and the `liked_by_viewer` + `reply_count` engagement state (interactive as of `mobile-inline-post-actions` — the like affordance and reply shortcut per § "Inline like on Global cards reuses the shared controller and like seam"; previously read-only). No distance is rendered (Global has no spatial filter — the shared card receives `distanceM = null` on this surface). The `author_user_id` (a UUID) MUST NOT be rendered in any UI node, and no post coordinate can be rendered, because the response and the DTO carry none. Tokens, raw coordinates, and response bodies MUST NOT be logged (the shipped `HttpClientFactory` `LogLevel.HEADERS` + `Authorization` sanitization already exclude bodies; this capability MUST NOT widen logging — the inline-like path inherits the same discipline: no post field, coordinate, or token is logged on any like outcome). An empty `city_name = ""` (the backend's never-null empty-string convention) SHALL render without the city label (no crash, no literal `""`).
+
+#### Scenario: author_user_id and raw coordinates are not in the rendered tree while display identity is
+
+- **GIVEN** a loaded post with `author_user_id = "11111111-1111-1111-1111-111111111111"`, `authorUsername = "dewi.kuliner"`, `authorDisplayName = "Dewi Lestari"`
+- **WHEN** the card is rendered
+- **THEN** the rendered tree contains NO node whose text contains `"11111111-1111-1111-1111-111111111111"` AND the post DTO declares no `latitude` / `longitude` AND NO distance string AND contains the "Dewi Lestari" display-name node and the "@dewi.kuliner" handle node
+
+#### Scenario: Empty city_name tolerated
+
+- **WHEN** a post has `city_name = ""`
+- **THEN** parsing succeeds AND the card renders without the city label (no crash, no literal `""`)

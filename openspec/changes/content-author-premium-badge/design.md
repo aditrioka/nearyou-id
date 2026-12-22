@@ -2,7 +2,7 @@
 
 - `users.subscription_status` is `free`, `premium_active` or `premium_billing_retry` (V2). Two rules read it today:
   - the **access** rule, `isPremiumStatus()` in `subscription/PremiumStatus.kt`: `premium_active` or `premium_billing_retry`. It decides what a user may do;
-  - the **badge** rule, `subscription_status = 'premium_active'` only. It decides what others see. `user-profile-read` says so explicitly, and `follow-system`, `user-blocking`, `chat-conversations` and the `premium-search` username suggestions use the same rule.
+  - the **badge** rule, `subscription_status = 'premium_active'` only. It decides what others see. `user-profile-read` says so explicitly, and `follow-system`, `user-blocking` (on the wire only; the block list draws no badge), `chat-conversations` and the `premium-search` username suggestions use the same rule.
 - No content wire carries either. Every content query already joins the author's `users` row for the name and handle.
 - The badge exists as one composable, `PremiumBadgeIcon` (`ic_premium_star`, `primary` tint, "Akun Premium").
 - `account-deletion-tombstone`: a deleted author's posts stay visible as "Akun Dihapus". The tombstone update does not reset `subscription_status`.
@@ -38,18 +38,22 @@ It sits next to `effectivePrivateSql` and checks the alias the same way. Eight r
 
 The `deleted_at` part is needed on the reads that join raw `users` (timelines, liked posts, single post): without it a post by "Akun Dihapus" could carry a Premium badge until the subscription expires. On reads that join `visible_users` it is always true and costs nothing.
 
+The alias must be the row that supplies the author's name. In the reply list that is `au` (raw `users`), not `vu` (`visible_users`): a shadow-banned caller has no `vu` row, so their own badge would vanish and give the ban away.
+
+The reply insert statement is a `const val`, which cannot call a function. It becomes a `val` and keeps its lint annotation.
+
 ### D3: A projected column, no new join
 
-Each query projects the fragment from the `users` row it already joins. The two-arm queries (Nearby, Global, liked posts, single post) project it inside each arm and pass it through the outer select, the same way as `author_username`. No predicate, join, sort key or limit changes, so the plan shape should not change. This is checked, not assumed: EXPLAIN for Nearby, Following, Global, the reply list and search, before and after, on a seeded local database. The result goes in the PR body. It is not a permanent test, because a plan comparison between two versions has nothing to compare against after the merge.
+Each query projects the fragment from the `users` row it already joins. The two-arm queries (Nearby, Global, liked posts, single post) project it inside each arm and pass it through the outer select, the same way as `author_username`. No predicate, join, sort key or limit changes, so the plan shape should not change. This is checked, not assumed: `EXPLAIN (ANALYZE, BUFFERS)` before and after for every changed query, first page and cursor page, on 5,000 users and 200,000 posts (the size `private-profile-timeline-gate` used) with one ANALYZE before both runs. The result goes in the PR body. It is not a permanent test, because a plan comparison between two versions has nothing to compare against after the merge.
 
 ### D4: Wire shape
 
 - `authorIsPremium` on the wires whose author fields are bare camelCase: Nearby, Following, Global, profile lists, single post, guest.
 - `author_is_premium` on the wires whose author fields are snake_case: replies and search.
-- The server DTO field has no default value. The app-wide `Json` leaves out defaults, so a default of `false` would drop the key for every free author. Without one the key is always there, which makes "false" and "old backend" different on the wire.
+- The server DTO field and the repository row fields have no default value. The app-wide `Json` leaves out defaults, so a default of `false` would drop the key for every free author. Without one the key is always there, which makes "false" and "old backend" different on the wire. On the row classes it makes the compiler find a mapper that was missed.
 - The client field defaults to `false`, so an older backend decodes to "no badge".
 
-The guest feed is included. It renders the same card, and the mockup's guest frame shows the badge. Its key set is deliberately closed, so the spec's exact key list is changed on purpose. The flag is a display fact the author's public profile already shows. It is not an identifier.
+The guest feed is included. It renders the same card, and the mockup's guest frame shows the badge. Its key set is deliberately closed, so the spec's exact key list is changed on purpose. The flag is a display fact, not an identifier, but it is new to guests: they cannot open a profile, so nothing shows them it today. It also reaches a blocked person who signs out, which `docs/06` § Block User already accepts for the guest feed's other content.
 
 ### D5: Read paths (docs/12 § 2.3)
 
@@ -61,7 +65,8 @@ The guest feed is included. It renders the same card, and the mockup's guest fra
 | Single post, and a reply's parent post (same shape) | post-detail header | added |
 | Reply list and reply `201` body | reply row | added |
 | Search results | `SearchResultCard` | added |
-| Search username suggestions, profile, follow lists, block list, chat list and thread | already have the badge | unchanged |
+| Search username suggestions, new-message picker, profile, follow lists, chat list and thread | already have the badge | unchanged |
+| Block list | `BlockedUserRow`, no badge today; the flag is on the wire but not drawn | unchanged: it lists accounts, not content |
 | Chat embed snapshot | `EmbeddedPostCard` | not added: the snapshot is a frozen copy from the moment of sharing, and a subscription is a live state. A stored flag would go stale, and the mockup's badge there would need a live read per message |
 | Notifications | row text, no badge on any row today | not applicable |
 | Post edit and delete responses, post create response | no author fields | not applicable |
@@ -78,7 +83,7 @@ The guest feed is included. It renders the same card, and the mockup's guest fra
 
 - **Badge**: `PremiumBadgeIcon` after the name, vertically centred, 4 dp apart, as in the conversation list. 16 dp on the card, the search card and the post-detail header; 14 dp on a reply row (frame 7 draws it at the size of the reply's name line).
 - **Long names**: the name takes the remaining width with `weight(1f, fill = false)` and an ellipsis. The badge, and on a reply row also the time, keep their place. This matters at large font sizes.
-- **Screen readers**: the badge keeps its "Akun Premium" description. Inside a tappable card or row it is merged, so TalkBack and VoiceOver read the name, then "Akun Premium", then the handle and time.
+- **Screen readers**: the badge keeps its "Akun Premium" description. Inside a tappable card or row it is merged, so TalkBack and VoiceOver read the name, then "Akun Premium", then the handle and time. Both stop after five text parts (`MAX_TEXT_COLLECT_NODES` in Compose 1.11.1 `Accessibility.ios.kt`, which copies TalkBack). The card identity has five today: initials, name, handle, `·`, age. So the initials and the `·` leave the accessibility tree on the post card and the search card, the way the reply row already hides its avatar. That leaves four on the card, and five on a search card with its text.
 - **Name colour**: unchanged (`onSurface`). The board's tint is `pname-sapphire` / `pname-gold`, a gradient whose colour is the tenure tier and which is animated. Both belong to the tenure tiers. Drawing one fixed tint now would promise a tier that does not exist, and would differ from the profile and chat list.
 
 `PostIdentityText` and `PostHeader` draw the same bold name line, so they share one small composable. `ReplyRow` has the time on the same line and adds the badge directly.
@@ -93,7 +98,8 @@ Builds on the registered patterns only: route → service → repository with SQ
 
 ## Risks / Trade-offs
 
-- **The flag shows others that someone's payment lapsed** (the badge goes away). The profile already shows this today, so nothing new is revealed.
+- **The flag shows others that someone's payment lapsed** (the badge goes away). The profile already shows this today, so nothing new is revealed to signed-in users.
+- **Billing retry can be read off one Nearby element.** An author who hides their distance keeps that while in billing retry, so a missing `distanceM` next to `authorIsPremium = false` means "payment being retried". Nearby plus the profile already tells the same; now it takes one request. Accepted.
 - **A badge can be stale on a loaded feed** until the next refresh, like the name and the content.
 - **The guest feed is cached in process for 5 seconds.** A badge change shows after that. Accepted.
 - **Two open PRs touch the same Nearby files and chat files.** This change waits for PR [#737](https://github.com/aditrioka/nearyou-id/pull/737) before it edits the Nearby screen, state and ViewModel, and it does not touch the chat files in PR [#738](https://github.com/aditrioka/nearyou-id/pull/738).

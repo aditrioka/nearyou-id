@@ -112,3 +112,101 @@ The other frame-7 elements have shipped. Items (a), the post-header "Ikuti" foll
 - **GIVEN** a loaded replies list
 - **WHEN** a reply row is inspected
 - **THEN** it renders no like / heart affordance and no per-reply like count
+
+### Requirement: The post header renders from nav args without a single-post re-fetch
+
+`PostDetailScreen` SHALL render the post header's first paint SOLELY from the `PostDetailRoute` payload. It SHALL NOT issue any single-post by-id GET **to source the initial header render**. A `GET /api/v1/posts/{post_id}` by-id endpoint exists as of the `single-post-read` capability, but the card-tap path deliberately does NOT block the first paint on it, because the nav-arg payload is already in hand.
+
+The screen's outbound requests are:
+
+- the like (`/like`, `/likes/count`) and reply (`/replies`) sub-resources, including the own-reply `DELETE /replies/{reply_id}`;
+- the resume-time single-post **freshness read** (`mobile-post-editing`). It refreshes the displayed content and the author's Premium flag (§ "The post header shows the Premium badge next to a Premium author's name"), and resolves `editedAt` / `isAuthor` / `authorUserId` / `followedByViewer`. It is issued by `PostDetailViewModel`, and a failure degrades silently to the payload;
+- the header follow toggle's `POST` / `DELETE /api/v1/follows/{authorUserId}`, issued only on a tap (§ "Post header shows a follow toggle on another author's post");
+- at most one self-identity read, `GET /api/v1/users/{selfUserId}`, issued only when the session's self-identity cache has no entry for the signed-in user (§ "Reply composer leads with the viewer's own avatar").
+
+As of `mobile-timeline-card-redesign` the header SHALL render the author **display identity** from the payload:
+
+- The letter avatar, then `authorDisplayName` (with the Premium badge after it when `authorIsPremium` is `true`), then the `authorUsername` handle.
+- The header uses the same avatar derivation and handle treatment as `mobile-post-card`. It is not the shared card composable, but it reuses the card's avatar / identity sub-components so the treatments cannot drift.
+- Mockup frame 7 also shows a distance in this meta line. Post-detail SHALL NOT render it: `hide-distance` § "Scope is Nearby only — every other surface stays distance-free" governs (spec over mockup), even though the payload may carry the Nearby-origin `distanceM`.
+- When `authorUsername` / `authorDisplayName` are empty (a legacy restored payload), the identity row SHALL be omitted gracefully: no empty "@" handle, no crash.
+
+As of `post-detail-tap-to-profile`, the identity row IS a tap target once the single-post freshness read has resolved an `authorUserId` (per § "Post header identity row opens the author profile"). It renders non-tappable while/if that read has not resolved one.
+
+#### Scenario: No single-post GET is issued
+
+- **GIVEN** a Ktor `MockEngine` capturing all outbound requests, wired into the composed `PostDetailScreen`
+- **WHEN** the screen loads and renders its header
+- **THEN** the header paints from the route payload without waiting on any single-post GET; the captured post-scoped requests are limited to `/like`, `/likes/count`, `/replies`, and the resume-time freshness read `GET /api/v1/posts/{id}` (`mobile-post-editing`) — the follow toggle and the self-identity read are not post-scoped and do not delay the header
+
+#### Scenario: Header renders the author display identity from the payload
+
+- **GIVEN** a `PostDetailRoute` with `authorUsername = "raka.jkt"`, `authorDisplayName = "Raka Pratama"`
+- **WHEN** the detail surface renders
+- **THEN** the header contains the "Raka Pratama" display-name node, the "@raka.jkt" handle node, and the letter avatar — with no additional network request for them
+
+#### Scenario: Post-detail renders no distance even with a Nearby payload
+
+- **GIVEN** a `PostDetailRoute` with `distanceM = 5000.0` (a Nearby-origin card tap)
+- **WHEN** the detail surface renders
+- **THEN** no node's text equals `DistanceRenderer.render(5000.0)` (post-detail stays distance-free)
+
+#### Scenario: Empty identity payload renders without an identity row
+
+- **GIVEN** a `PostDetailRoute` with `authorUsername = ""` and `authorDisplayName = ""`
+- **WHEN** the detail surface renders
+- **THEN** the header renders the post content/meta normally AND contains no empty handle node (no literal "@") and no empty avatar
+
+### Requirement: By-id post reads never gate the header's first paint
+
+The post-detail surface SHALL be fed by the `single-post-read` capability (`GET /api/v1/posts/{post_id}`; the backend half of GitHub issue [#202](https://github.com/aditrioka/nearyou-id/issues/202), now closed) in exactly the three shipped ways below — the screen's own resume read, the deep-link lookup done before the push, and the search-result lookup done before the push — and none SHALL block the header's first paint — the header is always first built from the `PostDetailRoute` nav args (per § "The post header renders from nav args without a single-post re-fetch"):
+
+- **Resume-time freshness read** (owned by `mobile-post-editing` § "Post-detail reads edit state from a single-post-read refresh"): on each resume the screen fetches the minimal projection via `SinglePostApiClient.fetchPost` to refresh the displayed content and the author's Premium flag, and to resolve `editedAt` / `isAuthor` / `authorUserId`; a non-200 or transport failure degrades silently to the payload (no error state).
+- **No-card entry** (owned by `mobile-notifications-list` § "A post-target notification resolves to a PostDetailTarget via the full-projection single-post fetch"): a notification tap into a post — from the in-app list or a push tap, both via the shared notification target resolver — resolves the FULL projection via `SinglePostApiClient.fetchFullPost` BEFORE `PostDetailRoute` is pushed (the screen itself does not call it), so the pushed route still carries every display field and the header renders from it exactly as on a card tap; a resolution failure pushes nothing.
+- **Search-result entry** (owned by `mobile-search` § "A result tap opens PostDetailRoute hydrated from the by-id post read"): a search result tap resolves the FULL projection via `SinglePostApiClient.fetchFullPost` BEFORE `PostDetailRoute` is pushed (the screen itself does not call it), so the pushed route carries the real city, like state, reply count, image, and author Premium flag, and the header renders from it exactly as on a card tap. Unlike the notification entry, a search hit already carries a renderable payload, so a resolution failure still pushes: the hit's own fields with the documented defaults (`cityName = ""`, `likedByViewer = false`, `replyCount = 0`, `imageUrl = null`). `distanceM` is `null` on both paths.
+
+Replies cursor load-more is **no longer deferred** — it is implemented per the § "Replies list wires cursor load-more via PostDetailViewModel" requirement, which closes the replies half of GitHub issue [#188](https://github.com/aditrioka/nearyou-id/issues/188).
+
+#### Scenario: A failed freshness read keeps the payload header
+
+- **GIVEN** a `PostDetailScreen` composed from a `PostDetailRoute` whose resume-time `GET /api/v1/posts/{id}` returns `404` (or fails at transport)
+- **WHEN** the screen renders
+- **THEN** the header shows the route payload's content AND no error state is rendered
+
+#### Scenario: A notification deep-link builds the route from the full projection
+
+- **GIVEN** a `post`-target notification whose full-projection `GET /api/v1/posts/{target_id}` returns `200`
+- **WHEN** the notification is tapped
+- **THEN** the pushed `PostDetailRoute` carries the projection's display fields (content, city, like state, reply count, author identity) with `distanceM = null`, and the header renders from that payload
+
+#### Scenario: Replies load-more is not deferred
+
+- **WHEN** the replies list scrolls to its end while the last page carried a `next_cursor`
+- **THEN** a `cursor=`-bearing follow-up `GET /replies` request is issued (the replies half of issue [#188](https://github.com/aditrioka/nearyou-id/issues/188) is implemented, not deferred)
+
+#### Scenario: A search-result tap builds the route from the full projection
+
+- **GIVEN** a search hit whose full-projection `GET /api/v1/posts/{post_id}` returns `200`
+- **WHEN** the result is tapped
+- **THEN** the pushed `PostDetailRoute` carries the projection's display fields (content, city, like state, reply count, author identity, image) with `distanceM = null`, and the header renders from that payload
+
+#### Scenario: A failed search-result lookup still opens the detail from the hit
+
+- **GIVEN** a search hit whose full-projection read returns `404` (or fails at transport)
+- **WHEN** the result is tapped
+- **THEN** a `PostDetailRoute` is pushed carrying the hit's content and author identity with `cityName = ""`, `likedByViewer = false`, `replyCount = 0`, `distanceM = null`, and no image
+
+### Requirement: No author identifier or coordinate is rendered or logged
+
+`PostDetailScreen`, its post header, and its reply cards SHALL render only non-PII display fields (the author **display identity** from the route payload — `authorDisplayName` + the Premium badge when `authorIsPremium` is `true` + the `authorUsername` handle, as of `mobile-timeline-card-redesign` — plus `content`, `cityName`, the `created_at` treatment, the like state/count, `reply_count`). The `author_id` (a UUID) and any raw `latitude`/`longitude` MUST NOT be rendered in any UI node. Tokens, raw coordinates, and response bodies MUST NOT be logged — `HttpClientFactory` SHALL remain at `LogLevel.HEADERS` (this change MUST NOT widen it to `BODY`/`ALL`), and the post-detail client/repository MUST NOT `println`/log coordinates or bodies.
+
+#### Scenario: No author UUID or coordinate appears in the rendered tree while display identity does
+
+- **GIVEN** a route payload + replies whose underlying data includes an `author_id` UUID, with payload `authorDisplayName = "Raka Pratama"`, `authorUsername = "raka.jkt"`
+- **WHEN** the detail surface renders
+- **THEN** the rendered tree contains NO node whose text is a UUID author identifier AND NO node whose text contains a raw coordinate AND contains the "Raka Pratama" and "@raka.jkt" nodes
+
+#### Scenario: Logging level is unchanged
+
+- **WHEN** inspecting `mobile/app/src/commonMain/kotlin/id/nearyou/app/network/HttpClientFactory.kt` after this change
+- **THEN** the `Logging` plugin level remains `LogLevel.HEADERS` (NOT `BODY`/`ALL`)
