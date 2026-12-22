@@ -174,6 +174,9 @@ class ChatService(
         query: String? = null,
     ): List<ConversationListRow> = withContext(dbDispatcher) { repository.listMyConversations(viewerId, cursor, limit, query) }
 
+    /** The Pesan badge number (`GET /api/v1/conversations/unread-count`), capped at [UNREAD_COUNT_CAP]. */
+    suspend fun countUnreadConversations(viewerId: UUID): Int = withContext(dbDispatcher) { repository.countUnreadConversations(viewerId) }
+
     /** One of the viewer's active conversations (`GET /api/v1/conversations/{id}`); `null` → 404. */
     suspend fun getMyConversation(
         viewerId: UUID,

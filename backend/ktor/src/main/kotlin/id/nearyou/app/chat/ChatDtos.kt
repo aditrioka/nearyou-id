@@ -101,6 +101,10 @@ data class ConversationListResponse(
     @SerialName("next_cursor") val nextCursor: String? = null,
 )
 
+/** `GET /api/v1/conversations/unread-count`: conversations with unread messages, capped at 100 ("100 or more"). */
+@Serializable
+data class UnreadConversationCountResponse(val count: Int)
+
 @Serializable
 data class MessageListResponse(
     val messages: List<JsonObject>,

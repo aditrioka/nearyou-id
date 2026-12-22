@@ -154,6 +154,18 @@ fun Application.chatRoutes(
                 )
             }
 
+            // The Pesan nav badge (chat-bottom-nav-section). Not rate-limited, like the list and the notifications count:
+            // one bounded read the app makes only at fixed moments (construction, push arrival, resume, leaving Pesan).
+            // The constant segment wins over {conversation_id} below in Ktor's routing.
+            get("/api/v1/conversations/unread-count") {
+                val principal =
+                    call.principal<UserPrincipal>() ?: run {
+                        call.respond(HttpStatusCode.Unauthorized)
+                        return@get
+                    }
+                call.respond(UnreadConversationCountResponse(service.countUnreadConversations(principal.userId)))
+            }
+
             // Single conversation by id (the actor-less chat_message_redacted deep-link resolves its thread
             // partner here). Unknown conversation and not-an-active-participant collapse to the same bodiless
             // 404 on THIS route (the messages route's 403-vs-404 split is chat-foundation's own contract). Not

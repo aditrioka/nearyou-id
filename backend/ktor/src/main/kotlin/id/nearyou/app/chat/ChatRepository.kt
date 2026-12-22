@@ -397,6 +397,32 @@ open class ChatRepository(
     }
 
     /**
+     * How many of the viewer's conversations the list would return with `unread_count > 0`, capped at
+     * [UNREAD_COUNT_CAP] (`GET /api/v1/conversations/unread-count`, the Pesan nav badge, chat-bottom-nav-section D4).
+     * It wraps [CONVERSATION_LIST_SELECT], so "unread" is the list's own rule and the two cannot disagree: a block either
+     * way and a shadow-banned partner count 0, redacted messages never count, and a conversation either person left is
+     * not joined. The wrapper reads no protected table itself; the shared literal carries the block pair.
+     *
+     * ponytail: one full traversal of the viewer's active conversations per call. If it measures slow, prefilter on
+     * `c.last_message_at > COALESCE(me.last_read_at, '-infinity')`: every insert bumps `last_message_at`.
+     */
+    fun countUnreadConversations(viewerId: UUID): Int {
+        val sql =
+            "SELECT COUNT(*) FROM (SELECT 1 FROM (\n$CONVERSATION_LIST_SELECT\n) l " +
+                "WHERE l.unread_count > 0 LIMIT $UNREAD_COUNT_CAP) capped"
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(sql).use { ps ->
+                ps.setObject(1, viewerId)
+                ps.setObject(2, viewerId)
+                ps.executeQuery().use { rs ->
+                    rs.next()
+                    return rs.getInt(1)
+                }
+            }
+        }
+    }
+
+    /**
      * One of the caller's active conversations by id (`GET /api/v1/conversations/{conversation_id}`, the
      * actor-less `chat_message_redacted` deep-link): the [listMyConversations] SELECT narrowed to `c.id`,
      * so the participant joins, the partner masking and the no-block-filter posture cannot drift from the
