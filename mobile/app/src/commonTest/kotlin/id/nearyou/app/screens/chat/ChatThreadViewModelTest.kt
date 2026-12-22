@@ -15,19 +15,23 @@ import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.data.report.ReportTargetType
 import id.nearyou.app.infra.supabaserealtime.ChatMessageInbound
+import id.nearyou.app.infra.supabaserealtime.ChatRealtimeSubscriber
 import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
 import id.nearyou.app.post.FakePostEditFlow
 import id.nearyou.app.post.PostRefreshOutcome
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -99,7 +103,7 @@ class ChatThreadViewModelTest {
 
     private fun vm(
         flow: FakeChatFlow,
-        subscriber: FakeChatRealtimeSubscriber,
+        subscriber: ChatRealtimeSubscriber,
         reportSubmitter: ReportSubmitter = FakeReportSubmitter(),
         postEditFlow: FakePostEditFlow = FakePostEditFlow(),
         deletedPostIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
@@ -256,6 +260,31 @@ class ChatThreadViewModelTest {
             assertEquals(2, flow.loadHistoryCount, "a re-subscribe triggers a REST first-page resync (no-outbox recovery)")
             assertEquals(2, sub.subscribeCount, "the subscription re-establishes")
             assertEquals(listOf("m1", "m2"), viewModel.rows.value.map { it.id }, "the overlap dedupes by id")
+        }
+
+    // refresh-signout-only-on-rejection (design D5): while every attempt fails, an open chat asks our server less and
+    // less often. The eighth attempt delivers a message before it fails, so the pause starts again at the bottom.
+    @Test
+    fun reconnectPauseDoublesUpToAMinute_andStartsAgainAfterAMessage() =
+        test {
+            val attempts = mutableListOf<Long>()
+            val sub =
+                object : ChatRealtimeSubscriber {
+                    override fun subscribe(conversationId: Uuid): Flow<ChatMessageInbound> =
+                        flow {
+                            attempts += currentTime
+                            if (attempts.size == 8) emit(inbound(MSG_ID))
+                            throw RuntimeException("realtime transport failure")
+                        }
+                }
+            val flow = FakeChatFlow()
+            val viewModel = vm(flow, sub)
+            advanceTimeBy(300_000L)
+            viewModel.tearDown()
+
+            val pauses = attempts.zipWithNext { previous, next -> next - previous }
+            assertEquals(listOf(3L, 6L, 12L, 24L, 48L, 60L, 60L, 3L, 6L, 12L, 24L), pauses.map { it / 1000 })
+            assertEquals(attempts.size, flow.loadHistoryCount, "the history reload waits for the same pause")
         }
 
     @Test

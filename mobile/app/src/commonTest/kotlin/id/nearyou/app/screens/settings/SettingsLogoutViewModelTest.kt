@@ -8,6 +8,7 @@ import id.nearyou.app.auth.SUB_USER_123_JWT
 import id.nearyou.app.auth.SessionInvalidator
 import id.nearyou.app.auth.TokenPair
 import id.nearyou.app.auth.TokenStoreSelfUserIdProvider
+import id.nearyou.app.auth.respondSessionRefused
 import id.nearyou.app.billing.PremiumEntitlementSession
 import id.nearyou.app.diagnostics.FakeCrashReporter
 import id.nearyou.app.network.HttpClientFactory
@@ -157,6 +158,31 @@ class SettingsLogoutViewModelTest {
             vm.loggedOut.first { it }
 
             assertNull(store.read(), "offline logout must still wipe locally")
+        }
+
+    // #677: with an expired access token and a proxy blocking the refresh, the session is kept, so "Keluar" is the way out.
+    @Test
+    fun confirmLogout_worksWhileAProxyBlocksTheRefresh() =
+        runTest {
+            val store = InMemoryTokenStore(TokenPair("at-expired", "rt-8", FUTURE_EPOCH))
+            var refreshPosts = 0
+            val http =
+                client(store) { request ->
+                    if (request.url.encodedPath == "/api/v1/auth/refresh") {
+                        refreshPosts++
+                        respond("<html></html>", HttpStatusCode.Forbidden, headersOf(HttpHeaders.ContentType, "text/html"))
+                    } else {
+                        respondSessionRefused()
+                    }
+                }
+            val vm = SettingsViewModel(tokenStore = store, authFlow = authFlow(store, http))
+
+            vm.confirmLogout()
+            vm.loggedOut.first { it }
+
+            assertNull(store.read(), "the device is signed out although the server call never succeeded")
+            assertEquals(2, refreshPosts, "one refresh round: the POST plus its one retry")
+            assertEquals(1, store.clearCount, "cleared by the logout alone, not by an invalidation before it")
         }
 
     // premium-entitlement-lifecycle: voluntary logout unbinds the RevenueCat identity, even when the server

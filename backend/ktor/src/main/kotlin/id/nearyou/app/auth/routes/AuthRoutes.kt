@@ -214,6 +214,9 @@ fun Application.authRoutes(
             call.respond(TokenPairResponse(access, refresh.rawToken, ACCESS_TOKEN_TTL_SECONDS))
         }
 
+        // A 401 or 403 with our error body signs the user out in every installed app, whatever the code is. Use them
+        // here only to refuse the session (auth-session § "A refused refresh is recognisable as the server's own
+        // answer", #677).
         post("/api/v1/auth/refresh") {
             // Defense-in-depth rate limit FIRST (before body parse / token rotation), keyed by
             // hashed client IP (audit #214). Per-MINUTE cap (CGNAT-safe; see AuthRateLimiter KDoc).

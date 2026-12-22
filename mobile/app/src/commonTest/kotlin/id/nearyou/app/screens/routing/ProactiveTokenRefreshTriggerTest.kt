@@ -5,16 +5,21 @@ import id.nearyou.app.auth.SessionInvalidator
 import id.nearyou.app.auth.TokenPair
 import id.nearyou.app.auth.TokenRefresher
 import id.nearyou.app.auth.TokenStore
+import id.nearyou.app.auth.respondSessionRefused
 import id.nearyou.app.network.HttpClientFactory
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.HttpResponseData
 import io.ktor.client.request.get
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 private const val NOW = 1_000_000L
@@ -32,7 +37,7 @@ private val JSON_CT = headersOf(HttpHeaders.ContentType, "application/json")
 class ProactiveTokenRefreshTriggerTest {
     private fun trigger(
         store: TokenStore,
-        refreshStatus: HttpStatusCode = HttpStatusCode.OK,
+        refreshAnswer: MockRequestHandleScope.() -> HttpResponseData = { respond(REFRESH_OK_BODY, HttpStatusCode.OK, JSON_CT) },
         onRefresh: () -> Unit = {},
     ): ProactiveTokenRefreshTrigger {
         val invalidator = SessionInvalidator(store)
@@ -46,11 +51,7 @@ class ProactiveTokenRefreshTriggerTest {
                     MockEngine { request ->
                         if (request.url.encodedPath == "/api/v1/auth/refresh") {
                             onRefresh()
-                            respond(
-                                if (refreshStatus == HttpStatusCode.OK) REFRESH_OK_BODY else "",
-                                refreshStatus,
-                                JSON_CT,
-                            )
+                            refreshAnswer()
                         } else {
                             respond("[]", HttpStatusCode.OK, JSON_CT)
                         }
@@ -96,9 +97,40 @@ class ProactiveTokenRefreshTriggerTest {
             var calls = 0
             // 1 min to expiry (inside the window); the refresh endpoint rejects the refresh token.
             val store = InMemoryTokenStore(TokenPair("at", "rt", NOW + 60L * 1000))
-            trigger(store, refreshStatus = HttpStatusCode.Unauthorized, onRefresh = { calls++ }).onResume()
+            trigger(store, refreshAnswer = { respondSessionRefused() }, onRefresh = { calls++ }).onResume()
             assertEquals(1, calls, "within window ⇒ the proactive refresh is attempted")
             assertNull(store.read(), "a rejected refresh token funnels through invalidate() → store cleared (re-route)")
+        }
+
+    // #677: the proactive path follows the reactive one. `ProactiveRefreshEffect` swallows the failure.
+    @Test
+    fun proxy403_keepsTheSession_andTheNextResumeRefreshesAgain() =
+        runTest {
+            var calls = 0
+            val original = TokenPair("at", "rt", NOW + 60L * 1000)
+            val store = InMemoryTokenStore(original)
+            val trigger =
+                trigger(
+                    store,
+                    // The first resume's POST and its one retry are blocked; the next resume gets through.
+                    refreshAnswer = {
+                        if (calls <= 2) {
+                            respond("<html></html>", HttpStatusCode.Forbidden, headersOf(HttpHeaders.ContentType, "text/html"))
+                        } else {
+                            respond(REFRESH_OK_BODY, HttpStatusCode.OK, JSON_CT)
+                        }
+                    },
+                    onRefresh = { calls++ },
+                )
+
+            assertFailsWith<IOException> { trigger.onResume() }
+            assertEquals(2, calls, "the POST and its one retry")
+            assertEquals(original, store.read(), "the token pair is kept")
+
+            trigger.onResume()
+            assertEquals(3, calls)
+            assertEquals("rt-new", store.read()?.refreshToken, "the next resume recovers")
+            assertEquals(0, store.clearCount, "the session was never invalidated")
         }
 
     @Test

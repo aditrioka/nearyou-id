@@ -4,13 +4,13 @@ import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SessionInvalidator
 import id.nearyou.app.auth.TokenPair
 import id.nearyou.app.auth.TokenStore
+import id.nearyou.app.auth.respondSessionRefused
 import id.nearyou.app.network.HttpClientFactory
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
-import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
@@ -149,18 +149,7 @@ class UsernameRepositoryTest {
     fun `change terminal 401 maps to SessionExpired not NetworkError`() =
         runTest {
             val store = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", 1L))
-            val repo =
-                repository(tokenStore = store) { request ->
-                    when (request.url.encodedPath) {
-                        "/api/v1/auth/refresh" -> respond("", HttpStatusCode.Unauthorized, JSON_HEADERS)
-                        else ->
-                            respond(
-                                "",
-                                HttpStatusCode.Unauthorized,
-                                headersOf(HttpHeaders.WWWAuthenticate, "Bearer realm=\"nearyou\""),
-                            )
-                    }
-                }
+            val repo = repository(tokenStore = store) { respondSessionRefused() }
             assertEquals(UsernameChangeOutcome.SessionExpired, repo.change("dewi.kuliner"))
         }
 
@@ -179,12 +168,7 @@ class UsernameRepositoryTest {
                                 HttpStatusCode.OK,
                                 JSON_HEADERS,
                             )
-                        else ->
-                            respond(
-                                "",
-                                HttpStatusCode.Unauthorized,
-                                headersOf(HttpHeaders.WWWAuthenticate, "Bearer realm=\"nearyou\""),
-                            )
+                        else -> respondSessionRefused()
                     }
                 }
 

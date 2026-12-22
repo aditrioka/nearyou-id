@@ -378,6 +378,27 @@ class AuthRepositorySignUpTest {
             assertTrue(logged.any { it.contains("signup_refresh_ceremony_failed") }, "failed refresh logs a diagnostic: $logged")
         }
 
+    // A wrong type: the decoding error quotes the whole body, and the log reaches crash reports.
+    @Test
+    fun `unreadable signup success logs no tokens`() =
+        runTest {
+            val logged = mutableListOf<String>()
+            val repo =
+                repository(
+                    FakeGoogleSignInGateway(GoogleSignInResult.Success("g-id", null, null)),
+                    diagnosticLog = { logged.add(it) },
+                ) {
+                    respond(
+                        """{"access_token":"at-SENTINEL","refresh_token":"rt-SENTINEL","expires_in":"soon"}""",
+                        HttpStatusCode.Created,
+                        JSON_HEADERS,
+                    )
+                }
+
+            assertEquals(SignUpOutcome.RetryableError, repo.signUpWithGoogle("g-id", DOB))
+            assertTrue(logged.isNotEmpty() && logged.none { "SENTINEL" in it }, "type only: $logged")
+        }
+
     // 7.8 — 503 username_generation_failed (typed nested body) → RetryableError (status-driven), no write.
     @Test
     fun `typed 503 username_generation_failed maps to RetryableError`() =

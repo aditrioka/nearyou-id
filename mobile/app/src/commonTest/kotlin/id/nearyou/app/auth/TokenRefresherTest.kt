@@ -9,6 +9,7 @@ import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
+import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
@@ -40,16 +41,24 @@ private const val PAST_EPOCH = 1_000L
 private const val REFRESH_OK_BODY =
     """{"access_token":"at-new","refresh_token":"rt-new","expires_in":900}"""
 private val JSON_CT = headersOf(HttpHeaders.ContentType, "application/json")
+private val HTML_CT = headersOf(HttpHeaders.ContentType, "text/html")
+
+/** Our server's refusal of a session: a `401`/`403` with its error body. A bare `401` is a proxy's answer (#677). */
+internal fun MockRequestHandleScope.respondSessionRefused(
+    status: HttpStatusCode = HttpStatusCode.Unauthorized,
+    code: String = "token_revoked",
+): HttpResponseData = respond("""{"error":{"code":"$code","message":"Token is invalid or revoked."}}""", status, JSON_CT)
 
 /**
  * 9.2 — [TokenRefresher] single-flight (mobile-session-expiry-and-proactive-refresh, D2). Asserts:
  *  - two overlapping `refresh(client)` calls (the proactive + reactive cross-path) perform EXACTLY
  *    ONE `POST /api/v1/auth/refresh` — the second caller awaits-and-reuses the in-flight result; and
- *  - BOTH `invalidate()` call sites funnel through the refresher: a null refresh token (no POST) AND a
- *    non-success refresh response (POST → 401 → invalidate); and
+ *  - BOTH `invalidate()` call sites funnel through the refresher: a null refresh token (no POST) AND our
+ *    server's refusal (POST → 401/403 with its error body → invalidate); every other answer keeps the session
+ *    (#677, one test per answer); and
  *  - a cancellation of the LEADER's coroutine mid-POST does NOT poison a follower with a foreign
  *    `CancellationException`, and the in-flight slot is still cleared (audit 2026-06-10, finding 05-#16); and
- *  - a refresh that fails in transit or with a `5xx` is retried once, immediately, inside the server's 30 s
+ *  - a refresh that fails without a refusal or a `429` is retried once, immediately, inside the server's 30 s
  *    overlap, and a second failure keeps the token pair (#673, the staging sign-out after a cold start).
  *
  * The shipped `Auth`-plugin "Concurrent 401s … retry once" guarantee (now routed through the same
@@ -167,33 +176,253 @@ class TokenRefresherTest {
             assertTrue(store.clearCount >= 1, "the null-refresh-token path funnels through invalidate()")
         }
 
+    // #677: only our own server ends the session. One test per code that `POST /api/v1/auth/refresh` refuses with.
     @Test
-    fun nonSuccessRefresh_invalidatesAndClearsTheStore() =
+    fun refusal_refreshTokenInvalid_endsTheSession() = refusalEndsTheSession(HttpStatusCode.Unauthorized, "refresh_token_invalid")
+
+    @Test
+    fun refusal_tokenReuseDetected_endsTheSession() = refusalEndsTheSession(HttpStatusCode.Unauthorized, "token_reuse_detected")
+
+    @Test
+    fun refusal_tokenRevoked_endsTheSession() = refusalEndsTheSession(HttpStatusCode.Unauthorized, "token_revoked")
+
+    @Test
+    fun refusal_accountBanned_endsTheSession() = refusalEndsTheSession(HttpStatusCode.Forbidden, "account_banned")
+
+    // A code added to the server later must not leave an older app with a dead token and a network error forever.
+    @Test
+    fun refusal_unknownCodeOn401_endsTheSession() = refusalEndsTheSession(HttpStatusCode.Unauthorized, "added_after_this_app")
+
+    @Test
+    fun refusal_unknownCodeOn403_endsTheSession() = refusalEndsTheSession(HttpStatusCode.Forbidden, "added_after_this_app")
+
+    private fun refusalEndsTheSession(
+        status: HttpStatusCode,
+        code: String,
+    ) = runTest {
+        var refreshCalls = 0
+        val store = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", PAST_EPOCH))
+        val invalidator = SessionInvalidator(store)
+        val httpClient =
+            client(store, invalidator) {
+                refreshCalls++
+                respondSessionRefused(status, code)
+            }
+
+        assertNull(TokenRefresher(store, invalidator) { 0L }.refresh(httpClient), "a refused token yields no tokens")
+
+        assertEquals(1, refreshCalls, "a refusal is final: no retry")
+        assertEquals(1, store.clearCount, "invalidated exactly once")
+        assertNull(store.read(), "both access AND refresh tokens are cleared")
+    }
+
+    // #677: an answer that is not our server's refusal says nothing about the session. The JSON ones are sent as
+    // application/json: without that header nothing is decoded, and the test would pass for the wrong reason.
+    @Test
+    fun proxyHtml403_keepsTheSession() = answerKeepsTheSession(HttpStatusCode.Forbidden, "<html>Attention Required!</html>", HTML_CT)
+
+    @Test
+    fun proxyHtml401_keepsTheSession() = answerKeepsTheSession(HttpStatusCode.Unauthorized, "<html>Unauthorized</html>", HTML_CT)
+
+    @Test
+    fun empty401_keepsTheSession() = answerKeepsTheSession(HttpStatusCode.Unauthorized, "", JSON_CT)
+
+    @Test
+    fun cloudflareJson403_keepsTheSession() =
+        answerKeepsTheSession(HttpStatusCode.Forbidden, """{"title":"Error 1020","status":403,"error_code":1020}""")
+
+    // Google's front end sends a NUMBER as the code. Reading it as text would sign the user out.
+    @Test
+    fun googleJson403WithANumericCode_keepsTheSession() =
+        answerKeepsTheSession(HttpStatusCode.Forbidden, """{"error":{"code":403,"message":"..."}}""")
+
+    @Test
+    fun json401WithoutACode_keepsTheSession() = answerKeepsTheSession(HttpStatusCode.Unauthorized, """{"error":{"message":"no code"}}""")
+
+    @Test
+    fun json401WithAnEmptyCode_keepsTheSession() =
+        answerKeepsTheSession(HttpStatusCode.Unauthorized, """{"error":{"code":"","message":"empty"}}""")
+
+    @Test
+    fun notFound404_keepsTheSession() = answerKeepsTheSession(HttpStatusCode.NotFound, "")
+
+    @Test
+    fun methodNotAllowed405_keepsTheSession() = answerKeepsTheSession(HttpStatusCode.MethodNotAllowed, "")
+
+    @Test
+    fun requestTimeout408_keepsTheSession() = answerKeepsTheSession(HttpStatusCode.RequestTimeout, "")
+
+    @Test
+    fun redirect302_keepsTheSession() =
+        answerKeepsTheSession(HttpStatusCode.Found, "", headersOf(HttpHeaders.Location, "http://test.local/elsewhere"))
+
+    @Test
+    fun invalidRequest400_keepsTheSession() = answerKeepsTheSession(HttpStatusCode.BadRequest, """{"error":{"code":"invalid_request"}}""")
+
+    @Test
+    fun payloadTooLarge413_keepsTheSession() =
+        answerKeepsTheSession(HttpStatusCode.PayloadTooLarge, """{"error":{"code":"payload_too_large"}}""")
+
+    @Test
+    fun internalError500_keepsTheSession() =
+        answerKeepsTheSession(HttpStatusCode.InternalServerError, """{"error":{"code":"internal_error"}}""")
+
+    @Test
+    fun html200_keepsTheSession() = answerKeepsTheSession(HttpStatusCode.OK, "<html>Welcome</html>", HTML_CT)
+
+    private fun answerKeepsTheSession(
+        status: HttpStatusCode,
+        body: String,
+        headers: Headers = JSON_CT,
+    ) = runTest {
+        var refreshCalls = 0
+        val original = TokenPair("at-stale", "rt-Y", PAST_EPOCH)
+        val store = InMemoryTokenStore(original)
+        val invalidator = SessionInvalidator(store)
+        val httpClient =
+            client(store, invalidator) {
+                refreshCalls++
+                respond(body, status, headers)
+            }
+
+        assertFailsWith<IOException> { TokenRefresher(store, invalidator) { 0L }.refresh(httpClient) }
+
+        assertEquals(2, refreshCalls, "one immediate retry, no retry loop")
+        assertEquals(0, store.clearCount, "not a sign-out")
+        assertEquals(original, store.read(), "the token pair is kept")
+    }
+
+    @Test
+    fun unreadableSuccess_neverQuotesTheTokensInTheFailure() =
+        runTest {
+            val store = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", PAST_EPOCH))
+            val invalidator = SessionInvalidator(store)
+            val httpClient =
+                client(store, invalidator) {
+                    // A wrong type: kotlinx quotes the whole input in this error.
+                    respond(
+                        """{"access_token":"at-SENTINEL","refresh_token":"rt-SENTINEL","expires_in":"soon"}""",
+                        HttpStatusCode.OK,
+                        JSON_CT,
+                    )
+                }
+
+            val failure = assertFailsWith<IOException> { TokenRefresher(store, invalidator) { 0L }.refresh(httpClient) }
+
+            val messages = generateSequence<Throwable>(failure) { it.cause }.map { it.toString() }.toList()
+            assertTrue(messages.none { "SENTINEL" in it }, "the failure quotes the response body")
+        }
+
+    @Test
+    fun proxy403_isTheSameForEveryCallerOfOneRefresh() =
+        runTest {
+            var refreshCalls = 0
+            val original = TokenPair("at-stale", "rt-Y", PAST_EPOCH)
+            val store = InMemoryTokenStore(original)
+            val invalidator = SessionInvalidator(store)
+            val httpClient =
+                client(store, invalidator) {
+                    refreshCalls++
+                    delay(50) // widen the in-flight window so the second caller queues as a follower
+                    respond("<html></html>", HttpStatusCode.Forbidden, HTML_CT)
+                }
+            val refresher = TokenRefresher(store, invalidator) { 0L }
+
+            val results = List(2) { async { runCatching { refresher.refresh(httpClient) } } }.awaitAll()
+
+            assertTrue(results.all { it.exceptionOrNull() is IOException }, "leader and follower both fail: $results")
+            assertEquals(2, refreshCalls, "one shared refresh with one immediate retry")
+            assertEquals(0, store.clearCount)
+            assertEquals(original, store.read(), "the token pair is kept")
+        }
+
+    @Test
+    fun proxy403ThenSuccess_keepsTheRetriedPair() =
+        runTest {
+            var refreshCalls = 0
+            val store = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", PAST_EPOCH))
+            val invalidator = SessionInvalidator(store)
+            val httpClient =
+                client(store, invalidator) {
+                    if (++refreshCalls == 1) {
+                        respond("<html></html>", HttpStatusCode.Forbidden, HTML_CT)
+                    } else {
+                        respond(REFRESH_OK_BODY, HttpStatusCode.OK, JSON_CT)
+                    }
+                }
+
+            assertEquals("rt-new", TokenRefresher(store, invalidator) { 0L }.refresh(httpClient)?.refreshToken)
+            assertEquals("rt-new", store.read()?.refreshToken, "the retry's pair is persisted")
+            assertEquals(0, store.clearCount)
+        }
+
+    @Test
+    fun proxy403ThenRefusal_invalidatesOnce() =
         runTest {
             var refreshCalls = 0
             val store = InMemoryTokenStore(TokenPair("at-stale", "rt-revoked", PAST_EPOCH))
             val invalidator = SessionInvalidator(store)
             val httpClient =
-                client(store, invalidator) { request ->
-                    if (request.url.encodedPath == "/api/v1/auth/refresh") {
-                        refreshCalls++
-                        respond(
-                            """{"error":{"code":"token_reuse_detected"}}""",
-                            HttpStatusCode.Unauthorized,
-                            JSON_CT,
-                        )
-                    } else {
-                        respond("[]", HttpStatusCode.OK, JSON_CT)
-                    }
+                client(store, invalidator) {
+                    if (++refreshCalls == 1) respond("<html></html>", HttpStatusCode.Forbidden, HTML_CT) else respondSessionRefused()
                 }
-            val refresher = TokenRefresher(store, invalidator) { 0L }
 
-            val result = refresher.refresh(httpClient)
+            assertNull(TokenRefresher(store, invalidator) { 0L }.refresh(httpClient), "a refusal on the retry is still a refusal")
+            assertEquals(2, refreshCalls)
+            assertEquals(1, store.clearCount, "invalidated exactly once")
+        }
 
-            assertNull(result, "a rejected refresh token yields no tokens")
-            assertEquals(1, refreshCalls, "the refresh POST is attempted once")
-            assertTrue(store.clearCount >= 1, "the non-success refresh funnels through invalidate()")
-            assertNull(store.read(), "both access AND refresh tokens are cleared")
+    // A logout or a sign-in does not wait for a refresh in flight. Its late answer must not undo either.
+    @Test
+    fun answerAfterALogout_doesNotSignTheUserBackIn() =
+        runTest {
+            val store = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", PAST_EPOCH))
+            val invalidator = SessionInvalidator(store)
+            val httpClient =
+                client(store, invalidator) {
+                    store.clear() // "Keluar" lands while the POST is running
+                    respond(REFRESH_OK_BODY, HttpStatusCode.OK, JSON_CT)
+                }
+
+            assertNull(TokenRefresher(store, invalidator) { 0L }.refresh(httpClient))
+            assertNull(store.read(), "the user stays signed out")
+        }
+
+    @Test
+    fun refusalAfterANewSignIn_keepsTheNewSession() =
+        runTest {
+            val newer = TokenPair("at-other", "rt-other", PAST_EPOCH)
+            val store = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", PAST_EPOCH))
+            val invalidator = SessionInvalidator(store)
+            val httpClient =
+                client(store, invalidator) {
+                    store.write(newer) // logged out and signed in as someone else while the POST is running
+                    respondSessionRefused()
+                }
+
+            assertNull(TokenRefresher(store, invalidator) { 0L }.refresh(httpClient))
+            assertEquals(newer, store.read(), "a refusal of the old token never ends the new session")
+            assertEquals(0, store.clearCount)
+        }
+
+    // The platform stores answer null for "cannot be read just now" too (Keystore, Keychain). That is not a logout.
+    @Test
+    fun storeThatCannotBeReadOnce_isNotALogout() =
+        runTest {
+            listOf(1, 2).forEach { failingRead ->
+                val delegate = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", PAST_EPOCH))
+                var reads = 0
+                val store =
+                    object : TokenStore by delegate {
+                        override suspend fun read(): TokenPair? = if (++reads == failingRead) null else delegate.read()
+                    }
+                val invalidator = SessionInvalidator(store)
+                val httpClient = client(delegate, invalidator) { respond(REFRESH_OK_BODY, HttpStatusCode.OK, JSON_CT) }
+
+                assertNotNull(TokenRefresher(store, invalidator) { 0L }.refresh(httpClient), "null on read $failingRead")
+                assertEquals("rt-new", delegate.read()?.refreshToken, "the rotated pair is written")
+                assertEquals(0, delegate.clearCount)
+            }
         }
 
     @Test

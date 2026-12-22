@@ -50,7 +50,7 @@ fun App() {
     }
     NearYouTheme {
         val backStack = rememberNavBackStack(navSavedStateConfiguration, RootRoute)
-        // A terminal 401 (bearer refresh failed → store cleared) re-routes to the unauthenticated
+        // A terminal 401 (bearer refresh refused → store cleared) re-routes to the unauthenticated
         // entry surface from any foreground screen. The effect outlives the start-destination router
         // (which replaces itself at launch). Hosted in screens/routing so App.kt names no auth-flow id.
         SessionExpiryEffect(backStack)

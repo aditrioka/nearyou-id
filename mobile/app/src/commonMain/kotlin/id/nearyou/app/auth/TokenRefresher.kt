@@ -8,6 +8,7 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
@@ -41,16 +42,16 @@ import kotlin.time.Clock
  * reactive `RefreshTokensParams.client` and the proactively-injected shared client are the same
  * singleton, and passing it avoids a Koin construction cycle (`HttpClient` ↔ `TokenRefresher`).
  *
- * On a rejected refresh token (null refresh token in the store, or any non-success refresh response
- * other than a `5xx` or `429`, e.g. `401`) the refresh funnels through [SessionInvalidator.invalidate] → the reliable re-route to
- * `SignInScreen`. A transport failure (IOException/timeout) or a `5xx` is retried ONCE immediately,
- * because the server may already have rotated the token (#673). A second failure is NOT swallowed: it
- * propagates so the caller surfaces a connectivity error and the token pair is kept (no spurious
- * logout). A `429` (auth-endpoint-rate-limits) is treated like a transport failure — it throws
- * [RefreshRateLimitedException] and does NOT invalidate (a rate-limited refresh must never log the
- * user, or any single-flight follower, out over a transient cap).
+ * Only our own server ends the session (#677): when it refuses the refresh token ([isSessionRefusal]), or when the
+ * store holds none, the refresh funnels through [SessionInvalidator.invalidate] → the reliable re-route to
+ * `SignInScreen`. Any other failure (lost in transit, a `5xx`, a proxy's `403`, an unreadable `200`, …) is retried
+ * ONCE immediately, because the server may already have rotated the token (#673). A second failure is NOT
+ * swallowed: it propagates so the caller surfaces a connectivity error and the token pair is kept (no spurious
+ * logout). A `429` (auth-endpoint-rate-limits) throws [RefreshRateLimitedException] without a retry and does NOT
+ * invalidate either (a rate-limited refresh must never log the user, or any single-flight follower, out over a
+ * transient cap).
  *
- * A refresh that SUCCEEDS but whose retried request still gets `401` is terminal too: the shared client's
+ * A refresh that SUCCEEDS but whose retried request still gets our server's `401` is terminal too: the shared client's
  * guard (`HttpClientFactory`) reports it through [invalidateRejected], single-flighted on the same lock.
  */
 class TokenRefresher(
@@ -63,8 +64,8 @@ class TokenRefresher(
 
     /**
      * Refresh the access token, single-flighted across all callers. Returns the new [TokenPair] on
-     * success, or `null` when the session was invalidated (rejected refresh token). Re-throws a
-     * transport failure (so a connectivity error stays a connectivity error, not a logout).
+     * success, or `null` when the session is over: our server refused the refresh token, or a logout or new sign-in
+     * replaced it meanwhile. Re-throws any other failure (so a connectivity error stays a connectivity error).
      */
     suspend fun refresh(client: HttpClient): TokenPair? {
         val (isLeader, deferred) =
@@ -125,7 +126,7 @@ class TokenRefresher(
     /**
      * The server rejected [rejectedAccessToken] with a `401` on the bearer plugin's retry, i.e. AFTER a
      * successful refresh (#595: user deleted, `token_version` bumped). Terminal, so invalidate the session
-     * exactly as a rejected refresh does, but only while the store still holds that token:
+     * exactly as a refused refresh does, but only while the store still holds that token:
      *  - concurrent rejected retries invalidate ONCE (the first clears the store, the rest no longer match);
      *  - a token a newer refresh has superseded never ends the newer session. A sign-in writes the store
      *    outside this lock, which is safe only because no sign-in starts while the rejected token is stored.
@@ -150,22 +151,22 @@ class TokenRefresher(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Throwable) {
-                // The in-flight refresh failed (transport / 429): the store is unchanged, so re-check.
+                // The in-flight refresh failed without a refusal: the store is unchanged, so re-check.
             }
         }
     }
 
     private suspend fun performRefresh(client: HttpClient): TokenPair? {
-        val refreshToken = tokenStore.read()?.refreshToken
+        val refreshToken = storedRefreshToken()
         if (refreshToken == null) {
             sessionInvalidator.invalidate()
             return null
         }
-        val response: HttpResponse =
+        val body =
             try {
                 postRefresh(client, refreshToken)
             } catch (_: IOException) {
-                // #673: a refresh that fails in transit (or with a 5xx) may still have rotated on the server. On staging,
+                // #673: a refresh that fails without a refusal may still have rotated on the server. On staging,
                 // a Cloud Run cold start answered at ~16.5 s, after the 15 s request timeout. Kept, the old refresh token
                 // is replayed on the next refresh, and a replay later than the server's 30 s overlap is reuse detection:
                 // the family is revoked and every device is signed out. Retrying now lands inside that overlap, so the
@@ -174,37 +175,35 @@ class TokenRefresher(
                 // commits) still ends in reuse detection later, which only a server-side grace could absorb (#676).
                 postRefresh(client, refreshToken)
             }
-        return if (response.status.isSuccess()) {
-            val body = response.body<SignInResponse>()
-            val tokens =
-                TokenPair(
-                    accessToken = body.accessToken,
-                    refreshToken = body.refreshToken,
-                    accessExpiresAtEpochMillis = nowMillis() + body.expiresIn * 1000L,
-                )
-            tokenStore.write(tokens)
-            tokens
-        } else if (response.status.value == HTTP_TOO_MANY_REQUESTS) {
-            // auth-endpoint-rate-limits: a 429 is NOT a rejected refresh token. Do NOT invalidate the
-            // session — that would log the user (and, via the shared single-flight deferred, every
-            // FOLLOWER) out over a transient cap, the precise CGNAT failure the change prevents. Throw
-            // a transient/retryable signal: this takes the transport-failure path (the outer catch
-            // does `completeExceptionally` → every follower's `await()` rethrows and keeps its tokens),
-            // so the token pair is preserved and the caller surfaces a connectivity-style retry,
-            // distinct from the rejected-refresh-token path below that DOES invalidate.
-            throw RefreshRateLimitedException(response.headers[HttpHeaders.RetryAfter]?.toLongOrNull())
-        } else {
-            // Any other non-success (e.g. 401): refresh token expired/revoked (terminal) → clear the store + signal the
-            // re-route.
+        // A logout or a new sign-in replaced the pair while the POST ran (neither takes [mutex]). The answer is about a
+        // session that is gone: writing its tokens would sign the user back in, and a refusal would end the new session.
+        if (storedRefreshToken() != refreshToken) return null
+        if (body == null) {
+            // Our server refused the token (terminal) → clear the store + signal the re-route.
             sessionInvalidator.invalidate()
-            null
+            return null
         }
+        val tokens =
+            TokenPair(
+                accessToken = body.accessToken,
+                refreshToken = body.refreshToken,
+                accessExpiresAtEpochMillis = nowMillis() + body.expiresIn * 1000L,
+            )
+        tokenStore.write(tokens)
+        return tokens
     }
 
+    /**
+     * Read twice on `null`, because the platform stores also answer `null` when the Keystore or Keychain cannot be read
+     * just now. Taking that for a logout would delete a good pair, or drop a rotated one, which ends in reuse detection.
+     */
+    private suspend fun storedRefreshToken(): String? = (tokenStore.read() ?: tokenStore.read())?.refreshToken
+
+    /** One round-trip: the new tokens, or `null` when our server refused the token. Every other answer throws. */
     private suspend fun postRefresh(
         client: HttpClient,
         refreshToken: String,
-    ): HttpResponse {
+    ): SignInResponse? {
         val response =
             client.post("/api/v1/auth/refresh") {
                 // Equivalent to `RefreshTokensParams.markAsRefreshTokenRequest()`: tag the request with
@@ -216,22 +215,47 @@ class TokenRefresher(
                 contentType(ContentType.Application.Json)
                 setBody(RefreshRequest(refreshToken))
             }
-        // A 5xx (a Cloud Run 503 while an instance starts, a proxy 502) says nothing about the refresh token, so it is
-        // a transient failure like a lost response, never a sign-out. It used to fall into the invalidate branch.
-        if (response.status.value >= HTTP_SERVER_ERROR) throw IOException("Token refresh failed: HTTP ${response.status.value}")
-        return response
-    }
-
-    private companion object {
-        const val HTTP_TOO_MANY_REQUESTS = 429
-        const val HTTP_SERVER_ERROR = 500
+        if (response.status == HttpStatusCode.TooManyRequests) {
+            // auth-endpoint-rate-limits: a 429 is NOT a refusal. Do NOT invalidate the session — that would log the
+            // user (and, via the shared single-flight deferred, every FOLLOWER) out over a transient cap, the precise
+            // CGNAT failure the change prevents. Not an IOException, so [performRefresh] does not retry it.
+            throw RefreshRateLimitedException(response.headers[HttpHeaders.RetryAfter]?.toLongOrNull())
+        }
+        if (response.isSessionRefusal()) return null
+        // Everything else says nothing about the refresh token: a 5xx (a Cloud Run 503 while an instance starts), a
+        // proxy's 4xx or 3xx, a 200 that holds no tokens. The status only, and no cause: a decoding error quotes the
+        // body, which can hold tokens.
+        return (if (response.status.isSuccess()) response.bodyOrNull<SignInResponse>() else null)
+            ?: throw IOException("Token refresh failed: HTTP ${response.status.value}")
     }
 }
 
 /**
+ * Whether this answer is our own server refusing the session (#677): a `401` or `403` with our error body. The status
+ * alone is not enough, because Cloudflare and Google's front end answer `401`/`403` too. The code is not checked
+ * against a list: a code added to the server later must still sign out an older app, or it would keep a dead token.
+ *
+ * [ErrorEnvelope.code] is a String under a strict Json, so Google's numeric `{"error":{"code":403}}` does not decode.
+ * Do not read it through `jsonPrimitive.content`, which turns a number into text.
+ */
+internal suspend fun HttpResponse.isSessionRefusal(): Boolean =
+    (status == HttpStatusCode.Unauthorized || status == HttpStatusCode.Forbidden) &&
+        !bodyOrNull<BackendErrorBody>()?.error?.code.isNullOrEmpty()
+
+/** The decoded body, or `null` when it is not a [T]. */
+internal suspend inline fun <reified T> HttpResponse.bodyOrNull(): T? =
+    try {
+        body<T>()
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Throwable) {
+        null
+    }
+
+/**
  * A `429` from `POST /api/v1/auth/refresh` (auth-endpoint-rate-limits). Transient / retryable — the
  * session is NOT invalidated and the persisted token pair is preserved; the caller should back off
- * and retry. Distinct from the rejected-refresh-token path, which invalidates. [retryAfterSeconds]
+ * and retry. Distinct from our server's refusal, which invalidates. [retryAfterSeconds]
  * is the parsed `Retry-After` hint (null when absent).
  */
 class RefreshRateLimitedException(

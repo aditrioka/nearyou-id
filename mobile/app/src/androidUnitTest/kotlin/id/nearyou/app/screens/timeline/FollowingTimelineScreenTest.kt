@@ -21,6 +21,7 @@ import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.auth.SessionInvalidator
 import id.nearyou.app.auth.TokenPair
+import id.nearyou.app.auth.respondSessionRefused
 import id.nearyou.app.billing.PremiumEntitlementSession
 import id.nearyou.app.billing.confirmedPremiumSession
 import id.nearyou.app.data.block.BlockSubmitter
@@ -589,7 +590,7 @@ class FollowingTimelineScreenTest {
                                 headersOf("Content-Type", "application/json"),
                             )
                         } else {
-                            respond("", HttpStatusCode.Unauthorized, headersOf("WWW-Authenticate", "Bearer realm=\"nearyou\""))
+                            respondSessionRefused()
                         }
                     },
                 installLogging = false,

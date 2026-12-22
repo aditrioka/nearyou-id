@@ -314,6 +314,14 @@ gcloud secrets add-iam-policy-binding <slot> \
 
 Rotating an existing slot's value needs no extra step — IAM is bound per-slot; only new-slot creation hits this. Precedent: `health-check-endpoints` (PR #54) task 11.1 surfaced the gap when adding the `staging-supabase-url` slot.
 
+### Cloudflare rules and the app's session (#677)
+
+The mobile app ends the session on two answers, and only when they carry our error body (`auth-session` § "A refused refresh is recognisable as the server's own answer"): a `401` or `403` on `POST /api/v1/auth/refresh`, and a `401` that any other route repeats after a successful refresh. So a Cloudflare rule for the API host (custom error rule, WAF response, Worker) must not:
+
+- replace those answers: a dead session would never end, and the app would only show a network error;
+- answer them itself with `{"error":{"code":"<text>"}}`: every user it reaches would be signed out;
+- block, challenge or drop answers on the refresh route alone. Dead sessions would never end, and live ones would: if our server rotated the token before the answer was lost, a later replay counts as token theft and signs the user out on every device.
+
 ### Cloudflare origin secret (`cloudflare-origin-secret`, #530)
 
 `ClientIpExtractor` trusts `CF-Connecting-IP` only when the request carries `X-Origin-Verify: <secret>`, a header that only our Cloudflare zone's Transform Rule sets (`05-Implementation.md` § Client IP Extraction). The same value lives in two places, the Secret Manager slot and the Transform Rule, and **must never be printed, pasted into chat, or typed by an agent**.

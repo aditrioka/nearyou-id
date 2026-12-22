@@ -238,7 +238,8 @@ class AuthRepository(
                 SignInOutcome.Success
             }
             is SignInApiResult.NetworkError -> {
-                diagnosticLog("signin_network_error: ${api.cause.message}")
+                // Type only: the message of a decoding error quotes the body, which holds tokens.
+                diagnosticLog("signin_network_error: ${api.cause::class.simpleName}")
                 SignInOutcome.NetworkError
             }
             is SignInApiResult.HttpError ->
@@ -339,7 +340,7 @@ class AuthRepository(
                 SignUpOutcome.Success
             }
             is SignInApiResult.NetworkError -> {
-                diagnosticLog("signup_network_error: ${api.cause.message}")
+                diagnosticLog("signup_network_error: ${api.cause::class.simpleName}")
                 SignUpOutcome.RetryableError
             }
             is SignInApiResult.HttpError ->

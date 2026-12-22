@@ -289,7 +289,7 @@ val mobileModule =
         single { NearbyTimelineApiClient(get()) }
         single { SessionIdProvider() }
         // diagnosticLog wired to the real coordinate-free DiagnosticSink (D6), NOT the no-op default —
-        // the sink call sites pass only status/cause-message strings (no coordinate, no token).
+        // the sink call sites pass only status/cause-type strings (no coordinate, no token).
         single { NearbyTimelineRepository(get(), get(), get(), diagnosticLog = get<DiagnosticSink>()::log) }
         single<NearbyTimelineFlow> { get<NearbyTimelineRepository>() }
 

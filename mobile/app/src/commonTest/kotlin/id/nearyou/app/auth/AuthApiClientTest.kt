@@ -254,6 +254,47 @@ class AuthApiClientTest {
             assertEquals(6, refreshPosts, "each run is one refresh round: the POST plus its one retry")
         }
 
+    // (d3) #677: a proxy's 403 on the refresh is not a sign-out either, and the same client recovers once it stops.
+    @Test
+    fun `refresh answered by a proxy 403 keeps the session and the next request recovers`() =
+        runTest {
+            val original = TokenPair("at-stale", "rt-Y", PAST_EPOCH)
+            val store = InMemoryTokenStore(original)
+            var blocked = true
+            var refreshPosts = 0
+            var gets = 0
+            val httpClient =
+                client(store) { request ->
+                    when {
+                        request.url.encodedPath == "/api/v1/auth/refresh" -> {
+                            refreshPosts++
+                            if (blocked) {
+                                respond("<html></html>", HttpStatusCode.Forbidden, headersOf(HttpHeaders.ContentType, "text/html"))
+                            } else {
+                                assertTrue(request.body.bodyText().contains("rt-Y"), "the kept refresh token is sent")
+                                respond(SIGNIN_OK_BODY, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                            }
+                        }
+                        bearerOf(request) == "Bearer at-new" ->
+                            respond("[]", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                        else -> {
+                            gets++
+                            respondSessionRefused()
+                        }
+                    }
+                }
+
+            assertFailsWith<IOException> { httpClient.get("/api/v1/posts") }
+            assertEquals(original, store.read(), "the token pair is kept")
+            assertEquals(3, gets, "HttpRequestRetry runs the GET three times")
+            assertEquals(6, refreshPosts, "each run is one refresh round: the POST plus its one retry")
+
+            blocked = false
+            assertEquals(HttpStatusCode.OK, httpClient.get("/api/v1/posts").status, "the same request recovers")
+            assertEquals(0, store.clearCount, "the session was never invalidated")
+            assertEquals("rt-new", store.read()?.refreshToken)
+        }
+
     // (e) network failure surfaces as SignInApiResult.NetworkError (no token write).
     @Test
     fun `network failure during signin maps to NetworkError`() =
@@ -317,18 +358,46 @@ class AuthApiClientTest {
                         }
                         else -> {
                             authHeadersSeen.add(bearerOf(request))
-                            respond("", HttpStatusCode.Unauthorized, headersOf(HttpHeaders.WWWAuthenticate, "Bearer realm=\"nearyou\""))
+                            respondSessionRefused()
                         }
                     }
                 }
             val response = httpClient.get("/api/v1/posts")
 
             assertEquals(HttpStatusCode.Unauthorized, response.status, "the caller still gets the terminal 401")
+            assertEquals("token_revoked", response.bodyOrNull<BackendErrorBody>()?.error?.code, "readable again after the guard read it")
             assertEquals(1, refreshCalls)
             assertEquals(listOf<String?>("Bearer at-stale", "Bearer at-new"), authHeadersSeen, "the retry carried the fresh token")
             assertEquals(1, store.clearCount, "invalidated exactly once")
             assertNull(store.read(), "the fresh-but-rejected pair is cleared")
             assertNotNull(withTimeoutOrNull(1_000) { invalidator.sessionExpired.first() }, "the re-route signal fires")
+        }
+
+    // (f2b) #677 — the same, but the 401 on the retry comes from a proxy: a network error, never a 401 handed to the
+    // caller (repositories read that as terminal). Not rerun either: each rerun would be one more refresh on our server.
+    @Test
+    fun `proxy 401 on the retry after a successful refresh keeps the session and refreshes once`() =
+        runTest {
+            var refreshCalls = 0
+            var gets = 0
+            val store = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", PAST_EPOCH))
+            val httpClient =
+                client(store) { request ->
+                    if (request.url.encodedPath == "/api/v1/auth/refresh") {
+                        refreshCalls++
+                        respond(SIGNIN_OK_BODY, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                    } else {
+                        gets++
+                        respond("<html></html>", HttpStatusCode.Unauthorized, headersOf(HttpHeaders.ContentType, "text/html"))
+                    }
+                }
+
+            assertFailsWith<IOException> { httpClient.get("/api/v1/posts") }
+
+            assertEquals(1, refreshCalls, "one failing GET is one refresh")
+            assertEquals(2, gets, "the request and its one retry with the fresh token")
+            assertEquals(0, store.clearCount, "a proxy's 401 is not a sign-out")
+            assertEquals("rt-new", store.read()?.refreshToken, "the refreshed pair is kept")
         }
 
     // (f3) #595 — three concurrent requests, one refresh, every retry rejected → ONE invalidation, not three.
@@ -346,7 +415,7 @@ class AuthApiClientTest {
                             delay(10) // widen the in-flight window so the other two queue
                             respond(SIGNIN_OK_BODY, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
                         }
-                        else -> respond("", HttpStatusCode.Unauthorized, headersOf(HttpHeaders.WWWAuthenticate, "Bearer"))
+                        else -> respondSessionRefused()
                     }
                 }
             val responses =
@@ -375,9 +444,9 @@ class AuthApiClientTest {
                             respond(SIGNIN_OK_BODY, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
                         bearerOf(request) == "Bearer at-new" -> {
                             store.write(newer) // e.g. a new sign-in landed while this retry was in flight
-                            respond("", HttpStatusCode.Unauthorized, headersOf(HttpHeaders.WWWAuthenticate, "Bearer"))
+                            respondSessionRefused()
                         }
-                        else -> respond("", HttpStatusCode.Unauthorized, headersOf(HttpHeaders.WWWAuthenticate, "Bearer"))
+                        else -> respondSessionRefused()
                     }
                 }
             val response = httpClient.get("/api/v1/posts")

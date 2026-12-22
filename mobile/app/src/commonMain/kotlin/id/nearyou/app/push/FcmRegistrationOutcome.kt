@@ -19,8 +19,8 @@ sealed interface FcmRegistrationOutcome {
 
     /**
      * HTTP 401. Because the shipped `HttpClient` `Auth` plugin already owns one refresh-and-retry on a 401
-     * (and invalidates the session on refresh failure), a 401 surfacing here means that refresh has ALREADY
-     * failed — the session is being torn down. The registrar does NOT retry-loop; the next session-active
+     * (and invalidates the session when our server refuses the refresh), a 401 surfacing here means it was ALREADY
+     * refused — the session is being torn down. The registrar does NOT retry-loop; the next session-active
      * transition re-attempts after re-authentication.
      */
     data object Unauthorized : FcmRegistrationOutcome

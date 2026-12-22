@@ -11,7 +11,9 @@ import io.kotest.matchers.string.shouldContain
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.install
 import io.ktor.server.auth.authenticate
@@ -21,6 +23,9 @@ import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.time.Instant
 import java.util.UUID
 
@@ -68,7 +73,11 @@ class AuthMiddlewareTest : StringSpec({
             val staleToken = issuer.issueAccessToken(user.id, tokenVersion = 4)
             val response = client.get("/secret") { bearerAuth(staleToken) }
             response.status shouldBe HttpStatusCode.Unauthorized
-            response.bodyAsText() shouldContain "token_revoked"
+            // The mobile app ends the session on this 401 only when the code is a JSON string (#677).
+            response.contentType()?.withoutParameters() shouldBe ContentType.Application.Json
+            val code = Json.parseToJsonElement(response.bodyAsText()).jsonObject["error"]!!.jsonObject["code"]!!.jsonPrimitive
+            code.isString shouldBe true
+            code.content shouldBe "token_revoked"
         }
     }
 
