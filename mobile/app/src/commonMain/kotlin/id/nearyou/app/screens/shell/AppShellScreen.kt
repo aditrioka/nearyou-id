@@ -31,8 +31,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -438,9 +438,10 @@ internal fun SectionBar(
  * outlined when unselected, filled when selected — the M3 selected/unselected convention) carrying its
  * `contentDescription` via `stringResource`. Item colors come from [nearYouNavigationBarItemColors] so
  * the selected label stays visible (design D5 — fixes the invisible-selected-label bug). When
- * [badgeContentDescription] is non-null an unread [Badge] is overlaid (its own `contentDescription` via
- * `stringResource`): a dot, or [badgeText] inside it (the conversation-row badge idiom). A `RowScope` extension because
- * `NavigationBarItem` is one.
+ * [badgeContentDescription] is non-null an unread [Badge] is overlaid: a dot, or [badgeText] inside it (the
+ * conversation-row badge idiom). The screen-reader text is the item's own `stateDescription`, not the badge's: with a
+ * label, M3 clears the icon slot's semantics, badge included, so only the item node reaches TalkBack and VoiceOver
+ * (which reads it as the value). A `RowScope` extension because `NavigationBarItem` is one.
  */
 @Composable
 private fun RowScope.SectionItem(
@@ -457,7 +458,7 @@ private fun RowScope.SectionItem(
     NavigationBarItem(
         selected = selected,
         onClick = onSelect,
-        modifier = Modifier.testTag(tag),
+        modifier = Modifier.testTag(tag).semantics { if (badgeContentDescription != null) stateDescription = badgeContentDescription },
         colors = nearYouNavigationBarItemColors(),
         icon = {
             val icon: @Composable () -> Unit = {
@@ -469,9 +470,8 @@ private fun RowScope.SectionItem(
             if (badgeContentDescription != null) {
                 BadgedBox(
                     badge = {
-                        val described = Modifier.semantics { contentDescription = badgeContentDescription }
                         // No content keeps the Notifikasi dot; a text makes the M3 number badge.
-                        if (badgeText != null) Badge(modifier = described) { Text(text = badgeText) } else Badge(modifier = described)
+                        if (badgeText != null) Badge { Text(text = badgeText) } else Badge()
                     },
                 ) {
                     icon()

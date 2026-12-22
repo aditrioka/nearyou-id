@@ -90,7 +90,7 @@ The first report is only recorded; an unchanged count, or one the loaded unread 
 
 ### D7. The badge, and while Pesan is selected
 
-The Pesan badge is an M3 `Badge` with the number ("99+" above 99) and a screen-reader text, "{n} percakapan belum dibaca" / "Lebih dari 99 percakapan belum dibaca" (new strings; the row badge's strings say "pesan", which would misstate the unit). It stays while Pesan is selected. The board leaves the active item's badge out in both frame 2 and frame 4, but the shipped Notifikasi badge stays while selected, and the two items should behave alike.
+The Pesan badge is an M3 `Badge` with the number ("99+" above 99) and a screen-reader text, "{n} percakapan belum dibaca" / "Lebih dari 99 percakapan belum dibaca" (new strings; the row badge's strings say "pesan", which would misstate the unit). The text is the nav item's own `stateDescription`, not the `Badge`'s: M3 clears the icon slot's semantics when the item has a label, so a badge description never reaches TalkBack or VoiceOver. The shipped Notifikasi dot had the same gap and moves the same way. It stays while Pesan is selected. The board leaves the active item's badge out in both frame 2 and frame 4, but the shipped Notifikasi badge stays while selected, and the two items should behave alike.
 
 ### D8. No bell
 

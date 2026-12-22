@@ -81,13 +81,82 @@ The change SHALL ship: (1) a Robolectric shell/host test (`mobile/app/src/androi
 - **WHEN** inspecting `mobile/app/build.gradle.kts`
 - **THEN** the Release-variant `tasks.withType<Test>()` exclude block lists the shell/host `*ScreenTest` glob alongside the existing `*ScreenTest` exclusions, and `:mobile:app:testDevReleaseUnitTest` passes
 
+### Requirement: The Notifikasi section hosts the notifications surface with an unread badge on its nav item
+
+The Notifikasi bottom-nav item SHALL render an unread **badge** (Material 3 `Badge` on the `NavigationBarItem`) when the caller has unread notifications, sourced from `GET /api/v1/notifications/unread-count` (`{ count }`). The badge is shown only when `count > 0`. A failed or absent read SHALL leave the current count unchanged (the count starts at 0, so a failed first read shows no badge, never an error). Activating the Notifikasi section SHALL render the `NotificationsScreen` (owned by `mobile-notifications-list`) as the section body. The badge's screen-reader text SHALL be the nav item's own `stateDescription`, sourced via `stringResource(Res.string.notifications_badge)` ("Notifikasi belum dibaca"), and SHALL be absent when the badge is: Material 3 clears the semantics of a `NavigationBarItem`'s icon slot when the item has a label, so a description set on the `Badge` itself never reaches TalkBack or VoiceOver.
+
+The count SHALL be owned by the HomeRoute-scoped `AppShellViewModel`, which SHALL read it at each of these triggers and no others:
+
+- once at construction (shell composition);
+- once when the user leaves the Notifikasi section (having likely read some);
+- once for each **push arrival** observed on the app-wide `NotificationArrivalSignal` (`mobile-push-message-handling`), excluding the value current at construction. Arrivals that land while a read is in flight conflate to at most one trailing read;
+- once for each **`ON_RESUME`** the shell forwards (`LifecycleEventEffect`, the docs/11 §2.3 silent re-read), excluding the first resume after construction. That covers a foreground return, the return from a root-stack overlay, and a rotation.
+
+Each trigger SHALL re-read the server count; the shell SHALL NOT derive the count locally (no `count + 1` on a push). The badge SHALL NOT be polled: no timer, repeating delay or polling loop backs it.
+
+#### Scenario: Unread badge shows when count > 0 and hides at zero
+
+- **GIVEN** the unread-count source yields `count = 4`
+- **THEN** the Notifikasi nav item renders an unread badge; AND **WHEN** the source yields `count = 0` the badge is absent
+
+#### Scenario: Screen readers hear the unread badge on the item
+
+- **GIVEN** the unread-count source yields `count = 4`
+- **THEN** the Notifikasi item's merged semantics node carries the `stateDescription` `notifications_badge`; AND **WHEN** the source yields `count = 0` it carries none
+
+#### Scenario: A failed re-read keeps the current count
+
+- **GIVEN** an `AppShellViewModel` whose construction read yielded `count = 2`
+- **WHEN** the source then fails (no count) AND a re-read is triggered
+- **THEN** the count was read again AND `uiState.unreadCount == 2` AND the badge is still shown
+
+#### Scenario: Notifikasi section renders the notifications surface
+
+- **WHEN** the Notifikasi section is selected in the composed shell
+- **THEN** the shell body renders the `NotificationsScreen` (a node matching `stringResource(Res.string.notifications_title)`)
+
+#### Scenario: A push arrival re-reads the count while the shell is alive
+
+- **GIVEN** an `AppShellViewModel` constructed over a fake unread-count source yielding `count = 1` and an arrival signal at value 0
+- **WHEN** the source then yields `count = 3` AND the signal records one arrival
+- **THEN** the unread count was read exactly twice (construction + the arrival) AND `uiState.unreadCount == 3` AND the badge is shown
+
+#### Scenario: The arrival value current at construction does not trigger a second read
+
+- **GIVEN** an arrival signal that has already recorded 5 arrivals before the VM is constructed
+- **WHEN** the `AppShellViewModel` is constructed over it
+- **THEN** the unread count was read exactly once (the construction read)
+
+#### Scenario: A burst of arrivals during an in-flight read costs at most one trailing read
+
+- **GIVEN** an `AppShellViewModel` whose arrival-triggered read is suspended in flight
+- **WHEN** the signal records 10 further arrivals before that read completes, and then it completes
+- **THEN** the unread count was read at most once more after the in-flight read (not 10 times)
+
+#### Scenario: The first resume is skipped and later resumes re-read
+
+- **GIVEN** an `AppShellViewModel` that has completed its construction read
+- **WHEN** `onResumed()` is invoked once
+- **THEN** no additional read happens; AND **WHEN** `onResumed()` is invoked again **THEN** the count is read once more
+
+#### Scenario: The composed shell re-reads the count on a lifecycle resume
+
+- **GIVEN** the shell composed in a resumed host with an unread-count fake
+- **WHEN** the host lifecycle moves to `STARTED` and back to `RESUMED` (a background → foreground return)
+- **THEN** the fake's unread count was read exactly once more than after the initial composition
+
+#### Scenario: The badge is never polled
+
+- **WHEN** inspecting the `AppShellViewModel` and `AppShellScreen` sources (comments stripped)
+- **THEN** neither contains a polling loop (`while (`), a repeating `delay(`, or a `Timer`
+
 ## ADDED Requirements
 
 ### Requirement: The Pesan section hosts the conversation list with an unread number on its nav item
 
 When the Pesan section is selected, the shell body SHALL render `ConversationListScreen` as a section body (per `mobile-chat` § "ConversationListScreen renders the Pesan surface"), with its row tap wired to a root-stack `ChatThreadRoute` push through the shell's hoisted `onOpenChatThread` and its new-message button wired to a root-stack `NewMessageRoute` push through a hoisted `onNewMessage`, both at the `appEntryProvider` call site. Its `ConversationListViewModel` SHALL resolve to the `HomeRoute` store, so the loaded list and the search text survive section switches. The Pesan item's icon SHALL be the Material `chat_bubble` glyph (bundled vectors, outlined when unselected and filled when selected) with `contentDescription = stringResource(Res.string.section_chat_icon_description)`.
 
-The Pesan item SHALL render an M3 `Badge` carrying a number when the caller has conversations with unread messages, sourced from `GET /api/v1/conversations/unread-count` (`chat-conversations`): the count itself, or `stringResource(Res.string.chat_unread_overflow)` ("99+") above 99. Its screen-reader text SHALL be `stringResource(Res.string.chat_nav_unread_a11y, count)` ("{n} percakapan belum dibaca"), or `chat_nav_unread_overflow_a11y` ("Lebih dari 99 percakapan belum dibaca") above 99. The badge SHALL be shown only when the count is above 0, and SHALL stay shown while Pesan is selected, like the Notifikasi badge. A failed or absent read SHALL leave the current count unchanged; the count starts at 0.
+The Pesan item SHALL render an M3 `Badge` carrying a number when the caller has conversations with unread messages, sourced from `GET /api/v1/conversations/unread-count` (`chat-conversations`): the count itself, or `stringResource(Res.string.chat_unread_overflow)` ("99+") above 99. Its screen-reader text SHALL be the nav item's own `stateDescription` (as for the Notifikasi badge; never the `Badge`'s, which Material 3 clears): `stringResource(Res.string.chat_nav_unread_a11y, count)` ("{n} percakapan belum dibaca"), or `chat_nav_unread_overflow_a11y` ("Lebih dari 99 percakapan belum dibaca") above 99. The badge SHALL be shown only when the count is above 0, and SHALL stay shown while Pesan is selected, like the Notifikasi badge. A failed or absent read SHALL leave the current count unchanged; the count starts at 0.
 
 The count SHALL be owned by the `HomeRoute`-scoped `AppShellViewModel`, beside the notification count, read through `ConversationsFlow.unreadConversationCount()`, at these moments and no others:
 - once at construction;
@@ -114,7 +183,7 @@ The two counts SHALL be read independently: leaving Notifikasi reads only the no
 
 #### Scenario: The Pesan badge shows the number and hides at zero
 - **GIVEN** the count source yields 2
-- **THEN** the Pesan item renders a badge reading "2" whose screen-reader text is `chat_nav_unread_a11y` with 2; AND **WHEN** the source yields 99 it reads "99" with `chat_nav_unread_a11y`; AND **WHEN** the source yields 0 the badge is absent
+- **THEN** the Pesan item renders a badge reading "2" AND the item's merged semantics node carries the `stateDescription` `chat_nav_unread_a11y` with 2; AND **WHEN** the source yields 99 it reads "99" with `chat_nav_unread_a11y`; AND **WHEN** the source yields 0 the badge is absent
 
 #### Scenario: Above 99 the badge reads 99+
 - **GIVEN** the count source yields 100

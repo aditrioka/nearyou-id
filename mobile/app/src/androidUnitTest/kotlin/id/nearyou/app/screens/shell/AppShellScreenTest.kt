@@ -6,16 +6,17 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -115,6 +116,14 @@ private const val SECTION_PROFILE = "Profil" // section_profile
 private const val SECTION_CHAT = "Pesan" // section_chat
 private const val CHAT_LOADING = "Memuat percakapan…" // chat_list_loading
 
+/**
+ * A nav item's screen-reader badge text: its `stateDescription` in the merged tree, the node TalkBack and VoiceOver read.
+ * M3 clears the icon slot's semantics when the item has a label, so a description on the badge itself never reaches them.
+ */
+@OptIn(ExperimentalTestApi::class)
+private fun ComposeUiTest.navBadge(tag: String): String? =
+    onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
+
 private const val CHAT_OVERFLOW_A11Y = "Lebih dari 99 percakapan belum dibaca" // chat_nav_unread_overflow_a11y
 
 private fun chatA11y(count: Int) = "$count percakapan belum dibaca" // chat_nav_unread_a11y
@@ -141,7 +150,7 @@ private class FakeSelfUserId(private val id: String? = "self-1") : SelfUserIdPro
 
 private const val FAB_POST = "Posting" // cta_post — the Home-section icon-only composer FAB contentDescription
 private const val NOTIF_COPY = "Seseorang menyukai postingan kamu" // notif_post_liked — proves the screen rendered
-private const val BADGE_CD = "Notifikasi belum dibaca" // notifications_badge contentDescription
+private const val BADGE_CD = "Notifikasi belum dibaca" // notifications_badge, the Notifikasi item's state description
 private const val NOTIF_EMPTY = "Belum ada notifikasi" // notifications_empty — the stale inbox STG-45 reloads
 private const val APP_NAME = "NearYouID" // app_name — the shell app-bar logo contentDescription
 private const val TAB_SEKITAR = "Sekitar" // tab_nearby — the Home section's default feed tab label
@@ -290,13 +299,11 @@ class AppShellScreenTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            if (description == null) {
-                onAllNodesWithContentDescription("percakapan belum dibaca", substring = true, useUnmergedTree = true).assertCountEquals(0)
-            } else {
-                onNodeWithContentDescription(description, useUnmergedTree = true)
-                    .assert(hasAnyAncestor(hasTestTag(SHELL_NAV_CHAT_TAG)))
-                onNode(hasText(requireNotNull(text)) and hasAnyAncestor(hasContentDescription(description)), useUnmergedTree = true)
-                    .assertExists()
+            // The screen-reader text lives on the item (the merged node TalkBack and VoiceOver read); the number is the
+            // badge's visible text inside the icon slot, whose semantics M3 clears, so it is found in the unmerged tree.
+            assertEquals(description, navBadge(SHELL_NAV_CHAT_TAG))
+            if (text != null) {
+                onNode(hasText(text) and hasAnyAncestor(hasTestTag(SHELL_NAV_CHAT_TAG)), useUnmergedTree = true).assertExists()
             }
         }
     }
@@ -321,7 +328,7 @@ class AppShellScreenTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_LIST_HEADER_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithContentDescription(chatA11y(3), useUnmergedTree = true).assertExists()
+            assertEquals(chatA11y(3), navBadge(SHELL_NAV_CHAT_TAG))
         }
     }
 
@@ -476,7 +483,7 @@ class AppShellScreenTest {
             chats.unreadCount = 1
             signal.onPushReceived()
             waitUntil(timeoutMillis = 5_000) {
-                onAllNodesWithContentDescription(chatA11y(1), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                navBadge(SHELL_NAV_CHAT_TAG) == chatA11y(1)
             }
 
             onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
@@ -592,11 +599,11 @@ class AppShellScreenTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
             waitUntil(timeoutMillis = 5_000) {
-                onAllNodesWithContentDescription(BADGE_CD, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                navBadge(SHELL_NAV_NOTIFICATIONS_TAG) == BADGE_CD
             }
             assertEquals(
-                1,
-                onAllNodesWithContentDescription(BADGE_CD, useUnmergedTree = true).fetchSemanticsNodes().size,
+                BADGE_CD,
+                navBadge(SHELL_NAV_NOTIFICATIONS_TAG),
                 "the unread badge is shown when count > 0",
             )
         }
@@ -609,8 +616,8 @@ class AppShellScreenTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
             assertEquals(
-                0,
-                onAllNodesWithContentDescription(BADGE_CD, useUnmergedTree = true).fetchSemanticsNodes().size,
+                null,
+                navBadge(SHELL_NAV_NOTIFICATIONS_TAG),
                 "the unread badge is absent when count == 0",
             )
         }
@@ -636,7 +643,7 @@ class AppShellScreenTest {
             }
             owner.registry.currentState = Lifecycle.State.RESUMED
             waitUntil(timeoutMillis = 5_000) {
-                onAllNodesWithContentDescription(BADGE_CD, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                navBadge(SHELL_NAV_NOTIFICATIONS_TAG) == BADGE_CD
             }
             assertEquals(1, notifFake.unreadCountInvocationCount, "the construction read only — the first resume is skipped")
 
@@ -645,7 +652,7 @@ class AppShellScreenTest {
             owner.registry.currentState = Lifecycle.State.STARTED
             owner.registry.currentState = Lifecycle.State.RESUMED
             waitUntil(timeoutMillis = 5_000) {
-                onAllNodesWithContentDescription(BADGE_CD, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+                navBadge(SHELL_NAV_NOTIFICATIONS_TAG) == null
             }
             assertEquals(2, notifFake.unreadCountInvocationCount, "the foreground return re-read the count once")
         }
@@ -799,7 +806,7 @@ class AppShellScreenTest {
             owner.registry.currentState = Lifecycle.State.STARTED
             owner.registry.currentState = Lifecycle.State.RESUMED
             waitUntil(timeoutMillis = 5_000) {
-                onAllNodesWithContentDescription(BADGE_CD, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                navBadge(SHELL_NAV_NOTIFICATIONS_TAG) == BADGE_CD
             }
 
             onNodeWithText(SECTION_NOTIFICATIONS).performClick()

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -135,7 +136,13 @@ fun ConversationListScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             // Frame 2's title without its bell (design D8): the Notifikasi in-body header, title only.
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag(CONVERSATION_LIST_HEADER_TAG),
+                // The Notifikasi header's height with its 48dp button, so the title holds still across a section switch.
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .heightIn(min = 48.dp)
+                        .testTag(CONVERSATION_LIST_HEADER_TAG),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(text = stringResource(Res.string.chat_list_title), style = MaterialTheme.typography.titleLarge)

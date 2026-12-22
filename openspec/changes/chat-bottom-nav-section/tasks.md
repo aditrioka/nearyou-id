@@ -42,6 +42,8 @@
 - [x] 6.1 `docs/03`: the Foundation bottom-nav glyph paragraph and the single-language line ("Beranda / Notifikasi / Profil") gain Pesan; § Chat List (Pesan) says Pesan is a bottom-nav section whose item shows the number of conversations with unread messages, and has no bell; § Chat List Unread Badge says the nav number uses the row rule; the guest wall line (§ guest browsing: "the Notifikasi and Profil sections all require login") gains Pesan.
 - [x] 6.2 `docs/11` § 2.3 "A shell-owned signal that the server holds newer data for a section": name the Pesan count (`chat-bottom-nav-section`) beside the Notifikasi count as its second user.
 - [x] 6.3 Mockup board: frame 1 and 2 tags to shipped (frame 1's notes the Notifikasi dot and the kept search icon), frame 2 notes the bell is not built; frames 21/22 draw the four-item guest bar and a guest top bar with search only.
+- [x] 6.4 Found on device: the badge text moves to the nav item's `stateDescription` (Pesan and Notifikasi), since M3 clears the icon slot's semantics; the badge tests read the merged item node (`AppShellScreenTest`, `GuestHomeScreenTest`, `AppShellFlowIosTest`).
+- [x] 6.5 Found on device: the Pesan and Notifikasi header rows are at least 48 dp tall, so the title holds still across a section switch.
 
 ## 7. Gates and verification
 

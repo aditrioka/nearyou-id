@@ -1,12 +1,13 @@
 package id.nearyou.app.screens.shell
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -54,9 +55,14 @@ private const val SECTION_HOME = "Beranda"
 private const val SECTION_NOTIFICATIONS = "Notifikasi"
 private const val SECTION_PROFILE = "Profil"
 private const val SECTION_CHAT = "Pesan"
-private const val CHAT_BADGE_CD = "3 percakapan belum dibaca" // chat_nav_unread_a11y
+private const val CHAT_BADGE_CD = "3 percakapan belum dibaca" // chat_nav_unread_a11y, the Pesan item's state description
 private const val NOTIF_COPY = "Seseorang menyukai postingan kamu"
-private const val BADGE_CD = "Notifikasi belum dibaca"
+private const val BADGE_CD = "Notifikasi belum dibaca" // notifications_badge, the Notifikasi item's state description
+
+/** A nav item's screen-reader badge text: its `stateDescription` on the merged item node, the one VoiceOver reads. */
+@OptIn(ExperimentalTestApi::class)
+private fun ComposeUiTest.navBadge(tag: String): String? =
+    onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
 
 /** Fake self-id provider so the Profil section's live self profile resolves a target (mobile-profile). */
 private class FakeSelfUserId(private val id: String? = "self-1") : SelfUserIdProvider {
@@ -157,14 +163,12 @@ class AppShellFlowIosTest {
         installKoin(chatUnreadCount = 3)
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
-            waitUntil(timeoutMillis = 5_000) {
-                onAllNodesWithContentDescription(CHAT_BADGE_CD, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-            }
+            waitUntil(timeoutMillis = 5_000) { navBadge(SHELL_NAV_CHAT_TAG) == CHAT_BADGE_CD }
             onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(CONVERSATION_LIST_HEADER_TAG).assertExists()
             onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertDoesNotExist()
-            onNodeWithContentDescription(CHAT_BADGE_CD, useUnmergedTree = true).assertExists()
+            assertEquals(CHAT_BADGE_CD, navBadge(SHELL_NAV_CHAT_TAG))
         }
     }
 
@@ -197,10 +201,7 @@ class AppShellFlowIosTest {
         installKoin(unreadCount = 4)
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
-            waitUntil(timeoutMillis = 5_000) {
-                onAllNodesWithContentDescription(BADGE_CD, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-            }
-            assertEquals(1, onAllNodesWithContentDescription(BADGE_CD, useUnmergedTree = true).fetchSemanticsNodes().size)
+            waitUntil(timeoutMillis = 5_000) { navBadge(SHELL_NAV_NOTIFICATIONS_TAG) == BADGE_CD }
         }
     }
 }
