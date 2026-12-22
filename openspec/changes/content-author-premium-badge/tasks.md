@@ -1,0 +1,68 @@
+## Preflight
+
+**Human-required tasks** (asked through the coordinating session):
+
+- [ ] P.1 Answer to the three questions in the PR body (badge rule, guest feed, name colour) before product code
+- [ ] P.2 A turn on the shared Mac for the Android emulator and the iOS simulator
+- [ ] P.3 Staging: a branch deploy and smoke before archive (docs/11 § 5 DoD #4), or the operator's word that the check after the merge is enough
+- [ ] P.4 PR #737 merged before the Nearby screen, state and ViewModel are edited (3.3, 3.9)
+
+**Cross-layer cohesion (docs/12)**: backend wires and every mobile surface that shows them ship together. Read paths: design D5. Admin: not applicable. No layer is deferred.
+
+## 1. Backend
+
+- [ ] 1.1 `infra/supabase/.../PremiumBadgeSql.kt`: `premiumBadgeSql(alias)` with the alias check, next to `EffectivePrivateSql.kt`
+- [ ] 1.2 EXPLAIN of the Nearby, Following, Global, reply list and search queries on a seeded local database, saved BEFORE the queries change
+- [ ] 1.3 `TimelineRow.authorIsPremium`; Nearby, Following and Global queries project the fragment; `NearbyPostDto` / `FollowingPostDto` / `GlobalPostDto` carry `authorIsPremium` with no default value
+- [ ] 1.4 `JdbcProfilePostsRepository`: own, author and liked queries project it
+- [ ] 1.5 `JdbcSinglePostRepository` + `SinglePostRow` + `SinglePostResponse`
+- [ ] 1.6 `JdbcPostsGuestRepository` + `GuestPostRow` + `GuestPostDto`
+- [ ] 1.7 `JdbcPostReplyRepository` list and insert statements + `PostReplyRow` + `ReplyDto` (`author_is_premium`)
+- [ ] 1.8 `JdbcSearchRepository` canonical query + `SearchHit` + `SearchResultDto` (`author_is_premium`)
+- [ ] 1.9 EXPLAIN again, compared with 1.2; result in the PR body
+
+## 2. Backend tests
+
+- [ ] 2.1 `PremiumBadgeSqlTest`: the fragment text and the refused alias
+- [ ] 2.2 `ContentAuthorPremiumTest` (database): one set of authors (`premium_active`, `free`, expired, `premium_billing_retry`, deleted while `premium_active`) read through every wire in the `content-author-premium` table. Asserts the value per author, the key's casing, that `false` is sent, that no body has the raw status, and that the profile's `isPremium` agrees
+- [ ] 2.3 Same file: the viewer's own Premium post on Nearby, Global, own list, liked list and single post; both reply `201` bodies
+- [ ] 2.4 Same file: a chat embed of a Premium author's post has no author Premium key
+- [ ] 2.5 Existing key-set and serialization tests updated: `TimelinePostKeys.kt`, `SinglePostResponseSerializationTest`, `GuestTimelineRoutesTest`
+
+## 3. Mobile
+
+- [ ] 3.1 `PostIdentity.kt`: the name line (name + badge) as one small composable; `PostIdentityText(authorIsPremium = false)`
+- [ ] 3.2 `PostCardModel.authorIsPremium`; `PostCard` and `SearchResultCard` pass it
+- [ ] 3.3 Timeline DTOs, display models and `toCardModel()` for Following, Global and Nearby (Nearby after #737)
+- [ ] 3.4 Guest DTO and mapping; search DTO, model and fallback target
+- [ ] 3.5 `PostDetailTarget`, its mappers, `PostTargetResolution`, `SinglePostFullDto`, `PostDetailRoute.authorIsPremium`
+- [ ] 3.6 Freshness read: `SinglePostDto.authorIsPremium: Boolean? = null`, `PostRefreshOutcome.Loaded`, ViewModel state seeded from the route, `PostHeader` badge
+- [ ] 3.7 Reply DTO, `ReplyUi`, `ReplyRow` badge (14 dp)
+- [ ] 3.8 `UserRow`: the name yields to the badge (found while reading the code)
+- [ ] 3.9 `TimelineChatController.actionFor` + `PostChatTarget` + `toRoute()`; the four hosts pass the flag (Nearby after #737)
+
+## 4. Mobile tests
+
+- [ ] 4.1 `PostCardTest`: badge shown right of the name, absent when false, kept at 320 dp and font scale 2 with a 50-character name
+- [ ] 4.2 DTO tests for Nearby, Following, Global, guest, search, replies and single post: key true, key false, key missing; the camelCase key does not bind on search
+- [ ] 4.3 Screen tests for Nearby, Following, Global, the profile tab, guest home and search: only the Premium author's card has the badge
+- [ ] 4.4 `PostDetailViewModelTest` + `PostDetailScreenTest`: first paint from the route, the freshness read adds and removes it, a failed or older read keeps it, the long-name header with the follow toggle, reply rows, the viewer's new reply
+- [ ] 4.5 `NavKeySerializationTest`: round trip with the flag, and a payload without it
+- [ ] 4.6 Search tap: the flag survives the resolved and the unavailable path; notification target carries it
+- [ ] 4.7 Card send action: `partnerIsPremium` true and false in the pushed `ChatThreadRoute`; the chat shared-post card has no badge
+- [ ] 4.8 `UserRow`: a long name keeps the badge visible
+- [ ] 4.9 iOS flow test: a Premium author's card on Global opens post detail with the badge
+
+## 5. Docs
+
+- [ ] 5.1 docs/05: the flag in the Nearby, Following, Global, profile list and search queries, and a note on the shared fragment
+- [ ] 5.2 docs/02 and docs/03: where the badge shows, and that billing retry shows none
+
+## 6. Gates and verification
+
+- [ ] 6.1 `./gradlew ktlintCheck :mobile:app:ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest`
+- [ ] 6.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64`
+- [ ] 6.3 Implementation review, findings applied
+- [ ] 6.4 Device check on Android and iOS against a local backend: every surface, light and dark, a long name at a large font size, TalkBack and VoiceOver reading; SEBELUM / SESUDAH images, not committed
+- [ ] 6.5 Staging check per P.3
+- [ ] 6.6 Archive: deltas synced, Purpose lines real, `mobile-post-detail` Purpose no longer lists the badge as missing
