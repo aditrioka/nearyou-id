@@ -381,7 +381,9 @@ class AppShellScreenTest {
                 ConversationListOutcome.Loaded(if (query == "rina") listOf(rina) else listOf(rina, dewi), null)
             }
             onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
-            waitUntil(timeoutMillis = 5_000) { chats.loadInvocationCount == 2 }
+            // waitForIdle runs the Robolectric main looper, where the re-read starts; a waitUntil poll would not.
+            waitForIdle()
+            assertEquals(2, chats.loadInvocationCount, "precondition: the return's re-read is in flight")
             onNodeWithText(CHAT_LOADING).assertDoesNotExist()
             onNodeWithText("Dewi Lestari").assertExists()
             held.complete(Unit)
