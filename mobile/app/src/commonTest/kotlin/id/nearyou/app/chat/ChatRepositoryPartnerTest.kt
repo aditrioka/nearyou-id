@@ -54,7 +54,8 @@ class ChatRepositoryPartnerTest {
 
             val outcomes = List(4) { repository.loadPartner("c1") }
 
-            assertEquals(List(4) { "/api/v1/conversations/c1" }, paths)
+            // The shared client retries a GET that throws twice more (HttpClientFactory, docs/11 § 2.6): 3 + 3 calls.
+            assertEquals(List(6) { "/api/v1/conversations/c1" }, paths)
             assertEquals(
                 ThreadPartnerOutcome.Loaded(ThreadPartner("u2", "dewi", "Dewi Lestari", true, "Jakarta Selatan")),
                 outcomes[0],

@@ -26,6 +26,8 @@ import id.nearyou.app.chat.SendOutcome
 import id.nearyou.app.chat.ViewerIdProvider
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
+import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.infra.revenuecat.OfferingsResult
@@ -116,6 +118,8 @@ class ConversationPickerScreenTest {
                     single<ReportSubmitter> { FakeReportSubmitter() }
                     single<BlockSubmitter> { FakeBlockSubmitter() }
                     single<PostEditFlow> { FakePostEditFlow() }
+                    // The thread a share opens shows the shared post card, which reads the delete seam.
+                    single<PostDeleteRepository> { FakePostDeleteBackend().repository }
                     single<NotificationPermissionController> { FakeNotificationPermissionController(notificationStatus) }
                     single<NotificationPromptOneShot> { FakeNotificationPromptOneShot(claimed = promptClaimed) }
                 },

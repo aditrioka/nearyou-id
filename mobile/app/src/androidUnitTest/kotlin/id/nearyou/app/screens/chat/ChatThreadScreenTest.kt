@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -858,17 +859,18 @@ class ChatThreadScreenTest {
     }
 
     // Frame 5 (#286): a Premium partner's header carries the shared Premium badge; a non-Premium one does not.
+    // chat-thread-header-menu: the badge follows the header signal, the route's flag first, then the server's partner.
     @Test
     fun topBar_showsThePremiumBadgeOnlyForAPremiumPartner() {
-        installKoin()
+        installKoin(partnerOutcomes = listOf(loadedPartner(premium = false)))
+        val partnerGate = CompletableDeferred<Unit>()
+        flow.partnerGates += partnerGate
         runComposeUiTest {
-            var premium by mutableStateOf(true)
-            setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(partnerIsPremium = premium), onBack = {}) } } }
+            setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(partnerIsPremium = true), onBack = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CHAT_THREAD_PREMIUM_BADGE_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(CHAT_THREAD_PREMIUM_BADGE_TAG).assertContentDescriptionEquals(PREMIUM_BADGE)
-            premium = false
-            waitForIdle()
-            onNodeWithTag(CHAT_THREAD_PREMIUM_BADGE_TAG).assertDoesNotExist()
+            partnerGate.complete(Unit)
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CHAT_THREAD_PREMIUM_BADGE_TAG).fetchSemanticsNodes().isEmpty() }
         }
     }
 
@@ -1001,8 +1003,10 @@ class ChatThreadScreenTest {
 
     // --- chat-thread-header-menu ---
 
-    private fun loadedPartner(city: String? = "Jakarta Selatan") =
-        ThreadPartnerOutcome.Loaded(ThreadPartner(OTHER, "dewi.kuliner", "Dewi Lestari", isPremium = false, locationCity = city))
+    private fun loadedPartner(
+        city: String? = "Jakarta Selatan",
+        premium: Boolean = false,
+    ) = ThreadPartnerOutcome.Loaded(ThreadPartner(OTHER, "dewi.kuliner", "Dewi Lestari", isPremium = premium, locationCity = city))
 
     private fun ComposeUiTest.openMenu() {
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CHAT_THREAD_MENU_TAG).fetchSemanticsNodes().isNotEmpty() }

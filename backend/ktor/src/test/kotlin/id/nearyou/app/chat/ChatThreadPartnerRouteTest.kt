@@ -400,6 +400,7 @@ class ChatThreadPartnerRouteTest : StringSpec({
         follow(follower.id, private.id)
         try {
             listOf(public, private, grace, lapsed).forEach { seedPost(it.id, t0, city = "Bogor") }
+
             data class Case(val name: String, val viewer: Seeded, val target: Seeded)
             val cases =
                 listOf(

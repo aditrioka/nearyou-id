@@ -214,7 +214,8 @@ internal fun personCitySql(
 ): String {
     require(CITY_SQL_ARG.matches(personId)) { "not a ? or alias.column: $personId" }
     require(CITY_SQL_ARG.matches(viewerId)) { "not a ? or alias.column: $viewerId" }
-    return """
+    val sql =
+        """
         (SELECT CASE
                     WHEN ${effectivePrivateSql("city_u")}
                          AND NOT EXISTS (SELECT 1 FROM follows city_f
@@ -231,5 +232,6 @@ internal fun personCitySql(
             AND NOT EXISTS (SELECT 1 FROM user_blocks city_b
                              WHERE (city_b.blocker_id = $viewerId AND city_b.blocked_id = city_u.id)
                                 OR (city_b.blocker_id = city_u.id AND city_b.blocked_id = $viewerId)))
-    """.trimIndent()
+        """.trimIndent()
+    return sql
 }

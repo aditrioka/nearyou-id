@@ -38,6 +38,7 @@ class ChatThreadViewModelSourceGuardTest {
         val chat = "mobile/app/src/commonMain/kotlin/id/nearyou/app/screens"
         val state = File(findRepoRoot(), "$chat/chat/ChatThreadUiState.kt").readText().stripComments()
         val nav = File(findRepoRoot(), "$chat/routing/NavKeys.kt").readText().stripComments()
+
         fun properties(
             code: String,
             type: String,
