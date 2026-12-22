@@ -13,12 +13,10 @@ import kotlin.test.assertTrue
  */
 class IosRealtimeConfigGuardTest {
     // The repo root is the first directory up from the test's working directory that holds settings.gradle.kts.
-    private val ios =
-        File(
-            generateSequence(File(System.getProperty("user.dir")).canonicalFile) { it.parentFile }
-                .first { File(it, "settings.gradle.kts").exists() },
-            "iosApp",
-        )
+    private val root =
+        generateSequence(File(System.getProperty("user.dir")).canonicalFile) { it.parentFile }
+            .first { File(it, "settings.gradle.kts").exists() }
+    private val ios = File(root, "iosApp")
 
     /** `NAME=value` assignments of an xcconfig, with `//` line comments dropped (`//` inside a value is a comment too). */
     private fun settings(name: String): Map<String, String> =
@@ -29,9 +27,36 @@ class IosRealtimeConfigGuardTest {
 
     @Test
     fun infoPlistReadsBothSupabaseKeysFromTheXcconfig() {
+        // The key names come from the iosMain reader (url first, then the key), so a rename on one side fails here.
+        val reader = File(root, "mobile/app/src/iosMain/kotlin/id/nearyou/app/config/SupabaseConfig.kt").readText()
+        val keys =
+            Regex("""objectForInfoDictionaryKey\("(\w+)"\)""")
+                .findAll(reader)
+                .map { it.groupValues[1] }
+                .toList()
+        assertEquals(2, keys.size, "the reader reads two Info.plist keys")
         val plist = File(ios, "iosApp/Info.plist").readText()
-        assertTrue(Regex("""<key>SupabaseUrl</key>\s*<string>\$\(SUPABASE_URL\)</string>""") in plist)
-        assertTrue(Regex("""<key>SupabaseAnonKey</key>\s*<string>\$\(SUPABASE_ANON_KEY\)</string>""") in plist)
+        assertTrue(Regex("""<key>${keys[0]}</key>\s*<string>\$\(SUPABASE_URL\)</string>""") in plist, keys[0])
+        assertTrue(Regex("""<key>${keys[1]}</key>\s*<string>\$\(SUPABASE_ANON_KEY\)</string>""") in plist, keys[1])
+    }
+
+    @Test
+    fun stagingMatchesTheAndroidStagingFlavor() {
+        // The Android staging defaults in build.gradle.kts (the key split across literals): a rotation on one side only
+        // fails here.
+        val gradle = File(root, "mobile/app/build.gradle.kts").readText()
+        val literal = Regex(""""([^"]*)"""")
+        val url =
+            literal
+                .findAll(gradle.substringAfter("val stagingSupabaseUrl ="))
+                .map { it.groupValues[1] }
+                .first { it.startsWith("https://") }
+        val keyLiterals = gradle.substringAfter("val stagingSupabaseAnonKey =").substringAfter("?: (").substringBefore(")")
+        val key = literal.findAll(keyLiterals).joinToString("") { it.groupValues[1] }
+        assertTrue(key.startsWith("eyJ"), "the Gradle staging key was found")
+        val staging = settings("Staging")
+        assertEquals(url, staging["SUPABASE_URL"]?.replace("\$(NY_SLASH)", "/"))
+        assertEquals(key, staging["SUPABASE_ANON_KEY"])
     }
 
     @Test

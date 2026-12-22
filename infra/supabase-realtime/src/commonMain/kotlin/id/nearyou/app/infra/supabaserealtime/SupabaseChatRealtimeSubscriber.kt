@@ -47,8 +47,9 @@ import kotlin.uuid.Uuid
  *
  * **Lifecycle.** [subscribe] returns a cold [Flow]: collecting it creates the client, joins the channel,
  * and emits each inbound `chat_message` and `read_receipt` broadcast (one join, both events, merged by
- * [realtimeEvents]), plus [ChatRealtimeRejoined] on each rejoin after a drop ([rejoins]); cancelling collection runs the `finally` block which closes the client (tearing
- * down the channel + socket). The flow never completes on its own.
+ * [realtimeEvents]), plus [ChatRealtimeRejoined] on each rejoin after a drop ([rejoins]); cancelling
+ * collection runs the `finally` block which closes the client (tearing down the channel + socket). The
+ * flow never completes on its own.
  */
 @OptIn(ExperimentalUuidApi::class)
 class SupabaseChatRealtimeSubscriber(
@@ -73,8 +74,9 @@ class SupabaseChatRealtimeSubscriber(
                 val messages = channel.broadcastFlow<JsonObject>(BROADCAST_EVENT)
                 val receipts = channel.broadcastFlow<JsonObject>(READ_RECEIPT_EVENT)
                 channel.subscribe()
-                // The SDK's reconnect first sets every channel UNSUBSCRIBED, then rejoins (SUBSCRIBING, SUBSCRIBED). The
-                // drop lasts its reconnect delay (seconds), so the turn back to SUBSCRIBED is never conflated away.
+                // The SDK's reconnect first sets every channel UNSUBSCRIBED, then rejoins (SUBSCRIBING,
+                // SUBSCRIBED). The drop lasts its reconnect delay (seconds), so the turn back to SUBSCRIBED is
+                // never conflated away.
                 val joined = channel.status.map { it == RealtimeChannel.Status.SUBSCRIBED }
                 emitAll(merge(realtimeEvents(messages, receipts), rejoins(joined)))
             } finally {
@@ -157,8 +159,8 @@ internal fun realtimeEvents(
     )
 
 /**
- * One [ChatRealtimeRejoined] each time [joined] turns true again after its first true (the first join, which the
- * caller's own load already covers). Vendor-free, so it is unit-tested with plain flows.
+ * One [ChatRealtimeRejoined] each time [joined] turns true again after its first true (the first join, which
+ * the caller's own first-page load runs just before). Vendor-free, so it is unit-tested with plain flows.
  */
 internal fun rejoins(joined: Flow<Boolean>): Flow<ChatRealtimeRejoined> =
     flow {

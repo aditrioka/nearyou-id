@@ -284,27 +284,26 @@ class ChatThreadViewModelTest {
     private fun assertPauseResetsAfter(
         event: ChatRealtimeEvent,
         extraLoads: Int = 0,
-    ) =
-        test {
-            val attempts = mutableListOf<Long>()
-            val sub =
-                object : ChatRealtimeSubscriber {
-                    override fun subscribe(conversationId: Uuid): Flow<ChatRealtimeEvent> =
-                        flow {
-                            attempts += currentTime
-                            if (attempts.size == 8) emit(event)
-                            throw RuntimeException("realtime transport failure")
-                        }
-                }
-            val flow = FakeChatFlow()
-            val viewModel = vm(flow, sub)
-            advanceTimeBy(300_000L)
-            viewModel.tearDown()
+    ) = test {
+        val attempts = mutableListOf<Long>()
+        val sub =
+            object : ChatRealtimeSubscriber {
+                override fun subscribe(conversationId: Uuid): Flow<ChatRealtimeEvent> =
+                    flow {
+                        attempts += currentTime
+                        if (attempts.size == 8) emit(event)
+                        throw RuntimeException("realtime transport failure")
+                    }
+            }
+        val flow = FakeChatFlow()
+        val viewModel = vm(flow, sub)
+        advanceTimeBy(300_000L)
+        viewModel.tearDown()
 
-            val pauses = attempts.zipWithNext { previous, next -> next - previous }
-            assertEquals(listOf(3L, 6L, 12L, 24L, 48L, 60L, 60L, 3L, 6L, 12L, 24L), pauses.map { it / 1000 })
-            assertEquals(attempts.size + extraLoads, flow.loadHistoryCount, "the history reload waits for the same pause")
-        }
+        val pauses = attempts.zipWithNext { previous, next -> next - previous }
+        assertEquals(listOf(3L, 6L, 12L, 24L, 48L, 60L, 60L, 3L, 6L, 12L, 24L), pauses.map { it / 1000 })
+        assertEquals(attempts.size + extraLoads, flow.loadHistoryCount, "the history reload waits for the same pause")
+    }
 
     @Test
     fun onClearedCancelsTheSubscription() =

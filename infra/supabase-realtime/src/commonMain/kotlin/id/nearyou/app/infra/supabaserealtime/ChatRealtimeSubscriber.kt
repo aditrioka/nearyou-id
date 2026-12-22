@@ -27,21 +27,22 @@ interface ChatRealtimeSubscriber {
      * arrival order, from ONE channel join. Collecting the flow subscribes (fetching a fresh realtime
      * token via [RealtimeTokenProvider] and joining channel `realtime:conversation:<lowercase-uuid>`);
      * cancelling collection unsubscribes (the channel is left). A transport drop triggers a rejoin with
-     * a freshly-fetched token, and each rejoin emits [ChatRealtimeRejoined]. The flow never completes on its own and never emits the subscriber's own
-     * un-echoed sends — REST history + optimistic append cover those; the ViewModel merges messages by
-     * id (dedupe).
+     * a freshly-fetched token, and each rejoin emits [ChatRealtimeRejoined]. The flow never completes on
+     * its own and never emits the subscriber's own un-echoed sends — REST history + optimistic append
+     * cover those; the ViewModel merges messages by id (dedupe).
      */
     @OptIn(ExperimentalUuidApi::class)
     fun subscribe(conversationId: Uuid): Flow<ChatRealtimeEvent>
 }
 
-/** One event on a conversation's channel: a [ChatMessageInbound], a [ReadReceiptInbound] or a [ChatRealtimeRejoined]. */
+/** One event on a conversation's channel: a [ChatMessageInbound], a [ReadReceiptInbound] or [ChatRealtimeRejoined]. */
 sealed interface ChatRealtimeEvent
 
 /**
  * The channel joined again after the connection dropped. The SDK reconnects and rejoins on its own, so the flow never
  * fails, but whatever was broadcast while it was down is lost (Android cuts a background app's network, for one). The
- * ViewModel reloads the first page on it. Never emitted for the first join.
+ * ViewModel reloads the first page on it. Never emitted for the first join, which the thread's own first-page load
+ * runs just before (a first join that comes late, after an offline open, is a known gap: design D6 risks).
  */
 data object ChatRealtimeRejoined : ChatRealtimeEvent
 
