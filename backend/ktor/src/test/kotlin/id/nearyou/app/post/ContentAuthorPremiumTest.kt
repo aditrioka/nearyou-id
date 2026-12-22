@@ -209,7 +209,10 @@ class ContentAuthorPremiumTest : StringSpec({
                 setBody("""{"content":"balasan baru"}""")
             }
         response.status shouldBe HttpStatusCode.Created
-        return Json.parseToJsonElement(response.bodyAsText()).jsonObject
+        val body = response.bodyAsText()
+        body shouldNotContain "premium_active"
+        body shouldNotContain "subscription"
+        return Json.parseToJsonElement(body).jsonObject
     }
 
     fun bearer(user: UUID) = "Bearer ${issuer.issueAccessToken(user, tokenVersion = 0)}"

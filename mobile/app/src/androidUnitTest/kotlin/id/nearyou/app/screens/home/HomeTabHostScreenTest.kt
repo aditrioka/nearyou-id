@@ -155,7 +155,7 @@ class HomeTabHostScreenTest {
         followingOutcome: FollowingTimelineOutcome =
             FollowingTimelineOutcome.Loaded(listOf(fakeFollowingPost(content = "FOLLOWING_POST")), null, null),
         globalOutcome: GlobalTimelineOutcome =
-            GlobalTimelineOutcome.Loaded(listOf(fakeGlobalPost(content = "GLOBAL_POST")), null, null),
+            GlobalTimelineOutcome.Loaded(listOf(fakeGlobalPost(content = "GLOBAL_POST", authorIsPremium = true)), null, null),
         likeOutcome: LikeOutcome = LikeOutcome.Liked,
         // mobile-post-card-send-message: bound only by the card-send case (unbound → no card send action).
         chatFlow: FakeChatFlow? = null,
@@ -667,6 +667,7 @@ class HomeTabHostScreenTest {
             // mobile-timeline-card-redesign — identity rides the route from the Global projection too.
             assertEquals("dewi.kuliner", top.authorUsername)
             assertEquals("Dewi Lestari", top.authorDisplayName)
+            assertEquals(true, top.authorIsPremium, "the badge rides the route too")
             assertEquals(false, top.focusReplyComposer, "a whole-card open pushes focusReplyComposer = false")
         }
     }

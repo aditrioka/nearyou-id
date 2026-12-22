@@ -509,6 +509,7 @@ class SearchViewModelTest {
                 authorUsername = hitP1.authorUsername,
                 authorDisplayName = hitP1.authorDisplayName,
                 imageUrl = null,
+                authorIsPremium = false,
             ),
             vm.uiState.value.pendingNavTarget,
         )

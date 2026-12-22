@@ -33,3 +33,23 @@ The client `SearchResultDto` SHALL decode `@SerialName("author_is_premium") auth
 - **GIVEN** a search response with one hit carrying `"author_is_premium": true` and one carrying `false`
 - **WHEN** the results render
 - **THEN** exactly one result card shows a node with the content description "Akun Premium", the first hit's
+
+### Requirement: Response DTOs mirror the SHIPPED snake_case search wire
+
+`SearchApiClient` SHALL define `@Serializable` response DTOs whose wire field names match the **shipped** backend serialization in `backend/ktor/src/main/kotlin/id/nearyou/app/search/SearchRoutes.kt` (`SearchResponse` / `SearchResultDto`), which is **snake_case** (NOT the timelines' camelCase `nextCursor`). The mobile DTOs MUST be generated from that shipped source, NOT from any spec's JSON example. Specifically:
+
+- `SearchResponse`: bare `results: List<SearchResultDto>`, `@SerialName("next_offset") nextOffset: Int?`.
+- `SearchResultDto`: `@SerialName("post_id") postId: String`, `@SerialName("author_id") authorId: String`, `@SerialName("author_username") authorUsername: String`, `@SerialName("author_display_name") authorDisplayName: String`, `@SerialName("author_is_premium") authorIsPremium: Boolean = false` (the default covers an older backend), bare `content: String`, `@SerialName("created_at") createdAt: String`, bare `rank: Float`.
+
+The shared `Json` already sets `ignoreUnknownKeys` + `explicitNulls = false`. The `authorId` UUID and `rank` are parsed but NEVER rendered (PII / internal-ranking discipline per the § "Search result card" requirement).
+
+#### Scenario: Full search hit parses against the shipped snake_case wire
+
+- **GIVEN** a MockEngine returning a 200 body whose result object uses the SHIPPED wire keys (`post_id`, `author_id`, `author_username`, `author_display_name`, `created_at` snake; bare `content`, bare `rank`) plus top-level `next_offset`
+- **WHEN** the response is parsed
+- **THEN** parsing succeeds AND the parsed hit exposes `postId`, `authorUsername`, `authorDisplayName`, `content`, `createdAt`, `rank` AND `nextOffset` is present
+
+#### Scenario: camelCase-only body would fail — guards against the casing-drift assumption
+
+- **GIVEN** a MockEngine returning a result object using camelCase `postId` / `authorUsername` / `authorDisplayName` / `createdAt` and a top-level `nextOffset` (a stale-spec / timeline-casing shape, NOT the shipped search wire)
+- **THEN** those fields do NOT populate the mobile DTO (they are absent under the shipped `@SerialName` snake_case names) — a test fixture MUST use the shipped snake_case keys so this regression cannot slip in

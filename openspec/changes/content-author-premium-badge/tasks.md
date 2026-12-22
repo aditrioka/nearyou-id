@@ -34,8 +34,8 @@
 
 - [x] 3.1 `PostIdentity.kt`: the name line (name + badge) as one small composable; `PostIdentityText(authorIsPremium = false)`; the avatar initials (post card, search card) and the `·` leave the accessibility tree
 - [x] 3.2 `PostCardModel.authorIsPremium`; `PostCard` and `SearchResultCard` pass it
-- [ ] 3.3 Timeline DTOs, display models and `toCardModel()` for Following, Global and Nearby (Nearby after #737)
-- [ ] 3.4 Guest DTO and mapping; search DTO, model and fallback target
+- [ ] 3.3 Timeline DTOs, display models and `toCardModel()` for Following, Global and Nearby; `NearbyTimelinePost.toTarget()` in `HomeScreen.kt`, and then no default on `PostDetailTarget.authorIsPremium` (Nearby after #737)
+- [x] 3.4 Guest DTO and mapping; search DTO, model and fallback target
 - [x] 3.5 `PostDetailTarget`, its mappers, `PostTargetResolution`, `SinglePostFullDto`, `PostDetailRoute.authorIsPremium`
 - [x] 3.6 Freshness read: `SinglePostDto.authorIsPremium: Boolean? = null`, `PostRefreshOutcome.Loaded`, ViewModel state seeded from the route, `PostHeader` badge
 - [x] 3.7 Reply DTO, `ReplyUi`, `ReplyRow` badge (14 dp)
