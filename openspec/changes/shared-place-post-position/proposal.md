@@ -1,6 +1,6 @@
 ## Why
 
-A post's shown position (`display_location`) stands for the place where it was written. Today every post gets its own random shift, so two posts that one author writes at the same place get two different shown positions. A reader can then see two different distances for one place. One place should have one shown position.
+A post's shown position (`display_location`) stands for the place where it was written. One place should have one shown position. Today every post gets its own random shift.
 
 ## What Changes
 
@@ -8,8 +8,9 @@ A post's shown position (`display_location`) stands for the place where it was w
 - **A new place gets a new shown position, as today:** a random shift of 50 to 500 m, derived from the post id and the server secret.
 - **A shown position is never more than 750 m from the place where the post was written**, also when someone posts while moving.
 - **A deleted post still counts** while its row exists.
+- **The 50 m minimum in `docs/02` now applies to a new shift only.** A post that takes over an earlier shown position can be closer to it. Nearby shows distances from a cell of about 1.1 km, not from the shown position itself.
 
-No migration, no new route, no new string, no app change. The request and the response keep their shape. Stored posts keep the position they have.
+No migration, no new route, no new string, no app change. The request and the response keep their shape. Stored posts keep the position they have: only synthetic staging data exists.
 
 ## Capabilities
 
@@ -25,6 +26,6 @@ None.
 ## Impact
 
 - **Backend:** one query in `JdbcPostRepository`, one step in `CreatePostService`, and tests.
-- **Docs:** `docs/05` (§ Jitter Generation, § Coordinate Storage Policy), `docs/02` (§ Coordinate Storage Policy), `docs/08` (items on the shift, its tests, its precision and the secret), one line in `docs/10` and in `dev/README.md`.
+- **Docs:** `docs/05` (§ Jitter Generation, § Coordinate Storage Policy, § Query Rules), `docs/02` (§ Coordinate Storage Policy), `docs/07` (log settings: the lookup has the same time limit as the Nearby query), `docs/08` (items on the shift, its tests, its precision and the secret), one line in `docs/10` and in `dev/README.md`, one comment in `CoordinateJitterRule` and one note on the mockup board.
 - **Mobile and admin:** none.
 - **Unchanged:** how a new shift is calculated (`JitterEngine`), Nearby and its grid, `actual_location`, `city_name`, post editing, and every rule about who sees a post.

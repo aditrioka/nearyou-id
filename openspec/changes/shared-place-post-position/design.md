@@ -6,7 +6,7 @@
 
 **Goals**
 
-- One author and one place give one shown position.
+- Posts by one author from one place share one shown position. A place is the position that the app sends with the post.
 - The shown position stays close to the real one, with a fixed limit.
 - The create path keeps reading no `actual_location`.
 
@@ -48,7 +48,9 @@ A row means a known place: the new post stores exactly that point. No row means 
 - **Only `display_location` is read.** The position of the new post is a parameter.
 - **Exact copy.** The point is read and written as two doubles, so the stored values are equal.
 
-Why 750 m: a shift is at most 500 m, so a post within 250 m of the first post at a place always finds that place again. This covers the size of a building or a campus and the usual GPS error. A post more than 1,250 m away never does. Between the two it depends on where the shown position is.
+Why 750 m: a new shift is at most 500 m, so a post within 250 m of the first post at a place always finds a shown position: that of the place, or an older one that also fits. A place gets at most one new shift while its posts are stored. A post more than 1,250 m away never shares the shift of the first post. Between the two it depends on where the shown position is.
+
+The rule has one limit, 750 m. A place that lies close to that limit from an older shown position can use either of the two. Both are at most 750 m away, and no further shift is added.
 
 Alternatives:
 
@@ -58,9 +60,9 @@ Alternatives:
 
 ### D2. The oldest, not the nearest
 
-If several shown positions fit, the oldest is used (`created_at`, then `id`). An answer that was right once stays right: later posts only add newer candidates. With the nearest one, a place could change its shown position when the author posts at another place close by.
+If several shown positions fit, the oldest is used (`created_at`, then `id`). While the oldest row is stored, the same position gives the same answer: later posts only add newer candidates. With the nearest one, the answer could change when the author posts at another place close by.
 
-There is no lower limit. A post that is written very close to a shown position uses it too. A special case there would give one place two positions.
+The lookup has no minimum distance. The 50 m minimum belongs to a new shift.
 
 ### D3. Every stored row counts
 
@@ -74,15 +76,15 @@ The order in `create` is: length, envelope, daily cap, moderation, id, **lookup*
 
 Two posts by one author at the same moment can both find a new place. Each then gets its own valid shift. From the next post on, the older one is used. A lock would have to be held during the Redis call for a case that the app already prevents (its send button is off while a post is being sent).
 
-If the lookup fails, no post is created. It has a time limit of 5 seconds, like the Nearby query, because it carries a position as a parameter.
+If the lookup fails, no post is created. It has a time limit of 5 seconds, like the Nearby query, because it carries a position as a parameter. `docs/07` lists the log settings that belong to that limit. The error log gets no position from it.
 
 ### D5. No new index
 
-`posts_display_location_idx` serves the query. It includes deleted rows, which `posts_author_idx` leaves out. The cost depends on the number of posts around the place, not on the author. Measured locally with 113,000 synthetic posts, on an emulated database image: under 1 ms for an ordinary place, and about 0.2 s for a place with 33,000 posts within 750 m. If a place ever becomes that busy, an index on `author_id` that includes deleted rows is the next step.
+`posts_display_location_idx` serves the query. It includes deleted rows, which `posts_author_idx` leaves out. The cost depends on the number of posts around the place, not on the author. Measured locally with 113,000 synthetic posts, on an emulated database image: under 1 ms for an ordinary place, and about 0.2 s for a place with 33,000 posts within 750 m. If a place ever becomes that busy, an index on `author_id` that includes deleted rows is the next step. Postgres estimates few rows for `ST_DWithin`; this query has no join, so the estimate does no harm.
 
 ### D6. What this means for the neighbours
 
-- **Area density gate.** Unchanged code. It counts the shown position that is stored. Posts by one author from one place now always count in one cell, where the shift used to spread them over neighbouring cells.
+- **Area density gate.** Unchanged code. It counts the shown position that is stored, so posts that share a shown position count in one cell.
 - **Editing** changes the text only. The shown position stays.
 - **`city_name`** still comes from the real position.
 - **Changing `JITTER_SECRET`.** Shown positions are taken over from stored posts, so a new secret changes only new places. A full change recalculates all stored posts, deleted ones included, per author from the oldest to the newest and with the rule of D1. Recalculating each post on its own would split places again. `docs/05` and `docs/08` say this.
@@ -90,7 +92,9 @@ If the lookup fails, no post is created. It has a time limit of 5 seconds, like 
 ## Risks / Trade-offs
 
 - **A shown position can be 750 m from the post instead of 500 m** → only for posts written around a known place, not at it. Distances are shown in whole kilometres from 5 km up.
-- **A later edit could reverse the order or leave deleted rows out** → one test each.
+- **The app asks the phone for an approximate position only** → when the phone reports one spot at two positions that are further apart than the limit, the two get their own shown positions.
+- **A place is new again once all its rows are removed** → see D3. A row is kept for 30 days after its deletion.
+- **A later edit could reverse the order, leave deleted rows out or read `actual_location`** → one test each.
 - **One more read per post** → see D5.
 
 ## Migration Plan

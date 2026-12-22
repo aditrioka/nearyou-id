@@ -5,7 +5,7 @@
 The endpoint SHALL determine `display_location` in the app layer (`coordinate-jitter`: a known place keeps its shown position, a new place gets a new shift) and INSERT the `posts` row in a single statement that populates both `actual_location` and `display_location`. It MUST NOT INSERT with a NULL `display_location` and later UPDATE.
 
 #### Scenario: Both geographies populated on the inserted row
-- **WHEN** a successful POST completes and it is the author's first post around that place
+- **WHEN** a successful POST completes and the author has no shown position within 750 m
 - **THEN** the inserted row's `actual_location` and `display_location` are both non-null AND the distance between them (`ST_Distance` on `geography`) is between 50 and 500 meters inclusive
 
 #### Scenario: Distance at a known place
