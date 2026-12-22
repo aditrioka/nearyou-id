@@ -94,8 +94,9 @@ class ChatMessagesApiClientTest {
                 kotlin.time.Instant.parse(withValue.body.partnerReadThrough!!),
             )
 
-            val absent = ChatMessagesApiClient(client { respond("""{"messages":[$row]}""", HttpStatusCode.OK, JSON_HEADERS) })
-                .getMessages("c1")
+            val absent =
+                ChatMessagesApiClient(client { respond("""{"messages":[$row]}""", HttpStatusCode.OK, JSON_HEADERS) })
+                    .getMessages("c1")
             assertTrue(absent is ChatMessagesApiResult.Success)
             assertNull(absent.body.partnerReadThrough)
         }

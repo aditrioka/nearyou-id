@@ -64,7 +64,9 @@ class SupabaseChatRealtimeSubscriber(
                         // policy against the HS256 token's `sub` before authorizing the subscription.
                         isPrivate = true
                     }
-                // Both events ride the one channel: register the two broadcast listeners, then join once.
+                // Both events ride the one channel, joined once. broadcastFlow is a cold callbackFlow: each listener
+                // registers when realtimeEvents collects it, just after the join (as before). A broadcast in that
+                // moment is missed like one sent before the join; the next resync or load brings it back.
                 // The raw `payload` objects are decoded by realtimeEvents (vendor-free, unit-tested).
                 val messages = channel.broadcastFlow<JsonObject>(BROADCAST_EVENT)
                 val receipts = channel.broadcastFlow<JsonObject>(READ_RECEIPT_EVENT)

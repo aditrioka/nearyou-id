@@ -1321,7 +1321,6 @@ class ChatThreadScreenTest {
             assertEquals(loads + 2, flow.loadHistoryCount, "coming back loaded the first page once")
         }
     }
-
 }
 
 // A plain-state wait never idles Robolectric's paused main looper (docs/11 § 2.7), so the ViewModel's Main resumes

@@ -502,7 +502,7 @@ open class ChatRepository(
      * before [oldCursor]. `null` (publish nothing) unless that participant is active, in `visible_users` with the switch
      * on, and no block exists in either direction. The block check is the query's own, not inferred from the cursor.
      */
-    fun partnerFacingValue(
+    internal fun partnerFacingValue(
         conn: Connection,
         conversationId: UUID,
         readerId: UUID,

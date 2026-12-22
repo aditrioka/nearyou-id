@@ -1226,7 +1226,8 @@ class SettingsScreenTest {
         }
     }
 
-    private fun androidx.compose.ui.test.ComposeUiTest.readReceiptsRow() = onNode(isToggleable() and hasText(READ_RECEIPTS, substring = true))
+    private fun androidx.compose.ui.test.ComposeUiTest.readReceiptsRow() =
+        onNode(isToggleable() and hasText(READ_RECEIPTS, substring = true))
 
     private fun androidx.compose.ui.test.ComposeUiTest.awaitSeeded() =
         waitUntil(timeoutMillis = 5_000) {
@@ -1340,5 +1341,4 @@ class SettingsScreenTest {
             assertEquals(1, server.patchBodies.size)
         }
     }
-
 }

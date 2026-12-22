@@ -301,13 +301,15 @@ fun SettingsScreen(
         }
     }
 
-    // private-profile one-shot events → a non-trapping snackbar, then cleared (docs/11 §2.2 event-as-state).
+    // read-receipts write failure → the same non-trapping snackbar, then cleared.
     LaunchedEffect(readReceiptsWriteFailed) {
         if (readReceiptsWriteFailed) {
             snackbarHostState.showSnackbar(readReceiptsErrorText)
             viewModel.onReadReceiptsErrorShown()
         }
     }
+
+    // private-profile one-shot events → a non-trapping snackbar, then cleared (docs/11 §2.2 event-as-state).
     LaunchedEffect(privateProfileEvent) {
         when (privateProfileEvent) {
             PrivateProfileEvent.Upsell -> {

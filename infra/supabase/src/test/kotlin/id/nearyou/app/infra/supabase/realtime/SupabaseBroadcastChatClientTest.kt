@@ -398,7 +398,11 @@ class SupabaseBroadcastChatClientTest : StringSpec({
             MockEngine { request ->
                 captured.add(request)
                 val status = statuses.getOrElse(captured.size - 1) { HttpStatusCode.OK }
-                if (status.value >= 400) respondError(status) else respond("{}", status, headersOf(HttpHeaders.ContentType, "application/json"))
+                if (status.value >= 400) {
+                    respondError(status)
+                } else {
+                    respond("{}", status, headersOf(HttpHeaders.ContentType, "application/json"))
+                }
             }
         return SupabaseBroadcastChatClient(projectUrl, serviceRoleKey, HttpClient(engine), sleeper = { sleeps.add(it) })
     }

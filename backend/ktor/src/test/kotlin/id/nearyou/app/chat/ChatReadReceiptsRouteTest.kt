@@ -557,7 +557,11 @@ class ChatReadReceiptsRouteTest : StringSpec({
                             body shouldNotContain "lastReadAt"
                             body shouldNotContain "receiptReadAt"
                             cursors.forEach { body shouldNotContain it }
-                            if (name == "message list") body shouldContain "partner_read_through" else body shouldNotContain "partner_read_through"
+                            if (name == "message list") {
+                                body shouldContain "partner_read_through"
+                            } else {
+                                body shouldNotContain "partner_read_through"
+                            }
                         }
                     }
                 }

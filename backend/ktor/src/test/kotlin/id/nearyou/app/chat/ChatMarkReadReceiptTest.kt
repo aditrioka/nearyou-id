@@ -46,7 +46,8 @@ class ChatMarkReadReceiptTest : StringSpec({
         return Fixture(a, tokA, b, tokB, x, m1, m1)
     }
 
-    fun FakeChatRealtimeClient.receiptsFor(x: UUID): List<ReadReceiptBroadcast> = receiptInvocations.filter { it.first == x }.map { it.second }
+    fun FakeChatRealtimeClient.receiptsFor(x: UUID): List<ReadReceiptBroadcast> =
+        receiptInvocations.filter { it.first == x }.map { it.second }
 
     suspend fun captureRoutesWarn(block: suspend (ListAppender<ILoggingEvent>) -> Unit) {
         val logger = LoggerFactory.getLogger("id.nearyou.app.chat.ChatRoutes") as LogbackLogger

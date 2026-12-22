@@ -717,7 +717,10 @@ class ChatThreadViewModelTest {
                 FakeChatFlow(
                     listOf(
                         ChatThreadOutcome.Loaded(listOf(dto("m0")), null),
-                        ChatThreadOutcome.Loaded(listOf(dto("m0"), dto(m2, createdAt = "2026-06-01T11:02:00Z"), dto(m3, createdAt = "2026-06-01T11:03:00Z")), null),
+                        ChatThreadOutcome.Loaded(
+                            listOf(dto("m0"), dto(m2, createdAt = "2026-06-01T11:02:00Z"), dto(m3, createdAt = "2026-06-01T11:03:00Z")),
+                            null,
+                        ),
                     ),
                 )
             val viewModel = vm(flow, sub).shown()

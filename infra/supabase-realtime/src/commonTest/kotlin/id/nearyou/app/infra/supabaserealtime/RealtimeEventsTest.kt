@@ -30,8 +30,7 @@ class RealtimeEventsTest {
                 """"embedded_post_snapshot":null,"embedded_post_edit_id":null}""",
         )
 
-    private fun receipt(readThrough: String) =
-        obj("""{"conversation_id":"$conv","reader_id":"$reader","read_through":"$readThrough"}""")
+    private fun receipt(readThrough: String) = obj("""{"conversation_id":"$conv","reader_id":"$reader","read_through":"$readThrough"}""")
 
     @Test
     fun bothEventKindsArriveOnOneSubscription() =

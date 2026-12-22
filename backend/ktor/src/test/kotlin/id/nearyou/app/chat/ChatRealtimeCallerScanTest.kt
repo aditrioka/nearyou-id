@@ -22,7 +22,10 @@ class ChatRealtimeCallerScanTest : StringSpec({
     val routes = routesFile.readText()
 
     /** [text] with comments removed, so KDoc that names a call does not count as one. */
-    fun code(text: String): String = text.replace(Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL), "").replace(Regex("""//[^\n]*"""), "")
+    fun code(text: String): String =
+        text
+            .replace(Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL), "")
+            .replace(Regex("""//[^\n]*"""), "")
 
     fun handlerBody(
         source: String,
