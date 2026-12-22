@@ -4,6 +4,8 @@ import id.nearyou.app.admin.auth.AdminAuthTestSupport
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import java.io.File
 
 /**
@@ -58,6 +60,39 @@ class AdminTemplateStyleTest : StringSpec({
             .shouldBeEmpty()
     }
 
+    "refused requests: admin.js writes the reason as text, from one hook into the layout's one area" {
+        // admin-panel-scaffold "A refused or failed HTMX request shows its reason in one live
+        // error area". A body may repeat what the admin typed or come from a proxy, so it must
+        // never be read as HTML; htmx's own error events are lost with a replaced form.
+        val js = resource("admin/static/admin.js").readText().replace(JS_COMMENT, "")
+        val layout = resource("templates/admin/layout.peb").readText()
+        REQUEST_ERROR_AREA.findAll(layout).count() shouldBe 1
+        js shouldContain "document.querySelector('[data-request-error]')"
+        js.split("htmx:beforeRequest").size - 1 shouldBe 1
+        js.split("errorText.").size - 1 shouldBe 2 // clear and write
+        listOf(
+            "errorText.textContent = reason;",
+            "errorArea.hidden = false;",
+            "xhr.addEventListener('load', report);",
+            "xhr.addEventListener('error', report);",
+            "document.querySelectorAll('.outcome-message').forEach(function (line) {",
+        ).forEach { js shouldContain it }
+        HTML_SINK.findAll(js).map { it.value }.toList().shouldBeEmpty()
+        OTHER_ERROR_HANDLING.findAll(js + layout).map { it.value }.toList().shouldBeEmpty()
+    }
+
+    "expired session: admin.js opens the page the gate redirects to in the window instead of swapping it" {
+        val js = resource("admin/static/admin.js").readText().replace(JS_COMMENT, "")
+        SIGN_IN_NOT_SWAPPED.findAll(js).count() shouldBe 1
+        js.split("htmx:beforeSwap").size - 1 shouldBe 1
+    }
+
+    "only the shared template renders an outcome message" {
+        templates
+            .filter { f -> classTokens(f.readText()).any { it == "outcome-message" } }
+            .map { it.name } shouldBe listOf("outcome-message.peb")
+    }
+
     "every table sits in the scroll wrapper" {
         // admin.css gives table.tbl a minimum width on a narrow window; without the
         // wrapper its last column, the action buttons, is cut off.
@@ -86,6 +121,23 @@ private val CSP_BLOCKED =
 private val CLASS_ATTR = Regex("""class="([^"]*)"""")
 private val PEBBLE_TAG = Regex("""\{%.*?%}|\{\{.*?}}""")
 private val CSS_COMMENT = Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL)
+private val JS_COMMENT = Regex("""/\*[\s\S]*?\*/|^\s*//.*$""", RegexOption.MULTILINE)
+private val REQUEST_ERROR_AREA = Regex("""role="alert">\s*<div class="banner err" data-request-error hidden>""")
+private val SIGN_IN_NOT_SWAPPED =
+    Regex(
+        """'htmx:beforeSwap', function \(evt\) \{\s*var path = evt\.detail\.pathInfo\.responsePath;""" +
+            """\s*if \(\['/admin/login', '/admin/', '/admin/security'\]\.indexOf\(path\) !== -1\) \{""" +
+            """\s*evt\.preventDefault\(\);\s*window\.location\.assign\(path\);""",
+    )
+private val HTML_SINK =
+    Regex(
+        """innerHTML|outerHTML|insertAdjacentHTML|setHTML|createContextualFragment|importNode|adoptNode|""" +
+            """document\.write|htmx\.swap|\.(append|prepend|replaceWith|replaceChildren|appendChild|insertBefore)\b""",
+    )
+
+// A second way to handle a refused request, beside the one hook.
+private val OTHER_ERROR_HANDLING =
+    Regex("""responseHandling|shouldSwap|htmx:(responseError|sendError|afterRequest|afterOnLoad|afterSwap)""")
 private val CSS_CLASS = Regex("""\.([a-zA-Z][\w-]*)""")
 
 private val UNWRAPPED_TABLE = Regex("""(?<!<div class="tbl-wrap">\s{0,40})<table class="tbl""")

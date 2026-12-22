@@ -678,6 +678,7 @@ class AdminCsamRouteTest : StringSpec({
                 }
             res.status shouldBe HttpStatusCode.OK // never a 500
             res.bodyAsText() shouldContain "unavailable"
+            res.bodyAsText() shouldContain AdminAuthTestSupport.OUTCOME_NEUTRAL
         }
         // B: metadata NULL (key present)
         AdminAuthTestSupport.withAdminApp(dataSource, csamMetadataEncryptor = CsamLogTestSupport.encryptorWithKey()) { client ->
@@ -689,6 +690,7 @@ class AdminCsamRouteTest : StringSpec({
                 }
             res.status shouldBe HttpStatusCode.OK
             res.bodyAsText() shouldContain "unavailable"
+            res.bodyAsText() shouldContain AdminAuthTestSupport.OUTCOME_NEUTRAL
         }
         // BOTH authorized fail-soft attempts logged exactly one row each.
         CsamLogTestSupport.auditCountForTarget(dataSource, "csam_metadata_decrypted", archiveA.toString()) shouldBe 1

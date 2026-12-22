@@ -21,9 +21,7 @@
    each carrying `csrfToken` for the no-JS path; the HTMX-fragment render omits the
    token (the layout's htmx:configRequest hook adds the X-CSRF-Token header). #}
 <div id="username-oversight">
-{% if message is not null %}
-    <p class="outcome-message">{{ message }}</p>
-{% endif %}
+{% include "outcome-message.peb" %}
 
 {# ---- 1. Flagged candidates ------------------------------------------------ #}
 <div class="cardlet">

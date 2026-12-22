@@ -18,9 +18,7 @@
    `csrfToken` is omitted (mirrors reports-table.peb) — JS is enabled there, so the
    layout's htmx:configRequest hook adds the X-CSRF-Token header from the meta tag. #}
 <div id="redaction-panel">
-{% if message is not null %}
-    <p class="outcome-message">{{ message }}</p>
-{% endif %}
+{% include "outcome-message.peb" %}
 <div class="two-col">
     <div class="cardlet">
         <h4>{{ icon("flag") }}Context (reported message ±2)</h4>

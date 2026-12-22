@@ -233,7 +233,7 @@ private const val MSG_DISPATCHED =
 private const val MSG_DISPATCH_SKIPPED =
     "Grant recorded; dispatch skipped — RevenueCat is not configured in this environment."
 private const val MSG_DISPATCH_FAILED =
-    "Grant recorded, but RevenueCat rejected the dispatch — Premium did not activate. Retry after checking RevenueCat."
+    "Grant recorded, but the RevenueCat dispatch failed. Check in RevenueCat whether Premium is active before you retry."
 private const val MSG_NOT_FOUND = "No user matches that id. Nothing was granted."
 private const val MSG_DELETED_USER = "That account is deleted (tombstoned). Nothing was granted."
 private val MSG_RATE_LIMITED =

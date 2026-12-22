@@ -13,9 +13,7 @@
    htmx:configRequest hook adds the X-CSRF-Token header from the meta tag). #}
 {% import "icons.peb" %}
 <div id="reserved-usernames-table">
-{% if message is not null %}
-    <p class="outcome-message">{{ message }}</p>
-{% endif %}
+{% include "outcome-message.peb" %}
 {% if report is not null %}
     <div class="banner info">{{ icon("info") }}
         <div>Bulk result: <b>{{ report.addedCount }}</b> added,

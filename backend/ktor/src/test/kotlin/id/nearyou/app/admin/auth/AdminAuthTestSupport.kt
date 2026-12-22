@@ -197,6 +197,10 @@ object AdminAuthTestSupport {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     }
 
+    /** The opening tag of an outcome message (`outcome-message.peb`): success, and refusal or failure. */
+    const val OUTCOME_GREEN = "<p class=\"outcome-message\" role=\"status\">"
+    const val OUTCOME_NEUTRAL = "<p class=\"outcome-message muted\" role=\"status\">"
+
     /** Derive the plaintext CSRF token a session cookie value implies. */
     fun csrfFor(sessionToken: String): String = HashUtil.deriveCsrfFromSessionToken(sessionToken, FIXED_CSRF_HMAC_KEY)
 

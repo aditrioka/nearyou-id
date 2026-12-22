@@ -8,9 +8,7 @@
    from the form, runs the browser prompt, fills `credential` and submits. #}
 {% import "icons.peb" %}
 <div id="account-security">
-{% if message is not null %}
-    <p class="outcome-message{% if not applied %} muted{% endif %}" role="status">{{ message }}</p>
-{% endif %}
+{% include "outcome-message.peb" %}
 {% if restricted %}
     <p class="banner warn" role="status">{{ icon("security") }}<span><b>Register a passkey to use the panel.</b> Until then only this page and Logout are available.</span></p>
 {% endif %}

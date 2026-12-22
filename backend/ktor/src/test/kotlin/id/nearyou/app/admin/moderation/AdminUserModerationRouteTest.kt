@@ -317,6 +317,7 @@ class AdminUserModerationRouteTest : StringSpec({
                 }
             res.status shouldBe HttpStatusCode.Forbidden
             res.bodyAsText() shouldContain "CSAM-origin ban requires the owner role"
+            res.bodyAsText() shouldContain AdminAuthTestSupport.OUTCOME_NEUTRAL
         }
         UserModerationTestSupport.loadUser(dataSource, uid).isBanned shouldBe true
         UserModerationTestSupport.auditRowsForTarget(dataSource, uid, "user_unbanned") shouldHaveSize 0
@@ -639,7 +640,7 @@ class AdminUserModerationRouteTest : StringSpec({
         AdminAuthTestSupport.withAdminApp(dataSource) { client ->
             val res = client.get("/admin/users/${UUID.randomUUID()}") { header(HttpHeaders.Cookie, cookie(token)) }
             res.status shouldBe HttpStatusCode.OK
-            res.bodyAsText() shouldContain "No matching user"
+            res.bodyAsText() shouldContain "${AdminAuthTestSupport.OUTCOME_NEUTRAL}No matching user"
         }
     }
 

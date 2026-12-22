@@ -10,9 +10,7 @@
    obviously enabled there, so the layout's htmx:configRequest hook adds the
    X-CSRF-Token header from the meta tag instead. #}
 <div id="user-moderation-result">
-{% if message is not null %}
-    <p class="outcome-message">{{ message }}</p>
-{% endif %}
+{% include "outcome-message.peb" with {"refused": true} %}
 {% if user is not null %}
     <section class="user-state cardlet">
         <h3>{{ user.username }} <a class="profile-link" href="/admin/users/{{ user.id }}">View full profile &amp; history →</a></h3>
