@@ -305,6 +305,7 @@ Client B fetches history via REST to resync if needed
 - Quota: Free 50/day, Premium unlimited; message content max 2000 chars
 - Block enforcement: blocked user cannot initiate a DM; existing conversations keep visible history but sending is rejected with 403 + user-facing "Tidak dapat mengirim pesan ke user ini."
 - Thread header (`chat-thread-header-menu`, mockup frame 5): the partner's city, with no distance, under the profile's rule (newest visible post's city; hidden for a private account you don't follow; also hidden when either side blocked the other). It is the one place outside a post or profile where a person's city shows; the exception is recorded in `openspec/project.md` § Key Architectural Decisions, "Coordinate fuzzing". The header menu offers "Lihat profil", "Blokir" and "Laporkan" (a user report). After blocking from it the thread stays readable, with sending blocked.
+- Read receipts (`chat-read-receipts`, mockup frame 5): a double tick on your own messages the partner has read, live while the thread is open. One switch in Settings ("Tanda dibaca", on by default, every tier) works both ways: whoever turns it off neither sends nor sees receipts. A block either way, a deleted or hidden partner and a partner who left hide them; reads send no push and create no notification. UX: `03-UX-Design.md` § Chat Read Receipts.
 
 ### Embedded Post Behavior
 

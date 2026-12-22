@@ -1,6 +1,6 @@
 package id.nearyou.app.chat
 
-import id.nearyou.app.infra.supabaserealtime.ChatMessageInbound
+import id.nearyou.app.infra.supabaserealtime.ChatRealtimeEvent
 import id.nearyou.app.infra.supabaserealtime.ChatRealtimeSubscriber
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -10,7 +10,7 @@ import kotlin.uuid.Uuid
 
 /**
  * A scripted [ChatRealtimeSubscriber] for ViewModel tests. Each [subscribe] collection drains a fresh
- * [Channel]; the test pushes inbound messages via [emit] and ends the current subscription via
+ * [Channel]; the test pushes inbound messages and read receipts via [emit] and ends the current subscription via
  * [endCurrentSubscription] (to exercise the re-subscribe + REST-resync path). [failNextSubscribe] makes
  * the next collection throw (the realtime-failure degrade-to-REST path). [subscribeCount] / [active]
  * let the test assert (re)subscribe + teardown.
@@ -23,16 +23,16 @@ class FakeChatRealtimeSubscriber : ChatRealtimeSubscriber {
         private set
     var failNextSubscribe: Boolean = false
 
-    private var channel: Channel<ChatMessageInbound>? = null
+    private var channel: Channel<ChatRealtimeEvent>? = null
 
-    override fun subscribe(conversationId: Uuid): Flow<ChatMessageInbound> =
+    override fun subscribe(conversationId: Uuid): Flow<ChatRealtimeEvent> =
         flow {
             subscribeCount++
             if (failNextSubscribe) {
                 failNextSubscribe = false
                 throw RuntimeException("realtime transport failure")
             }
-            val ch = Channel<ChatMessageInbound>(Channel.UNLIMITED)
+            val ch = Channel<ChatRealtimeEvent>(Channel.UNLIMITED)
             channel = ch
             active = true
             try {
@@ -42,7 +42,7 @@ class FakeChatRealtimeSubscriber : ChatRealtimeSubscriber {
             }
         }
 
-    suspend fun emit(message: ChatMessageInbound) {
+    suspend fun emit(message: ChatRealtimeEvent) {
         channel?.send(message)
     }
 

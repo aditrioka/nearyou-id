@@ -258,7 +258,18 @@ Each row shows the partner's name over the last message, on one line, with that 
 
 ## Chat List Unread Badge
 
-Each Pesan row with unread messages shows an unread count badge under its time label (mockup frame 2), and that time label turns primary and bold. The badge is the M3 `Badge` in `primary`, and a count over 99 reads "99+" (a screen reader hears "Lebih dari 99 pesan belum dibaca"). Unread means the partner's messages since you last had the thread open. A moderator-removed message, a partner you blocked or who blocked you, and a shadow-banned partner never add to it. Opening a thread marks it read, and so does a message that arrives while it is open. The badge is gone when you return to the list, and the list re-reads on every return. There are no read receipts: the partner never learns when you read (`chat-unread-badge`).
+Each Pesan row with unread messages shows an unread count badge under its time label (mockup frame 2), and that time label turns primary and bold. The badge is the M3 `Badge` in `primary`, and a count over 99 reads "99+" (a screen reader hears "Lebih dari 99 pesan belum dibaca"). Unread means the partner's messages since you last had the thread open. A moderator-removed message, a partner you blocked or who blocked you, and a shadow-banned partner never add to it. Opening a thread marks it read, and so does a message that arrives while it is open. The badge is gone when you return to the list, and the list re-reads on every return. The thread marks read only while it is on screen (`mobile-chat` § "An open thread marks the conversation read"). Whether the partner learns how far you read is § Chat Read Receipts.
+
+---
+
+## Chat Read Receipts
+
+Each of your own messages that the partner has read shows a double tick (`done_all`) next to its time (mockup frame 5, `chat-read-receipts`). There is no single "sent" or "delivered" tick: a message the partner has not read and a message nobody may see receipts for both show no tick. A message still sending, or one whose send failed, never shows it. The conversation list shows no ticks.
+
+- **One switch, both ways.** Settings › PRIVASI › "Tanda dibaca" ("Kalau dimatikan, kamu juga tidak melihat tanda dibaca orang lain") is on by default and free on every tier. Whoever turns it off neither sends receipts nor sees anyone's. Reads made while it was off never show later.
+- **What hides the ticks.** A block in either direction, a partner shown as "Akun Dihapus" (deleted or hidden) and a partner who left the conversation all hide the ticks. Messages read before this feature shipped show no tick until the partner opens the thread again.
+- **When a read counts.** The thread marks read only while it is on screen. A message that arrives while another screen is on top or the app is in the background is marked read when the thread is shown again, so a tick never claims a read nobody saw.
+- **Live.** While the thread is open, the tick appears as soon as the partner reads, with no refresh. A read sends no push notification and creates no notification.
 
 ---
 
