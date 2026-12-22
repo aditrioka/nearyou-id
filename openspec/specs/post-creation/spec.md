@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The post-creation capability defines `POST /api/v1/posts`, the single endpoint that creates a text post with location. Inside one DB transaction it validates content (at least one visible character and at most 280 code points, per the `ContentLengthGuard` rule in `backend-bootstrap`), checks that the coordinate falls inside the Indonesia + 12-mile maritime envelope, generates a UUIDv7 post id, derives `display_location` via the coordinate-jitter HMAC, and INSERTs both `actual_location` and `display_location` in one statement. The dual-column geo contract is load-bearing: a non-admin read path that uses a location uses `display_location`, while admin tooling and the `posts_set_city_tg` reverse-geocode trigger are the only sanctioned readers of `actual_location`.
+The post-creation capability defines `POST /api/v1/posts`, the single endpoint that creates a text post with location. It validates content (at least one visible character and at most 280 code points, per the `ContentLengthGuard` rule in `backend-bootstrap`), checks that the coordinate falls inside the Indonesia + 12-mile maritime envelope, generates a UUIDv7 post id, determines `display_location` (`coordinate-jitter`: a known place keeps its shown position, a new place gets a new shift), and INSERTs both `actual_location` and `display_location` in one statement. The dual-column geo contract is load-bearing: a non-admin read path that uses a location uses `display_location`, while admin tooling and the `posts_set_city_tg` reverse-geocode trigger are the only sanctioned readers of `actual_location`.
 ## Requirements
 ### Requirement: POST /api/v1/posts endpoint
 
@@ -60,15 +60,19 @@ The earlier assumption that "the tombstone / hard-delete worker is responsible f
 
 ### Requirement: Single-INSERT transactional write
 
-The endpoint SHALL compute `display_location` in the app layer and INSERT the `posts` row in a single statement that populates both `actual_location` and `display_location`. It MUST NOT INSERT with a NULL `display_location` and later UPDATE.
+The endpoint SHALL determine `display_location` in the app layer (`coordinate-jitter`: a known place keeps its shown position, a new place gets a new shift) and INSERT the `posts` row in a single statement that populates both `actual_location` and `display_location`. It MUST NOT INSERT with a NULL `display_location` and later UPDATE.
 
 #### Scenario: Both geographies populated on the inserted row
-- **WHEN** a successful POST completes
-- **THEN** the inserted row's `actual_location` and `display_location` are both non-null AND `ST_Distance(actual_location::geometry, display_location::geometry)` is between 50 and 500 meters inclusive
+- **WHEN** a successful POST completes and the author has no shown position within 750 m
+- **THEN** the inserted row's `actual_location` and `display_location` are both non-null AND the great-circle distance between them is between 50 and 500 meters inclusive
+
+#### Scenario: Distance at a known place
+- **WHEN** a successful POST completes and the author already has a shown position within 750 m
+- **THEN** the inserted row's `actual_location` and `display_location` are both non-null AND the distance between them (`ST_Distance` on `geography`, as the lookup measures it) is at most 750 meters
 
 ### Requirement: post_id is UUIDv7 generated in the app layer
 
-The `id` column value for a new `posts` row SHALL be a UUIDv7 generated in the Kotlin app layer before the INSERT, so the HMAC input for `display_location` is known without a DB round-trip.
+The `id` column value for a new `posts` row SHALL be a UUIDv7 generated in the Kotlin app layer before the INSERT, so the HMAC input for the `display_location` of a new place is known before the row exists.
 
 #### Scenario: UUIDv7 format
 - **WHEN** a successful POST completes
