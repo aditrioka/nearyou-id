@@ -277,7 +277,14 @@ class ChatThreadViewModelTest {
     @Test
     fun reconnectPauseStartsAgainAfterAReadReceipt() = assertPauseResetsAfter(receipt(OTHER, t1))
 
-    private fun assertPauseResetsAfter(event: ChatRealtimeEvent) =
+    // A rejoin proves it too. It also loads the first page once beside the subscription.
+    @Test
+    fun reconnectPauseStartsAgainAfterARejoin() = assertPauseResetsAfter(ChatRealtimeRejoined, extraLoads = 1)
+
+    private fun assertPauseResetsAfter(
+        event: ChatRealtimeEvent,
+        extraLoads: Int = 0,
+    ) =
         test {
             val attempts = mutableListOf<Long>()
             val sub =
@@ -296,7 +303,7 @@ class ChatThreadViewModelTest {
 
             val pauses = attempts.zipWithNext { previous, next -> next - previous }
             assertEquals(listOf(3L, 6L, 12L, 24L, 48L, 60L, 60L, 3L, 6L, 12L, 24L), pauses.map { it / 1000 })
-            assertEquals(attempts.size, flow.loadHistoryCount, "the history reload waits for the same pause")
+            assertEquals(attempts.size + extraLoads, flow.loadHistoryCount, "the history reload waits for the same pause")
         }
 
     @Test

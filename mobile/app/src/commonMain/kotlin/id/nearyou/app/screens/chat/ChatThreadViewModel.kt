@@ -210,8 +210,8 @@ class ChatThreadViewModel(
                 initial = false
                 try {
                     chatRealtimeSubscriber.subscribe(parseConversationId()).collect { event ->
-                        // Any event (a message or a read receipt) proves the connection works: the next pause is
-                        // short again.
+                        // Any event (a message, a read receipt or a rejoin) proves the connection works: the next
+                        // pause is short again.
                         pauseMillis = resubscribeDelayMillis
                         when (event) {
                             is ChatMessageInbound -> onRealtime(event)

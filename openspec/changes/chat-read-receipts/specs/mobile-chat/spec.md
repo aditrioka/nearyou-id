@@ -143,7 +143,7 @@ Calls SHALL be conflated: while one is in flight, further triggers collapse into
 
 ### Requirement: Reconnect resyncs via REST and realtime failure degrades to REST-only
 
-On every (re)subscribe the ViewModel SHALL trigger a REST first-page resync and merge by id (the no-outbox recovery path per `chat-realtime-broadcast`). A reconnect after a transport drop SHALL re-fetch a fresh HS256 token before rejoining. The SDK reconnects and rejoins on its own after a drop, so the subscription does not fail; events broadcast while the socket was down are lost (Android cuts a background app's network, for one). Every rejoin after the first join SHALL therefore also trigger a REST first-page resync, merged by id, without resubscribing; it is a first-page load like any other, so its `Loaded` outcome is a mark-read trigger (§ "An open thread marks the conversation read"). While reconnecting keeps failing, the pause before the next resync and subscribe SHALL start at 3 seconds, double after every turn and stop growing at 60 seconds, so that an open thread does not use up the server's per-IP limit on token refreshes. Any realtime event that arrives and can be read, a message or a read receipt (`chat-read-receipts`), proves that the connection works and SHALL set the next pause back to 3 seconds. A realtime/token failure SHALL NOT break the screen: the thread SHALL remain usable in REST-only mode (send via REST + pull-to-refresh), the failure SHALL be logged without content or token, and no realtime-specific error chrome SHALL be shown. The subscription SHALL be torn down (channel unsubscribed) when the route is popped / the ViewModel is cleared.
+On every (re)subscribe the ViewModel SHALL trigger a REST first-page resync and merge by id (the no-outbox recovery path per `chat-realtime-broadcast`). A reconnect after a transport drop SHALL re-fetch a fresh HS256 token before rejoining. The SDK reconnects and rejoins on its own after a drop, so the subscription does not fail; events broadcast while the socket was down are lost (Android cuts a background app's network, for one). Every rejoin after the first join SHALL therefore also trigger a REST first-page resync, merged by id, without resubscribing; it is a first-page load like any other, so its `Loaded` outcome is a mark-read trigger (§ "An open thread marks the conversation read"). While reconnecting keeps failing, the pause before the next resync and subscribe SHALL start at 3 seconds, double after every turn and stop growing at 60 seconds, so that an open thread does not use up the server's per-IP limit on token refreshes. Any realtime event that arrives and can be read (a message, a read receipt per `chat-read-receipts`, or a rejoin) proves that the connection works and SHALL set the next pause back to 3 seconds. A realtime/token failure SHALL NOT break the screen: the thread SHALL remain usable in REST-only mode (send via REST + pull-to-refresh), the failure SHALL be logged without content or token, and no realtime-specific error chrome SHALL be shown. The subscription SHALL be torn down (channel unsubscribed) when the route is popped / the ViewModel is cleared.
 
 #### Scenario: Subscription cancelled on clear
 - **GIVEN** an active thread subscription
@@ -168,6 +168,11 @@ On every (re)subscribe the ViewModel SHALL trigger a REST first-page resync and 
 #### Scenario: A read receipt that arrives resets the pause
 - **GIVEN** a thread whose pause has grown to 60 seconds
 - **WHEN** the next subscription delivers a read-receipt event and then fails
+- **THEN** the following pause is 3 seconds and grows again from there
+
+#### Scenario: A rejoin resets the pause
+- **GIVEN** a thread whose pause has grown to 60 seconds
+- **WHEN** the next subscription reports a rejoin and then fails
 - **THEN** the following pause is 3 seconds and grows again from there
 
 #### Scenario: A rejoin after a drop reloads what was missed
