@@ -12,7 +12,9 @@ import platform.CoreLocation.CLLocation
 import platform.CoreLocation.CLLocationManager
 import platform.CoreLocation.CLLocationManagerDelegateProtocol
 import platform.CoreLocation.kCLLocationAccuracyReduced
+import platform.Foundation.NSDate
 import platform.Foundation.NSError
+import platform.Foundation.timeIntervalSinceDate
 import platform.Foundation.timeIntervalSinceNow
 import platform.darwin.NSObject
 import kotlin.time.Duration
@@ -31,7 +33,8 @@ import kotlin.time.DurationUnit
  *   [LocationTuning.acquisitionTimeout] — a defensive ceiling just above `requestLocation()`'s internal
  *   ~10s self-timeout (the native `didFailWithError` path normally fires first). On expiry it resolves
  *   to the existing [LocationUnavailableException]; a delivered `didFailWithError` likewise surfaces
- *   [LocationUnavailableException].
+ *   [LocationUnavailableException], and so does a delivered position older than
+ *   [LocationTuning.maxDeliveredFixAge], because iOS can answer with an old one.
  *
  * The coordinate (and the cached fix's `timestamp`) are used to satisfy the request ONLY — neither is
  * ever logged (`openspec/specs/mobile-location` § "Acquired coordinate is never logged"); this class
@@ -97,12 +100,19 @@ private fun CLLocationManager.cachedFixWithin(maxAge: Duration): LatLng? {
 /** True when this fix is at most [maxAge] old; a `timestamp` in the future (clock skew) is refused. */
 internal fun CLLocation.isWithin(maxAge: Duration): Boolean = -timestamp.timeIntervalSinceNow in 0.0..maxAge.toDouble(DurationUnit.SECONDS)
 
+/** Unlike [isWithin] this accepts a `timestamp` in the future: a brand-new fix can be slightly ahead of the phone's clock. */
+internal fun CLLocation.isOlderThan(
+    maxAge: Duration,
+    now: NSDate = NSDate(),
+): Boolean = now.timeIntervalSinceDate(timestamp) > maxAge.toDouble(DurationUnit.SECONDS)
+
 /**
  * One-shot `CLLocationManagerDelegate`: forwards the first `didUpdateLocations` / `didFailWithError`
- * to [onComplete] as a [Result], detaching itself from the manager so the manager fires once.
+ * to [onComplete] as a [Result] (a position that is too old as a failure), detaching itself from the
+ * manager so the manager fires once.
  */
 @OptIn(ExperimentalForeignApi::class)
-private class OneShotLocationDelegate(
+internal class OneShotLocationDelegate(
     private val onComplete: (Result<LatLng>) -> Unit,
 ) : NSObject(), CLLocationManagerDelegateProtocol {
     override fun locationManager(
@@ -111,7 +121,7 @@ private class OneShotLocationDelegate(
     ) {
         manager.delegate = null
         val location = didUpdateLocations.lastOrNull() as? CLLocation
-        if (location == null) {
+        if (location == null || location.isOlderThan(LocationTuning.maxDeliveredFixAge)) {
             onComplete(Result.failure(LocationUnavailableException()))
         } else {
             val coordinate = location.coordinate.useContents { latitude to longitude }

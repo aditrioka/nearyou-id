@@ -144,6 +144,7 @@ class LocationSourceGuardTest {
     fun iosProvider_readsTheOlderPosition_coarse_andWithItsOwnAgeLimit() {
         assertTrue(iosProvider.contains("cachedFixWithin(LocationTuning.maxCachedFixAge)"), "current() reuses only a recent fix")
         assertTrue(iosProvider.contains("cachedFixWithin(LocationTuning.maxLastKnownFixAge)"), "lastKnown() reads up to 24 hours back")
+        assertTrue(iosProvider.contains("isOlderThan(LocationTuning.maxDeliveredFixAge)"), "a delivered position has an age limit too")
         val managers = Regex("""CLLocationManager\(\)""").findAll(iosProvider).count()
         assertEquals(1, managers, "one factory creates every manager, so none can miss the reduced accuracy")
     }
