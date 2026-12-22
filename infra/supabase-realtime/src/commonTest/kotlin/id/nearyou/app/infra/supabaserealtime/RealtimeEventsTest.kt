@@ -77,4 +77,19 @@ class RealtimeEventsTest {
             assertEquals(messageId, (events[0] as ChatMessageInbound).id)
             assertEquals(Instant.parse("2026-12-22T03:04:06Z"), (events[1] as ReadReceiptInbound).readThrough)
         }
+
+    @Test
+    fun onlyAJoinAfterADropIsARejoin() =
+        runTest {
+            // Before the first join, the first join, a repeat, a drop that holds for a while, the rejoin, and a second drop.
+            val joined = flow { listOf(false, true, true, false, false, true, false, true).forEach { emit(it) } }
+            assertEquals(listOf(ChatRealtimeRejoined, ChatRealtimeRejoined), rejoins(joined).toList())
+        }
+
+    @Test
+    fun theFirstJoinAloneIsNoRejoin() =
+        runTest {
+            assertEquals(emptyList(), rejoins(flow { emit(true) }).toList())
+            assertEquals(emptyList(), rejoins(flow { listOf(false, true, true).forEach { emit(it) } }).toList())
+        }
 }

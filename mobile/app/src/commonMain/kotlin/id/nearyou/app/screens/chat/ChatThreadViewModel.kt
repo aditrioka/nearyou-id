@@ -15,6 +15,7 @@ import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.data.report.ReportTargetType
 import id.nearyou.app.infra.supabaserealtime.ChatMessageInbound
+import id.nearyou.app.infra.supabaserealtime.ChatRealtimeRejoined
 import id.nearyou.app.infra.supabaserealtime.ChatRealtimeSubscriber
 import id.nearyou.app.infra.supabaserealtime.ReadReceiptInbound
 import id.nearyou.app.post.PostEditFlow
@@ -215,6 +216,9 @@ class ChatThreadViewModel(
                         when (event) {
                             is ChatMessageInbound -> onRealtime(event)
                             is ReadReceiptInbound -> onReadReceipt(event)
+                            // The SDK rejoined on its own after a drop: what was broadcast meanwhile is lost, so reload
+                            // the first page beside the subscription (a load already in flight may predate the drop).
+                            ChatRealtimeRejoined -> viewModelScope.launch { resyncFirstPage(initial = false) }
                         }
                     }
                 } catch (cancellation: CancellationException) {

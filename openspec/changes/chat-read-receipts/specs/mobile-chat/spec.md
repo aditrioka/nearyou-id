@@ -2,7 +2,7 @@
 
 ### Requirement: ChatRealtimeSubscriber is a vendor-SDK-free seam
 
-The KMP module `:infra:supabase-realtime` commonMain SHALL declare a vendor-SDK-free `ChatRealtimeSubscriber` interface exposing `fun subscribe(conversationId: Uuid): Flow<ChatRealtimeEvent>`, a sealed `ChatRealtimeEvent` interface with exactly two implementations, a `ChatMessageInbound` data class (`id`, `conversationId`, `senderId`, `content: String?`, `embeddedPostId: Uuid?`, `embeddedPostSnapshot: EmbeddedPostSnapshot?`, `embeddedPostEditId: Uuid?`, `createdAt: Instant`, `redactedAt: Instant?`) for the `chat_message` broadcast event and a `ReadReceiptInbound` data class (`conversationId`, `readerId`, `readThrough: Instant`) for the `read_receipt` broadcast event (`chat-realtime-broadcast` § "Read-receipt event on the conversation channel"), and a `RealtimeTokenProvider` fun-interface (`suspend fun fetchToken(): String`). The `EmbeddedPostSnapshot` model and the three `embedded_*` fields SHALL be plain, vendor-SDK-free data (a typed Kotlin data class decoded from the snapshot JSON, or a `kotlinx.serialization.json.JsonElement` — never a Supabase/vendor type) so the chat thread can render the embedded-post context card. The interface source file SHALL NOT import any Supabase / vendor SDK symbol — the supabase-kt import is confined to the `SupabaseChatRealtimeSubscriber` implementation in the same module (CLAUDE.md critical invariant — vendor SDK imports only in `:infra:*`). The `redaction_reason` payload key SHALL still NOT appear on `ChatMessageInbound` (parsed-and-dropped at the infra boundary). The implementation SHALL listen for both events on the ONE channel it joins (no second subscription) and emit them in arrival order on the one flow. The per-event decode and the merge SHALL be a pure function over the two raw payload flows, with no vendor type, so it is unit-testable without a channel. A `read_receipt` payload that does not parse SHALL be dropped and logged without its values, and SHALL NOT end the flow or stop `chat_message` events.
+The KMP module `:infra:supabase-realtime` commonMain SHALL declare a vendor-SDK-free `ChatRealtimeSubscriber` interface exposing `fun subscribe(conversationId: Uuid): Flow<ChatRealtimeEvent>`, a sealed `ChatRealtimeEvent` interface with exactly three implementations, a `ChatMessageInbound` data class (`id`, `conversationId`, `senderId`, `content: String?`, `embeddedPostId: Uuid?`, `embeddedPostSnapshot: EmbeddedPostSnapshot?`, `embeddedPostEditId: Uuid?`, `createdAt: Instant`, `redactedAt: Instant?`) for the `chat_message` broadcast event and a `ReadReceiptInbound` data class (`conversationId`, `readerId`, `readThrough: Instant`) for the `read_receipt` broadcast event (`chat-realtime-broadcast` § "Read-receipt event on the conversation channel"), a `ChatRealtimeRejoined` object that the implementation emits each time the channel is subscribed again after the first join, and a `RealtimeTokenProvider` fun-interface (`suspend fun fetchToken(): String`). The `EmbeddedPostSnapshot` model and the three `embedded_*` fields SHALL be plain, vendor-SDK-free data (a typed Kotlin data class decoded from the snapshot JSON, or a `kotlinx.serialization.json.JsonElement` — never a Supabase/vendor type) so the chat thread can render the embedded-post context card. The interface source file SHALL NOT import any Supabase / vendor SDK symbol — the supabase-kt import is confined to the `SupabaseChatRealtimeSubscriber` implementation in the same module (CLAUDE.md critical invariant — vendor SDK imports only in `:infra:*`). The `redaction_reason` payload key SHALL still NOT appear on `ChatMessageInbound` (parsed-and-dropped at the infra boundary). The implementation SHALL listen for both events on the ONE channel it joins (no second subscription) and emit them in arrival order on the one flow. The per-event decode and the merge SHALL be a pure function over the two raw payload flows, with no vendor type, so it is unit-testable without a channel. So SHALL the rejoin detection, a pure function over a flow of joined/not-joined states. A `read_receipt` payload that does not parse SHALL be dropped and logged without its values, and SHALL NOT end the flow or stop `chat_message` events.
 
 #### Scenario: Interface source file has no vendor import
 - **WHEN** a static scan runs over the `ChatRealtimeSubscriber` interface source file for `io.github.jan.supabase.*` (or any vendor Supabase import)
@@ -25,6 +25,10 @@ The KMP module `:infra:supabase-realtime` commonMain SHALL declare a vendor-SDK-
 #### Scenario: A malformed read-receipt payload is dropped
 - **WHEN** the merge function receives a `read_receipt` payload whose `read_through` is not an ISO-8601 time, then a `chat_message` payload and a valid `read_receipt` payload
 - **THEN** no event is emitted for the bad payload AND the two later events are emitted
+
+#### Scenario: Only a join after a drop is a rejoin
+- **WHEN** the rejoin function is fed the joined states not joined, joined, joined, not joined, not joined, joined, not joined, joined
+- **THEN** it emits `ChatRealtimeRejoined` exactly twice, and a flow that only ever reaches its first join emits nothing
 
 
 ### Requirement: An open thread marks the conversation read
@@ -139,7 +143,7 @@ Calls SHALL be conflated: while one is in flight, further triggers collapse into
 
 ### Requirement: Reconnect resyncs via REST and realtime failure degrades to REST-only
 
-On every (re)subscribe the ViewModel SHALL trigger a REST first-page resync and merge by id (the no-outbox recovery path per `chat-realtime-broadcast`). A reconnect after a transport drop SHALL re-fetch a fresh HS256 token before rejoining. While reconnecting keeps failing, the pause before the next resync and subscribe SHALL start at 3 seconds, double after every turn and stop growing at 60 seconds, so that an open thread does not use up the server's per-IP limit on token refreshes. Any realtime event that arrives and can be read, a message or a read receipt (`chat-read-receipts`), proves that the connection works and SHALL set the next pause back to 3 seconds. A realtime/token failure SHALL NOT break the screen: the thread SHALL remain usable in REST-only mode (send via REST + pull-to-refresh), the failure SHALL be logged without content or token, and no realtime-specific error chrome SHALL be shown. The subscription SHALL be torn down (channel unsubscribed) when the route is popped / the ViewModel is cleared.
+On every (re)subscribe the ViewModel SHALL trigger a REST first-page resync and merge by id (the no-outbox recovery path per `chat-realtime-broadcast`). A reconnect after a transport drop SHALL re-fetch a fresh HS256 token before rejoining. The SDK reconnects and rejoins on its own after a drop, so the subscription does not fail; events broadcast while the socket was down are lost (Android cuts a background app's network, for one). Every rejoin after the first join SHALL therefore also trigger a REST first-page resync, merged by id, without resubscribing; it is a first-page load like any other, so its `Loaded` outcome is a mark-read trigger (§ "An open thread marks the conversation read"). While reconnecting keeps failing, the pause before the next resync and subscribe SHALL start at 3 seconds, double after every turn and stop growing at 60 seconds, so that an open thread does not use up the server's per-IP limit on token refreshes. Any realtime event that arrives and can be read, a message or a read receipt (`chat-read-receipts`), proves that the connection works and SHALL set the next pause back to 3 seconds. A realtime/token failure SHALL NOT break the screen: the thread SHALL remain usable in REST-only mode (send via REST + pull-to-refresh), the failure SHALL be logged without content or token, and no realtime-specific error chrome SHALL be shown. The subscription SHALL be torn down (channel unsubscribed) when the route is popped / the ViewModel is cleared.
 
 #### Scenario: Subscription cancelled on clear
 - **GIVEN** an active thread subscription
@@ -165,6 +169,16 @@ On every (re)subscribe the ViewModel SHALL trigger a REST first-page resync and 
 - **GIVEN** a thread whose pause has grown to 60 seconds
 - **WHEN** the next subscription delivers a read-receipt event and then fails
 - **THEN** the following pause is 3 seconds and grows again from there
+
+#### Scenario: A rejoin after a drop reloads what was missed
+- **GIVEN** an open, shown thread whose socket dropped and whose partner sent a message meanwhile, and the SDK has rejoined the channel on its own
+- **WHEN** the subscription reports the rejoin
+- **THEN** the first page is loaded once more without a new subscription, the missed message is in the rows, and mark-read follows that load
+
+#### Scenario: A rejoin while the thread is hidden loads but does not mark
+- **GIVEN** an open thread that is not shown
+- **WHEN** the subscription reports a rejoin
+- **THEN** the first page is loaded and no mark-read is sent; the next `ON_RESUME` loads the first page and marks read
 
 ## ADDED Requirements
 

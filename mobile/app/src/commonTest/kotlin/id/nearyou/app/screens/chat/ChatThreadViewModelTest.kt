@@ -16,6 +16,7 @@ import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.data.report.ReportTargetType
 import id.nearyou.app.infra.supabaserealtime.ChatMessageInbound
 import id.nearyou.app.infra.supabaserealtime.ChatRealtimeEvent
+import id.nearyou.app.infra.supabaserealtime.ChatRealtimeRejoined
 import id.nearyou.app.infra.supabaserealtime.ChatRealtimeSubscriber
 import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
 import id.nearyou.app.infra.supabaserealtime.ReadReceiptInbound
@@ -742,6 +743,53 @@ class ChatThreadViewModelTest {
             assertEquals(2, flow.loadHistoryCount, "the first page loaded before the mark")
             assertEquals(2, flow.markReadConversationIds.size)
             assertTrue(m2 in rowsAtMark && m3 in rowsAtMark, "M2 and M3 were in the rows when the mark was sent")
+            viewModel.tearDown()
+        }
+
+    // The SDK rejoined on its own after a drop (the flow never failed): what was broadcast meanwhile only the server has.
+    private fun rejoinFlow(m2: String) =
+        FakeChatFlow(
+            listOf(
+                ChatThreadOutcome.Loaded(listOf(dto("m0")), null),
+                ChatThreadOutcome.Loaded(listOf(dto("m0"), dto(m2, createdAt = "2026-06-01T11:02:00Z")), null),
+            ),
+        )
+
+    @Test
+    fun aRejoinReloadsTheFirstPageAndMarksItReadWhileShown() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val m2 = "aaaaaaaa-0000-0000-0000-000000000002"
+            val flow = rejoinFlow(m2)
+            val viewModel = vm(flow, sub).shown()
+            advanceUntilIdle()
+            assertEquals(1, flow.markReadConversationIds.size)
+            sub.emit(ChatRealtimeRejoined)
+            advanceUntilIdle()
+            assertEquals(2, flow.loadHistoryCount, "the rejoin loaded the first page")
+            assertEquals(listOf("m0", m2), viewModel.rows.value.map { it.id }, "the message lost in the drop is shown")
+            assertEquals(2, flow.markReadConversationIds.size, "that load marks read: the thread is shown")
+            assertEquals(1, sub.subscribeCount, "the subscription carries on; no resubscribe")
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun aRejoinWhileHiddenLoadsButTheMarkWaitsForTheReturn() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val m2 = "aaaaaaaa-0000-0000-0000-000000000002"
+            val flow = rejoinFlow(m2)
+            val viewModel = vm(flow, sub).shown()
+            advanceUntilIdle()
+            viewModel.onScreenHidden()
+            sub.emit(ChatRealtimeRejoined)
+            advanceUntilIdle()
+            assertEquals(2, flow.loadHistoryCount)
+            assertEquals(1, flow.markReadConversationIds.size, "no mark while hidden")
+            viewModel.onScreenShown()
+            advanceUntilIdle()
+            assertEquals(3, flow.loadHistoryCount, "the return loads the first page again before it marks")
+            assertEquals(2, flow.markReadConversationIds.size)
             viewModel.tearDown()
         }
 
