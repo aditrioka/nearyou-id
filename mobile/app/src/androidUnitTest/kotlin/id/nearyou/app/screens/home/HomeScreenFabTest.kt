@@ -12,6 +12,8 @@ import androidx.compose.ui.test.runComposeUiTest
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.auth.SelfUserIdProvider
+import id.nearyou.app.chat.ConversationsFlow
+import id.nearyou.app.chat.FakeConversationsFlow
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
@@ -105,6 +107,7 @@ class HomeScreenFabTest {
                     single { SelfProfileCache() }
                     // HomeRoute now maps to the AppShellScreen section shell, whose unread badge injects a
                     // NotificationsFlow (empty/0 fake — these tests exercise the Home section, not the badge).
+                    single<ConversationsFlow> { FakeConversationsFlow() }
                     single<NotificationsFlow> { FakeNotificationsFlow() }
                     single { fakeFcmTokenRegistrar() }
                 },

@@ -191,9 +191,12 @@
          UX REVIEW. -->
     <string name="section_home">Beranda</string>
     <string name="section_notifications">Notifikasi</string>
+    <!-- chat-bottom-nav-section (mockup frames 1 to 4): the Pesan section between Notifikasi and Profil. -->
+    <string name="section_chat">Pesan</string>
     <string name="section_profile">Profil</string>
     <string name="section_home_icon_description">Buka beranda</string>
     <string name="section_notifications_icon_description">Buka notifikasi</string>
+    <string name="section_chat_icon_description">Buka pesan</string>
     <string name="section_profile_icon_description">Buka profil</string>
     <string name="profile_placeholder">Profil segera hadir.</string>
     <string name="notifications_title">Notifikasi</string>
@@ -522,7 +525,6 @@
     <!-- chat-read-receipts: the content description of the done_all tick on an own message the partner has read. -->
     <string name="chat_message_read">Dibaca</string>
     <string name="chat_send_blocked">Tidak dapat mengirim pesan ke user ini</string>
-    <string name="chat_open_action">Pesan</string>
     <string name="chat_account_deleted">Akun Dihapus</string>
     <!-- chat-thread-header-menu (mockup frame 5 header menu): opens the partner's profile. Block / report reuse the
          profile's copy (profile_block_action, profile_report_action and their result toasts). -->
@@ -532,6 +534,9 @@
     <string name="chat_unread_overflow">99+</string>
     <string name="chat_unread_count_a11y">%1$d pesan belum dibaca</string>
     <string name="chat_unread_count_overflow_a11y">Lebih dari 99 pesan belum dibaca</string>
+    <!-- chat-bottom-nav-section: the Pesan nav badge counts conversations, not messages, and reads 99+ above 99. -->
+    <string name="chat_nav_unread_a11y">%1$d percakapan belum dibaca</string>
+    <string name="chat_nav_unread_overflow_a11y">Lebih dari 99 percakapan belum dibaca</string>
     <!-- Relative day labels (ui/components/LocalDateLabel.kt; #286, mockup frames 2 + 5): the chat thread's day
          chip ("Hari ini" / "Kemarin" / the date) and the conversation row's last-message time (today = the clock
          time, then "Kemarin", then the short weekday for the rest of the week, then the date). -->

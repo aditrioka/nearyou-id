@@ -1,14 +1,23 @@
 package id.nearyou.app.screens.shell
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import id.nearyou.app.auth.SelfUserIdProvider
+import id.nearyou.app.chat.ConversationDto
+import id.nearyou.app.chat.ConversationListItemDto
+import id.nearyou.app.chat.ConversationListOutcome
+import id.nearyou.app.chat.ConversationsFlow
+import id.nearyou.app.chat.FakeConversationsFlow
+import id.nearyou.app.chat.PartnerProfileDto
 import id.nearyou.app.location.FakeLocationPermissionController
 import id.nearyou.app.location.LocationPermissionController
 import id.nearyou.app.location.LocationPermissionStatus
@@ -19,6 +28,8 @@ import id.nearyou.app.notifications.fakeNotification
 import id.nearyou.app.profile.FakeProfileFlow
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
+import id.nearyou.app.screens.chat.CONVERSATION_LIST_HEADER_TAG
+import id.nearyou.app.screens.chat.CONVERSATION_ROW_TAG
 import id.nearyou.app.screens.profile.PROFILE_FOLLOWERS_TAG
 import id.nearyou.app.screens.startFlowTestKoin
 import id.nearyou.app.screens.stopFlowTestKoin
@@ -42,6 +53,8 @@ import kotlin.test.assertEquals
 private const val SECTION_HOME = "Beranda"
 private const val SECTION_NOTIFICATIONS = "Notifikasi"
 private const val SECTION_PROFILE = "Profil"
+private const val SECTION_CHAT = "Pesan"
+private const val CHAT_BADGE_CD = "3 percakapan belum dibaca" // chat_nav_unread_a11y
 private const val NOTIF_COPY = "Seseorang menyukai postingan kamu"
 private const val BADGE_CD = "Notifikasi belum dibaca"
 
@@ -52,8 +65,8 @@ private class FakeSelfUserId(private val id: String? = "self-1") : SelfUserIdPro
 
 /**
  * iOS counterpart to the Robolectric `AppShellScreenTest` — the bottom-nav section shell run natively on
- * the iOS simulator (task 10.4). Covers the three sections + default Home, section switching swapping the
- * body, the Profil placeholder, and the Notifikasi badge, reusing the commonTest fakes. "Which feed is on
+ * the iOS simulator (task 10.4). Covers the four sections + default Home, section switching swapping the
+ * body, the Pesan list (chat-bottom-nav-section), the Profil placeholder, and both badges, reusing the commonTest fakes. "Which feed is on
  * screen" is asserted via the feed list test tag (the redundant headers are removed). See
  * `id.nearyou.app.screens.auth.SignInFlowIosTest` for the v1-API + iosTest-placement rationale; K/N-legal
  * fn names (no `,()#`).
@@ -61,9 +74,38 @@ private class FakeSelfUserId(private val id: String? = "self-1") : SelfUserIdPro
 @Suppress("DEPRECATION")
 @OptIn(ExperimentalTestApi::class)
 class AppShellFlowIosTest {
-    private fun installKoin(unreadCount: Long? = 0L) {
+    private fun installKoin(
+        unreadCount: Long? = 0L,
+        chatUnreadCount: Int? = 0,
+    ) {
         startFlowTestKoin(
             module {
+                single<ConversationsFlow> {
+                    FakeConversationsFlow(
+                        outcome =
+                            ConversationListOutcome.Loaded(
+                                listOf(
+                                    ConversationListItemDto(
+                                        conversation =
+                                            ConversationDto(
+                                                id = "c1",
+                                                createdAt = "2026-06-01T10:00:00Z",
+                                                lastMessageAt = "2026-06-02T11:00:00Z",
+                                            ),
+                                        partner =
+                                            PartnerProfileDto(
+                                                id = "p1",
+                                                username = "dewi",
+                                                displayName = "Dewi Lestari",
+                                                isPremium = false,
+                                            ),
+                                        unreadCount = 1,
+                                    ),
+                                ),
+                                null,
+                            ),
+                    ).apply { unreadCount = chatUnreadCount }
+                }
                 single<NearbyTimelineFlow> {
                     FakeNearbyTimelineFlow(NearbyTimelineOutcome.Loaded(listOf(fakeNearbyPost(content = "NEARBY_POST")), null, null))
                 }
@@ -91,14 +133,38 @@ class AppShellFlowIosTest {
     fun tearDown() = stopFlowTestKoin()
 
     @Test
-    fun shell_rendersThreeSections_andDefaultsToHome() {
+    fun shell_rendersFourSectionsInOrder_andDefaultsToHome() {
         installKoin()
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithText(SECTION_HOME).assertExists()
-            onNodeWithText(SECTION_PROFILE).assertExists()
+            val items =
+                listOf(
+                    SHELL_NAV_HOME_TAG to SECTION_HOME,
+                    SHELL_NAV_NOTIFICATIONS_TAG to SECTION_NOTIFICATIONS,
+                    SHELL_NAV_CHAT_TAG to SECTION_CHAT,
+                    SHELL_NAV_PROFILE_TAG to SECTION_PROFILE,
+                )
+            items.forEach { (tag, label) -> onNodeWithTag(tag).assert(hasText(label)) }
+            val xs = items.map { (tag) -> onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.x }
+            assertEquals(xs.sorted(), xs)
             onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertExists()
+        }
+    }
+
+    @Test
+    fun selectingPesan_rendersTheConversationListAndKeepsTheBadge() {
+        installKoin(chatUnreadCount = 3)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithContentDescription(CHAT_BADGE_CD, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(CONVERSATION_LIST_HEADER_TAG).assertExists()
+            onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertDoesNotExist()
+            onNodeWithContentDescription(CHAT_BADGE_CD, useUnmergedTree = true).assertExists()
         }
     }
 

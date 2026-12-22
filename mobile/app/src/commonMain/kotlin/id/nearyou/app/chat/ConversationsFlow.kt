@@ -12,6 +12,9 @@ interface ConversationsFlow {
         query: String? = null,
         cursor: String? = null,
     ): ConversationListOutcome
+
+    /** How many conversations have unread messages (the Pesan nav badge), capped at 100; `null` on any failure. */
+    suspend fun unreadConversationCount(): Int?
 }
 
 /**

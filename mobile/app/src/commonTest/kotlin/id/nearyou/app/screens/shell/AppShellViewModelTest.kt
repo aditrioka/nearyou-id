@@ -1,5 +1,6 @@
 package id.nearyou.app.screens.shell
 
+import id.nearyou.app.chat.FakeConversationsFlow
 import id.nearyou.app.notifications.FakeNotificationsFlow
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -46,7 +47,7 @@ class AppShellViewModelTest {
     fun pushArrival_reReadsTheCount_andProjectsIt() {
         val fake = FakeNotificationsFlow(unreadCountValue = 1)
         val arrivals = MutableStateFlow(0L)
-        val viewModel = AppShellViewModel(fake, arrivals)
+        val viewModel = AppShellViewModel(fake, FakeConversationsFlow(), arrivals)
         viewModel.activateUiState()
 
         fake.unreadCountValue = 3
@@ -60,7 +61,7 @@ class AppShellViewModelTest {
     @Test
     fun arrivalValueCurrentAtConstruction_isNotReRead() {
         val fake = FakeNotificationsFlow(unreadCountValue = 1)
-        AppShellViewModel(fake, MutableStateFlow(5L)).activateUiState()
+        AppShellViewModel(fake, FakeConversationsFlow(), MutableStateFlow(5L)).activateUiState()
 
         assertEquals(1, fake.unreadCountInvocationCount, "only the construction read")
     }
@@ -69,7 +70,7 @@ class AppShellViewModelTest {
     fun burstDuringAnInFlightRead_costsAtMostOneTrailingRead() {
         val fake = FakeNotificationsFlow(unreadCountValue = 1)
         val arrivals = MutableStateFlow(0L)
-        AppShellViewModel(fake, arrivals).activateUiState()
+        AppShellViewModel(fake, FakeConversationsFlow(), arrivals).activateUiState()
         assertEquals(1, fake.unreadCountInvocationCount)
 
         val gate = CompletableDeferred<Unit>()
@@ -85,10 +86,100 @@ class AppShellViewModelTest {
         assertEquals(3, fake.unreadCountInvocationCount, "the burst conflates to exactly one trailing read")
     }
 
+    // ---- The Pesan count (chat-bottom-nav-section, design D5) ----
+
+    @Test
+    fun chatCount_isReadAtConstructionOnAnArrivalAndOnTheSecondResume() {
+        val chats = FakeConversationsFlow().apply { unreadCount = 1 }
+        val arrivals = MutableStateFlow(0L)
+        val viewModel = AppShellViewModel(FakeNotificationsFlow(unreadCountValue = 0), chats, arrivals)
+        viewModel.activateUiState()
+
+        chats.unreadCount = 4
+        arrivals.value = 1
+        viewModel.onResumed()
+        viewModel.onResumed()
+
+        assertEquals(3, chats.unreadCountCalls, "construction, the arrival and the second resume (the first is skipped)")
+        assertEquals(4, viewModel.uiState.value.chatUnreadCount)
+    }
+
+    @Test
+    fun chatBurstDuringAnInFlightRead_costsAtMostOneTrailingRead() {
+        val chats = FakeConversationsFlow().apply { unreadCount = 1 }
+        val arrivals = MutableStateFlow(0L)
+        AppShellViewModel(FakeNotificationsFlow(unreadCountValue = 0), chats, arrivals).activateUiState()
+        assertEquals(1, chats.unreadCountCalls)
+
+        val gate = CompletableDeferred<Unit>()
+        chats.unreadGate = gate
+        arrivals.value = 1
+        assertEquals(2, chats.unreadCountCalls)
+        repeat(10) { arrivals.value += 1 }
+        assertEquals(2, chats.unreadCountCalls, "no chat read starts while one is in flight")
+
+        chats.unreadGate = null
+        gate.complete(Unit)
+
+        assertTrue(chats.unreadCountCalls <= 3, "the burst costs at most one trailing read, was ${chats.unreadCountCalls}")
+    }
+
+    @Test
+    fun aFailingChatRead_leavesTheNotificationCountAndKeepsItsOwn() {
+        val notifications = FakeNotificationsFlow(unreadCountValue = 2)
+        val chats = FakeConversationsFlow().apply { unreadCount = 3 }
+        val viewModel = AppShellViewModel(notifications, chats)
+        viewModel.activateUiState()
+        viewModel.onResumed() // the first resume is skipped
+
+        chats.unreadCount = null
+        notifications.unreadCountValue = 5
+        viewModel.onResumed()
+
+        assertEquals(5L, viewModel.uiState.value.unreadCount)
+        assertEquals(3, viewModel.uiState.value.chatUnreadCount, "a failed chat read keeps the current count")
+    }
+
+    @Test
+    fun aStalledNotificationRead_doesNotHoldTheChatRead() {
+        val notifications = FakeNotificationsFlow(unreadCountValue = 1)
+        val chats = FakeConversationsFlow().apply { unreadCount = 1 }
+        val arrivals = MutableStateFlow(0L)
+        val viewModel = AppShellViewModel(notifications, chats, arrivals)
+        viewModel.activateUiState()
+
+        notifications.unreadCountGate = CompletableDeferred()
+        chats.unreadCount = 6
+        arrivals.value = 1
+
+        assertEquals(2, chats.unreadCountCalls, "the chat read ran beside the held notification read")
+        assertEquals(6, viewModel.uiState.value.chatUnreadCount)
+    }
+
+    @Test
+    fun refreshChatUnreadCount_reReadsOnlyTheChatCount_andAFailureKeepsIt() {
+        val notifications = FakeNotificationsFlow(unreadCountValue = 1)
+        val chats = FakeConversationsFlow().apply { unreadCount = 2 }
+        val viewModel = AppShellViewModel(notifications, chats)
+        viewModel.activateUiState()
+
+        chats.unreadCount = 0
+        viewModel.refreshChatUnreadCount()
+        assertEquals(0, viewModel.uiState.value.chatUnreadCount)
+        assertEquals(2, chats.unreadCountCalls)
+        assertEquals(1, notifications.unreadCountInvocationCount, "leaving Pesan reads only the chat count")
+
+        chats.unreadCount = null
+        viewModel.refreshUnreadCount()
+        viewModel.refreshChatUnreadCount()
+        assertEquals(0, viewModel.uiState.value.chatUnreadCount, "a failed read keeps the current value")
+        assertEquals(3, chats.unreadCountCalls, "refreshUnreadCount (leaving Notifikasi) added no chat read")
+    }
+
     @Test
     fun onResumed_skipsTheFirstCall_thenReReads() {
         val fake = FakeNotificationsFlow(unreadCountValue = 2)
-        val viewModel = AppShellViewModel(fake)
+        val viewModel = AppShellViewModel(fake, FakeConversationsFlow())
         viewModel.activateUiState()
 
         viewModel.onResumed()
@@ -101,7 +192,7 @@ class AppShellViewModelTest {
     @Test
     fun init_fetchesUnreadCountExactlyOnce_andProjectsTheCount() {
         val fake = FakeNotificationsFlow(unreadCountValue = 4)
-        val viewModel = AppShellViewModel(fake)
+        val viewModel = AppShellViewModel(fake, FakeConversationsFlow())
         viewModel.activateUiState()
 
         assertEquals(1, fake.unreadCountInvocationCount, "the unread count is fetched exactly once on construction")
@@ -112,7 +203,7 @@ class AppShellViewModelTest {
     @Test
     fun refreshUnreadCount_reFetches() {
         val fake = FakeNotificationsFlow(unreadCountValue = 2)
-        val viewModel = AppShellViewModel(fake)
+        val viewModel = AppShellViewModel(fake, FakeConversationsFlow())
         viewModel.activateUiState()
         assertEquals(1, fake.unreadCountInvocationCount, "construction fetches once")
 
@@ -124,7 +215,7 @@ class AppShellViewModelTest {
     @Test
     fun zeroCount_hidesTheBadge() {
         val fake = FakeNotificationsFlow(unreadCountValue = 0)
-        val viewModel = AppShellViewModel(fake)
+        val viewModel = AppShellViewModel(fake, FakeConversationsFlow())
         viewModel.activateUiState()
 
         assertEquals(0L, viewModel.uiState.value.unreadCount, "a zero count projects to 0")
@@ -135,7 +226,7 @@ class AppShellViewModelTest {
     fun failedFirstRead_showsNoBadge() {
         // A failed/absent first read (the fake returns null) leaves the initial 0 — no badge, never an error.
         val fake = FakeNotificationsFlow(unreadCountValue = null)
-        val viewModel = AppShellViewModel(fake)
+        val viewModel = AppShellViewModel(fake, FakeConversationsFlow())
         viewModel.activateUiState()
 
         assertEquals(0L, viewModel.uiState.value.unreadCount, "a failed first read leaves the initial 0")
@@ -146,7 +237,7 @@ class AppShellViewModelTest {
     fun failedReRead_keepsTheCurrentCount() {
         // A re-read that fails (flaky network on resume / a background push) must not clear a correct badge.
         val fake = FakeNotificationsFlow(unreadCountValue = 2)
-        val viewModel = AppShellViewModel(fake)
+        val viewModel = AppShellViewModel(fake, FakeConversationsFlow())
         viewModel.activateUiState()
         assertEquals(2L, viewModel.uiState.value.unreadCount, "construction read projects 2")
 

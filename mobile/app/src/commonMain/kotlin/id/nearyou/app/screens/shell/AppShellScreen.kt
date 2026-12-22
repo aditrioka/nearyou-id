@@ -38,10 +38,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import id.nearyou.app.chat.ConversationsFlow
 import id.nearyou.app.followlist.FollowListTab
 import id.nearyou.app.notifications.NotificationArrivalSignal
 import id.nearyou.app.notifications.NotificationsFlow
 import id.nearyou.app.push.FcmTokenRegistrar
+import id.nearyou.app.screens.chat.ConversationListScreen
+import id.nearyou.app.screens.chat.ConversationRow
+import id.nearyou.app.screens.chat.UNREAD_BADGE_MAX
 import id.nearyou.app.screens.home.HomeScreen
 import id.nearyou.app.screens.home.PostDetailTarget
 import id.nearyou.app.screens.notifications.NotificationsScreen
@@ -50,9 +54,12 @@ import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.app_name
-import id.nearyou.resources.generated.resources.chat_open_action
+import id.nearyou.resources.generated.resources.chat_nav_unread_a11y
+import id.nearyou.resources.generated.resources.chat_nav_unread_overflow_a11y
+import id.nearyou.resources.generated.resources.chat_unread_overflow
 import id.nearyou.resources.generated.resources.ic_action_chat
 import id.nearyou.resources.generated.resources.ic_action_search
+import id.nearyou.resources.generated.resources.ic_chat_bubble
 import id.nearyou.resources.generated.resources.ic_nav_home
 import id.nearyou.resources.generated.resources.ic_nav_home_filled
 import id.nearyou.resources.generated.resources.ic_nav_notifications
@@ -63,6 +70,8 @@ import id.nearyou.resources.generated.resources.logo_brand_dark
 import id.nearyou.resources.generated.resources.logo_brand_light
 import id.nearyou.resources.generated.resources.notifications_badge
 import id.nearyou.resources.generated.resources.search_icon_cd
+import id.nearyou.resources.generated.resources.section_chat
+import id.nearyou.resources.generated.resources.section_chat_icon_description
 import id.nearyou.resources.generated.resources.section_home
 import id.nearyou.resources.generated.resources.section_home_icon_description
 import id.nearyou.resources.generated.resources.section_notifications
@@ -111,7 +120,7 @@ private val noPushArrivals: StateFlow<Long> = MutableStateFlow(0L)
  * There is **no** per-section `NavDisplay` and **no** section-root `NavKey`.
  *
  * The composer FAB stays inside [HomeScreen] (the Home section), so it shows on Home only — never on the
- * Notifikasi / Profil sections. [onOpenComposer], [onOpenPost], and [onOpenPostReply] are forwarded to
+ * Notifikasi / Pesan / Profil sections. [onOpenComposer], [onOpenPost], and [onOpenPostReply] are forwarded to
  * [HomeScreen] (wired by `appEntryProvider` to root-stack `PostCreationRoute` / `PostDetailRoute` pushes,
  * above the shell, so they overlay the bottom bar). [onOpenPost] absorbs #159's feed-card → post-detail
  * tap through the shell (design D9); [onOpenPostReply] is the cards' reply shortcut
@@ -123,6 +132,10 @@ private val noPushArrivals: StateFlow<Long> = MutableStateFlow(0L)
  * re-reads the count on construction, on each push arrival ([NotificationArrivalSignal], Android), on each
  * non-first `ON_RESUME` (forwarded here), and when the user leaves the Notifikasi section (a `DisposableEffect`
  * `onDispose`) — `mobile-notifications-live-unread-badge` (#197). Never polled. Shown only when `count > 0`.
+ *
+ * The Pesan section (chat-bottom-nav-section) renders [ConversationListScreen] as its body; a row tap and the
+ * new-message button push over the shell through [onOpenChatThread] and [onNewMessage]. Its nav item carries the number
+ * of conversations with unread messages, read by the same VM at the same moments, leaving Pesan instead of Notifikasi.
  */
 @Composable
 fun AppShellScreen(
@@ -130,7 +143,6 @@ fun AppShellScreen(
     // The HomeRoute feed reload key (#173): bumped by `appEntryProvider` on each successful post; forwarded to
     // HomeScreen so the Nearby + Global feeds re-fetch page 1 once on a change.
     feedReloadKey: Int = 0,
-    onOpenChat: () -> Unit = {},
     onOpenChatThread: (conversationId: String, partnerUsername: String, partnerDisplayName: String, partnerIsPremium: Boolean) -> Unit =
         { _, _, _, _ -> },
     onOpenPost: (PostDetailTarget) -> Unit = {},
@@ -144,8 +156,10 @@ fun AppShellScreen(
     onOpenFollowList: (userId: String, tab: FollowListTab) -> Unit = { _, _ -> },
     onActivatePremium: (PaywallEntry) -> Unit = {},
     onOpenAppeal: () -> Unit = {},
+    onNewMessage: () -> Unit = {},
 ) {
     val flow = koinInject<NotificationsFlow>()
+    val conversations = koinInject<ConversationsFlow>()
     var selectedSection by rememberSaveable { mutableStateOf(Section.Home) }
 
     // The unread-count badge state lives in a shell-scoped ViewModel (audit 05-#9) so the count survives
@@ -155,7 +169,7 @@ fun AppShellScreen(
     // binding (a screen test's own Koin module) gets a never-arriving flow.
     val koin = getKoin()
     val pushArrivals = remember(koin) { koin.getOrNull<NotificationArrivalSignal>()?.arrivals ?: noPushArrivals }
-    val shellViewModel = viewModel { AppShellViewModel(flow, pushArrivals) }
+    val shellViewModel = viewModel { AppShellViewModel(flow, conversations, pushArrivals) }
     val shellState by shellViewModel.uiState.collectAsStateWithLifecycle()
     // The silent ON_RESUME re-read (docs/11 §2.3): a foreground return or an overlay pop refreshes the badge.
     // The VM skips the first resume (its construction read covers the shell's first composition).
@@ -178,10 +192,10 @@ fun AppShellScreen(
         // The shell Scaffold's topBar slot is the only top app bar on the shell-rendered section
         // surfaces (mobile-design-system § single-Scaffold; mobile-timeline-card-redesign D5):
         // the Home section gets the centered brand-logo CenterAlignedTopAppBar per mockup frames
-        // 1/19; Notifikasi/Profil keep their own in-body headers (no shell top bar).
+        // 1/19; Notifikasi/Pesan/Profil keep their own in-body headers (no shell top bar).
         topBar = {
             if (selectedSection == Section.Home) {
-                HomeBrandTopBar(onOpenChat = onOpenChat, onOpenSearch = onOpenSearch)
+                HomeBrandTopBar(onOpenSearch = onOpenSearch)
             }
         },
         bottomBar = {
@@ -190,6 +204,7 @@ fun AppShellScreen(
                 onSelect = { selectedSection = it },
                 // Badge shown only when there are unread notifications (shellState.showBadge ⇔ count > 0).
                 showNotificationBadge = shellState.showBadge,
+                chatUnreadCount = shellState.chatUnreadCount,
             )
         },
     ) { padding ->
@@ -230,6 +245,21 @@ fun AppShellScreen(
                         onDispose { shellViewModel.refreshUnreadCount() }
                     }
                 }
+                Section.Pesan -> {
+                    ConversationListScreen(
+                        onOpenThread = { row: ConversationRow ->
+                            onOpenChatThread(row.conversationId, row.partnerUsername, row.partnerDisplayName, row.partnerIsPremium)
+                        },
+                        onNewMessage = onNewMessage,
+                        // A changed badge count that names unread conversations the list lacks re-reads it (design D6).
+                        unreadConversationCount = shellState.chatUnreadCount,
+                    )
+                    // Leaving Pesan (a section switch, or a thread / "Pesan baru" pushed over the shell) re-reads only
+                    // the chat count: the user likely read some.
+                    DisposableEffect(Unit) {
+                        onDispose { shellViewModel.refreshChatUnreadCount() }
+                    }
+                }
                 // The live self profile (mobile-profile): targetUserId = null → the VM resolves the self
                 // id from the session; onBack = null → inset-free section body, no own Scaffold/back bar.
                 // onSettings → the gear pushes SettingsRoute (#288); onOpenFollowList → the tappable
@@ -260,8 +290,11 @@ fun AppShellScreen(
 const val SHELL_LOGO_LIGHT_TAG: String = "shellLogoLight"
 const val SHELL_LOGO_DARK_TAG: String = "shellLogoDark"
 
-/** Test tag on the Home app-bar "Pesan" action (mobile-chat-screen task 10.1). */
-const val SHELL_CHAT_ACTION_TAG: String = "shellChatAction"
+/** Test tags on the bottom-nav items: the Pesan label and the list title are both "Pesan", so tests select by tag. */
+const val SHELL_NAV_HOME_TAG: String = "shellNavHome"
+const val SHELL_NAV_NOTIFICATIONS_TAG: String = "shellNavNotifications"
+const val SHELL_NAV_CHAT_TAG: String = "shellNavChat"
+const val SHELL_NAV_PROFILE_TAG: String = "shellNavProfile"
 
 /** Test tag on the Home app-bar search action (mobile-search) — Home-section-only entry point. */
 const val SHELL_SEARCH_ACTION_TAG: String = "shellSearchAction"
@@ -277,15 +310,12 @@ const val SHELL_SEARCH_ACTION_TAG: String = "shellSearchAction"
  * As of `mobile-search`, the `actions` slot carries a trailing **search action icon** (a Material
  * search glyph, `contentDescription = search_icon_cd`) invoking the hoisted [onOpenSearch] — the
  * `appEntryProvider` call site pushes `SearchRoute` onto the root stack. Home-section only (this app
- * bar renders only on Home, mirroring the Home-only composer FAB). The guest home reuses this bar with
- * both actions opening the login wall.
+ * bar renders only on Home, mirroring the Home-only composer FAB). It is the only action: chat is the Pesan
+ * section since chat-bottom-nav-section. The guest home reuses this bar with search opening the login wall.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun HomeBrandTopBar(
-    onOpenChat: () -> Unit,
-    onOpenSearch: () -> Unit,
-) {
+internal fun HomeBrandTopBar(onOpenSearch: () -> Unit) {
     val dark = isSystemInDarkTheme()
     val logo = if (dark) Res.drawable.logo_brand_dark else Res.drawable.logo_brand_light
     CenterAlignedTopAppBar(
@@ -301,19 +331,12 @@ internal fun HomeBrandTopBar(
                     ),
             )
         },
-        // Trailing actions: search (mobile-search) + "Pesan" (mobile-chat-screen task 10.1), each
-        // pushing its route onto the root stack via a hoisted callback. Home-section app bar only.
+        // The trailing search action (mobile-search), pushing SearchRoute via a hoisted callback. Home-section only.
         actions = {
             IconButton(onClick = onOpenSearch, modifier = Modifier.testTag(SHELL_SEARCH_ACTION_TAG)) {
                 Icon(
                     painter = painterResource(Res.drawable.ic_action_search),
                     contentDescription = stringResource(Res.string.search_icon_cd),
-                )
-            }
-            IconButton(onClick = onOpenChat, modifier = Modifier.testTag(SHELL_CHAT_ACTION_TAG)) {
-                Icon(
-                    painter = painterResource(Res.drawable.ic_action_chat),
-                    contentDescription = stringResource(Res.string.chat_open_action),
                 )
             }
         },
@@ -343,13 +366,18 @@ fun nearYouNavigationBarItemColors(): NavigationBarItemColors =
         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
-/** The Beranda / Notifikasi / Profil bottom bar, shared with the guest home (`mobile-guest-browse`). */
+/**
+ * The Beranda / Notifikasi / Pesan / Profil bottom bar, shared with the guest home (`mobile-guest-browse`, which shows
+ * no badge). The Pesan badge carries the [chatUnreadCount] (99+ above 99), the Notifikasi one a dot.
+ */
 @Composable
 internal fun SectionBar(
     selected: Section,
     onSelect: (Section) -> Unit,
     showNotificationBadge: Boolean = false,
+    chatUnreadCount: Int = 0,
 ) {
+    val chatOverflow = chatUnreadCount > UNREAD_BADGE_MAX
     NavigationBar {
         SectionItem(
             selected = selected == Section.Home,
@@ -359,6 +387,7 @@ internal fun SectionBar(
             iconFilled = Res.drawable.ic_nav_home_filled,
             iconDescription = stringResource(Res.string.section_home_icon_description),
             badgeContentDescription = null,
+            tag = SHELL_NAV_HOME_TAG,
         )
         SectionItem(
             selected = selected == Section.Notifikasi,
@@ -368,6 +397,23 @@ internal fun SectionBar(
             iconFilled = Res.drawable.ic_nav_notifications_filled,
             iconDescription = stringResource(Res.string.section_notifications_icon_description),
             badgeContentDescription = if (showNotificationBadge) stringResource(Res.string.notifications_badge) else null,
+            tag = SHELL_NAV_NOTIFICATIONS_TAG,
+        )
+        SectionItem(
+            selected = selected == Section.Pesan,
+            onSelect = { onSelect(Section.Pesan) },
+            label = stringResource(Res.string.section_chat),
+            iconOutlined = Res.drawable.ic_action_chat,
+            iconFilled = Res.drawable.ic_chat_bubble,
+            iconDescription = stringResource(Res.string.section_chat_icon_description),
+            badgeContentDescription =
+                when {
+                    chatUnreadCount <= 0 -> null
+                    chatOverflow -> stringResource(Res.string.chat_nav_unread_overflow_a11y)
+                    else -> stringResource(Res.string.chat_nav_unread_a11y, chatUnreadCount)
+                },
+            badgeText = if (chatOverflow) stringResource(Res.string.chat_unread_overflow) else chatUnreadCount.toString(),
+            tag = SHELL_NAV_CHAT_TAG,
         )
         SectionItem(
             selected = selected == Section.Profil,
@@ -377,6 +423,7 @@ internal fun SectionBar(
             iconFilled = Res.drawable.ic_nav_profile_filled,
             iconDescription = stringResource(Res.string.section_profile_icon_description),
             badgeContentDescription = null,
+            tag = SHELL_NAV_PROFILE_TAG,
         )
     }
 }
@@ -387,7 +434,8 @@ internal fun SectionBar(
  * `contentDescription` via `stringResource`. Item colors come from [nearYouNavigationBarItemColors] so
  * the selected label stays visible (design D5 — fixes the invisible-selected-label bug). When
  * [badgeContentDescription] is non-null an unread [Badge] is overlaid (its own `contentDescription` via
- * `stringResource`). A `RowScope` extension because `NavigationBarItem` is one.
+ * `stringResource`): a dot, or [badgeText] inside it (the conversation-row badge idiom). A `RowScope` extension because
+ * `NavigationBarItem` is one.
  */
 @Composable
 private fun RowScope.SectionItem(
@@ -398,10 +446,13 @@ private fun RowScope.SectionItem(
     iconFilled: DrawableResource,
     iconDescription: String,
     badgeContentDescription: String?,
+    tag: String,
+    badgeText: String? = null,
 ) {
     NavigationBarItem(
         selected = selected,
         onClick = onSelect,
+        modifier = Modifier.testTag(tag),
         colors = nearYouNavigationBarItemColors(),
         icon = {
             val icon: @Composable () -> Unit = {
@@ -412,7 +463,11 @@ private fun RowScope.SectionItem(
             }
             if (badgeContentDescription != null) {
                 BadgedBox(
-                    badge = { Badge(modifier = Modifier.semantics { contentDescription = badgeContentDescription }) },
+                    badge = {
+                        val described = Modifier.semantics { contentDescription = badgeContentDescription }
+                        // No content keeps the Notifikasi dot; a text makes the M3 number badge.
+                        if (badgeText != null) Badge(modifier = described) { Text(text = badgeText) } else Badge(modifier = described)
+                    },
                 ) {
                     icon()
                 }

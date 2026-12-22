@@ -60,6 +60,7 @@ class ShellAndTimelineSourceGuardTest {
     private val nearby by lazy { read("timeline/NearbyTimelineScreen.kt") }
     private val global by lazy { read("timeline/GlobalTimelineScreen.kt") }
     private val notifications by lazy { read("notifications/NotificationsScreen.kt") }
+    private val chatList by lazy { read("chat/ConversationListScreen.kt") }
 
     // The ONE shared card (ui/components — mobile-timeline-card-redesign absorbed the per-screen
     // copies); the icon-affordance assertions moved here with it.
@@ -73,6 +74,8 @@ class ShellAndTimelineSourceGuardTest {
         assertScaffoldAndTopBarAbsent("GlobalTimelineScreen", global)
         // The Notifikasi section content is shell-body content too — migrated inset-free (issue #205).
         assertScaffoldAndTopBarAbsent("NotificationsScreen", notifications)
+        // The Pesan section content too (chat-bottom-nav-section): the list lost its own Scaffold and top bar.
+        assertScaffoldAndTopBarAbsent("ConversationListScreen", chatList)
         // The shared card is shell-body content too — no Scaffold/TopAppBar of its own.
         assertScaffoldAndTopBarAbsent("PostCard", postCard)
     }
@@ -91,6 +94,17 @@ class ShellAndTimelineSourceGuardTest {
             shell.contains(consumeInsetsNeedle),
             "AppShellScreen must consume the shell padding so nested content does not re-apply insets (design D1)",
         )
+    }
+
+    // mobile-design-system § the keyboard scenario (chat-bottom-nav-section): the shell body consumes its padding, so the
+    // Pesan list's root imePadding lifts it by the keyboard less the bottom bar the shell already reserved.
+    private val shellBodyInsetsNeedle = ".padding(padding)." + "consumeWindowInsets(padding)"
+    private val imePaddingNeedle = "Modifier.fillMaxSize()." + "imePadding()"
+
+    @Test
+    fun thePesanListLiftsAboveTheKeyboardOnceUnderTheShell() {
+        assertTrue(shell.contains(shellBodyInsetsNeedle), "the shell body must consume the Scaffold padding it applies")
+        assertTrue(chatList.contains(imePaddingNeedle), "ConversationListScreen's root must apply imePadding()")
     }
 
     @Test

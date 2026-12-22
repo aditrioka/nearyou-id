@@ -246,15 +246,8 @@ data class FollowListRoute(
 ) : NavKey
 
 /**
- * Conversation-list surface (`mobile-chat-screen`), opened from the Home brand app-bar "Pesan" action
- * and pushed onto the ROOT back stack above [HomeRoute] (overlaying the section bar, like [PostDetailRoute]).
- * A parameterless `data object`: the list is always fetched fresh (design D3).
- */
-@Serializable
-data object ConversationListRoute : NavKey
-
-/**
- * "Pesan baru" surface (`mobile-chat`), opened by the [ConversationListRoute] new-message button and pushed above it.
+ * "Pesan baru" surface (`mobile-chat`), opened by the Pesan section's new-message button and pushed above [HomeRoute]
+ * (the conversation list is the Pesan section body, not a route: chat-bottom-nav-section).
  * Parameterless: the people the caller follows are fetched fresh. Picking one pops this route and pushes
  * [ChatThreadRoute].
  */
@@ -262,7 +255,7 @@ data object ConversationListRoute : NavKey
 data object NewMessageRoute : NavKey
 
 /**
- * Chat-thread surface (`mobile-chat-screen`), reached from a [ConversationListRoute] row tap, the
+ * Chat-thread surface (`mobile-chat-screen`), reached from a Pesan section row tap, the
  * [NewMessageRoute] pick and the other-user profile "Kirim pesan" create-or-return path (`profile-send-message`).
  * Pushed onto the ROOT back stack. A payload-carrying `@Serializable data class` (like [PostDetailRoute]), so it MUST be registered in the
  * `navSavedStateConfiguration` polymorphic `SerializersModule` for the iOS-saveable back stack.

@@ -24,9 +24,11 @@ import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.chat.ChatFlow
+import id.nearyou.app.chat.ConversationsFlow
 import id.nearyou.app.chat.CreateConversationOutcome
 import id.nearyou.app.chat.FakeChatFlow
 import id.nearyou.app.chat.FakeChatRealtimeSubscriber
+import id.nearyou.app.chat.FakeConversationsFlow
 import id.nearyou.app.chat.ViewerIdProvider
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
@@ -186,6 +188,7 @@ class HomeTabHostScreenTest {
                     single<SelfUserIdProvider> { FakeSelfUserIdProvider("self-id") }
                     // The TestNavHost(HomeRoute) cases compose the AppShellScreen section shell, whose unread
                     // badge injects a NotificationsFlow (empty/0 fake — the badge is exercised in AppShellScreenTest).
+                    single<ConversationsFlow> { FakeConversationsFlow() }
                     single<NotificationsFlow> { FakeNotificationsFlow() }
                     single { fakeFcmTokenRegistrar() }
                     // A card tap appends PostDetailRoute, whose screen injects the PostDetailFlow seam +

@@ -85,6 +85,12 @@ data class ConversationListResponseDto(
     @SerialName("next_cursor") val nextCursor: String? = null,
 )
 
+/** `GET /api/v1/conversations/unread-count`: conversations with unread messages, capped at 100 ("100 or more"). */
+@Serializable
+data class UnreadConversationCountDto(
+    val count: Int,
+)
+
 /** `POST /api/v1/conversations` body — `{ "recipient_user_id": "<uuid>" }` (shipped `recipient_user_id`). */
 @Serializable
 data class CreateConversationRequestDto(
@@ -182,6 +188,26 @@ class ConversationsApiClient(
             }
         }
         return ConversationsApiResult.HttpError(status = response.status.value)
+    }
+
+    /** The Pesan nav badge number; `null` on any failure (transport, non-200, undecodable body), so the shell keeps its value. */
+    suspend fun getUnreadConversationCount(): Int? {
+        val response: HttpResponse =
+            try {
+                client.get("/api/v1/conversations/unread-count")
+            } catch (cause: CancellationException) {
+                throw cause
+            } catch (_: Throwable) {
+                return null
+            }
+        if (response.status != HttpStatusCode.OK) return null
+        return try {
+            response.body<UnreadConversationCountDto>().count
+        } catch (cause: CancellationException) {
+            throw cause
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     /** One of the caller's conversations by id (the actor-less `chat_message_redacted` deep-link's partner read). */

@@ -2,10 +2,10 @@ package id.nearyou.app.screens.chat
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -18,12 +18,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +38,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.chat.ConversationsFlow
-import id.nearyou.app.ui.components.BackNavigationIcon
 import id.nearyou.app.ui.components.LetterAvatar
 import id.nearyou.app.ui.components.ListCenteredMessageState
 import id.nearyou.app.ui.components.ListErrorState
@@ -78,8 +76,8 @@ const val CONVERSATION_LIST_TAG: String = "conversationList"
 /** Test tag on each conversation row — lets the screen test target the open-thread tap. */
 const val CONVERSATION_ROW_TAG: String = "conversationRow"
 
-/** Test tag on the back affordance. */
-const val CONVERSATION_LIST_BACK_TAG: String = "conversationListBack"
+/** Test tag on the in-body header row (its title and the nav label are both "Pesan"). */
+const val CONVERSATION_LIST_HEADER_TAG: String = "conversationListHeader"
 
 /** Test tag on a row's trailing last-message time. */
 const val CONVERSATION_ROW_TIME_TAG: String = "conversationRowTime"
@@ -93,15 +91,15 @@ const val CONVERSATION_LIST_NEW_MESSAGE_TAG: String = "conversationListNewMessag
 /** Room under the last row for the new-message button: its 56dp plus the 16dp margin above and below it. */
 private val NEW_MESSAGE_BUTTON_SPACE = 88.dp
 
-/** Above this the badge reads [chat_unread_overflow] ("99+"); the server caps the count at 100. */
-private const val UNREAD_BADGE_MAX: Int = 99
+/** Above this a badge reads [chat_unread_overflow] ("99+"): a row's and the Pesan nav item's. The server caps both at 100. */
+internal const val UNREAD_BADGE_MAX: Int = 99
 
 /**
- * The conversation-list surface ([ConversationListRoute][id.nearyou.app.screens.routing.ConversationListRoute],
- * mockup frame 2) — opened from the Home brand app-bar "Pesan" action and overlaid on the section shell
- * via the ROOT back stack (design D3/D5). Injects [ConversationsFlow] and observes a route-scoped
- * [ConversationListViewModel] (its single `uiState` projection + the separate `isRefreshing` flag,
- * mirroring the timelines). A row
+ * The conversation-list surface (mockup frame 2): the body of the shell's Pesan section (chat-bottom-nav-section), so it
+ * declares no Scaffold or app bar and takes no back callback. It leads with an in-body title (the Notifikasi header
+ * idiom) and overlays the new-message button at its bottom end, as Home does its composer button. Injects
+ * [ConversationsFlow] and observes a `HomeRoute`-scoped [ConversationListViewModel] (its single `uiState` projection +
+ * the separate `isRefreshing` flag, mirroring the timelines), so the list and the search survive section switches. A row
  * tap pushes [ChatThreadRoute][id.nearyou.app.screens.routing.ChatThreadRoute] via the hoisted
  * [onOpenThread] (carrying the row's PII-free partner display fields + the conversation id); the screen
  * holds NO back-stack reference (navigation-free). Every string via `stringResource`.
@@ -110,14 +108,15 @@ private const val UNREAD_BADGE_MAX: Int = 99
  * after the first re-reads the list silently, so the server's counts replace the local edit.
  *
  * `chat-list-preview-search`: a person search over the list, further pages on scroll, and the new-message button
- * ([onNewMessage]).
+ * ([onNewMessage]). [unreadConversationCount] is the shell's Pesan badge count, forwarded to the ViewModel so a rise
+ * re-reads the list (docs/11 §2.3).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConversationListScreen(
-    onBack: () -> Unit,
     onOpenThread: (ConversationRow) -> Unit,
     onNewMessage: () -> Unit = {},
+    unreadConversationCount: Int = 0,
     // The row times' "today". A screen test pins it so "09.12" / "Kemarin" cannot flip at local midnight.
     clock: Clock = Clock.System,
 ) {
@@ -129,29 +128,18 @@ fun ConversationListScreen(
     val isLoadingMore by viewModel.isLoadingMore.collectAsStateWithLifecycle()
     val loadMoreError by viewModel.loadMoreError.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onResumed() }
+    LaunchedEffect(viewModel, unreadConversationCount) { viewModel.onUnreadConversationCount(unreadConversationCount) }
 
-    Scaffold(
-        // Frame 2 app bar: an M3 TopAppBar (64dp, titleLarge) that applies its own status-bar inset. The list
-        // overlays the shell via the root stack, so it leads with the back arrow (the frame-7 idiom).
-        topBar = {
-            TopAppBar(
-                title = { Text(text = stringResource(Res.string.chat_list_title)) },
-                navigationIcon = {
-                    BackNavigationIcon(onBack = onBack, modifier = Modifier.testTag(CONVERSATION_LIST_BACK_TAG))
-                },
-            )
-        },
-        floatingActionButton = {
-            FloatingActionButton(onClick = onNewMessage, modifier = Modifier.testTag(CONVERSATION_LIST_NEW_MESSAGE_TAG)) {
-                Icon(
-                    painter = painterResource(Res.drawable.ic_edit_square),
-                    contentDescription = stringResource(Res.string.chat_new_message),
-                )
+    // The shell consumed its padding (bottom bar included), so imePadding lifts the body by the keyboard less that bar.
+    Box(modifier = Modifier.fillMaxSize().imePadding()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Frame 2's title without its bell (design D8): the Notifikasi in-body header, title only.
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag(CONVERSATION_LIST_HEADER_TAG),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(text = stringResource(Res.string.chat_list_title), style = MaterialTheme.typography.titleLarge)
             }
-        },
-    ) { padding ->
-        // consumeWindowInsets: imePadding then lifts the list by the keyboard minus the navigation bar.
-        Column(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             SearchField(
                 value = searchText,
                 onValueChange = viewModel::onSearchTextChange,
@@ -207,6 +195,15 @@ fun ConversationListScreen(
                         )
                 }
             }
+        }
+        FloatingActionButton(
+            onClick = onNewMessage,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).testTag(CONVERSATION_LIST_NEW_MESSAGE_TAG),
+        ) {
+            Icon(
+                painter = painterResource(Res.drawable.ic_edit_square),
+                contentDescription = stringResource(Res.string.chat_new_message),
+            )
         }
     }
 }

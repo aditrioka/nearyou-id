@@ -5,9 +5,11 @@ import id.nearyou.app.chat.PendingPostEmbed
 import id.nearyou.app.followlist.FollowListTab
 import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
 import kotlinx.serialization.PolymorphicSerializer
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 
 /**
@@ -72,8 +74,8 @@ class NavKeySerializationTest {
                 // chat-embedded-posts — the payload-carrying share-to-chat picker route; a missing
                 // subclass(...) registration in AppNavSerialization.kt would fail this round-trip.
                 ConversationPickerRoute("11111111-1111-1111-1111-777777777777"),
-                // chat-list-preview-search — the two parameterless chat routes below the thread.
-                ConversationListRoute,
+                // chat-list-preview-search — the parameterless new-message route below the thread (the list itself is the
+                // shell's Pesan section since chat-bottom-nav-section, with no route).
                 NewMessageRoute,
                 // mobile-post-card-send-message — the chat thread route, plain and with a card's pending post embed
                 // (the nested @Serializable PendingPostEmbed + EmbeddedPostSnapshot payload).
@@ -85,6 +87,15 @@ class NavKeySerializationTest {
             val decoded = json.decodeFromString(navKeySerializer, encoded)
             assertEquals(route, decoded, "route $route must round-trip via the polymorphic NavKey module")
         }
+    }
+
+    // chat-bottom-nav-section: the retired list route is not registered, so a saved back stack naming it does not decode.
+    @Test
+    fun theRetiredConversationListRoute_isNotRegistered() {
+        val newMessage = json.encodeToString(navKeySerializer, NewMessageRoute)
+        val retired = newMessage.replace("NewMessageRoute", "ConversationListRoute")
+        assertEquals("{\"type\":\"id.nearyou.app.screens.routing.ConversationListRoute\"}", retired, "the shape of a saved entry")
+        assertFailsWith<SerializationException> { json.decodeFromString(navKeySerializer, retired) }
     }
 
     /** cap-upsell-parity — `PaywallEntry` is serialized BY NAME, so its values are append-only: this pins

@@ -284,6 +284,33 @@ class ConversationsApiClientTest {
         }
 
     @Test
+    fun `getUnreadConversationCount reads the count from the unread-count path`() =
+        runTest {
+            var captured: HttpRequestData? = null
+            val api =
+                ConversationsApiClient(
+                    client { request ->
+                        captured = request
+                        respond("""{"count":7}""", HttpStatusCode.OK, JSON_HEADERS)
+                    },
+                )
+            assertEquals(7, api.getUnreadConversationCount())
+            assertEquals("/api/v1/conversations/unread-count", requireNotNull(captured).url.encodedPath)
+        }
+
+    @Test
+    fun `getUnreadConversationCount is null on 401 500 an undecodable body and a transport failure`() =
+        runTest {
+            for (status in listOf(HttpStatusCode.Unauthorized, HttpStatusCode.InternalServerError)) {
+                assertNull(ConversationsApiClient(client { respond("", status) }).getUnreadConversationCount(), "status $status")
+            }
+            assertNull(
+                ConversationsApiClient(client { respond("not json", HttpStatusCode.OK, JSON_HEADERS) }).getUnreadConversationCount(),
+            )
+            assertNull(ConversationsApiClient(client { throw RuntimeException("refused") }).getUnreadConversationCount())
+        }
+
+    @Test
     fun `transport failure maps to NetworkError`() =
         runTest {
             val api = ConversationsApiClient(client { throw RuntimeException("refused") })

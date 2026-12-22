@@ -37,4 +37,6 @@ class ConversationsRepository(
                     else -> ConversationListOutcome.NetworkError
                 }
         }
+
+    override suspend fun unreadConversationCount(): Int? = apiClient.getUnreadConversationCount()
 }
