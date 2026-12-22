@@ -44,7 +44,7 @@ sealed interface ChatShareResult {
 
 /**
  * `ConversationPickerRoute`-scoped ViewModel — the share-a-post-to-chat picker. Lists the user's
- * existing conversations (the shipped [ConversationsFlow.loadFirstPage], reusing the conversation-list
+ * existing conversations (the shipped [ConversationsFlow.loadPage], paged on scroll, reusing the conversation-list
  * single-`stateIn` `uiState` projection) and, on a pick, sends the post embed into the chosen
  * conversation via the shipped [ChatFlow.send] (the SAME send path, carrying `embedded_post_id`). The
  * conversation already exists, so create-or-return collapses to the "return" arm — its id is the row's
@@ -61,12 +61,28 @@ class ConversationPickerViewModel(
     val outcome: StateFlow<ConversationListOutcome?> = _outcome.asStateFlow()
 
     private val initialLoad = MutableStateFlow(true)
+    private var loadInFlight = false
 
     /** The single list state — reuses the conversation-list projection (identical list shape). */
     val uiState: StateFlow<ConversationListUiState> =
         combine(_outcome, initialLoad) { outcome, isInitialLoad ->
             conversationListUiState(outcome, isInitialLoad)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ConversationListUiState.Loading)
+
+    private val loadMoreController =
+        conversationsLoadMore(
+            scope = viewModelScope,
+            flow = conversationsFlow,
+            outcome = _outcome,
+            query = { null },
+            canLoadMore = { !initialLoad.value },
+        )
+
+    /** True while a further page is in flight (the list-end footer spinner). */
+    val isLoadingMore: StateFlow<Boolean> = loadMoreController.isLoadingMore
+
+    /** True after a failed further page (the retry footer; the loaded rows stay). */
+    val loadMoreError: StateFlow<Boolean> = loadMoreController.loadMoreError
 
     private val _sharing = MutableStateFlow(false)
     val sharing: StateFlow<Boolean> = _sharing.asStateFlow()
@@ -78,21 +94,30 @@ class ConversationPickerViewModel(
         load(initial = true)
     }
 
-    /** Pull-to-refresh / error-retry — re-fetch the conversation list. */
+    /** Scroll-end trigger: appends the next page. */
+    fun onLoadMore() = loadMoreController.loadMore()
+
+    /** The footer's retry control. */
+    fun onRetryLoadMore() = loadMoreController.retry()
+
+    /** Error-retry — re-fetch the conversation list. */
     fun reload() {
-        if (initialLoad.value) return
+        if (loadInFlight) return
+        loadMoreController.reset()
         load(initial = false)
     }
 
     private fun load(initial: Boolean) {
+        loadInFlight = true
         viewModelScope.launch {
             try {
-                _outcome.value = conversationsFlow.loadFirstPage()
+                _outcome.value = conversationsFlow.loadPage()
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Throwable) {
                 _outcome.value = ConversationListOutcome.NetworkError
             } finally {
+                loadInFlight = false
                 if (initial) initialLoad.value = false
             }
         }

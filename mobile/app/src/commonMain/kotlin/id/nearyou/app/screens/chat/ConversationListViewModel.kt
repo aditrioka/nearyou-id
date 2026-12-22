@@ -2,8 +2,17 @@ package id.nearyou.app.screens.chat
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import id.nearyou.app.chat.ConversationListItemDto
 import id.nearyou.app.chat.ConversationListOutcome
 import id.nearyou.app.chat.ConversationsFlow
+import id.nearyou.app.search.SearchQueryGuard
+import id.nearyou.app.ui.timeline.LoadMoreController
+import id.nearyou.app.ui.timeline.LoadMorePage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -13,13 +22,19 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 
+/** The wait after the last keystroke before a conversation search is sent. */
+internal const val CONVERSATION_SEARCH_DEBOUNCE_MILLIS: Long = 300
+
+/** Longest conversation search in code points: the server's `q` limit (`chat-conversations`). */
+internal const val CONVERSATION_SEARCH_MAX: Int = 60
+
 /**
- * `ConversationListRoute`-scoped ViewModel owning the conversation-list first-page load state. Mirrors
- * `GlobalTimelineViewModel`: the first load runs once on construction; [reload] re-fetches
- * (pull-to-refresh + error retry) with a reentrancy guard.
+ * `ConversationListRoute`-scoped ViewModel owning the conversation-list load state: the first page loads once on
+ * construction, [reload] re-fetches it (pull-to-refresh + error retry), [onLoadMore] appends further pages through
+ * the shared [LoadMoreController], and [onSearchTextChange] narrows the list to one person.
  *
  * The single screen state is exposed as ONE [uiState] `StateFlow` (docs/11 §2.2) — the pure
- * `conversationListUiState(outcome, isInitialLoad)` projection folded into the ViewModel via `stateIn`, so
+ * `conversationListUiState(outcome, isInitialLoad, query)` projection folded into the ViewModel via `stateIn`, so
  * it is owned here, not recomputed in the composable. The initial-load flag is INTERNAL ([initialLoad],
  * private), reflected through [uiState] (`Loading` until the first outcome arrives), NOT a separate public
  * flow; [isRefreshing] (the `PullToRefreshBox` indicator over retained content) drives only the refresh
@@ -28,7 +43,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * partner UUID the PII-free `ConversationListUiState.Content` rows strip).
  *
  * `chat-unread-badge` (design D4): [onThreadOpened] zeroes the tapped row's unread count in the retained outcome,
- * and [onResumed] re-reads page 1 silently on every return after the first resume (docs/11 §2.3).
+ * and [onResumed] re-reads every loaded row silently on every return after the first resume (docs/11 §2.3).
  */
 class ConversationListViewModel(
     private val flow: ConversationsFlow,
@@ -38,26 +53,50 @@ class ConversationListViewModel(
 
     private val initialLoad = MutableStateFlow(true)
 
+    /** The search the held outcome belongs to; null = the plain list. */
+    private val activeQuery = MutableStateFlow<String?>(null)
+
+    private val _searchText = MutableStateFlow("")
+
+    /** The search field's text. Its own flow: a `TextField` value must not take the [uiState] combine's async hop. */
+    val searchText: StateFlow<String> = _searchText.asStateFlow()
+
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
     // The construction load covers the first ON_RESUME (the AppShellViewModel.resumedOnce idiom).
     private var resumedOnce = false
     private var loadInFlight = false
+    private var loadJob: Job? = null
+    private var searchWait: Job? = null
 
     // Rows tapped while a read was in flight: that read predates their mark-read, so it must not restore the badge.
     private val clearedDuringLoad = HashSet<String>()
 
     /**
      * The single screen state (docs/11 §2.2): the pure [conversationListUiState] projection folded into the
-     * ViewModel via [stateIn] — computed once per outcome/initial-load change, NOT re-derived in the
+     * ViewModel via [stateIn] — computed once per outcome/initial-load/search change, NOT re-derived in the
      * composable. `Loading` until the first outcome arrives; the refresh indicator is the separate
      * [isRefreshing] flag, never folded in here.
      */
     val uiState: StateFlow<ConversationListUiState> =
-        combine(_outcome, initialLoad) { outcome, isInitialLoad ->
-            conversationListUiState(outcome, isInitialLoad)
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ConversationListUiState.Loading)
+        combine(_outcome, initialLoad, activeQuery, ::conversationListUiState)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ConversationListUiState.Loading)
+
+    private val loadMoreController =
+        conversationsLoadMore(
+            scope = viewModelScope,
+            flow = flow,
+            outcome = _outcome,
+            query = { activeQuery.value },
+            canLoadMore = { !initialLoad.value && !_isRefreshing.value },
+        )
+
+    /** True while a further page is in flight (the list-end footer spinner). */
+    val isLoadingMore: StateFlow<Boolean> = loadMoreController.isLoadingMore
+
+    /** True after a failed further page (the retry footer; the loaded rows stay). */
+    val loadMoreError: StateFlow<Boolean> = loadMoreController.loadMoreError
 
     init {
         load(silent = false)
@@ -66,7 +105,49 @@ class ConversationListViewModel(
     /** Pull-to-refresh + error-retry both call this — re-fetches page 1 while keeping content mounted. */
     fun reload() {
         if (loadInFlight) return
+        loadMoreController.reset()
         load(silent = false)
+    }
+
+    /** Scroll-end trigger: appends the next page. */
+    fun onLoadMore() = loadMoreController.loadMore()
+
+    /** The footer's retry control. */
+    fun onRetryLoadMore() = loadMoreController.retry()
+
+    /** A keystroke or the clear button. An emptied field restores the plain list at once. */
+    fun onSearchTextChange(text: String) {
+        _searchText.value = SearchQueryGuard.cap(text, CONVERSATION_SEARCH_MAX)
+        scheduleSearch(now = text.isEmpty())
+    }
+
+    /** The keyboard's search action. */
+    fun onSearchSubmit() = scheduleSearch(now = true)
+
+    private fun scheduleSearch(now: Boolean) {
+        // Cancelled first, also when nothing new starts: text typed and deleted again must not filter the list.
+        searchWait?.cancel()
+        val query = _searchText.value.trim().ifEmpty { null }
+        if (query == activeQuery.value) return
+        if (now) {
+            search(query)
+        } else {
+            searchWait =
+                viewModelScope.launch {
+                    delay(CONVERSATION_SEARCH_DEBOUNCE_MILLIS)
+                    search(query)
+                }
+        }
+    }
+
+    /** Replaces whatever is loaded or loading with [query]'s first page, under the standard loading state. */
+    private fun search(query: String?) {
+        loadJob?.cancel()
+        loadMoreController.reset()
+        _isRefreshing.value = false
+        _outcome.value = null
+        activeQuery.value = query
+        load(silent = true)
     }
 
     /** Zeroes [conversationId]'s unread count in the retained list, so its badge is gone on return (design D4). */
@@ -78,8 +159,8 @@ class ConversationListViewModel(
     }
 
     /**
-     * Forwarded from `LifecycleEventEffect(ON_RESUME)`. Skips the first resume; each later one re-reads page 1
-     * with no pull indicator and the list kept mounted. A network/retryable failure keeps the retained list (a
+     * Forwarded from `LifecycleEventEffect(ON_RESUME)`. Skips the first resume; each later one re-reads every loaded
+     * row with no pull indicator and the list kept mounted. A network/retryable failure keeps the retained list (a
      * background re-read never swaps content for the error state). A read already in flight absorbs the call.
      */
     fun onResumed() {
@@ -91,36 +172,94 @@ class ConversationListViewModel(
         load(silent = true)
     }
 
-    // One page-1 read at a time (construction, pull, or a silent resume re-read), so results never land out of order.
+    // One read at a time (construction, pull, a search, or a silent re-read), so results never land out of order. Only a
+    // search replaces a running read.
     private fun load(silent: Boolean) {
         loadInFlight = true
+        clearedDuringLoad.clear()
         if (!silent && !initialLoad.value) _isRefreshing.value = true
-        viewModelScope.launch {
-            try {
+        loadJob =
+            viewModelScope.launch {
                 val result =
                     try {
-                        flow.loadFirstPage()
+                        read(coverLoadedRows = silent)
                     } catch (cancellation: CancellationException) {
                         throw cancellation
                     } catch (_: Throwable) {
                         ConversationListOutcome.NetworkError
                     }
+                // A read replaced by a search ends here: the flags below already belong to its successor.
+                currentCoroutineContext().ensureActive()
+                val retained = _outcome.value as? ConversationListOutcome.Loaded
                 val keepRetained =
                     silent &&
-                        _outcome.value is ConversationListOutcome.Loaded &&
+                        retained != null &&
                         (result == ConversationListOutcome.NetworkError || result == ConversationListOutcome.Error)
                 if (!keepRetained) {
+                    // Ask for the further page (again) when it was in flight or failed with the replaced list's cursor, or
+                    // when a list that was complete has one now: the scroll-end trigger has fired for these rows already.
+                    val wasComplete = silent && retained != null && retained.nextCursor == null
+                    val repeatLoadMore =
+                        wasComplete || loadMoreController.isLoadingMore.value || loadMoreController.loadMoreError.value
+                    if (repeatLoadMore) loadMoreController.reset()
                     _outcome.value = if (result is ConversationListOutcome.Loaded) result.zeroed(clearedDuringLoad) else result
+                    if (repeatLoadMore) loadMoreController.loadMore()
                 }
-            } finally {
-                clearedDuringLoad.clear()
                 loadInFlight = false
                 initialLoad.value = false
                 _isRefreshing.value = false
             }
+    }
+
+    /**
+     * Page 1 of the active search. With [coverLoadedRows] it goes on until it holds as many rows as the list on screen
+     * (re-counted per page: a further page may land meanwhile), so no row keeps a message a moderator removed since.
+     *
+     * ponytail: one request per loaded page, in sequence; ask for bigger pages if people scroll far in this list.
+     */
+    private suspend fun read(coverLoadedRows: Boolean): ConversationListOutcome {
+        val query = activeQuery.value
+        var read = flow.loadPage(query)
+        while (coverLoadedRows) {
+            val loaded = read as? ConversationListOutcome.Loaded ?: break
+            val cursor = loaded.nextCursor ?: break
+            val onScreen = (_outcome.value as? ConversationListOutcome.Loaded)?.conversations?.size ?: 0
+            if (loaded.conversations.size >= onScreen) break
+            val next = flow.loadPage(query, cursor)
+            read = if (next is ConversationListOutcome.Loaded) loaded.plusPage(next.conversations, next.nextCursor) else next
         }
+        return read
     }
 }
+
+/** The shared load-more lifecycle over a retained conversation-list [outcome] (this list and the share picker). */
+internal fun conversationsLoadMore(
+    scope: CoroutineScope,
+    flow: ConversationsFlow,
+    outcome: MutableStateFlow<ConversationListOutcome?>,
+    query: () -> String?,
+    canLoadMore: () -> Boolean,
+): LoadMoreController<ConversationListItemDto> =
+    LoadMoreController(
+        scope = scope,
+        currentCursor = { (outcome.value as? ConversationListOutcome.Loaded)?.nextCursor },
+        canLoadMore = canLoadMore,
+        fetchPage = { cursor ->
+            when (val page = flow.loadPage(query(), cursor)) {
+                is ConversationListOutcome.Loaded -> LoadMorePage.Success(page.conversations, page.nextCursor)
+                else -> LoadMorePage.Failure
+            }
+        },
+        appendItems = { items, nextCursor ->
+            (outcome.value as? ConversationListOutcome.Loaded)?.let { outcome.value = it.plusPage(items, nextCursor) }
+        },
+    )
+
+// De-duplicated by the list key: a repeated key crashes a LazyColumn.
+private fun ConversationListOutcome.Loaded.plusPage(
+    items: List<ConversationListItemDto>,
+    nextCursor: String?,
+): ConversationListOutcome.Loaded = copy(conversations = (conversations + items).distinctBy { it.conversation.id }, nextCursor = nextCursor)
 
 private fun ConversationListOutcome.Loaded.zeroed(conversationIds: Set<String>): ConversationListOutcome.Loaded =
     if (conversationIds.isEmpty()) {

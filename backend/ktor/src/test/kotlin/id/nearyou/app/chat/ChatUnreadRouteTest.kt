@@ -51,6 +51,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import javax.sql.DataSource
 
@@ -124,6 +125,16 @@ class ChatUnreadRouteTest : StringSpec({
         b: UUID,
     ): UUID = repository.findOrCreate1to1(a, b).conversation.id
 
+    // Every real send moves last_message_at; a conversation without it is listed only for its creator (#489).
+    fun bumpLastMessageAt(conversationId: UUID) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("UPDATE conversations SET last_message_at = NOW() WHERE id = ?").use { ps ->
+                ps.setObject(1, conversationId)
+                ps.executeUpdate()
+            }
+        }
+    }
+
     fun seedMessage(
         conversationId: UUID,
         senderId: UUID,
@@ -142,6 +153,7 @@ class ChatUnreadRouteTest : StringSpec({
                 ps.executeUpdate()
             }
         }
+        bumpLastMessageAt(conversationId)
         return id
     }
 
@@ -161,6 +173,7 @@ class ChatUnreadRouteTest : StringSpec({
                 ps.executeUpdate()
             }
         }
+        bumpLastMessageAt(conversationId)
     }
 
     fun setLastReadAt(
@@ -686,8 +699,11 @@ class ChatUnreadRouteTest : StringSpec({
 })
 
 /** Counts statements prepared on connections it hands out — pins "one query per page" (no N+1). */
-private class CountingDataSource(private val delegate: DataSource) : DataSource by delegate {
+internal class CountingDataSource(private val delegate: DataSource) : DataSource by delegate {
     val statements = AtomicInteger()
+
+    /** The text of each prepared statement, in order. */
+    val sql = CopyOnWriteArrayList<String>()
 
     override fun getConnection(): Connection = wrap(delegate.connection)
 
@@ -699,6 +715,7 @@ private class CountingDataSource(private val delegate: DataSource) : DataSource 
     private fun wrap(conn: Connection): Connection =
         Proxy.newProxyInstance(Connection::class.java.classLoader, arrayOf(Connection::class.java)) { _, method, args ->
             if (method.name in STATEMENT_FACTORIES) statements.incrementAndGet()
+            if (method.name == "prepareStatement") sql += args[0] as String
             try {
                 method.invoke(conn, *(args ?: emptyArray()))
             } catch (e: InvocationTargetException) {
@@ -711,7 +728,7 @@ private class CountingDataSource(private val delegate: DataSource) : DataSource 
     }
 }
 
-private object NoopUnreadEmitter : NotificationEmitter {
+internal object NoopUnreadEmitter : NotificationEmitter {
     val emitted = AtomicInteger(0)
 
     override fun emit(

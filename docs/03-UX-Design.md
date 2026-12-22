@@ -245,6 +245,17 @@ Toggle "Tampilkan preview pesan chat di notifikasi", default OFF; ON then body =
 
 ---
 
+## Chat List (Pesan)
+
+Each row shows the partner's name over the last message, on one line, with that message's time (mockup frame 2, `chat-list-preview-search`):
+- Your own message reads "Kamu: …", a shared post reads "Postingan dibagikan", and a moderator-removed message reads "Pesan ini telah dihapus". A conversation without messages shows the @username and no time. On an unread row the line is bold.
+- **Search** ("Cari percakapan") filters your conversations by the other person's name or username, never by message text. It is free. Nothing found: "Tidak ada percakapan dengan '{text}'. Coba nama atau username lain."
+- **New message**: the round button opens "Pesan baru", the people you follow. A tap opens the conversation, or the one you already have.
+- A conversation that was opened but never written in is listed only for the person who opened it. The other person sees it with the first message.
+- The list loads 50 conversations at a time while you scroll.
+
+---
+
 ## Chat List Unread Badge
 
 Each Pesan row with unread messages shows an unread count badge under its time label (mockup frame 2), and that time label turns primary and bold. The badge is the M3 `Badge` in `primary`, and a count over 99 reads "99+" (a screen reader hears "Lebih dari 99 pesan belum dibaca"). Unread means the partner's messages since you last had the thread open. A moderator-removed message, a partner you blocked or who blocked you, and a shadow-banned partner never add to it. Opening a thread marks it read, and so does a message that arrives while it is open. The badge is gone when you return to the list, and the list re-reads on every return. There are no read receipts: the partner never learns when you read (`chat-unread-badge`).

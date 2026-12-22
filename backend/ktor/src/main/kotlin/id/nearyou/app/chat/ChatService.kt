@@ -171,7 +171,8 @@ class ChatService(
         viewerId: UUID,
         cursor: ConversationsCursor?,
         limit: Int,
-    ): List<ConversationListRow> = withContext(dbDispatcher) { repository.listMyConversations(viewerId, cursor, limit) }
+        query: String? = null,
+    ): List<ConversationListRow> = withContext(dbDispatcher) { repository.listMyConversations(viewerId, cursor, limit, query) }
 
     /** One of the viewer's active conversations (`GET /api/v1/conversations/{id}`); `null` → 404. */
     suspend fun getMyConversation(

@@ -23,6 +23,7 @@ import id.nearyou.app.screens.auth.SignInScreen
 import id.nearyou.app.screens.chat.ChatThreadScreen
 import id.nearyou.app.screens.chat.ConversationListScreen
 import id.nearyou.app.screens.chat.ConversationPickerScreen
+import id.nearyou.app.screens.chat.NewMessageScreen
 import id.nearyou.app.screens.consent.ConsentScreen
 import id.nearyou.app.screens.faq.FaqScreen
 import id.nearyou.app.screens.followlist.FollowListScreen
@@ -430,6 +431,28 @@ fun appEntryProvider(
                         ),
                     )
                 },
+                onNewMessage = { backStack.add(NewMessageRoute) },
+            )
+        }
+        entry<NewMessageRoute> {
+            // "Pesan baru" overlays the conversation list. A pick pops it THEN pushes the thread, so back from the
+            // thread returns to the list (the share picker's idiom below). Both act only while this entry is on top: a
+            // pick answered after a back (the VM outlives the pop during the exit transition) must not pop the list.
+            NewMessageScreen(
+                onBack = { if (backStack.lastOrNull() == NewMessageRoute) backStack.removeLastOrNull() },
+                onOpenThread = { target ->
+                    if (backStack.lastOrNull() == NewMessageRoute) {
+                        backStack.removeLastOrNull()
+                        backStack.add(
+                            ChatThreadRoute(
+                                conversationId = target.conversationId,
+                                partnerUsername = target.partnerUsername,
+                                partnerDisplayName = target.partnerDisplayName,
+                                partnerIsPremium = target.partnerIsPremium,
+                            ),
+                        )
+                    }
+                },
             )
         }
         entry<ChatThreadRoute> { route ->
@@ -463,13 +486,16 @@ fun appEntryProvider(
         entry<ConversationPickerRoute> { route ->
             // The share-to-chat picker overlays the post-detail it was opened from (appended ATOP it).
             // On a successful share it pops itself THEN pushes the thread (so back from the thread
-            // returns to post-detail, not the picker); back from the picker pops to post-detail.
+            // returns to post-detail, not the picker); back from the picker pops to post-detail. Guarded on this
+            // entry still being on top, like "Pesan baru" above.
             ConversationPickerScreen(
                 postId = route.postId,
-                onBack = { backStack.removeLastOrNull() },
+                onBack = { if (backStack.lastOrNull() == route) backStack.removeLastOrNull() },
                 onSelectConversation = { conversationId, partnerUsername, partnerDisplayName, partnerIsPremium ->
-                    backStack.removeLastOrNull()
-                    backStack.add(ChatThreadRoute(conversationId, partnerUsername, partnerDisplayName, partnerIsPremium))
+                    if (backStack.lastOrNull() == route) {
+                        backStack.removeLastOrNull()
+                        backStack.add(ChatThreadRoute(conversationId, partnerUsername, partnerDisplayName, partnerIsPremium))
+                    }
                 },
                 // cap-upsell-parity: a share is a chat send — the same 50/day cap dialog → CHAT_CAP.
                 onActivatePremium = { backStack.openPaywall(PaywallEntry.CHAT_CAP) },

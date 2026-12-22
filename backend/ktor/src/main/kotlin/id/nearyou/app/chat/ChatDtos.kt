@@ -77,6 +77,20 @@ data class ConversationListItemDto(
     val partner: PartnerProfileDto,
     /** The caller's unread count (chat-unread-badge), capped at [UNREAD_COUNT_CAP]. */
     @SerialName("unread_count") val unreadCount: Int,
+    /** The newest message the caller may see (chat-list-preview-search); absent when there is none. */
+    @SerialName("last_message") val lastMessage: LastMessageDto? = null,
+)
+
+/**
+ * A row's last-message preview. No message id or sender id: the row needs only whose it is. [content] is absent for a
+ * redacted message and for a shared post without text; "no content and not redacted" therefore means a shared post.
+ */
+@Serializable
+data class LastMessageDto(
+    val content: String? = null,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("is_own") val isOwn: Boolean,
+    @SerialName("is_redacted") val isRedacted: Boolean,
 )
 
 @Serializable

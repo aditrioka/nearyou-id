@@ -60,6 +60,47 @@ class ConversationsApiClientTest {
             val req = requireNotNull(captured)
             assertEquals("/api/v1/conversations", req.url.encodedPath)
             assertTrue(!req.url.parameters.contains("cursor"), "first-page request must omit cursor")
+            assertTrue(!req.url.parameters.contains("q"), "a plain list request must omit q")
+        }
+
+    @Test
+    fun `a search query is sent as the q param beside the cursor`() =
+        runTest {
+            var captured: HttpRequestData? = null
+            val api =
+                ConversationsApiClient(
+                    client { request ->
+                        captured = request
+                        respond("""{"conversations":[]}""", HttpStatusCode.OK, JSON_HEADERS)
+                    },
+                )
+            api.getConversations(query = "rina", cursor = "tok-2")
+            val params = requireNotNull(captured).url.parameters
+            assertEquals("rina", params["q"])
+            assertEquals("tok-2", params["cursor"])
+        }
+
+    @Test
+    fun `last_message parses and its absence is null`() =
+        runTest {
+            val conversation = """{"id":"c1","created_at":"2026-06-01T10:00:00Z","last_message_at":"2026-06-02T11:00:00Z"}"""
+            val partner = """{"id":"u2","username":"dewi.kuliner","display_name":"Dewi Lestari","is_premium":false}"""
+            val last = """{"content":"Oke","created_at":"2026-06-02T10:59:00Z","is_own":true,"is_redacted":false}"""
+            val redacted = """{"created_at":"2026-06-02T10:59:00Z","is_own":false,"is_redacted":true}"""
+            val rows =
+                listOf(""","last_message":$last""", ""","last_message":$redacted""", "")
+                    .joinToString(",") { """{"conversation":$conversation,"partner":$partner$it}""" }
+            val api = ConversationsApiClient(client { respond("""{"conversations":[$rows]}""", HttpStatusCode.OK, JSON_HEADERS) })
+            val result = api.getConversations()
+            assertTrue(result is ConversationsApiResult.Success)
+            assertEquals(
+                listOf(
+                    LastMessageDto(content = "Oke", createdAt = "2026-06-02T10:59:00Z", isOwn = true, isRedacted = false),
+                    LastMessageDto(content = null, createdAt = "2026-06-02T10:59:00Z", isOwn = false, isRedacted = true),
+                    null,
+                ),
+                result.body.conversations.map { it.lastMessage },
+            )
         }
 
     @Test

@@ -490,6 +490,7 @@ tasks.withType<Test>().configureEach {
             "**/ConversationListScreenTest*",
             "**/ChatThreadScreenTest*",
             "**/ConversationPickerScreenTest*",
+            "**/NewMessageScreenTest*",
             "**/SearchScreenTest*",
             "**/PaywallScreenTest*",
             "**/UsernameCustomizationScreenTest*",

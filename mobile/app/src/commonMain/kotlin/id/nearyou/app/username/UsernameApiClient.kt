@@ -77,8 +77,7 @@ sealed interface UsernameCheckApiResult {
  *
  * PII / logging posture: this client MUST NOT log bodies or widen the client log level. The probe's
  * `?candidate=<handle>` travels in the request line under the inherited `LogLevel.HEADERS` posture (a
- * user-typed term, not a token/UUID/coordinate) — the same posture as `SearchApiClient`'s `q=`; no
- * `candidate`-masking is added.
+ * handle the user wants to show publicly, not a token/UUID/coordinate); no `candidate`-masking is added.
  */
 class UsernameApiClient(
     private val client: HttpClient,

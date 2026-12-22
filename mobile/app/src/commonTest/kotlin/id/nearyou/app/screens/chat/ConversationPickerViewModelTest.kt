@@ -9,6 +9,7 @@ import id.nearyou.app.chat.FakeChatFlow
 import id.nearyou.app.chat.FakeConversationsFlow
 import id.nearyou.app.chat.PartnerProfileDto
 import id.nearyou.app.chat.SendOutcome
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -163,6 +164,68 @@ class ConversationPickerViewModelTest {
             assertEquals(ChatShareResult.Failed, viewModel.shareResult.value)
             viewModel.clearShareResult()
             assertNull(viewModel.shareResult.value)
+            viewModel.tearDown()
+        }
+
+    // mobile-chat-embedded-posts: a conversation past the first page can be picked too.
+    @Test
+    fun furtherPageIsAppendedAndCanBePicked() =
+        test {
+            val second = row().copy(conversation = ConversationDto(id = "conv-2", createdAt = "2026-06-01T08:00:00Z"))
+            val convs = FakeConversationsFlow()
+            convs.responder = { _, cursor ->
+                if (cursor == null) {
+                    ConversationListOutcome.Loaded(listOf(row()), "c2")
+                } else {
+                    ConversationListOutcome.Loaded(listOf(second), null)
+                }
+            }
+            val chat = FakeChatFlow()
+            val viewModel = vm(convs, chat)
+            advanceUntilIdle()
+            viewModel.onLoadMore()
+            advanceUntilIdle()
+            val rows = (viewModel.uiState.value as ConversationListUiState.Content).rows
+            assertEquals(listOf("conv-1", "conv-2"), rows.map { it.conversationId })
+            viewModel.shareTo(rows.last())
+            advanceUntilIdle()
+            assertEquals(listOf("conv-2"), chat.sentConversationIds)
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun failedFurtherPageKeepsTheRowsAndCanBeRetried() =
+        test {
+            val convs = FakeConversationsFlow()
+            convs.responder = { _, cursor ->
+                if (cursor == null) ConversationListOutcome.Loaded(listOf(row()), "c2") else ConversationListOutcome.NetworkError
+            }
+            val viewModel = vm(convs, FakeChatFlow())
+            advanceUntilIdle()
+            viewModel.onLoadMore()
+            advanceUntilIdle()
+            assertEquals(true, viewModel.loadMoreError.value)
+            assertEquals(1, (viewModel.uiState.value as ConversationListUiState.Content).rows.size)
+            viewModel.onRetryLoadMore()
+            advanceUntilIdle()
+            assertEquals(listOf<Pair<String?, String?>>(null to null, null to "c2", null to "c2"), convs.calls)
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun secondRetryDuringAReadIsAbsorbed() =
+        test {
+            val convs = FakeConversationsFlow(outcome = ConversationListOutcome.NetworkError)
+            val viewModel = vm(convs, FakeChatFlow())
+            advanceUntilIdle()
+            val gate = CompletableDeferred<Unit>()
+            convs.loadGate = gate
+            viewModel.reload()
+            viewModel.reload()
+            assertEquals(2, convs.loadInvocationCount)
+            gate.complete(Unit)
+            viewModel.reload()
+            assertEquals(3, convs.loadInvocationCount, "a retry after the answer reads again")
             viewModel.tearDown()
         }
 }

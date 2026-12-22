@@ -96,7 +96,7 @@ sealed interface UsernameSuggestApiResult {
  * filter, so NO `lat`/`lng`/`radius_m`. The Bearer `Authorization` header is attached by the shipped `Auth`
  * plugin — this client MUST NOT reimplement token attachment or 401 refresh. The first-page request sends
  * `offset=0`; a load-more sends the retained `next_offset`. PII discipline: the query travels in the
- * request line per the inherited `LogLevel.HEADERS` posture (a user-typed term, not a token/UUID).
+ * request line, and `HttpClientFactory` masks the value of `q` in the debug request log.
  */
 class SearchApiClient(
     private val client: HttpClient,

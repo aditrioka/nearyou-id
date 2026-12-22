@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -28,6 +29,8 @@ import id.nearyou.app.ui.components.DailyCapUpsellDialog
 import id.nearyou.app.ui.components.ListCenteredMessageState
 import id.nearyou.app.ui.components.ListErrorState
 import id.nearyou.app.ui.components.ListLoadingState
+import id.nearyou.app.ui.components.LoadMoreFooter
+import id.nearyou.app.ui.components.LoadMoreOnScrollEnd
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.chat_cap_upsell
 import id.nearyou.resources.generated.resources.chat_list_loading
@@ -75,6 +78,8 @@ fun ConversationPickerScreen(
     val viewModel = viewModel { ConversationPickerViewModel(postId, conversationsFlow, chatFlow) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val shareResult by viewModel.shareResult.collectAsStateWithLifecycle()
+    val isLoadingMore by viewModel.isLoadingMore.collectAsStateWithLifecycle()
+    val loadMoreError by viewModel.loadMoreError.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val blockedText = stringResource(Res.string.chat_share_blocked)
@@ -124,7 +129,8 @@ fun ConversationPickerScreen(
             when (val state = uiState) {
                 ConversationListUiState.Loading ->
                     ListLoadingState(message = stringResource(Res.string.chat_list_loading), testTag = CONVERSATION_PICKER_TAG)
-                ConversationListUiState.Empty ->
+                // The picker never searches, so NoMatches cannot occur here.
+                ConversationListUiState.Empty, is ConversationListUiState.NoMatches ->
                     ListCenteredMessageState(message = stringResource(Res.string.chat_picker_empty), testTag = CONVERSATION_PICKER_TAG)
                 ConversationListUiState.Error -> ListErrorState(onRetry = viewModel::reload, testTag = CONVERSATION_PICKER_TAG)
                 ConversationListUiState.SessionRedirect ->
@@ -133,7 +139,14 @@ fun ConversationPickerScreen(
                         testTag = CONVERSATION_PICKER_TAG,
                     )
                 is ConversationListUiState.Content ->
-                    PickerRows(rows = state.rows, onPick = viewModel::shareTo)
+                    PickerRows(
+                        rows = state.rows,
+                        onPick = viewModel::shareTo,
+                        isLoadingMore = isLoadingMore,
+                        loadMoreError = loadMoreError,
+                        onLoadMore = viewModel::onLoadMore,
+                        onRetryLoadMore = viewModel::onRetryLoadMore,
+                    )
             }
         }
     }
@@ -154,14 +167,24 @@ private fun PickerTopBar(onBack: () -> Unit) {
 private fun PickerRows(
     rows: List<ConversationRow>,
     onPick: (ConversationRow) -> Unit,
+    isLoadingMore: Boolean,
+    loadMoreError: Boolean,
+    onLoadMore: () -> Unit,
+    onRetryLoadMore: () -> Unit,
 ) {
+    val listState = rememberLazyListState()
+    LoadMoreOnScrollEnd(listState = listState, onLoadMore = onLoadMore)
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().testTag(CONVERSATION_PICKER_TAG),
         contentPadding = PaddingValues(top = 8.dp),
     ) {
         items(items = rows, key = { it.conversationId }, contentType = { "conversation" }) { row ->
             // The conversation-list row (frame 2), so the picker shows the same partner identity.
             ConversationRowItem(row = row, rowTag = CONVERSATION_PICKER_ROW_TAG, onOpen = { onPick(row) })
+        }
+        item(key = "loadMoreFooter", contentType = "footer") {
+            LoadMoreFooter(isLoadingMore = isLoadingMore, loadMoreError = loadMoreError, onRetry = onRetryLoadMore)
         }
     }
 }
