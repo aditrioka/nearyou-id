@@ -86,6 +86,13 @@ class RealtimeEventsTest {
             assertEquals(listOf(ChatRealtimeRejoined, ChatRealtimeRejoined), rejoins(joined).toList())
         }
 
+    // chat-realtime-join-recovery: the subscriber puts a true in front when the first join came late.
+    @Test
+    fun aLateFirstJoinCountsAsARejoin() =
+        runTest {
+            assertEquals(listOf(ChatRealtimeRejoined), rejoins(flow { listOf(true, false, true).forEach { emit(it) } }).toList())
+        }
+
     @Test
     fun theFirstJoinAloneIsNoRejoin() =
         runTest {

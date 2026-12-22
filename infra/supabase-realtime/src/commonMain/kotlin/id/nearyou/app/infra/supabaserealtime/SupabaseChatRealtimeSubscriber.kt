@@ -1,6 +1,7 @@
 package id.nearyou.app.infra.supabaserealtime
 
 import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.SupabaseClientBuilder
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.realtime.RealtimeChannel
@@ -57,9 +58,16 @@ class SupabaseChatRealtimeSubscriber(
     private val supabaseKey: String,
     private val tokenProvider: RealtimeTokenProvider,
 ) : ChatRealtimeSubscriber {
-    override fun subscribe(conversationId: Uuid): Flow<ChatRealtimeEvent> =
+    override fun subscribe(conversationId: Uuid): Flow<ChatRealtimeEvent> = conversationEvents(conversationId)
+
+    /** [subscribe] with the test's hooks: a scripted socket instead of the network, and a virtual clock. */
+    internal fun conversationEvents(
+        conversationId: Uuid,
+        configureClient: SupabaseClientBuilder.() -> Unit = {},
+        configureRealtime: Realtime.Config.() -> Unit = {},
+    ): Flow<ChatRealtimeEvent> =
         flow {
-            val client = createClient()
+            val client = createClient(configureClient, configureRealtime)
             try {
                 val channel =
                     client.channel(channelTopic(conversationId)) {
@@ -86,13 +94,17 @@ class SupabaseChatRealtimeSubscriber(
             }
         }
 
-    private fun createClient(): SupabaseClient =
+    private fun createClient(
+        configureClient: SupabaseClientBuilder.() -> Unit,
+        configureRealtime: Realtime.Config.() -> Unit,
+    ): SupabaseClient =
         createSupabaseClient(supabaseUrl = supabaseUrl, supabaseKey = supabaseKey) {
             // Custom JWT provider: supabase-kt calls this on every (re)connection, so each rejoin
             // fetches a fresh realtime token (design D4). We are NOT using the GoTrue/Auth module —
             // the HS256 companion token from the backend is the only credential the socket needs.
             accessToken = { tokenProvider.fetchToken() }
-            install(Realtime)
+            install(Realtime) { configureRealtime() }
+            configureClient()
         }
 
     private fun channelTopic(conversationId: Uuid): String = "$CHANNEL_TOPIC_PREFIX$conversationId"
