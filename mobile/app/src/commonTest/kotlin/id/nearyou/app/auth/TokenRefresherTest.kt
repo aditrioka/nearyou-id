@@ -237,8 +237,7 @@ class TokenRefresherTest {
         answerKeepsTheSession(HttpStatusCode.Forbidden, """{"error":{"code":403,"message":"..."}}""")
 
     @Test
-    fun json401WithoutACode_keepsTheSession() =
-        answerKeepsTheSession(HttpStatusCode.Unauthorized, """{"error":{"message":"no code"}}""")
+    fun json401WithoutACode_keepsTheSession() = answerKeepsTheSession(HttpStatusCode.Unauthorized, """{"error":{"message":"no code"}}""")
 
     @Test
     fun json401WithAnEmptyCode_keepsTheSession() =
