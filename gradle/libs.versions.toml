@@ -95,6 +95,9 @@ robolectric = "4.18.1"
 # Lettuce: 6.x line (7.x is a major — deferred, docs/11 §1). Hikari 6.3.3 = last 6.x patch.
 lettuce = "6.9.0.RELEASE"
 logback = "1.6.8"
+# One version for every Netty module in :backend:ktor. firebase-admin, Ktor and Lettuce each ask for
+# a different one. Keep it at or above what firebase-admin requests (9.12.0: 4.2.20).
+netty = "4.2.20.Final"
 # OTel BOMs move in lockstep — and the SDK BOM must match what the instrumentation BOM
 # REQUESTS (2.34.0-alpha → opentelemetry-bom 1.68.0), never ahead of it: api-internal classes
 # churn between SDK minors (api 1.63 dropped io.opentelemetry.api.internal.InstrumentationUtil
@@ -193,6 +196,7 @@ robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectr
 logback = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 ktor-serverCore = { module = "io.ktor:ktor-server-core-jvm", version.ref = "ktor" }
+netty-bom = { module = "io.netty:netty-bom", version.ref = "netty" }
 ktor-serverNetty = { module = "io.ktor:ktor-server-netty-jvm", version.ref = "ktor" }
 ktor-serverTestHost = { module = "io.ktor:ktor-server-test-host-jvm", version.ref = "ktor" }
 ktor-serverContentNegotiation = { module = "io.ktor:ktor-server-content-negotiation-jvm", version.ref = "ktor" }
