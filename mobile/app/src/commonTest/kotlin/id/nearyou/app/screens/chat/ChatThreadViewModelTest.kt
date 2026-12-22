@@ -15,6 +15,7 @@ import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.data.report.ReportTargetType
 import id.nearyou.app.infra.supabaserealtime.ChatMessageInbound
+import id.nearyou.app.infra.supabaserealtime.ChatRealtimeEvent
 import id.nearyou.app.infra.supabaserealtime.ChatRealtimeSubscriber
 import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
 import id.nearyou.app.infra.supabaserealtime.ReadReceiptInbound
@@ -267,17 +268,23 @@ class ChatThreadViewModelTest {
         }
 
     // refresh-signout-only-on-rejection (design D5): while every attempt fails, an open chat asks our server less and
-    // less often. The eighth attempt delivers a message before it fails, so the pause starts again at the bottom.
+    // less often. The eighth attempt delivers an event before it fails, so the pause starts again at the bottom.
     @Test
-    fun reconnectPauseDoublesUpToAMinute_andStartsAgainAfterAMessage() =
+    fun reconnectPauseDoublesUpToAMinute_andStartsAgainAfterAMessage() = assertPauseResetsAfter(inbound(MSG_ID))
+
+    // chat-read-receipts: a read receipt proves the connection works just as a message does.
+    @Test
+    fun reconnectPauseStartsAgainAfterAReadReceipt() = assertPauseResetsAfter(receipt(OTHER, t1))
+
+    private fun assertPauseResetsAfter(event: ChatRealtimeEvent) =
         test {
             val attempts = mutableListOf<Long>()
             val sub =
                 object : ChatRealtimeSubscriber {
-                    override fun subscribe(conversationId: Uuid): Flow<ChatMessageInbound> =
+                    override fun subscribe(conversationId: Uuid): Flow<ChatRealtimeEvent> =
                         flow {
                             attempts += currentTime
-                            if (attempts.size == 8) emit(inbound(MSG_ID))
+                            if (attempts.size == 8) emit(event)
                             throw RuntimeException("realtime transport failure")
                         }
                 }
