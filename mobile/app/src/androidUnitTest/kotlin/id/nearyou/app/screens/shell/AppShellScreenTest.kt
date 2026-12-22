@@ -225,8 +225,9 @@ class AppShellScreenTest {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
     }
 
-    // chat-bottom-nav-section: four sections in bar order, each a Bahasa Indonesia label and a described Material icon
-    // (the strings are stringResource reads: the literals here are byte-identical to strings.xml).
+    // chat-bottom-nav-section: four sections in bar order, each with its Bahasa Indonesia label (stringResource reads: the
+    // literals here are byte-identical to strings.xml). The item icons are drawables (ShellAndTimelineSourceGuardTest); M3
+    // clears an icon's semantics when the item has a label, so the icon description is not in the tree to assert.
     @Test
     fun shell_rendersFourSectionsInOrder_andDefaultsToHome() {
         installKoin()
@@ -235,14 +236,12 @@ class AppShellScreenTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
             val items =
                 listOf(
-                    Triple(SHELL_NAV_HOME_TAG, SECTION_HOME, "Buka beranda"),
-                    Triple(SHELL_NAV_NOTIFICATIONS_TAG, SECTION_NOTIFICATIONS, "Buka notifikasi"),
-                    Triple(SHELL_NAV_CHAT_TAG, SECTION_CHAT, "Buka pesan"),
-                    Triple(SHELL_NAV_PROFILE_TAG, SECTION_PROFILE, "Buka profil"),
+                    SHELL_NAV_HOME_TAG to SECTION_HOME,
+                    SHELL_NAV_NOTIFICATIONS_TAG to SECTION_NOTIFICATIONS,
+                    SHELL_NAV_CHAT_TAG to SECTION_CHAT,
+                    SHELL_NAV_PROFILE_TAG to SECTION_PROFILE,
                 )
-            items.forEach { (tag, label, icon) ->
-                onNodeWithTag(tag).assert(hasText(label)).assert(hasContentDescription(icon))
-            }
+            items.forEach { (tag, label) -> onNodeWithTag(tag).assert(hasText(label)) }
             val xs = items.map { (tag) -> onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.x }
             assertEquals(xs.sorted(), xs, "the bar order is Beranda, Notifikasi, Pesan, Profil")
             // Default section = Home → its default feed (Nearby) renders (asserted via the feed list tag).
