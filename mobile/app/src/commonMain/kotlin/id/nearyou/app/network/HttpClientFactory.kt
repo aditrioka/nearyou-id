@@ -147,7 +147,7 @@ object HttpClientFactory {
             // with exponential backoff, except a proxy's 401 after a successful refresh
             // (each rerun would be one more refresh on our server, #677). Writes
             // (POST/PATCH/DELETE) are NEVER auto-retried here; 401s flow to the Auth plugin untouched. The
-            // token-refresh POST's single in-transit retry lives in TokenRefresher (#673).
+            // token-refresh POST's single retry lives in TokenRefresher (#673, #677).
             install(HttpRequestRetry) {
                 maxRetries = 2
                 retryIf { request, response ->

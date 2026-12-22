@@ -66,7 +66,7 @@ And the `401` on a request that is retried after a *successful* refresh (D4):
 
 **Nobody is stuck with a dead token.** A token is dead when it is unknown, revoked, expired, replayed, or belongs to a deleted or banned account. For each of those our server answers one of the first four rows, as soon as one refresh reaches it. The refresh is tried again on every request that gets a `401` and on every app resume inside the expiry window, so the user leaves the network error at the first refresh that reaches our server: signed in again if the session is alive, at sign-in if it is dead.
 
-In three cases our server can be reachable and still never judge the token: the route is missing (`404`), the server cannot read the request (`400`), or a proxy rule blocks only the refresh path. Then a dead token shows a network error until the cause is fixed, or until the user taps "Keluar" and signs in again. Logout wipes the device even when the server call fails, so it is always a way out. All three are faults on our side. The `auth-session` spec forbids the second one for as long as installed apps send today's body; the other two are deploy or configuration mistakes.
+In three cases our server can be reachable and still never judge the token: the route is missing (`404`), the server cannot read the request (`400`), or a proxy rule blocks only the refresh path. Then a dead token shows a network error until the cause is fixed, or until the user taps "Keluar" and signs in again. Logout wipes the device even when the server call fails, so it is always a way out. A refresh still in flight cannot undo it (D6). All three are faults on our side. The `auth-session` spec forbids the second one for as long as installed apps send today's body; the other two are deploy or configuration mistakes.
 
 **`invalid_request` keeps the session.** The server did not look at the token, so this is not a rejection of the session. The app always sends the same well-formed body, so this answer means a server bug or an incompatible server. Keeping the session lets every user recover once the server is fixed; ending it would sign everyone out at once.
 
@@ -103,9 +103,19 @@ This change adds no loop. The bounds are the ones a `5xx` has today:
 - Parallel requests do not share a *failed* round: Ktor's bearer plugin queues them, and each waiting request then starts its own. A screen with N parallel `GET`s sends at most 6 × N `POST`s, then stops until the user acts or the app resumes.
 - The only screen that keeps trying by itself is an open chat.
 
-**An open chat.** `ChatThreadViewModel` loops while its realtime connection is down: reload the first page, reconnect (which asks for a realtime token), pause 3 s. The pause is fixed; it does not grow. A chat whose connection is up does not loop. The worst case for our server is a proxy that answers `401` to both the history and the realtime token but lets the refresh through: two refreshes per turn, so at most about 40 a minute, under the limit of 60 a minute per IP. Today the first such `401` signs the user out, which ends the loop, so this repeat is new. A growing pause belongs in `ChatThreadViewModel`, which another change is editing now, so it is not part of this one; the coordinating session was told on 2026-12-22.
+**An open chat.** `ChatThreadViewModel` loops while its realtime connection is down: reload the first page, reconnect (which asks for a realtime token), pause 3 s. The pause is fixed; it does not grow. A chat whose connection is up does not loop. Two cases reach our server:
+- A proxy answers `401` to both the history and the realtime token but lets the refresh through: two refreshes per turn, so at most about 40 a minute, under the limit of 60 a minute per IP.
+- The refresh reaches our server but its answer is useless to the app (a `400`, or a rule that rewrites our `401`): both `GET`s run three rounds of two `POST`s, so 12 per turn of about 9 to 13 s, 55 to 80 a minute. That can use up the limit for everyone behind the same IP: they keep their sessions but cannot refresh until the fault is fixed. A `5xx` already does this today.
+
+Today the first such answer signs the user out, which ends the loop, so both repeats are new. A growing pause belongs in `ChatThreadViewModel`, which another change is editing now, so it is not part of this one. STG-52 lifts this limit in the same loop: the pause doubles from 3 s to about 60 s and resets once a connection works.
 
 If these `POST`s reach our server, its per-minute limit answers `429`, which keeps the session.
+
+### D6: A late answer never touches a newer session
+
+A logout and a sign-in write the token store without waiting for a refresh in flight. Until now the late answer won: a `200` wrote the rotated pair after "Keluar" and signed the user back in at the next start, and a refusal of the old token cleared the session of the account that had signed in meanwhile. The retry now applies to more answers, so a refresh is in flight for longer. `performRefresh` therefore reads the store again after the answer, and drops the answer when the refresh token it sent is no longer there. `invalidateRejected` already does the same for the access token (#595).
+
+A small gap stays between that read and the write. Closing it needs the logout and the sign-in to take the refresher's lock, which is a larger change for a window of milliseconds.
 
 ## Standards conformance
 

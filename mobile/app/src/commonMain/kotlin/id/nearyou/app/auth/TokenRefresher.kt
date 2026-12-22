@@ -64,8 +64,8 @@ class TokenRefresher(
 
     /**
      * Refresh the access token, single-flighted across all callers. Returns the new [TokenPair] on
-     * success, or `null` when the session was invalidated (our server refused the refresh token). Re-throws
-     * any other failure (so a connectivity error stays a connectivity error, not a logout).
+     * success, or `null` when the session is over: our server refused the refresh token, or a logout or new sign-in
+     * replaced it meanwhile. Re-throws any other failure (so a connectivity error stays a connectivity error).
      */
     suspend fun refresh(client: HttpClient): TokenPair? {
         val (isLeader, deferred) =
@@ -126,7 +126,7 @@ class TokenRefresher(
     /**
      * The server rejected [rejectedAccessToken] with a `401` on the bearer plugin's retry, i.e. AFTER a
      * successful refresh (#595: user deleted, `token_version` bumped). Terminal, so invalidate the session
-     * exactly as a rejected refresh does, but only while the store still holds that token:
+     * exactly as a refused refresh does, but only while the store still holds that token:
      *  - concurrent rejected retries invalidate ONCE (the first clears the store, the rest no longer match);
      *  - a token a newer refresh has superseded never ends the newer session. A sign-in writes the store
      *    outside this lock, which is safe only because no sign-in starts while the rejected token is stored.
@@ -151,7 +151,7 @@ class TokenRefresher(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Throwable) {
-                // The in-flight refresh failed (transport / 429): the store is unchanged, so re-check.
+                // The in-flight refresh failed without a refusal: the store is unchanged, so re-check.
             }
         }
     }
@@ -175,6 +175,9 @@ class TokenRefresher(
                 // commits) still ends in reuse detection later, which only a server-side grace could absorb (#676).
                 postRefresh(client, refreshToken)
             }
+        // A logout or a new sign-in replaced the pair while the POST ran (neither takes [mutex]). The answer is about a
+        // session that is gone: writing its tokens would sign the user back in, and a refusal would end the new session.
+        if (tokenStore.read()?.refreshToken != refreshToken) return null
         if (body == null) {
             // Our server refused the token (terminal) → clear the store + signal the re-route.
             sessionInvalidator.invalidate()
@@ -233,7 +236,8 @@ internal suspend fun HttpResponse.isSessionRefusal(): Boolean =
     (status == HttpStatusCode.Unauthorized || status == HttpStatusCode.Forbidden) &&
         !bodyOrNull<BackendErrorBody>()?.error?.code.isNullOrEmpty()
 
-private suspend inline fun <reified T> HttpResponse.bodyOrNull(): T? =
+/** The decoded body, or `null` when it is not a [T]. */
+internal suspend inline fun <reified T> HttpResponse.bodyOrNull(): T? =
     try {
         body<T>()
     } catch (cancellation: CancellationException) {

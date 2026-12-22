@@ -58,7 +58,7 @@ internal fun MockRequestHandleScope.respondSessionRefused(
  *    (#677, one test per answer); and
  *  - a cancellation of the LEADER's coroutine mid-POST does NOT poison a follower with a foreign
  *    `CancellationException`, and the in-flight slot is still cleared (audit 2026-06-10, finding 05-#16); and
- *  - a refresh that fails in transit or with a `5xx` is retried once, immediately, inside the server's 30 s
+ *  - a refresh that fails without a refusal or a `429` is retried once, immediately, inside the server's 30 s
  *    overlap, and a second failure keeps the token pair (#673, the staging sign-out after a cold start).
  *
  * The shipped `Auth`-plugin "Concurrent 401s … retry once" guarantee (now routed through the same
@@ -371,6 +371,39 @@ class TokenRefresherTest {
             assertNull(TokenRefresher(store, invalidator) { 0L }.refresh(httpClient), "a refusal on the retry is still a refusal")
             assertEquals(2, refreshCalls)
             assertEquals(1, store.clearCount, "invalidated exactly once")
+        }
+
+    // A logout or a sign-in does not wait for a refresh in flight. Its late answer must not undo either.
+    @Test
+    fun answerAfterALogout_doesNotSignTheUserBackIn() =
+        runTest {
+            val store = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", PAST_EPOCH))
+            val invalidator = SessionInvalidator(store)
+            val httpClient =
+                client(store, invalidator) {
+                    store.clear() // "Keluar" lands while the POST is running
+                    respond(REFRESH_OK_BODY, HttpStatusCode.OK, JSON_CT)
+                }
+
+            assertNull(TokenRefresher(store, invalidator) { 0L }.refresh(httpClient))
+            assertNull(store.read(), "the user stays signed out")
+        }
+
+    @Test
+    fun refusalAfterANewSignIn_keepsTheNewSession() =
+        runTest {
+            val newer = TokenPair("at-other", "rt-other", PAST_EPOCH)
+            val store = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", PAST_EPOCH))
+            val invalidator = SessionInvalidator(store)
+            val httpClient =
+                client(store, invalidator) {
+                    store.write(newer) // logged out and signed in as someone else while the POST is running
+                    respondSessionRefused()
+                }
+
+            assertNull(TokenRefresher(store, invalidator) { 0L }.refresh(httpClient))
+            assertEquals(newer, store.read(), "a refusal of the old token never ends the new session")
+            assertEquals(0, store.clearCount)
         }
 
     @Test

@@ -197,14 +197,7 @@ class AuthApiClient(
             }
         }
 
-        val parsed =
-            try {
-                response.body<BackendErrorBody>()
-            } catch (cause: CancellationException) {
-                throw cause
-            } catch (_: Throwable) {
-                null
-            }
+        val parsed = response.bodyOrNull<BackendErrorBody>()
         return SignInApiResult.HttpError(
             status = response.status.value,
             code = parsed?.error?.code,
@@ -269,14 +262,7 @@ class AuthApiClient(
 
         // Best-effort parse of the NESTED envelope (400/401/409/503); the FLAT 403 body yields
         // null here — intentionally informational only, since the repository maps on `status`.
-        val parsed =
-            try {
-                response.body<BackendErrorBody>()
-            } catch (cause: CancellationException) {
-                throw cause
-            } catch (_: Throwable) {
-                null
-            }
+        val parsed = response.bodyOrNull<BackendErrorBody>()
         return SignInApiResult.HttpError(
             status = response.status.value,
             code = parsed?.error?.code,

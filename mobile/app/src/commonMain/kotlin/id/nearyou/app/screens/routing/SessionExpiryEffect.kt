@@ -14,7 +14,7 @@ import org.koin.compose.koinInject
 
 /**
  * Observes [SessionInvalidator.sessionExpired] for the lifetime of the [backStack] and
- * `replaceAll`s to [SignInRoute] on a terminal 401 (bearer refresh failed → store cleared),
+ * `replaceAll`s to [SignInRoute] on a terminal 401 (bearer refresh refused → store cleared),
  * regardless of which screen is foreground. Hosted in `screens/routing/` (a carved-out
  * auth-flow path) so `App.kt` stays free of auth-flow identifiers.
  *

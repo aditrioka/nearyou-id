@@ -8,7 +8,7 @@ package id.nearyou.app.diagnostics
  * `invalid_request` diagnostics are actually observable.
  *
  * **PII discipline:** the sink carries ONLY pre-redacted status/outcome strings — the call sites pass
- * an `HttpError.status: Int` or a `NetworkError.cause.message`, NEVER a coordinate or a token (guarded
+ * an `HttpError.status: Int` or a `NetworkError.cause` type, NEVER a coordinate or a token (guarded
  * by a comments-stripped source scan). It composes with the HTTP-path `CoordinateMaskingLogger`; it
  * does not widen the log surface. Modelled as a Koin-bound `fun interface` so a test can substitute a
  * capturing spy and assert the graph wires a real (non-no-op) sink into each repository.

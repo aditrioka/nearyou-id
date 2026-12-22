@@ -153,6 +153,27 @@ class AuthRepositoryTest {
             assertTrue(logged.any { it.contains("Credential Manager unavailable") }, "diagnostic message logged: $logged")
         }
 
+    // A wrong type: the decoding error quotes the whole body, and the log reaches crash reports.
+    @Test
+    fun `unreadable signin success logs no tokens`() =
+        runTest {
+            val logged = mutableListOf<String>()
+            val repo =
+                repository(
+                    FakeGoogleSignInGateway(GoogleSignInResult.Success("g-id", null, null)),
+                    diagnosticLog = { logged.add(it) },
+                ) {
+                    respond(
+                        """{"access_token":"at-SENTINEL","refresh_token":"rt-SENTINEL","expires_in":"soon"}""",
+                        HttpStatusCode.OK,
+                        JSON_HEADERS,
+                    )
+                }
+
+            assertEquals(SignInOutcome.NetworkError, repo.signInWithGoogle())
+            assertTrue(logged.isNotEmpty() && logged.none { "SENTINEL" in it }, "type only: $logged")
+        }
+
     @Test
     fun `404 maps to NoAccount carrying the verified id_token`() =
         runTest {

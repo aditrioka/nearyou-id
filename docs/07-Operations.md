@@ -316,10 +316,11 @@ Rotating an existing slot's value needs no extra step — IAM is bound per-slot;
 
 ### Cloudflare rules and the app's session (#677)
 
-The mobile app signs the user out on a `401` or `403` that carries our error body, and on nothing else (`auth-session` § "A refused refresh is recognisable as the server's own answer"). So a Cloudflare rule for the API host (custom error rule, WAF response, Worker) must not:
+The mobile app ends the session on two answers, and only when they carry our error body (`auth-session` § "A refused refresh is recognisable as the server's own answer"): a `401` or `403` on `POST /api/v1/auth/refresh`, and a `401` that any other route repeats after a successful refresh. So a Cloudflare rule for the API host (custom error rule, WAF response, Worker) must not:
 
-- replace the server's `401` and `403` answers: a dead session would never end, and the app would only show a network error;
-- answer with `{"error":{"code":"<text>"}}` on a `401` or `403`: every user it reaches would be signed out.
+- replace those answers: a dead session would never end, and the app would only show a network error;
+- answer them itself with `{"error":{"code":"<text>"}}`: every user it reaches would be signed out;
+- block, challenge or drop answers on the refresh route alone. Dead sessions would never end, and live ones would: if our server rotated the token before the answer was lost, a later replay counts as token theft and signs the user out on every device.
 
 ### Cloudflare origin secret (`cloudflare-origin-secret`, #530)
 
