@@ -3,6 +3,7 @@ package id.nearyou.app.appeal
 import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SessionInvalidator
 import id.nearyou.app.auth.TokenPair
+import id.nearyou.app.auth.respondSessionRefused
 import id.nearyou.app.network.HttpClientFactory
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -356,7 +357,7 @@ class AppealRepositoryTest {
                                 JSON_HEADERS,
                             )
                         // e.g. token_version bumped / the user deleted between the refresh and the retry.
-                        else -> respond("", HttpStatusCode.Unauthorized, headersOf("WWW-Authenticate", "Bearer realm=\"nearyou\""))
+                        else -> respondSessionRefused()
                     }
                 }
             assertEquals(AppealStatusOutcome.SessionExpired(viaSession = true), repo.status(null))

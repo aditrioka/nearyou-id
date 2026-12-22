@@ -26,6 +26,7 @@ import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SessionInvalidator
 import id.nearyou.app.auth.SignInOutcome
 import id.nearyou.app.auth.TokenPair
+import id.nearyou.app.auth.respondSessionRefused
 import id.nearyou.app.network.HttpClientFactory
 import id.nearyou.app.screens.auth.SIGNIN_APPEAL_TAG
 import id.nearyou.app.screens.routing.AppealRoute
@@ -293,7 +294,7 @@ class AppealScreenTest {
                                 headersOf("Content-Type", "application/json"),
                             )
                         } else {
-                            respond("", HttpStatusCode.Unauthorized, headersOf("WWW-Authenticate", "Bearer realm=\"nearyou\""))
+                            respondSessionRefused()
                         }
                     },
                 installLogging = false,

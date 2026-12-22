@@ -4,12 +4,12 @@ import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SessionInvalidator
 import id.nearyou.app.auth.TokenPair
 import id.nearyou.app.auth.TokenStore
+import id.nearyou.app.auth.respondSessionRefused
 import id.nearyou.app.network.HttpClientFactory
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
-import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
@@ -145,18 +145,7 @@ class ProfilePostsRepositoryTest {
         runTest {
             // A token is present so the Auth plugin attempts a refresh; both the read AND the refresh answer
             // 401 → terminal 401.
-            val repo =
-                repository(tokenStore = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", 1L))) { request ->
-                    when (request.url.encodedPath) {
-                        "/api/v1/auth/refresh" -> respond("", HttpStatusCode.Unauthorized, JSON_HEADERS)
-                        else ->
-                            respond(
-                                "",
-                                HttpStatusCode.Unauthorized,
-                                headersOf(HttpHeaders.WWWAuthenticate, "Bearer realm=\"nearyou\""),
-                            )
-                    }
-                }
+            val repo = repository(tokenStore = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", 1L))) { respondSessionRefused() }
             assertEquals(ProfilePostsOutcome.SessionExpired, repo.loadUserPosts("u1", null))
         }
 

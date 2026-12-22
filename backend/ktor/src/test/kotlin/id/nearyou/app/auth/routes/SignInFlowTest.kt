@@ -22,6 +22,8 @@ import id.nearyou.app.auth.session.RefreshTokenService
 import id.nearyou.app.auth.session.userRow
 import id.nearyou.app.common.AppJson
 import id.nearyou.app.infra.redis.NoOpRateLimiter
+import id.nearyou.app.infra.repo.RefreshTokenRow
+import id.nearyou.app.infra.repo.UserRow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
@@ -395,6 +397,101 @@ class SignInFlowTest : StringSpec({
                 }
             response.status shouldBe HttpStatusCode.Unauthorized
             response.bodyAsText() shouldContain "token_revoked"
+        }
+    }
+
+    // auth-session § "A refused refresh is recognisable as the server's own answer" (#677): the mobile app ends the
+    // session on a 401/403 with this body and keeps it on any other failure, so the wire is pinned per refusal.
+    data class Refusal(
+        val name: String,
+        val status: HttpStatusCode,
+        val code: String,
+        val arrange: (InMemoryUsers, InMemoryRefreshTokens) -> Unit,
+    )
+
+    fun InMemoryUsers.change(edit: (UserRow) -> UserRow) = rows.replaceAll { _, row -> edit(row) }
+
+    fun InMemoryRefreshTokens.change(edit: (RefreshTokenRow) -> RefreshTokenRow) = rows.replaceAll { _, row -> edit(row) }
+
+    listOf(
+        Refusal("unknown token", HttpStatusCode.Unauthorized, "refresh_token_invalid") { _, tokens -> tokens.rows.clear() },
+        Refusal("revoked token", HttpStatusCode.Unauthorized, "refresh_token_invalid") { _, tokens ->
+            tokens.change { it.copy(revokedAt = now) }
+        },
+        Refusal("expired token", HttpStatusCode.Unauthorized, "refresh_token_invalid") { _, tokens ->
+            tokens.change { it.copy(expiresAt = now.minusSeconds(1)) }
+        },
+        Refusal("replay after the overlap", HttpStatusCode.Unauthorized, "token_reuse_detected") { _, tokens ->
+            tokens.change { it.copy(usedAt = now.minusSeconds(60)) }
+        },
+        Refusal("soft-deleted owner", HttpStatusCode.Unauthorized, "token_revoked") { users, _ ->
+            users.change { it.copy(deletedAt = now) }
+        },
+        Refusal("owner gone", HttpStatusCode.Unauthorized, "token_revoked") { users, _ -> users.rows.clear() },
+        Refusal("banned owner", HttpStatusCode.Forbidden, "account_banned") { users, _ -> users.change { it.copy(isBanned = true) } },
+        Refusal("suspended owner", HttpStatusCode.Forbidden, "account_banned") { users, _ ->
+            users.change { it.copy(isBanned = true, suspendedUntil = now.plusSeconds(7 * 24 * 3600)) }
+        },
+    ).forEach { refusal ->
+        "refused refresh, ${refusal.name} → ${refusal.status.value} ${refusal.code} in the JSON error body" {
+            val sub = "google-refusal"
+            val users = InMemoryUsers(listOf(userRow(googleIdHash = sha256Hex(sub))))
+            setup(users, StaticVerifier(sub)) { tokens ->
+                val client = createClient { install(ClientCN) { json() } }
+                val signin: TokenPairResponse =
+                    client.post("/api/v1/auth/signin") {
+                        contentType(ContentType.Application.Json)
+                        setBody(SignInRequest(provider = "google", idToken = "ok"))
+                    }.body()
+                refusal.arrange(users, tokens)
+
+                val response =
+                    client.post("/api/v1/auth/refresh") {
+                        contentType(ContentType.Application.Json)
+                        setBody(RefreshRequest(refreshToken = signin.refreshToken))
+                    }
+
+                response.status shouldBe refusal.status
+                response.contentType()?.withoutParameters() shouldBe ContentType.Application.Json
+                val code = Json.parseToJsonElement(response.bodyAsText()).jsonObject["error"]!!.jsonObject["code"]!!.jsonPrimitive
+                code.isString shouldBe true
+                code.content shouldBe refusal.code
+            }
+        }
+    }
+
+    "unreadable refresh body → 400 invalid_request, not a refusal" {
+        setup(InMemoryUsers(), StaticVerifier("google-unreadable")) { _ ->
+            listOf("{}", "not json").forEach { body ->
+                val response =
+                    client.post("/api/v1/auth/refresh") {
+                        contentType(ContentType.Application.Json)
+                        setBody(body)
+                    }
+                response.status shouldBe HttpStatusCode.BadRequest
+                response.bodyAsText() shouldContain "invalid_request"
+            }
+        }
+    }
+
+    // Installed apps send exactly this body. A new required field would leave them with a dead session.
+    "refresh accepts a body that holds only refresh_token" {
+        val sub = "google-refresh-minimal"
+        setup(InMemoryUsers(listOf(userRow(googleIdHash = sha256Hex(sub)))), StaticVerifier(sub)) { _ ->
+            val jsonClient = createClient { install(ClientCN) { json() } }
+            val signin: TokenPairResponse =
+                jsonClient.post("/api/v1/auth/signin") {
+                    contentType(ContentType.Application.Json)
+                    setBody(SignInRequest(provider = "google", idToken = "ok"))
+                }.body()
+
+            val response =
+                client.post("/api/v1/auth/refresh") {
+                    contentType(ContentType.Application.Json)
+                    setBody("""{"refresh_token":"${signin.refreshToken}"}""")
+                }
+
+            response.status shouldBe HttpStatusCode.OK
         }
     }
 

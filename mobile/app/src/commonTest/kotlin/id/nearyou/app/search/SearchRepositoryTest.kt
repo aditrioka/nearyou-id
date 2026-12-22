@@ -4,6 +4,7 @@ import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SessionInvalidator
 import id.nearyou.app.auth.TokenPair
 import id.nearyou.app.auth.TokenStore
+import id.nearyou.app.auth.respondSessionRefused
 import id.nearyou.app.network.HttpClientFactory
 import id.nearyou.app.post.PostTargetResolution
 import id.nearyou.app.post.SinglePostApiClient
@@ -11,7 +12,6 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
-import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
@@ -111,18 +111,7 @@ class SearchRepositoryTest {
             // A token is present so the Auth plugin attempts a refresh; both the fetch AND the refresh
             // POST return 401 → terminal 401 → SessionExpired (NOT NetworkError, NOT Error).
             val store = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", 1L))
-            val repo =
-                repository(tokenStore = store) { request ->
-                    when (request.url.encodedPath) {
-                        "/api/v1/auth/refresh" -> respond("", HttpStatusCode.Unauthorized, JSON_HEADERS)
-                        else ->
-                            respond(
-                                "",
-                                HttpStatusCode.Unauthorized,
-                                headersOf(HttpHeaders.WWWAuthenticate, "Bearer realm=\"nearyou\""),
-                            )
-                    }
-                }
+            val repo = repository(tokenStore = store) { respondSessionRefused() }
             assertEquals(SearchOutcome.SessionExpired, repo.search("jakarta", 0))
         }
 
@@ -142,12 +131,7 @@ class SearchRepositoryTest {
                                 HttpStatusCode.OK,
                                 JSON_HEADERS,
                             )
-                        else ->
-                            respond(
-                                "",
-                                HttpStatusCode.Unauthorized,
-                                headersOf(HttpHeaders.WWWAuthenticate, "Bearer realm=\"nearyou\""),
-                            )
+                        else -> respondSessionRefused()
                     }
                 }
 
@@ -267,18 +251,8 @@ class SearchRepositoryTest {
     fun `suggestUsernames maps a terminal 401 to Unavailable`() =
         runTest {
             val store = InMemoryTokenStore(TokenPair("at-stale", "rt-Y", 1L))
-            val repo =
-                repository(tokenStore = store) { request ->
-                    when (request.url.encodedPath) {
-                        "/api/v1/auth/refresh" -> respond("", HttpStatusCode.Unauthorized, JSON_HEADERS)
-                        else ->
-                            respond(
-                                "",
-                                HttpStatusCode.Unauthorized,
-                                headersOf(HttpHeaders.WWWAuthenticate, "Bearer realm=\"nearyou\""),
-                            )
-                    }
-                }
+            val repo = repository(tokenStore = store) { respondSessionRefused() }
             assertEquals(UsernameSuggestOutcome.Unavailable, repo.suggestUsernames("adi"))
+            assertNull(store.read(), "the 401 was terminal: Unavailable alone would also be a network error")
         }
 }

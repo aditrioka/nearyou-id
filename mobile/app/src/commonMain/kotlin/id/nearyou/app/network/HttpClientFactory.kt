@@ -3,6 +3,7 @@ package id.nearyou.app.network
 import id.nearyou.app.auth.SessionInvalidator
 import id.nearyou.app.auth.TokenRefresher
 import id.nearyou.app.auth.TokenStore
+import id.nearyou.app.auth.isSessionRefusal
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpRequestRetry
@@ -24,6 +25,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.io.IOException
 import kotlinx.serialization.json.Json
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
@@ -82,12 +84,12 @@ private class CoordinateMaskingLogger(
  *    queue is the canonical mechanism; callers MUST NOT reimplement 401-retry. The
  *    `refreshTokens` callback **delegates the round-trip to [TokenRefresher]** (single-flight
  *    shared with the proactive on-resume trigger, mobile-session-expiry-and-proactive-refresh D2);
- *    on a rejected refresh token [TokenRefresher] invokes [SessionInvalidator.invalidate] (clears tokens +
- *    signals re-route) and the callback returns `null` so the plugin surfaces a terminal 401. A refresh
- *    that fails in transit or with a `5xx` is retried once and then throws, keeping the tokens (#673).
+ *    when our server refuses the refresh token, [TokenRefresher] invokes [SessionInvalidator.invalidate] (clears
+ *    tokens + signals re-route) and the callback returns `null` so the plugin surfaces a terminal 401. Any other
+ *    failed refresh is retried once and then throws, keeping the tokens (#673, #677).
  *  - `TerminalUnauthorized` guard, installed just before `Auth` so it wraps it (#595): a `401` on the
- *    plugin's retry after a SUCCESSFUL refresh is terminal too, and goes through
- *    [TokenRefresher.invalidateRejected] (single-flight, current-token-only). With the failed-refresh path
+ *    plugin's retry after a SUCCESSFUL refresh is terminal too when our server sent it, and goes through
+ *    [TokenRefresher.invalidateRejected] (single-flight, current-token-only). With the refused-refresh path
  *    above, these are the only places the app invalidates on a `401`; repositories only map it to their
  *    session-redirect state.
  *  - `Logging` — installed ONLY when [installLogging] (debug builds). `LogLevel.HEADERS`
@@ -142,8 +144,9 @@ object HttpClientFactory {
             }
 
             // Idempotent GETs only (docs/11 §2.6): IO failures + 5xx retry twice
-            // with exponential backoff. Writes (POST/PATCH/DELETE) are NEVER
-            // auto-retried here; 401s flow to the Auth plugin untouched. The
+            // with exponential backoff, except a proxy's 401 after a successful refresh
+            // (each rerun would be one more refresh on our server, #677). Writes
+            // (POST/PATCH/DELETE) are NEVER auto-retried here; 401s flow to the Auth plugin untouched. The
             // token-refresh POST's single in-transit retry lives in TokenRefresher (#673).
             install(HttpRequestRetry) {
                 maxRetries = 2
@@ -151,7 +154,7 @@ object HttpClientFactory {
                     request.method == HttpMethod.Get && response.status.value in 500..599
                 }
                 retryOnExceptionIf { request, cause ->
-                    request.method == HttpMethod.Get && cause !is CancellationException
+                    request.method == HttpMethod.Get && cause !is CancellationException && cause !is ForeignUnauthorizedException
                 }
                 exponentialDelay()
             }
@@ -173,7 +176,7 @@ object HttpClientFactory {
                         // NOT reimplement 401-retry; the Ktor plugin's request-queue stays. `client` is
                         // `RefreshTokensParams.client` (the shared client); TokenRefresher tags the POST
                         // with the AuthCircuitBreaker attribute (== markAsRefreshTokenRequest) so it does
-                        // not recurse, writes the new TokenPair on success, and invalidates on failure.
+                        // not recurse, writes the new TokenPair on success, and invalidates when our server refuses.
                         tokenRefresher.refresh(client)?.let { BearerTokens(it.accessToken, it.refreshToken) }
                     }
                 }
@@ -243,8 +246,12 @@ object HttpClientFactory {
 
 /**
  * Invalidates the session when the bearer plugin's RETRY (sent with the just-refreshed access token) is still
- * rejected with `401`. A `401` Auth returns without a retry is a failed refresh, which [TokenRefresher] has
- * already invalidated; the refresh POST carries no bearer header; a signed-out request carries none either.
+ * rejected with `401` by our server ([isSessionRefusal]). A `401` without our error body comes from a proxy: the
+ * session is kept and the request fails as a network error (#677). Returning that `401` instead would strand the
+ * screen on its "session expired" placeholder, because every repository reads a returned `401` as terminal.
+ *
+ * A `401` Auth returns without a retry is a refused refresh, which [TokenRefresher] has already invalidated; the
+ * refresh POST carries no bearer header; a signed-out request carries none either.
  */
 private fun terminalUnauthorizedGuard(tokenRefresher: TokenRefresher) =
     createClientPlugin("TerminalUnauthorized") {
@@ -257,11 +264,17 @@ private fun terminalUnauthorizedGuard(tokenRefresher: TokenRefresher) =
             if (call.response.status == HttpStatusCode.Unauthorized && call.request.attributes.contains(AuthCircuitBreaker)) {
                 call.request.headers[HttpHeaders.Authorization]
                     ?.removePrefix("Bearer ")
-                    ?.let { tokenRefresher.invalidateRejected(it) }
+                    ?.let {
+                        if (!call.response.isSessionRefusal()) throw ForeignUnauthorizedException()
+                        tokenRefresher.invalidateRejected(it)
+                    }
             }
             call
         }
     }
+
+/** A `401` that did not come from our server, on a request retried after a successful refresh. */
+private class ForeignUnauthorizedException : IOException("HTTP 401 after a successful refresh, without our error body")
 
 /**
  * Drops the bearer plugin's cached `BearerTokens` so the next request re-runs `loadTokens` and reads the
