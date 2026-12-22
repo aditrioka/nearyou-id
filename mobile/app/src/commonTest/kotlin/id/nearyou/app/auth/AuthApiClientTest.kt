@@ -365,6 +365,7 @@ class AuthApiClientTest {
             val response = httpClient.get("/api/v1/posts")
 
             assertEquals(HttpStatusCode.Unauthorized, response.status, "the caller still gets the terminal 401")
+            assertEquals("token_revoked", response.bodyOrNull<BackendErrorBody>()?.error?.code, "readable again after the guard read it")
             assertEquals(1, refreshCalls)
             assertEquals(listOf<String?>("Bearer at-stale", "Bearer at-new"), authHeadersSeen, "the retry carried the fresh token")
             assertEquals(1, store.clearCount, "invalidated exactly once")
