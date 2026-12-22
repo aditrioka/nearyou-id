@@ -31,6 +31,8 @@ private const val LIMIT_HARD = "Kamu sudah mencapai batas baca untuk jam ini. Co
 private const val LIMIT_SOFT = "Kamu lagi aktif-aktifnya! Premium membuka akses baca tanpa batas."
 private const val ERROR_NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
 private const val SESSION_REDIRECT = "Mengalihkan ke halaman masuk…" // timeline_session_redirect (terminal 401)
+private const val POSITION_UNAVAILABLE = "Lokasi kamu belum ditemukan. Pastikan lokasi di HP kamu aktif, lalu coba lagi."
+private const val LAST_POSITION_NOTICE = "Lokasi terbaru belum ditemukan. Ini postingan di sekitar lokasi terakhir kamu."
 private const val RETRY = "Coba lagi"
 private const val LOC_DENIED = "Aktifkan lokasi untuk lihat postingan sekitar"
 private const val LOC_OPEN_SETTINGS = "Buka Pengaturan"
@@ -39,7 +41,7 @@ private const val LOC_ALLOW = "Izinkan lokasi"
 /**
  * iOS counterpart to the Robolectric [NearbyTimelineScreenTest] — the Nearby timeline flow run
  * natively on the iOS simulator. Covers the location-permission gate (granted / denied / rationale)
- * plus the six fetch states (loading / content / empty / hard-limit / soft-limit / error+retry),
+ * plus the seven fetch states (loading / content / empty / hard-limit / soft-limit / error+retry / no position),
  * reusing the commonTest fakes. The pull-to-refresh swipe gesture is left to the Android suite to
  * avoid gesture-timing flakiness here. See [id.nearyou.app.screens.auth.SignInFlowIosTest] for the
  * v1-API + iosTest-placement rationale.
@@ -138,6 +140,33 @@ class NearbyTimelineFlowIosTest {
             onNodeWithText(RETRY).performClick()
             waitForIdle()
             assertEquals(2, fake.loadInvocationCount, "retry re-invokes the fetch")
+        }
+    }
+
+    // nearby-missing-position: no position → its own copy + retry, NOT the network copy.
+    @Test
+    fun granted_positionUnavailable_showsItsOwnCopyAndRetry() {
+        installKoin(NearbyTimelineOutcome.PositionUnavailable)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NearbyTimelineScreen() } } }
+            onNodeWithText(POSITION_UNAVAILABLE).assertExists()
+            onNodeWithText(ERROR_NETWORK).assertDoesNotExist()
+            onNodeWithText(RETRY).performClick()
+            waitForIdle()
+            assertEquals(2, fake.loadInvocationCount, "retry re-invokes the fetch")
+        }
+    }
+
+    // nearby-missing-position: a page from an older position says so above the feed.
+    @Test
+    fun granted_olderPosition_showsTheNoticeWithThePosts() {
+        installKoin(
+            NearbyTimelineOutcome.Loaded(listOf(fakeNearbyPost(content = "OLDER_POST")), null, null, fromLastKnownPosition = true),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NearbyTimelineScreen() } } }
+            onNodeWithText("OLDER_POST").assertExists()
+            onNodeWithText(LAST_POSITION_NOTICE).assertExists()
         }
     }
 

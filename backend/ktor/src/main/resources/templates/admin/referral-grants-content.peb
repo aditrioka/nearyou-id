@@ -12,9 +12,7 @@
    htmx:configRequest hook adds the X-CSRF-Token header from the meta tag). #}
 {% import "icons.peb" %}
 <div id="rg-content">
-{% if message is not null %}
-    <p class="outcome-message">{{ message }}</p>
-{% endif %}
+{% include "outcome-message.peb" %}
 {% if quotaCap is not null %}
     <p class="quota">{{ icon("speed") }}Manual grants this hour: <b>{{ quotaUsed }}/{{ quotaCap }}</b></p>
 {% endif %}

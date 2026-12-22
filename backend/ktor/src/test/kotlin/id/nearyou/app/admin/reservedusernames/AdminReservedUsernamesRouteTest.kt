@@ -285,6 +285,23 @@ class AdminReservedUsernamesRouteTest : StringSpec({
         ReservedUsernamesTestSupport.exists(dataSource, "ruabig1") shouldBe false
     }
 
+    "a bulk upload that adds nothing says so in the neutral style; one that adds a line is green" {
+        val token = AdminAuthTestSupport.seedSession(dataSource, seedAdmin().id)
+        AdminAuthTestSupport.withAdminApp(dataSource) { client ->
+            suspend fun upload(csv: String) =
+                client.post("/admin/reserved-usernames/bulk") {
+                    header(HttpHeaders.Cookie, cookie(token))
+                    header("HX-Request", "true")
+                    contentType(ContentType.Application.FormUrlEncoded)
+                    setBody(form("_csrf" to AdminAuthTestSupport.csrfFor(token), "csv" to csv))
+                }.bodyAsText()
+            upload("${track("ruabulkstyle")},r") shouldContain
+                "${AdminAuthTestSupport.OUTCOME_GREEN}1 added, 0 skipped (duplicate), 0 skipped (invalid).</p>"
+            upload("ruabulkstyle,r\nNot Valid!,r") shouldContain
+                "${AdminAuthTestSupport.OUTCOME_NEUTRAL}0 added, 1 skipped (duplicate), 1 skipped (invalid). No change made.</p>"
+        }
+    }
+
     "#545 — a bulk body above the 1 MiB transport limit → 413 before the route (no CSRF row, no insert)" {
         val admin = seedAdmin()
         val token = AdminAuthTestSupport.seedSession(dataSource, admin.id)

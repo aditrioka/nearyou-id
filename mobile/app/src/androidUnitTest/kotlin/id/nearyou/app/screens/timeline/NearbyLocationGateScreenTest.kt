@@ -22,7 +22,6 @@ import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.location.FakeLocationPermissionController
 import id.nearyou.app.location.LocationPermissionController
 import id.nearyou.app.location.LocationPermissionStatus
-import id.nearyou.app.location.LocationUnavailableException
 import id.nearyou.app.profile.FakeProfileFlow
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.theme.NearYouTheme
@@ -61,14 +60,15 @@ private const val CONSENT_BODY =
         "Lokasi hanya diambil saat kamu membuka halaman ini dan tidak pernah dibagikan ke pengguna lain."
 private const val CONSENT_ALLOW = "Izinkan lokasi"
 private const val ERROR_NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
+private const val POSITION_UNAVAILABLE = "Lokasi kamu belum ditemukan. Pastikan lokasi di HP kamu aktif, lalu coba lagi."
 private const val RETRY = "Coba lagi"
 
 /**
  * Render coverage of the Nearby location gate (`mobile-location-permission-flow`, task 8.3) via the
  * Robolectric-backed CMP UI runner. The pure gate decision logic is covered by `LocationGateTest` /
  * `LocationGateUiStateTest`; this suite verifies the actual `NearbyTimelineScreen` composable renders
- * the denial fallback, gates the fetch, surfaces the consent modal, maps granted-but-no-fix to the
- * existing retryable error state, and that the "Buka Pengaturan" CTA invokes `openAppSettings()`.
+ * the denial fallback, gates the fetch, surfaces the consent modal, shows the missing-position
+ * message when granted without a position, and that the "Buka Pengaturan" CTA invokes `openAppSettings()`.
  *
  * `@Suppress("DEPRECATION")` + `KoinContext`: see `SignInScreenTest` for why this is retained for the
  * multi-test JVM startKoin/stopKoin cycle.
@@ -85,10 +85,9 @@ class NearbyLocationGateScreenTest {
         permission: LocationPermissionStatus,
         outcome: NearbyTimelineOutcome =
             NearbyTimelineOutcome.Loaded(listOf(fakeNearbyPost(content = "GATED_POST")), null, null),
-        failWith: Throwable? = null,
     ) {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
-        fakeFlow = FakeNearbyTimelineFlow(outcome = outcome, failWith = failWith)
+        fakeFlow = FakeNearbyTimelineFlow(outcome = outcome)
         fakeController = FakeLocationPermissionController(current = permission)
         startKoin {
             modules(
@@ -141,16 +140,17 @@ class NearbyLocationGateScreenTest {
         }
     }
 
-    // 8.3 — granted but no coordinate obtainable (provider throws) maps to the EXISTING retryable
-    // error state (network copy + retry), with no new NearbyTimelineOutcome member.
+    // nearby-missing-position — granted but no position: its own message, neither the network copy nor the denial.
     @Test
-    fun grantedButNoFix_showsExistingRetryableErrorState() {
-        installKoin(LocationPermissionStatus.GRANTED, failWith = LocationUnavailableException())
+    fun grantedButNoPosition_showsTheMissingPositionMessage() {
+        installKoin(LocationPermissionStatus.GRANTED, outcome = NearbyTimelineOutcome.PositionUnavailable)
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { NearbyTimelineScreen() } } }
             waitForIdle()
-            onNodeWithText(ERROR_NETWORK).assertExists()
+            onNodeWithText(POSITION_UNAVAILABLE).assertExists()
             onNodeWithText(RETRY).assertExists()
+            onNodeWithText(ERROR_NETWORK).assertDoesNotExist()
+            onNodeWithText(DENIAL).assertDoesNotExist()
         }
     }
 

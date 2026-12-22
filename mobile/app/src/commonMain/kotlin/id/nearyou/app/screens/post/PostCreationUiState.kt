@@ -27,8 +27,11 @@ enum class PostCreationBanner {
     /** `post_create_error_moderated` — 400 `content_moderated_profanity` (generic, keyword-free). */
     CONTENT_REJECTED,
 
-    /** `post_create_location_unavailable` + a "Buka Pengaturan" control — permission/no-fix. */
+    /** `post_create_location_unavailable` + a "Buka Pengaturan" control — the permission is missing. */
     LOCATION_UNAVAILABLE,
+
+    /** `position_unavailable` + a retry control — the permission is there, a fresh position is not. */
+    POSITION_UNAVAILABLE,
 
     /** `signin_error_network` + a retry control — `NetworkError` / retryable `Error`. */
     NETWORK,
@@ -94,6 +97,7 @@ fun postCreationUiState(
             PostCreationOutcome.LocationOutOfBounds -> PostCreationBanner.LOCATION_OUT_OF_BOUNDS
             PostCreationOutcome.ContentRejected -> PostCreationBanner.CONTENT_REJECTED
             PostCreationOutcome.LocationUnavailable -> PostCreationBanner.LOCATION_UNAVAILABLE
+            PostCreationOutcome.PositionUnavailable -> PostCreationBanner.POSITION_UNAVAILABLE
             PostCreationOutcome.NetworkError, PostCreationOutcome.Error -> PostCreationBanner.NETWORK
             is PostCreationOutcome.RateLimited, is PostCreationOutcome.Success, null -> null
         }

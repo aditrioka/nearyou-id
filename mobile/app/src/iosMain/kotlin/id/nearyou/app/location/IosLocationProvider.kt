@@ -12,9 +12,13 @@ import platform.CoreLocation.CLLocation
 import platform.CoreLocation.CLLocationManager
 import platform.CoreLocation.CLLocationManagerDelegateProtocol
 import platform.CoreLocation.kCLLocationAccuracyReduced
+import platform.Foundation.NSDate
 import platform.Foundation.NSError
+import platform.Foundation.timeIntervalSinceDate
 import platform.Foundation.timeIntervalSinceNow
 import platform.darwin.NSObject
+import kotlin.time.Duration
+import kotlin.time.DurationUnit
 
 /**
  * iOS real [LocationProvider] actual — **reduced** accuracy (coarse; `kCLLocationAccuracyReduced`),
@@ -29,7 +33,8 @@ import platform.darwin.NSObject
  *   [LocationTuning.acquisitionTimeout] — a defensive ceiling just above `requestLocation()`'s internal
  *   ~10s self-timeout (the native `didFailWithError` path normally fires first). On expiry it resolves
  *   to the existing [LocationUnavailableException]; a delivered `didFailWithError` likewise surfaces
- *   [LocationUnavailableException].
+ *   [LocationUnavailableException], and so does a delivered position older than
+ *   [LocationTuning.maxDeliveredFixAge], because iOS can answer with an old one.
  *
  * The coordinate (and the cached fix's `timestamp`) are used to satisfy the request ONLY — neither is
  * ever logged (`openspec/specs/mobile-location` § "Acquired coordinate is never logged"); this class
@@ -44,10 +49,9 @@ class IosLocationProvider : LocationProvider {
     // the retained-delegate set main-thread-confined.
     override suspend fun current(): LatLng =
         withContext(Dispatchers.Main) {
-            val manager = CLLocationManager()
-            manager.desiredAccuracy = kCLLocationAccuracyReduced
+            val manager = coarseLocationManager()
 
-            manager.recentCachedFix()?.let { return@withContext it }
+            manager.cachedFixWithin(LocationTuning.maxCachedFixAge)?.let { return@withContext it }
 
             withTimeoutOrNull(LocationTuning.acquisitionTimeout) {
                 suspendCancellableCoroutine { cont ->
@@ -70,30 +74,45 @@ class IosLocationProvider : LocationProvider {
                 }
             } ?: throw LocationUnavailableException()
         }
+
+    override suspend fun lastKnown(): LatLng? =
+        withContext(Dispatchers.Main) {
+            coarseLocationManager().cachedFixWithin(LocationTuning.maxLastKnownFixAge)
+        }
 }
 
+/** Every read goes through this: a user who switched on "Precise Location" must still send a coarse one. */
+private fun coarseLocationManager(): CLLocationManager = CLLocationManager().apply { desiredAccuracy = kCLLocationAccuracyReduced }
+
 /**
- * Reuses `CLLocationManager.location` when its `timestamp` is younger than
- * [LocationTuning.maxCachedFixAge], so a recent fix costs no cold `requestLocation()`. Returns `null`
- * (fall through to a fresh acquisition) when there is no cached fix, or it is too old, or its timestamp
- * is in the future (clock skew). The coordinate and the `timestamp` drive the reuse decision only —
- * neither is logged.
+ * `CLLocationManager.location` when it is at most [maxAge] old, so a recent fix costs no cold
+ * `requestLocation()`; `null` when there is no cached fix or it is out of that range. The coordinate and
+ * the `timestamp` drive the reuse decision only — neither is logged.
  */
 @OptIn(ExperimentalForeignApi::class)
-private fun CLLocationManager.recentCachedFix(): LatLng? {
+private fun CLLocationManager.cachedFixWithin(maxAge: Duration): LatLng? {
     val cached = location ?: return null
-    val ageSeconds = -cached.timestamp.timeIntervalSinceNow
-    if (ageSeconds < 0.0 || ageSeconds >= LocationTuning.maxCachedFixAge.inWholeSeconds.toDouble()) return null
+    if (!cached.isWithin(maxAge)) return null
     val coordinate = cached.coordinate.useContents { latitude to longitude }
     return LatLng(lat = coordinate.first, lng = coordinate.second)
 }
 
+/** True when this fix is at most [maxAge] old; a `timestamp` in the future (clock skew) is refused. */
+internal fun CLLocation.isWithin(maxAge: Duration): Boolean = -timestamp.timeIntervalSinceNow in 0.0..maxAge.toDouble(DurationUnit.SECONDS)
+
+/** Unlike [isWithin] this accepts a `timestamp` in the future: a brand-new fix can be slightly ahead of the phone's clock. */
+internal fun CLLocation.isOlderThan(
+    maxAge: Duration,
+    now: NSDate = NSDate(),
+): Boolean = now.timeIntervalSinceDate(timestamp) > maxAge.toDouble(DurationUnit.SECONDS)
+
 /**
  * One-shot `CLLocationManagerDelegate`: forwards the first `didUpdateLocations` / `didFailWithError`
- * to [onComplete] as a [Result], detaching itself from the manager so the manager fires once.
+ * to [onComplete] as a [Result] (a position that is too old as a failure), detaching itself from the
+ * manager so the manager fires once.
  */
 @OptIn(ExperimentalForeignApi::class)
-private class OneShotLocationDelegate(
+internal class OneShotLocationDelegate(
     private val onComplete: (Result<LatLng>) -> Unit,
 ) : NSObject(), CLLocationManagerDelegateProtocol {
     override fun locationManager(
@@ -102,7 +121,7 @@ private class OneShotLocationDelegate(
     ) {
         manager.delegate = null
         val location = didUpdateLocations.lastOrNull() as? CLLocation
-        if (location == null) {
+        if (location == null || location.isOlderThan(LocationTuning.maxDeliveredFixAge)) {
             onComplete(Result.failure(LocationUnavailableException()))
         } else {
             val coordinate = location.coordinate.useContents { latitude to longitude }

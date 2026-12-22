@@ -106,7 +106,7 @@ private fun WordlistEditOutcome.toMessage(target: WordlistTarget): Pair<String, 
         WordlistEditOutcome.Stale ->
             "The template changed since this page loaded. Reload and re-apply. No change made." to HttpStatusCode.OK
         WordlistEditOutcome.WriteUnavailable -> WordlistEditorService.WRITE_UNAVAILABLE_MESSAGE to HttpStatusCode.OK
-        WordlistEditOutcome.Failed -> "Publish failed. No change made." to HttpStatusCode.OK
+        WordlistEditOutcome.Failed -> "Publish failed. Reload the page to see whether the change was made." to HttpStatusCode.OK
     }
 
 /**

@@ -269,9 +269,9 @@ private const val MSG_INVALID_ID = "Invalid id."
 private const val MSG_INVALID_DECISION = "Invalid decision. Use 'actioned' or 'dismissed'."
 private const val MSG_INVALID_RESOLUTION =
     "Invalid or out-of-scope resolution. Use keep, hide, suspend_author_7d, ban_author, or shadow_ban_author."
-private const val MSG_REPORT_NOT_FOUND = "No matching report."
+private const val MSG_REPORT_NOT_FOUND = "No matching report. No change made."
 private const val MSG_REPORT_ALREADY_RESOLVED = "Report is already resolved. No change made."
-private const val MSG_QUEUE_NOT_FOUND = "No matching queue item."
+private const val MSG_QUEUE_NOT_FOUND = "No matching queue item. No change made."
 private const val MSG_QUEUE_ALREADY_RESOLVED = "Queue item is already resolved. No change made."
 private const val MSG_OWNED_ELSEWHERE =
     "This queue item is resolved on its own page (Username oversight or CSAM log). No change made."

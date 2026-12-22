@@ -97,6 +97,7 @@ private const val ERR_LOCATION = "Lokasi kamu di luar jangkauan layanan."
 private const val ERR_MODERATED = "Konten ini mengandung kata yang tidak diperbolehkan. Silakan ubah dan coba lagi."
 private const val LOC_UNAVAILABLE = "Aktifkan lokasi untuk membuat postingan."
 private const val OPEN_SETTINGS = "Buka Pengaturan"
+private const val POSITION_UNAVAILABLE = "Lokasi kamu belum ditemukan. Pastikan lokasi di HP kamu aktif, lalu coba lagi."
 private const val ERR_NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
 private const val RETRY = "Coba lagi"
 private const val CLOSE_CD = "Tutup" // cta_close — the shared app-bar ✕ (#623)
@@ -363,6 +364,25 @@ class PostCreationScreenTest {
             onNodeWithText(OPEN_SETTINGS).performScrollTo().performClick()
             waitForIdle()
             assertEquals(1, fakeController.openAppSettingsCount, "Buka Pengaturan deep-links to settings")
+        }
+    }
+
+    @Test
+    fun positionUnavailableOutcome_showsItsOwnBannerAndRetry_notTheSettingsCta() {
+        val fake = FakeCreatePostFlow(outcome = PostCreationOutcome.PositionUnavailable)
+        installKoin(fake)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
+            onNodeWithText(CTA_POST).performClick()
+            waitForIdle()
+            onNodeWithText(POSITION_UNAVAILABLE).assertExists()
+            onNodeWithText(LOC_UNAVAILABLE).assertDoesNotExist()
+            onNodeWithText(OPEN_SETTINGS).assertDoesNotExist()
+            onNodeWithText(RETRY).performScrollTo().performClick()
+            waitForIdle()
+            assertEquals(2, fake.submitInvocationCount, "retry submits again")
+            assertEquals("halo", fake.lastSubmittedContent, "with the typed content")
         }
     }
 
