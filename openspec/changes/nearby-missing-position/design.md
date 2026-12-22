@@ -7,7 +7,7 @@ What happens today when the phone has no fresh position:
 | Step | Android | iOS |
 |---|---|---|
 | 1. System position younger than 90 s | `lastLocation` | `CLLocationManager.location` |
-| 2. Otherwise wait for a new one | `getCurrentLocation`, 12 s | `requestLocation()`, about 10 s, ceiling 12 s |
+| 2. Otherwise wait for a new one | `getCurrentLocation`, 12 s | `requestLocation()`, about 10 s, ceiling 12 s; it can answer with an old one (D7) |
 | 3. Otherwise | `LocationUnavailableException` | the same |
 
 After step 3, `NearbyTimelineRepository` returns `NetworkError` and the screen shows the network text. `CreatePostRepository` returns `LocationUnavailable`, the same result as a denied permission, so the composer tells a user with the permission on to turn it on.
@@ -87,6 +87,18 @@ The feed waits for the fresh attempt before it falls back, so the first load can
 
 *Alternative: show the older feed at once and replace it when a fresh position arrives.* It feels faster, but it loads page 1 twice, which costs the Free reader twice from the hourly read cap, and the list jumps while someone reads.
 
+### D7: A position iOS delivers may be at most 30 minutes old
+
+`requestLocation()` can answer with an old position, and until now the app took it as fresh, for the feed and for posts. Measured on a simulator (iOS 26.3) with simulated positions, so not on a real iPhone: 113, 121, 182, 255 and 698 seconds old. Once it was 0 seconds after 13 minutes of silence. No upper limit was found. The 90-second limit covers only the stored position that is read first.
+
+A post needs a fresh position (operator decision, 2026-12-18), and a position of any age does not fit that. So the iOS provider refuses a delivered position older than 30 minutes, with one constant in `LocationTuning`. The refusal is the existing `LocationUnavailableException`, so the feed goes on to the older position with its line (D1, D3) and the composer sends nothing (D5).
+
+The check is not `isWithin`, which also refuses a timestamp in the future. That is right for a stored position, but a brand-new one can be slightly ahead of the phone's clock, and refusing it would block a post that works today.
+
+*Alternative: 90 seconds, as for the stored position.* Apple says that reduced-accuracy positions are recomputed about four times an hour ([WWDC20](https://developer.apple.com/videos/play/wwdc2020/10660), checked 2026-12-22), so this would often block a post on a phone that works today. 30 minutes leaves room for one missed update.
+
+Android does not change: Play Services delivered a position 3 minutes old and nothing at 11 minutes (see Risks).
+
 ## Standards conformance
 
 Builds on docs/11 §2.2 (one `uiState` from a pure projection), §2.5 (platform code behind a `commonMain` interface) and §2.6 (sealed outcome at the repository, no exception into the ViewModel). No new pattern, no Pattern Registry change. Navigation and Koin are untouched.
@@ -97,12 +109,12 @@ UI: no mockup frame shows an error, an empty state or a notice on Beranda (frame
 
 - **The reader travelled since the last position.** The feed is about the old place for up to 24 hours. → The line says so, and every refresh tries a fresh position first.
 - **`CLLocationManager().location` on a new manager may be `nil`.** Checked on a simulator (iOS 26.3): a new manager reads the stored position. After a reboot with nothing stored it is `nil`, and the user gets the new message. The simulator cannot hold an old position (it stamps the stored one as new on every read), so the older-position case ran with a throwaway build that set its age to 12 minutes; the age check, the failing `requestLocation()`, the request and the screen were the real ones.
-- **On iOS `requestLocation()` can deliver an old position as a new one.** Measured on the same simulator with simulated positions: 113 to 698 seconds old. The 90-second limit covers only the stored position that is read first. Apple states that reduced-accuracy positions are recomputed about four times an hour, so a 90-second limit on the delivered one would often block a post. → Existing behavior, the same in the old build, for the feed and for posts.
+- **An iPhone that delivers only positions older than 30 minutes can no longer post there** (D7). Before, such a post could go to a place the user had left. → The composer shows the missing-position message and "Coba lagi", and the draft stays. The limit is one constant.
 - **On Android a "fresh" position can be older than 90 seconds.** Play Services slows an app with only the approximate permission to one position per 10 minutes. On an emulator (Play Services 25.26) `getCurrentLocation` returned a position 3 minutes old despite the 90-second limit in the request, and nothing at 11 minutes. While the phone stays on the same Wi-Fi, Play Services also renews the old position every 10 minutes. → Existing behavior, the same in the old build, for the feed and for posts; not changed here. The missing position therefore shows up mostly away from Wi-Fi.
 - **A refresh without a fresh position takes up to 12 seconds each time.** → The loaded feed stays on screen meanwhile, as today.
 - **Each radius change waits as well.** A Premium reader who moves the radius slider while only an older position exists also waits up to 12 seconds per change, because each change asks for a fresh position first. → Accepted: it is the same wait as a refresh, and only without a fresh position.
 - **The consent text.** It says "Lokasi hanya diambil saat kamu membuka halaman ini". That stays true: the app still reads a position only while the page is open. What is new is that the position may have been recorded by the phone up to 24 hours earlier. → The text stays as it is; the operator can decide otherwise.
-- **An older position leaks into a post.** → `current()` is unchanged, the decorator does not keep the older one, and a test runs a submit against a provider that holds only an older position.
+- **An older position leaks into a post.** → `current()` never reads the older position, the decorator does not keep the older one, and a test runs a submit against a provider that holds only an older position.
 - **Position in logs.** → The diagnostic line stays type-only; the older position goes into the same masked query parameters. The source guard also covers the new code.
 
 ## Migration Plan

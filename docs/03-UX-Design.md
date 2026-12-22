@@ -78,7 +78,7 @@ The phone can fail to give a fresh position while the permission is on. That is 
 
 - **Nearby, an older position exists** (at most 24 hours old): the feed loads with it, under the line "Lokasi terbaru belum ditemukan. Ini postingan di sekitar lokasi terakhir kamu."
 - **Nearby, no position at all**: "Lokasi kamu belum ditemukan. Pastikan lokasi di HP kamu aktif, lalu coba lagi." + "Coba lagi"
-- **Creating a post**: always needs a fresh position; without one, the same message + "Coba lagi", and nothing is posted. The older position is never used for a post.
+- **Creating a post**: always needs a fresh position (iOS can deliver an old one as new; past 30 minutes it does not count); without one, the same message + "Coba lagi", and nothing is posted. The older position is never used for a post.
 
 ### Notification Permission (Android 13+, iOS All Versions)
 
