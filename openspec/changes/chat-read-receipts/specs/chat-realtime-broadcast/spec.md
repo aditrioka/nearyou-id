@@ -96,7 +96,7 @@ This is a paper-trail non-goal, not enforced by code. Reviewers of future PRs th
 
 `publishReadReceipt` SHALL follow the retry policy of § "4 total attempts (1 initial + 3 retries) with exponential backoff inside SupabaseBroadcastChatClient" and return `PublishResult` like `publish`.
 
-The mark-read handler SHALL call it after the commit, at most once per request, and SHALL treat the result as final. On a `Failure` return, or a thrown exception caught after the commit, it SHALL log one WARN line with exactly these fields:
+The mark-read handler SHALL call it after the commit, at most once per request, and SHALL treat the result as final. A `CancellationException` (the request coroutine was cancelled, typically because the client disconnected after the commit) SHALL be rethrown without the WARN line, as the send route does (§ "Coroutine cancellation behavior — client disconnect mid-publish"); the moved cursors stay committed. On a `Failure` return, or any other exception caught after the commit, it SHALL log one WARN line with exactly these fields:
 - `event = "chat_read_receipt_publish_failed"`;
 - `conversation_id`;
 - `error_class` (the fully-qualified class name).
@@ -134,3 +134,9 @@ No outbox is added. A lost event is repaired by the next message-list load, whic
 - **GIVEN** a span recorder and a test double whose `publishReadReceipt` returns `PublishResult.Failure("simulated outage")`
 - **WHEN** a mark-read moves the value the other participant sees
 - **THEN** one span named `chat.realtime.publish` carries `supabase.realtime.channel`, `conversation_id` and `realtime.event = "read_receipt"`, ends with status ERROR and has a span event whose `event` attribute is `chat_read_receipt_publish_failed` AND carries no `reader_id`, user id or cursor value
+
+#### Scenario: Cancellation during the read-receipt publish is rethrown without a WARN
+
+- **GIVEN** B's mark-read transaction has committed and moved B's `receipt_read_at`, `publishReadReceipt` is in flight, and the request coroutine is cancelled (the client disconnected)
+- **WHEN** the cancellation reaches the in-flight publish
+- **THEN** the publish is cancelled and no in-flight Supabase call outlives the request AND B's moved cursors stay committed AND no `chat_read_receipt_publish_failed` WARN line is logged

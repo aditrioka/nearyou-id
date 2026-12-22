@@ -68,7 +68,7 @@ Not in this change: the online dot, the Pesan bottom tab (next change), a "deliv
   - `ChatMessagesApiClient` DTO, `ChatThreadViewModel`, `ChatMessageList` bubble, a `done_all` vector drawable;
   - a read-receipts API client and repository, `SettingsViewModel` / `SettingsScreen`, and new strings.
 - **Docs:**
-  - `docs/02` § 5, `docs/03` (unread badge sentence, a new read-receipts section), `docs/05` (users and participants schema, mark-read, message list, realtime events), `docs/06` (export table row on the partner's read state);
+  - `docs/02` § 5, `docs/03` (unread badge sentence, a new read-receipts section), `docs/05` (users and participants schema, mark-read, message list, realtime events), `docs/06` (the two export rows on read state: your own gains `receipt_read_at`, the partner's is reworded);
   - `docs/04` (the stale `ChatRealtimeClient` sketch, found while writing this);
   - `docs/11` (the realtime-consumer seam now carries two event kinds);
   - the mockup board (frame 5 tag; frame 16 draws the new row).

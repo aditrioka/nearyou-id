@@ -39,7 +39,13 @@ A trigger SHALL call `markRead` only while the thread is shown. Mark-read moves 
 
 The thread counts as shown between a lifecycle `ON_RESUME` that `ChatThreadScreen` forwards and the next `ON_PAUSE`. Leaving composition also ends it: another root-stack entry pushed on top, or the thread popped. Coming back into composition while the lifecycle is resumed counts as a resume, because `LifecycleEventEffect` delivers `ON_RESUME` when it starts observing a resumed lifecycle. It starts as not shown.
 
-While the thread is not shown, a trigger SHALL NOT call `markRead`, not even as the trailing call of one in flight. It SHALL set one pending flag instead. The next `ON_RESUME` SHALL call `markRead` once and clear the flag. A resume with nothing pending SHALL NOT call it.
+While the thread is not shown, a trigger SHALL NOT call `markRead`, not even as the trailing call of one in flight. It SHALL set one pending flag instead. On the next `ON_RESUME` with the flag set:
+- if the thread has never been shown before (the initial load finished before the first resume), it SHALL call `markRead` once, because nothing was hidden in between;
+- otherwise it SHALL first load the first page (the same load as a resubscribe resync) and mark read only from that load's `Loaded` outcome, as every first-page load does. If a first-page load is already in flight, it SHALL let that load do it rather than start a second one.
+
+Mark-read moves the cursor to the server's time, not to the newest message the app holds. Messages can reach the server while the app is away without reaching the app, for example after the OS suspends it and the socket drops. They must be loaded before the mark is sent, or the other person sees "Dibaca" for messages that were never on screen.
+
+The flag SHALL be cleared only when `markRead` is actually called. If the load on resume fails, the flag stays, and the next resume or the next successful first-page load while shown sends the mark. A resume with nothing pending SHALL NOT call `markRead` and SHALL NOT load.
 
 The realtime subscription and the message merge keep running while the thread is not shown.
 
@@ -57,7 +63,7 @@ Calls SHALL be conflated: while one is in flight, further triggers collapse into
 
 - **GIVEN** a fake `ChatFlow` whose history load returns `Loaded`
 - **WHEN** a `ChatThreadViewModel` is constructed for conversation X and the screen reports `ON_RESUME`
-- **THEN** `markRead(X)` is called once after the load, whichever of the load and the resume comes first
+- **THEN** `markRead(X)` is called once after the load, whichever of the load and the resume comes first, AND no second history load is made
 
 #### Scenario: A failed load does not mark read
 
@@ -88,19 +94,37 @@ Calls SHALL be conflated: while one is in flight, further triggers collapse into
 
 - **GIVEN** a shown thread whose initial load already marked it read
 - **WHEN** the screen reports `ON_PAUSE`, a realtime inbound from the partner arrives, and later the screen reports `ON_RESUME`
-- **THEN** no `markRead` call is made while paused AND exactly one follows the resume
+- **THEN** no `markRead` call is made while paused AND the resume starts one first-page load AND exactly one `markRead` follows that load's `Loaded` outcome
 
 #### Scenario: A partner message while another screen is on top is not marked read
 
 - **GIVEN** a shown thread, and then the partner's profile is pushed on top so the thread leaves composition
 - **WHEN** a realtime inbound from the partner arrives and a resubscribe resync loads
-- **THEN** no `markRead` call is made AND exactly one follows when the thread is shown again
+- **THEN** no `markRead` call is made AND, when the thread is shown again, one first-page load runs and exactly one `markRead` follows its `Loaded` outcome
+
+#### Scenario: Messages that only the server has are loaded before the mark
+
+- **GIVEN** a shown thread, then `ON_PAUSE`, a partner inbound M1 (the flag is set), and then the realtime flow stops delivering while the server's first page gains M2 and M3
+- **WHEN** the screen reports `ON_RESUME`
+- **THEN** a first-page load runs before any `markRead` call AND M2 and M3 are in the rows when the one `markRead` call is made
+
+#### Scenario: A failed load on resume keeps the pending mark
+
+- **GIVEN** a thread with the pending flag set after it had been shown
+- **WHEN** the screen reports `ON_RESUME` and that first-page load returns `NetworkError`
+- **THEN** no `markRead` call is made AND the flag stays, so the next resume (or the next successful first-page load while shown) sends exactly one
+
+#### Scenario: A resume during a first-page load lets that load mark read
+
+- **GIVEN** a thread with the pending flag set after it had been shown, and a resubscribe resync already in flight
+- **WHEN** the screen reports `ON_RESUME`
+- **THEN** no second history load starts AND exactly one `markRead` follows the in-flight load's `Loaded` outcome
 
 #### Scenario: A resume with nothing pending marks nothing
 
 - **GIVEN** a shown thread whose initial load already marked it read
 - **WHEN** the screen reports `ON_PAUSE` and then `ON_RESUME` with no trigger in between
-- **THEN** no further `markRead` call is made
+- **THEN** no further `markRead` call is made AND no history load starts
 
 #### Scenario: The screen forwards its lifecycle
 
