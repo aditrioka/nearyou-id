@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -110,6 +111,8 @@ data class PostCardModel(
     val id: String,
     val authorUsername: String,
     val authorDisplayName: String,
+    // content-author-premium: whether the author shows the Premium badge.
+    val authorIsPremium: Boolean = false,
     val content: String,
     val cityName: String,
     val distanceM: Double?,
@@ -129,8 +132,9 @@ data class PostCardModel(
  * The ONE shared timeline post card (docs/11 § 2.1 `ui/components/` reuse-first; absorbs the
  * post-card half of audit 05-#11). Layout per the canonical mockup frames 1 (light) + 19 (dark):
  *
- * - Identity header: [LetterAvatar] + display name (single-line, ellipsized) + the
- *   `post_card_handle` @-handle (single-line, ellipsized) + the middot separator + the time label
+ * - Identity header: [LetterAvatar] + display name (single-line, ellipsized), with the Premium badge when
+ *   [PostCardModel.authorIsPremium], + the `post_card_handle` @-handle (single-line, ellipsized) + the middot
+ *   separator + the time label
  *   as plain TEXT — the clock glyph is gone (mobile-design-system § Material-icons delta). The
  *   time label is the compact relative age ("5 mnt", [relativeAgeLabel] via [PostIdentityText]).
  * - Content (bodyLarge).
@@ -204,13 +208,15 @@ fun PostCard(
                     LetterAvatar(
                         displayName = model.authorDisplayName,
                         username = model.authorUsername,
-                        modifier = Modifier.testTag(POST_CARD_AVATAR_TAG),
+                        // The name says it already, and a screen reader joins at most five texts of the header.
+                        modifier = Modifier.testTag(POST_CARD_AVATAR_TAG).clearAndSetSemantics {},
                     )
                     PostIdentityText(
                         displayName = model.authorDisplayName,
                         username = model.authorUsername,
                         createdAtIso = model.createdAt,
                         modifier = Modifier.fillMaxWidth(),
+                        authorIsPremium = model.authorIsPremium,
                     )
                 }
                 // Rendered ONLY when the host supplies at least one kebab action (non-authored feed

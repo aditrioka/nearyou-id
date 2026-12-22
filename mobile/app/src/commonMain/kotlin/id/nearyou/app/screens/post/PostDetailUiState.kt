@@ -33,6 +33,8 @@ data class ReplyUi(
     val authorId: String,
     val authorUsername: String? = null,
     val authorDisplayName: String? = null,
+    // content-author-premium: whether the author shows the Premium badge.
+    val authorIsPremium: Boolean = false,
     val isOwn: Boolean = false,
 )
 
@@ -47,6 +49,7 @@ fun ReplyDto.toUi(selfUserId: String? = null): ReplyUi =
         authorId = authorId,
         authorUsername = authorUsername,
         authorDisplayName = authorDisplayName,
+        authorIsPremium = authorIsPremium,
         isOwn = selfUserId != null && authorId == selfUserId,
     )
 
@@ -89,6 +92,8 @@ data class PostDetailUiState(
     val editedAtIso: String? = null,
     val isAuthor: Boolean = false,
     val authorUserId: String? = null,
+    // content-author-premium: the header badge. The route's value first, then the freshness read's.
+    val authorIsPremium: Boolean = false,
     val liked: Boolean = false,
     val likeCount: Long? = null,
     val likeInFlight: Boolean = false,

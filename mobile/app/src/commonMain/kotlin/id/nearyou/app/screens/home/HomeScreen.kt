@@ -241,6 +241,8 @@ data class PostDetailTarget(
     // Author DISPLAY identity (mobile-timeline-card-redesign) — display data, never the author UUID.
     val authorUsername: String,
     val authorDisplayName: String,
+    // content-author-premium: whether the author shows the Premium badge.
+    val authorIsPremium: Boolean = false,
     // image-attached-posts: the post's public image URL, carried into PostDetailRoute so detail renders
     // the image with no by-id re-fetch (null = text-only). Timeline cards pass the card's URL; the
     // by-id lookups (a notification deep-link #388, a search-result tap) pass the single-post-read's
@@ -266,6 +268,7 @@ fun PostTargetResolution.Resolved.toPostDetailTarget(): PostDetailTarget =
         replyCount = replyCount,
         authorUsername = authorUsername,
         authorDisplayName = authorDisplayName,
+        authorIsPremium = authorIsPremium,
         imageUrl = imageUrl,
     )
 
@@ -295,6 +298,7 @@ internal fun GlobalTimelinePost.toTarget(): PostDetailTarget =
         replyCount = replyCount,
         authorUsername = authorUsername,
         authorDisplayName = authorDisplayName,
+        authorIsPremium = authorIsPremium,
         imageUrl = imageUrl,
     )
 
@@ -310,5 +314,6 @@ private fun FollowingTimelinePost.toTarget(): PostDetailTarget =
         replyCount = replyCount,
         authorUsername = authorUsername,
         authorDisplayName = authorDisplayName,
+        authorIsPremium = authorIsPremium,
         imageUrl = imageUrl,
     )

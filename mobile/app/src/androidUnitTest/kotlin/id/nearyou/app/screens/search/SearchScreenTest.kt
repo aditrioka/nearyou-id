@@ -8,6 +8,11 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -412,6 +417,31 @@ class SearchScreenTest {
         }
     }
 
+    // content-author-premium-badge
+    @Test
+    fun resultCards_showTheBadge_onlyForThePremiumAuthor() {
+        installKoin(
+            SearchOutcome.Results(
+                listOf(
+                    fakeSearchHit(postId = "p1", content = "PREMIUM_HIT", authorIsPremium = true),
+                    fakeSearchHit(postId = "p2", content = "FREE_HIT"),
+                ),
+                null,
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { SearchScreen(onBack = {}) } } }
+            submitQuery()
+            onAllNodesWithTag(SEARCH_RESULT_CARD_TAG).assertCountEquals(2)
+            onAllNodesWithContentDescription("Akun Premium", useUnmergedTree = true).assertCountEquals(1)
+            onNode(
+                hasTestTag(SEARCH_RESULT_CARD_TAG) and hasAnyDescendant(hasText("PREMIUM_HIT")) and
+                    hasAnyDescendant(hasContentDescription("Akun Premium")),
+                useUnmergedTree = true,
+            ).assertExists()
+        }
+    }
+
     // #255: an unavailable by-id read (the fake's default) opens the detail from the hit + documented defaults.
     @Test
     fun resultTap_unavailableRead_opensWithTheHitAndDocumentedDefaults() {
@@ -424,6 +454,7 @@ class SearchScreenTest {
                         authorDisplayName = "Dewi Lestari",
                         content = "HALO_CARI",
                         createdAt = "2026-05-31T10:00:00Z",
+                        authorIsPremium = true,
                     ),
                 ),
                 null,
@@ -447,6 +478,7 @@ class SearchScreenTest {
                     authorUsername = "dewi.kuliner",
                     authorDisplayName = "Dewi Lestari",
                     imageUrl = null,
+                    authorIsPremium = true,
                 ),
                 tapped,
             )
@@ -567,6 +599,7 @@ class SearchScreenTest {
                     authorUsername = "dewi.kuliner",
                     authorDisplayName = "Dewi Lestari",
                     imageUrl = "https://img.example/p1.jpg",
+                    authorIsPremium = true,
                 ),
                 backStack.last(),
             )
@@ -752,5 +785,6 @@ class SearchScreenTest {
             likedByViewer = true,
             replyCount = 4,
             imageUrl = "https://img.example/$postId.jpg",
+            authorIsPremium = true,
         )
 }

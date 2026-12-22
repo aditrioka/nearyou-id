@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.nearyou.app.ui.components.LetterAvatar
+import id.nearyou.app.ui.components.PremiumBadgeIcon
 import id.nearyou.app.ui.components.relativeAgeLabel
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_retry
@@ -72,7 +73,7 @@ internal fun RepliesSubhead(
 
 /**
  * One reply as a frame-7 list item: the leading shared [LetterAvatar], then a column of the identity line
- * (bold display name — the @handle when the name is blank — · the `created_at` date) over the content, and a
+ * (bold display name — the @handle when the name is blank — the Premium badge · the `created_at` date) over the content, and a
  * trailing kebab. Without a wire identity (an older-backend body) the avatar + name are omitted gracefully
  * and only the date + content render. The `author_id` UUID is NEVER rendered. The avatar and the name both
  * open the reply author's profile ([onOpenProfile]); the name line carries the stable tag. Menu actions:
@@ -124,6 +125,7 @@ internal fun ReplyRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (reply.authorIsPremium) PremiumBadgeIcon(size = 14.dp)
                     Text(
                         text = stringResource(Res.string.post_card_meta_separator),
                         style = MaterialTheme.typography.bodySmall,

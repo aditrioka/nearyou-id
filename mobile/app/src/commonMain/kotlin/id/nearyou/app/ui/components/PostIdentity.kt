@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -29,6 +30,7 @@ import org.jetbrains.compose.resources.stringResource
  * shared-post card and the search result card): the bold display name (titleSmall, mockup frames 1/19) over the
  * `@handle · <post age>` meta line. A long handle ellipsizes instead of pushing the age out (`fill = false`).
  * The age is the compact [relativeAgeLabel] ("@raka.jkt · 5 mnt", mockup frame 1), ticking once a minute.
+ * The chat shared-post card leaves [authorIsPremium] false: its snapshot does not carry the flag.
  */
 @Composable
 internal fun PostIdentityText(
@@ -36,16 +38,10 @@ internal fun PostIdentityText(
     username: String,
     createdAtIso: String,
     modifier: Modifier = Modifier,
+    authorIsPremium: Boolean = false,
 ) {
     Column(modifier = modifier) {
-        Text(
-            text = displayName,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        AuthorNameLine(displayName = displayName, isPremium = authorIsPremium)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = stringResource(Res.string.post_card_handle, username),
@@ -59,6 +55,8 @@ internal fun PostIdentityText(
                 text = stringResource(Res.string.post_card_meta_separator),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // Decorative. A screen reader joins at most five texts of a card, so this one stays out.
+                modifier = Modifier.clearAndSetSemantics {},
             )
             Text(
                 text = relativeAgeLabel(createdAtIso),
@@ -67,6 +65,29 @@ internal fun PostIdentityText(
                 maxLines = 1,
             )
         }
+    }
+}
+
+/**
+ * The author's bold display name with the Premium badge right after it (`content-author-premium`), shared by
+ * [PostIdentityText] and the post-detail header. A long name is shortened; the badge always keeps its place.
+ */
+@Composable
+internal fun AuthorNameLine(
+    displayName: String,
+    isPremium: Boolean,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = displayName,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (isPremium) PremiumBadgeIcon()
     }
 }
 

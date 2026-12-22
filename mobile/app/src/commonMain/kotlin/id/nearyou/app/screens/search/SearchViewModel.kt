@@ -340,5 +340,6 @@ private fun SearchHit.toFallbackTarget(): PostDetailTarget =
         replyCount = 0,
         authorUsername = authorUsername,
         authorDisplayName = authorDisplayName,
+        authorIsPremium = authorIsPremium,
         imageUrl = null,
     )

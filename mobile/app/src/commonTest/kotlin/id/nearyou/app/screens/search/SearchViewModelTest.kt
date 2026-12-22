@@ -447,6 +447,7 @@ class SearchViewModelTest {
             likedByViewer = true,
             replyCount = 4,
             imageUrl = "https://img.example/$postId.jpg",
+            authorIsPremium = true,
         )
 
     /** Submits a query so the fake's programmed results are on screen. */
@@ -458,7 +459,7 @@ class SearchViewModelTest {
     }
 
     /** The display hit a rendered card hands to [SearchViewModel.onResultTap]. */
-    private fun SearchResultDto.asHit() = SearchHit(postId, authorUsername, authorDisplayName, content, createdAt)
+    private fun SearchResultDto.asHit() = SearchHit(postId, authorUsername, authorDisplayName, content, createdAt, authorIsPremium)
 
     @Test
     fun tap_resolved_deliversTheHydratedTarget() {
@@ -481,6 +482,7 @@ class SearchViewModelTest {
                 authorUsername = "dewi.kuliner",
                 authorDisplayName = "Dewi Lestari",
                 imageUrl = "https://img.example/p1.jpg",
+                authorIsPremium = true,
             ),
             vm.uiState.value.pendingNavTarget,
         )

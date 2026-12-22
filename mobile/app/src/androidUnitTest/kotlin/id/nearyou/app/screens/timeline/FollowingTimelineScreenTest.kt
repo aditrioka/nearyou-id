@@ -4,8 +4,10 @@ import android.os.Looper
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -658,6 +660,36 @@ class FollowingTimelineScreenTest {
                 )
             cardWithLabel("EDITED_FOLLOWING").assertExists()
             cardWithLabel("PLAIN_FOLLOWING").assertDoesNotExist()
+        }
+    }
+
+    // content-author-premium-badge: only the Premium author's card has the badge, and its tap carries the flag on.
+    @Test
+    fun premiumAuthorsCard_hasTheBadge_andTheTapCarriesTheFlag() {
+        installKoin(
+            FollowingTimelineOutcome.Loaded(
+                listOf(
+                    fakeFollowingPost(id = "premium", content = "PREMIUM_FOLLOWING", authorIsPremium = true),
+                    fakeFollowingPost(id = "free", content = "FREE_FOLLOWING"),
+                ),
+                null,
+                null,
+            ),
+        )
+        val tapped = mutableListOf<FollowingTimelinePost>()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { FollowingTimelineScreen(onOpenPost = { tapped += it }) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("FREE_FOLLOWING").fetchSemanticsNodes().isNotEmpty() }
+            onAllNodesWithContentDescription("Akun Premium", useUnmergedTree = true).assertCountEquals(1)
+            onNode(
+                hasTestTag(FOLLOWING_POST_CARD_TAG) and hasAnyDescendant(hasText("PREMIUM_FOLLOWING")) and
+                    hasAnyDescendant(hasContentDescription("Akun Premium")),
+                useUnmergedTree = true,
+            ).assertExists()
+            onNodeWithText("PREMIUM_FOLLOWING").performClick()
+            onNodeWithText("FREE_FOLLOWING").performClick()
+            waitForIdle()
+            assertEquals(listOf(true, false), tapped.map { it.authorIsPremium })
         }
     }
 }

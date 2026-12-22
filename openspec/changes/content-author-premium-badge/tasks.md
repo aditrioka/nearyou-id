@@ -32,26 +32,26 @@
 
 ## 3. Mobile
 
-- [ ] 3.1 `PostIdentity.kt`: the name line (name + badge) as one small composable; `PostIdentityText(authorIsPremium = false)`; the avatar initials (post card, search card) and the `·` leave the accessibility tree
-- [ ] 3.2 `PostCardModel.authorIsPremium`; `PostCard` and `SearchResultCard` pass it
+- [x] 3.1 `PostIdentity.kt`: the name line (name + badge) as one small composable; `PostIdentityText(authorIsPremium = false)`; the avatar initials (post card, search card) and the `·` leave the accessibility tree
+- [x] 3.2 `PostCardModel.authorIsPremium`; `PostCard` and `SearchResultCard` pass it
 - [ ] 3.3 Timeline DTOs, display models and `toCardModel()` for Following, Global and Nearby (Nearby after #737)
 - [ ] 3.4 Guest DTO and mapping; search DTO, model and fallback target
-- [ ] 3.5 `PostDetailTarget`, its mappers, `PostTargetResolution`, `SinglePostFullDto`, `PostDetailRoute.authorIsPremium`
-- [ ] 3.6 Freshness read: `SinglePostDto.authorIsPremium: Boolean? = null`, `PostRefreshOutcome.Loaded`, ViewModel state seeded from the route, `PostHeader` badge
-- [ ] 3.7 Reply DTO, `ReplyUi`, `ReplyRow` badge (14 dp)
-- [ ] 3.8 `UserRow`: the name yields to the badge (found while reading the code)
+- [x] 3.5 `PostDetailTarget`, its mappers, `PostTargetResolution`, `SinglePostFullDto`, `PostDetailRoute.authorIsPremium`
+- [x] 3.6 Freshness read: `SinglePostDto.authorIsPremium: Boolean? = null`, `PostRefreshOutcome.Loaded`, ViewModel state seeded from the route, `PostHeader` badge
+- [x] 3.7 Reply DTO, `ReplyUi`, `ReplyRow` badge (14 dp)
+- [x] 3.8 `UserRow`: the name yields to the badge (found while reading the code)
 - [ ] 3.9 `TimelineChatController.actionFor` + `PostChatTarget` + `toRoute()`; the four hosts pass the flag (Nearby after #737)
 
 ## 4. Mobile tests
 
-- [ ] 4.1 `PostCardTest`: badge shown right of the name, absent when false, kept at 320 dp and font scale 2 with a 50-character name; the identity header reads name, badge, handle, age
+- [x] 4.1 `PostCardTest`: badge shown right of the name, absent when false, kept at 320 dp and font scale 2 with a 50-character name; the identity header reads name, badge, handle, age
 - [ ] 4.2 DTO tests for Nearby, Following, Global, guest, search, replies and single post: key true, key false, key missing; the camelCase key does not bind on search
 - [ ] 4.3 Screen tests for Nearby, Following, Global, the profile tab, guest home and search: only the Premium author's card has the badge
-- [ ] 4.4 `PostDetailViewModelTest` + `PostDetailScreenTest` (and the two `frame7Deferrals_*` guards, which now guard only the reply like): first paint from the route, the freshness read adds and removes it, a failed or older read keeps it, the long-name header with the follow toggle, reply rows, the viewer's new reply
-- [ ] 4.5 `NavKeySerializationTest`: round trip with the flag, and a payload without it
-- [ ] 4.6 Search tap: the flag survives the resolved and the unavailable path; notification target carries it
-- [ ] 4.7 Card send action: `partnerIsPremium` true and false in the pushed `ChatThreadRoute`; the chat shared-post card has no badge
-- [ ] 4.8 `UserRow`: a long name keeps the badge visible
+- [x] 4.4 `PostDetailViewModelTest` + `PostDetailScreenTest` (and the two `frame7Deferrals_*` guards, which now guard only the reply like): first paint from the route, the freshness read adds and removes it, a failed or older read keeps it, the long-name header with the follow toggle, reply rows, the viewer's new reply
+- [x] 4.5 `NavKeySerializationTest`: round trip with the flag, and a payload without it
+- [x] 4.6 Search tap: the flag survives the resolved and the unavailable path; notification target carries it
+- [x] 4.7 Card send action: `partnerIsPremium` true and false in the pushed `ChatThreadRoute`; the chat shared-post card has no badge
+- [x] 4.8 `UserRow`: a long name keeps the badge visible
 - [ ] 4.9 iOS flow tests: the badge on a Global card, in the post-detail header and on a reply row
 
 ## 5. Docs

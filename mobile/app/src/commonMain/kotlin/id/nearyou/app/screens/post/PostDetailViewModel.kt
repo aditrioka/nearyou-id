@@ -92,6 +92,7 @@ class PostDetailViewModel(
         val isAuthor: Boolean = false,
         // The post author's UUID from the freshness read — the block target + profile nav arg only.
         val authorUserId: String? = null,
+        val authorIsPremium: Boolean,
         // The session user id — stamps ReplyUi.isOwn; never projected itself.
         val selfUserId: String? = null,
         val liked: Boolean,
@@ -125,7 +126,14 @@ class PostDetailViewModel(
     )
 
     private val state =
-        MutableStateFlow(VmState(content = route.content, liked = route.likedByViewer, replyCount = route.replyCount))
+        MutableStateFlow(
+            VmState(
+                content = route.content,
+                authorIsPremium = route.authorIsPremium,
+                liked = route.likedByViewer,
+                replyCount = route.replyCount,
+            ),
+        )
 
     private val loadMoreController =
         LoadMoreController<ReplyDto>(
@@ -224,6 +232,7 @@ class PostDetailViewModel(
                             editedAtIso = refresh.editedAt,
                             isAuthor = refresh.isAuthor,
                             authorUserId = refresh.authorUserId,
+                            authorIsPremium = refresh.authorIsPremium ?: it.authorIsPremium,
                             followedByViewer = if (followFresh) refresh.followedByViewer else it.followedByViewer,
                         )
                     }
@@ -623,6 +632,7 @@ class PostDetailViewModel(
             editedAtIso = editedAtIso,
             isAuthor = isAuthor,
             authorUserId = authorUserId,
+            authorIsPremium = authorIsPremium,
             liked = liked,
             likeCount = likeCount,
             likeInFlight = likeInFlight,

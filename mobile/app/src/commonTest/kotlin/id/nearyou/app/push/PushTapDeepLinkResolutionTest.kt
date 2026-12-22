@@ -34,6 +34,7 @@ class PushTapDeepLinkResolutionTest {
             likedByViewer = false,
             replyCount = 2,
             imageUrl = null,
+            authorIsPremium = false,
         )
 
     private suspend fun resolve(

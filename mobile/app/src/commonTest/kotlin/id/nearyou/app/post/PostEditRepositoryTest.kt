@@ -205,4 +205,17 @@ class PostEditRepositoryTest {
             val snake = repository { respond(body(""","followed_by_viewer":true"""), HttpStatusCode.OK, JSON_HEADERS) }
             assertNull((snake.refreshPost("p1") as PostRefreshOutcome.Loaded).followedByViewer)
         }
+
+    // content-author-premium-badge: absent (an older backend) stays null, so post-detail keeps the route's value.
+    @Test
+    fun `refreshPost carries authorIsPremium and leaves it null when absent`() =
+        runTest {
+            suspend fun flag(extra: String): Boolean? {
+                val repo = repository { respond("""{"content":"segar"$extra}""", HttpStatusCode.OK, JSON_HEADERS) }
+                return (repo.refreshPost("p1") as PostRefreshOutcome.Loaded).authorIsPremium
+            }
+            assertEquals(true, flag(""","authorIsPremium":true"""))
+            assertEquals(false, flag(""","authorIsPremium":false"""))
+            assertNull(flag(""))
+        }
 }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -42,6 +44,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
@@ -108,6 +111,7 @@ import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -234,6 +238,7 @@ class PostDetailScreenTest {
         createdAtIso: String = CREATED_AT,
         imageUrl: String? = null,
         focusReplyId: String? = null,
+        authorIsPremium: Boolean = false,
     ): PostDetailRoute =
         PostDetailRoute(
             postId = "p1",
@@ -248,6 +253,7 @@ class PostDetailScreenTest {
             focusReplyComposer = focusReplyComposer,
             imageUrl = imageUrl,
             focusReplyId = focusReplyId,
+            authorIsPremium = authorIsPremium,
         )
 
     // ---- mobile-post-editing integration (the refresh-on-resume → affordance / Diedit label / history) ----
@@ -1647,10 +1653,10 @@ class PostDetailScreenTest {
         }
     }
 
-    // ---- the frame-7 deferrals still standing (#570 / #575): negative guards ----
+    // ---- the frame-7 deferral still standing (#570): negative guard ----
 
     @Test
-    fun frame7Deferrals_noReplyLikeControl_noReplyPremiumBadge() {
+    fun frame7Deferral_noReplyLikeControl() {
         installKoin(
             FakePostDetailFlow(repliesOutcome = RepliesOutcome.Loaded(listOf(fakeReply(content = "A_REPLY")), nextCursor = null)),
             FakePostEditFlow(
@@ -1673,8 +1679,80 @@ class PostDetailScreenTest {
             onAllNodesWithTag(POST_DETAIL_LIKE_TOGGLE_TAG).assertCountEquals(1)
             onAllNodesWithTag(POST_DETAIL_LIKE_LIKED_TAG, useUnmergedTree = true).assertCountEquals(0)
             onAllNodesWithTag(POST_DETAIL_LIKE_NOT_LIKED_TAG, useUnmergedTree = true).assertCountEquals(1)
-            // #575: no Premium identity badge (the app's badge idiom is ic_premium_star described "Akun Premium").
-            onAllNodesWithContentDescription("Akun Premium", useUnmergedTree = true).assertCountEquals(0)
+        }
+    }
+
+    // ---- the author's Premium badge (content-author-premium-badge, #575) ----
+
+    @Test
+    fun premiumBadge_showsInTheHeaderFromTheRoute_andOnlyOnPremiumReplies() {
+        val replies =
+            listOf(
+                fakeReply(id = "r1", authorDisplayName = "Premium Penjawab", content = "PREMIUM_REPLY", authorIsPremium = true),
+                fakeReply(id = "r2", authorDisplayName = "Penjawab Biasa", content = "FREE_REPLY"),
+            )
+        for (headerPremium in listOf(true, false)) {
+            installKoin(FakePostDetailFlow(repliesOutcome = RepliesOutcome.Loaded(replies, nextCursor = null)))
+            runComposeUiTest {
+                setContent {
+                    KoinContext { NearYouTheme { PostDetailScreen(route = route(authorIsPremium = headerPremium), onBack = {}) } }
+                }
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("FREE_REPLY").fetchSemanticsNodes().isNotEmpty() }
+                val badges = onAllNodesWithContentDescription("Akun Premium", useUnmergedTree = true)
+                badges.assertCountEquals(if (headerPremium) 2 else 1)
+                // Tree order: the header comes before the replies.
+                val replyBadge = badges.fetchSemanticsNodes().last().boundsInRoot
+                val replyName = onNodeWithText("Premium Penjawab", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                assertTrue(replyBadge.center.y in replyName.top..replyName.bottom, "badge $replyBadge is on the name line $replyName")
+            }
+        }
+    }
+
+    // NATIVE graphics: real text widths, so the name does overflow and must give way.
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun premiumBadge_staysBesideALongName_withTheFollowToggleAndTheReplyTime() {
+        val longName = "N".repeat(50)
+        installKoin(
+            FakePostDetailFlow(
+                repliesOutcome =
+                    RepliesOutcome.Loaded(listOf(fakeReply(authorDisplayName = longName, authorIsPremium = true)), nextCursor = null),
+            ),
+            FakePostEditFlow(
+                refreshOutcome =
+                    PostRefreshOutcome.Loaded(
+                        content = CONTENT,
+                        editedAt = null,
+                        isAuthor = false,
+                        authorUserId = AUTHOR_UUID,
+                        followedByViewer = false,
+                    ),
+            ),
+        )
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                            Box(Modifier.width(320.dp)) {
+                                PostDetailScreen(route = route(authorDisplayName = longName, authorIsPremium = true), onBack = {})
+                            }
+                        }
+                    }
+                }
+            }
+            awaitFollowToggle()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_DETAIL_REPLY_PROFILE_TAG).fetchSemanticsNodes().isNotEmpty() }
+            val (header, reply) =
+                onAllNodesWithContentDescription("Akun Premium", useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .map { it.boundsInRoot }
+            val toggle = onNodeWithTag(POST_DETAIL_FOLLOW_TOGGLE_TAG).fetchSemanticsNode().boundsInRoot
+            val replyRow = onNodeWithTag(POST_DETAIL_REPLY_PROFILE_TAG).fetchSemanticsNode().boundsInRoot
+            assertEquals(16f, header.width / density.density, absoluteTolerance = 0.5f)
+            assertTrue(header.right <= toggle.left, "header badge $header ends before the toggle $toggle")
+            assertEquals(14f, reply.width / density.density, absoluteTolerance = 0.5f)
+            assertTrue(reply.right < replyRow.right, "reply badge $reply leaves room for the time in $replyRow")
         }
     }
 

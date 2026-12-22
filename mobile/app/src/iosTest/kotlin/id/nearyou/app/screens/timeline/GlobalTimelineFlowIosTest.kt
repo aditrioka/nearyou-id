@@ -1,6 +1,8 @@
 package id.nearyou.app.screens.timeline
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -52,6 +54,22 @@ class GlobalTimelineFlowIosTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(GLOBAL_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText("HALO_GLOBAL").assertExists()
             assertEquals(1, fake.loadInvocationCount, "load fires exactly once on entry")
+        }
+    }
+
+    @Test
+    fun premiumAuthorsCard_showsTheBadge() {
+        installKoin(
+            GlobalTimelineOutcome.Loaded(
+                listOf(fakeGlobalPost(id = "p1", content = "PREMIUM_GLOBAL", authorIsPremium = true), fakeGlobalPost(id = "p2")),
+                null,
+                null,
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { GlobalTimelineScreen() } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(GLOBAL_POST_CARD_TAG).fetchSemanticsNodes().size == 2 }
+            onAllNodesWithContentDescription("Akun Premium", useUnmergedTree = true).assertCountEquals(1)
         }
     }
 

@@ -3,6 +3,7 @@ package id.nearyou.app.screens.chat
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -95,6 +96,8 @@ class EmbeddedPostCardTest {
             onNodeWithText("18 mnt").assertExists()
             onNodeWithText("halo dunia ini postingan").assertExists()
             onNodeWithText("Jakarta").assertExists()
+            // content-author-premium: a shared post carries no Premium flag, so its card shows no badge.
+            onNodeWithContentDescription("Akun Premium").assertDoesNotExist()
             // Tapping a live card navigates (onTap fires).
             onNodeWithTag(EMBEDDED_POST_CARD_TAG).performClick()
             assertTrue(tapped, "tapping a live context card invokes onTap")

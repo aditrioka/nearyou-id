@@ -1,8 +1,14 @@
 package id.nearyou.app.ui.components
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -12,18 +18,23 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import id.nearyou.app.theme.NearYouTheme
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -34,6 +45,8 @@ import kotlin.time.Duration.Companion.seconds
 
 /** The compact relative age of the default [PostCardTest] post (18 min 30 s old). */
 private const val AGE = "18 mnt"
+
+private const val PREMIUM_BADGE = "Akun Premium"
 
 /**
  * Render coverage of the shared `ui/components` post card (`mobile-post-card` capability) — the
@@ -68,6 +81,7 @@ class PostCardTest {
         replyCount: Int = 4,
         imageUrl: String? = null,
         editedAt: String? = null,
+        authorIsPremium: Boolean = false,
     ) = PostCardModel(
         id = "p1",
         authorUsername = authorUsername,
@@ -80,6 +94,7 @@ class PostCardTest {
         replyCount = replyCount,
         imageUrl = imageUrl,
         editedAt = editedAt,
+        authorIsPremium = authorIsPremium,
     )
 
     /** Composes the card under [NearYouTheme] with recording-or-no-op callbacks. */
@@ -453,6 +468,63 @@ class PostCardTest {
             onNodeWithText(longName).assertIsDisplayed()
             // The handle ellipsizes (weight(fill = false)) instead of pushing the time label out.
             onNodeWithText(AGE).assertIsDisplayed()
+        }
+
+    // content-author-premium-badge: the shared badge sits right after the name, only for a Premium author.
+    @Test
+    fun premiumAuthorHasTheBadgeAfterTheName() =
+        runComposeUiTest {
+            setContent { Card(model = model(authorIsPremium = true)) }
+            val name = onNodeWithText("Raka Pratama", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val badge = onNodeWithContentDescription(PREMIUM_BADGE, useUnmergedTree = true).getUnclippedBoundsInRoot()
+            assertEquals(4f, (badge.left - name.right).value, absoluteTolerance = 1f)
+            assertTrue(badge.top < name.bottom && badge.bottom > name.top, "the badge is on the name line")
+        }
+
+    @Test
+    fun otherAuthorsHaveNoBadge() =
+        runComposeUiTest {
+            setContent { Card(model = model()) }
+            onNodeWithContentDescription(PREMIUM_BADGE, useUnmergedTree = true).assertDoesNotExist()
+        }
+
+    // TalkBack and VoiceOver join at most five text parts of one tappable element, so the decorative initials and the
+    // separator stay out and the age stays in.
+    @Test
+    fun screenReadersGetTheNameTheBadgeTheHandleAndTheAge() =
+        runComposeUiTest {
+            setContent { Card(model = model(authorIsPremium = true)) }
+            val parts =
+                onAllNodes(hasAnyAncestor(hasTestTag(POST_CARD_IDENTITY_TAG)), useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    // The unmerged tree still lists what a cleared node hides; a screen reader does not get it.
+                    .filter { node -> generateSequence(node.parent) { it.parent }.none { it.config.isClearingSemantics } }
+                    .mapNotNull { node ->
+                        node.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }
+                            ?: node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
+                    }
+            assertEquals(listOf("Raka Pratama", PREMIUM_BADGE, "@raka.jkt", AGE), parts)
+        }
+
+    // NATIVE graphics: real text widths, so the name does overflow and must give way.
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun longNameGivesWayToTheBadge() =
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                    Box(Modifier.width(320.dp)) {
+                        Card(
+                            model = model(authorDisplayName = "N".repeat(50), authorIsPremium = true),
+                            onReport = {},
+                        )
+                    }
+                }
+            }
+            val badge = onNodeWithContentDescription(PREMIUM_BADGE, useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val kebab = onNodeWithTag(POST_CARD_KEBAB_TAG, useUnmergedTree = true).getUnclippedBoundsInRoot()
+            assertEquals(16f, (badge.right - badge.left).value, absoluteTolerance = 0.5f)
+            assertTrue(badge.right <= kebab.left, "badge $badge must end before the menu $kebab")
         }
 
     @Test

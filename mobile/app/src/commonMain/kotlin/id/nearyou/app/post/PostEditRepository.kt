@@ -42,6 +42,7 @@ class PostEditRepository(
                     result.post.isAuthor,
                     result.post.authorUserId,
                     result.post.followedByViewer,
+                    result.post.authorIsPremium,
                 )
             // Graceful degradation: a non-200 OR transport failure both leave post-detail on its nav payload.
             SinglePostApiResult.Unavailable -> PostRefreshOutcome.Unavailable
