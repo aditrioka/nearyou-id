@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Auth to GCP
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           credentials_json: ${{ secrets.GCP_SA_KEY }}
 
@@ -49,7 +49,7 @@ jobs:
       # mirror listed first in settings.gradle.kts, not repo.maven.apache.org,
       # whose shared-egress HTTP 429s failed deploys before (#674).
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Resolve image tag
         run: |
