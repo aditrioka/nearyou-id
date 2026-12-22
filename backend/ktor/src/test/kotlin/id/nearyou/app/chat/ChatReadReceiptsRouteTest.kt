@@ -307,6 +307,18 @@ class ChatReadReceiptsRouteTest : StringSpec({
         }
     }
 
+    "A cursor exactly on an own message counts it as read" {
+        val f = firstScenario()
+        try {
+            h.setCursor(f.x, f.b, h.at(1)) // exactly M1's created_at
+            h.withChat {
+                with(h) { list(f.tokA, f.x)["partner_read_through"]!!.jsonPrimitive.content shouldBe h.at(1).toString() }
+            }
+        } finally {
+            h.cleanup(f.a, f.b)
+        }
+    }
+
     "The list carries the partner read-through when receipts apply" {
         val f = firstScenario()
         try {

@@ -226,6 +226,12 @@ class ReadReceiptsRoutesTest : StringSpec({
             withRoutes { client -> client.patchSwitch(jwt, """{"readReceipts": false}""").status shouldBe HttpStatusCode.OK }
             stored(caller) shouldBe false
             stored(other) shouldBe true
+            // A user id in the body is not read: a write that names the other user still lands on the caller only.
+            withRoutes { client ->
+                client.patchSwitch(jwt, """{"readReceipts": false, "userId": "$other", "user_id": "$other"}""").status shouldBe
+                    HttpStatusCode.OK
+            }
+            stored(other) shouldBe true
         } finally {
             cleanup(caller, other)
         }

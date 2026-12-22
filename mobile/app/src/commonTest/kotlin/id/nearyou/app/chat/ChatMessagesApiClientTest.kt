@@ -99,6 +99,12 @@ class ChatMessagesApiClientTest {
                     .getMessages("c1")
             assertTrue(absent is ChatMessagesApiResult.Success)
             assertNull(absent.body.partnerReadThrough)
+
+            // The repository hands the value on to the thread.
+            val http = client { respond(present, HttpStatusCode.OK, JSON_HEADERS) }
+            val loaded = ChatRepository(ChatMessagesApiClient(http), ConversationsApiClient(http)).loadHistory("c1", null)
+            assertTrue(loaded is ChatThreadOutcome.Loaded)
+            assertEquals(micros, loaded.partnerReadThrough)
         }
 
     @Test

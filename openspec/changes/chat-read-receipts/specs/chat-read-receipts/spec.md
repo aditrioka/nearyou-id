@@ -9,7 +9,7 @@ Flyway migration `V51__chat_read_receipts.sql` SHALL make three changes and noth
 
 It SHALL NOT backfill or rewrite any existing row: every existing user reads `TRUE` and every existing participant row reads `NULL`.
 
-`visible_users` SHALL be re-created with `CREATE OR REPLACE VIEW`. The rebuild SHALL list the view's existing columns one by one, in their existing order, and append `read_receipts_enabled` at the end. The `WHERE u.deleted_at IS NULL AND u.is_shadow_banned = FALSE` filter SHALL be unchanged. The migration SHALL NOT use `SELECT u.*`: that form would also append `users.banned_at` and `users.ban_origin`, which V42 keeps out of the view. If a database's view has a different column list, the `CREATE OR REPLACE` fails and the migration rolls back. It never silently produces a different view.
+`visible_users` SHALL be re-created with `CREATE OR REPLACE VIEW`. The rebuild SHALL list the view's existing columns one by one, in their existing order, and append `read_receipts_enabled` at the end. The `WHERE u.deleted_at IS NULL AND u.is_shadow_banned = FALSE` filter SHALL be unchanged. The migration SHALL NOT use `SELECT u.*`: that form would also append `users.banned_at` and `users.ban_origin`, which V42 keeps out of the view. If a database's view differs in the name, order or type of any listed column, the `CREATE OR REPLACE` fails and the migration rolls back. A view whose columns are a strict prefix of the list would be extended without an error, which is why its column list is compared on staging before V51 goes there (task 9.6).
 
 The migration SHALL be re-appliable: it uses `ADD COLUMN IF NOT EXISTS`, and re-creating the same view is a no-op.
 

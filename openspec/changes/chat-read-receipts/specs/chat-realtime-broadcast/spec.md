@@ -96,10 +96,10 @@ This is a paper-trail non-goal, not enforced by code. Reviewers of future PRs th
 
 `publishReadReceipt` SHALL follow the retry policy of § "4 total attempts (1 initial + 3 retries) with exponential backoff inside SupabaseBroadcastChatClient" and return `PublishResult` like `publish`.
 
-The mark-read handler SHALL call it after the commit, at most once per request, and SHALL treat the result as final. A `CancellationException` (the request coroutine was cancelled, typically because the client disconnected after the commit) SHALL be rethrown without the WARN line, as the send route does (§ "Coroutine cancellation behavior — client disconnect mid-publish"); the moved cursors stay committed. On a `Failure` return, or any other exception caught after the commit, it SHALL log one WARN line with exactly these fields:
+The mark-read handler SHALL call it after the commit, at most once per request, and SHALL treat the result as final. A `CancellationException` (the request coroutine was cancelled, typically because the client disconnected after the commit) SHALL be rethrown without the WARN line, as the send route does (§ "Broadcast failure does NOT roll back persisted INSERT", scenario "Coroutine cancellation behavior — client disconnect mid-publish"); the moved cursors stay committed. On a `Failure` return, or any other exception caught after the commit, it SHALL log one WARN line with exactly these fields:
 - `event = "chat_read_receipt_publish_failed"`;
 - `conversation_id`;
-- `error_class` (the fully-qualified class name).
+- `error_class` (the fully-qualified class name of a thrown exception, or the `Failure` reason).
 
 The response stays `204`. The call SHALL be wrapped in `withSpan("chat.realtime.publish", …)`, the same span name as the message publish, so the `observability-otel-foundation` rules for Realtime publish spans cover it. The span SHALL carry `supabase.realtime.channel` (the same value the message publish sets), `conversation_id` and `realtime.event = "read_receipt"`. On failure it SHALL end with status ERROR and record a span event whose `event` attribute is `chat_read_receipt_publish_failed`, with `error.type`, as the message publish does. It SHALL carry no user id, message content or cursor value.
 

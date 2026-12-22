@@ -266,6 +266,26 @@ class ChatThreadHeaderMenuTest {
         }
 
     @Test
+    fun aLoadInFlightDuringTheBlockDoesNotBringTheTicksBack() =
+        test {
+            val ticked = ChatThreadOutcome.Loaded(listOf(message(sender = VIEWER)), null, partnerReadThrough = "2026-06-01T10:00:00Z")
+            val flow = FakeChatFlow(historyOutcomes = listOf(ticked), partnerOutcomes = listOf(partner()))
+            val viewModel = vm(flow, FakeBlockSubmitter(BlockOutcome.Blocked))
+            advanceUntilIdle()
+            assertEquals(listOf(MSG), viewModel.rows.value.filter { it.isRead }.map { it.id })
+            val refresh = CompletableDeferred<Unit>()
+            flow.historyGate = refresh
+            viewModel.retry() // a pull-to-refresh whose answer was computed before the block
+
+            viewModel.onBlockConfirmed()
+            advanceUntilIdle()
+            refresh.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(emptyList(), viewModel.rows.value.filter { it.isRead }.map { it.id }, "the stale answer is ignored")
+            viewModel.tearDown()
+        }
+
+    @Test
     fun aReadAfterTheBlockNeverBringsTheCityBack() =
         test {
             val flow = FakeChatFlow(partnerOutcomes = listOf(partner(city = "Bandung")))

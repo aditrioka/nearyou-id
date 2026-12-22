@@ -143,7 +143,7 @@ Calls SHALL be conflated: while one is in flight, further triggers collapse into
 
 `ChatThreadViewModel` SHALL hold the partner read-through as an `Instant?`:
 - every first-page history load that yields `ChatThreadOutcome.Loaded` (the initial load, a resubscribe resync, a pull-to-refresh) SHALL set it from the response. An absent `partner_read_through` clears it to null, for example after a switch was turned off, unless a read-receipt event was applied after that load's request started; then the held value stays. A present value raises it to the later of the held value and the response. The server value never moves backwards, so a response that was in flight while a live event arrived cannot take back a newer tick;
-- a block from the thread menu that the server confirms (`BlockOutcome.Blocked`) SHALL clear it to null at once. The server shares no read state across a block, so the next load agrees;
+- a block from the thread menu that the server confirms (`BlockOutcome.Blocked`) SHALL clear it to null at once. The server shares no read state across a block, so every first-page load that starts after the block agrees. A first-page load that was already in flight when the block landed SHALL be treated as having no value;
 - an older-page load SHALL NOT change it.
 
 A pure function SHALL fold the value into the rows: `ChatMessageRow.isRead` is true only for a row that meets all of these:
@@ -192,6 +192,12 @@ A row with `isRead` SHALL draw `painterResource(Res.drawable.ic_done_all)` right
 - **GIVEN** a thread with ticked own messages
 - **WHEN** the viewer blocks the partner from the thread menu and the block succeeds
 - **THEN** no row shows a receipt icon, before any further history load
+
+#### Scenario: A load in flight during the block does not bring the ticks back
+
+- **GIVEN** a thread with ticked own messages and a pull-to-refresh in flight whose response carries `partner_read_through`
+- **WHEN** the viewer blocks the partner from the thread menu, the block succeeds, and then that refresh returns
+- **THEN** no row shows a receipt icon
 
 #### Scenario: An older page keeps the value
 

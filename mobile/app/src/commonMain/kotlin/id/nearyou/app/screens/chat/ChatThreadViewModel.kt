@@ -129,6 +129,9 @@ class ChatThreadViewModel(
     private var partnerReadThrough: Instant? = null
     private var receiptEvents = 0
 
+    // Counts confirmed menu blocks: a first-page load that was in flight when one landed carries a stale value.
+    private var blocksConfirmed = 0
+
     // The merged, day-marked rows ([markDayStarts]: the first loaded row's day chip waits until no older page remains).
     private val _rows = MutableStateFlow<List<ChatMessageRow>>(emptyList())
     val rows: StateFlow<List<ChatMessageRow>> = _rows.asStateFlow()
@@ -394,7 +397,7 @@ class ChatThreadViewModel(
                     _sendOutcome.value = SendOutcome.Blocked
                     _chrome.update { it.copy(header = it.header.copy(city = null), reportOnly = true) }
                     // The server shares no read state across a block, so the ticks go now, not at the next load.
-                    // ponytail: a first-page load already in flight may bring them back until the next load.
+                    blocksConfirmed++
                     partnerReadThrough = null
                     recompute()
                     readPartner()
@@ -488,6 +491,7 @@ class ChatThreadViewModel(
 
     private suspend fun resyncFirstPage(initial: Boolean) {
         val eventsAtStart = receiptEvents
+        val blocksAtStart = blocksConfirmed
         firstPageLoads++
         try {
             when (val outcome = flow.loadHistory(conversationId, cursor = null)) {
@@ -495,7 +499,9 @@ class ChatThreadViewModel(
                     mergeRest(outcome.messages.map { it.toChatMessage() })
                     // Set the older-page cursor only on the first successful load (resync must not rewind paging).
                     if (!olderCursorSet) setOlderCursor(outcome.nextCursor)
-                    applyServerReadThrough(outcome.partnerReadThrough?.let(Instant::parseOrNull), eventsAtStart)
+                    // A block that landed during this load makes its value stale: treat it as absent.
+                    val server = outcome.partnerReadThrough?.takeIf { blocksConfirmed == blocksAtStart }
+                    applyServerReadThrough(server?.let(Instant::parseOrNull), eventsAtStart)
                     _historyOutcome.value = outcome
                     recompute()
                     // This page (initial load, resubscribe resync, pull-to-refresh) is read once it is on screen.

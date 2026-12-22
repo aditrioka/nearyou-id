@@ -3,6 +3,7 @@ package id.nearyou.app.chat
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
+import id.nearyou.app.TestDb
 import id.nearyou.app.core.domain.chat.ReadReceiptBroadcast
 import io.kotest.assertions.withClue
 import io.kotest.core.annotation.Tags
@@ -20,8 +21,11 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.slf4j.LoggerFactory
+import java.sql.Connection
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import ch.qos.logback.classic.Logger as LogbackLogger
 
 /**
@@ -235,6 +239,55 @@ class ChatMarkReadReceiptTest : StringSpec({
         }
     }
 
+    "The publish check counts a message exactly on a cursor once" {
+        val f = publishScenario()
+        try {
+            h.dataSource.connection.use { conn ->
+                // M1 (t+1) exactly on the new cursor is newly read; exactly on the old cursor it was read before.
+                h.repository.partnerFacingValue(conn, f.x, f.a, h.at(0), h.at(1)) shouldBe h.at(1)
+                h.repository.partnerFacingValue(conn, f.x, f.a, h.at(1), h.at(2)) shouldBe null
+            }
+        } finally {
+            h.cleanup(f.a, f.b)
+        }
+    }
+
+    "Two concurrent marks publish once" {
+        val f = publishScenario()
+        // Own pool: the blocker, two marks and the wait query need four connections at once.
+        val pool = TestDb.runtimePool(maxPoolSize = 4)
+        val threads = Executors.newFixedThreadPool(2)
+        try {
+            val repository = ChatRepository(pool)
+            pool.connection.use { blocker ->
+                // Hold A's row so both marks start before either commits. Without the row lock in mark-read, both would
+                // read the same old cursor and both would publish.
+                blocker.autoCommit = false
+                blocker.prepareStatement(
+                    "SELECT 1 FROM conversation_participants WHERE conversation_id = ? AND user_id = ? FOR UPDATE",
+                ).use { ps ->
+                    ps.setObject(1, f.x)
+                    ps.setObject(2, f.a)
+                    ps.executeQuery().close()
+                }
+                val marks = List(2) { threads.submit<MarkReadResult?> { repository.markRead(f.x, f.a) } }
+                pool.connection.use { watcher ->
+                    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+                    while (lockWaiters(watcher) < 2) {
+                        check(System.nanoTime() < deadline) { "both marks never waited on the row" }
+                        Thread.sleep(20)
+                    }
+                }
+                blocker.commit()
+                marks.mapNotNull { it.get(10, TimeUnit.SECONDS)?.readThroughToPublish } shouldBe listOf(h.at(1))
+            }
+        } finally {
+            threads.shutdownNow()
+            pool.close()
+            h.cleanup(f.a, f.b)
+        }
+    }
+
     "The publish check refuses a blocked pair on its own" {
         for (aBlocksB in listOf(true, false)) {
             val f = publishScenario()
@@ -398,16 +451,18 @@ class ChatMarkReadReceiptTest : StringSpec({
                         }
                     })
                 val movedBefore = h.cursor(f.x, f.a)
+                var reachedAfter = false
                 runBlocking {
                     val marked = h.repository.markRead(f.x, f.a)!!
                     val job =
                         launch {
                             publishReadReceipt(realtime, ReadReceiptBroadcast(f.x, f.a, marked.readThroughToPublish!!))
+                            reachedAfter = true // only if the cancellation was swallowed
                         }
                     inFlight.await()
                     job.cancelAndJoin()
-                    job.isCancelled shouldBe true
                 }
+                reachedAfter shouldBe false
                 publishCancelled shouldBe true
                 h.cursor(f.x, f.a)!! shouldBeGreaterThan movedBefore!!
                 appender.receiptFailedLines().shouldBeEmpty()
@@ -463,3 +518,14 @@ class ChatMarkReadReceiptTest : StringSpec({
         }
     }
 })
+
+/** Sessions of this database waiting on a lock in a statement on `conversation_participants`. */
+private fun lockWaiters(conn: Connection): Int =
+    conn
+        .prepareStatement(
+            """
+            SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()
+               AND query ILIKE '%conversation_participants%'
+            """,
+        ).use { ps -> ps.executeQuery().use { rs -> if (rs.next()) rs.getInt(1) else 0 } }

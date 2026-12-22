@@ -74,4 +74,4 @@ Not in this change: the online dot, the Pesan bottom tab (next change), a "deliv
   - the mockup board (frame 5 tag; frame 16 draws the new row).
 - **Admin:** none. No operator view or action needs the switch or the receipt.
 - **Staging:** V51 reaches staging only with the operator's own yes. No branch deploy is planned.
-- **Base:** drafted on top of `chat-thread-header-menu` (PR #730), whose `mobile-chat` requirements the deltas build on. The branch is rebased onto `main` after #730 merges, and only then is the PR opened.
+- **Base:** builds on `chat-thread-header-menu` (PR #730, merged), whose `mobile-chat` requirements the deltas extend.

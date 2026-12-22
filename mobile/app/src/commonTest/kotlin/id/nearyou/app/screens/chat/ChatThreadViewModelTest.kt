@@ -952,6 +952,8 @@ class ChatThreadViewModelTest {
             flow.historyGate = gate
             viewModel.retry()
             sub.emit(receipt(OTHER, t1))
+            advanceUntilIdle()
+            assertEquals(listOf("m1"), viewModel.readIds(), "the event applied while the refresh is held")
             gate.complete(Unit)
             advanceUntilIdle()
             assertEquals(listOf("m1"), viewModel.readIds(), "the held T1 stays")
@@ -1026,6 +1028,7 @@ class ChatThreadViewModelTest {
             val sub = FakeChatRealtimeSubscriber()
             val viewModel = vm(FakeChatFlow(listOf(page(null))), sub)
             advanceUntilIdle()
+            assertTrue(sub.active, "the event reaches the ViewModel")
             sub.emit(receipt(VIEWER, t1))
             advanceUntilIdle()
             assertEquals(emptyList(), viewModel.readIds())
@@ -1044,6 +1047,7 @@ class ChatThreadViewModelTest {
                 }
             val viewModel = vm(FakeChatFlow(listOf(page(null))), sub, viewerIdProvider = gatedViewer)
             advanceUntilIdle()
+            assertTrue(sub.active, "the event reaches the ViewModel")
             sub.emit(receipt(OTHER, t3))
             advanceUntilIdle()
             viewerGate.complete(Unit)

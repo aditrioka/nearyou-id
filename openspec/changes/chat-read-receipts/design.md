@@ -167,7 +167,7 @@ The per-event decode and the merge are a pure function over the two raw payload 
 - A first-page load (initial, resync, pull-to-refresh) that has no value clears it to null, so a switch turned off clears the ticks. A load that has a value raises it to the later of the two values. The server value never moves backwards, so a refresh that was in flight while a live event arrived cannot take back a newer tick.
 - A `read_receipt` event raises it to the larger of the two values, and only when `readerId` is the other person. Your own event, and any event that arrives before the viewer id is known, are ignored. Its `read_through` refers to the other person's messages, so applying it to your own would tick the wrong bubbles.
 - A first-page load without a value does not clear a value that a live event set after that load's request started. Without this, a refresh answered just before the other person's first read would remove the tick that event had just shown.
-- A block from the thread menu clears it at once. The server shares nothing across a block, so the next load agrees.
+- A block from the thread menu clears it at once. The server shares nothing across a block, so every load that starts after it agrees; a load already in flight when it landed counts as having no value.
 - Older-page loads do not touch it.
 
 The value is folded into the rows (`ChatMessageRow.isRead`) by a pure function. So the pinned `combine(_historyOutcome, initialLoad, _rows)` signature of `mobile-chat` § "ChatThreadScreen renders the 1:1 thread" stays as it is.

@@ -2,6 +2,7 @@ package id.nearyou.app.screens.settings
 
 import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.readreceipts.ReadReceiptsRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -72,6 +73,30 @@ class SettingsReadReceiptsViewModelTest {
             vm.onReadReceiptsToggle(true)
             assertEquals(listOf(true), repository.sets)
             assertTrue(vm.readReceiptsChecked.value)
+        }
+
+    @Test
+    fun aSecondTapDuringTheWriteIsIgnored() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            val sets = mutableListOf<Boolean>()
+            val repository =
+                object : ReadReceiptsRepository {
+                    override suspend fun load(): Boolean = true
+
+                    override suspend fun set(value: Boolean): Boolean {
+                        sets += value
+                        gate.await()
+                        return true
+                    }
+                }
+            val vm = viewModel(repository)
+            vm.onReadReceiptsToggle(false)
+            vm.onReadReceiptsToggle(true)
+            vm.onReadReceiptsToggle(false)
+            assertEquals(listOf(false), sets, "one write while the first is in flight")
+            gate.complete(Unit)
+            assertFalse(vm.readReceiptsChecked.value)
         }
 
     @Test

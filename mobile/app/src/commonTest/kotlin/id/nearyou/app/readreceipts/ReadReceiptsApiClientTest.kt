@@ -13,6 +13,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -58,6 +59,7 @@ class ReadReceiptsApiClientTest {
         runTest {
             assertNull(ReadReceiptsApiClient(client { respond("", HttpStatusCode.InternalServerError) }).fetch())
             assertNull(ReadReceiptsApiClient(client { respond("""{"other":1}""", HttpStatusCode.OK, JSON_HEADERS) }).fetch())
+            assertNull(ReadReceiptsApiClient(client { throw IOException("offline") }).fetch(), "a transport failure")
         }
 
     @Test
@@ -85,5 +87,6 @@ class ReadReceiptsApiClientTest {
     fun setMapsANon200ToFalse() =
         runTest {
             assertFalse(ReadReceiptsApiClient(client { respond("", HttpStatusCode.InternalServerError) }).set(true))
+            assertFalse(ReadReceiptsApiClient(client { throw IOException("offline") }).set(true), "a transport failure")
         }
 }
