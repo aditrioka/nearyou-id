@@ -46,9 +46,10 @@ class JdbcPostsTimelineRepository(
         //   its own keyset predicate + ORDER BY + LIMIT so each stays independently
         //   index-serviceable (V4 partial indexes / posts_author_idx) with top-N early exit; the
         //   outer query merges <= 2 * limit rows. Keyset on (created_at, id).
-        // - ST_Distance computed in the outer SELECT from the display_location both arms project
-        //   (spatial fuzzing invariant: display_location only, never actual_location). It returns
-        //   meters; the route rounds them (effectiveDistanceMeters). No coordinates are selected.
+        // - Radius filter (WITHIN_RADIUS_SQL) and distance use the post's approximate position,
+        //   derived from the display_location both arms project (spatial fuzzing invariant:
+        //   display_location only, never actual_location). ST_Distance returns meters; the route
+        //   rounds them (effectiveDistanceMeters). No coordinates are selected.
         // - LEFT JOIN post_likes on (post_id, :viewer) projects `liked_by_viewer`. PK on
         //   post_likes keeps at most one row per page row — cardinality unchanged.
         // - LEFT JOIN LATERAL reply-counter projects `reply_count`. One row per outer row.
@@ -76,7 +77,7 @@ class JdbcPostsTimelineRepository(
                    p.author_username,
                    p.author_display_name,
                    p.content,
-                   ST_Distance(p.display_location, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography) AS distance_m,
+                   ST_Distance($APPROXIMATE_LOCATION_SQL, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography) AS distance_m,
                    p.city_name,
                    p.image_id,
                    p.author_hides_distance,
@@ -93,7 +94,7 @@ class JdbcPostsTimelineRepository(
                         FROM visible_posts p
                         JOIN users u ON u.id = p.author_id
                        WHERE p.author_id <> ?
-                         AND ST_DWithin(p.display_location, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?)
+                         AND $WITHIN_RADIUS_SQL
                          AND p.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
                          AND p.author_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = ?)
                          AND (
@@ -114,7 +115,7 @@ class JdbcPostsTimelineRepository(
                         JOIN users u ON u.id = p.author_id
                        WHERE p.author_id = ?
                          AND p.deleted_at IS NULL
-                         AND ST_DWithin(p.display_location, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?)
+                         AND $WITHIN_RADIUS_SQL
                          $cursorPredicate
                        ORDER BY p.created_at DESC, p.id DESC
                        LIMIT ?
@@ -133,15 +134,21 @@ class JdbcPostsTimelineRepository(
             """.trimIndent()
         dataSource.connection.use { conn ->
             conn.prepareStatement(sql).use { ps ->
+                ps.queryTimeout = QUERY_TIMEOUT_SECONDS
                 var i = 1
+
+                fun bindRadius() =
+                    repeat(2) {
+                        ps.setDouble(i++, viewerLng)
+                        ps.setDouble(i++, viewerLat)
+                        ps.setInt(i++, radiusMeters)
+                    }
                 // Outer ST_Distance — ST_MakePoint(lng, lat): order matters
                 ps.setDouble(i++, viewerLng)
                 ps.setDouble(i++, viewerLat)
                 // Visible arm
                 ps.setObject(i++, viewerId) // p.author_id <> ?
-                ps.setDouble(i++, viewerLng)
-                ps.setDouble(i++, viewerLat)
-                ps.setInt(i++, radiusMeters)
+                bindRadius()
                 ps.setObject(i++, viewerId) // blocker_id = ?
                 ps.setObject(i++, viewerId) // blocked_id = ?
                 ps.setObject(i++, viewerId) // follower_id = ?
@@ -152,9 +159,7 @@ class JdbcPostsTimelineRepository(
                 ps.setInt(i++, limit)
                 // Self arm
                 ps.setObject(i++, viewerId) // p.author_id = ?
-                ps.setDouble(i++, viewerLng)
-                ps.setDouble(i++, viewerLat)
-                ps.setInt(i++, radiusMeters)
+                bindRadius()
                 if (cursorCreatedAt != null && cursorPostId != null) {
                     ps.setTimestamp(i++, Timestamp.from(cursorCreatedAt))
                     ps.setObject(i++, cursorPostId)
@@ -189,3 +194,8 @@ class JdbcPostsTimelineRepository(
         }
     }
 }
+
+// The driver stops a slower query, which then fails like any other server error. The limit has to stay below the
+// database's log threshold for slow statements: those entries carry the bound values, and the caller's position is
+// request-only (docs/07 § Log settings for the Nearby request position).
+private const val QUERY_TIMEOUT_SECONDS = 5

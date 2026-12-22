@@ -2,11 +2,11 @@
 
 ## Purpose
 
-The distance-rendering capability defines the one rule for a post's distance: floor at 5km, and round to 1km above that. `DistanceRenderer.roundMeters(distanceMeters)` applies it to a fuzzed distance (already measured against `display_location`, never `actual_location`), and `DistanceRenderer.render(distanceMeters)` formats the result as the string shown next to nearby posts. Both live in `:shared:distance` `commonMain`, so the backend, which sends the rounded value, and the mobile clients, which show it, share one implementation.
+The distance-rendering capability defines the one rule for a post's distance: floor at 5km, and round to 1km above that. `DistanceRenderer.roundMeters(distanceMeters)` applies it to a fuzzed distance (measured to a position derived from `display_location`, never `actual_location`), and `DistanceRenderer.render(distanceMeters)` formats the result as the string shown next to nearby posts. Both live in `:shared:distance` `commonMain`, so the backend, which sends the rounded value, and the mobile clients, which show it, share one implementation.
 ## Requirements
 ### Requirement: DistanceRenderer.render lives in :shared:distance
 
-The `:shared:distance` module SHALL expose `DistanceRenderer.render(distanceMeters: Double): String` in `commonMain`. The input represents an already-fuzzed distance (measured against `display_location`, not `actual_location`); the function is the sole user-facing distance renderer for the product.
+The `:shared:distance` module SHALL expose `DistanceRenderer.render(distanceMeters: Double): String` in `commonMain`. The input represents an already-fuzzed distance (measured to a position derived from `display_location`, never `actual_location`); the function is the sole user-facing distance renderer for the product.
 
 #### Scenario: Function exists
 - **WHEN** importing `DistanceRenderer.render` from `:shared:distance` in backend code

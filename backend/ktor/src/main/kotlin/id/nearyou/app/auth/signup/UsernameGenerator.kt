@@ -113,7 +113,7 @@ class UsernameGenerator(
             NewUserRow(
                 id = baseRow.id,
                 username = username,
-                displayName = baseRow.displayNameOverride ?: username.take(50),
+                displayName = username.take(50),
                 dateOfBirth = baseRow.dateOfBirth,
                 googleIdHash = baseRow.googleIdHash,
                 appleIdHash = baseRow.appleIdHash,
@@ -154,6 +154,5 @@ class UsernameGenerator(
         val appleIdHash: String?,
         val inviteCodePrefix: String,
         val deviceFingerprintHash: String?,
-        val displayNameOverride: String? = null,
     )
 }

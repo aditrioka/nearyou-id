@@ -20,6 +20,9 @@ sealed interface ProfileEditOutcome {
     /** `400 content_moderated_profanity` — a keyword-moderation hit; nothing was written. */
     data object Moderated : ProfileEditOutcome
 
+    /** `400 display_name_reserved` — the name imitates the brand, our staff or the deleted-account label. */
+    data object NameReserved : ProfileEditOutcome
+
     /** Any other `400` (`content_empty` / `content_too_long` / `invalid_request`) or `413`. */
     data object Invalid : ProfileEditOutcome
 

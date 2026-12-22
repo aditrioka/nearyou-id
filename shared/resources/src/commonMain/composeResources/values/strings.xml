@@ -496,6 +496,7 @@
     <string name="profile_edit_bio_counter" formatted="true">%1$d/160</string>
     <string name="profile_edit_privacy_note">Lokasi tidak diatur di sini — selalu dari perangkat &amp; disamarkan</string>
     <string name="profile_edit_error_moderated">Konten ini mengandung kata yang tidak diperbolehkan. Silakan ubah dan coba lagi.</string>
+    <string name="profile_edit_error_name_reserved">Nama ini tidak bisa dipakai karena menyerupai tim NearYouID atau akun sistem. Coba nama lain.</string>
     <string name="profile_edit_error_invalid">Nama tampilan atau bio tidak valid. Periksa panjangnya, lalu coba lagi.</string>
     <string name="profile_edit_error_rate_limited">Terlalu banyak percobaan yang gagal. Coba lagi nanti.</string>
     <!-- mobile-chat-screen (mockup frames 2 + 5): 1:1 chat. chat_send_blocked is the docs-verbatim

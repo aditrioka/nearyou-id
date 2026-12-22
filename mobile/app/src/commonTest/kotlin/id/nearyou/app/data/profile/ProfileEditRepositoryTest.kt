@@ -86,6 +86,12 @@ class ProfileEditRepositoryTest {
                 },
             )
             assertEquals(
+                ProfileEditOutcome.NameReserved,
+                outcomeFor {
+                    respond("""{"error":{"code":"display_name_reserved"}}""", HttpStatusCode.BadRequest, JSON_HEADERS)
+                },
+            )
+            assertEquals(
                 ProfileEditOutcome.Invalid,
                 outcomeFor { respond("""{"error":{"code":"content_too_long"}}""", HttpStatusCode.BadRequest, JSON_HEADERS) },
             )
