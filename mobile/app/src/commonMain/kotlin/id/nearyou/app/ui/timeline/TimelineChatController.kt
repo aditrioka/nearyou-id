@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 data class PostChatTarget(
     val conversationId: String,
     val embed: PendingPostEmbed,
-    val authorIsPremium: Boolean = false,
+    val authorIsPremium: Boolean,
 )
 
 /** The one-shot result message of a card's send action (rendered as a snackbar by `TimelineActionsOverlay`). */
@@ -81,7 +81,7 @@ class TimelineChatController(
     fun actionFor(
         authorUserId: String,
         embed: PendingPostEmbed,
-        authorIsPremium: Boolean = false,
+        authorIsPremium: Boolean,
     ): (() -> Unit)? {
         val chat = chatFlow ?: return null
         return { open(chat, authorUserId, embed, authorIsPremium) }

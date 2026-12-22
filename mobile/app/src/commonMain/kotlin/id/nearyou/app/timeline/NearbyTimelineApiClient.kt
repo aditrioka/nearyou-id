@@ -39,6 +39,8 @@ data class NearbyPostDto(
     val authorUserId: String,
     val authorUsername: String,
     val authorDisplayName: String,
+    // content-author-premium: whether the author shows the Premium badge, BARE camelCase on the wire.
+    val authorIsPremium: Boolean = false,
     val content: String,
     // Nullable as of the hide-distance capability: the backend OMITS distanceM (explicitNulls=false)
     // when the symmetric hide rule suppresses it for this (author, viewer) pair. A non-null value is

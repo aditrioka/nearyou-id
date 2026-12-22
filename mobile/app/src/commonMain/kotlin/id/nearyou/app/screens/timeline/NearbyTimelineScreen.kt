@@ -674,6 +674,7 @@ private fun NearbyTimelinePost.toCardModel(): PostCardModel =
         id = id,
         authorUsername = authorUsername,
         authorDisplayName = authorDisplayName,
+        authorIsPremium = authorIsPremium,
         content = content,
         cityName = cityName,
         distanceM = distanceM,

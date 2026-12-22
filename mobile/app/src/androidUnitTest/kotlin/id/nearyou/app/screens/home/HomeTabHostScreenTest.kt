@@ -151,7 +151,7 @@ class HomeTabHostScreenTest {
 
     private fun installKoin(
         nearbyOutcome: NearbyTimelineOutcome =
-            NearbyTimelineOutcome.Loaded(listOf(fakeNearbyPost(content = "NEARBY_POST")), null, null),
+            NearbyTimelineOutcome.Loaded(listOf(fakeNearbyPost(content = "NEARBY_POST", authorIsPremium = true)), null, null),
         followingOutcome: FollowingTimelineOutcome =
             FollowingTimelineOutcome.Loaded(listOf(fakeFollowingPost(content = "FOLLOWING_POST")), null, null),
         globalOutcome: GlobalTimelineOutcome =
@@ -531,6 +531,7 @@ class HomeTabHostScreenTest {
             val top = backStack.last()
             assertTrue(top is PostDetailRoute, "tapping a Nearby card pushes PostDetailRoute (was: ${backStack.toList()})")
             assertEquals("NEARBY_POST", top.content)
+            assertEquals(true, top.authorIsPremium, "the badge rides the route")
             assertTrue(top.distanceM != null, "a Nearby-origin route carries the card's distance")
             // mobile-timeline-card-redesign — the route carries the author DISPLAY identity (and,
             // structurally, no lat/lng/UUID: PostDetailRoute declares no such properties).

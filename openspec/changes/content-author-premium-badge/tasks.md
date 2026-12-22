@@ -5,7 +5,7 @@
 - [x] P.1 Answer to the three questions in the PR body (badge rule, guest feed, name colour) before product code. Answered 2026-12-22 by the coordinating session: `premium_active` only, guest feed yes (as its own commit, so it can be taken out), plain name colour
 - [ ] P.2 A turn on the shared Mac for the Android emulator and the iOS simulator
 - [x] P.3 Staging: a branch deploy and smoke before archive (docs/11 § 5 DoD #4), or word that the check after the merge is enough. Answered 2026-12-22 by the coordinating session: no branch deploy, it checks staging after the merge
-- [ ] P.4 PR #737 merged before the Nearby screen, state and ViewModel are edited (3.3, 3.9)
+- [x] P.4 PR #737 merged before the Nearby screen, state and ViewModel are edited (3.3, 3.9)
 
 **Cross-layer cohesion (docs/12)**: backend wires and every mobile surface that shows them ship together. Read paths: design D5. Admin: not applicable. No layer is deferred.
 
@@ -34,19 +34,19 @@
 
 - [x] 3.1 `PostIdentity.kt`: the name line (name + badge) as one small composable; `PostIdentityText(authorIsPremium = false)`; the avatar initials (post card, search card) and the `·` leave the accessibility tree
 - [x] 3.2 `PostCardModel.authorIsPremium`; `PostCard` and `SearchResultCard` pass it
-- [ ] 3.3 Timeline DTOs, display models and `toCardModel()` for Following, Global and Nearby; `NearbyTimelinePost.toTarget()` in `HomeScreen.kt`, and then no default on `PostDetailTarget.authorIsPremium` (Nearby after #737)
+- [x] 3.3 Timeline DTOs, display models and `toCardModel()` for Following, Global and Nearby; `NearbyTimelinePost.toTarget()` in `HomeScreen.kt`, and then no default on `PostDetailTarget.authorIsPremium` (Nearby after #737)
 - [x] 3.4 Guest DTO and mapping; search DTO, model and fallback target
 - [x] 3.5 `PostDetailTarget`, its mappers, `PostTargetResolution`, `SinglePostFullDto`, `PostDetailRoute.authorIsPremium`
 - [x] 3.6 Freshness read: `SinglePostDto.authorIsPremium: Boolean? = null`, `PostRefreshOutcome.Loaded`, ViewModel state seeded from the route, `PostHeader` badge
 - [x] 3.7 Reply DTO, `ReplyUi`, `ReplyRow` badge (14 dp)
 - [x] 3.8 `UserRow`: the name yields to the badge (found while reading the code)
-- [ ] 3.9 `TimelineChatController.actionFor` + `PostChatTarget` + `toRoute()`; the four hosts pass the flag (Nearby after #737)
+- [x] 3.9 `TimelineChatController.actionFor` + `PostChatTarget` + `toRoute()`; the four hosts pass the flag (Nearby after #737)
 
 ## 4. Mobile tests
 
 - [x] 4.1 `PostCardTest`: badge shown right of the name, absent when false, kept at 320 dp and font scale 2 with a 50-character name; the identity header reads name, badge, handle, age
-- [ ] 4.2 DTO tests for Nearby, Following, Global, guest, search, replies and single post: key true, key false, key missing; the camelCase key does not bind on search
-- [ ] 4.3 Screen tests for Nearby, Following, Global, the profile tab, guest home and search: only the Premium author's card has the badge
+- [x] 4.2 DTO tests for Nearby, Following, Global, guest, search, replies and single post: key true, key false, key missing; the camelCase key does not bind on search
+- [x] 4.3 Screen tests for Nearby, Following, Global, the profile tab, guest home and search: only the Premium author's card has the badge
 - [x] 4.4 `PostDetailViewModelTest` + `PostDetailScreenTest` (and the two `frame7Deferrals_*` guards, which now guard only the reply like): first paint from the route, the freshness read adds and removes it, a failed or older read keeps it, the long-name header with the follow toggle, reply rows, the viewer's new reply
 - [x] 4.5 `NavKeySerializationTest`: round trip with the flag, and a payload without it
 - [x] 4.6 Search tap: the flag survives the resolved and the unavailable path; notification target carries it

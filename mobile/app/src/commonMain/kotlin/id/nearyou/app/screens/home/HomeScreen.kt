@@ -242,7 +242,7 @@ data class PostDetailTarget(
     val authorUsername: String,
     val authorDisplayName: String,
     // content-author-premium: whether the author shows the Premium badge.
-    val authorIsPremium: Boolean = false,
+    val authorIsPremium: Boolean,
     // image-attached-posts: the post's public image URL, carried into PostDetailRoute so detail renders
     // the image with no by-id re-fetch (null = text-only). Timeline cards pass the card's URL; the
     // by-id lookups (a notification deep-link #388, a search-result tap) pass the single-post-read's
@@ -283,6 +283,7 @@ private fun NearbyTimelinePost.toTarget(): PostDetailTarget =
         replyCount = replyCount,
         authorUsername = authorUsername,
         authorDisplayName = authorDisplayName,
+        authorIsPremium = authorIsPremium,
         imageUrl = imageUrl,
     )
 

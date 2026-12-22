@@ -115,6 +115,20 @@ class NearbyTimelineApiClientTest {
             assertNull(assertIsSuccess(plainApi.fetchNearby(-6.2, 106.8, 20000, "s")).posts.single().editedAt)
         }
 
+    // content-author-premium-badge: true and false decode; an older backend without the key means no badge.
+    @Test
+    fun `authorIsPremium decodes and is false when absent`() =
+        runTest {
+            suspend fun flag(extra: String): Boolean {
+                val body = MIXED_CASE_BODY.replace(""""reply_count":3}""", """"reply_count":3$extra}""")
+                val api = NearbyTimelineApiClient(client { respond(body, HttpStatusCode.OK, JSON_HEADERS) })
+                return assertIsSuccess(api.fetchNearby(-6.2, 106.8, 20000, "s")).posts.single().authorIsPremium
+            }
+            assertEquals(true, flag(""","authorIsPremium":true"""))
+            assertEquals(false, flag(""","authorIsPremium":false"""))
+            assertEquals(false, flag(""))
+        }
+
     @Test
     fun `full post shape parses against the shipped mixed-case wire`() =
         runTest {

@@ -93,6 +93,7 @@ fun fakeNearbyPost(
     likedByViewer: Boolean = false,
     replyCount: Int = 2,
     editedAt: String? = null,
+    authorIsPremium: Boolean = false,
 ): NearbyPostDto =
     NearbyPostDto(
         id = id,
@@ -106,4 +107,5 @@ fun fakeNearbyPost(
         likedByViewer = likedByViewer,
         replyCount = replyCount,
         editedAt = editedAt,
+        authorIsPremium = authorIsPremium,
     )
