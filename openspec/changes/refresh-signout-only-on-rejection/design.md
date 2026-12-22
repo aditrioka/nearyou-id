@@ -20,7 +20,6 @@ What those answers look like:
 - Keep the `429`, `5xx` and in-transit behavior exactly as it is.
 
 **Non-Goals:**
-- The `401` on a request retried after a *successful* refresh (#595) stays terminal whatever its body is. Our server has just answered the refresh through the same proxies, so a `401` right after it comes from our server too.
 - A server-side grace for a refresh whose answer was lost twice (#676).
 - A new message for this state. A failed refresh already surfaces as the screen's network error with its retry.
 
@@ -28,7 +27,9 @@ What those answers look like:
 
 ### D1: A refusal is `401`/`403` plus our error body
 
-`TokenRefresher` treats an answer as our server's refusal when the status is `401` or `403` and the body decodes to the existing `BackendErrorBody` with a non-null `error` (whose `code` is a JSON string). Everything else is not a refusal.
+`TokenRefresher` treats an answer as our server's refusal when the status is `401` or `403` and the body decodes to the existing `BackendErrorBody` with an `error.code` that is a non-empty JSON string. Everything else is not a refusal.
+
+The code is read by decoding into `ErrorEnvelope(val code: String)` with the shared client's strict JSON. It is never read through a call that turns a number into text (such as `jsonPrimitive.content`), because Google's front end answers `{"error":{"code":403,"message":"…"}}`. A test uses exactly that body.
 
 The status says "refused"; the body says "by our server". Neither is enough alone: a proxy can send `401`/`403`, and our server also uses the body for errors that say nothing about the session (`invalid_request`).
 
@@ -50,23 +51,56 @@ The status says "refused"; the body says "by our server". Neither is enough alon
 | `404`/`405` with an empty body | our server without the route (a bad deploy) | No | retry once, then throw |
 | `500 internal_error`, any other `5xx` | our server or a proxy | No (unchanged) | retry once, then throw |
 | `429 rate_limited`, or any `429` | our server or Cloudflare | No (unchanged) | throw, no retry |
-| `401`/`403` with an empty body, HTML, JSON without `error`, or a non-string `code` | not our server | No | retry once, then throw |
+| `401`/`403` with an empty body, HTML, JSON without `error.code`, or a `code` that is a number or an empty string | not our server | No | retry once, then throw |
 | Any other `4xx`, or a `3xx` | not our server | No | retry once, then throw |
 | No answer (timeout, connection lost) | – | No (unchanged) | retry once, then throw |
-| `2xx` with an unreadable body | not our server | No (unchanged) | throw, no retry |
+| `2xx` whose body is not a token pair | not our server | No (unchanged) | retry once, then throw (today: throw without a retry) |
 | No refresh token stored | – | **Yes** (unchanged) | sign-in, no `POST` |
 
-**Nobody is stuck with a dead token.** A token is dead when it is unknown, revoked, expired, replayed, or belongs to a deleted or banned account. For each of those our server answers one of the first four rows, as soon as one refresh reaches it. The refresh is tried again on every request that gets a `401` and on every app resume inside the expiry window, so the user leaves the network error at the first refresh that reaches our server: signed in again if the session is alive, at sign-in if it is dead. While nothing reaches our server, sign-in would not work either.
+And the `401` on a request that is retried after a *successful* refresh (D4):
 
-**`invalid_request` keeps the session.** The server did not look at the token, so this is not a rejection of the session. The app always sends the same well-formed body, so this answer means a server bug or an incompatible server. Keeping the session lets every user recover once the server is fixed; ending it would sign everyone out at once. The user can still sign out by hand: logout wipes the device even when the server call fails.
+| Answer to the retried request | Ends the session? | Then |
+|---|---|---|
+| `401` with our body | **Yes** (unchanged, #595) | sign-in |
+| `401` without our body | No | the request fails as a network error |
+
+**Nobody is stuck with a dead token.** A token is dead when it is unknown, revoked, expired, replayed, or belongs to a deleted or banned account. For each of those our server answers one of the first four rows, as soon as one refresh reaches it. The refresh is tried again on every request that gets a `401` and on every app resume inside the expiry window, so the user leaves the network error at the first refresh that reaches our server: signed in again if the session is alive, at sign-in if it is dead.
+
+In three cases our server can be reachable and still never judge the token: the route is missing (`404`), the server cannot read the request (`400`), or a proxy rule blocks only the refresh path. Then a dead token shows a network error until the cause is fixed, or until the user taps "Keluar" and signs in again. Logout wipes the device even when the server call fails, so it is always a way out. All three are faults on our side, and the `auth-session` spec now forbids them.
+
+**`invalid_request` keeps the session.** The server did not look at the token, so this is not a rejection of the session. The app always sends the same well-formed body, so this answer means a server bug or an incompatible server. Keeping the session lets every user recover once the server is fixed; ending it would sign everyone out at once.
 
 ### D3: Every non-refusal takes the existing `5xx` path
 
-`postRefresh` already turns a `5xx` into an `IOException`, and `performRefresh` retries that once. The condition widens from "`5xx`" to "not a success, not a `429`, not a refusal". There is no new outcome type, no new retry and no change to the single-flight: followers get the leader's exception, as they do for a `5xx`.
+`postRefresh` already turns a `5xx` into an `IOException`, and `performRefresh` retries that once. `postRefresh` now returns only a decoded token pair or "refused"; a `429` throws as today, and everything else is an `IOException`. There is no new outcome type, no new retry and no change to the single-flight: followers get the leader's exception, as they do for a `5xx`.
+
+A `2xx` that is not a token pair joins the retried failures, because a proxy page in place of our `200` also means that the token was rotated and the answer lost.
+
+The `IOException` carries only the HTTP status. A decoding error is not its cause, because kotlinx quotes the body in the message, and a refresh body holds tokens.
 
 The immediate retry is also right for these answers, for #673's reason. A proxy may block the *answer* after our server has rotated the token; a retry inside the server's 30 s overlap still gets a new pair, and a later one would be reuse.
 
 *Alternative: throw without a retry, like `429`.* Rejected: it adds a second kind of transient failure and gives up the overlap window.
+
+### D4: The `401` after a successful refresh follows the same rule
+
+The shared client's guard (#595) ends the session when a request still gets `401` with a token that was just refreshed. Today it looks at the status only. A proxy rule can match the request's path and not the refresh path: proxy `401`, refresh `200`, proxy `401`, signed out. That breaks the decided rule, so the guard uses the same test as D1.
+
+Without our body, the guard throws an `IOException` instead of returning the `401`. Every repository maps a returned `401` to its "session expired" placeholder, and without an invalidation nothing would move the user off it (the #595 bug). As an exception it becomes the normal network error with a retry.
+
+Every `401` that our server sends to a bearer token carries the body: all three auth providers answer through `respondAuthChallenge`.
+
+*Alternative: leave the guard alone.* Rejected: it would be the one exception to the decided rule, for the price of one condition.
+
+### D5: No tight retry
+
+This change adds no loop. The bounds are the ones a `5xx` has today:
+- One refresh round sends at most two `POST`s.
+- A failing `GET` runs three times with exponential delay (`HttpRequestRetry`), so at most three rounds; other methods run once.
+- Parallel requests do not share a *failed* round: Ktor's bearer plugin queues them, and each waiting request then starts its own. A screen with N parallel `GET`s sends at most 6 × N `POST`s, then stops until the user acts or the app resumes.
+- The only screen that keeps trying by itself is an open chat, every 3 s (`ChatThreadViewModel`), as for any other network failure.
+
+If these `POST`s reach our server, its per-minute limit answers `429`, which keeps the session.
 
 ## Standards conformance
 
@@ -75,9 +109,10 @@ Builds on docs/11 §2.6 (one shared `HttpClient`, single-flight refresh, session
 ## Risks / Trade-offs
 
 - **A future backend change refuses the refresh without the error body, and the app no longer signs out.** → The `auth-session` requirement forbids it, and `SignInFlowTest` checks status, content type and body for each code.
-- **A future backend change uses `401`/`403` on this route for something that is not a refusal, and users are signed out.** → Same requirement, same test.
-- **A permanent block in front of the refresh route (a wrong Cloudflare rule) shows as a network error, not as a sign-out.** → Intended: signing out would not help, because sign-in goes through the same proxy. Logout still works on the device.
-- **More refresh calls while the problem lasts.** A failing `GET` runs three times (`HttpRequestRetry`), each with one refresh round of at most two `POST`s, as for a `5xx` today. → The single-flight shares a round between requests; if they reach our server, its per-minute limit answers `429`, which keeps the session.
+- **A future backend change uses `401`/`403` on this route for something that is not a refusal, and every installed app signs out.** → No test can catch a code that does not exist yet. The requirement forbids it, and a comment on the refresh handler says so where the change would be made.
+- **A Cloudflare rule rewrites our `401`/`403` answers, so a dead session never ends, or answers with our body shape, so everyone is signed out.** → The `auth-session` requirement and docs/07 forbid both.
+- **A block in front of the refresh route shows as a network error, not as a sign-out.** → Intended. Logout still works on the device.
+- **Reuse detection can come later in one more case.** If the first `POST` rotates the token and its answer is lost, and the retry is blocked by a proxy, the old token is kept and replayed later. The server then sees reuse: it revokes the token family and logs a false `security.token_reuse_detected`. Today the user is signed out at once instead. → The user ends at sign-in either way. This is the known limit of #676, now reachable through a proxy `4xx` as well as a `5xx`.
 
 ## Migration Plan
 
@@ -85,4 +120,4 @@ App-only behavior; ships with the next build. Older builds keep the old behavior
 
 ## Open Questions
 
-None blocking. The two judgement calls (an unknown code on `401`/`403` ends the session; `invalid_request` keeps it) were sent to the coordinating session on 2026-12-22 with these recommendations.
+None. The coordinating session agreed on 2026-12-22 that an unknown code on `401`/`403` ends the session, that `invalid_request` keeps it, and that `error.code` must be a non-empty string. D4 applies the operator's rule as decided and is reported to it with the proposal review.

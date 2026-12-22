@@ -7,12 +7,12 @@ The mobile app SHALL construct a single `HttpClient` in `:mobile:app` commonMain
 - The platform engine (`OkHttp` engine in `androidMain`, `Darwin` engine in `iosMain`).
 - `ContentNegotiation` plugin with `Json { ignoreUnknownKeys = true }`.
 - `DefaultRequest` plugin setting `url(apiBaseUrl)` from the `expect val apiBaseUrl: String` per Requirement: Environment-aware API base URL.
-- `Auth` plugin with a `bearer { ... }` provider whose `loadTokens { ... }` reads from `SecureTokenStore` and whose `refreshTokens { ... }` invokes `POST /api/v1/auth/refresh` to obtain a new `BearerTokens(accessToken, refreshToken)` pair from the backend, through `TokenRefresher`'s single-flight. Only our own server's refusal ends the session (#677). A refusal is a `401` or `403` whose body is the server's JSON error body with a string `error.code`: today `refresh_token_invalid`, `token_reuse_detected`, `token_revoked` or `account_banned`, and also a code this app version does not know. A refusal, or a missing stored refresh token, invalidates the session, and then `refreshTokens` MUST return `null` so the Ktor `Auth` plugin surfaces a terminal `401` to the caller. A `429` throws without a retry and keeps the stored `TokenPair`. Every other failure SHALL be retried once, immediately, with the same refresh token: a failure in transit (an I/O failure, including the request timeout), a `5xx`, a `3xx`, any other `4xx` (`400 invalid_request` included), and a `401` or `403` without that error body (an empty body, HTML, JSON without `error`, or a `code` that is not a string), which comes from a proxy in front of our server. The retry is immediate because the server may already have rotated the token (#673): it accepts that replay only inside its 30 s overlap window, while a later replay is reuse detection, which revokes the whole token family. If the retry also fails that way, the refresh throws and the stored `TokenPair` is kept, so a later request or app resume refreshes again.
+- `Auth` plugin with a `bearer { ... }` provider whose `loadTokens { ... }` reads from `SecureTokenStore` and whose `refreshTokens { ... }` invokes `POST /api/v1/auth/refresh` to obtain a new `BearerTokens(accessToken, refreshToken)` pair from the backend, through `TokenRefresher`'s single-flight. Only our own server's refusal ends the session (#677). A refusal is a `401` or `403` whose body is the server's JSON error body with an `error.code` that is a non-empty JSON string (a number is never read as text): today `refresh_token_invalid`, `token_reuse_detected`, `token_revoked` or `account_banned`, and also a code this app version does not know. Where another capability says that the refresh answers `401` (a terminal `401`), it means this refusal. A refusal, or a missing stored refresh token, invalidates the session, and then `refreshTokens` MUST return `null` so the Ktor `Auth` plugin surfaces a terminal `401` to the caller. A `429` throws without a retry and keeps the stored `TokenPair`. Every other failure SHALL be retried once, immediately, with the same refresh token: a failure in transit (an I/O failure, including the request timeout), a `5xx`, a `3xx`, any other `4xx` (`400 invalid_request` included), and a `401` or `403` without that error body (an empty body, HTML, JSON without `error.code`, or a `code` that is not a non-empty string), which comes from a proxy in front of our server; and a `2xx` whose body is not a token pair. The retry is immediate because the server may already have rotated the token (#673): it accepts that replay only inside its 30 s overlap window, while a later replay is reuse detection, which revokes the whole token family. If the retry also fails that way, the refresh throws and the stored `TokenPair` is kept, so a later request or app resume refreshes again. The thrown failure SHALL carry the HTTP status only, never the response body or a decoding error that quotes it.
 - `Logging` plugin — debug-build-gated (never installed in production builds) with `LogLevel.HEADERS` (NEVER `LogLevel.ALL`, which would log request bodies including the raw refresh-token body of `POST /api/v1/auth/refresh`) AND mandatory `sanitizeHeader { it.equals(HttpHeaders.Authorization, ignoreCase = true) }` per Decision 4. If the build is a release build, the Logging plugin is NOT installed at all (the spec scenario asserts behavior conditional on the plugin being installed).
 
 The Ktor `Auth { bearer { ... } }` plugin's built-in request-queuing-during-refresh behavior is the canonical mechanism — handlers MUST NOT reimplement custom 401-retry logic.
 
-A `401` on the plugin's retry of a request (the retry carries the just-refreshed access token, so the refresh succeeded but the server still rejects the new token — e.g. the user was deleted or `token_version` was bumped between the refresh and the retry) is ALSO terminal. The shared `HttpClient` SHALL then invalidate the session through the same `SessionInvalidator.invalidate()` path a failed refresh takes: the whole `TokenPair` is cleared, the crash-reporter user is cleared, and the re-route signal fires (so `SessionExpiryEffect` captures the return destination, shows the session-expired notice and unbinds the billing identity). This rule SHALL live once, in the shared client (a client plugin wrapping the `Auth` plugin's send), so it covers every caller; it SHALL go through `TokenRefresher`'s single-flight (`invalidateRejected(accessToken)`), which waits for an in-flight refresh and invalidates only if the token store still holds the rejected access token. Concurrent rejected retries therefore invalidate exactly once, and a rejected retry for an access token that a newer refresh or sign-in has already superseded never ends the newer session. A `401` that the plugin returns without a retry (a failed refresh, already invalidated by `TokenRefresher`; or a request that carried no access token) is not re-invalidated by this rule. Repositories and screens MUST NOT call `SessionInvalidator.invalidate()` on a `401` themselves; they only map the terminal `401` to their session-redirect state.
+A `401` on the plugin's retry of a request (the retry carries the just-refreshed access token, so the refresh succeeded but the server still rejects the new token — e.g. the user was deleted or `token_version` was bumped between the refresh and the retry) is ALSO terminal when it carries the server's error body, by the same test as a refused refresh. Without that body it comes from a proxy: the shared `HttpClient` SHALL then keep the session and fail the request with an I/O failure, and SHALL NOT hand the caller the `401`, which repositories read as a terminal one (#677). On a terminal one, the shared `HttpClient` SHALL invalidate the session through the same `SessionInvalidator.invalidate()` path a failed refresh takes: the whole `TokenPair` is cleared, the crash-reporter user is cleared, and the re-route signal fires (so `SessionExpiryEffect` captures the return destination, shows the session-expired notice and unbinds the billing identity). This rule SHALL live once, in the shared client (a client plugin wrapping the `Auth` plugin's send), so it covers every caller; it SHALL go through `TokenRefresher`'s single-flight (`invalidateRejected(accessToken)`), which waits for an in-flight refresh and invalidates only if the token store still holds the rejected access token. Concurrent rejected retries therefore invalidate exactly once, and a rejected retry for an access token that a newer refresh or sign-in has already superseded never ends the newer session. A `401` that the plugin returns without a retry (a failed refresh, already invalidated by `TokenRefresher`; or a request that carried no access token) is not re-invalidated by this rule. Repositories and screens MUST NOT call `SessionInvalidator.invalidate()` on a `401` themselves; they only map the terminal `401` to their session-redirect state.
 
 #### Scenario: HttpClient is constructed in commonMain Koin module
 
@@ -75,13 +75,13 @@ A `401` on the plugin's retry of a request (the retry carries the just-refreshed
 #### Scenario: An answer that is not our server's refusal keeps the session
 
 - **GIVEN** `SecureTokenStore` contains `TokenPair("at-stale", "rt-Y", <past-epoch>)`
-- **WHEN** a refresh runs and every `POST /api/v1/auth/refresh` answers with one of: a `403` or `401` with an HTML body; a `401` with an empty body; a `403` whose JSON has no `error` object (Cloudflare's format) or a numeric `error.code` (Google's format); a `404`; a `408`; a `302`; `400 invalid_request` with the server's error body
+- **WHEN** a refresh runs and every `POST /api/v1/auth/refresh` answers with one of: a `403` or `401` with an HTML body; a `401` with an empty body; a `403` whose JSON has no `error` object (Cloudflare's format); a `403` with exactly `{"error":{"code":403,"message":"..."}}` (Google's format, a numeric code); a `401` whose `error.code` is an empty string; a `404`; a `408`; a `302`; `400 invalid_request` with the server's error body; a `200` with an HTML body
 - **THEN** exactly two `POST /api/v1/auth/refresh` calls are observed (one retry, no retry loop) AND the refresh throws an I/O failure AND the store still holds `TokenPair("at-stale", "rt-Y", <past-epoch>)` AND `SessionInvalidator.invalidate()` is not called
 
-#### Scenario: Every single-flight caller keeps the session on a proxy's 403
+#### Scenario: Every caller of one refresh keeps the session on a proxy's 403
 
 - **GIVEN** `SecureTokenStore` contains a `TokenPair` AND every `POST /api/v1/auth/refresh` answers `403` with an HTML body
-- **WHEN** two callers refresh at the same time
+- **WHEN** two callers of `TokenRefresher.refresh` overlap
 - **THEN** both observe the same failure AND exactly two `POST /api/v1/auth/refresh` calls are observed in all AND the store still holds the pair
 
 #### Scenario: The app recovers after a proxy's 403 on the refresh
@@ -89,6 +89,18 @@ A `401` on the plugin's retry of a request (the retry carries the just-refreshed
 - **GIVEN** `SecureTokenStore` contains `TokenPair("at-stale", "rt-Y", <past-epoch>)`, every request carrying `at-stale` gets `401`, and `POST /api/v1/auth/refresh` first answers `403` with an HTML body, later `200` with a fresh pair
 - **WHEN** a request is issued through the shared `HttpClient` while the `403` lasts, and the same request is issued again after it stops
 - **THEN** the first request fails as a network error and the session is kept AND the second request refreshes with `rt-Y` and gets its `200`
+
+#### Scenario: A proxy's 401 on the retry after a successful refresh keeps the session
+
+- **GIVEN** `SecureTokenStore` contains `TokenPair("at-stale", "rt-Y", <past-epoch>)` AND the MockEngine responds 401 to every `GET /api/v1/posts`, with an HTML body once the request carries a refreshed token, AND responds 200 with a fresh pair to `POST /api/v1/auth/refresh`
+- **WHEN** the request is issued via the shared `HttpClient`
+- **THEN** the request fails with an I/O failure (never a `401` handed to the caller) AND `SessionInvalidator.invalidate()` is not called AND the store holds the refreshed pair
+
+#### Scenario: Logout works while the refresh keeps failing
+
+- **GIVEN** `SecureTokenStore` contains a `TokenPair` whose access token gets `401`, AND every `POST /api/v1/auth/refresh` answers `403` with an HTML body
+- **WHEN** the user confirms "Keluar" in the settings
+- **THEN** the token store is cleared and the logged-out state is raised, although the server's logout call never succeeded
 
 #### Scenario: Concurrent 401s during in-flight refresh queue and retry once
 
@@ -98,13 +110,13 @@ A `401` on the plugin's retry of a request (the retry carries the just-refreshed
 
 #### Scenario: A 401 on the retry after a successful refresh invalidates the session
 
-- **GIVEN** `SecureTokenStore` contains `TokenPair("at-stale", "rt-Y", <past-epoch>)` AND the MockEngine responds 401 to `GET /api/v1/posts` carrying `at-stale`, responds 200 to `POST /api/v1/auth/refresh` with `TokenPair("at-new", "rt-new", …)`, AND responds 401 again to the retried `GET /api/v1/posts` carrying `at-new`
+- **GIVEN** `SecureTokenStore` contains `TokenPair("at-stale", "rt-Y", <past-epoch>)` AND the MockEngine responds 401 to `GET /api/v1/posts` carrying `at-stale`, responds 200 to `POST /api/v1/auth/refresh` with `TokenPair("at-new", "rt-new", …)`, AND responds 401 with the server's error body to the retried `GET /api/v1/posts` carrying `at-new`
 - **WHEN** the request is issued via the shared `HttpClient`
 - **THEN** the caller receives the terminal 401 AND `SessionInvalidator.invalidate()` runs exactly once: the token store is cleared (both tokens and the expiry) AND exactly one re-route signal is emitted on `sessionExpired`
 
 #### Scenario: Concurrent requests rejected after one successful refresh invalidate the session once
 
-- **GIVEN** `SecureTokenStore` contains `TokenPair("at-stale", "rt-Y", <past-epoch>)`; three concurrent requests are in flight; the MockEngine responds 401 to every request on its first attempt, 200 to `POST /api/v1/auth/refresh`, AND 401 to every retry carrying the fresh access token
+- **GIVEN** `SecureTokenStore` contains `TokenPair("at-stale", "rt-Y", <past-epoch>)`; three concurrent requests are in flight; the MockEngine responds 401 to every request on its first attempt, 200 to `POST /api/v1/auth/refresh`, AND 401 with the server's error body to every retry carrying the fresh access token
 - **WHEN** the three requests are issued in parallel via the `HttpClient`
 - **THEN** exactly ONE `POST /api/v1/auth/refresh` call is observed AND all three callers receive 401 AND the token store is cleared exactly once AND exactly one re-route signal is emitted
 
@@ -122,7 +134,7 @@ A `401` on the plugin's retry of a request (the retry carries the just-refreshed
 
 #### Scenario: A screen whose read is rejected after a successful refresh re-routes to SignInScreen
 
-- **GIVEN** `SessionExpiryEffect` composed over a back stack whose top is `HomeRoute` hosting the Following timeline, AND the real Following repository on a shared `HttpClient` whose MockEngine answers the feed 401, the refresh 200, and the retried feed 401
+- **GIVEN** `SessionExpiryEffect` composed over a back stack whose top is `HomeRoute` hosting the Following timeline, AND the real Following repository on a shared `HttpClient` whose MockEngine answers the feed 401, the refresh 200, and the retried feed 401 with the server's error body
 - **WHEN** the Following timeline loads
 - **THEN** the back stack becomes `[SignInRoute]` AND the token store is cleared AND the captured return destination is `HomeRoute` AND the sign-in is marked involuntary (the session-expired notice) — the screen does not stay on its redirect placeholder
 

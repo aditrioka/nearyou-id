@@ -1,31 +1,38 @@
 ## 1. Mobile: which answers end the session
 
-- [ ] 1.1 `TokenRefresher.postRefresh`: return the response only for a success, a `429` or our server's refusal (`401`/`403` whose body decodes to `BackendErrorBody` with a non-null `error`); throw `IOException` for everything else, so the existing single retry and the existing "keep the pair" path apply (design D1, D3). Rethrow `CancellationException` while decoding the body
-- [ ] 1.2 KDoc and comments in `TokenRefresher` and `HttpClientFactory` that say "any other non-success" or "rejected refresh" name the new rule
+- [ ] 1.1 `HttpResponse.isSessionRefusal()` in `TokenRefresher.kt`: `401`/`403` whose body decodes to `BackendErrorBody` with a non-empty `error.code` (design D1). Decode with the shared client's strict JSON, never through a call that turns a number into text; rethrow `CancellationException`
+- [ ] 1.2 `TokenRefresher.postRefresh`: return the decoded token pair or "refused"; `429` throws `RefreshRateLimitedException` as today; everything else, a `2xx` that is not a token pair included, throws an `IOException` with the HTTP status only and no decoding error as its cause (design D2, D3), so the existing single retry and the existing "keep the pair" path apply
+- [ ] 1.3 `terminalUnauthorizedGuard` in `HttpClientFactory.kt`: a `401` on the retried request that is not our server's refusal throws an `IOException` instead of ending the session (design D4)
+- [ ] 1.4 KDoc and comments in both files that say "any other non-success" or "rejected refresh" name the new rule
 
 ## 2. Mobile tests
 
 - [ ] 2.1 `TokenRefresherTest`, one test per refusal: `401 refresh_token_invalid`, `401 token_reuse_detected`, `401 token_revoked`, `403 account_banned` → one `POST`, `null`, one invalidation, empty store
 - [ ] 2.2 `TokenRefresherTest`: `401` and `403` with our error body and an unknown code → invalidated once
-- [ ] 2.3 `TokenRefresherTest`, one test per answer that is not a refusal: HTML `403`, HTML `401`, empty `401`, Cloudflare JSON `403` without `error`, Google JSON `403` with a numeric `code`, `404`, `408`, `302`, `400 invalid_request` → two `POST`s, `IOException`, pair kept, no invalidation
-- [ ] 2.4 `TokenRefresherTest`: two overlapping callers on an HTML `403` → two `POST`s in all, both fail the same way, pair kept; a `403` followed by a `200` on the retry → the new pair is kept; a `403` followed by a refusal on the retry → invalidated once
-- [ ] 2.5 `AuthApiClientTest` (reactive path, shared client): HTML `403` on the refresh → the request fails as a network error and the pair is kept; when the refresh then answers `200`, the same request on the same client gets its `200`
-- [ ] 2.6 `ProactiveTokenRefreshTriggerTest` (proactive path): HTML `403` → pair kept, and the next resume refreshes again; the rejection test answers with the server's error body
-- [ ] 2.7 `SearchRepositoryTest` terminal-`401` stub answers the refresh with the server's error body; grep the other test source sets for refresh stubs with an empty `401`
+- [ ] 2.3 `TokenRefresherTest`, one test per answer that is not a refusal: HTML `403`, HTML `401`, empty `401`, Cloudflare JSON `403` without `error`, Google JSON `403` with exactly `{"error":{"code":403,"message":"..."}}`, `401` with an empty-string code, `404`, `408`, `302`, `400 invalid_request`, `200` with HTML → two `POST`s, `IOException`, pair kept, no invalidation
+- [ ] 2.4 `TokenRefresherTest`: a `200` with token-like JSON that does not decode → neither the message nor the cause chain of the failure contains the body
+- [ ] 2.5 `TokenRefresherTest`: two overlapping callers on an HTML `403` → two `POST`s in all, both fail the same way, pair kept; a `403` followed by a `200` on the retry → the new pair is kept; a `403` followed by a refusal on the retry → invalidated once
+- [ ] 2.6 `AuthApiClientTest` (reactive path, shared client): HTML `403` on the refresh → the request fails as a network error after a bounded number of `POST`s (3 `GET`s, 6 `POST`s) and the pair is kept; when the refresh then answers `200`, the same request on the same client gets its `200`
+- [ ] 2.7 `AuthApiClientTest`: refresh `200`, then an HTML `401` on the retried request → `IOException`, no invalidation, refreshed pair kept; the existing #595 tests answer the retried request with our error body and still invalidate once
+- [ ] 2.8 `ProactiveTokenRefreshTriggerTest` (proactive path): HTML `403` → pair kept, and the next resume refreshes again; the rejection test answers with the server's error body
+- [ ] 2.9 `SettingsLogoutViewModelTest`: access token rejected and every refresh an HTML `403` → "Keluar" still clears the store and raises `loggedOut`
+- [ ] 2.10 Terminal-`401` stubs send our server's error body instead of an empty one, for the refresh and for the retried request: `NearbyTimelineRepositoryTest`, `FollowingTimelineRepositoryTest`, `GlobalTimelineRepositoryTest`, `SearchRepositoryTest` (both tests), `UsernameRepositoryTest`, `ProfilePostsRepositoryTest`, `AppealRepositoryTest`, `AppealScreenTest`, `FollowingTimelineScreenTest`; grep `androidUnitTest`, `iosTest` and `androidInstrumentedTest` for more
 
-## 3. Backend: pin the contract (tests only)
+## 3. Backend: pin the contract
 
 - [ ] 3.1 `SignInFlowTest`: each refusal (unknown, revoked and expired token; replay after the overlap; soft-deleted owner; owner gone; banned owner; suspended owner) → its status, `application/json`, and `error.code` as a JSON string
-- [ ] 3.2 `SignInFlowTest`: an unreadable refresh body → `400 invalid_request`
+- [ ] 3.2 `SignInFlowTest`: an unreadable refresh body → `400 invalid_request`; a body with only `refresh_token` is accepted
+- [ ] 3.3 `AuthRoutes.kt`: a comment on the refresh handler that a `401`/`403` with our body ends the session in every installed app, with the name of the requirement
 
 ## 4. Docs
 
 - [ ] 4.1 docs/05 § Client State Machine for Token Refresh: only our server's refusal forces re-auth; which failures are retried once
 - [ ] 4.2 docs/11 §2.6: the registered refresh-retry exception and the "rejected refresh" wording match the new rule
+- [ ] 4.3 docs/07, next to the Cloudflare origin-secret runbook: a rule for the API host must not replace our `401`/`403` answers or answer with our error body shape
 
 ## 5. Verification
 
 - [ ] 5.1 Four-lens review of the implementation (general, security and invariants, OpenSpec and code correctness, test coverage), at most two sub-agents at a time
 - [ ] 5.2 Full local gate: `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test` on fresh containers, plus `:mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest`
 - [ ] 5.3 iOS locally: `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64`
-- [ ] 5.4 Android end to end against a local backend behind a stub proxy: with a proxy `403` on the refresh, the old build goes to sign-in and the new build stays signed in and recovers when the `403` stops; a real refusal from our server still goes to sign-in. Before and after images are kept outside the repository
+- [ ] 5.4 Android end to end against a local backend behind a stub proxy: with a proxy `403` on the refresh, the old build goes to sign-in and the new build stays signed in and recovers when the `403` stops; the proxy's log shows a bounded number of refresh `POST`s; "Keluar" works while the `403` lasts; a real refusal from our server still goes to sign-in. Before and after images are kept outside the repository
