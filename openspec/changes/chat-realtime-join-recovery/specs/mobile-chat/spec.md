@@ -120,9 +120,12 @@ On every (re)subscribe the ViewModel SHALL trigger a REST first-page resync and 
 - the server refuses a join, on the first join or on a rejoin;
 - the socket is connected and a join, its token request included, is not completed within 30 seconds;
 - the socket drops before the first join, or a rejoin, is completed; the flow then ends when the SDK asks for the next token;
-- the server closes the channel or reports an error on it, for example when the token expires.
+- the server closes the channel or reports an error on it, for example when the token expires;
+- a `chat_message` event cannot be decoded.
 
 The exception SHALL NOT be a `CancellationException`, because the ViewModel takes that for its own cancellation, and SHALL have a fixed text and no cause, so that nothing from the token provider or the server travels with it.
+
+When it ends the flow this way, the subscriber SHALL log exactly one line, to the app's diagnostic sink, that names the reason with a fixed word: `token`, `refused`, `no_answer`, `dropped_before_join`, `closed` or `unreadable`. A token that is not there within the 30 seconds counts as `token`. The line SHALL carry no value from the server or the token provider. With the SDK's log off, it is the only record of the cause.
 
 No exception from the token provider SHALL reach a coroutine scope of the SDK. It has no handler there, and an unhandled exception ends the app on Android and on iOS. After a failed token fetch no join SHALL be sent.
 
@@ -148,6 +151,10 @@ A thread that was opened without a network SHALL send one join when the socket o
 - **WHEN** the token provider throws an exception with a text of its own
 - **THEN** that text appears nowhere in the exception that ends the flow, its causes included
 
+#### Scenario: The log names the reason
+- **WHEN** the flow ends because of a failed token, a refused join, a join without an answer, a drop before the join was done, a closed channel, or a message that cannot be decoded
+- **THEN** one line was logged, with the reason `token`, `refused`, `no_answer`, `dropped_before_join`, `closed` or `unreadable` in that order of cases, and nothing else
+
 #### Scenario: A refused first join ends the flow and the next subscription is live
 - **GIVEN** a server that refuses the first join
 - **WHEN** the subscription begins
@@ -162,6 +169,11 @@ A thread that was opened without a network SHALL send one join when the socket o
 - **GIVEN** a server that does not answer the join
 - **WHEN** a subscription begins
 - **THEN** the flow is still active after 20 seconds and has ended with an exception after 40 seconds
+
+#### Scenario: A token that never comes ends the flow
+- **GIVEN** a token provider that never answers
+- **WHEN** a subscription begins
+- **THEN** the flow has ended with an exception after 40 seconds, with the reason `token`, and no join was sent
 
 #### Scenario: A drop before the first join ends the flow
 - **GIVEN** a subscription whose first token request is still running, or whose first join is not answered yet
@@ -192,6 +204,11 @@ A thread that was opened without a network SHALL send one join when the socket o
 - **GIVEN** a joined channel
 - **WHEN** the server reports an error on the channel (`phx_error`) and the socket stays open
 - **THEN** the flow ends with an exception within 5 seconds
+
+#### Scenario: An unreadable message ends the flow without quoting it
+- **GIVEN** a joined channel
+- **WHEN** a `chat_message` event arrives that cannot be decoded
+- **THEN** the flow ends with an exception, and no part of the event appears in it, its causes included
 
 #### Scenario: A dropped socket stays on one subscription
 - **GIVEN** a joined channel whose socket drops

@@ -13,7 +13,7 @@ An open chat thread can lose its live messages without anyone noticing, and one 
 - **`ChatThreadViewModel`:** no change in behaviour. Its reconnect loop already answers an ended flow: a pause of 3 s that doubles up to 60 s, a first-page reload and a new subscription with a new token.
 - **A socket that drops after the join stays the SDK's to repair**, as today (every 7 seconds, without a request to our server).
 - **A thread opened without a network** joins once when the network is back, and reports it as a rejoin, so the first page is loaded again.
-- **The SDK's own log is turned off**, so neither message text nor a token can reach the device log.
+- **The SDK's own log is turned off**, so neither message text nor a token can reach the device log. One line of our own names why a subscription ended, with a fixed word.
 - **Spec correction:** `mobile-chat` says that the subscriber refreshes its token on a schedule taken from `expires_in`. No such schedule exists. The requirement now says what happens: the server closes the channel at expiry and the subscription starts again with a new token.
 
 ## Capabilities

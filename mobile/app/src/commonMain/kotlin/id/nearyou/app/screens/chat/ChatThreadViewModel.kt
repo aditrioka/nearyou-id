@@ -201,7 +201,8 @@ class ChatThreadViewModel(
         viewModelScope.launch { deletedPostIds.collect { recompute() } }
         // The realtime loop: each iteration does a REST first-page resync THEN (re)subscribes. The first
         // iteration's resync IS the initial load (drives the skeleton); a later iteration is the no-outbox
-        // recovery on a dropped/ended subscription (design D4). A realtime failure degrades to REST-only.
+        // recovery on a failed subscription (design D4): a failed token, a refused join, a closed channel. The SDK
+        // repairs a dropped socket itself. A realtime failure degrades to REST-only.
         viewModelScope.launch {
             var initial = true
             var pauseMillis = resubscribeDelayMillis
@@ -227,10 +228,9 @@ class ChatThreadViewModel(
                     // Realtime transport/token failure — log (no content/token), degrade to REST-only.
                     diagnosticLog("chat_realtime_subscribe_failed")
                 }
-                // The flow ended (transport drop / completion) OR errored. Back off before the next
-                // resync + re-subscribe so a persistent failure cannot hot-loop (the thread stays usable
-                // in REST-only mode meanwhile). The pause doubles: a failing turn can cost our server up to
-                // 12 refresh POSTs (mobile-chat § "Reconnect resyncs via REST …").
+                // The flow failed (or completed). Back off before the next resync + re-subscribe so a persistent
+                // failure cannot hot-loop (the thread stays usable in REST-only mode meanwhile). The pause doubles:
+                // a failing turn can cost our server up to 12 refresh POSTs (mobile-chat § "Reconnect resyncs via REST …").
                 delay(pauseMillis)
                 pauseMillis = (pauseMillis * 2).coerceAtMost(RESUBSCRIBE_MAX_DELAY_MILLIS)
             }

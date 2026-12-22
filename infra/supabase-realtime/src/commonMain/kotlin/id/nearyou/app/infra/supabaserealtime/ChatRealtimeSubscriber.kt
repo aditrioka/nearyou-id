@@ -28,8 +28,11 @@ interface ChatRealtimeSubscriber {
      * token via [RealtimeTokenProvider] and joining channel `realtime:conversation:<lowercase-uuid>`);
      * cancelling collection unsubscribes (the channel is left). A transport drop triggers a rejoin with
      * a freshly-fetched token, and each rejoin emits [ChatRealtimeRejoined]. The flow never completes on
-     * its own and never emits the subscriber's own un-echoed sends — REST history + optimistic append
-     * cover those; the ViewModel merges messages by id (dedupe).
+     * its own. It fails, never with a CancellationException, when a token cannot be fetched, a join is refused
+     * or gets no answer, the transport drops before the join is done, the server closes the channel, or a
+     * message cannot be decoded; the ViewModel then loads and collects again. It never emits the subscriber's
+     * own un-echoed sends — REST history + optimistic append cover those; the ViewModel merges messages by id
+     * (dedupe).
      */
     @OptIn(ExperimentalUuidApi::class)
     fun subscribe(conversationId: Uuid): Flow<ChatRealtimeEvent>
@@ -39,10 +42,10 @@ interface ChatRealtimeSubscriber {
 sealed interface ChatRealtimeEvent
 
 /**
- * The channel joined again after the connection dropped. The SDK reconnects and rejoins on its own, so the flow never
- * fails, but whatever was broadcast while it was down is lost (Android cuts a background app's network, for one). The
- * ViewModel reloads the first page on it. Never emitted for the first join, which the thread's own first-page load
- * runs just before (a first join that comes late, after an offline open, is a known gap: design D6 risks).
+ * The channel joined again after the connection dropped. The SDK did that on its own, so the flow goes on,
+ * but whatever was broadcast while it was down is lost (Android cuts a background app's network, for one). The
+ * ViewModel reloads the first page on it. Not emitted for a first join, which the thread's own first-page load runs
+ * just before, unless the thread was opened offline: that load failed or is old by the time the join comes.
  */
 data object ChatRealtimeRejoined : ChatRealtimeEvent
 

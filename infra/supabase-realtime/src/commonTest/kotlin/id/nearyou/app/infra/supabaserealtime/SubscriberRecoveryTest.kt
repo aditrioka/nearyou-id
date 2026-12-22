@@ -63,7 +63,7 @@ class SubscriberRecoveryTest {
             advanceTimeBy(20 * SECOND)
 
             assertEquals(2, tokenRequests, "the SDK reconnected and asked for a new token")
-            assertNotNull(sub.failure, "the flow ends, so its collector can start over")
+            assertEnded("token", sub)
             assertEquals(1, server.joins.size, "no join goes out without a token")
         }
 
@@ -78,7 +78,7 @@ class SubscriberRecoveryTest {
             server.dropSocket()
             advanceTimeBy(20 * SECOND)
 
-            assertNotNull(sub.failure)
+            assertEnded("token", sub)
         }
 
     @Test
@@ -88,7 +88,7 @@ class SubscriberRecoveryTest {
             val sub = subscribe()
             advanceTimeBy(1 * SECOND)
 
-            assertNotNull(sub.failure)
+            assertEnded("token", sub)
             assertEquals(0, server.joins.size)
             assertFalse(server.socketOpen, "a failed subscription leaves no client behind")
         }
@@ -100,7 +100,7 @@ class SubscriberRecoveryTest {
             val sub = subscribe()
             advanceTimeBy(6 * SECOND)
 
-            assertNotNull(sub.failure)
+            assertEnded("token", sub)
         }
 
     // A decoding error can quote the response body, token included.
@@ -111,6 +111,7 @@ class SubscriberRecoveryTest {
             val sub = subscribe()
             advanceTimeBy(1 * SECOND)
 
+            assertEnded("token", sub)
             assertFalse("text of the provider" in assertNotNull(sub.failure).stackTraceToString())
         }
 
@@ -121,7 +122,7 @@ class SubscriberRecoveryTest {
             val refused = subscribe()
             // The SDK's own retry would take two seconds just to begin.
             advanceTimeBy(2 * SECOND)
-            assertNotNull(refused.failure)
+            assertEnded("refused", refused)
             assertEquals(1, server.joins.size, "the SDK does not retry on its own beside the caller")
             assertFalse(server.socketOpen)
 
@@ -145,7 +146,7 @@ class SubscriberRecoveryTest {
             advanceTimeBy(20 * SECOND)
 
             assertEquals(2, server.joins.size)
-            assertNotNull(sub.failure)
+            assertEnded("refused", sub)
         }
 
     @Test
@@ -156,7 +157,7 @@ class SubscriberRecoveryTest {
             advanceTimeBy(20 * SECOND)
             assertNull(sub.failure, "a slow answer is still waited for")
             advanceTimeBy(20 * SECOND)
-            assertNotNull(sub.failure)
+            assertEnded("no_answer", sub)
         }
 
     // The SDK's join after the reconnect would be the first one it completes, so nobody would load what was sent meanwhile.
@@ -172,7 +173,7 @@ class SubscriberRecoveryTest {
             server.dropSocket()
             advanceTimeBy(30 * SECOND)
 
-            assertNotNull(sub.failure)
+            assertEnded("dropped_before_join", sub)
             assertEquals(0, server.joins.size, "the token request of the lost socket sends no join on the new one")
         }
 
@@ -186,7 +187,7 @@ class SubscriberRecoveryTest {
             server.dropSocket()
             advanceTimeBy(20 * SECOND)
 
-            assertNotNull(sub.failure)
+            assertEnded("dropped_before_join", sub)
             assertEquals(1, server.joins.size)
         }
 
@@ -204,7 +205,7 @@ class SubscriberRecoveryTest {
             server.dropSocket()
             advanceTimeBy(20 * SECOND)
 
-            assertNotNull(sub.failure)
+            assertEnded("dropped_before_join", sub)
             assertEquals(2, server.joins.size)
         }
 
@@ -222,18 +223,31 @@ class SubscriberRecoveryTest {
         }
 
     @Test
+    fun aTokenThatNeverComesEndsTheFlow() =
+        runTest {
+            fetchToken = { awaitCancellation() }
+            val sub = subscribe()
+            advanceTimeBy(40 * SECOND)
+            assertEnded("token", sub)
+            assertEquals(0, server.joins.size)
+        }
+
+    @Test
     fun aChannelTheServerClosesEndsTheFlow() =
         runTest {
             val sub = subscribe()
             advanceTimeBy(60 * SECOND)
             assertTrue(sub.job.isActive)
 
-            // What the server does once the token has expired: an error message, then the close.
-            server.push("system", """{"status":"error","message":"Token has expired"}""")
+            // As seen on staging when a token expired: an error message, then the close. The socket stays open.
+            server.push(
+                "system",
+                """{"message":"Token has expired 0 seconds ago","status":"error","extension":"system","channel":"conversation:$conv"}""",
+            )
             server.push("phx_close", "{}")
             advanceTimeBy(5 * SECOND)
 
-            assertNotNull(sub.failure)
+            assertEnded("closed", sub)
         }
 
     @Test
@@ -245,7 +259,7 @@ class SubscriberRecoveryTest {
             server.push("phx_close", "{}")
             advanceTimeBy(5 * SECOND)
 
-            assertNotNull(sub.failure)
+            assertEnded("closed", sub)
         }
 
     // What Phoenix sends when the process behind the channel crashes.
@@ -258,7 +272,42 @@ class SubscriberRecoveryTest {
             server.push("phx_error", "{}")
             advanceTimeBy(5 * SECOND)
 
-            assertNotNull(sub.failure)
+            assertEnded("closed", sub)
+        }
+
+    @Test
+    fun anUnreadableMessageEndsTheFlowWithoutQuotingIt() =
+        runTest {
+            val sub = subscribe()
+            advanceTimeBy(1 * SECOND)
+
+            server.push("broadcast", """{"type":"broadcast","event":"chat_message","payload":{"id":7,"content":"rahasia"}}""")
+            advanceTimeBy(1 * SECOND)
+
+            assertEnded("unreadable", sub)
+            assertEquals(emptyList(), sub.events, "an event would shorten the caller's pause again")
+            assertFalse("rahasia" in assertNotNull(sub.failure).stackTraceToString())
+        }
+
+    @Test
+    fun bothEventsArriveOnOnePrivateChannel() =
+        runTest {
+            val sub = subscribe()
+            advanceTimeBy(1 * SECOND)
+            val join = server.joins.single()
+            assertEquals("realtime:conversation:$conv", join.topic)
+            assertEquals("true", join.payload["config"]?.jsonObject?.get("private")?.jsonPrimitive?.content)
+
+            server.broadcastMessage()
+            server.push(
+                "broadcast",
+                """{"type":"broadcast","event":"read_receipt","payload":{"conversation_id":"$conv",""" +
+                    """"reader_id":"1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d","read_through":"2026-12-22T03:04:05.123456Z"}}""",
+            )
+            advanceTimeBy(1 * SECOND)
+            assertEquals("halo", (sub.events.first() as ChatMessageInbound).content)
+            assertEquals(conv, (sub.events.last() as ReadReceiptInbound).conversationId)
+            assertEquals(2, sub.events.size)
         }
 
     @Test
@@ -266,6 +315,7 @@ class SubscriberRecoveryTest {
         runTest {
             val sub = subscribe()
             advanceTimeBy(1 * SECOND)
+            server.connectTime = 3 * SECOND
             server.dropSocket()
             advanceTimeBy(20 * SECOND)
             server.broadcastMessage()
@@ -278,6 +328,20 @@ class SubscriberRecoveryTest {
             assertTrue(sub.job.isActive)
         }
 
+    // A phone that changes networks: nothing says that the socket is gone, only the heartbeat goes unanswered.
+    @Test
+    fun aSilentSocketIsReplacedOnTheSameSubscription() =
+        runTest {
+            val sub = subscribe()
+            advanceTimeBy(1 * SECOND)
+            server.silenceSocket()
+            advanceTimeBy(90 * SECOND)
+
+            assertEquals(2, server.connects)
+            assertEquals(listOf<ChatRealtimeEvent>(ChatRealtimeRejoined), sub.events)
+            assertTrue(sub.job.isActive)
+        }
+
     @Test
     fun aThreadOpenedOfflineJoinsOnceAndReportsIt() =
         runTest {
@@ -286,6 +350,7 @@ class SubscriberRecoveryTest {
             advanceTimeBy(60 * SECOND)
             assertTrue(sub.job.isActive, "without a network the SDK keeps trying the socket")
             assertEquals(0, tokenRequests)
+            assertEquals(listOf("chat_realtime_socket_not_open"), sub.log)
 
             server.reachable = true
             advanceTimeBy(20 * SECOND)
@@ -305,9 +370,7 @@ class SubscriberRecoveryTest {
             advanceTimeBy(1 * SECOND)
             sub.job.cancel()
             advanceTimeBy(60 * SECOND)
-            assertFalse(server.socketOpen)
-            assertEquals(1, server.connects)
-            assertNull(sub.failure)
+            assertCancelled(sub)
         }
 
     // Opening a thread and leaving it at once.
@@ -319,9 +382,7 @@ class SubscriberRecoveryTest {
             advanceTimeBy(1 * SECOND)
             sub.job.cancel()
             advanceTimeBy(60 * SECOND)
-            assertFalse(server.socketOpen)
-            assertEquals(1, server.connects)
-            assertNull(sub.failure)
+            assertCancelled(sub)
         }
 
     // The SDK builds its log lines itself, so the only way to keep a token out of them is to have none.
@@ -331,12 +392,31 @@ class SubscriberRecoveryTest {
             server.sendFails = true
             val sub = subscribe()
             advanceTimeBy(20 * SECOND)
-            assertNotNull(sub.failure, "a join was sent and failed")
+            assertEquals(1, server.joins.size, "a join was sent and failed")
+            assertEnded("dropped_before_join", sub)
             assertEquals(emptyList(), sdkLog)
         }
 
+    /** The flow failed, so its collector can start over, and the log says why and nothing else. */
+    private fun assertEnded(
+        reason: String,
+        sub: Subscription,
+    ) {
+        assertNotNull(sub.failure)
+        assertEquals(listOf("chat_realtime_ended: reason=$reason"), sub.log)
+    }
+
+    /** Nothing is left of the client, and nothing is reported. */
+    private fun assertCancelled(sub: Subscription) {
+        assertFalse(server.socketOpen)
+        assertEquals(1, server.connects)
+        assertNull(sub.failure)
+        assertEquals(emptyList(), sub.log)
+    }
+
     private class Subscription {
         val events = mutableListOf<ChatRealtimeEvent>()
+        val log = mutableListOf<String>()
         var failure: Throwable? = null
         lateinit var job: Job
     }
@@ -347,8 +427,10 @@ class SubscriberRecoveryTest {
                 tokenRequests++
                 fetchToken()
             }
+        val sub = Subscription()
+        val subscriber = SupabaseChatRealtimeSubscriber("http://realtime.test", "anon-key", tokens, diagnosticLog = { sub.log += it })
         val events =
-            SupabaseChatRealtimeSubscriber("http://realtime.test", "anon-key", tokens).conversationEvents(
+            subscriber.conversationEvents(
                 conv,
                 configureClient = {
                     httpEngine = MockEngine { respondOk() }
@@ -357,19 +439,18 @@ class SubscriberRecoveryTest {
                 },
                 configureRealtime = { websocketFactory = server },
             )
-        return Subscription().also { sub ->
-            sub.job =
-                backgroundScope.launch {
-                    try {
-                        events.collect { sub.events += it }
-                    } catch (e: CancellationException) {
-                        // As the caller does: a cancellation is never a failure to recover from.
-                        throw e
-                    } catch (e: IllegalStateException) {
-                        sub.failure = e
-                    }
+        sub.job =
+            backgroundScope.launch {
+                try {
+                    events.collect { sub.events += it }
+                } catch (e: CancellationException) {
+                    // As the caller does: a cancellation is never a failure to recover from.
+                    throw e
+                } catch (e: IllegalStateException) {
+                    sub.failure = e
                 }
-        }
+            }
+        return sub
     }
 }
 
@@ -395,6 +476,7 @@ private enum class Answer { ACCEPT, REFUSE, NONE }
 @OptIn(SupabaseInternal::class)
 private class FakeRealtimeServer : RealtimeWebsocketFactory {
     var reachable = true
+    var connectTime = 0L
     var sendFails = false
     var answerJoin = Answer.ACCEPT
     var connects = 0
@@ -405,12 +487,18 @@ private class FakeRealtimeServer : RealtimeWebsocketFactory {
 
     override suspend fun create(url: String): RealtimeWebsocket {
         connects++
+        delay(connectTime)
         check(reachable) { "no network" }
         return Socket().also { socket = it }
     }
 
     fun dropSocket() {
         socket?.toClient?.close(IllegalStateException("connection reset"))
+    }
+
+    /** The socket stays open, but nothing passes any more. */
+    fun silenceSocket() {
+        socket?.silent = true
     }
 
     fun push(
@@ -440,6 +528,7 @@ private class FakeRealtimeServer : RealtimeWebsocketFactory {
 
     private inner class Socket : RealtimeWebsocket {
         val toClient = Channel<RealtimeMessage>(Channel.UNLIMITED)
+        var silent = false
         private var open = true
         var joined = false
             private set
@@ -449,10 +538,11 @@ private class FakeRealtimeServer : RealtimeWebsocketFactory {
         override suspend fun receive(): RealtimeMessage = toClient.receive()
 
         override suspend fun send(message: RealtimeMessage) {
+            if (silent) return
+            if (message.event == "phx_join") joins += message
             check(!sendFails) { "broken pipe" }
             when (message.event) {
                 "phx_join" -> {
-                    joins += message
                     val duplicate = joined
                     joined = answerJoin == Answer.ACCEPT
                     when (answerJoin) {

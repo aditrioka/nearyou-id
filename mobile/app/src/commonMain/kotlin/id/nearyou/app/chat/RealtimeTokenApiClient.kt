@@ -27,10 +27,9 @@ data class RealtimeTokenResponseDto(
  *
  * **Token discipline (task 5.3):** the returned HS256 JWS is NEVER logged, NEVER written to disk, and
  * NEVER captured into a `@Serializable` `NavKey` / saved-state holder. It is fetched fresh per
- * (re)connect by [fetchToken] (called from supabase-kt's `accessToken` provider) and held only inside
- * the SDK's socket for the connection's lifetime. The companion-token's expiry drives supabase-kt's
- * internal re-auth cadence (it decodes the JWT `exp`); [getRealtimeToken] additionally surfaces
- * `expiresIn` for tests + any future explicit-refresh scheduling.
+ * join by [fetchToken] (called from supabase-kt's `accessToken` provider) and held only inside
+ * the SDK's socket for the connection's lifetime. Nothing refreshes it: when it expires, the server closes the
+ * channel and the subscription starts again with a new one. `expiresIn` is not used for that.
  */
 class RealtimeTokenApiClient(
     private val client: HttpClient,
@@ -39,9 +38,9 @@ class RealtimeTokenApiClient(
     suspend fun getRealtimeToken(): RealtimeTokenResponseDto = client.get("/api/v1/realtime/token").body()
 
     /**
-     * [RealtimeTokenProvider] entry point invoked by supabase-kt on every (re)connection. Returns the
-     * fresh JWS string; a thrown failure surfaces to the SDK, which logs + retries — the chat thread
-     * stays usable in REST-only mode regardless (design D4).
+     * [RealtimeTokenProvider] entry point, called for every join. Returns the fresh JWS string; a thrown failure
+     * ends the subscription, and the thread's ViewModel starts a new one after a pause. The chat thread stays
+     * usable in REST-only mode meanwhile (design D4).
      */
     override suspend fun fetchToken(): String = getRealtimeToken().token
 }

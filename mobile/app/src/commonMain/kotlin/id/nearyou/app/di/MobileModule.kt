@@ -612,6 +612,7 @@ val mobileModule =
                 supabaseUrl = supabaseConfig.url,
                 supabaseKey = supabaseConfig.anonKey,
                 tokenProvider = get(),
+                diagnosticLog = get<DiagnosticSink>()::log,
             )
         }
         single<ViewerIdProvider> { TokenViewerIdProvider(get()) }
