@@ -29,8 +29,8 @@ import java.util.zip.ZipInputStream
  *    keeps a complete list. Compared with the REAL [JdbcUserFollowsRepository], so the copied rule
  *    cannot drift from the app's. `blocks.csv` keeps every row, like the REAL
  *    [JdbcUserBlockRepository.listOutbound].
- *  - #682: `chat_read_state.csv` carries the requester's own `last_read_at` (written by the REAL
- *    [ChatRepository.markRead]) and never the other participant's.
+ *  - #682: `chat_read_state.csv` carries the requester's own `last_read_at` and `receipt_read_at` (written by the
+ *    REAL [ChatRepository.markRead]) and never the other participant's (`chat-read-receipts` added the second).
  *
  * DB-backed; tagged `database`. Cleanup per test on a pool closed LAST in `afterSpec`.
  */
@@ -106,13 +106,14 @@ class DataExportAppVisibilityTest : StringSpec({
         return conv
     }
 
-    fun storedLastReadAt(
+    fun storedCursor(
+        column: String,
         conv: UUID,
         user: UUID,
     ): Instant? =
         dataSource.connection.use { conn ->
             conn.prepareStatement(
-                "SELECT last_read_at FROM conversation_participants WHERE conversation_id = ? AND user_id = ?",
+                "SELECT $column FROM conversation_participants WHERE conversation_id = ? AND user_id = ?",
             ).use { ps ->
                 ps.setObject(1, conv)
                 ps.setObject(2, user)
@@ -122,6 +123,16 @@ class DataExportAppVisibilityTest : StringSpec({
                 }
             }
         }
+
+    fun storedLastReadAt(
+        conv: UUID,
+        user: UUID,
+    ): Instant? = storedCursor("last_read_at", conv, user)
+
+    fun storedReceiptReadAt(
+        conv: UUID,
+        user: UUID,
+    ): Instant? = storedCursor("receipt_read_at", conv, user)
 
     fun row(
         owner: UUID,
@@ -303,16 +314,21 @@ class DataExportAppVisibilityTest : StringSpec({
         val requester = seedUser()
         val read = seedConversation(requester, seedUser(), at(1))
         val neverRead = seedConversation(requester, seedUser(), at(2))
-        chatRepo.markRead(read, requester) shouldBe true
+        chatRepo.markRead(read, requester) shouldNotBe null
         val readAt = storedLastReadAt(read, requester)
+        val receiptAt = storedReceiptReadAt(read, requester)
         readAt shouldNotBe null
+        receiptAt shouldNotBe null
 
         val files = archiveFiles(requester)
-        files["chat_read_state.csv"] shouldBe "conversation_id,last_read_at\r\n$read,$readAt\r\n$neverRead,\r\n"
+        files["chat_read_state.csv"] shouldBe
+            "conversation_id,last_read_at,receipt_read_at\r\n$read,$readAt,$receiptAt\r\n$neverRead,,\r\n"
         files["manifest.json"]!! shouldContain "\"chat_read_state.csv\""
         files["README.txt"]!! shouldContain "sesuai daftar di aplikasi"
         files["README.txt"]!! shouldContain "chat_read_state.csv"
-        files["README.txt"]!! shouldContain "kosong = belum pernah tercatat dibaca"
+        files["README.txt"]!! shouldContain "(last_read_at)"
+        files["README.txt"]!! shouldContain "tanda dibaca (receipt_read_at)"
+        files["README.txt"]!! shouldContain "Kosong = belum pernah tercatat"
         files["README.txt"]!! shouldContain "lawan chat tidak disertakan"
     }
 
@@ -320,14 +336,19 @@ class DataExportAppVisibilityTest : StringSpec({
         val requester = seedUser()
         val peer = seedUser()
         val conv = seedConversation(requester, peer)
-        chatRepo.markRead(conv, peer) shouldBe true
+        chatRepo.markRead(conv, peer) shouldNotBe null
         val peerReadAt = storedLastReadAt(conv, peer).toString()
+        val peerReceiptAt = storedReceiptReadAt(conv, peer).toString()
 
         val mine = archiveFiles(requester)
-        mine["chat_read_state.csv"] shouldBe "conversation_id,last_read_at\r\n$conv,\r\n"
-        mine.values.forEach { it shouldNotContain peerReadAt }
-        // Positive control: the same timestamp IS in the peer's own archive.
-        archiveFiles(peer)["chat_read_state.csv"] shouldBe "conversation_id,last_read_at\r\n$conv,$peerReadAt\r\n"
+        mine["chat_read_state.csv"] shouldBe "conversation_id,last_read_at,receipt_read_at\r\n$conv,,\r\n"
+        mine.values.forEach {
+            it shouldNotContain peerReadAt
+            it shouldNotContain peerReceiptAt
+        }
+        // Positive control: the same timestamps ARE in the peer's own archive.
+        archiveFiles(peer)["chat_read_state.csv"] shouldBe
+            "conversation_id,last_read_at,receipt_read_at\r\n$conv,$peerReadAt,$peerReceiptAt\r\n"
     }
 
     "a conversation the requester left, or with a shadow-banned or deleted partner, keeps the own read state" {
@@ -336,11 +357,33 @@ class DataExportAppVisibilityTest : StringSpec({
         val deletedPartner = seedConversation(requester, seedUser(deleted = true), at(2))
         val left = seedConversation(requester, seedUser(), at(3))
         val conversations = listOf(hiddenPartner, deletedPartner, left)
-        conversations.forEach { chatRepo.markRead(it, requester) shouldBe true }
+        conversations.forEach { chatRepo.markRead(it, requester) shouldNotBe null }
         exec("UPDATE conversation_participants SET left_at = NOW() WHERE conversation_id = ? AND user_id = ?", left, requester)
 
         gatherRepo.gather(requester).chatReadState shouldContainExactly
-            conversations.map { ChatReadStateExportRow(it, storedLastReadAt(it, requester)) }
+            conversations.map {
+                ChatReadStateExportRow(it, storedLastReadAt(it, requester), storedReceiptReadAt(it, requester))
+            }
+    }
+
+    "the shared read cursor is exported as the requester's own, and the switch is not" {
+        val requester = seedUser()
+        val peer = seedUser()
+        val conv = seedConversation(requester, peer)
+        val mine = at(5)
+        val theirs = at(9)
+        val cursorSql = "UPDATE conversation_participants SET receipt_read_at = ? WHERE conversation_id = ? AND user_id = ?"
+        exec(cursorSql, Timestamp.from(mine), conv, requester)
+        exec(cursorSql, Timestamp.from(theirs), conv, peer)
+        exec("UPDATE users SET read_receipts_enabled = FALSE WHERE id = ?", requester)
+
+        val files = archiveFiles(requester)
+        files["chat_read_state.csv"] shouldBe "conversation_id,last_read_at,receipt_read_at\r\n$conv,,$mine\r\n"
+        files.values.forEach {
+            it shouldNotContain theirs.toString()
+            it shouldNotContain "read_receipts_enabled"
+            it shouldNotContain "readReceipts"
+        }
     }
 })
 

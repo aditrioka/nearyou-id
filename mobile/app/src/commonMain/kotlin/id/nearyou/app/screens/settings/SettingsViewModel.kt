@@ -10,6 +10,7 @@ import id.nearyou.app.infra.sentry.CrashReporter
 import id.nearyou.app.privateprofile.PrivateProfileRepository
 import id.nearyou.app.push.FcmTokenProvider
 import id.nearyou.app.push.NotificationContentPreference
+import id.nearyou.app.readreceipts.ReadReceiptsRepository
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,6 +53,9 @@ enum class PrivateProfileEvent {
  * `*Premium` flow drives interactive-vs-upsell. Toggling: a non-Premium caller gets an `Upsell` event and
  * NO write; a Premium caller writes optimistically and reverts + emits `WriteFailed` on failure. A null
  * repository (tests that don't wire it) keeps the toggle off / non-Premium and never calls the network.
+ *
+ * The read-receipts switch (chat-read-receipts) copies that toggle without the Premium gate: it stays disabled
+ * ([readReceiptsSeeded] false) until `GET /api/v1/user/read-receipts` succeeds, so it never shows an assumed value.
  */
 class SettingsViewModel(
     private val tokenStore: TokenStore,
@@ -69,6 +73,8 @@ class SettingsViewModel(
     private val premiumEntitlement: PremiumEntitlementSession? = null,
     // mobile-crash-reporting (#492): clear the Sentry user on logout. Null (tests / DI gap) skips it.
     private val crashReporter: CrashReporter? = null,
+    // chat-read-receipts: null (tests / DI gap) leaves the row disabled.
+    private val readReceipts: ReadReceiptsRepository? = null,
 ) : ViewModel() {
     private val _loggedOut = MutableStateFlow(false)
     val loggedOut: StateFlow<Boolean> = _loggedOut.asStateFlow()
@@ -98,6 +104,17 @@ class SettingsViewModel(
     private val _chatPreviewChecked = MutableStateFlow(false)
     val chatPreviewChecked: StateFlow<Boolean> = _chatPreviewChecked.asStateFlow()
 
+    private val _readReceiptsChecked = MutableStateFlow(false)
+    val readReceiptsChecked: StateFlow<Boolean> = _readReceiptsChecked.asStateFlow()
+
+    private val _readReceiptsSeeded = MutableStateFlow(false)
+    val readReceiptsSeeded: StateFlow<Boolean> = _readReceiptsSeeded.asStateFlow()
+
+    private val _readReceiptsWriteFailed = MutableStateFlow(false)
+    val readReceiptsWriteFailed: StateFlow<Boolean> = _readReceiptsWriteFailed.asStateFlow()
+
+    private val readReceiptsWriting = MutableStateFlow(false)
+
     init {
         val contentPreference = notificationContentPreference
         if (contentPreference != null) {
@@ -113,6 +130,15 @@ class SettingsViewModel(
                     // Reflect the stored flag only when effectively Premium; a Free caller (stale TRUE or not)
                     // sees the toggle off + the upsell affordance.
                     _hideDistanceChecked.value = state.premium && state.hideDistance
+                }
+            }
+        }
+        val receiptsRepo = readReceipts
+        if (receiptsRepo != null) {
+            viewModelScope.launch {
+                receiptsRepo.load()?.let { stored ->
+                    _readReceiptsChecked.value = stored
+                    _readReceiptsSeeded.value = true
                 }
             }
         }
@@ -213,6 +239,31 @@ class SettingsViewModel(
 
     fun onPrivateProfileEventShown() {
         _privateProfileEvent.value = null
+    }
+
+    /** Handle a read-receipts toggle: every tier, ignored until seeded and while a write is in flight; optimistic with revert. */
+    fun onReadReceiptsToggle(requested: Boolean) {
+        val repo = readReceipts ?: return
+        if (!_readReceiptsSeeded.value || readReceiptsWriting.value) return
+        readReceiptsWriting.value = true
+        val previous = _readReceiptsChecked.value
+        _readReceiptsChecked.value = requested
+        viewModelScope.launch {
+            try {
+                if (!repo.set(requested)) {
+                    _readReceiptsChecked.value = previous
+                    _readReceiptsWriteFailed.value = true
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } finally {
+                readReceiptsWriting.value = false
+            }
+        }
+    }
+
+    fun onReadReceiptsErrorShown() {
+        _readReceiptsWriteFailed.value = false
     }
 
     /**

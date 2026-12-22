@@ -6,6 +6,7 @@ import id.nearyou.app.common.InvalidCursorException
 import id.nearyou.app.core.domain.chat.ChatMessageBroadcast
 import id.nearyou.app.core.domain.chat.ChatRealtimeClient
 import id.nearyou.app.core.domain.chat.PublishResult
+import id.nearyou.app.core.domain.chat.ReadReceiptBroadcast
 import id.nearyou.app.guard.ContentEmptyException
 import id.nearyou.app.guard.ContentLengthGuard
 import id.nearyou.app.guard.ContentTooLongException
@@ -45,12 +46,15 @@ import java.util.UUID
  *  - **GET /api/v1/conversations/{id}** — one active-participant conversation in the list-item shape;
  *    unknown or not-a-participant → bodiless 404 (no existence leak). Not block-filtered.
  *  - **PATCH /api/v1/chat/{id}/read** — marks the conversation read for the caller (their own
- *    `last_read_at`). 204 / bodiless 404 (unknown, never joined, or left — one shape, no existence
- *    leak) / 400 (malformed UUID) / 401. Not rate-limited, not block-checked (chat-unread-badge D2).
+ *    `last_read_at`, and the shared `receipt_read_at` while their switch is on and no block exists).
+ *    204 / bodiless 404 (unknown, never joined, or left — one shape, no existence leak) / 400
+ *    (malformed UUID) / 401. Not rate-limited; a block never refuses it. May publish one
+ *    `read_receipt` event after the commit (chat-read-receipts).
  *    Every list / by-id row carries the caller's `unread_count`.
  *  - **GET /api/v1/chat/{id}/messages** — paginated chat messages, `(created_at, id) DESC`
  *    composite cursor. Active-participant required (403 otherwise). Unknown conv → 404.
- *    Malformed UUID path → 400. Malformed cursor → 400. Default 50, hard cap 100.
+ *    Malformed UUID path → 400. Malformed cursor → 400. Default 50, hard cap 100. Carries
+ *    `partner_read_through` when a read receipt applies (chat-read-receipts).
  *  - **POST /api/v1/chat/{id}/messages** — send message. 201 + canonical block (403) +
  *    length-guard (400) + active-participant (403) + unknown conv (404). Embed fields are
  *    silently ignored with a structured WARN log per ignored field.
@@ -184,11 +188,20 @@ fun Application.chatRoutes(
                         call.respondInvalidUuid("conversation_id must be a UUID.")
                         return@patch
                     }
-                if (service.markRead(viewerId = principal.userId, conversationId = conversationId)) {
-                    call.respond(HttpStatusCode.NoContent)
-                } else {
-                    call.respond(HttpStatusCode.NotFound)
+                val marked =
+                    service.markRead(viewerId = principal.userId, conversationId = conversationId) ?: run {
+                        call.respond(HttpStatusCode.NotFound)
+                        return@patch
+                    }
+                // After the commit, like the send route; a shadow-banned reader's reads stay hidden (design D5).
+                val readThrough = marked.readThroughToPublish
+                if (readThrough != null && !principal.isShadowBanned) {
+                    publishReadReceipt(
+                        chatRealtimeClient,
+                        ReadReceiptBroadcast(conversationId, readerId = principal.userId, readThrough = readThrough),
+                    )
                 }
+                call.respond(HttpStatusCode.NoContent)
             }
 
             get("/api/v1/chat/{conversation_id}/messages") {
@@ -210,7 +223,7 @@ fun Application.chatRoutes(
                         return@get
                     }
                 val limit = clampLimit(call.parameters["limit"])
-                val rows =
+                val listed =
                     try {
                         service.listMessages(
                             conversationId = conversationId,
@@ -225,6 +238,7 @@ fun Application.chatRoutes(
                         call.respond(HttpStatusCode.Forbidden)
                         return@get
                     }
+                val rows = listed.rows
                 val (page, next) =
                     if (rows.size > limit) {
                         val truncated = rows.take(limit)
@@ -237,6 +251,8 @@ fun Application.chatRoutes(
                     MessageListResponse(
                         messages = page.map { it.toJson() },
                         nextCursor = next,
+                        // Formatted like a row's created_at, so the client compares the two directly.
+                        partnerReadThrough = listed.partnerReadThrough?.toString(),
                     ),
                 )
             }
@@ -510,6 +526,54 @@ internal suspend fun publishBroadcast(
 }
 
 /**
+ * Mark-read's post-commit `read_receipt` publish (`chat-realtime-broadcast` § "Read-receipt event on the conversation
+ * channel"): the same span name and failure handling as [publishBroadcast], with `realtime.event = "read_receipt"` and
+ * the `chat_read_receipt_publish_failed` WARN. The span carries no user id and no cursor value. The 204 stands.
+ */
+internal suspend fun publishReadReceipt(
+    chatRealtimeClient: ChatRealtimeClient,
+    receipt: ReadReceiptBroadcast,
+) {
+    val conversationId = receipt.conversationId
+    withSpan(
+        name = "chat.realtime.publish",
+        attributes =
+            mapOf(
+                "conversation_id" to conversationId.toString(),
+                "supabase.realtime.channel" to "realtime:conversation:$conversationId",
+                "realtime.event" to "read_receipt",
+            ),
+    ) {
+        val result =
+            try {
+                chatRealtimeClient.publishReadReceipt(conversationId, receipt)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                // Client disconnected after the commit: the cursors stay moved, no WARN (as the send route).
+                throw ce
+            } catch (t: Throwable) {
+                log.warn(
+                    "event=chat_read_receipt_publish_failed conversation_id={} error_class={}",
+                    conversationId,
+                    t.javaClass.name,
+                )
+                recordChatPublishFailureEvent(t.javaClass.name, recordException = t, event = READ_RECEIPT_PUBLISH_FAILED)
+                return@withSpan
+            }
+        if (result is PublishResult.Failure) {
+            log.warn(
+                "event=chat_read_receipt_publish_failed conversation_id={} error_class={}",
+                conversationId,
+                result.reason,
+            )
+            recordChatPublishFailureEvent(result.reason, recordException = null, event = READ_RECEIPT_PUBLISH_FAILED)
+        }
+    }
+}
+
+private const val CHAT_PUBLISH_FAILED = "chat_realtime_publish_failed"
+private const val READ_RECEIPT_PUBLISH_FAILED = "chat_read_receipt_publish_failed"
+
+/**
  * Best-effort span-event recording for publish failure. Sets the surrounding
  * span to ERROR status, records the exception when provided, and adds the
  * `chat_realtime_publish_failed` event with `error.type` matching the WARN
@@ -519,6 +583,7 @@ internal suspend fun publishBroadcast(
 private fun recordChatPublishFailureEvent(
     errorClass: String,
     recordException: Throwable?,
+    event: String = CHAT_PUBLISH_FAILED,
 ) {
     try {
         val span = io.opentelemetry.api.trace.Span.current()
@@ -526,9 +591,9 @@ private fun recordChatPublishFailureEvent(
             span.recordException(recordException)
         }
         span.addEvent(
-            "chat_realtime_publish_failed",
+            event,
             io.opentelemetry.api.common.Attributes.builder()
-                .put("event", "chat_realtime_publish_failed")
+                .put("event", event)
                 .put("error.type", errorClass)
                 .build(),
         )

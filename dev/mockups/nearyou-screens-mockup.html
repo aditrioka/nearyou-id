@@ -1076,6 +1076,7 @@
         · input TextField pill + tombol kirim primary · batas pesan 2000 karakter.</p>
       <span class="tag ada">Sudah ada di app — ChatThreadScreen + EmbeddedPostCard (#247)</span>
       <span class="tag ada">Sudah ada di app — kota lawan bicara di header (tanpa jarak: jarak sengaja tidak ditampilkan, keputusan operator 2026-12-18) + menu ⋮ Lihat profil / Blokir / Laporkan (#730)</span>
+      <span class="tag ada">Sudah ada di app — centang dibaca done_all di pesan sendiri yang sudah dibaca lawan bicara, langsung tanpa refresh; tanpa centang tunggal "terkirim"; ikut sakelar "Tanda dibaca" di Pengaturan (chat-read-receipts)</span>
     </div>
   </article>
 
@@ -1692,6 +1693,14 @@
           <span class="switch off"></span>
         </div>
         <div class="sitem">
+          <span class="ms si">done_all</span>
+          <div class="smid">
+            <div class="st1">Tanda dibaca</div>
+            <div class="st2">Kalau dimatikan, kamu juga tidak melihat tanda dibaca orang lain</div>
+          </div>
+          <span class="switch on"></span>
+        </div>
+        <div class="sitem">
           <span class="ms si">shield_person</span>
           <div class="smid">
             <div class="st1">Privasi &amp; data</div>
@@ -1737,7 +1746,7 @@
         Play Billing), Profil privat ✦ dengan catatan grace 72 jam (docs/01), Sembunyikan jarak ✦
         (angka saja, kota tetap — docs/01), Privasi &amp; data (toggle consent #157), Pengguna diblokir
         (user-blocking shipped), Keluar. Baris yang shipped setelah frame ini dibuat ikut digambar dengan
-        copy strings.xml: toggle preview chat di notifikasi (lokal perangkat), Undang teman (frame 20) dan Pertanyaan umum (frame 24).
+        copy strings.xml: toggle preview chat di notifikasi (lokal perangkat), Tanda dibaca (semua tier, default aktif, berlaku dua arah; nonaktif sampai status tersimpan terbaca — chat-read-receipts), Undang teman (frame 20) dan Pertanyaan umum (frame 24).
         Unduh Data Saya (docs/03 § Data Export) dan Hapus akun (docs/03 § Account Deletion) juga shipped di
         LAINNYA, mengapit Keluar, tapi sengaja tidak digambar (desain D5/D8, lihat <i>SettingsScreen.kt</i>);
         keduanya membuka dialog konfirmasi. Edit profil shipped (profile-edit #259, membuka frame 8);

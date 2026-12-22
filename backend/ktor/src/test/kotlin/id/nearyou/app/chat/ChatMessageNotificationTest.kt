@@ -7,9 +7,7 @@ import id.nearyou.app.auth.jwt.JwtIssuer
 import id.nearyou.app.auth.jwt.RsaKeyLoader
 import id.nearyou.app.auth.jwt.TestKeys
 import id.nearyou.app.config.RemoteConfig
-import id.nearyou.app.core.domain.chat.ChatMessageBroadcast
 import id.nearyou.app.core.domain.chat.ChatRealtimeClient
-import id.nearyou.app.core.domain.chat.PublishResult
 import id.nearyou.app.core.domain.ratelimit.InMemoryRateLimiter
 import id.nearyou.app.guard.ContentLengthGuard
 import id.nearyou.app.infra.repo.JdbcEmbeddedPostResolver
@@ -299,7 +297,7 @@ class ChatMessageNotificationTest : StringSpec({
     suspend fun withChat(
         emitter: NotificationEmitter,
         dispatcher: NotificationDispatcher = NoopRecordingDispatcher(),
-        realtime: ChatRealtimeClient = FakeChatRealtimeClientNotif(),
+        realtime: ChatRealtimeClient = FakeChatRealtimeClient(),
         repo: ChatRepository = repository,
         block: suspend ApplicationTestBuilder.(svc: ChatService, realtimeClient: ChatRealtimeClient) -> Unit,
     ) {
@@ -425,7 +423,7 @@ class ChatMessageNotificationTest : StringSpec({
         val conv = createConv(sender, recipient)
         try {
             val recorder = RecordingNotificationEmitter()
-            val fakeRt = FakeChatRealtimeClientNotif()
+            val fakeRt = FakeChatRealtimeClient()
             withChat(emitter = recorder, realtime = fakeRt) { _, _ ->
                 val resp = postSend(tok, conv, content = "halo")
                 resp.status shouldBe HttpStatusCode.Created
@@ -478,7 +476,7 @@ class ChatMessageNotificationTest : StringSpec({
         seedBlock(sender, recipient)
         try {
             val recorder = RecordingNotificationEmitter()
-            val fakeRt = FakeChatRealtimeClientNotif()
+            val fakeRt = FakeChatRealtimeClient()
             withChat(emitter = recorder, realtime = fakeRt) { _, _ ->
                 postSend(tok, conv).status shouldBe HttpStatusCode.Forbidden
             }
@@ -497,7 +495,7 @@ class ChatMessageNotificationTest : StringSpec({
         seedBlock(recipient, sender)
         try {
             val recorder = RecordingNotificationEmitter()
-            val fakeRt = FakeChatRealtimeClientNotif()
+            val fakeRt = FakeChatRealtimeClient()
             withChat(emitter = recorder, realtime = fakeRt) { _, _ ->
                 postSend(tok, conv).status shouldBe HttpStatusCode.Forbidden
             }
@@ -715,7 +713,7 @@ class ChatMessageNotificationTest : StringSpec({
         val conv = createConv(sender, recipient)
         try {
             val recorder = RecordingNotificationEmitter()
-            val fakeRt = FakeChatRealtimeClientNotif()
+            val fakeRt = FakeChatRealtimeClient()
             // Pin sequencing via a custom ChatRepository that flips after the INSERT but
             // before the route's publish branch (matches ChatRealtimeBroadcastTest test 17).
             val flippingRepo =
@@ -787,7 +785,7 @@ class ChatMessageNotificationTest : StringSpec({
                         throw java.sql.SQLException("simulated FK violation on notifications.user_id")
                     }
                 }
-            val fakeRt = FakeChatRealtimeClientNotif()
+            val fakeRt = FakeChatRealtimeClient()
             withChat(emitter = throwingEmitter, realtime = fakeRt) { _, _ ->
                 val resp = postSend(tok, conv, content = "halo")
                 resp.status shouldNotBe HttpStatusCode.Created
@@ -938,7 +936,7 @@ class ChatMessageNotificationTest : StringSpec({
         val conv = createConv(sender, recipient)
         try {
             val recorder = RecordingNotificationEmitter(delegate = realDbEmitter)
-            val fakeRt = FakeChatRealtimeClientNotif(failureReason = "java.io.IOException")
+            val fakeRt = FakeChatRealtimeClient(failureReason = "java.io.IOException")
             withChat(emitter = recorder, realtime = fakeRt) { _, _ ->
                 val resp = postSend(tok, conv, content = "halo")
                 resp.status shouldBe HttpStatusCode.Created
@@ -960,7 +958,7 @@ class ChatMessageNotificationTest : StringSpec({
         val conv = createConv(sender, recipient)
         try {
             val recorder = RecordingNotificationEmitter(delegate = realDbEmitter)
-            val fakeRt = FakeChatRealtimeClientNotif(throwOnPublish = java.io.IOException("simulated"))
+            val fakeRt = FakeChatRealtimeClient(throwOnPublish = java.io.IOException("simulated"))
             withChat(emitter = recorder, realtime = fakeRt) { _, _ ->
                 val resp = postSend(tok, conv, content = "halo")
                 resp.status shouldBe HttpStatusCode.Created
@@ -982,7 +980,7 @@ class ChatMessageNotificationTest : StringSpec({
         val conv = createConv(sender, recipient)
         try {
             val recorder = RecordingNotificationEmitter()
-            val fakeRt = FakeChatRealtimeClientNotif()
+            val fakeRt = FakeChatRealtimeClient()
             withChat(emitter = recorder, realtime = fakeRt) { _, _ ->
                 postSend(tok, conv, content = "x".repeat(2001)).status shouldBe HttpStatusCode.BadRequest
             }
@@ -1000,7 +998,7 @@ class ChatMessageNotificationTest : StringSpec({
         val conv = createConv(sender, recipient)
         try {
             val recorder = RecordingNotificationEmitter()
-            val fakeRt = FakeChatRealtimeClientNotif()
+            val fakeRt = FakeChatRealtimeClient()
             withChat(emitter = recorder, realtime = fakeRt) { _, _ ->
                 postSend(tok, conv, content = "   ").status shouldBe HttpStatusCode.BadRequest
                 postSend(tok, conv, content = "\u200B\u2060 \u3164\u200D").status shouldBe HttpStatusCode.BadRequest
@@ -1019,7 +1017,7 @@ class ChatMessageNotificationTest : StringSpec({
         val foreignConv = createConv(a, b)
         try {
             val recorder = RecordingNotificationEmitter()
-            val fakeRt = FakeChatRealtimeClientNotif()
+            val fakeRt = FakeChatRealtimeClient()
             withChat(emitter = recorder, realtime = fakeRt) { _, _ ->
                 postSend(tok, foreignConv).status shouldBe HttpStatusCode.Forbidden
             }
@@ -1035,7 +1033,7 @@ class ChatMessageNotificationTest : StringSpec({
         val ghost = UUID.randomUUID()
         try {
             val recorder = RecordingNotificationEmitter()
-            val fakeRt = FakeChatRealtimeClientNotif()
+            val fakeRt = FakeChatRealtimeClient()
             withChat(emitter = recorder, realtime = fakeRt) { _, _ ->
                 postSend(tok, ghost).status shouldBe HttpStatusCode.NotFound
             }
@@ -1050,7 +1048,7 @@ class ChatMessageNotificationTest : StringSpec({
         val (sender, tok) = seedUser()
         try {
             val recorder = RecordingNotificationEmitter()
-            val fakeRt = FakeChatRealtimeClientNotif()
+            val fakeRt = FakeChatRealtimeClient()
             withChat(emitter = recorder, realtime = fakeRt) { _, _ ->
                 val resp =
                     createClient { install(ClientCN) { json() } }
@@ -1074,7 +1072,7 @@ class ChatMessageNotificationTest : StringSpec({
         val conv = createConv(a, b)
         try {
             val recorder = RecordingNotificationEmitter()
-            val fakeRt = FakeChatRealtimeClientNotif()
+            val fakeRt = FakeChatRealtimeClient()
             withChat(emitter = recorder, realtime = fakeRt) { _, _ ->
                 val resp =
                     createClient { install(ClientCN) { json() } }
@@ -1101,7 +1099,7 @@ class ChatMessageNotificationTest : StringSpec({
         val before = lastMessageAtFor(conv)
         try {
             val recorder = RecordingNotificationEmitter(delegate = realDbEmitter)
-            val fakeRt = FakeChatRealtimeClientNotif()
+            val fakeRt = FakeChatRealtimeClient()
             // Repository whose sendMessage throws AFTER opening the tx but in a way
             // that ensures rollback (the parent class rolls back on any throw).
             val failingRepo =
@@ -1145,7 +1143,7 @@ class ChatMessageNotificationTest : StringSpec({
             // AFTER the tx committed (i.e., after a separate-connection read sees the row).
             val publishObservedRowVisible = java.util.concurrent.atomic.AtomicReference<Boolean?>(null)
             val fakeRt =
-                FakeChatRealtimeClientNotif(
+                FakeChatRealtimeClient(
                     onPublish = { _, msg ->
                         // Use a fresh connection — if visible, the chat-foundation tx
                         // (and its in-tx notifications INSERT + last_message_at UPDATE)
@@ -1362,31 +1360,6 @@ private class RecordingDispatcher : NotificationDispatcher {
 /** Default no-op recording dispatcher used when the test doesn't care about dispatch. */
 private class NoopRecordingDispatcher : NotificationDispatcher {
     override fun dispatch(notificationId: UUID) = Unit
-}
-
-/**
- * Test-double for [ChatRealtimeClient]. Mirrors the FakeChatRealtimeClient pattern from
- * `ChatRealtimeBroadcastTest` (kept local to avoid cross-test dependency).
- */
-private class FakeChatRealtimeClientNotif(
-    private val failureReason: String? = null,
-    private val throwOnPublish: Throwable? = null,
-    private val onPublish: (UUID, ChatMessageBroadcast) -> Unit = { _, _ -> },
-) : ChatRealtimeClient {
-    private val collected = ConcurrentLinkedQueue<Pair<UUID, ChatMessageBroadcast>>()
-
-    val invocations: List<Pair<UUID, ChatMessageBroadcast>>
-        get() = collected.toList()
-
-    override suspend fun publish(
-        conversationId: UUID,
-        message: ChatMessageBroadcast,
-    ): PublishResult {
-        collected.add(conversationId to message)
-        onPublish(conversationId, message)
-        throwOnPublish?.let { throw it }
-        return failureReason?.let { PublishResult.Failure(it) } ?: PublishResult.Success
-    }
 }
 
 /**

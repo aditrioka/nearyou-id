@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The chat-conversations capability provides the 1:1 direct-messaging data plane: the `conversations`, `conversation_participants`, and `chat_messages` schema plus the REST endpoints to create-or-return a conversation, list conversations, list/send messages, and mark a conversation read. Each conversation row carries the caller's `unread_count` (partner messages after the caller's `last_read_at`, capped at 100; 0 under a block or a shadow-banned partner), and `PATCH /api/v1/chat/{id}/read` advances `last_read_at` monotonically. It also carries `last_message`, the newest message the caller can see in the thread (first 100 characters, own and removed flags; the text of a moderator-removed message never leaves the database). The list narrows by the partner's name or username with `?q=` (message text is not searched), and shows a conversation without messages only to the person who opened it. The by-id read (`GET /api/v1/conversations/{id}`) also carries the partner's city, computed by the same shared SQL fragment as the profile header (the newest visible post's city, with the block exclusion inside the fragment); the list never carries it. A slot-based partial unique index plus advisory locks enforce the 2-active-participant cap; bidirectional block checks gate conversation creation and message send while preserving existing chat history after a block; and shadow-banned senders persist their messages but are filtered from non-banned readers. Length guards (2000 chars on chat content) and a 3-column redaction-atomicity CHECK lock the moderation contract at the schema level.
+The chat-conversations capability provides the 1:1 direct-messaging data plane: the `conversations`, `conversation_participants`, and `chat_messages` schema plus the REST endpoints to create-or-return a conversation, list conversations, list/send messages, and mark a conversation read. Each conversation row carries the caller's `unread_count` (partner messages after the caller's `last_read_at`, capped at 100; 0 under a block or a shadow-banned partner), and `PATCH /api/v1/chat/{id}/read` advances `last_read_at` monotonically. Mark-read also moves the shared receipt cursor `receipt_read_at` while the reader shares receipts and no block exists, and publishes a `read_receipt` event when the value the other person sees moves; the message list carries that value as `partner_read_through` (`chat-read-receipts`), never the other person's `last_read_at`. It also carries `last_message`, the newest message the caller can see in the thread (first 100 characters, own and removed flags; the text of a moderator-removed message never leaves the database). The list narrows by the partner's name or username with `?q=` (message text is not searched), and shows a conversation without messages only to the person who opened it. The by-id read (`GET /api/v1/conversations/{id}`) also carries the partner's city, computed by the same shared SQL fragment as the profile header (the newest visible post's city, with the block exclusion inside the fragment); the list never carries it. A slot-based partial unique index plus advisory locks enforce the 2-active-participant cap; bidirectional block checks gate conversation creation and message send while preserving existing chat history after a block; and shadow-banned senders persist their messages but are filtered from non-banned readers. Length guards (2000 chars on chat content) and a 3-column redaction-atomicity CHECK lock the moderation contract at the schema level.
 ## Requirements
 ### Requirement: Conversation schema
 
@@ -10,7 +10,7 @@ The system SHALL persist 1:1 conversations in three tables: `conversations`, `co
 
 `conversations` columns: `id UUID PRIMARY KEY DEFAULT gen_random_uuid()`, `created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`, `created_by UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT`, `last_message_at TIMESTAMPTZ NULL`.
 
-`conversation_participants` columns: `conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE`, `user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT`, `slot SMALLINT NOT NULL CHECK (slot IN (1, 2))`, `joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`, `left_at TIMESTAMPTZ NULL`, `last_read_at TIMESTAMPTZ NULL`. PRIMARY KEY `(conversation_id, user_id)`. UNIQUE INDEX `conv_slot_unique ON (conversation_id, slot) WHERE left_at IS NULL`. INDEX `(user_id) WHERE left_at IS NULL`. INDEX `(conversation_id)`.
+`conversation_participants` columns: `conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE`, `user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT`, `slot SMALLINT NOT NULL CHECK (slot IN (1, 2))`, `joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`, `left_at TIMESTAMPTZ NULL`, `last_read_at TIMESTAMPTZ NULL`, `receipt_read_at TIMESTAMPTZ NULL` (V51, `chat-read-receipts`: the reader's read cursor as shared with the other participant, moved only by mark-read while the reader's switch is on and no block exists). PRIMARY KEY `(conversation_id, user_id)`. UNIQUE INDEX `conv_slot_unique ON (conversation_id, slot) WHERE left_at IS NULL`. INDEX `(user_id) WHERE left_at IS NULL`. INDEX `(conversation_id)`.
 
 `chat_messages` columns: `id UUID PRIMARY KEY DEFAULT gen_random_uuid()`, `conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE`, `sender_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT`, `content VARCHAR(2000) NULL`, `embedded_post_id UUID NULL REFERENCES posts(id) ON DELETE SET NULL`, `embedded_post_snapshot JSONB NULL`, `embedded_post_edit_id UUID NULL REFERENCES post_edits(id) ON DELETE SET NULL` (FK shipped via V37 `chat-embedded-posts`; the V14-era `COMMENT ON COLUMN` deferral text is removed and replaced with text describing the now-shipped FK relationship), `embedded_post_author_id UUID NULL REFERENCES users(id) ON DELETE SET NULL` (shipped via V38 `embedded-snapshot-author-erasure` — the share-time post author, used only to erase the snapshot's author identity on account-tombstone; never serialized to any client), `created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`, `redacted_at TIMESTAMPTZ NULL`, `redacted_by UUID NULL REFERENCES admin_users(id) ON DELETE SET NULL` (FK shipped via V16 `admin-schema-bootstrap`; comment replaced from the V15-era deferral text), `redaction_reason TEXT NULL`. CHECKs: empty-message guard `(content IS NOT NULL OR embedded_post_id IS NOT NULL OR embedded_post_snapshot IS NOT NULL)`; redaction atomicity `((redacted_at IS NULL AND redacted_by IS NULL AND redaction_reason IS NULL) OR (redacted_at IS NOT NULL AND redacted_by IS NOT NULL))`; embedded-snapshot size guard `(embedded_post_snapshot IS NULL OR octet_length(embedded_post_snapshot::text) < 4096)` (shipped via V37 `chat-embedded-posts` to bound the Realtime broadcast payload). INDEXes: `(conversation_id, created_at DESC)`, `(sender_id, created_at DESC)`, `(redacted_by, redacted_at DESC) WHERE redacted_at IS NOT NULL`, `chat_messages_embedded_post_author_idx (embedded_post_author_id) WHERE embedded_post_author_id IS NOT NULL` (V38).
 
@@ -74,6 +74,10 @@ The system SHALL persist 1:1 conversations in three tables: `conversations`, `co
 #### Scenario: embedded_post_author_id FK is live post-V38
 - **WHEN** the integration-test Kotest spec queries `pg_constraint` for `chat_messages` with `contype = 'f'` looking for a FK on `embedded_post_author_id`
 - **THEN** exactly one row is returned with `confrelid` referencing `users` AND `confdeltype = 'n'` (`ON DELETE SET NULL`) AND `convalidated = true`
+
+#### Scenario: receipt_read_at exists post-V51
+- **WHEN** the V51 migration has run
+- **THEN** `conversation_participants` has a nullable `receipt_read_at TIMESTAMPTZ` column with no default AND every pre-existing row reads `NULL`
 
 ### Requirement: Slot-race serialization via two advisory locks
 
@@ -221,6 +225,8 @@ The endpoint SHALL take the user-pair advisory lock for the duration of the crea
 
 `GET /api/v1/chat/{conversation_id}/messages` SHALL be authenticated. Unauthenticated calls SHALL be rejected with `401 Unauthorized`. A malformed `conversation_id` path parameter (not a parseable UUID) SHALL be rejected with `400 Bad Request`. An unknown but well-formed `conversation_id` (no row in `conversations`) SHALL be rejected with `404 Not Found`. The caller MUST be an active participant of the conversation (`conversation_participants.user_id = caller AND conversation_id = :conv_id AND left_at IS NULL`); a non-participant or `left_at != NULL` participant SHALL receive `403 Forbidden`. The response SHALL be a cursor-paginated list of `chat_messages` rows ordered by `(created_at DESC, id DESC)`, default 50/page, hard cap 100/page (a `?limit` value above 100 is silently clamped to 100, NOT 400). Malformed cursor tokens SHALL be rejected with `400 Bad Request`.
 
+The response body SHALL be an object with `messages`, `next_cursor` and an optional `partner_read_through`. `partner_read_through` is defined in `chat-read-receipts` § "The message list carries how far your own messages were read, and nothing more": it is the `created_at` of the newest message the caller sent that the other participant has read, it is the same on every page of one conversation, and it is absent whenever no receipt applies. The other participant's `last_read_at` and `receipt_read_at` SHALL NOT be serialized.
+
 The cursor SHALL be a base64-encoded JSON object with fields named `created_at` (ISO-8601 string) and `id` (UUID string).
 
 **Shadow-ban filter on read path**: the query SHALL filter rows where the sender is shadow-banned UNLESS the sender is the viewer themselves. Concretely, the row is included iff `sender_id = :viewer OR NOT EXISTS (SELECT 1 FROM users u WHERE u.id = chat_messages.sender_id AND u.is_shadow_banned = TRUE)`. This implements the canonical invisible-actor shadow-ban model per `design.md` § D9 — a shadow-banned user always sees their own sent messages; non-banned viewers never see a shadow-banned sender's messages.
@@ -293,6 +299,16 @@ The query SHALL read directly from raw `chat_messages` (this is a Repository own
 #### Scenario: Unauthenticated call rejected
 - **WHEN** the endpoint is called without an Authorization header
 - **THEN** the response is `401 Unauthorized`
+
+#### Scenario: The list carries the partner read-through when receipts apply
+- **GIVEN** A and B are active participants in X with both `read_receipts_enabled = TRUE`; A sent M1 and M2; B's `receipt_read_at` lies between M1's and M2's `created_at`
+- **WHEN** A calls `GET /api/v1/chat/X/messages`
+- **THEN** the body has `partner_read_through` equal to M1's `created_at` AND no key named `last_read_at` or `receipt_read_at`
+
+#### Scenario: The list omits the field when no receipt applies
+- **GIVEN** the same conversation with B's `read_receipts_enabled = FALSE`
+- **WHEN** A calls `GET /api/v1/chat/X/messages`
+- **THEN** the body has `messages` and no `partner_read_through` key
 
 ### Requirement: Send-message endpoint
 
@@ -1011,7 +1027,11 @@ The count SHALL be capped at 100: a value of 100 means "100 or more". The partne
 
 ### Requirement: Mark-conversation-read endpoint
 
-`PATCH /api/v1/chat/{conversation_id}/read` SHALL be authenticated. It SHALL set the caller's own row with one statement: `UPDATE conversation_participants SET last_read_at = GREATEST(last_read_at, NOW()) WHERE conversation_id = :id AND user_id = :caller AND left_at IS NULL`. The value never moves backwards and a NULL value becomes `NOW()`. The request takes no body.
+`PATCH /api/v1/chat/{conversation_id}/read` SHALL be authenticated. The request takes no body. In one transaction it SHALL lock the caller's own participant row and update it with one `UPDATE` statement whose `WHERE` stays `conversation_id = :id AND user_id = :caller AND left_at IS NULL`. The statement SHALL:
+- set `last_read_at = GREATEST(last_read_at, NOW())`;
+- set `receipt_read_at = GREATEST(receipt_read_at, NOW())` only when the caller's `read_receipts_enabled` is `TRUE` and no `user_blocks` row exists in either direction between the caller and the other participant, and otherwise leave `receipt_read_at` unchanged (`chat-read-receipts` § "The shared read cursor moves only while the reader shares receipts").
+
+Neither value moves backwards. A NULL value becomes `NOW()` when it moves.
 
 Response mapping:
 - One row updated → `204 No Content`.
@@ -1019,7 +1039,15 @@ Response mapping:
 - A non-UUID `conversation_id` → `400 Bad Request` with `error.code = "invalid_uuid"`.
 - An unauthenticated call → `401 Unauthorized`.
 
-The endpoint SHALL NOT check `user_blocks`: marking one's own history read is permitted after a block. It SHALL NOT write any other participant's row, publish a realtime broadcast, or emit a notification. It is idempotent: repeating it leaves the conversation read.
+The `204` SHALL NOT depend on `user_blocks`: marking one's own history read is permitted after a block, and only the shared cursor stays where it was. The endpoint SHALL NOT write any other participant's row and SHALL NOT emit a notification. It is idempotent: repeating it leaves the conversation read.
+
+**Read-receipt publish.** In the same transaction the handler SHALL compute, from the caller's old and new `receipt_read_at`, the value the other participant would see: the largest `created_at` among the other participant's own messages with `created_at <=` that cursor. After the commit it SHALL call `ChatRealtimeClient.publishReadReceipt(conversationId, ReadReceiptBroadcast(conversationId, readerId = caller, readThrough = <new value>))` exactly once when all of these hold:
+- the value changed and is non-null;
+- no `user_blocks` row exists in either direction between the two participants. The query checks this itself rather than relying on the cursor having stayed put;
+- the other participant's row has `left_at IS NULL`, the other participant is in `visible_users` (neither shadow-banned nor deleted), and their `read_receipts_enabled`, read through `visible_users`, is `TRUE`;
+- the caller's principal has `isShadowBanned = FALSE` (the same principal field the send route's publish skip reads, with no extra `users` read for it).
+
+Otherwise it SHALL NOT publish. A shadow-banned or deleted participant gets no live event. The value is computed over that participant's messages, which the reader never received, and the reader's own client also listens on the channel, so the event would tell the reader when the hidden participant wrote. A shadow-banned participant still sees receipts on their next message-list load (`chat-read-receipts`). A publish `Failure` or a thrown exception SHALL be handled per `chat-realtime-broadcast` § "Read-receipt event on the conversation channel" and SHALL NOT change the `204`.
 
 #### Scenario: Marking read zeroes the caller's unread count
 
@@ -1041,35 +1069,115 @@ The endpoint SHALL NOT check `user_blocks`: marking one's own history read is pe
 
 #### Scenario: Only the caller's row is written
 
-- **GIVEN** A and B in X with B's `last_read_at` NULL
+- **GIVEN** A and B in X with B's `last_read_at` and `receipt_read_at` NULL
 - **WHEN** A calls `PATCH /api/v1/chat/{X}/read`
-- **THEN** A's `last_read_at` is set AND B's `last_read_at` is still NULL
+- **THEN** A's `last_read_at` is set AND B's `last_read_at` and `receipt_read_at` are still NULL
 
 #### Scenario: Marking read is allowed after a block
 
-- **GIVEN** a `user_blocks` row B→A exists for conversation X's participants
+- **GIVEN** a `user_blocks` row B→A exists for conversation X's participants, and A's `receipt_read_at` is T1
 - **WHEN** A calls `PATCH /api/v1/chat/{X}/read`
-- **THEN** the response is `204`
+- **THEN** the response is `204` AND A's `last_read_at` moved AND A's `receipt_read_at` is still T1 AND `publishReadReceipt` was not invoked
 
 #### Scenario: Non-participant, left participant and unknown id all get 404
 
 - **GIVEN** conversation X between B and C, and conversation Y where A's row has `left_at` set
 - **WHEN** A calls `PATCH /api/v1/chat/{X}/read`, `PATCH /api/v1/chat/{Y}/read`, and `PATCH /api/v1/chat/<random uuid>/read`
-- **THEN** each response is `404 Not Found` with an empty body AND no `conversation_participants` row changed
+- **THEN** each response is `404 Not Found` with an empty body AND no `conversation_participants` row changed AND `publishReadReceipt` was not invoked
 
 #### Scenario: Malformed id and unauthenticated calls are rejected
 
 - **WHEN** the route is called with `conversation_id = not-a-uuid`, OR without an Authorization header
 - **THEN** the responses are `400 Bad Request` (`invalid_uuid`) and `401 Unauthorized` respectively
 
+#### Scenario: Reading a new partner message publishes once
+
+- **GIVEN** A and B in X, both switches on, no block, B sent M1 and A's `receipt_read_at` is before M1
+- **WHEN** A calls `PATCH /api/v1/chat/{X}/read`
+- **THEN** the response is `204` AND, after the commit, `publishReadReceipt` was invoked exactly once with `conversationId = X`, `readerId = A`, `readThrough = M1.created_at`
+
+#### Scenario: A mark that moves nothing publishes nothing
+
+- **GIVEN** the state right after the previous scenario
+- **WHEN** A calls `PATCH /api/v1/chat/{X}/read` again with no new message from B
+- **THEN** the response is `204` AND `publishReadReceipt` was not invoked by this call
+
+#### Scenario: No publish when the partner has receipts off
+
+- **GIVEN** the first publish scenario's state, but B's `read_receipts_enabled` is `FALSE`
+- **WHEN** A calls `PATCH /api/v1/chat/{X}/read`
+- **THEN** A's `receipt_read_at` moved AND `publishReadReceipt` was not invoked
+
+#### Scenario: No publish and no shared move when the reader has receipts off
+
+- **GIVEN** the first publish scenario's state, but A's `read_receipts_enabled` is `FALSE`
+- **WHEN** A calls `PATCH /api/v1/chat/{X}/read`
+- **THEN** A's `last_read_at` moved AND A's `receipt_read_at` did not AND `publishReadReceipt` was not invoked
+
+#### Scenario: No publish for a shadow-banned reader
+
+- **GIVEN** the first publish scenario's state, but A's principal has `isShadowBanned = TRUE`
+- **WHEN** A calls `PATCH /api/v1/chat/{X}/read`
+- **THEN** the response is `204` AND `publishReadReceipt` was not invoked
+
+#### Scenario: The publish check refuses a blocked pair on its own
+
+- **GIVEN** the repository's publish-target query, called directly with an old shared cursor before B's message M1 and a new one after it, and a `user_blocks` row between A and B (each direction as a separate case)
+- **WHEN** it runs
+- **THEN** it returns no publish target
+
+#### Scenario: No publish when the partner has sent nothing
+
+- **GIVEN** both switches on and B has sent no message in X
+- **WHEN** A calls `PATCH /api/v1/chat/{X}/read` and A's `receipt_read_at` moves
+- **THEN** the response is `204` AND `publishReadReceipt` was not invoked
+
+#### Scenario: A switch flip with no new message publishes nothing
+
+- **GIVEN** both switches on, B sent M1, A marked X read (one publish), then A turned the switch off and on again
+- **WHEN** A calls `PATCH /api/v1/chat/{X}/read` with no new message from B
+- **THEN** the response is `204` AND no further `publishReadReceipt` call was made
+
+#### Scenario: The published value matches the next message list
+
+- **GIVEN** a mark-read that published `read_through = R` to B
+- **WHEN** B then lists the messages of X
+- **THEN** the response's `partner_read_through` equals R
+
+#### Scenario: No publish when the partner is shadow-banned or deleted
+
+- **GIVEN** the first publish scenario's state, but B has `is_shadow_banned = TRUE` (and, as a separate case, `deleted_at` set)
+- **WHEN** A calls `PATCH /api/v1/chat/{X}/read`
+- **THEN** the response is `204` AND `publishReadReceipt` was not invoked
+
+#### Scenario: No publish when the partner has left
+
+- **GIVEN** the first publish scenario's state, but B's participant row has `left_at` set
+- **WHEN** A calls `PATCH /api/v1/chat/{X}/read`
+- **THEN** the response is `204` AND `publishReadReceipt` was not invoked
+
+#### Scenario: A failed publish keeps the 204 and the write
+
+- **GIVEN** the first publish scenario's state and a test double whose `publishReadReceipt` returns `PublishResult.Failure("simulated outage")`, and separately one that throws `IOException`
+- **WHEN** A calls `PATCH /api/v1/chat/{X}/read`
+- **THEN** each response is `204` AND A's `last_read_at` and `receipt_read_at` are persisted AND the WARN line `chat_read_receipt_publish_failed` is logged
+
 ### Requirement: PATCH /api/v1/chat/{conversation_id}/read is NOT rate-limited at the per-endpoint layer
 
-The mark-conversation-read endpoint MUST NOT call `RateLimiter.tryAcquire`. It is an UPDATE of the caller's own participant row, idempotent in effect, with no fan-out (no notification, no broadcast, no other user's row), like `PATCH /api/v1/notifications/{id}/read`. Each call writes that one row (a primary-key update), even when nothing is unread; the blast radius stays the caller's own row.
+The mark-conversation-read endpoint MUST NOT call `RateLimiter.tryAcquire`. It updates the caller's own participant row (a primary-key update), is idempotent in effect, emits no notification and writes no other user's row, like `PATCH /api/v1/notifications/{id}/read`. Each call writes that one row, even when nothing is unread.
+
+Its only fan-out is the `read_receipt` broadcast, and that fires only when the value the other participant sees moves. That value moves only past a message the other participant sent after the caller's previous shared cursor. So the read-receipt publishes in a conversation never outnumber the other participant's sends. Read receipts can at most double a conversation's broadcast traffic, and a Free sender's daily send cap bounds it further. Repeated calls that move nothing publish nothing.
 
 #### Scenario: Mark-read unaffected by the daily chat send cap
 
 - **WHEN** Free caller A is at slot 51 of the daily send cap AND calls `PATCH /api/v1/chat/{X}/read` on an active conversation
 - **THEN** the response is `204` AND no rate-limiter check occurred
+
+#### Scenario: Many marks publish at most once per new partner message
+
+- **GIVEN** A and B in X with both switches on, and B sends 2 messages with A marking read after each
+- **WHEN** A calls `PATCH /api/v1/chat/{X}/read` 10 more times
+- **THEN** `publishReadReceipt` was invoked exactly 2 times in total
 
 ### Requirement: Conversation last-message preview
 

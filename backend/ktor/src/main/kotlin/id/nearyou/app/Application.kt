@@ -251,6 +251,7 @@ import id.nearyou.app.user.JdbcUserProfileReader
 import id.nearyou.app.user.JdbcUsernameHistoryRepository
 import id.nearyou.app.user.PrivateProfileRepository
 import id.nearyou.app.user.ProfilePostsService
+import id.nearyou.app.user.ReadReceiptsRepository
 import id.nearyou.app.user.UserProfileService
 import id.nearyou.app.user.UserProfileUpdateRepository
 import id.nearyou.app.user.UserProfileUpdateService
@@ -261,6 +262,7 @@ import id.nearyou.app.user.fcmTokenRoutes
 import id.nearyou.app.user.hideDistanceRoutes
 import id.nearyou.app.user.privateProfileRoutes
 import id.nearyou.app.user.profilePostsRoutes
+import id.nearyou.app.user.readReceiptsRoutes
 import id.nearyou.app.user.userProfileRoutes
 import id.nearyou.app.user.userProfileUpdateRoutes
 import id.nearyou.app.user.userUsernameRoutes
@@ -1176,6 +1178,7 @@ fun Application.module() {
     val fcmTokenRepository = FcmTokenRepository(dataSource, dbDispatchers.db)
     val consentRepository = ConsentRepository(dataSource, dbDispatchers.db)
     val hideDistanceRepository = HideDistanceRepository(dataSource, dbDispatchers.db)
+    val readReceiptsRepository = ReadReceiptsRepository(dataSource, dbDispatchers.db)
     val userProfileUpdateService =
         UserProfileUpdateService(
             repository = UserProfileUpdateRepository(dataSource, dbDispatchers.db),
@@ -1402,6 +1405,7 @@ fun Application.module() {
     accountRoutes(accountDeletionService)
     accountDataExportRoutes(dataExportService)
     hideDistanceRoutes(hideDistanceRepository)
+    readReceiptsRoutes(readReceiptsRepository)
     userProfileUpdateRoutes(userProfileUpdateService)
     privateProfileRoutes(privateProfileRepository)
     referralReadRoutes(referralReadRepository)

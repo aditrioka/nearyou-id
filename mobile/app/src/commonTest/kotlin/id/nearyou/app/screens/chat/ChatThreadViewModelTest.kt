@@ -15,8 +15,11 @@ import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.data.report.ReportTargetType
 import id.nearyou.app.infra.supabaserealtime.ChatMessageInbound
+import id.nearyou.app.infra.supabaserealtime.ChatRealtimeEvent
+import id.nearyou.app.infra.supabaserealtime.ChatRealtimeRejoined
 import id.nearyou.app.infra.supabaserealtime.ChatRealtimeSubscriber
 import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
+import id.nearyou.app.infra.supabaserealtime.ReadReceiptInbound
 import id.nearyou.app.post.FakePostEditFlow
 import id.nearyou.app.post.PostRefreshOutcome
 import kotlinx.coroutines.CompletableDeferred
@@ -140,6 +143,9 @@ class ChatThreadViewModelTest {
     // route pop — within the test body while Main is still the test dispatcher, so the WhileSubscribed share
     // is dead before runTest's end-of-test drain (else its stop is scheduled onto a reset Main; the same
     // teardown realtimeFailureLeavesThreadRestUsable does inline).
+    // The screen reports ON_RESUME: mark-read runs only while the thread is shown.
+    private fun ChatThreadViewModel.shown(): ChatThreadViewModel = apply { onScreenShown() }
+
     private fun ChatThreadViewModel.tearDown() {
         ViewModelStore().apply {
             put("vm", this@tearDown)
@@ -263,29 +269,41 @@ class ChatThreadViewModelTest {
         }
 
     // refresh-signout-only-on-rejection (design D5): while every attempt fails, an open chat asks our server less and
-    // less often. The eighth attempt delivers a message before it fails, so the pause starts again at the bottom.
+    // less often. The eighth attempt delivers an event before it fails, so the pause starts again at the bottom.
     @Test
-    fun reconnectPauseDoublesUpToAMinute_andStartsAgainAfterAMessage() =
-        test {
-            val attempts = mutableListOf<Long>()
-            val sub =
-                object : ChatRealtimeSubscriber {
-                    override fun subscribe(conversationId: Uuid): Flow<ChatMessageInbound> =
-                        flow {
-                            attempts += currentTime
-                            if (attempts.size == 8) emit(inbound(MSG_ID))
-                            throw RuntimeException("realtime transport failure")
-                        }
-                }
-            val flow = FakeChatFlow()
-            val viewModel = vm(flow, sub)
-            advanceTimeBy(300_000L)
-            viewModel.tearDown()
+    fun reconnectPauseDoublesUpToAMinute_andStartsAgainAfterAMessage() = assertPauseResetsAfter(inbound(MSG_ID))
 
-            val pauses = attempts.zipWithNext { previous, next -> next - previous }
-            assertEquals(listOf(3L, 6L, 12L, 24L, 48L, 60L, 60L, 3L, 6L, 12L, 24L), pauses.map { it / 1000 })
-            assertEquals(attempts.size, flow.loadHistoryCount, "the history reload waits for the same pause")
-        }
+    // chat-read-receipts: a read receipt proves the connection works just as a message does.
+    @Test
+    fun reconnectPauseStartsAgainAfterAReadReceipt() = assertPauseResetsAfter(receipt(OTHER, t1))
+
+    // A rejoin proves it too. It also loads the first page once beside the subscription.
+    @Test
+    fun reconnectPauseStartsAgainAfterARejoin() = assertPauseResetsAfter(ChatRealtimeRejoined, extraLoads = 1)
+
+    private fun assertPauseResetsAfter(
+        event: ChatRealtimeEvent,
+        extraLoads: Int = 0,
+    ) = test {
+        val attempts = mutableListOf<Long>()
+        val sub =
+            object : ChatRealtimeSubscriber {
+                override fun subscribe(conversationId: Uuid): Flow<ChatRealtimeEvent> =
+                    flow {
+                        attempts += currentTime
+                        if (attempts.size == 8) emit(event)
+                        throw RuntimeException("realtime transport failure")
+                    }
+            }
+        val flow = FakeChatFlow()
+        val viewModel = vm(flow, sub)
+        advanceTimeBy(300_000L)
+        viewModel.tearDown()
+
+        val pauses = attempts.zipWithNext { previous, next -> next - previous }
+        assertEquals(listOf(3L, 6L, 12L, 24L, 48L, 60L, 60L, 3L, 6L, 12L, 24L), pauses.map { it / 1000 })
+        assertEquals(attempts.size + extraLoads, flow.loadHistoryCount, "the history reload waits for the same pause")
+    }
 
     @Test
     fun onClearedCancelsTheSubscription() =
@@ -508,18 +526,35 @@ class ChatThreadViewModelTest {
     @Test
     fun successfulInitialLoadMarksTheThreadReadOnce() =
         test {
-            val flow = FakeChatFlow(listOf(ChatThreadOutcome.Loaded(listOf(dto("m1")), null)))
-            val viewModel = vm(flow, FakeChatRealtimeSubscriber())
+            // Load first, then the screen's first resume.
+            val loadFirst = FakeChatFlow(listOf(ChatThreadOutcome.Loaded(listOf(dto("m1")), null)))
+            val first = vm(loadFirst, FakeChatRealtimeSubscriber())
             advanceUntilIdle()
-            assertEquals(listOf(CONV), flow.markReadConversationIds)
-            viewModel.tearDown()
+            assertEquals(emptyList(), loadFirst.markReadConversationIds, "not shown yet")
+            first.shown()
+            advanceUntilIdle()
+            assertEquals(listOf(CONV), loadFirst.markReadConversationIds)
+            assertEquals(1, loadFirst.loadHistoryCount, "no second history load")
+            first.tearDown()
+
+            // The resume first, then the load.
+            val gate = CompletableDeferred<Unit>()
+            val resumeFirst = FakeChatFlow(listOf(ChatThreadOutcome.Loaded(listOf(dto("m1")), null)), historyGate = gate)
+            val second = vm(resumeFirst, FakeChatRealtimeSubscriber()).shown()
+            advanceUntilIdle()
+            assertEquals(emptyList(), resumeFirst.markReadConversationIds, "the load is still in flight")
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(listOf(CONV), resumeFirst.markReadConversationIds)
+            assertEquals(1, resumeFirst.loadHistoryCount, "no second history load")
+            second.tearDown()
         }
 
     @Test
     fun failedInitialLoadDoesNotMarkRead() =
         test {
             val flow = FakeChatFlow(listOf(ChatThreadOutcome.NetworkError))
-            val viewModel = vm(flow, FakeChatRealtimeSubscriber())
+            val viewModel = vm(flow, FakeChatRealtimeSubscriber()).shown()
             advanceUntilIdle()
             assertEquals(1, flow.loadHistoryCount, "the failed initial load ran")
             assertEquals(emptyList(), flow.markReadConversationIds)
@@ -531,7 +566,7 @@ class ChatThreadViewModelTest {
         test {
             val sub = FakeChatRealtimeSubscriber()
             val flow = FakeChatFlow(listOf(ChatThreadOutcome.Loaded(listOf(dto("m1")), null)))
-            val viewModel = vm(flow, sub)
+            val viewModel = vm(flow, sub).shown()
             advanceUntilIdle()
             sub.emit(inbound(MSG_ID, sender = OTHER))
             advanceUntilIdle()
@@ -544,7 +579,7 @@ class ChatThreadViewModelTest {
         test {
             val sub = FakeChatRealtimeSubscriber()
             val flow = FakeChatFlow(listOf(ChatThreadOutcome.Loaded(listOf(dto("m1")), null)))
-            val viewModel = vm(flow, sub)
+            val viewModel = vm(flow, sub).shown()
             advanceUntilIdle()
             sub.emit(inbound(SERVER_MSG, sender = VIEWER))
             advanceUntilIdle()
@@ -564,7 +599,7 @@ class ChatThreadViewModelTest {
                     viewerGate.await()
                     VIEWER
                 }
-            val viewModel = vm(flow, sub, viewerIdProvider = gatedViewer)
+            val viewModel = vm(flow, sub, viewerIdProvider = gatedViewer).shown()
             advanceUntilIdle()
             sub.emit(inbound(MSG_ID, sender = OTHER))
             advanceUntilIdle()
@@ -580,7 +615,7 @@ class ChatThreadViewModelTest {
             val sub = FakeChatRealtimeSubscriber()
             val gate = CompletableDeferred<Unit>()
             val flow = FakeChatFlow(listOf(ChatThreadOutcome.Loaded(listOf(dto("m1")), null)), markReadGate = gate)
-            val viewModel = vm(flow, sub)
+            val viewModel = vm(flow, sub).shown()
             advanceUntilIdle()
             assertEquals(1, flow.markReadConversationIds.size, "the initial mark-read is in flight")
             sub.emit(inbound("aaaaaaaa-0000-0000-0000-000000000001"))
@@ -604,7 +639,7 @@ class ChatThreadViewModelTest {
                         ChatThreadOutcome.Loaded(listOf(dto("m1")), null),
                     ),
                 )
-            val viewModel = vm(flow, FakeChatRealtimeSubscriber())
+            val viewModel = vm(flow, FakeChatRealtimeSubscriber()).shown()
             advanceUntilIdle()
             viewModel.loadOlder()
             advanceUntilIdle()
@@ -618,7 +653,7 @@ class ChatThreadViewModelTest {
         test {
             val sub = FakeChatRealtimeSubscriber()
             val flow = FakeChatFlow(listOf(ChatThreadOutcome.Loaded(listOf(dto("m1")), null)))
-            val viewModel = vm(flow, sub)
+            val viewModel = vm(flow, sub).shown()
             advanceUntilIdle()
             viewModel.retry()
             advanceUntilIdle()
@@ -635,12 +670,465 @@ class ChatThreadViewModelTest {
         test {
             val gate = CompletableDeferred<Unit>()
             val flow = FakeChatFlow(listOf(ChatThreadOutcome.Loaded(listOf(dto("m1")), null)), markReadGate = gate)
-            val viewModel = vm(flow, FakeChatRealtimeSubscriber())
+            val viewModel = vm(flow, FakeChatRealtimeSubscriber()).shown()
             advanceUntilIdle()
             viewModel.tearDown() // the user backs out while the PATCH is in flight
             gate.complete(Unit)
             advanceUntilIdle()
             assertEquals(1, flow.markReadCompletedCount, "the must-complete write lands despite the cleared scope")
+        }
+
+    // --- mobile-chat § "An open thread marks the conversation read": only while shown ---
+
+    @Test
+    fun aPartnerMessageWhileTheAppIsInTheBackgroundWaitsForTheReturn() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val flow = FakeChatFlow(listOf(ChatThreadOutcome.Loaded(listOf(dto("m1")), null)))
+            val viewModel = vm(flow, sub).shown()
+            advanceUntilIdle()
+            assertEquals(1, flow.markReadConversationIds.size, "the initial load marked read")
+            viewModel.onScreenHidden() // ON_PAUSE
+            sub.emit(inbound(MSG_ID))
+            advanceUntilIdle()
+            assertEquals(1, flow.markReadConversationIds.size, "no mark while paused")
+            assertEquals(1, flow.loadHistoryCount)
+            viewModel.onScreenShown() // ON_RESUME
+            advanceUntilIdle()
+            assertEquals(2, flow.loadHistoryCount, "the resume loads the first page")
+            assertEquals(2, flow.markReadConversationIds.size, "exactly one mark follows that load")
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun aPartnerMessageWhileAnotherScreenIsOnTopIsNotMarkedRead() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val flow = FakeChatFlow(listOf(ChatThreadOutcome.Loaded(listOf(dto("m1")), null)))
+            val viewModel = vm(flow, sub).shown()
+            advanceUntilIdle()
+            viewModel.onScreenHidden() // the partner's profile is pushed on top: the thread leaves composition
+            sub.emit(inbound(MSG_ID))
+            sub.endCurrentSubscription()
+            advanceTimeBy(3_001L)
+            testScheduler.runCurrent()
+            assertEquals(2, flow.loadHistoryCount, "the resubscribe resync loaded")
+            assertEquals(1, flow.markReadConversationIds.size, "neither the message nor the resync marked read")
+            viewModel.onScreenShown()
+            advanceUntilIdle()
+            assertEquals(3, flow.loadHistoryCount, "showing the thread again loads the first page once")
+            assertEquals(2, flow.markReadConversationIds.size, "and exactly one mark follows it")
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun messagesThatOnlyTheServerHasAreLoadedBeforeTheMark() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val m2 = "aaaaaaaa-0000-0000-0000-000000000002"
+            val m3 = "aaaaaaaa-0000-0000-0000-000000000003"
+            val flow =
+                FakeChatFlow(
+                    listOf(
+                        ChatThreadOutcome.Loaded(listOf(dto("m0")), null),
+                        ChatThreadOutcome.Loaded(
+                            listOf(dto("m0"), dto(m2, createdAt = "2026-06-01T11:02:00Z"), dto(m3, createdAt = "2026-06-01T11:03:00Z")),
+                            null,
+                        ),
+                    ),
+                )
+            val viewModel = vm(flow, sub).shown()
+            advanceUntilIdle()
+            viewModel.onScreenHidden()
+            sub.emit(inbound(MSG_ID)) // M1: the flag is set; then the realtime flow stops delivering
+            advanceUntilIdle()
+            var rowsAtMark: List<String> = emptyList()
+            flow.onMarkRead = { rowsAtMark = viewModel.rows.value.map { it.id } }
+            viewModel.onScreenShown()
+            advanceUntilIdle()
+            assertEquals(2, flow.loadHistoryCount, "the first page loaded before the mark")
+            assertEquals(2, flow.markReadConversationIds.size)
+            assertTrue(m2 in rowsAtMark && m3 in rowsAtMark, "M2 and M3 were in the rows when the mark was sent")
+            viewModel.tearDown()
+        }
+
+    // The SDK rejoined on its own after a drop (the flow never failed): what was broadcast meanwhile only the server has.
+    private fun rejoinFlow(m2: String) =
+        FakeChatFlow(
+            listOf(
+                ChatThreadOutcome.Loaded(listOf(dto("m0")), null),
+                ChatThreadOutcome.Loaded(listOf(dto("m0"), dto(m2, createdAt = "2026-06-01T11:02:00Z")), null),
+            ),
+        )
+
+    @Test
+    fun aRejoinReloadsTheFirstPageAndMarksItReadWhileShown() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val m2 = "aaaaaaaa-0000-0000-0000-000000000002"
+            val flow = rejoinFlow(m2)
+            val viewModel = vm(flow, sub).shown()
+            advanceUntilIdle()
+            assertEquals(1, flow.markReadConversationIds.size)
+            sub.emit(ChatRealtimeRejoined)
+            advanceUntilIdle()
+            assertEquals(2, flow.loadHistoryCount, "the rejoin loaded the first page")
+            assertEquals(listOf("m0", m2), viewModel.rows.value.map { it.id }, "the message lost in the drop is shown")
+            assertEquals(2, flow.markReadConversationIds.size, "that load marks read: the thread is shown")
+            assertEquals(1, sub.subscribeCount, "the subscription carries on; no resubscribe")
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun aRejoinWhileHiddenLoadsButTheMarkWaitsForTheReturn() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val m2 = "aaaaaaaa-0000-0000-0000-000000000002"
+            val flow = rejoinFlow(m2)
+            val viewModel = vm(flow, sub).shown()
+            advanceUntilIdle()
+            viewModel.onScreenHidden()
+            sub.emit(ChatRealtimeRejoined)
+            advanceUntilIdle()
+            assertEquals(2, flow.loadHistoryCount)
+            assertEquals(1, flow.markReadConversationIds.size, "no mark while hidden")
+            viewModel.onScreenShown()
+            advanceUntilIdle()
+            assertEquals(3, flow.loadHistoryCount, "the return loads the first page again before it marks")
+            assertEquals(2, flow.markReadConversationIds.size)
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun aFailedLoadOnResumeKeepsThePendingMark() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val flow =
+                FakeChatFlow(
+                    listOf(
+                        ChatThreadOutcome.Loaded(listOf(dto("m1")), null),
+                        ChatThreadOutcome.NetworkError,
+                        ChatThreadOutcome.Loaded(listOf(dto("m1")), null),
+                    ),
+                )
+            val viewModel = vm(flow, sub).shown()
+            advanceUntilIdle()
+            viewModel.onScreenHidden()
+            sub.emit(inbound(MSG_ID))
+            advanceUntilIdle()
+            viewModel.onScreenShown()
+            advanceUntilIdle()
+            assertEquals(2, flow.loadHistoryCount, "the resume loaded")
+            assertEquals(1, flow.markReadConversationIds.size, "a failed load marks nothing")
+            viewModel.onScreenHidden()
+            viewModel.onScreenShown()
+            advanceUntilIdle()
+            assertEquals(3, flow.loadHistoryCount, "the flag stayed, so the next resume loads again")
+            assertEquals(2, flow.markReadConversationIds.size, "and sends exactly one mark")
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun aResumeDuringAFirstPageLoadLetsThatLoadMarkRead() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val flow = FakeChatFlow(listOf(ChatThreadOutcome.Loaded(listOf(dto("m1")), null)))
+            val viewModel = vm(flow, sub).shown()
+            advanceUntilIdle()
+            viewModel.onScreenHidden()
+            sub.emit(inbound(MSG_ID))
+            val gate = CompletableDeferred<Unit>()
+            flow.historyGate = gate
+            sub.endCurrentSubscription()
+            advanceTimeBy(3_001L)
+            testScheduler.runCurrent()
+            assertEquals(2, flow.loadHistoryCount, "the resubscribe resync is in flight")
+            viewModel.onScreenShown()
+            advanceUntilIdle()
+            assertEquals(2, flow.loadHistoryCount, "no second history load")
+            assertEquals(1, flow.markReadConversationIds.size)
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(2, flow.markReadConversationIds.size, "exactly one mark follows the in-flight load")
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun aResumeWithNothingPendingMarksNothing() =
+        test {
+            val flow = FakeChatFlow(listOf(ChatThreadOutcome.Loaded(listOf(dto("m1")), null)))
+            val viewModel = vm(flow, FakeChatRealtimeSubscriber()).shown()
+            advanceUntilIdle()
+            viewModel.onScreenHidden()
+            viewModel.onScreenShown()
+            advanceUntilIdle()
+            assertEquals(1, flow.markReadConversationIds.size, "no further mark")
+            assertEquals(1, flow.loadHistoryCount, "no history load")
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun aTriggerWhileHiddenNeverBecomesTheTrailingCallOfAnInFlightMark() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val gate = CompletableDeferred<Unit>()
+            val flow = FakeChatFlow(listOf(ChatThreadOutcome.Loaded(listOf(dto("m1")), null)), markReadGate = gate)
+            val viewModel = vm(flow, sub).shown()
+            advanceUntilIdle()
+            assertEquals(1, flow.markReadConversationIds.size, "the initial mark is in flight")
+            viewModel.onScreenHidden()
+            sub.emit(inbound(MSG_ID))
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(1, flow.markReadConversationIds.size, "no trailing call while hidden")
+            viewModel.onScreenShown()
+            advanceUntilIdle()
+            assertEquals(2, flow.loadHistoryCount, "the pending mark loads first on the next show")
+            assertEquals(2, flow.markReadConversationIds.size)
+            viewModel.tearDown()
+        }
+
+    // The trailing call was queued while shown; when the in-flight call returns after the thread came back, it must
+    // not run ahead of the resume's first-page load (the server marks everything up to its NOW()).
+    @Test
+    fun aTrailingMarkQueuedBeforeTheThreadWasHiddenWaitsForTheResumeLoad() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val gate = CompletableDeferred<Unit>()
+            val flow = FakeChatFlow(listOf(ChatThreadOutcome.Loaded(listOf(dto("m1")), null)), markReadGate = gate)
+            val viewModel = vm(flow, sub).shown()
+            advanceUntilIdle()
+            assertEquals(1, flow.markReadConversationIds.size, "the initial mark is in flight")
+            sub.emit(inbound(MSG_ID)) // shown: queues the trailing call
+            advanceUntilIdle()
+            viewModel.onScreenHidden()
+            sub.emit(inbound(SERVER_MSG, createdAt = "2026-06-01T11:01:00Z")) // hidden: the pending flag
+            val resumeLoad = CompletableDeferred<Unit>()
+            flow.historyGate = resumeLoad
+            viewModel.onScreenShown()
+            gate.complete(Unit) // the in-flight call returns before the resume's load does
+            advanceUntilIdle()
+            assertEquals(1, flow.markReadConversationIds.size, "nothing marks ahead of the resume's load")
+            resumeLoad.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(2, flow.markReadConversationIds.size, "exactly one mark follows that load")
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun aReceiptEventWhileHiddenSetsNoPendingMark() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val flow = FakeChatFlow(listOf(ChatThreadOutcome.Loaded(listOf(dto("m1")), null)))
+            val viewModel = vm(flow, sub).shown()
+            advanceUntilIdle()
+            viewModel.onScreenHidden()
+            sub.emit(receipt(OTHER, "2026-06-01T10:00:00Z"))
+            advanceUntilIdle()
+            viewModel.onScreenShown()
+            advanceUntilIdle()
+            assertEquals(1, flow.markReadConversationIds.size)
+            assertEquals(1, flow.loadHistoryCount)
+            viewModel.tearDown()
+        }
+
+    // --- chat-read-receipts: the partner read-through and the ticks ---
+
+    private val t1 = "2026-06-01T10:01:00.123456Z"
+    private val t2 = "2026-06-01T10:02:00Z"
+    private val t3 = "2026-06-01T10:03:00Z"
+
+    private fun receipt(
+        reader: String,
+        readThrough: String,
+    ) = ReadReceiptInbound(Uuid.parse(CONV), Uuid.parse(reader), kotlin.time.Instant.parse(readThrough))
+
+    private fun ChatThreadViewModel.readIds(): List<String> = rows.value.filter { it.isRead }.map { it.id }
+
+    // Own m1 (T1) and m3 (T3), the partner's p2 (T2); [readThrough] is the response's partner_read_through.
+    private fun page(readThrough: String?) =
+        ChatThreadOutcome.Loaded(
+            listOf(dto("m1", sender = VIEWER, createdAt = t1), dto("p2", createdAt = t2), dto("m3", sender = VIEWER, createdAt = t3)),
+            null,
+            partnerReadThrough = readThrough,
+        )
+
+    @Test
+    fun noFieldMeansNoTicks() =
+        test {
+            val viewModel = vm(FakeChatFlow(listOf(page(null))), FakeChatRealtimeSubscriber())
+            advanceUntilIdle()
+            assertEquals(emptyList(), viewModel.readIds())
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun ownMessagesUpToTheReadThroughAreTicked() =
+        test {
+            val viewModel = vm(FakeChatFlow(listOf(page(t1))), FakeChatRealtimeSubscriber())
+            advanceUntilIdle()
+            assertEquals(listOf("m1"), viewModel.readIds(), "m1 (T1) only: never the partner's row, never a later one")
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun aResyncWithoutTheFieldClearsTheTicks() =
+        test {
+            val viewModel = vm(FakeChatFlow(listOf(page(t3), page(null))), FakeChatRealtimeSubscriber())
+            advanceUntilIdle()
+            assertEquals(listOf("m1", "m3"), viewModel.readIds())
+            viewModel.retry()
+            advanceUntilIdle()
+            assertEquals(emptyList(), viewModel.readIds())
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun aRefreshDoesNotTakeBackANewerLiveTick() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val flow = FakeChatFlow(listOf(page(null), page(t1)))
+            val viewModel = vm(flow, sub)
+            advanceUntilIdle()
+            val gate = CompletableDeferred<Unit>()
+            flow.historyGate = gate
+            viewModel.retry()
+            sub.emit(receipt(OTHER, t3)) // the live event lands while the refresh is in flight
+            advanceUntilIdle()
+            assertEquals(listOf("m1", "m3"), viewModel.readIds())
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(listOf("m1", "m3"), viewModel.readIds(), "the refresh's T1 does not lower the held T3")
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun aRefreshWithoutTheFieldDoesNotClearATickThatArrivedDuringIt() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val flow = FakeChatFlow(listOf(page(null), page(null)))
+            val viewModel = vm(flow, sub)
+            advanceUntilIdle()
+            val gate = CompletableDeferred<Unit>()
+            flow.historyGate = gate
+            viewModel.retry()
+            sub.emit(receipt(OTHER, t1))
+            advanceUntilIdle()
+            assertEquals(listOf("m1"), viewModel.readIds(), "the event applied while the refresh is held")
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(listOf("m1"), viewModel.readIds(), "the held T1 stays")
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun anOlderPageKeepsTheValue() =
+        test {
+            for (olderValue in listOf<String?>(null, t3)) {
+                val older =
+                    ChatThreadOutcome.Loaded(
+                        listOf(dto("m0", sender = VIEWER, createdAt = "2026-06-01T09:00:00Z")),
+                        null,
+                        partnerReadThrough = olderValue,
+                    )
+                val first =
+                    ChatThreadOutcome.Loaded(
+                        listOf(dto("m1", sender = VIEWER, createdAt = t1), dto("m3", sender = VIEWER, createdAt = t3)),
+                        "older-cursor",
+                        partnerReadThrough = t1,
+                    )
+                val viewModel = vm(FakeChatFlow(listOf(first, older)), FakeChatRealtimeSubscriber())
+                advanceUntilIdle()
+                viewModel.loadOlder()
+                advanceUntilIdle()
+                assertEquals(listOf("m0", "m1"), viewModel.readIds(), "older value $olderValue: still T1, and m0 <= T1 is ticked")
+                viewModel.tearDown()
+            }
+        }
+
+    @Test
+    fun aPendingOrFailedOwnMessageNeverShowsTheTick() =
+        test {
+            val sendGate = CompletableDeferred<Unit>()
+            val flow = FakeChatFlow(listOf(page("2026-06-02T00:00:00Z")), sendGate = sendGate)
+            val viewModel = vm(flow, FakeChatRealtimeSubscriber())
+            advanceUntilIdle()
+            viewModel.send("pending") // the optimistic row keeps its client id while the send is held
+            advanceUntilIdle()
+            val pending = viewModel.rows.value.single { it.content == "pending" }
+            assertTrue(pending.isPending)
+            assertFalse(pending.isRead, "an optimistic row is never ticked")
+            flow.sendOutcome = SendOutcome.NetworkError
+            sendGate.complete(Unit)
+            advanceUntilIdle()
+            assertTrue(viewModel.rows.value.none { it.content == "pending" && it.isRead }, "a failed send never shows the tick")
+            assertEquals(listOf("m1", "m3"), viewModel.readIds())
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun aPartnerReadEventTicksAMessageLive() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val flow = FakeChatFlow(listOf(page(null)))
+            val viewModel = vm(flow, sub).shown()
+            advanceUntilIdle()
+            val loads = flow.loadHistoryCount
+            val marks = flow.markReadConversationIds.size
+            sub.emit(receipt(OTHER, t1))
+            advanceUntilIdle()
+            assertEquals(listOf("m1"), viewModel.readIds())
+            assertEquals(loads, flow.loadHistoryCount, "no history load")
+            assertEquals(marks, flow.markReadConversationIds.size, "no mark-read")
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun theViewersOwnEventIsIgnored() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val viewModel = vm(FakeChatFlow(listOf(page(null))), sub)
+            advanceUntilIdle()
+            assertTrue(sub.active, "the event reaches the ViewModel")
+            sub.emit(receipt(VIEWER, t1))
+            advanceUntilIdle()
+            assertEquals(emptyList(), viewModel.readIds())
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun anEventBeforeTheViewerIdResolvesIsIgnored() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val viewerGate = CompletableDeferred<Unit>()
+            val gatedViewer =
+                ViewerIdProvider {
+                    viewerGate.await()
+                    VIEWER
+                }
+            val viewModel = vm(FakeChatFlow(listOf(page(null))), sub, viewerIdProvider = gatedViewer)
+            advanceUntilIdle()
+            assertTrue(sub.active, "the event reaches the ViewModel")
+            sub.emit(receipt(OTHER, t3))
+            advanceUntilIdle()
+            viewerGate.complete(Unit)
+            advanceUntilIdle()
+            assertTrue(viewModel.rows.value.any { it.isOwn }, "the viewer id resolved")
+            assertEquals(emptyList(), viewModel.readIds(), "the early event changed nothing")
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun anOlderEventDoesNotUntick() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val viewModel = vm(FakeChatFlow(listOf(page(null))), sub)
+            advanceUntilIdle()
+            sub.emit(receipt(OTHER, t3))
+            sub.emit(receipt(OTHER, t1))
+            advanceUntilIdle()
+            assertEquals(listOf("m1", "m3"), viewModel.readIds(), "the held T3 stays")
+            viewModel.tearDown()
         }
 
     // --- mobile-chat-message-report ---

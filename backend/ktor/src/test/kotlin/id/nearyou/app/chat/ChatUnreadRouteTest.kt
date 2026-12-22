@@ -11,7 +11,6 @@ import id.nearyou.app.config.StubRemoteConfig
 import id.nearyou.app.core.domain.ratelimit.InMemoryRateLimiter
 import id.nearyou.app.guard.ContentLengthGuard
 import id.nearyou.app.infra.repo.JdbcUserRepository
-import id.nearyou.app.infra.supabase.realtime.NoopChatRealtimeClient
 import id.nearyou.app.notifications.NoopNotificationDispatcher
 import id.nearyou.app.notifications.NotificationEmitter
 import id.nearyou.data.repository.NotificationType
@@ -94,8 +93,8 @@ class ChatUnreadRouteTest : StringSpec({
         )
     val contentGuard = ContentLengthGuard(mapOf(CHAT_CONTENT_KEY to 2000))
 
-    // Counts publishes, so the mark-read test can assert it broadcasts nothing.
-    val realtime = NoopChatRealtimeClient()
+    // Records publishes and read receipts, so the mark-read tests can assert what was (not) sent.
+    val realtime = FakeChatRealtimeClient()
     val adminIds = mutableListOf<UUID>()
 
     fun seedUser(shadowBanned: Boolean = false): Pair<UUID, String> {
@@ -180,10 +179,11 @@ class ChatUnreadRouteTest : StringSpec({
         conversationId: UUID,
         userId: UUID,
         ts: Instant?,
+        column: String = "last_read_at",
     ) {
         dataSource.connection.use { conn ->
             conn.prepareStatement(
-                "UPDATE conversation_participants SET last_read_at = ? WHERE conversation_id = ? AND user_id = ?",
+                "UPDATE conversation_participants SET $column = ? WHERE conversation_id = ? AND user_id = ?",
             ).use { ps ->
                 ps.setTimestamp(1, ts?.let { Timestamp.from(it) })
                 ps.setObject(2, conversationId)
@@ -196,10 +196,11 @@ class ChatUnreadRouteTest : StringSpec({
     fun lastReadAt(
         conversationId: UUID,
         userId: UUID,
+        column: String = "last_read_at",
     ): Instant? {
         dataSource.connection.use { conn ->
             conn.prepareStatement(
-                "SELECT last_read_at FROM conversation_participants WHERE conversation_id = ? AND user_id = ?",
+                "SELECT $column FROM conversation_participants WHERE conversation_id = ? AND user_id = ?",
             ).use { ps ->
                 ps.setObject(1, conversationId)
                 ps.setObject(2, userId)
@@ -569,14 +570,14 @@ class ChatUnreadRouteTest : StringSpec({
             seedMessages(x, b, 3)
             withChat {
                 unreadFor(tokA, x) shouldBe 3
-                val publishesBefore = realtime.invocationCount
+                val publishesBefore = realtime.invocations.size
                 val emitsBefore = NoopUnreadEmitter.emitted.get()
                 val resp = patchRead(tokA, x.toString())
                 resp.status shouldBe HttpStatusCode.NoContent
                 resp.bodyAsText() shouldBe ""
                 unreadFor(tokA, x) shouldBe 0
-                // No fan-out: no realtime broadcast, no notification.
-                realtime.invocationCount shouldBe publishesBefore
+                // No message broadcast and no notification; the read_receipt event is ChatMarkReadReceiptTest's.
+                realtime.invocations.size shouldBe publishesBefore
                 NoopUnreadEmitter.emitted.get() shouldBe emitsBefore
             }
         } finally {
@@ -636,6 +637,7 @@ class ChatUnreadRouteTest : StringSpec({
             withChat { patchRead(tokA, x.toString()).status shouldBe HttpStatusCode.NoContent }
             lastReadAt(x, a) shouldNotBe null
             lastReadAt(x, b) shouldBe null
+            lastReadAt(x, b, "receipt_read_at") shouldBe null
         } finally {
             cleanup(a, b)
         }
@@ -646,9 +648,15 @@ class ChatUnreadRouteTest : StringSpec({
         val (b, _) = seedUser()
         try {
             val x = conv(a, b)
+            val t1 = Instant.now().minus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS)
+            setLastReadAt(x, a, t1, "receipt_read_at")
+            // A partner message past T1, so an unblocked mark would publish.
+            seedMessage(x, b, t1.plus(1, ChronoUnit.MINUTES))
             seedBlock(b, a)
             withChat { patchRead(tokA, x.toString()).status shouldBe HttpStatusCode.NoContent }
             lastReadAt(x, a) shouldNotBe null
+            lastReadAt(x, a, "receipt_read_at") shouldBe t1
+            realtime.receiptInvocations.none { it.first == x } shouldBe true
         } finally {
             cleanup(a, b)
         }
@@ -670,10 +678,13 @@ class ChatUnreadRouteTest : StringSpec({
                     resp.bodyAsText() shouldBe ""
                 }
             }
-            lastReadAt(foreign, b) shouldBe null
-            lastReadAt(foreign, c) shouldBe null
-            lastReadAt(left, a) shouldBe null
-            lastReadAt(left, d) shouldBe null
+            for (column in listOf("last_read_at", "receipt_read_at")) {
+                lastReadAt(foreign, b, column) shouldBe null
+                lastReadAt(foreign, c, column) shouldBe null
+                lastReadAt(left, a, column) shouldBe null
+                lastReadAt(left, d, column) shouldBe null
+            }
+            realtime.receiptInvocations.none { it.first == foreign || it.first == left } shouldBe true
         } finally {
             cleanup(a, b, c, d)
         }

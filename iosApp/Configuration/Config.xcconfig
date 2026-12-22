@@ -44,3 +44,8 @@ GID_CLIENT_ID=27815942904-gd1es5imb5q3ksgijvk95r278oe95vu2.apps.googleuserconten
 GID_SERVER_CLIENT_ID=27815942904-egrmb6ou96poualok9gooi63mjo2a0om.apps.googleusercontent.com
 // OAuth callback URL scheme = REVERSED_CLIENT_ID of the iOS client above.
 GID_REVERSED_CLIENT_ID=com.googleusercontent.apps.27815942904-gd1es5imb5q3ksgijvk95r278oe95vu2
+// Supabase Realtime for chat (mobile-chat-screen; the Android flavors' SUPABASE_URL / SUPABASE_ANON_KEY).
+// The anon key is publishable by Supabase's design (RLS + the backend-minted token are the boundary),
+// committed verbatim like the Android staging value. Read into Info.plist as SupabaseUrl / SupabaseAnonKey.
+SUPABASE_URL=https:$(NY_SLASH)$(NY_SLASH)hvlbfbuuorhackrlbouo.supabase.co
+SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imh2bGJmYnV1b3JoYWNrcmxib3VvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY4NDU5MDMsImV4cCI6MjA5MjQyMTkwM30.mpR8wHtXLP38lw4WvCBzZNdaZO8W2X8ZEBpn-VIZBAQ

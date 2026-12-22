@@ -104,10 +104,14 @@ data class ChatMessageExportRow(
     val redacted: Boolean,
 )
 
-/** The requester's OWN read cursor per conversation — CSV. `null` = never marked read. Never the peer's (#682). */
+/**
+ * The requester's OWN read cursors per conversation — CSV. `null` = never set. Never the peer's (#682).
+ * [receiptReadAt] is how far the requester's reading was shown as read receipts (`chat-read-receipts`).
+ */
 data class ChatReadStateExportRow(
     val conversationId: UUID,
     val lastReadAt: Instant?,
+    val receiptReadAt: Instant?,
 )
 
 /** A report the user submitted — CSV. Target id is HMAC-hashed. */
@@ -410,6 +414,7 @@ class DataExportGatherRepository(
             ChatReadStateExportRow(
                 conversationId = UUID.fromString(rs.getString("conversation_id")),
                 lastReadAt = rs.getTimestamp("last_read_at")?.toInstant(),
+                receiptReadAt = rs.getTimestamp("receipt_read_at")?.toInstant(),
             )
         }
 
@@ -654,7 +659,7 @@ class DataExportGatherRepository(
         // later serializer change can expose their read state.
         const val SQL_CHAT_READ_STATE =
             """
-            SELECT conversation_id, last_read_at
+            SELECT conversation_id, last_read_at, receipt_read_at
               FROM conversation_participants
              WHERE user_id = ?
              ORDER BY joined_at ASC, conversation_id ASC
