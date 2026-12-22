@@ -146,6 +146,8 @@ The profile closes after a block. The thread does not: the history stays readabl
 
 The send trigger stays, for a new conversation whose first message is the user's. The one-shot keeps it to one prompt per install.
 
+On iOS the prompt does not show today. The push-token step asks for notification authorization right after sign-in (`mobile-fcm-token-registration` § "iOS requests only the minimal notification authorization that token acquisition structurally requires"), so by the time a thread opens the status is no longer `NOT_DETERMINED`. This change leaves that timing as it is; `docs/03` § Notification Permission records it.
+
 ### D7 — One new state signal
 
 docs/11 § 2.2 asks for one `StateFlow` per ViewModel with one-shots as nullable fields, and lists ViewModels with several flows as debt. The shipped `mobile-chat` spec, though, requires this thread's send bar and message-report one-shots to stay separate from the content `uiState`. This change does not consolidate them (that is a `mobile-chat` requirement change of its own) and does not add five more flows either: the header, `menuMessage`, `openProfileUserId`, the "only Laporkan" flag and `hasStoredMessage` are fields of one `chrome: StateFlow<ThreadChrome>`.
