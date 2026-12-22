@@ -3,6 +3,7 @@ package id.nearyou.app.chat
 import id.nearyou.app.core.domain.chat.ChatMessageBroadcast
 import id.nearyou.app.core.domain.chat.ChatRealtimeClient
 import id.nearyou.app.core.domain.chat.PublishResult
+import id.nearyou.app.core.domain.chat.ReadReceiptBroadcast
 import id.nearyou.app.infra.otel.testing.SpanRecorder
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldHaveSize
@@ -60,6 +61,11 @@ class ChatRealtimeBroadcastSpanPairingTest : StringSpec({
                     conversationId: UUID,
                     message: ChatMessageBroadcast,
                 ): PublishResult = PublishResult.Failure("java.io.IOException")
+
+                override suspend fun publishReadReceipt(
+                    conversationId: UUID,
+                    receipt: ReadReceiptBroadcast,
+                ): PublishResult = error("not under test")
             }
         runBlocking { publishBroadcast(client, convId, newRow()) }
         val spans = recorder.recordedSpans()
@@ -85,6 +91,11 @@ class ChatRealtimeBroadcastSpanPairingTest : StringSpec({
                     conversationId: UUID,
                     message: ChatMessageBroadcast,
                 ): PublishResult = throw java.net.SocketTimeoutException("simulated")
+
+                override suspend fun publishReadReceipt(
+                    conversationId: UUID,
+                    receipt: ReadReceiptBroadcast,
+                ): PublishResult = error("not under test")
             }
         runBlocking { publishBroadcast(client, convId, newRow()) }
         val spans = recorder.recordedSpans()
@@ -112,6 +123,11 @@ class ChatRealtimeBroadcastSpanPairingTest : StringSpec({
                     conversationId: UUID,
                     message: ChatMessageBroadcast,
                 ): PublishResult = PublishResult.Success
+
+                override suspend fun publishReadReceipt(
+                    conversationId: UUID,
+                    receipt: ReadReceiptBroadcast,
+                ): PublishResult = error("not under test")
             }
         runBlocking { publishBroadcast(client, convId, newRow()) }
         val spans = recorder.recordedSpans()
@@ -134,6 +150,11 @@ class ChatRealtimeBroadcastSpanPairingTest : StringSpec({
                     conversationId: UUID,
                     message: ChatMessageBroadcast,
                 ): PublishResult = PublishResult.Failure("java.io.IOException")
+
+                override suspend fun publishReadReceipt(
+                    conversationId: UUID,
+                    receipt: ReadReceiptBroadcast,
+                ): PublishResult = error("not under test")
             }
         runBlocking { publishBroadcast(client, convId, newRow(content = sentinelChatContent)) }
         val spans = recorder.recordedSpans()
@@ -151,5 +172,79 @@ class ChatRealtimeBroadcastSpanPairingTest : StringSpec({
                 value.toString() shouldNotContain sentinelChatContent
             }
         }
+    }
+
+    // chat-realtime-broadcast § Read-receipt event: the same span name, its own event attribute and failure event.
+    val readerId = UUID.fromString("44444444-dddd-4444-dddd-444444444444")
+    val readThrough = Instant.parse("2026-05-06T03:01:02.345678Z")
+    val receipt = ReadReceiptBroadcast(convId, readerId = readerId, readThrough = readThrough)
+
+    fun receiptClient(result: suspend () -> PublishResult) =
+        object : ChatRealtimeClient {
+            override suspend fun publish(
+                conversationId: UUID,
+                message: ChatMessageBroadcast,
+            ): PublishResult = error("not under test")
+
+            override suspend fun publishReadReceipt(
+                conversationId: UUID,
+                receipt: ReadReceiptBroadcast,
+            ): PublishResult = result()
+        }
+
+    fun io.opentelemetry.sdk.trace.data.SpanData.attr(key: String): String? =
+        attributes.get(io.opentelemetry.api.common.AttributeKey.stringKey(key))
+
+    "The read-receipt publish span follows the Realtime publish rules" {
+        val (sdk, recorder) = SpanRecorder.newPipeline()
+        GlobalOpenTelemetry.set(sdk)
+        runBlocking { publishReadReceipt(receiptClient { PublishResult.Failure("simulated outage") }, receipt) }
+        val spans = recorder.recordedSpans()
+        spans shouldHaveSize 1
+        val span = spans[0]
+        span.name shouldBe "chat.realtime.publish"
+        span.attr("supabase.realtime.channel") shouldBe "realtime:conversation:$convId"
+        span.attr("conversation_id") shouldBe convId.toString()
+        span.attr("realtime.event") shouldBe "read_receipt"
+        span.status.statusCode shouldBe StatusCode.ERROR
+        val failureEvents = span.events.filter { it.name == "chat_read_receipt_publish_failed" }
+        failureEvents shouldHaveSize 1
+        failureEvents[0].attributes.get(io.opentelemetry.api.common.AttributeKey.stringKey("event")) shouldBe
+            "chat_read_receipt_publish_failed"
+        failureEvents[0].attributes.get(io.opentelemetry.api.common.AttributeKey.stringKey("error.type")) shouldBe
+            "simulated outage"
+        // No reader id, user id or cursor value anywhere on the span.
+        val values =
+            span.attributes.asMap().map { (k, v) -> "${k.key}=$v" } +
+                span.events.flatMap { e -> e.attributes.asMap().map { (k, v) -> "${k.key}=$v" } }
+        for (v in values) {
+            v shouldNotContain readerId.toString()
+            v shouldNotContain readThrough.toString()
+            v shouldNotContain "reader_id"
+            v shouldNotContain "user_id"
+        }
+    }
+
+    "The read-receipt publish span on a thrown exception records it and the failure event" {
+        val (sdk, recorder) = SpanRecorder.newPipeline()
+        GlobalOpenTelemetry.set(sdk)
+        runBlocking { publishReadReceipt(receiptClient { throw java.net.SocketTimeoutException("simulated") }, receipt) }
+        val span = recorder.recordedSpans().single()
+        span.status.statusCode shouldBe StatusCode.ERROR
+        span.events.filter { it.name == "exception" } shouldHaveSize 1
+        val failureEvents = span.events.filter { it.name == "chat_read_receipt_publish_failed" }
+        failureEvents shouldHaveSize 1
+        failureEvents[0].attributes.get(io.opentelemetry.api.common.AttributeKey.stringKey("error.type")) shouldBe
+            "java.net.SocketTimeoutException"
+    }
+
+    "The read-receipt publish span on success has no failure event" {
+        val (sdk, recorder) = SpanRecorder.newPipeline()
+        GlobalOpenTelemetry.set(sdk)
+        runBlocking { publishReadReceipt(receiptClient { PublishResult.Success }, receipt) }
+        val span = recorder.recordedSpans().single()
+        span.attr("realtime.event") shouldBe "read_receipt"
+        (span.status.statusCode in setOf(StatusCode.OK, StatusCode.UNSET)) shouldBe true
+        span.events.filter { it.name == "chat_read_receipt_publish_failed" } shouldHaveSize 0
     }
 })

@@ -12,30 +12,51 @@ import java.util.UUID
  * the chat send handler in `:backend:ktor` can depend on it without pulling any vendor SDK
  * transitively, per `CLAUDE.md` § Critical invariants ("No vendor SDK import outside `:infra:*`").
  *
- * **Single method:** [publish]. Subscriber-side `subscribe`/`unsubscribe` is a mobile-client
- * concern and is intentionally NOT modeled here (the `docs/04-Architecture.md:139-149` sketch
+ * **Two methods:** [publish] carries a new message (`chat_message` event) and [publishReadReceipt]
+ * carries how far a reader has read the other participant's messages (`read_receipt` event,
+ * `chat-read-receipts`). Both go to the same conversation channel. Subscriber-side
+ * `subscribe`/`unsubscribe` is a mobile-client concern and is intentionally NOT modeled here (the `docs/04-Architecture.md:139-149` sketch
  * shows the consumer side; this interface is the publisher side). The post-swap
  * `KtorWebSocketChatClient` (Month 15+, backed by Redis Streams) implements the same interface.
  *
  * **Retry policy is internal to implementations.** [SupabaseBroadcastChatClient] performs 4
  * total attempts (1 initial + 3 retries) with ~100/300/900 ms backoff per the canonical
- * contract at `docs/05-Implementation.md:1213-1216`. Callers invoke [publish] exactly once
- * per send and treat the returned [PublishResult] as final.
+ * contract at `docs/05-Implementation.md:1213-1216`. Callers invoke each method at most once
+ * per request and treat the returned [PublishResult] as final.
  *
  * **Privileged binding non-goal.** The DI binding equipped with the Supabase service role
  * key bypasses RLS by design (the V15 `participants_can_subscribe` policy gates SUBSCRIBERS,
- * not the server-originated publisher). The ONLY caller permitted to invoke [publish] in
- * this change is the chat send route handler at `POST /api/v1/chat/{conversation_id}/messages`.
- * Any future caller MUST replicate the chat-foundation auth + active-participant +
- * bidirectional-block check pre-publish (paper-trail non-goal per `chat-realtime-broadcast`
- * spec § Privileged publish path).
+ * not the server-originated publisher). The ONLY callers are the chat send route
+ * (`POST /api/v1/chat/{conversation_id}/messages`, [publish]) and the mark-read route
+ * (`PATCH /api/v1/chat/{conversation_id}/read`, [publishReadReceipt]); each runs its own
+ * auth + active-participant + bidirectional-block check before publishing. Any future caller
+ * MUST do the same (paper-trail non-goal per `chat-realtime-broadcast` spec § Privileged
+ * publish path).
+ *
+ * No default bodies: every implementation decides what a receipt does.
  */
 interface ChatRealtimeClient {
     suspend fun publish(
         conversationId: UUID,
         message: ChatMessageBroadcast,
     ): PublishResult
+
+    suspend fun publishReadReceipt(
+        conversationId: UUID,
+        receipt: ReadReceiptBroadcast,
+    ): PublishResult
 }
+
+/**
+ * The `read_receipt` event (`chat-realtime-broadcast` § "Read-receipt event on the conversation
+ * channel"): [readerId] has read the other participant's messages up to [readThrough], the
+ * `created_at` of the newest such message. Never carries either cursor or any content.
+ */
+data class ReadReceiptBroadcast(
+    val conversationId: UUID,
+    val readerId: UUID,
+    val readThrough: Instant,
+)
 
 /**
  * Wire-shape projection of a `chat_messages` row passed by the chat send handler to

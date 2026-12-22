@@ -23,7 +23,11 @@ class ChatRepository(
     ): ChatThreadOutcome =
         when (val result = messagesApiClient.getMessages(conversationId, cursor)) {
             is ChatMessagesApiResult.Success ->
-                ChatThreadOutcome.Loaded(messages = result.body.messages, nextCursor = result.body.nextCursor)
+                ChatThreadOutcome.Loaded(
+                    messages = result.body.messages,
+                    nextCursor = result.body.nextCursor,
+                    partnerReadThrough = result.body.partnerReadThrough,
+                )
             is ChatMessagesApiResult.NetworkError -> ChatThreadOutcome.NetworkError
             is ChatMessagesApiResult.HttpError ->
                 when {

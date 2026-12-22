@@ -645,19 +645,23 @@ class AdminPasskeyLoginTest : StringSpec({
     }
 
     "a sign-in racing an owner's reset leaves no live session" {
-        val withTotp = { admin: UUID, _: SoftwarePasskey ->
-            repo.signInWithTotp(admin, ds.single("SELECT password_hash FROM admin_users WHERE id = ?", admin), insertSession(admin))
-        }
-        for ((method, signIn) in mapOf("passkey" to withPasskey, "totp" to withTotp)) {
+        for (method in listOf("passkey", "totp")) {
             repeat(RACE_RUNS) { run ->
                 val device = SoftwarePasskey()
                 val admin = if (method == "passkey") passkeyAdmin(device) else admin()
+                // The route verifies the password before the race and passes on the hash it verified. Read after the
+                // barrier, the hash could already be the reset's placeholder, which the sign-in would then accept.
+                val verifiedHash = ds.single<String>("SELECT password_hash FROM admin_users WHERE id = ?", admin.id)
                 val actor = owner()
                 val barrier = CyclicBarrier(2)
                 val signedIn =
                     inBackground {
                         barrier.await(10, TimeUnit.SECONDS)
-                        signIn(admin.id, device)
+                        if (method == "passkey") {
+                            withPasskey(admin.id, device)
+                        } else {
+                            repo.signInWithTotp(admin.id, verifiedHash, insertSession(admin.id))
+                        }
                     }
                 val reset =
                     inBackground {

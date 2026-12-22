@@ -92,12 +92,16 @@ class FakeChatFlow(
 
     val markReadConversationIds: MutableList<String> = mutableListOf()
 
+    // Runs at the start of each [markRead] call, so a test can see the thread's state when the mark is sent.
+    var onMarkRead: () -> Unit = {}
+
     // Calls that ran to the end (past [markReadGate]): proves the must-complete write survives a cleared VM.
     var markReadCompletedCount: Int = 0
         private set
 
     override suspend fun markRead(conversationId: String): Boolean {
         markReadConversationIds.add(conversationId)
+        onMarkRead()
         markReadGate?.await()
         markReadCompletedCount++
         return true

@@ -181,20 +181,21 @@ class ChatService(
     ): ConversationListRow? = withContext(dbDispatcher) { repository.findMyConversation(viewerId, conversationId) }
 
     /**
-     * Marks one of the viewer's active conversations read (`PATCH /api/v1/chat/{id}/read`); `false` → 404. Deliberately
-     * no rate limiter, no block check, no notification and no broadcast (chat-unread-badge design D2).
+     * Marks one of the viewer's active conversations read (`PATCH /api/v1/chat/{id}/read`); `null` → 404. No rate
+     * limiter and no notification. A block never refuses the call; it only keeps the shared cursor still. The route
+     * publishes [MarkReadResult.readThroughToPublish] after the commit (`chat-read-receipts`).
      */
     suspend fun markRead(
         viewerId: UUID,
         conversationId: UUID,
-    ): Boolean = withContext(dbDispatcher) { repository.markRead(conversationId, viewerId) }
+    ): MarkReadResult? = withContext(dbDispatcher) { repository.markRead(conversationId, viewerId) }
 
     suspend fun listMessages(
         conversationId: UUID,
         viewerId: UUID,
         cursor: MessagesCursor?,
         limit: Int,
-    ): List<ChatMessageRow> = withContext(dbDispatcher) { repository.listMessages(conversationId, viewerId, cursor, limit) }
+    ): MessagePage = withContext(dbDispatcher) { repository.listMessages(conversationId, viewerId, cursor, limit) }
 
     /**
      * Inserts a chat message + emits the V10 `chat_message` notification + updates

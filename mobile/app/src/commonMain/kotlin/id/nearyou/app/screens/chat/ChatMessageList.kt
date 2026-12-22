@@ -6,15 +6,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,9 +39,12 @@ import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
 import id.nearyou.app.ui.components.localTimeLabel
 import id.nearyou.app.ui.components.relativeDayLabel
 import id.nearyou.resources.generated.resources.Res
+import id.nearyou.resources.generated.resources.chat_message_read
 import id.nearyou.resources.generated.resources.chat_message_redacted
+import id.nearyou.resources.generated.resources.ic_done_all
 import id.nearyou.resources.generated.resources.profile_report_action
 import kotlinx.coroutines.flow.distinctUntilChanged
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Clock
 
@@ -213,15 +219,30 @@ private fun MessageBubble(
                     }
                 }
                 // Frame 5 `.bt`: the send time ("09.12") under the text, right-aligned, 4dp above, at 75% of the
-                // bubble's content color.
+                // bubble's content color; a read own message adds the 13dp done_all tick 3dp after it, same tone.
                 localTimeLabel(row.createdAtIso)?.let { time ->
-                    Text(
-                        text = time,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Normal,
-                        color = onBubbleColor.copy(alpha = 0.75f),
-                        modifier = Modifier.align(Alignment.End).padding(top = 4.dp).testTag(CHAT_THREAD_MESSAGE_TIME_TAG),
-                    )
+                    val timeColor = onBubbleColor.copy(alpha = 0.75f)
+                    Row(
+                        modifier = Modifier.align(Alignment.End).padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = time,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Normal,
+                            color = timeColor,
+                            modifier = Modifier.testTag(CHAT_THREAD_MESSAGE_TIME_TAG),
+                        )
+                        if (row.isRead) {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_done_all),
+                                contentDescription = stringResource(Res.string.chat_message_read),
+                                tint = timeColor,
+                                modifier = Modifier.size(13.dp).testTag(CHAT_THREAD_MESSAGE_READ_TAG),
+                            )
+                        }
+                    }
                 }
             }
         }

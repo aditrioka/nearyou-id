@@ -78,6 +78,35 @@ class ChatMessagesApiClientTest {
             assertEquals("tok", result.body.nextCursor)
         }
 
+    // chat-read-receipts: the read-through is present with a value, and absent when no receipt applies. A microsecond
+    // value equal to a row's created_at compares equal to it, so the row at exactly the value is ticked.
+    @Test
+    fun partnerReadThroughParsesWhenPresentAndIsNullWhenAbsent() =
+        runTest {
+            val micros = "2026-12-22T03:04:05.123456Z"
+            val row = """{"id":"m1","conversation_id":"c1","sender_id":"u1","content":"halo","created_at":"$micros"}"""
+            val present = """{"messages":[$row],"next_cursor":null,"partner_read_through":"$micros"}"""
+            val withValue = ChatMessagesApiClient(client { respond(present, HttpStatusCode.OK, JSON_HEADERS) }).getMessages("c1")
+            assertTrue(withValue is ChatMessagesApiResult.Success)
+            assertEquals(micros, withValue.body.partnerReadThrough)
+            assertEquals(
+                kotlin.time.Instant.parse(withValue.body.messages.single().createdAt),
+                kotlin.time.Instant.parse(withValue.body.partnerReadThrough!!),
+            )
+
+            val absent =
+                ChatMessagesApiClient(client { respond("""{"messages":[$row]}""", HttpStatusCode.OK, JSON_HEADERS) })
+                    .getMessages("c1")
+            assertTrue(absent is ChatMessagesApiResult.Success)
+            assertNull(absent.body.partnerReadThrough)
+
+            // The repository hands the value on to the thread.
+            val http = client { respond(present, HttpStatusCode.OK, JSON_HEADERS) }
+            val loaded = ChatRepository(ChatMessagesApiClient(http), ConversationsApiClient(http)).loadHistory("c1", null)
+            assertTrue(loaded is ChatThreadOutcome.Loaded)
+            assertEquals(micros, loaded.partnerReadThrough)
+        }
+
     @Test
     fun `a redacted message parses content null plus redacted_at and never surfaces redaction_reason`() =
         runTest {

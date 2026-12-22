@@ -14,6 +14,7 @@ import id.nearyou.app.data.dataexport.DataExportStatusOutcome
 import id.nearyou.app.data.dataexport.FakeDataExportFlow
 import id.nearyou.app.hidedistance.HideDistanceRepository
 import id.nearyou.app.hidedistance.HideDistanceState
+import id.nearyou.app.readreceipts.ReadReceiptsRepository
 import id.nearyou.app.screens.startFlowTestKoin
 import id.nearyou.app.screens.stopFlowTestKoin
 import id.nearyou.app.theme.NearYouTheme
@@ -27,6 +28,13 @@ import kotlin.test.assertEquals
 private const val DATA_EXPORT = "Unduh Data Saya"
 private const val DATA_EXPORT_DIALOG_TITLE = "Unduh data kamu?"
 private const val DATA_EXPORT_CONFIRM = "Ya, minta export"
+
+/** Minimal [ReadReceiptsRepository] stub: `SettingsScreen` injects it (a failed seed, so the row stays disabled). */
+private class StubReadReceiptsRepository : ReadReceiptsRepository {
+    override suspend fun load(): Boolean? = null
+
+    override suspend fun set(value: Boolean): Boolean = true
+}
 
 /** Minimal [HideDistanceRepository] stub so `SettingsScreen` resolves (the export flow is what we exercise). */
 private class StubHideDistanceRepository : HideDistanceRepository {
@@ -54,6 +62,7 @@ class DataExportFlowIosTest {
                 single<AccountDeletionFlow> { FakeAccountDeletionFlow() }
                 single<DataExportFlow> { dataExportFlow }
                 single<HideDistanceRepository> { StubHideDistanceRepository() }
+                single<ReadReceiptsRepository> { StubReadReceiptsRepository() }
             },
         )
     }
