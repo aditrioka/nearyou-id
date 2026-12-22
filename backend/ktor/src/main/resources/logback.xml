@@ -4,7 +4,7 @@
             <!-- %X{call_id} renders the CallId plugin's MDC value (callIdMdc("call_id") in
                  Application.kt) — without it the docs/11 §3.3 request-correlation contract
                  is config-dead: the MDC is populated but never emitted. -->
-            <pattern>%d{YYYY-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} [%X{call_id}] - %msg%n</pattern>
+            <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} [%X{call_id}] - %msg%n</pattern>
         </encoder>
     </appender>
     <!-- Root INFO: TRACE shipped per-request Ktor routing-resolution dumps + unpinned
