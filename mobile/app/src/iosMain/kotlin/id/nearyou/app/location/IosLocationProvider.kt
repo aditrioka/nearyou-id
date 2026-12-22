@@ -15,6 +15,8 @@ import platform.CoreLocation.kCLLocationAccuracyReduced
 import platform.Foundation.NSError
 import platform.Foundation.timeIntervalSinceNow
 import platform.darwin.NSObject
+import kotlin.time.Duration
+import kotlin.time.DurationUnit
 
 /**
  * iOS real [LocationProvider] actual — **reduced** accuracy (coarse; `kCLLocationAccuracyReduced`),
@@ -47,7 +49,7 @@ class IosLocationProvider : LocationProvider {
             val manager = CLLocationManager()
             manager.desiredAccuracy = kCLLocationAccuracyReduced
 
-            manager.recentCachedFix()?.let { return@withContext it }
+            manager.cachedFixWithin(LocationTuning.maxCachedFixAge)?.let { return@withContext it }
 
             withTimeoutOrNull(LocationTuning.acquisitionTimeout) {
                 suspendCancellableCoroutine { cont ->
@@ -70,23 +72,28 @@ class IosLocationProvider : LocationProvider {
                 }
             } ?: throw LocationUnavailableException()
         }
+
+    override suspend fun lastKnown(): LatLng? =
+        withContext(Dispatchers.Main) {
+            CLLocationManager().cachedFixWithin(LocationTuning.maxLastKnownFixAge)
+        }
 }
 
 /**
- * Reuses `CLLocationManager.location` when its `timestamp` is younger than
- * [LocationTuning.maxCachedFixAge], so a recent fix costs no cold `requestLocation()`. Returns `null`
- * (fall through to a fresh acquisition) when there is no cached fix, or it is too old, or its timestamp
- * is in the future (clock skew). The coordinate and the `timestamp` drive the reuse decision only —
- * neither is logged.
+ * `CLLocationManager.location` when it is at most [maxAge] old, so a recent fix costs no cold
+ * `requestLocation()`; `null` when there is no cached fix or it is out of that range. The coordinate and
+ * the `timestamp` drive the reuse decision only — neither is logged.
  */
 @OptIn(ExperimentalForeignApi::class)
-private fun CLLocationManager.recentCachedFix(): LatLng? {
+private fun CLLocationManager.cachedFixWithin(maxAge: Duration): LatLng? {
     val cached = location ?: return null
-    val ageSeconds = -cached.timestamp.timeIntervalSinceNow
-    if (ageSeconds < 0.0 || ageSeconds >= LocationTuning.maxCachedFixAge.inWholeSeconds.toDouble()) return null
+    if (!cached.isWithin(maxAge)) return null
     val coordinate = cached.coordinate.useContents { latitude to longitude }
     return LatLng(lat = coordinate.first, lng = coordinate.second)
 }
+
+/** True when this fix is at most [maxAge] old; a `timestamp` in the future (clock skew) is refused. */
+internal fun CLLocation.isWithin(maxAge: Duration): Boolean = -timestamp.timeIntervalSinceNow in 0.0..maxAge.toDouble(DurationUnit.SECONDS)
 
 /**
  * One-shot `CLLocationManagerDelegate`: forwards the first `didUpdateLocations` / `didFailWithError`

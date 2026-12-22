@@ -3,6 +3,7 @@ package id.nearyou.app.screens.timeline
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -82,6 +83,8 @@ private const val LIMIT_SOFT = "Kamu lagi aktif-aktifnya! Premium membuka akses 
 private const val ACTIVATING = "Pembelianmu berhasil dan Premium sedang diaktifkan. Coba lagi sebentar lagi ya." // premium_activating_body
 private const val ERROR_NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
 private const val SESSION_REDIRECT = "Mengalihkan ke halaman masuk…" // timeline_session_redirect (terminal 401)
+private const val POSITION_UNAVAILABLE = "Lokasi kamu belum ditemukan. Pastikan lokasi di HP kamu aktif, lalu coba lagi."
+private const val LAST_POSITION_NOTICE = "Lokasi terbaru belum ditemukan. Ini postingan di sekitar lokasi terakhir kamu."
 private const val RETRY = "Coba lagi"
 private const val SEE_GLOBAL = "Lihat Global" // cta_see_global — the empty-state tab-switch CTA
 private const val HOME_PLACEHOLDER_TITLE = "NearYouID" // home_placeholder_title (no longer rendered)
@@ -92,7 +95,7 @@ private const val HOME_PLACEHOLDER_TITLE = "NearYouID" // home_placeholder_title
  * no redundant header): "which feed is on screen" is asserted via the feed list **test tag**
  * ([NEARBY_TIMELINE_LIST_TAG]), NOT the removed header. The outcome→state projection is covered purely
  * by `NearbyTimelineUiStateTest`; this suite verifies the composable renders the canonical strings for
- * each of the six states, the initial-load skeleton vs the refresh-keeps-content split (design D3),
+ * each of the seven states, the initial-load skeleton vs the refresh-keeps-content split (design D3),
  * pull-to-refresh from the content AND the empty state, consumes the shared `DistanceRenderer`, tolerates
  * an empty `city_name`, leaks no author id, and that `HomeScreen` hosts it.
  *
@@ -356,6 +359,59 @@ class NearbyTimelineScreenTest {
             onNodeWithText(RETRY).performClick()
             waitUntil(timeoutMillis = 5_000) { fake.loadInvocationCount == 2 }
             assertEquals(2, fake.loadInvocationCount, "retry re-invokes the fetch")
+        }
+    }
+
+    // nearby-missing-position: no position → its own message; "Coba lagi" and the pull gesture both re-fetch.
+    @Test
+    fun positionUnavailable_showsItsOwnCopy_andRetryAndPullReFetch() {
+        installKoin(NearbyTimelineOutcome.PositionUnavailable)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NearbyTimelineScreen() } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(POSITION_UNAVAILABLE).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(ERROR_NETWORK).assertDoesNotExist()
+            onNodeWithText(LAST_POSITION_NOTICE).assertDoesNotExist()
+            onNodeWithText(RETRY).performClick()
+            waitUntil(timeoutMillis = 5_000) { fake.loadInvocationCount == 2 }
+            waitForIdle()
+            onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).performTouchInput { swipeDown() }
+            waitUntil(timeoutMillis = 5_000) { fake.loadInvocationCount == 3 }
+            assertEquals(3, fake.loadInvocationCount)
+        }
+    }
+
+    // nearby-missing-position: a page from an older position says so, with cards, the soft limit and no posts.
+    private val olderPage =
+        NearbyTimelineOutcome.Loaded(listOf(fakeNearbyPost(content = "OLDER_POST")), null, null, fromLastKnownPosition = true)
+
+    @Test
+    fun olderPosition_showsTheNotice_withCards() = assertNoticeNextTo("OLDER_POST", olderPage)
+
+    @Test
+    fun olderPosition_showsTheNotice_withTheSoftLimit() = assertNoticeNextTo(LIMIT_SOFT, olderPage.copy(upsell = UpsellDto(soft = true)))
+
+    @Test
+    fun olderPosition_showsTheNotice_withNoPosts() = assertNoticeNextTo(EMPTY, olderPage.copy(posts = emptyList()))
+
+    private fun assertNoticeNextTo(
+        usual: String,
+        outcome: NearbyTimelineOutcome,
+    ) {
+        installKoin(outcome)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NearbyTimelineScreen() } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(usual).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(LAST_POSITION_NOTICE).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun freshPosition_showsNoNotice() {
+        installKoin(NearbyTimelineOutcome.Loaded(listOf(fakeNearbyPost(content = "FRESH_POST")), null, null))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NearbyTimelineScreen() } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("FRESH_POST").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(LAST_POSITION_NOTICE).assertDoesNotExist()
         }
     }
 

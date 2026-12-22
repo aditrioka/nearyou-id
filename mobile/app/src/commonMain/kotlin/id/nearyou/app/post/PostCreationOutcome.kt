@@ -28,11 +28,16 @@ sealed interface PostCreationOutcome {
     data object ContentRejected : PostCreationOutcome
 
     /**
-     * No usable device location: permission denied / not-granted-after-prompt (no `current()`, no
-     * POST) OR granted-but-no-fix (`LocationUnavailableException`, no POST). The UI offers a "Buka
-     * Pengaturan" deep link. Carries no coordinate (there is none).
+     * The location permission is missing: denied / not-granted-after-prompt (no `current()`, no POST), or an
+     * unexpected failure of the position read. The UI offers a "Buka Pengaturan" deep link.
      */
     data object LocationUnavailable : PostCreationOutcome
+
+    /**
+     * The permission is granted but the phone has no fresh position (`LocationUnavailableException`, no
+     * POST) — retryable. The app settings hold nothing to switch on, so no "Buka Pengaturan" here.
+     */
+    data object PositionUnavailable : PostCreationOutcome
 
     /** HTTP 429 — the docs/05 Layer-2 daily post cap (10/day free tier; Premium skips it). NOT retryable
      *  until the daily reset: the composer shows the shared frame-18 cap dialog with a live countdown from

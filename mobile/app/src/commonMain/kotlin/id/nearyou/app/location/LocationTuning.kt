@@ -1,6 +1,7 @@
 package id.nearyou.app.location
 
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -33,6 +34,12 @@ internal object LocationTuning {
      * because it also covers the cold-process case where the in-process holder is empty.
      */
     val maxCachedFixAge: Duration = 90.seconds
+
+    /**
+     * Max age of the system position `LocationProvider.lastKnown` returns, for READING the Nearby feed
+     * when no fresh position arrives (`nearby-missing-position` design D2). Never applied to a post.
+     */
+    val maxLastKnownFixAge: Duration = 24.hours
 
     /**
      * Cold-acquisition ceiling — the Android `CurrentLocationRequest.setDurationMillis` (the request

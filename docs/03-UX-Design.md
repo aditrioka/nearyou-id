@@ -72,6 +72,14 @@ Per-category opt-in toggles (Analytics, Crash Reporting, Ads Personalization), d
 - **Following**: remains accessible, but distance info is replaced with city name + post time
 - **Global**: remains fully accessible, city name still shown
 
+### Permission Granted, No Position
+
+The phone can fail to give a fresh position while the permission is on. That is not a network failure and never shows the network copy (`nearby-missing-position`).
+
+- **Nearby, an older position exists** (at most 24 hours old): the feed loads with it, under the line "Lokasi terbaru belum ditemukan. Ini postingan di sekitar lokasi terakhir kamu."
+- **Nearby, no position at all**: "Lokasi kamu belum ditemukan. Pastikan lokasi di HP kamu aktif, lalu coba lagi." + "Coba lagi"
+- **Creating a post**: always needs a fresh position; without one, the same message + "Coba lagi", and nothing is posted. The older position is never used for a post.
+
 ### Notification Permission (Android 13+, iOS All Versions)
 
 POST_NOTIFICATIONS + UNNotification authorization runtime permission is requested at the first chat message sent/received, not at onboarding — contextual, higher conversion. In the app that is the first successful send, or the first time an open thread holds a stored message (received, a shared post, or an earlier one of your own; an unsent bubble does not count), once per install (`chat-thread-header-menu`). On iOS the system dialog currently appears at sign-in instead, through the push-token step (`mobile-fcm-token-registration` § "iOS requests only the minimal notification authorization that token acquisition structurally requires"), so the in-thread prompt does not show there.

@@ -10,15 +10,21 @@ import id.nearyou.distance.LatLng
  * `mobile-location-acquisition-tuning` `CachingLocationProvider` decorator (bound in `mobileModule`),
  * which wraps the real platform device-location provider — `AndroidLocationProvider`
  * (`FusedLocationProviderClient`, coarse) / `IosLocationProvider` (`CLLocationManager`, when-in-use) —
- * now bound behind a `named("deviceLocation")` qualifier in each `platformModule`. The interface
- * signature (`suspend fun current(): LatLng`) is unchanged from the `mobile-nearby-timeline` contract;
- * a real provider signals "permission granted but no fix" via `LocationUnavailableException` rather
- * than a sentinel coordinate. The Nearby screen gates the fetch on a granted location permission ahead
- * of calling [NearbyTimelineRepository], so the repository's status→outcome mapping stays unchanged.
+ * now bound behind a `named("deviceLocation")` qualifier in each `platformModule`. A real provider signals
+ * "permission granted but no fix" via `LocationUnavailableException` rather than a sentinel coordinate.
+ * The Nearby screen gates the fetch on a granted location permission ahead of calling
+ * [NearbyTimelineRepository].
  * [StubLocationProvider] is retained as the test double.
  */
 interface LocationProvider {
     suspend fun current(): LatLng
+
+    /**
+     * The position the system already holds, up to 24 hours old, or `null`. Starts no acquisition. ONLY for
+     * reading the Nearby feed after [current] failed; a post must never be placed at it, so
+     * `CreatePostRepository` does not call this (`nearby-missing-position` design D1).
+     */
+    suspend fun lastKnown(): LatLng?
 }
 
 /**
@@ -31,4 +37,6 @@ interface LocationProvider {
  */
 class StubLocationProvider : LocationProvider {
     override suspend fun current(): LatLng = LatLng(lat = -6.2, lng = 106.8)
+
+    override suspend fun lastKnown(): LatLng? = null
 }

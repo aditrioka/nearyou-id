@@ -2,6 +2,7 @@ package id.nearyou.app.location
 
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -136,6 +137,19 @@ class LocationSourceGuardTest {
         }
         // With NO diagnostic call site present in any of the three, the held coordinate / cached-fix
         // timestamp cannot reach one — the no-coordinate-logging invariant is structurally guaranteed.
+    }
+
+    // nearby-missing-position: the older position is for reading Nearby only, never for a post.
+    @Test
+    fun onlyTheNearbyRepository_readsTheOlderPosition() {
+        val sources = File(repoRoot, "mobile/app/src")
+        val callers =
+            listOf("commonMain", "androidMain", "iosMain")
+                .flatMap { File(sources, it).walkTopDown().filter { file -> file.extension == "kt" } }
+                .filter { Regex("""\.lastKnown\(""").containsMatchIn(it.readText().stripKotlinComments()) }
+                .map { it.nameWithoutExtension }
+        // The decorator passes the call through; every other caller would need its own decision.
+        assertEquals(setOf("CachingLocationProvider", "NearbyTimelineRepository"), callers.toSet())
     }
 
     @Test

@@ -5,6 +5,7 @@ import id.nearyou.app.auth.SessionInvalidator
 import id.nearyou.app.auth.TokenPair
 import id.nearyou.app.auth.TokenStore
 import id.nearyou.app.auth.respondSessionRefused
+import id.nearyou.app.location.LocationUnavailableException
 import id.nearyou.app.network.HttpClientFactory
 import id.nearyou.distance.LatLng
 import io.ktor.client.engine.mock.MockEngine
@@ -13,15 +14,38 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private val JSON_HEADERS = headersOf("Content-Type", "application/json")
+
+/** A [LocationProvider] with a programmable fresh and older position that counts both reads. */
+private class FakePositions(
+    private val fresh: () -> LatLng,
+    private val older: () -> LatLng?,
+) : LocationProvider {
+    var currentCount = 0
+        private set
+    var lastKnownCount = 0
+        private set
+
+    override suspend fun current(): LatLng {
+        currentCount++
+        return fresh()
+    }
+
+    override suspend fun lastKnown(): LatLng? {
+        lastKnownCount++
+        return older()
+    }
+}
 
 /** The page-1 outcome of a NON-gated fetch (every case here except the radius_premium_only ones). */
 private suspend fun NearbyTimelineRepository.firstPageOutcome(): NearbyTimelineOutcome =
@@ -208,14 +232,76 @@ class NearbyTimelineRepositoryTest {
             )
         }
 
+    // ---- nearby-missing-position: which position page 1 uses ----
+
     @Test
-    fun `a position failure is Loaded wrapping NetworkError - never the Premium gate`() =
+    fun `no fresh and no older position is PositionUnavailable without a request`() =
         runTest {
-            val noFix =
-                object : LocationProvider {
-                    override suspend fun current(): LatLng = throw IllegalStateException("no fix")
+            val noOlder = FakePositions(fresh = { throw LocationUnavailableException() }, older = { null })
+            val olderFails =
+                FakePositions(fresh = { throw LocationUnavailableException() }, older = { throw IllegalStateException("no store") })
+            for (positions in listOf(noOlder, olderFails)) {
+                val repo = repository(locationProvider = positions) { error("no HTTP call is expected without a position") }
+                assertEquals(NearbyFetchResult.Loaded(NearbyTimelineOutcome.PositionUnavailable), repo.loadFirstPage(50_000))
+            }
+        }
+
+    @Test
+    fun `an older position loads the feed and marks it`() =
+        runTest {
+            val older = LatLng(lat = -7.25, lng = 112.75)
+            val requests = mutableListOf<HttpRequestData>()
+            val logs = mutableListOf<String>()
+            val repo =
+                repository(
+                    log = { logs += it },
+                    locationProvider = FakePositions(fresh = { throw LocationUnavailableException() }, older = { older }),
+                ) { request ->
+                    requests += request
+                    respond("""{"posts":[${postJson("p1")}]}""", HttpStatusCode.OK, JSON_HEADERS)
                 }
-            val repo = repository(locationProvider = noFix) { error("no HTTP call is expected without a fix") }
-            assertEquals(NearbyFetchResult.Loaded(NearbyTimelineOutcome.NetworkError), repo.loadFirstPage(50_000))
+
+            val loaded = assertIs<NearbyTimelineOutcome.Loaded>(repo.firstPageOutcome())
+
+            assertEquals(listOf("p1"), loaded.posts.map { it.id })
+            assertTrue(loaded.fromLastKnownPosition, "the page must say it was loaded with an older position")
+            assertEquals(older, loaded.anchor, "load-more reuses the older position as the anchor")
+            val params = requests.single().url.parameters
+            assertEquals("-7.25" to "112.75", params["lat"] to params["lng"])
+            assertEquals(listOf("nearby_position_unavailable: LocationUnavailableException"), logs, "the diagnostic is type-only")
+        }
+
+    @Test
+    fun `a fresh position is not marked and the older one is not read`() =
+        runTest {
+            val positions = FakePositions(fresh = { LatLng(-6.2, 106.8) }, older = { error("must not be read") })
+            val repo = repository(locationProvider = positions) { respond("""{"posts":[]}""", HttpStatusCode.OK, JSON_HEADERS) }
+
+            assertFalse(assertIs<NearbyTimelineOutcome.Loaded>(repo.firstPageOutcome()).fromLastKnownPosition)
+            assertEquals(0, positions.lastKnownCount)
+        }
+
+    @Test
+    fun `a cancelled position read propagates and sends nothing`() =
+        runTest {
+            val cancelled =
+                listOf(
+                    FakePositions(fresh = { throw CancellationException("left") }, older = { LatLng(-6.2, 106.8) }),
+                    FakePositions(fresh = { throw LocationUnavailableException() }, older = { throw CancellationException("left") }),
+                )
+            for (positions in cancelled) {
+                val repo = repository(locationProvider = positions) { error("no HTTP call is expected after a cancellation") }
+                assertFailsWith<CancellationException> { repo.loadFirstPage() }
+            }
+        }
+
+    @Test
+    fun `loadMore reads no position`() =
+        runTest {
+            val positions = FakePositions(fresh = { error("must not be read") }, older = { error("must not be read") })
+            val repo = repository(locationProvider = positions) { respond("""{"posts":[]}""", HttpStatusCode.OK, JSON_HEADERS) }
+
+            assertIs<NearbyFetchResult.Loaded>(repo.loadMore("c1", LatLng(-7.25, 112.75), 20_000))
+            assertEquals(0, positions.currentCount + positions.lastKnownCount)
         }
 }
