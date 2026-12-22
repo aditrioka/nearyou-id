@@ -890,6 +890,7 @@ SELECT p.id,
        p.author_id,
        p.author_username,
        p.author_display_name,
+       p.author_is_premium,
        p.content,
        ST_Distance(<approximate position of p>, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) AS distance_m,   -- APPROXIMATE_LOCATION_SQL
        p.city_name,
@@ -902,7 +903,8 @@ SELECT p.id,
   FROM (
       (   -- visible arm: everyone else's posts — V20 view + bidirectional block exclusion
           SELECT p.id, p.author_id, u.username AS author_username,
-                 u.display_name AS author_display_name, p.content,
+                 u.display_name AS author_display_name,
+                 <Premium badge of u> AS author_is_premium, p.content,   -- premiumBadgeSql("u"), § Author Premium badge
                  p.display_location, p.city_name, p.image_id, p.created_at,
                  (u.hide_distance_opt_in AND u.subscription_status IN ('premium_active', 'premium_billing_retry')) AS author_hides_distance
             FROM visible_posts p          -- auto-hide + soft-delete + author shadow-ban via the V28 view
@@ -924,7 +926,8 @@ SELECT p.id,
           -- no user_blocks (self-blocks are CHECK-impossible). Raw posts/users reads are
           -- @AllowRawPostsRead-allowlisted, scoped to author_id = :viewer_id.
           SELECT p.id, p.author_id, u.username AS author_username,
-                 u.display_name AS author_display_name, p.content,
+                 u.display_name AS author_display_name,
+                 <Premium badge of u> AS author_is_premium, p.content,   -- premiumBadgeSql("u"), § Author Premium badge
                  p.display_location, p.city_name, p.image_id, p.created_at,
                  (u.hide_distance_opt_in AND u.subscription_status IN ('premium_active', 'premium_billing_retry')) AS author_hides_distance
             FROM posts p
@@ -968,6 +971,7 @@ SELECT p.id,
        p.author_id,
        u.username     AS author_username,
        u.display_name AS author_display_name,
+       <Premium badge of u> AS author_is_premium,   -- premiumBadgeSql("u"), § Author Premium badge
        p.content,
        p.city_name,
        p.image_id,
@@ -999,6 +1003,7 @@ SELECT p.id,
        p.author_id,
        p.author_username,
        p.author_display_name,
+       p.author_is_premium,
        p.content,
        p.city_name,
        p.image_id,
@@ -1009,7 +1014,8 @@ SELECT p.id,
   FROM (
       (   -- visible arm: everyone else's posts — V20 view + bidirectional block exclusion
           SELECT p.id, p.author_id, u.username AS author_username,
-                 u.display_name AS author_display_name, p.content,
+                 u.display_name AS author_display_name,
+                 <Premium badge of u> AS author_is_premium, p.content,   -- premiumBadgeSql("u"), § Author Premium badge
                  p.city_name, p.image_id, p.created_at
             FROM visible_posts p
             JOIN users u ON u.id = p.author_id   -- raw users: a tombstoned author renders 'Akun Dihapus'; shadow-ban-safe (visible_posts already excluded shadow-banned authors; account-deletion-tombstone)
@@ -1026,7 +1032,8 @@ SELECT p.id,
       (   -- self arm: the viewer's own posts (§ Shadow Ban own-content exception; see the Nearby
           -- block's annotations — same predicate rationale, no spatial filter on Global)
           SELECT p.id, p.author_id, u.username AS author_username,
-                 u.display_name AS author_display_name, p.content,
+                 u.display_name AS author_display_name,
+                 <Premium badge of u> AS author_is_premium, p.content,   -- premiumBadgeSql("u"), § Author Premium badge
                  p.city_name, p.image_id, p.created_at
             FROM posts p
             JOIN users u ON u.id = p.author_id
@@ -1051,12 +1058,15 @@ SELECT p.id,
 
 **Edited indicator** (`timeline-card-edited-badge`). Every query above, the profile lists below and the `single-post-read` header read project `edited_at` from ONE shared scalar fragment, `POST_EDITED_AT_SQL` in `infra/supabase/.../PostsTimelineRepository.kt`: `(SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id)`. It is keyed on the already-resolved outer row, so a hidden post yields no edit signal, and it is never `posts.updated_at`. It is a one-row probe on a `post_id`-leading `post_edits` index (§ Post Edit History; pinned by `PostEditedAtIndexTest`), with no new index and no `posts` column. The wire key is bare camelCase `editedAt` (ISO-8601), omitted when the post was never edited.
 
+**Author Premium badge** (`content-author-premium-badge`). Every query above, the profile lists below, the search query, the reply list and insert and the `single-post-read` read project `author_is_premium` from ONE shared fragment, `premiumBadgeSql(alias)` in `infra/supabase/.../PremiumBadgeSql.kt`: `(u.subscription_status = 'premium_active' AND u.deleted_at IS NULL)`. This is the profile's badge rule, not the access rule: a payment retry (`premium_billing_retry`) keeps Premium features but shows no badge anywhere. The alias is always the row that supplies the author's name. In the reply list that is raw `users`, because a shadow-banned viewer has no `visible_users` row and would lose the badge on their own replies, which gives the ban away. The wire key is `authorIsPremium` (`author_is_premium` on replies and search) and is always sent, `false` included.
+
 **Profile post lists** (`profile-post-tabs`) — mirror `infra/supabase/src/main/kotlin/id/nearyou/app/infra/repo/JdbcProfilePostsRepository.kt`; update both when changing the canonical shape. Keyset `(created_at DESC, id DESC)` (liked list: `(liked_at DESC, id DESC)`), 30 per page (the repository reads 31 to detect `nextCursor`), no coordinates selected. Read-only and **not rate-limited** (operator decision 2026-12-06), so they do not count against the timeline-read budget. No new index: the author list and the header count ride `posts_author_idx` (V20); the liked list rides `post_likes_user_idx (user_id, created_at DESC)` (V7).
 
 `GET /api/v1/users/{user_id}/posts` — another user's posts. The route first resolves access over `visible_users`: unknown / shadow-banned / soft-deleted / blocked in either direction → the constant 404 `user_not_found` body (byte-identical to the profile read); effectively private and not followed → 403 `profile_private`. Then:
 
 ```sql
 SELECT p.id, p.author_id, u.username AS author_username, u.display_name AS author_display_name,
+       <Premium badge of u> AS author_is_premium,   -- premiumBadgeSql("u")
        p.content, p.city_name, p.image_id, p.created_at,
        (pl.user_id IS NOT NULL) AS liked_by_viewer,
        (SELECT COUNT(*) FROM post_replies pr JOIN visible_users vu ON vu.id = pr.author_id
@@ -1084,6 +1094,7 @@ SELECT p.*, TRUE AS liked_by_viewer, (/* Global reply counter */) AS reply_count
        (/* POST_EDITED_AT_SQL */) AS edited_at
   FROM (
       (SELECT p.id, p.author_id, u.username AS author_username, u.display_name AS author_display_name,
+              <Premium badge of u> AS author_is_premium,   -- premiumBadgeSql("u")
               p.content, p.city_name, p.image_id, p.created_at, pl.created_at AS liked_at
          FROM post_likes pl
          JOIN visible_posts p ON p.id = pl.post_id
@@ -1156,6 +1167,7 @@ V13 ships `CREATE EXTENSION IF NOT EXISTS pg_trgm;` plus GIN indexes (`posts_con
 
 ```sql
 SELECT p.*,
+       <Premium badge of u> AS author_is_premium,   -- premiumBadgeSql("u"), § Author Premium badge
        ts_rank(p.content_tsv, plainto_tsquery('simple', :query)) AS rank
 FROM visible_posts p
 JOIN visible_users u ON p.author_id = u.id

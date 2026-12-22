@@ -29,6 +29,7 @@ class SinglePostResponseSerializationTest : StringSpec({
                     authorUserId = "22222222-2222-2222-2222-222222222222",
                     authorUsername = "raka.jkt",
                     authorDisplayName = "Raka Pratama",
+                    authorIsPremium = false,
                     content = "halo",
                     cityName = "Jakarta Selatan",
                     createdAt = "2026-01-01T00:00:00Z",
@@ -65,6 +66,9 @@ class SinglePostResponseSerializationTest : StringSpec({
         // "unknown" and hides the post-detail follow toggle) — bare camelCase, never snake_case.
         encoded shouldContain "\"followedByViewer\":false"
         encoded shouldNotContain "followed_by_viewer"
+        // content-author-premium: no default either, so `false` is on the wire.
+        encoded shouldContain "\"authorIsPremium\":false"
+        encoded shouldNotContain "author_is_premium"
     }
 
     "6.3 editedAt serializes bare camelCase when present, and binds only from editedAt" {
@@ -76,6 +80,7 @@ class SinglePostResponseSerializationTest : StringSpec({
                     authorUserId = "a1",
                     authorUsername = "u",
                     authorDisplayName = "D",
+                    authorIsPremium = true,
                     content = "c",
                     cityName = "Jakarta",
                     createdAt = "2026-01-01T00:00:00Z",
@@ -96,7 +101,7 @@ class SinglePostResponseSerializationTest : StringSpec({
         val decoded =
             json.decodeFromString(
                 SinglePostResponse.serializer(),
-                """{"id":"p1","authorUserId":"a1","authorUsername":"u","authorDisplayName":"D","content":"c",""" +
+                """{"id":"p1","authorUserId":"a1","authorUsername":"u","authorDisplayName":"D","authorIsPremium":false,"content":"c",""" +
                     """"city_name":"Jakarta","createdAt":"t","edited_at":"WRONG_SNAKE",""" +
                     """"editedAt":"2026-01-01T00:05:00Z","liked_by_viewer":false,"reply_count":0,"followedByViewer":false}""",
             )
@@ -107,7 +112,7 @@ class SinglePostResponseSerializationTest : StringSpec({
         // A decoy camelCase `cityName` alongside the real snake_case `city_name`: the camelCase key
         // is an unknown field (ignored), so `cityName` binds ONLY from `city_name`.
         val body =
-            """{"id":"p1","authorUserId":"a1","authorUsername":"u","authorDisplayName":"D","content":"c",""" +
+            """{"id":"p1","authorUserId":"a1","authorUsername":"u","authorDisplayName":"D","authorIsPremium":false,"content":"c",""" +
                 """"cityName":"WRONG_CAMEL","city_name":"Jakarta","createdAt":"t",""" +
                 """"liked_by_viewer":false,"reply_count":0,"followedByViewer":false}"""
         val dto = json.decodeFromString(SinglePostResponse.serializer(), body)

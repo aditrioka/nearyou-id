@@ -237,6 +237,15 @@ Toggle "Tampilkan preview pesan chat di notifikasi", default OFF; ON then body =
 
 ---
 
+## Premium Badge on Posts and Replies
+
+- The Premium star ("Akun Premium" for screen readers) sits right after the author's name on the post card, the search result card, the post-detail header and each reply (`content-author-premium-badge`). It is the same icon as on the profile. The name keeps its normal colour
+- A long name is shortened; the star always stays visible
+- The avatar initials and the "·" on a card are hidden from screen readers. TalkBack and VoiceOver join at most five texts of a card, so without this the star would push out the post's age
+- A post shared into a chat shows no star: it is a copy from the moment of sharing
+
+---
+
 ## Post Edit UX
 
 - An edited post shows a "Diedit [relative time]" label; on post detail, tapping it opens a "Riwayat edit" modal with the full chronological history. On feed and profile cards the same label is display-only: a tap opens post detail like the rest of the card (`timeline-card-edited-badge`)

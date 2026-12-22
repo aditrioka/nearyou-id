@@ -38,6 +38,8 @@ Losing the Google/Apple account means losing the NearYouID account — by design
 
 ### User Profiles
 
+**Premium badge** (`content-author-premium-badge`): the star next to a Premium user's name shows on their profile, in the follow lists, username suggestions and chat, and on their posts and replies: every feed and profile card, search results and post detail. It follows the active subscription. During a payment retry the user keeps Premium features but the badge is off everywhere.
+
 **Profile screen** (`profile-post-tabs`, mockup frame 3): the header shows the avatar, name, Premium badge, handle and bio, then a location · join-date row ("Gabung Feb 2026"; the location is the `city_name` of the user's newest visible post, hidden when absent or when the private gate hides the list), then the Postingan / Pengikut / Mengikuti counts (the post count covers the same visible set the list shows). Below the header:
 
 - **Postingan** (every profile) — the user's posts, newest first, paginated. Another user's list is gated by the private profile: an effectively-private user's posts are listed only to followers; a non-follower sees the header and "Profil ini privat". Own cards carry "Hapus postingan"; another user's cards carry "Laporkan".

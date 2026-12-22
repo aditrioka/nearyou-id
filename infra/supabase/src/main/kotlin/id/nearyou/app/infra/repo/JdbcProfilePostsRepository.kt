@@ -116,6 +116,7 @@ class JdbcProfilePostsRepository(
         val sql =
             """
             SELECT p.id, p.author_id, u.username AS author_username, u.display_name AS author_display_name,
+                   ${premiumBadgeSql("u")} AS author_is_premium,
                    p.content, p.city_name, p.image_id, p.created_at,
                    (pl.user_id IS NOT NULL) AS liked_by_viewer,
                    (SELECT COUNT(*) FROM post_replies pr JOIN visible_users vu ON vu.id = pr.author_id
@@ -156,6 +157,7 @@ class JdbcProfilePostsRepository(
         val sql =
             """
             SELECT p.id, p.author_id, u.username AS author_username, u.display_name AS author_display_name,
+                   ${premiumBadgeSql("u")} AS author_is_premium,
                    p.content, p.city_name, p.image_id, p.created_at,
                    (pl.user_id IS NOT NULL) AS liked_by_viewer,
                    (SELECT COUNT(*) FROM post_replies pr JOIN visible_users vu ON vu.id = pr.author_id
@@ -211,7 +213,7 @@ class JdbcProfilePostsRepository(
         // applied (counts are public + viewer-independent, post-replies-v8 Decision 5).
         val sql =
             """
-            SELECT p.id, p.author_id, p.author_username, p.author_display_name, p.content, p.city_name,
+            SELECT p.id, p.author_id, p.author_username, p.author_display_name, p.author_is_premium, p.content, p.city_name,
                    p.image_id, p.created_at, p.liked_at, TRUE AS liked_by_viewer,
                    (SELECT COUNT(*) FROM post_replies pr JOIN visible_users vu ON vu.id = pr.author_id
                      WHERE pr.post_id = p.id AND pr.deleted_at IS NULL) AS reply_count,
@@ -219,7 +221,8 @@ class JdbcProfilePostsRepository(
               FROM (
                   (
                       SELECT p.id, p.author_id, u.username AS author_username,
-                             u.display_name AS author_display_name, p.content, p.city_name, p.image_id,
+                             u.display_name AS author_display_name,
+                             ${premiumBadgeSql("u")} AS author_is_premium, p.content, p.city_name, p.image_id,
                              p.created_at, pl.created_at AS liked_at
                         FROM post_likes pl
                         JOIN visible_posts p ON p.id = pl.post_id
@@ -239,7 +242,8 @@ class JdbcProfilePostsRepository(
                   UNION ALL
                   (
                       SELECT p.id, p.author_id, u.username AS author_username,
-                             u.display_name AS author_display_name, p.content, p.city_name, p.image_id,
+                             u.display_name AS author_display_name,
+                             ${premiumBadgeSql("u")} AS author_is_premium, p.content, p.city_name, p.image_id,
                              p.created_at, pl.created_at AS liked_at
                         FROM post_likes pl
                         JOIN posts p ON p.id = pl.post_id
@@ -306,6 +310,7 @@ class JdbcProfilePostsRepository(
                 authorId = getObject("author_id", UUID::class.java),
                 authorUsername = getString("author_username"),
                 authorDisplayName = getString("author_display_name"),
+                authorIsPremium = getBoolean("author_is_premium"),
                 content = getString("content"),
                 distanceMeters = 0.0,
                 createdAt = getTimestamp("created_at").toInstant(),

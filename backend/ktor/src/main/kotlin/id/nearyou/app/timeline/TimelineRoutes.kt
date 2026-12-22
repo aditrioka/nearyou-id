@@ -30,6 +30,8 @@ data class NearbyPostDto(
     // UserProfileRoutes.kt). Sourced from visible_users; NOT NULL since V2.
     val authorUsername: String,
     val authorDisplayName: String,
+    // content-author-premium: whether the author shows the Premium badge. No default, so `false` is sent too.
+    val authorIsPremium: Boolean,
     val content: String,
     // Nullable as of the hide-distance capability: omitted (via the app-wide explicitNulls=false)
     // when the symmetric hide rule suppresses the distance for this (author, viewer) pair; otherwise
@@ -64,6 +66,8 @@ data class FollowingPostDto(
     // Bare camelCase wire — same identity-field convention as NearbyPostDto.
     val authorUsername: String,
     val authorDisplayName: String,
+    // content-author-premium: whether the author shows the Premium badge. No default, so `false` is sent too.
+    val authorIsPremium: Boolean,
     val content: String,
     @SerialName("city_name") val cityName: String,
     val createdAt: String,
@@ -94,6 +98,8 @@ data class GlobalPostDto(
     // Bare camelCase wire — same identity-field convention as NearbyPostDto.
     val authorUsername: String,
     val authorDisplayName: String,
+    // content-author-premium: whether the author shows the Premium badge. No default, so `false` is sent too.
+    val authorIsPremium: Boolean,
     val content: String,
     @SerialName("city_name") val cityName: String,
     val createdAt: String,
@@ -116,6 +122,7 @@ internal fun TimelineRow.toGlobalPostDto(imageUrls: ImageDeliveryUrls): GlobalPo
         authorUserId = authorId.toString(),
         authorUsername = authorUsername,
         authorDisplayName = authorDisplayName,
+        authorIsPremium = authorIsPremium,
         content = content,
         cityName = cityName.orEmpty(),
         createdAt = createdAt.toString(),
@@ -183,6 +190,7 @@ fun Application.followingTimelineRoutes(
                                             authorUserId = it.authorId.toString(),
                                             authorUsername = it.authorUsername,
                                             authorDisplayName = it.authorDisplayName,
+                                            authorIsPremium = it.authorIsPremium,
                                             content = it.content,
                                             cityName = it.cityName.orEmpty(),
                                             createdAt = it.createdAt.toString(),
@@ -319,6 +327,7 @@ fun Application.timelineRoutes(
                                             authorUserId = it.authorId.toString(),
                                             authorUsername = it.authorUsername,
                                             authorDisplayName = it.authorDisplayName,
+                                            authorIsPremium = it.authorIsPremium,
                                             content = it.content,
                                             // hide-distance: omit the number when the author OR
                                             // the viewer is effectively hiding (symmetric rule).

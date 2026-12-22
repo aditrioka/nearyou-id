@@ -67,6 +67,7 @@ class JdbcSearchRepository(
                                     authorId = rs.getObject("author_id", UUID::class.java),
                                     authorUsername = rs.getString("username"),
                                     authorDisplayName = rs.getString("display_name"),
+                                    authorIsPremium = rs.getBoolean("author_is_premium"),
                                     content = rs.getString("content"),
                                     createdAt = rs.getTimestamp("created_at").toInstant(),
                                     rank = rs.getFloat("rank"),
@@ -178,6 +179,7 @@ class JdbcSearchRepository(
                    p.author_id,
                    u.username,
                    u.display_name,
+                   ${premiumBadgeSql("u")} AS author_is_premium,
                    p.content,
                    p.created_at,
                    ts_rank(p.content_tsv, plainto_tsquery('simple', ?)) AS rank

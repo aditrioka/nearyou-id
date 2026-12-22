@@ -192,6 +192,9 @@ data class SearchResultDto(
     val authorUsername: String,
     @kotlinx.serialization.SerialName("author_display_name")
     val authorDisplayName: String,
+    // content-author-premium: whether the author shows the Premium badge. No default, so `false` is sent too.
+    @kotlinx.serialization.SerialName("author_is_premium")
+    val authorIsPremium: Boolean,
     val content: String,
     @kotlinx.serialization.SerialName("created_at")
     val createdAt: String,
@@ -204,6 +207,7 @@ private fun SearchHit.toDto(): SearchResultDto =
         authorId = authorId.toString(),
         authorUsername = authorUsername,
         authorDisplayName = authorDisplayName,
+        authorIsPremium = authorIsPremium,
         content = content,
         createdAt = createdAt.toIsoString(),
         rank = rank,

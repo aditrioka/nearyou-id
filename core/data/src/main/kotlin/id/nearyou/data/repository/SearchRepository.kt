@@ -99,6 +99,8 @@ data class SearchHit(
     val authorId: UUID,
     val authorUsername: String,
     val authorDisplayName: String,
+    // Whether the author shows the Premium badge. No default, so no mapper can forget it.
+    val authorIsPremium: Boolean,
     val content: String,
     val createdAt: Instant,
     val rank: Float,

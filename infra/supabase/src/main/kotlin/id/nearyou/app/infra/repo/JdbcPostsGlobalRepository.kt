@@ -89,6 +89,7 @@ class JdbcPostsGlobalRepository(
                    p.author_id,
                    p.author_username,
                    p.author_display_name,
+                   p.author_is_premium,
                    p.content,
                    p.city_name,
                    p.image_id,
@@ -99,7 +100,8 @@ class JdbcPostsGlobalRepository(
               FROM (
                   (
                       SELECT p.id, p.author_id, u.username AS author_username,
-                             u.display_name AS author_display_name, p.content,
+                             u.display_name AS author_display_name,
+                             ${premiumBadgeSql("u")} AS author_is_premium, p.content,
                              p.city_name, p.image_id, p.created_at
                         FROM visible_posts p
                         JOIN users u ON u.id = p.author_id
@@ -117,7 +119,8 @@ class JdbcPostsGlobalRepository(
                   UNION ALL
                   (
                       SELECT p.id, p.author_id, u.username AS author_username,
-                             u.display_name AS author_display_name, p.content,
+                             u.display_name AS author_display_name,
+                             ${premiumBadgeSql("u")} AS author_is_premium, p.content,
                              p.city_name, p.image_id, p.created_at
                         FROM posts p
                         JOIN users u ON u.id = p.author_id
@@ -171,6 +174,7 @@ class JdbcPostsGlobalRepository(
                                 authorId = rs.getObject("author_id", UUID::class.java),
                                 authorUsername = rs.getString("author_username"),
                                 authorDisplayName = rs.getString("author_display_name"),
+                                authorIsPremium = rs.getBoolean("author_is_premium"),
                                 content = rs.getString("content"),
                                 distanceMeters = 0.0,
                                 createdAt = rs.getTimestamp("created_at").toInstant(),
