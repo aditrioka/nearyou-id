@@ -6,7 +6,7 @@
   - "The view gains exactly the switch": pins the V50 list plus `read_receipts_enabled`, and no `banned_at` / `ban_origin`;
   - "The view still hides shadow-banned and deleted users";
   - "Re-applying V51 changes nothing": re-run the file as the migrator in a rolled-back transaction; `pg_get_viewdef('visible_users')` and `main_app`'s SELECT grant on the view are unchanged.
-- [ ] 1.3 Confirm that the supabase-parity migrate job and the existing `visible_users` / V25 tests and `MigrationV47SmokeTest` (the `main_app` grants) pass unchanged.
+- [x] 1.3 Confirm that the supabase-parity migrate job and the existing `visible_users` / V25 tests and `MigrationV47SmokeTest` (the `main_app` grants) pass unchanged. Local: the `visible_users` / V25 tests and `MigrationV47SmokeTest` pass in the backend gate; CI `migrate-supabase-parity` passed on `2edf3c36`, and V51 is unchanged since.
 - [x] 1.4 `chat-conversations` § Conversation schema: "receipt_read_at exists post-V51"; the existing schema scenarios (V15 through V38) pass unchanged: "Schema applies cleanly via Flyway", "V15 installs realtime RLS policy with corrected definition", "Empty-message CHECK rejects fully empty INSERT", "Empty-message CHECK accepts snapshot-only row", "Redaction atomicity CHECK rejects half-set state", "Redaction atomicity CHECK accepts redaction with NULL reason", "Slot CHECK rejects out-of-range values", "Slot partial unique blocks a third active participant", "redacted_by FK exists post-V16 and is validated", "redacted_by deferred-comment text removed post-V16", "embedded_post_edit_id FK is live and validated post-V37", "embedded_post_edit_id deferred-comment text removed post-V37", "embedded-snapshot size CHECK rejects an oversized snapshot", "redacted_by FK rejects INSERT with bogus admin_id", "embedded_post_author_id FK is live post-V38".
 
 ## 2. Backend: the switch (spec `chat-read-receipts` § GET and PATCH)
@@ -104,15 +104,15 @@
 
 ## 9. Gates and verification
 
-- [ ] 9.1 `./gradlew ktlintCheck :mobile:app:ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :core:domain:test :infra:supabase:test :infra:supabase-realtime:testDebugUnitTest :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest :mobile:app:testStagingDebugUnitTest :mobile:app:compileProductionReleaseKotlinAndroid --continue` on fresh containers (`docs/13` § 5).
-- [ ] 9.2 `./gradlew :mobile:app:iosSimulatorArm64Test :infra:supabase-realtime:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` (docs/13: mobile `:infra` changes run their iOS tests).
-- [ ] 9.3 Local end-to-end against a `main` build and this branch, on the Android emulator and the iOS simulator (the STG-9 brief asks for both platforms, which overrides the Android-only default of 2026-12-06), with two seeded accounts and the partner driven by API calls:
+- [x] 9.1 `./gradlew ktlintCheck :mobile:app:ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :core:domain:test :infra:supabase:test :infra:supabase-realtime:testDebugUnitTest :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest :mobile:app:testStagingDebugUnitTest :mobile:app:compileProductionReleaseKotlinAndroid --continue` on fresh containers (`docs/13` § 5). Ran on `d501de18` (backend, detekt rules, dev debug and dev release, the realtime module), then on the final code: lint, the touched test classes, `:mobile:app:testStagingDebugUnitTest` and `compileProductionReleaseKotlinAndroid`; `:core:domain:test` and `:infra:supabase:test` were up to date from passing runs on unchanged inputs.
+- [x] 9.2 `./gradlew :mobile:app:iosSimulatorArm64Test :infra:supabase-realtime:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` (docs/13: mobile `:infra` changes run their iOS tests).
+- [x] 9.3 Local end-to-end against a `main` build and this branch, on the Android emulator and the iOS simulator (the STG-9 brief asks for both platforms, which overrides the Android-only default of 2026-12-06), with two seeded accounts and the partner driven by API calls:
   - message and receipt events both arrive over one channel join (the realtime log shows one join);
   - a tick appears live when the partner opens the thread;
   - turning the switch off in Settings, on either side, removes the ticks on the next load;
   - a block hides them on both sides, and an unblock brings back the earlier ones;
   - a partner message that arrives while the app is in the background gets no tick until the thread is shown again, on both platforms (iOS forwards `ON_PAUSE` when the app goes to the background);
   - the Settings row seeds and saves.
-- [ ] 9.4 Before/after evidence next to mockup frames 5 and 16 (`evidence/stg9-chat-frames/`), never committed.
-- [ ] 9.5 Archive: sync the deltas, ground the new `chat-read-receipts` Purpose, extend the touched Purposes, and run the TBD-Purpose grep.
-- [ ] 9.6 Staging: no branch deploy. The hub runs the two read-only staging checks (the `visible_users` column list against V51, and Realtime public channel access) before asking the operator about V51. V51 reaches staging only with the operator's own yes, and the hub checks the ticks on staging after the merge.
+- [x] 9.4 Before/after evidence next to mockup frames 5 and 16 (`evidence/stg9-chat-frames/`), never committed.
+- [x] 9.5 Archive: sync the deltas, ground the new `chat-read-receipts` Purpose, extend the touched Purposes, and run the TBD-Purpose grep.
+- [x] 9.6 Staging: no branch deploy. The hub runs the two read-only staging checks (the `visible_users` column list against V51, and Realtime public channel access) before asking the operator about V51. V51 reaches staging only with the operator's own yes, and the hub checks the ticks on staging after the merge. This run: no branch deploy. The operator yes for V51 and the check on staging after the merge are the hub's, listed in the PR body.

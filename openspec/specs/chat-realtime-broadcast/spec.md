@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The chat-realtime-broadcast capability adds server-side publish of new chat messages to Supabase Realtime so subscribed mobile clients receive them without REST polling. Ktor publishes after the chat-foundation transaction commits via the `ChatRealtimeClient` interface implemented in `:infra:supabase` by `SupabaseBroadcastChatClient`, with shadow-banned senders skipped publish-side as the counterpart to the read-path filter. The publish is best-effort: a 4-attempt retry-then-WARN contract logs structured failures without rolling back the persisted INSERT, and the channel name and JSON payload schema are fixed contracts that mobile subscribers and the V15 RLS topic regex both depend on.
+The chat-realtime-broadcast capability adds server-side publish of new chat messages to Supabase Realtime so subscribed mobile clients receive them without REST polling. Ktor publishes after the chat-foundation transaction commits via the `ChatRealtimeClient` interface implemented in `:infra:supabase` by `SupabaseBroadcastChatClient`, with shadow-banned senders skipped publish-side as the counterpart to the read-path filter. The publish is best-effort: a 4-attempt retry-then-WARN contract logs structured failures without rolling back the persisted INSERT, and the channel name and JSON payload schema are fixed contracts that mobile subscribers and the V15 RLS topic regex both depend on. The same channel also carries a `read_receipt` event (`conversation_id`, `reader_id`, `read_through`), published by mark-read after its commit under the same best-effort contract (`chat-read-receipts`); the send route and mark-read are the only publishers.
 ## Requirements
 ### Requirement: ChatRealtimeClient domain interface
 
@@ -15,6 +15,11 @@ interface ChatRealtimeClient {
     suspend fun publish(
         conversationId: UUID,
         message: ChatMessageBroadcast,
+    ): PublishResult
+
+    suspend fun publishReadReceipt(
+        conversationId: UUID,
+        receipt: ReadReceiptBroadcast,
     ): PublishResult
 }
 
@@ -30,17 +35,23 @@ data class ChatMessageBroadcast(
     val redactedAt: Instant?,
 )
 
+data class ReadReceiptBroadcast(
+    val conversationId: UUID,
+    val readerId: UUID,
+    val readThrough: Instant,
+)
+
 sealed class PublishResult {
     object Success : PublishResult()
     data class Failure(val reason: String) : PublishResult()
 }
 ```
 
-The future `KtorWebSocketChatClient` (post-swap, Month 15+) SHALL implement the same interface so the swap is mechanical.
+`publish` carries a new message (`chat_message` event) and `publishReadReceipt` carries how far the reader has read the other participant's messages (`read_receipt` event, § "Read-receipt event on the conversation channel"). The future `KtorWebSocketChatClient` (post-swap, Month 15+) SHALL implement the same interface so the swap is mechanical.
 
 #### Scenario: Interface lives in :core:domain
 - **WHEN** the project is built
-- **THEN** `ChatRealtimeClient`, `ChatMessageBroadcast`, and `PublishResult` are declared in the `:core:domain` Gradle module AND no Supabase SDK class is imported by that module
+- **THEN** `ChatRealtimeClient`, `ChatMessageBroadcast`, `ReadReceiptBroadcast`, and `PublishResult` are declared in the `:core:domain` Gradle module AND no Supabase SDK class is imported by that module
 
 #### Scenario: Vendor SDK isolation enforced
 - **WHEN** a static scan runs over `:core:domain` source for any `io.supabase.*` or `io.github.jan-tennert.supabase.*` import
@@ -287,16 +298,22 @@ The Supabase service role key SHALL NEVER appear in any log field. Two enforceme
 
 ### Requirement: Privileged publish path — caller-allowlist non-goal
 
-The `ChatRealtimeClient` DI binding equipped with the Supabase service role key is RLS-bypassing by design (per `design.md` § D7). The ONLY caller permitted to invoke `chatRealtimeClient.publish(...)` in this change is the chat send route handler at `POST /api/v1/chat/{conversation_id}/messages`. Any future code path that injects `ChatRealtimeClient` MUST replicate the chat-foundation auth + active-participant + bidirectional-block check pre-publish, OR a separate chat-only client SHALL be bound for that caller.
+The `ChatRealtimeClient` DI binding equipped with the Supabase service role key is RLS-bypassing by design (per `design.md` § D7). It SHALL have exactly two permitted callers:
+- the chat send route handler at `POST /api/v1/chat/{conversation_id}/messages` may invoke `chatRealtimeClient.publish(...)`;
+- the mark-read route handler at `PATCH /api/v1/chat/{conversation_id}/read` may invoke `chatRealtimeClient.publishReadReceipt(...)`.
 
-This is a paper-trail non-goal — not enforced by code in this change. Reviewers of future PRs that inject `ChatRealtimeClient` outside the chat send route are expected to flag the missing checks. Codified here so the expectation is explicit.
+Each runs the chat-foundation auth and active-participant check before it publishes. The send route also runs its bidirectional-block check. The mark-read route runs its own bidirectional-block check before it publishes (`chat-conversations` § "Mark-conversation-read endpoint"). Any future code path that injects `ChatRealtimeClient` MUST replicate the chat-foundation auth, active-participant and bidirectional-block checks before it publishes, OR a separate chat-only client SHALL be bound for that caller.
 
-#### Scenario: Only the chat send route invokes publish in this change
-- **WHEN** searching the `:backend:ktor` source for callers of `ChatRealtimeClient.publish` (or its DI-bound `SupabaseBroadcastChatClient.publish`)
-- **THEN** the only caller is the chat send route handler (the file landing the implementation of `POST /api/v1/chat/{conversation_id}/messages`)
+This is a paper-trail non-goal, not enforced by code. Reviewers of future PRs that inject `ChatRealtimeClient` outside these two routes are expected to flag the missing checks. It is written down here so the expectation is explicit.
+
+#### Scenario: Only the send and mark-read routes invoke publish
+
+- **WHEN** searching the `:backend:ktor` source for callers of `ChatRealtimeClient.publish` and `ChatRealtimeClient.publishReadReceipt` (or their DI-bound `SupabaseBroadcastChatClient` methods)
+- **THEN** the only caller of `publish` is the chat send route handler AND the only caller of `publishReadReceipt` is the mark-read route handler
 
 #### Scenario: Future caller without participant check fails review
-- **GIVEN** a hypothetical future PR that adds a new route invoking `chatRealtimeClient.publish(...)` directly (e.g., an admin "broadcast announcement" feature) without first running the chat-foundation auth + active-participant + bidirectional-block check
+
+- **GIVEN** a hypothetical future PR that adds a new route invoking `chatRealtimeClient.publish(...)` or `publishReadReceipt(...)` directly (e.g., an admin "broadcast announcement" feature) without first running the chat-foundation auth + active-participant + bidirectional-block check
 - **WHEN** that PR is reviewed
 - **THEN** the reviewer rejects (or asks for changes on) the PR citing this requirement; the future author either (a) adds the chat-foundation checks before invoking publish, or (b) introduces a separately-bound chat-only client distinct from the general-purpose `ChatRealtimeClient` binding
 
@@ -381,4 +398,67 @@ A separate test class `SupabaseBroadcastChatClientTest` (tagged `network`, gated
 #### Scenario: SupabaseBroadcastChatClientTest gated to staging-smoke
 - **WHEN** running `./gradlew :infra:supabase:test` on a CI runner without staging credentials
 - **THEN** `SupabaseBroadcastChatClientTest` is skipped (network tag absent or credentials missing) AND the absence does not fail the build
+
+### Requirement: Read-receipt event on the conversation channel
+
+`SupabaseBroadcastChatClient.publishReadReceipt(conversationId, receipt)` SHALL publish on the same channel as `publish` (§ "Channel name format": `realtime:conversation:<conversation_id>`, the V45 `participants_can_subscribe` topic). The event name SHALL be `read_receipt`. The call SHALL use the same private broadcast transport as `publish`.
+
+§ "Payload schema" governs the `chat_message` event only. The `read_receipt` payload SHALL be a JSON object with exactly three keys:
+
+```
+{
+  "conversation_id": "<conversation uuid>",
+  "reader_id": "<uuid of the participant who read>",
+  "read_through": "<ISO-8601 UTC, the created_at of the newest message of the other participant that the reader has read>"
+}
+```
+
+`read_through` is formatted like a message row's `created_at`. The payload SHALL NOT carry `last_read_at`, `receipt_read_at` or any message content.
+
+`publishReadReceipt` SHALL follow the retry policy of § "4 total attempts (1 initial + 3 retries) with exponential backoff inside SupabaseBroadcastChatClient" and return `PublishResult` like `publish`.
+
+The mark-read handler SHALL call it after the commit, at most once per request, and SHALL treat the result as final. A `CancellationException` (the request coroutine was cancelled, typically because the client disconnected after the commit) SHALL be rethrown without the WARN line, as the send route does (§ "Broadcast failure does NOT roll back persisted INSERT", scenario "Coroutine cancellation behavior — client disconnect mid-publish"); the moved cursors stay committed. On a `Failure` return, or any other exception caught after the commit, it SHALL log one WARN line with exactly these fields:
+- `event = "chat_read_receipt_publish_failed"`;
+- `conversation_id`;
+- `error_class` (the fully-qualified class name of a thrown exception, or the `Failure` reason).
+
+The response stays `204`. The call SHALL be wrapped in `withSpan("chat.realtime.publish", …)`, the same span name as the message publish, so the `observability-otel-foundation` rules for Realtime publish spans cover it. The span SHALL carry `supabase.realtime.channel` (the same value the message publish sets), `conversation_id` and `realtime.event = "read_receipt"`. On failure it SHALL end with status ERROR and record a span event whose `event` attribute is `chat_read_receipt_publish_failed`, with `error.type`, as the message publish does. It SHALL carry no user id, message content or cursor value.
+
+No outbox is added. A lost event is repaired by the next message-list load, which carries `partner_read_through`.
+
+#### Scenario: Read-receipt event goes to the conversation channel
+
+- **GIVEN** `conversationId = 11111111-2222-3333-4444-555555555555`
+- **WHEN** `publishReadReceipt` is invoked
+- **THEN** the broadcast request names topic `conversation:11111111-2222-3333-4444-555555555555`, event `read_receipt`, and `private = true`
+
+#### Scenario: Read-receipt payload has exactly three keys
+
+- **GIVEN** a `ReadReceiptBroadcast(conversationId = X, readerId = A, readThrough = T)`
+- **WHEN** `publishReadReceipt` serializes the payload
+- **THEN** the JSON object has exactly the keys `conversation_id`, `reader_id`, `read_through` with values X, A and T formatted as ISO-8601 UTC AND has no `last_read_at`, `receipt_read_at` or `content` key
+
+#### Scenario: Read-receipt publish retries like a message publish
+
+- **GIVEN** the transport fails with HTTP 503 three times and then succeeds
+- **WHEN** `publishReadReceipt` is invoked
+- **THEN** it makes 4 attempts and returns `PublishResult.Success`
+
+#### Scenario: A failed read-receipt publish logs WARN and keeps the 204
+
+- **GIVEN** the test double's `publishReadReceipt` returns `PublishResult.Failure("simulated outage")`
+- **WHEN** a mark-read moves the value the other participant sees
+- **THEN** the response is `204` AND one WARN line carries `event = "chat_read_receipt_publish_failed"`, the `conversation_id` and `error_class` AND the line carries no message content and no cursor value
+
+#### Scenario: The read-receipt publish span follows the Realtime publish rules
+
+- **GIVEN** a span recorder and a test double whose `publishReadReceipt` returns `PublishResult.Failure("simulated outage")`
+- **WHEN** a mark-read moves the value the other participant sees
+- **THEN** one span named `chat.realtime.publish` carries `supabase.realtime.channel`, `conversation_id` and `realtime.event = "read_receipt"`, ends with status ERROR and has a span event whose `event` attribute is `chat_read_receipt_publish_failed` AND carries no `reader_id`, user id or cursor value
+
+#### Scenario: Cancellation during the read-receipt publish is rethrown without a WARN
+
+- **GIVEN** B's mark-read transaction has committed and moved B's `receipt_read_at`, `publishReadReceipt` is in flight, and the request coroutine is cancelled (the client disconnected)
+- **WHEN** the cancellation reaches the in-flight publish
+- **THEN** the publish is cancelled and no in-flight Supabase call outlives the request AND B's moved cursors stay committed AND no `chat_read_receipt_publish_failed` WARN line is logged
 
