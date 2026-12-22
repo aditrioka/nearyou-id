@@ -26,6 +26,6 @@
 - [x] 4.1 `./gradlew ktlintCheck :mobile:app:ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest :mobile:app:testStagingDebugUnitTest :mobile:app:compileProductionReleaseKotlinAndroid` on fresh containers with the docs/13 § 5 environment
 - [x] 4.2 `./gradlew :mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64`
 - [x] 4.3 Device check on the Android emulator and the iOS simulator: the screen and the open share menu, light and dark, plus text at 1.5x and at the largest size, also with the largest display size, and a fast double tap; Back or closing the menu returns to the screen. Nothing is sent to a contact or service
-- [ ] 4.4 iPad simulator (allowed by the operator, 2026-12-22): one throwaway simulator on an installed runtime; in portrait and in landscape the share menu is fully visible, closing it leaves the app running and sharing a second time works; the simulator is deleted afterwards
+- [x] 4.4 iPad simulator (allowed by the operator, 2026-12-22): one throwaway simulator on an installed runtime; in portrait and in landscape the share menu is fully visible, closing it leaves the app running and sharing a second time works; the simulator is deleted afterwards
 - [ ] 4.5 Before/after evidence for the operator, never committed
 - [ ] 4.6 Archive: sync the delta; refresh the `mobile-referral` Purpose line, which still calls the share menu deferred
