@@ -232,6 +232,17 @@ data class ChatMessageRow(
     val embeddedPostEditId: UUID? = null,
 )
 
+/** A successful mark-read. [readThroughToPublish] is the `read_receipt` value, or null when nothing should be sent. */
+data class MarkReadResult(
+    val readThroughToPublish: Instant?,
+)
+
+/** One message-list read: the rows plus the partner's read-through (`chat-read-receipts`, null when hidden). */
+data class MessagePage(
+    val rows: List<ChatMessageRow>,
+    val partnerReadThrough: Instant?,
+)
+
 /**
  * Server-built embed payload for a share-a-post-to-chat send (`chat-embedded-posts`). The
  * service resolves the post for the sender (visibility-respecting) and serializes
@@ -418,37 +429,100 @@ open class ChatRepository(
     }
 
     /**
-     * Marks [conversationId] read for [viewerId] (`PATCH /api/v1/chat/{conversation_id}/read`, design D2): one UPDATE of
-     * the caller's OWN active participant row. `GREATEST` ignores a NULL, so the first write sets `NOW()` and the value
-     * never moves backwards. `false` when no row matched (unknown conversation, never joined, or left) — the route
-     * collapses all three to one 404. No block check: marking one's own history read is allowed after a block.
+     * Marks [conversationId] read for [viewerId] (`PATCH /api/v1/chat/{conversation_id}/read`). `null` when no active row
+     * matched (unknown conversation, never joined, or left): the route collapses all three to one 404.
+     *
+     * One transaction (`chat-read-receipts` design D4): lock the caller's row and read its old shared cursor, then one
+     * UPDATE. `last_read_at` always moves; `receipt_read_at` moves only while the caller's switch is on and no block
+     * exists either way (marking one's own history read stays allowed after a block). `GREATEST` ignores a NULL, so
+     * neither value moves backwards. Only when the shared cursor moved does it run [partnerFacingValue].
      *
      * ponytail: server clock, not a client-supplied bound. A send whose transaction started before this `NOW()` but
-     * commits after it lands at or below `last_read_at` (a milliseconds window; the open thread still shows it via
+     * commits after it lands at or below the cursors (a milliseconds window; the open thread still shows it via
      * realtime). Upgrade path: take the newest rendered message id and bound by its `created_at`.
      *
      * ponytail: every call writes a new row version, even when nothing is unread (not rate-limited, by spec). The
-     * blast radius is the caller's own row: a primary-key HOT update (`last_read_at` is unindexed), no fan-out. If a
-     * client ever loops it, skip the write when no partner message is newer than `last_read_at`.
+     * blast radius is the caller's own row (a primary-key HOT update; both cursors are unindexed). The extra read and
+     * the publish run only when the shared cursor moved, and a publish needs a partner message past the old cursor,
+     * so publishes never outnumber the partner's sends. If a client ever loops it, skip the write when no partner
+     * message is newer than `last_read_at`.
      */
     fun markRead(
         conversationId: UUID,
         viewerId: UUID,
-    ): Boolean {
+    ): MarkReadResult? {
         dataSource.connection.use { conn ->
-            conn.prepareStatement(
-                """
-                UPDATE conversation_participants
-                   SET last_read_at = GREATEST(last_read_at, NOW())
-                 WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL
-                """.trimIndent(),
-            ).use { ps ->
-                ps.setObject(1, conversationId)
-                ps.setObject(2, viewerId)
-                return ps.executeUpdate() == 1
+            conn.autoCommit = false
+            try {
+                val oldCursor =
+                    conn.prepareStatement(SQL_LOCK_OWN_ROW).use { ps ->
+                        ps.setObject(1, conversationId)
+                        ps.setObject(2, viewerId)
+                        ps.executeQuery().use { rs ->
+                            if (!rs.next()) {
+                                conn.rollback()
+                                return null
+                            }
+                            rs.getTimestamp(1)?.toInstant()
+                        }
+                    }
+                val newCursor =
+                    conn.prepareStatement(SQL_MARK_READ).use { ps ->
+                        ps.setObject(1, viewerId)
+                        ps.setObject(2, viewerId)
+                        ps.setObject(3, viewerId)
+                        ps.setObject(4, viewerId)
+                        ps.setObject(5, conversationId)
+                        ps.setObject(6, viewerId)
+                        ps.executeQuery().use { rs ->
+                            rs.next()
+                            rs.getTimestamp(1)?.toInstant()
+                        }
+                    }
+                val publish =
+                    if (newCursor != null && newCursor != oldCursor) {
+                        partnerFacingValue(conn, conversationId, viewerId, oldCursor, newCursor)
+                    } else {
+                        null
+                    }
+                conn.commit()
+                return MarkReadResult(readThroughToPublish = publish)
+            } catch (t: Throwable) {
+                conn.rollback()
+                throw t
+            } finally {
+                conn.autoCommit = true
             }
         }
     }
+
+    /**
+     * The value the other participant would see after [readerId]'s shared cursor moved from [oldCursor] to [newCursor]:
+     * the newest of the other participant's own messages at or before [newCursor], when it differs from the one at or
+     * before [oldCursor]. `null` (publish nothing) unless that participant is active, in `visible_users` with the switch
+     * on, and no block exists in either direction. The block check is the query's own, not inferred from the cursor.
+     */
+    fun partnerFacingValue(
+        conn: Connection,
+        conversationId: UUID,
+        readerId: UUID,
+        oldCursor: Instant?,
+        newCursor: Instant,
+    ): Instant? =
+        conn.prepareStatement(SQL_PUBLISH_TARGET).use { ps ->
+            ps.setTimestamp(1, oldCursor?.let(Timestamp::from))
+            ps.setTimestamp(2, Timestamp.from(newCursor))
+            ps.setObject(3, conversationId)
+            ps.setObject(4, readerId)
+            ps.setObject(5, readerId)
+            ps.setObject(6, readerId)
+            ps.executeQuery().use { rs ->
+                if (!rs.next()) return null
+                val before = rs.getTimestamp(1)?.toInstant()
+                val after = rs.getTimestamp(2)?.toInstant()
+                after?.takeIf { it != before }
+            }
+        }
 
     private fun ResultSet.toConversationListRow(): ConversationListRow =
         ConversationListRow(
@@ -502,7 +576,7 @@ open class ChatRepository(
         viewerId: UUID,
         cursor: MessagesCursor?,
         limit: Int,
-    ): List<ChatMessageRow> {
+    ): MessagePage {
         // @allow-no-block-exclusion: chat-history-readable-after-block
         dataSource.connection.use { conn ->
             // Existence check FIRST (404 vs 403 differential): if the conversation row is
@@ -558,14 +632,38 @@ open class ChatRepository(
                     ps.setObject(i++, cursor.id)
                 }
                 ps.setInt(i, limit)
-                ps.executeQuery().use { rs ->
-                    val out = mutableListOf<ChatMessageRow>()
-                    while (rs.next()) out += rs.toChatMessageRow()
-                    return out
-                }
+                val rows =
+                    ps.executeQuery().use { rs ->
+                        val out = mutableListOf<ChatMessageRow>()
+                        while (rs.next()) out += rs.toChatMessageRow()
+                        out
+                    }
+                return MessagePage(rows, partnerReadThrough(conn, conversationId, viewerId))
             }
         }
     }
+
+    /**
+     * `chat-read-receipts`: the `created_at` of the newest message [viewerId] sent that the other participant has read,
+     * or `null`. It reads the other participant's shared cursor (`receipt_read_at`) and is present only when both
+     * switches are on, the other participant is active and in `visible_users` (neither shadow-banned nor deleted), and
+     * no block exists either way. The caller's own switch is an own-row read of raw `users`, so a shadow-banned caller
+     * still sees receipts. It never depends on the page cursor, so every page carries the same value.
+     */
+    private fun partnerReadThrough(
+        conn: Connection,
+        conversationId: UUID,
+        viewerId: UUID,
+    ): Instant? =
+        conn.prepareStatement(SQL_PARTNER_READ_THROUGH).use { ps ->
+            ps.setObject(1, viewerId)
+            ps.setObject(2, conversationId)
+            ps.setObject(3, viewerId)
+            ps.setObject(4, viewerId)
+            ps.setObject(5, viewerId)
+            ps.setObject(6, viewerId)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.getTimestamp(1).toInstant() else null }
+        }
 
     /**
      * Insert a chat message. Enforces the canonical bidirectional block check at
@@ -1068,6 +1166,76 @@ open class ChatRepository(
             ps.setObject(1, conversationId)
             ps.executeUpdate()
         }
+    }
+
+    // internal: the EXPLAIN test plans SQL_PARTNER_READ_THROUGH.
+    internal companion object {
+        const val SQL_LOCK_OWN_ROW = """
+            SELECT receipt_read_at FROM conversation_participants
+             WHERE conversation_id = ? AND user_id = ? AND left_at IS NULL
+             FOR UPDATE
+        """
+
+        // design D4. The block check looks at the other participant whether or not they left.
+        const val SQL_MARK_READ = """
+            UPDATE conversation_participants cp
+               SET last_read_at = GREATEST(cp.last_read_at, NOW()),
+                   receipt_read_at = CASE
+                     WHEN (SELECT u.read_receipts_enabled FROM users u WHERE u.id = ?)
+                      AND NOT EXISTS (
+                            SELECT 1
+                              FROM conversation_participants o
+                              JOIN user_blocks b
+                                ON (b.blocker_id = ? AND b.blocked_id = o.user_id)
+                                OR (b.blocker_id = o.user_id AND b.blocked_id = ?)
+                             WHERE o.conversation_id = cp.conversation_id AND o.user_id <> ?)
+                     THEN GREATEST(cp.receipt_read_at, NOW())
+                     ELSE cp.receipt_read_at
+                   END
+             WHERE cp.conversation_id = ? AND cp.user_id = ? AND cp.left_at IS NULL
+            RETURNING cp.receipt_read_at
+        """
+
+        // design D5. `<= NULL` matches nothing, so a first move compares against NULL.
+        const val SQL_PUBLISH_TARGET = """
+            SELECT (SELECT m.created_at FROM chat_messages m
+                     WHERE m.conversation_id = p.conversation_id AND m.sender_id = p.user_id AND m.created_at <= ?
+                     ORDER BY m.created_at DESC LIMIT 1),
+                   (SELECT m.created_at FROM chat_messages m
+                     WHERE m.conversation_id = p.conversation_id AND m.sender_id = p.user_id AND m.created_at <= ?
+                     ORDER BY m.created_at DESC LIMIT 1)
+              FROM conversation_participants p
+              JOIN visible_users vu ON vu.id = p.user_id AND vu.read_receipts_enabled
+             WHERE p.conversation_id = ?
+               AND p.user_id <> ?
+               AND p.left_at IS NULL
+               AND NOT EXISTS (
+                     SELECT 1 FROM user_blocks b
+                      WHERE (b.blocker_id = ? AND b.blocked_id = p.user_id)
+                         OR (b.blocker_id = p.user_id AND b.blocked_id = ?))
+        """
+
+        /** design D2, canonical in docs/05 § "Unread Count + Mark-Read". Index: a backward scan from the bound. */
+        const val SQL_PARTNER_READ_THROUGH = """
+            SELECT m.created_at
+              FROM conversation_participants p
+              JOIN visible_users vu ON vu.id = p.user_id AND vu.read_receipts_enabled
+              JOIN chat_messages m
+                ON m.conversation_id = p.conversation_id
+               AND m.sender_id = ?
+               AND m.created_at <= p.receipt_read_at
+             WHERE p.conversation_id = ?
+               AND p.user_id <> ?
+               AND p.left_at IS NULL
+               -- own-row read of raw users: a shadow-banned caller still sees receipts
+               AND (SELECT u.read_receipts_enabled FROM users u WHERE u.id = ?)
+               AND NOT EXISTS (
+                     SELECT 1 FROM user_blocks b
+                      WHERE (b.blocker_id = ? AND b.blocked_id = p.user_id)
+                         OR (b.blocker_id = p.user_id AND b.blocked_id = ?))
+             ORDER BY m.created_at DESC
+             LIMIT 1
+        """
     }
 
     private fun ResultSet.toChatMessageRow(): ChatMessageRow =

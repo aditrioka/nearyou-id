@@ -3,6 +3,7 @@ package id.nearyou.app.infra.supabase.realtime
 import id.nearyou.app.core.domain.chat.ChatMessageBroadcast
 import id.nearyou.app.core.domain.chat.ChatRealtimeClient
 import id.nearyou.app.core.domain.chat.PublishResult
+import id.nearyou.app.core.domain.chat.ReadReceiptBroadcast
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -25,4 +26,9 @@ class NoopChatRealtimeClient : ChatRealtimeClient {
         counter.incrementAndGet()
         return PublishResult.Success
     }
+
+    override suspend fun publishReadReceipt(
+        conversationId: UUID,
+        receipt: ReadReceiptBroadcast,
+    ): PublishResult = PublishResult.Success
 }

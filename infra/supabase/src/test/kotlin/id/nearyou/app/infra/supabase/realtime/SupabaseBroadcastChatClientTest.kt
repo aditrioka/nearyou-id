@@ -5,6 +5,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import id.nearyou.app.core.domain.chat.ChatMessageBroadcast
 import id.nearyou.app.core.domain.chat.PublishResult
+import id.nearyou.app.core.domain.chat.ReadReceiptBroadcast
 import io.kotest.core.annotation.Tags
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.longs.shouldBeBetween
@@ -375,6 +376,75 @@ class SupabaseBroadcastChatClientTest : StringSpec({
             error("expected IllegalArgumentException")
         } catch (e: IllegalArgumentException) {
             (e.message ?: "").shouldContain("serviceRoleKey")
+        }
+    }
+
+    // ----------------------------------------------------------------------------------
+    // chat-read-receipts: the read_receipt event (chat-realtime-broadcast § Read-receipt event).
+    // ----------------------------------------------------------------------------------
+    val receipt =
+        ReadReceiptBroadcast(
+            conversationId = UUID.fromString("11111111-2222-3333-4444-555555555555"),
+            readerId = UUID.fromString("c0000000-0000-0000-0000-00000000000c"),
+            readThrough = Instant.parse("2026-05-04T10:00:01.234567Z"),
+        )
+
+    fun capturingClient(
+        captured: MutableList<HttpRequestData>,
+        statuses: List<HttpStatusCode>,
+        sleeps: MutableList<Long> = captureSleeps(),
+    ): SupabaseBroadcastChatClient {
+        val engine =
+            MockEngine { request ->
+                captured.add(request)
+                val status = statuses.getOrElse(captured.size - 1) { HttpStatusCode.OK }
+                if (status.value >= 400) respondError(status) else respond("{}", status, headersOf(HttpHeaders.ContentType, "application/json"))
+            }
+        return SupabaseBroadcastChatClient(projectUrl, serviceRoleKey, HttpClient(engine), sleeper = { sleeps.add(it) })
+    }
+
+    fun HttpRequestData.broadcastMessage() =
+        Json.parseToJsonElement((body as io.ktor.http.content.TextContent).text)
+            .jsonObject["messages"]!!.jsonArray.single().jsonObject
+
+    "Read-receipt event goes to the conversation channel" {
+        runBlocking {
+            val captured = CopyOnWriteArrayList<HttpRequestData>()
+            capturingClient(captured, listOf(HttpStatusCode.OK)).publishReadReceipt(receipt.conversationId, receipt) shouldBe
+                PublishResult.Success
+            val req = captured.single()
+            req.url.toString() shouldBe "$projectUrl/realtime/v1/api/broadcast"
+            val msg = req.broadcastMessage()
+            msg["topic"]!!.jsonPrimitive.content shouldBe "conversation:11111111-2222-3333-4444-555555555555"
+            msg["event"]!!.jsonPrimitive.content shouldBe "read_receipt"
+            msg["private"]!!.jsonPrimitive.content shouldBe "true"
+        }
+    }
+
+    "Read-receipt payload has exactly three keys" {
+        val payload = SupabaseBroadcastChatClient.readReceiptPayloadFor(receipt)
+        payload.keys shouldBe setOf("conversation_id", "reader_id", "read_through")
+        payload["conversation_id"] shouldBe JsonPrimitive("11111111-2222-3333-4444-555555555555")
+        payload["reader_id"] shouldBe JsonPrimitive("c0000000-0000-0000-0000-00000000000c")
+        payload["read_through"] shouldBe JsonPrimitive("2026-05-04T10:00:01.234567Z")
+        for (forbidden in listOf("last_read_at", "receipt_read_at", "content")) (forbidden in payload.keys) shouldBe false
+        // The wire body carries the same three keys.
+        runBlocking {
+            val captured = CopyOnWriteArrayList<HttpRequestData>()
+            capturingClient(captured, listOf(HttpStatusCode.OK)).publishReadReceipt(receipt.conversationId, receipt)
+            captured.single().broadcastMessage()["payload"]!!.jsonObject shouldBe payload
+        }
+    }
+
+    "Read-receipt publish retries like a message publish" {
+        runBlocking {
+            val captured = CopyOnWriteArrayList<HttpRequestData>()
+            val sleeps = captureSleeps()
+            val unavailable = HttpStatusCode.ServiceUnavailable
+            val client = capturingClient(captured, listOf(unavailable, unavailable, unavailable, HttpStatusCode.OK), sleeps)
+            client.publishReadReceipt(receipt.conversationId, receipt) shouldBe PublishResult.Success
+            captured.size shouldBe 4
+            sleeps shouldBe listOf(100L, 300L, 900L)
         }
     }
 })

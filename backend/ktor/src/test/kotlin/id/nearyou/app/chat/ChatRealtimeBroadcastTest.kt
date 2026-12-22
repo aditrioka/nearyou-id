@@ -48,7 +48,6 @@ import java.sql.Date
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
-import java.util.concurrent.ConcurrentLinkedQueue
 import javax.sql.DataSource
 import ch.qos.logback.classic.Logger as LogbackLogger
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientCN
@@ -873,38 +872,6 @@ private object NullRemoteConfigBroadcast : RemoteConfig {
     override fun getLong(key: String): Long? = null
 
     override fun getBoolean(key: String): Boolean? = null
-}
-
-/**
- * Test double for [ChatRealtimeClient]. Captures every `publish` invocation
- * (conversationId + payload). Configurable per-test to:
- *  - Return [PublishResult.Success] (default).
- *  - Return [PublishResult.Failure] with a configurable reason string.
- *  - Throw a configurable [Throwable] (simulates an exception escaping the adapter).
- *  - Run an arbitrary [onPublish] hook on each invocation (used by Test 13 to verify
- *    post-commit visibility from a separate JDBC connection).
- *
- * Per task 5.2: captures "timestamps, conv id, broadcast payload" via [invocations].
- */
-private class FakeChatRealtimeClient(
-    private val failureReason: String? = null,
-    private val throwOnPublish: Throwable? = null,
-    private val onPublish: (UUID, ChatMessageBroadcast) -> Unit = { _, _ -> },
-) : ChatRealtimeClient {
-    private val collected = ConcurrentLinkedQueue<Triple<Instant, UUID, ChatMessageBroadcast>>()
-
-    val invocations: List<Pair<UUID, ChatMessageBroadcast>>
-        get() = collected.map { (_, c, m) -> c to m }
-
-    override suspend fun publish(
-        conversationId: UUID,
-        message: ChatMessageBroadcast,
-    ): PublishResult {
-        collected.add(Triple(Instant.now(), conversationId, message))
-        onPublish(conversationId, message)
-        throwOnPublish?.let { throw it }
-        return failureReason?.let { PublishResult.Failure(it) } ?: PublishResult.Success
-    }
 }
 
 /** Convenience for clearer assertions. */

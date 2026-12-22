@@ -10,6 +10,7 @@ import id.nearyou.app.config.StubRemoteConfig
 import id.nearyou.app.core.domain.chat.ChatMessageBroadcast
 import id.nearyou.app.core.domain.chat.ChatRealtimeClient
 import id.nearyou.app.core.domain.chat.PublishResult
+import id.nearyou.app.core.domain.chat.ReadReceiptBroadcast
 import id.nearyou.app.guard.ContentEmptyException
 import id.nearyou.app.guard.ContentLengthGuard
 import id.nearyou.app.guard.ContentTooLongException
@@ -445,6 +446,11 @@ private class RecordingRealtimeClient : ChatRealtimeClient {
         publishCount.incrementAndGet()
         return PublishResult.Success
     }
+
+    override suspend fun publishReadReceipt(
+        conversationId: UUID,
+        receipt: ReadReceiptBroadcast,
+    ): PublishResult = PublishResult.Success
 }
 
 /**

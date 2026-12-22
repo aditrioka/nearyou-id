@@ -92,7 +92,7 @@ private fun hikari(): HikariDataSource {
 /**
  * Route-level integration tests for the `chat-embedded-posts` send-path (tasks 5.1–5.4, 5.6, 5.7,
  * 5.8). Wires a REAL [JdbcEmbeddedPostResolver] over the test DB plus a capturing
- * [FakeEmbedRealtimeClient] so the populated-broadcast and snapshot-persistence behavior can be
+ * [FakeChatRealtimeClient] so the populated-broadcast and snapshot-persistence behavior can be
  * asserted end-to-end. Schema-level CHECK/FK assertions (5.5 + the pg_description leg of 5.7) live
  * in `MigrationV37SmokeTest` (the V37 FK `confdeltype`/`convalidated`/`confrelid`, the size CHECK
  * reject + NULL-pass, and the `pg_description` deferred-comment-removed assertion).
@@ -403,7 +403,7 @@ class ChatEmbeddedPostSendTest : StringSpec({
     }
 
     suspend fun withChat(
-        realtime: ChatRealtimeClient = FakeEmbedRealtimeClient(),
+        realtime: ChatRealtimeClient = FakeChatRealtimeClient(),
         rateLimiter: RateLimiter = InMemoryRateLimiter(),
         embedResolver: EmbeddedPostResolver = resolver,
         block: suspend ApplicationTestBuilder.() -> Unit,
@@ -701,7 +701,7 @@ class ChatEmbeddedPostSendTest : StringSpec({
             val conv = createConv(sender, recipient)
             val shadowConv = createConv(shadowSender, recipient)
             val post = seedPost(author)
-            val fake = FakeEmbedRealtimeClient()
+            val fake = FakeChatRealtimeClient()
             withChat(realtime = fake) {
                 // embed → populated broadcast
                 send(tok, conv, """{"embedded_post_id":"$post"}""").status shouldBe HttpStatusCode.Created
@@ -863,7 +863,7 @@ class ChatEmbeddedPostSendTest : StringSpec({
         try {
             val conv = createConv(sender, recipient)
             val post = seedPost(author)
-            val fake = FakeEmbedRealtimeClient()
+            val fake = FakeChatRealtimeClient()
             withChat(realtime = fake) {
                 val resp = send(tok, conv, """{"embedded_post_id":"$post"}""")
                 resp.status shouldBe HttpStatusCode.Created
@@ -1094,7 +1094,7 @@ class ChatEmbeddedPostSendTest : StringSpec({
                 EmbeddedPostResolver { s, p ->
                     resolver.resolveForSender(s, p)?.also { check(runBlocking { worker.executeImmediate(req) }) }
                 }
-            val fake = FakeEmbedRealtimeClient()
+            val fake = FakeChatRealtimeClient()
             withChat(realtime = fake, embedResolver = racingResolver) {
                 val resp = send(tok, conv, """{"embedded_post_id":"$post"}""")
                 resp.status shouldBe HttpStatusCode.Created
@@ -1226,22 +1226,6 @@ class ChatEmbeddedPostSendTest : StringSpec({
         }
     }
 })
-
-/** Capturing realtime client — records each publish so embed/plain broadcast shapes can be asserted. */
-private class FakeEmbedRealtimeClient : ChatRealtimeClient {
-    private val collected = ConcurrentLinkedQueue<Pair<UUID, ChatMessageBroadcast>>()
-
-    val invocations: List<Pair<UUID, ChatMessageBroadcast>>
-        get() = collected.toList()
-
-    override suspend fun publish(
-        conversationId: UUID,
-        message: ChatMessageBroadcast,
-    ): PublishResult {
-        collected.add(conversationId to message)
-        return PublishResult.Success
-    }
-}
 
 /** Always-rate-limited limiter — proves the chat send limiter gates embed sends (no bypass). */
 private object AlwaysRateLimited : RateLimiter {
