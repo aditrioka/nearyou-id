@@ -41,6 +41,7 @@ import id.nearyou.app.privateprofile.PrivateProfileRepository
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.push.FcmTokenProvider
 import id.nearyou.app.push.NotificationContentPreference
+import id.nearyou.app.readreceipts.ReadReceiptsRepository
 import id.nearyou.app.ui.billing.rememberPremiumActivating
 import id.nearyou.app.ui.components.localDateLabel
 import id.nearyou.resources.generated.resources.Res
@@ -68,6 +69,7 @@ import id.nearyou.resources.generated.resources.ic_alternate_email
 import id.nearyou.resources.generated.resources.ic_block
 import id.nearyou.resources.generated.resources.ic_credit_card
 import id.nearyou.resources.generated.resources.ic_description
+import id.nearyou.resources.generated.resources.ic_done_all
 import id.nearyou.resources.generated.resources.ic_help
 import id.nearyou.resources.generated.resources.ic_location_off
 import id.nearyou.resources.generated.resources.ic_lock
@@ -87,6 +89,7 @@ import id.nearyou.resources.generated.resources.settings_logout_confirm
 import id.nearyou.resources.generated.resources.settings_logout_title
 import id.nearyou.resources.generated.resources.settings_private_profile_error
 import id.nearyou.resources.generated.resources.settings_private_profile_premium_only
+import id.nearyou.resources.generated.resources.settings_read_receipts_error
 import id.nearyou.resources.generated.resources.settings_row_change_username
 import id.nearyou.resources.generated.resources.settings_row_change_username_sub
 import id.nearyou.resources.generated.resources.settings_row_chat_preview
@@ -107,6 +110,8 @@ import id.nearyou.resources.generated.resources.settings_row_premium_journey_sub
 import id.nearyou.resources.generated.resources.settings_row_privacy_data_sub
 import id.nearyou.resources.generated.resources.settings_row_private_profile
 import id.nearyou.resources.generated.resources.settings_row_private_profile_sub
+import id.nearyou.resources.generated.resources.settings_row_read_receipts
+import id.nearyou.resources.generated.resources.settings_row_read_receipts_sub
 import id.nearyou.resources.generated.resources.settings_section_account
 import id.nearyou.resources.generated.resources.settings_section_other
 import id.nearyou.resources.generated.resources.settings_section_premium
@@ -160,6 +165,7 @@ fun SettingsScreen(
     val tokenStore = koinInject<TokenStore>()
     val hideDistanceRepository = koinInject<HideDistanceRepository>()
     val privateProfileRepository = koinInject<PrivateProfileRepository>()
+    val readReceiptsRepository = koinInject<ReadReceiptsRepository>()
     // logout-revocation: fail-safe resolution (the TimelineAds getOrNull idiom) — a screen test not
     // exercising the server logout binds neither; the VM degrades to the client-side-only wipe.
     val koin = getKoin()
@@ -186,6 +192,7 @@ fun SettingsScreen(
                 notificationContentPreference,
                 premiumEntitlement,
                 crashReporter,
+                readReceipts = readReceiptsRepository,
             )
         }
     val loggedOut by viewModel.loggedOut.collectAsStateWithLifecycle()
@@ -194,6 +201,9 @@ fun SettingsScreen(
     val privateProfileChecked by viewModel.privateProfileChecked.collectAsStateWithLifecycle()
     val privateProfileEvent by viewModel.privateProfileEvent.collectAsStateWithLifecycle()
     val chatPreviewChecked by viewModel.chatPreviewChecked.collectAsStateWithLifecycle()
+    val readReceiptsChecked by viewModel.readReceiptsChecked.collectAsStateWithLifecycle()
+    val readReceiptsSeeded by viewModel.readReceiptsSeeded.collectAsStateWithLifecycle()
+    val readReceiptsWriteFailed by viewModel.readReceiptsWriteFailed.collectAsStateWithLifecycle()
     // The hide-distance read's `premium` also counts billing-retry, which the self read's isPremium does not.
     val hideDistancePremium = viewModel.hideDistancePremium
     val usernameEntryVm = viewModel { SettingsUsernameEntryViewModel(profileFlow, selfUserIdProvider, hideDistancePremium) }
@@ -215,6 +225,7 @@ fun SettingsScreen(
     val privateProfileUpsellText =
         if (premiumActivating) activatingText else stringResource(Res.string.settings_private_profile_premium_only)
     val privateProfileErrorText = stringResource(Res.string.settings_private_profile_error)
+    val readReceiptsErrorText = stringResource(Res.string.settings_read_receipts_error)
     var showLogoutDialog by remember { mutableStateOf(false) }
 
     // account-deletion-tombstone — the "Hapus Akun" + restore-banner state holder, NavEntry-scoped.
@@ -291,6 +302,12 @@ fun SettingsScreen(
     }
 
     // private-profile one-shot events → a non-trapping snackbar, then cleared (docs/11 §2.2 event-as-state).
+    LaunchedEffect(readReceiptsWriteFailed) {
+        if (readReceiptsWriteFailed) {
+            snackbarHostState.showSnackbar(readReceiptsErrorText)
+            viewModel.onReadReceiptsErrorShown()
+        }
+    }
     LaunchedEffect(privateProfileEvent) {
         when (privateProfileEvent) {
             PrivateProfileEvent.Upsell -> {
@@ -426,6 +443,18 @@ fun SettingsScreen(
                 trailing = SettingsRowTrailing.SwitchControl,
                 switchChecked = chatPreviewChecked,
                 onSwitchChange = { newValue -> viewModel.onChatPreviewToggle(newValue) },
+            )
+            // "Tanda dibaca" is BACKED (chat-read-receipts): every tier, PATCH /api/v1/user/read-receipts.
+            // Disabled until the seed GET succeeds; the VM reverts on a failed PATCH.
+            SettingsRow(
+                icon = Res.drawable.ic_done_all,
+                title = stringResource(Res.string.settings_row_read_receipts),
+                subtitle = stringResource(Res.string.settings_row_read_receipts_sub),
+                onClick = { viewModel.onReadReceiptsToggle(!readReceiptsChecked) },
+                trailing = SettingsRowTrailing.SwitchControl,
+                switchChecked = readReceiptsChecked,
+                onSwitchChange = { newValue -> viewModel.onReadReceiptsToggle(newValue) },
+                enabled = readReceiptsSeeded,
             )
             SettingsRow(
                 icon = Res.drawable.ic_shield_person,

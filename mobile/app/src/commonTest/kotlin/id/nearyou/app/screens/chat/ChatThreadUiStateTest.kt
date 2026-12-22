@@ -245,4 +245,39 @@ class ChatThreadUiStateTest {
         assertTrue(canSubmitChat("Halo", hasEmbed = true))
         assertFalse(canSubmitChat("a".repeat(MAX_CHAT_CONTENT_CODE_POINTS + 1), hasEmbed = true))
     }
+
+    // ---- chat-read-receipts: "The fold is pure and tested" ----
+
+    @Test
+    fun theReadThroughFoldTicksOnlyConfirmedOwnRowsUpToTheValue() {
+        val at = "2026-06-01T10:00:00.123456Z"
+        val rows =
+            chatMessageRows(
+                listOf(
+                    msg("own-before", sender = viewer, createdAt = "2026-06-01T09:00:00Z"),
+                    msg("own-at-a", sender = viewer, createdAt = at),
+                    msg("own-at-b", sender = viewer, createdAt = at),
+                    msg("own-redacted", sender = viewer, content = null, createdAt = "2026-06-01T09:30:00Z", redacted = true),
+                    msg("partner", sender = "other", createdAt = "2026-06-01T09:45:00Z"),
+                    msg("own-after", sender = viewer, createdAt = "2026-06-01T10:00:01Z"),
+                    msg("temp-0", sender = viewer, createdAt = "2026-06-01T09:50:00Z").copy(isPending = true),
+                ),
+                viewer,
+            )
+        val value = kotlin.time.Instant.parse(at)
+
+        val folded = foldReadThrough(rows, value)
+        assertEquals(
+            listOf("own-before", "own-at-a", "own-at-b", "own-redacted"),
+            folded.filter { it.isRead }.map { it.id },
+            "own + confirmed + createdAt <= value: the row exactly at the value, both same-time rows, a redacted own row",
+        )
+        assertEquals(emptyList(), foldReadThrough(rows, null).filter { it.isRead }, "no value, no tick")
+        // The same optimistic row once the server confirms it (no longer pending) is ticked.
+        val confirmed = rows.map { if (it.id == "temp-0") it.copy(isPending = false) else it }
+        assertTrue(foldReadThrough(confirmed, value).single { it.id == "temp-0" }.isRead)
+        // Pure: a later null value unticks the same rows, and the input is unchanged.
+        assertEquals(emptyList(), foldReadThrough(folded, null).filter { it.isRead })
+        assertTrue(rows.none { it.isRead })
+    }
 }

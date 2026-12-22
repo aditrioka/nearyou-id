@@ -1,5 +1,6 @@
 package id.nearyou.app.screens.chat
 
+import android.os.Looper
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,8 +44,12 @@ import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
@@ -110,6 +115,7 @@ import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -136,6 +142,7 @@ private const val CTA_BACK = "Kembali"
 private const val CTA_CLOSE = "Tutup"
 private const val PREMIUM_BADGE = "Akun Premium"
 private const val MSG_NEW_ID = "66666666-6666-6666-6666-666666666666"
+private const val MSG_NEW_ID2 = "77777777-7777-7777-7777-777777777777"
 
 /** Every indeterminate progress indicator (the initial-load spinner and the refreshing PTR spinner). */
 private val INDETERMINATE =
@@ -1233,4 +1240,96 @@ class ChatThreadScreenTest {
             onNodeWithText("EDITED_POST v2").assertDoesNotExist()
         }
     }
+
+    // --- chat-read-receipts ---
+
+    @Test
+    fun ownMessagesUpToTheReadThroughShowTheTick() {
+        installKoin(
+            ChatThreadOutcome.Loaded(
+                listOf(
+                    dto("m1", sender = VIEWER, content = "OWN_READ", createdAt = "2026-06-01T10:00:00Z"),
+                    dto("m2", sender = OTHER, content = "PARTNER", createdAt = "2026-06-01T10:01:00Z"),
+                    dto("m3", sender = VIEWER, content = "OWN_UNREAD", createdAt = "2026-06-01T10:02:00Z"),
+                ),
+                null,
+                partnerReadThrough = "2026-06-01T10:01:30Z",
+            ),
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("OWN_UNREAD").fetchSemanticsNodes().isNotEmpty() }
+            onAllNodesWithTag(CHAT_THREAD_MESSAGE_READ_TAG, useUnmergedTree = true).assertCountEquals(1)
+            // The one tick sits in OWN_READ's bubble: below its text, above the partner's message.
+            val tickY = onNodeWithTag(CHAT_THREAD_MESSAGE_READ_TAG, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
+            assertTrue(onNodeWithText("OWN_READ").fetchSemanticsNode().positionInRoot.y < tickY)
+            assertTrue(tickY < onNodeWithText("PARTNER").fetchSemanticsNode().positionInRoot.y)
+            onNodeWithTag(CHAT_THREAD_MESSAGE_READ_TAG, useUnmergedTree = true).assertContentDescriptionEquals("Dibaca")
+        }
+    }
+
+    // The screen forwards ON_RESUME / ON_PAUSE and leaving composition: no mark before the first resume, none
+    // while paused or covered, and each return loads the first page and marks once (the ConversationListScreenTest
+    // LifecycleRegistry idiom). Leaving composition is what Nav3 does when another screen is pushed on top.
+    @Test
+    fun theScreenForwardsItsLifecycle() {
+        installKoin(ChatThreadOutcome.Loaded(listOf(dto("m1", content = "FIRST")), null))
+        val owner = ThreadLifecycleOwner()
+        var onScreen by mutableStateOf(true)
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                    KoinContext { NearYouTheme { if (onScreen) ChatThreadScreen(route = route(), onBack = {}) } }
+                }
+            }
+            owner.registry.currentState = Lifecycle.State.STARTED
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("FIRST").fetchSemanticsNodes().isNotEmpty() }
+            waitUntil(timeoutMillis = 5_000) { realtime.active }
+            assertEquals(emptyList(), flow.markReadConversationIds, "loaded but never resumed: no mark")
+
+            owner.registry.currentState = Lifecycle.State.RESUMED
+            waitUntil(timeoutMillis = 5_000) {
+                idleMain()
+                flow.markReadConversationIds.size == 1
+            }
+
+            owner.registry.currentState = Lifecycle.State.STARTED // ON_PAUSE
+            runBlocking { realtime.emit(inbound(MSG_NEW_ID, content = "WHILE_PAUSED", createdAt = "2026-06-01T11:00:00Z")) }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("WHILE_PAUSED").fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(1, flow.markReadConversationIds.size, "no mark while paused")
+            val loads = flow.loadHistoryCount
+
+            owner.registry.currentState = Lifecycle.State.RESUMED
+            waitUntil(timeoutMillis = 5_000) {
+                idleMain()
+                flow.markReadConversationIds.size == 2
+            }
+            assertEquals(loads + 1, flow.loadHistoryCount, "the return loaded the first page once")
+
+            onScreen = false // another screen covers the thread; the ViewModel stays
+            waitForIdle()
+            idleMain()
+            runBlocking { realtime.emit(inbound(MSG_NEW_ID2, content = "WHILE_COVERED", createdAt = "2026-06-01T11:01:00Z")) }
+            idleMain() // nothing is composed, so no semantics query idles the looper for us
+            assertEquals(2, flow.markReadConversationIds.size, "no mark while out of composition")
+
+            onScreen = true // back: the new observer catches up to RESUMED
+            waitUntil(timeoutMillis = 5_000) {
+                idleMain()
+                flow.markReadConversationIds.size == 3
+            }
+            assertEquals(loads + 2, flow.loadHistoryCount, "coming back loaded the first page once")
+        }
+    }
+
+}
+
+// A plain-state wait never idles Robolectric's paused main looper (docs/11 § 2.7), so the ViewModel's Main resumes
+// need an explicit idle when no semantics query runs.
+private fun idleMain() = shadowOf(Looper.getMainLooper()).idle()
+
+private class ThreadLifecycleOwner : LifecycleOwner {
+    val registry = LifecycleRegistry.createUnsafe(this)
+
+    override val lifecycle: Lifecycle get() = registry
 }

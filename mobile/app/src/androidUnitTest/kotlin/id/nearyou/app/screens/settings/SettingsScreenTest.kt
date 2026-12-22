@@ -13,8 +13,10 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -34,6 +36,7 @@ import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SelfUserIdProvider
+import id.nearyou.app.auth.SessionInvalidator
 import id.nearyou.app.auth.TokenPair
 import id.nearyou.app.auth.TokenStore
 import id.nearyou.app.billing.PremiumEntitlementSession
@@ -48,12 +51,16 @@ import id.nearyou.app.data.profile.FakeProfileEditFlow
 import id.nearyou.app.data.profile.ProfileEditFlow
 import id.nearyou.app.hidedistance.HideDistanceRepository
 import id.nearyou.app.hidedistance.HideDistanceState
+import id.nearyou.app.network.HttpClientFactory
 import id.nearyou.app.privateprofile.PrivateProfileRepository
 import id.nearyou.app.privateprofile.PrivateProfileState
 import id.nearyou.app.profile.FakeProfileFlow
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
 import id.nearyou.app.push.NotificationContentPreference
+import id.nearyou.app.readreceipts.DefaultReadReceiptsRepository
+import id.nearyou.app.readreceipts.ReadReceiptsApiClient
+import id.nearyou.app.readreceipts.ReadReceiptsRepository
 import id.nearyou.app.screens.profileedit.editProfileSelf
 import id.nearyou.app.screens.routing.EditProfileRoute
 import id.nearyou.app.screens.routing.FaqRoute
@@ -63,6 +70,12 @@ import id.nearyou.app.screens.routing.TestNavHost
 import id.nearyou.app.screens.username.FakeSelfUserIdProvider
 import id.nearyou.app.screens.username.selfProfile
 import id.nearyou.app.theme.NearYouTheme
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.OutgoingContent
+import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.runner.RunWith
@@ -99,12 +112,61 @@ private const val INVITE_FRIENDS = "Undang teman"
 private const val FAQ_ROW = "Pertanyaan umum" // faq_title
 private const val PAYWALL_CTA = "Aktifkan Premium" // cta_activate_premium — must NOT appear (no paywall divert)
 private const val CHAT_PREVIEW = "Tampilkan preview pesan chat di notifikasi"
+private const val READ_RECEIPTS = "Tanda dibaca" // settings_row_read_receipts
+private const val READ_RECEIPTS_ERROR = "Gagal memperbarui pengaturan. Coba lagi." // settings_read_receipts_error
 private const val USERNAME_SUB = "1× per 30 hari" // settings_row_change_username_sub
 private const val USERNAME_COOLDOWN_14 = "Ganti username berikutnya tersedia dalam 14 hari." // username_cooldown_countdown(14)
 private const val PREMIUM_PERK = "Fitur Premium" // settings_premium_perk_description (#614)
 private const val PREMIUM_JOURNEY = "Perjalanan Premium"
 private const val DELETE_ACCOUNT = "Hapus akun" // settings_row_delete_account
 private const val USERNAME_RETAINED = "Username @dewi.kuliner tetap milikmu. Untuk mengubahnya lagi, aktifkan Premium."
+
+/**
+ * chat-read-receipts: a MockEngine standing in for `GET`/`PATCH /api/v1/user/read-receipts`, behind the real
+ * client + repository, so the screen tests see the wire. [patchGate] holds the PATCH in flight.
+ */
+private class ReadReceiptsServer(
+    private val stored: Boolean = true,
+    private val getStatus: HttpStatusCode = HttpStatusCode.OK,
+    private val patchStatus: HttpStatusCode = HttpStatusCode.OK,
+    private val patchGate: CompletableDeferred<Unit>? = null,
+) {
+    var gets = 0
+    val patchBodies = mutableListOf<String>()
+
+    val repository: ReadReceiptsRepository =
+        DefaultReadReceiptsRepository(
+            ReadReceiptsApiClient(
+                HttpClientFactory.create(
+                    installTimeouts = false,
+                    apiBaseUrl = "http://test.local",
+                    tokenStore = InMemoryTokenStore(),
+                    sessionInvalidator = SessionInvalidator(InMemoryTokenStore()),
+                    engine =
+                        MockEngine { request ->
+                            val json = headersOf("Content-Type", "application/json")
+                            if (request.method == HttpMethod.Patch) {
+                                patchBodies += (request.body as? OutgoingContent.ByteArrayContent)?.bytes()?.decodeToString().orEmpty()
+                                patchGate?.await()
+                                respond("""{"readReceipts":${!stored}}""", patchStatus, json)
+                            } else {
+                                gets++
+                                respond("""{"readReceipts":$stored}""", getStatus, json)
+                            }
+                        },
+                    installLogging = false,
+                    nowMillis = { 0L },
+                ),
+            ),
+        )
+}
+
+/** The default binding: a failed seed, so the row stays disabled and off. */
+private object UnseededReadReceipts : ReadReceiptsRepository {
+    override suspend fun load(): Boolean? = null
+
+    override suspend fun set(value: Boolean): Boolean = false
+}
 
 /**
  * A configurable [HideDistanceRepository] fake: seeds the toggle state, records write calls, and
@@ -199,6 +261,7 @@ class SettingsScreenTest {
         privateProfile: PrivateProfileRepository = FakePrivateProfileRepository(),
         dataExport: FakeDataExportFlow = FakeDataExportFlow(),
         chatPreview: NotificationContentPreference = FakeNotificationContentPreference(),
+        readReceipts: ReadReceiptsRepository = UnseededReadReceipts,
         // #517: bind a session whose purchase is confirmed (the webhook-lag window).
         confirmedPurchase: Boolean = false,
         // #333/#335: the username entry's self read; null leaves the seam unbound (the fail-safe Open row).
@@ -222,6 +285,7 @@ class SettingsScreenTest {
                     single<PrivateProfileRepository> { privateProfile }
                     // mobile-notification-preview-toggle: the device-local chat-preview preference.
                     single<NotificationContentPreference> { chatPreview }
+                    single<ReadReceiptsRepository> { readReceipts }
                     if (confirmedPurchase) single<PremiumEntitlementSession> { confirmedPremiumSession() }
                     selfProfileFlow?.let { fake ->
                         single<ProfileFlow> { fake }
@@ -332,9 +396,9 @@ class SettingsScreenTest {
         installKoin()
         runComposeUiTest {
             settingsWithThemeColors()
-            onAllNodes(isToggleable()).assertCountEquals(3)
+            onAllNodes(isToggleable()).assertCountEquals(4)
             val switchRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
-            for (title in listOf(PRIVATE_PROFILE, HIDE_DISTANCE, CHAT_PREVIEW)) {
+            for (title in listOf(PRIVATE_PROFILE, HIDE_DISTANCE, CHAT_PREVIEW, READ_RECEIPTS)) {
                 onNode(isToggleable() and switchRole and hasText(title, substring = true)).assertIsOff()
             }
         }
@@ -1153,4 +1217,128 @@ class SettingsScreenTest {
             assertEquals(1, loggedOut)
         }
     }
+
+    // --- chat-read-receipts: the "Tanda dibaca" row ---
+
+    private fun androidx.compose.ui.test.ComposeUiTest.openSettings() {
+        setContent {
+            KoinContext { NearYouTheme { SettingsScreen(onBack = {}, onOpenBlocked = {}, onOpenConsent = {}, onLoggedOut = {}) } }
+        }
+    }
+
+    private fun androidx.compose.ui.test.ComposeUiTest.readReceiptsRow() = onNode(isToggleable() and hasText(READ_RECEIPTS, substring = true))
+
+    private fun androidx.compose.ui.test.ComposeUiTest.awaitSeeded() =
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodes(isToggleable() and hasText(READ_RECEIPTS, substring = true) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+
+    @Test
+    fun readReceipts_rowSeedsFromTheServer() {
+        installKoin(readReceipts = ReadReceiptsServer(stored = false).repository)
+        runComposeUiTest {
+            openSettings()
+            awaitSeeded()
+            readReceiptsRow().performScrollTo().assertIsEnabled().assertIsOff()
+            onNodeWithText("Kalau dimatikan, kamu juga tidak melihat tanda dibaca orang lain").assertExists()
+        }
+    }
+
+    @Test
+    fun readReceipts_turningOffIssuesOnePatch() {
+        val server = ReadReceiptsServer(stored = true)
+        installKoin(readReceipts = server.repository)
+        runComposeUiTest {
+            openSettings()
+            awaitSeeded()
+            readReceiptsRow().performScrollTo().assertIsOn().performClick()
+            waitUntil(timeoutMillis = 5_000) { server.patchBodies.isNotEmpty() }
+            waitForIdle()
+            assertEquals(listOf("""{"readReceipts":false}"""), server.patchBodies)
+            readReceiptsRow().assertIsOff()
+        }
+    }
+
+    @Test
+    fun readReceipts_turningOnFromOffIssuesOnePatch() {
+        val server = ReadReceiptsServer(stored = false)
+        installKoin(readReceipts = server.repository)
+        runComposeUiTest {
+            openSettings()
+            awaitSeeded()
+            readReceiptsRow().performScrollTo().performClick()
+            waitUntil(timeoutMillis = 5_000) { server.patchBodies.isNotEmpty() }
+            waitForIdle()
+            assertEquals(listOf("""{"readReceipts":true}"""), server.patchBodies)
+            readReceiptsRow().assertIsOn()
+        }
+    }
+
+    @Test
+    fun readReceipts_aFailedWriteRevertsAndShowsTheError() {
+        installKoin(readReceipts = ReadReceiptsServer(stored = true, patchStatus = HttpStatusCode.InternalServerError).repository)
+        runComposeUiTest {
+            openSettings()
+            awaitSeeded()
+            readReceiptsRow().performScrollTo().performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(READ_RECEIPTS_ERROR).fetchSemanticsNodes().isNotEmpty() }
+            readReceiptsRow().assertIsOn()
+        }
+    }
+
+    @Test
+    fun readReceipts_aFailedSeedLeavesTheSwitchDisabled() {
+        val server = ReadReceiptsServer(getStatus = HttpStatusCode.InternalServerError)
+        installKoin(readReceipts = server.repository)
+        runComposeUiTest {
+            openSettings()
+            waitUntil(timeoutMillis = 5_000) { server.gets == 1 }
+            waitForIdle()
+            readReceiptsRow().performScrollTo().assertIsNotEnabled().assertIsOff().performClick()
+            waitForIdle()
+            assertEquals(emptyList(), server.patchBodies)
+        }
+    }
+
+    @Test
+    fun readReceipts_aFreeCallerCanChangeIt() {
+        val server = ReadReceiptsServer(stored = true)
+        installKoin(
+            hideDistance = FakeHideDistanceRepository(initial = HideDistanceState(hideDistance = false, premium = false)),
+            privateProfile = FakePrivateProfileRepository(initial = PrivateProfileState(privateProfile = false, premium = false)),
+            readReceipts = server.repository,
+        )
+        runComposeUiTest {
+            openSettings()
+            awaitSeeded()
+            readReceiptsRow().performScrollTo().performClick()
+            waitUntil(timeoutMillis = 5_000) { server.patchBodies.isNotEmpty() }
+            waitForIdle()
+            assertEquals(1, server.patchBodies.size)
+            for (text in listOf(HIDE_DISTANCE_UPSELL, PRIVATE_PROFILE_UPSELL, ACTIVATING, PAYWALL_CTA)) {
+                onNodeWithText(text).assertDoesNotExist()
+            }
+        }
+    }
+
+    @Test
+    fun readReceipts_aSecondTapDuringTheWriteIsIgnored() {
+        val gate = CompletableDeferred<Unit>()
+        val server = ReadReceiptsServer(stored = true, patchGate = gate)
+        installKoin(readReceipts = server.repository)
+        runComposeUiTest {
+            openSettings()
+            awaitSeeded()
+            readReceiptsRow().performScrollTo().performClick()
+            waitUntil(timeoutMillis = 5_000) { server.patchBodies.isNotEmpty() }
+            readReceiptsRow().performClick()
+            readReceiptsRow().performClick()
+            waitForIdle()
+            assertEquals(1, server.patchBodies.size, "taps during the in-flight PATCH send nothing")
+            gate.complete(Unit)
+            waitForIdle()
+            assertEquals(1, server.patchBodies.size)
+        }
+    }
+
 }

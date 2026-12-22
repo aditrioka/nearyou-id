@@ -16,6 +16,7 @@ import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.data.report.ReportTargetType
 import id.nearyou.app.infra.supabaserealtime.ChatMessageInbound
 import id.nearyou.app.infra.supabaserealtime.ChatRealtimeSubscriber
+import id.nearyou.app.infra.supabaserealtime.ReadReceiptInbound
 import id.nearyou.app.post.PostEditFlow
 import id.nearyou.app.post.PostRefreshOutcome
 import kotlinx.coroutines.Job
@@ -33,6 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -55,6 +57,12 @@ import kotlin.uuid.Uuid
  *
  * Each live shared-post card's edit state is read once per thread visit via [postEditFlow] (`single-post-read`
  * `editedAt`, `chat-embed-live-edit-banner` D2) and projected onto [ChatMessageRow.editedSinceShared].
+ *
+ * Mark-read runs only while the thread is shown (`mobile-chat` § "An open thread marks the conversation read"): the
+ * screen forwards [onScreenShown] / [onScreenHidden]; a trigger while hidden sets one pending flag, and the next show
+ * loads the first page before the mark (or sends it at once on the very first show). The partner read-through
+ * (`chat-read-receipts`) comes from each first-page load and from the partner's `read_receipt` events, and is folded
+ * into [ChatMessageRow.isRead] by [foldReadThrough].
  *
  * The header reads its partner from the conversation (`chat-thread-header-menu`): the route's display fields first,
  * then [ChatFlow.loadPartner] on creation, on [retry] and after a block from the menu, latest read winning. The menu
@@ -105,6 +113,21 @@ class ChatThreadViewModel(
     // All touched on viewModelScope's main dispatcher, so plain vars suffice.
     private var markReadInFlight = false
     private var markReadPending = false
+
+    // mobile-chat § "An open thread marks the conversation read": shown between the screen's ON_RESUME and its next
+    // ON_PAUSE (or leaving composition). [markReadWanted] is the one pending flag a trigger sets while hidden; it is
+    // cleared only when markRead is actually called. [firstPageLoads] counts first-page loads in flight, so a show
+    // with the flag set lets one of them mark read instead of starting another.
+    private var shown = false
+    private var everShown = false
+    private var markReadWanted = false
+    private var firstPageLoads = 0
+
+    // chat-read-receipts: how far the partner has read the viewer's messages (never moves backwards on an event).
+    // [receiptEvents] counts applied partner events, so a first-page load without the field clears the value only
+    // when no event was applied after its request started.
+    private var partnerReadThrough: Instant? = null
+    private var receiptEvents = 0
 
     // The merged, day-marked rows ([markDayStarts]: the first loaded row's day chip waits until no older page remains).
     private val _rows = MutableStateFlow<List<ChatMessageRow>>(emptyList())
@@ -182,10 +205,14 @@ class ChatThreadViewModel(
                 resyncFirstPage(initial = initial)
                 initial = false
                 try {
-                    chatRealtimeSubscriber.subscribe(parseConversationId()).collect {
-                        // A message is the loop's only proof that a connection works: the next pause is short again.
+                    chatRealtimeSubscriber.subscribe(parseConversationId()).collect { event ->
+                        // Any event (a message or a read receipt) proves the connection works: the next pause is
+                        // short again.
                         pauseMillis = resubscribeDelayMillis
-                        onRealtime(it)
+                        when (event) {
+                            is ChatMessageInbound -> onRealtime(event)
+                            is ReadReceiptInbound -> onReadReceipt(event)
+                        }
                     }
                 } catch (cancellation: CancellationException) {
                     throw cancellation
@@ -251,6 +278,7 @@ class ChatThreadViewModel(
                 isRedacted = false,
                 embeddedPostId = embed?.postId,
                 embeddedPostSnapshot = embed?.snapshot,
+                isPending = true,
             )
         optimistic[tempId] = tempMessage
         _sendOutcome.value = null
@@ -386,6 +414,29 @@ class ChatThreadViewModel(
         }
     }
 
+    /**
+     * The screen is on screen: its lifecycle `ON_RESUME`, or coming back into composition while resumed. With a mark
+     * pending, the very first show sends it at once (nothing was hidden yet); a later show first loads the first page
+     * and marks read from that load's `Loaded` outcome, or lets a first-page load already in flight do it.
+     */
+    fun onScreenShown() {
+        if (shown) return
+        shown = true
+        val firstShow = !everShown
+        everShown = true
+        if (!markReadWanted) return
+        when {
+            firstShow -> markRead()
+            firstPageLoads == 0 -> viewModelScope.launch { resyncFirstPage(initial = false) }
+            // else: the load in flight marks read from its Loaded outcome.
+        }
+    }
+
+    /** The screen left the screen: its lifecycle `ON_PAUSE`, or it left composition (a screen pushed on top, popped). */
+    fun onScreenHidden() {
+        shown = false
+    }
+
     /** Clears the one-shot [ThreadChrome.menuMessage] after the snackbar showed it. */
     fun onMenuMessageShown() {
         _chrome.update { it.copy(menuMessage = null) }
@@ -426,16 +477,19 @@ class ChatThreadViewModel(
     }
 
     private suspend fun resyncFirstPage(initial: Boolean) {
+        val eventsAtStart = receiptEvents
+        firstPageLoads++
         try {
             when (val outcome = flow.loadHistory(conversationId, cursor = null)) {
                 is ChatThreadOutcome.Loaded -> {
                     mergeRest(outcome.messages.map { it.toChatMessage() })
                     // Set the older-page cursor only on the first successful load (resync must not rewind paging).
                     if (!olderCursorSet) setOlderCursor(outcome.nextCursor)
+                    applyServerReadThrough(outcome.partnerReadThrough?.let(Instant::parseOrNull), eventsAtStart)
                     _historyOutcome.value = outcome
                     recompute()
-                    // The user now sees this page (initial load, resubscribe resync, pull-to-refresh) → read.
-                    markRead()
+                    // This page (initial load, resubscribe resync, pull-to-refresh) is read once it is on screen.
+                    requestMarkRead()
                 }
                 else -> _historyOutcome.value = outcome
             }
@@ -444,6 +498,7 @@ class ChatThreadViewModel(
         } catch (_: Throwable) {
             _historyOutcome.value = ChatThreadOutcome.NetworkError
         } finally {
+            firstPageLoads--
             if (initial) initialLoad.value = false
         }
     }
@@ -468,16 +523,50 @@ class ChatThreadViewModel(
         // A partner message landing on the open thread is read on arrival (never left unread); the viewer's own
         // echo is not a trigger. Before the viewer id resolves ("") every inbound counts as the partner's: a spare
         // idempotent PATCH, never a missed one.
-        if (inbound.senderId.toString() != viewerId) markRead()
+        if (inbound.senderId.toString() != viewerId) requestMarkRead()
+    }
+
+    // chat-read-receipts: only the partner's event, and only once the viewer id is known (the viewer's own event refers
+    // to the partner's messages). Raises the value, never lowers it; sends no request.
+    private fun onReadReceipt(event: ReadReceiptInbound) {
+        if (viewerId.isEmpty() || event.readerId.toString() == viewerId) return
+        receiptEvents++
+        val held = partnerReadThrough
+        if (held == null || event.readThrough > held) {
+            partnerReadThrough = event.readThrough
+            recompute()
+        }
+    }
+
+    // A first-page value raises the held one (the server value never moves backwards, so an older answer cannot take
+    // back a newer live tick). No value clears it (a switch was turned off), unless an event landed during the load.
+    private fun applyServerReadThrough(
+        server: Instant?,
+        eventsAtStart: Int,
+    ) {
+        val held = partnerReadThrough
+        partnerReadThrough =
+            when {
+                server != null -> if (held != null && held > server) held else server
+                receiptEvents == eventsAtStart -> null
+                else -> held
+            }
+    }
+
+    // A trigger marks read only while the thread is shown; while hidden it sets the one pending flag (onScreenShown).
+    private fun requestMarkRead() {
+        if (shown) markRead() else markReadWanted = true
     }
 
     /**
      * `PATCH …/read` for this conversation (design D3), conflated: while one is in flight, further triggers set
-     * [markReadPending] and the loop issues exactly one trailing call. The network leg is a must-complete write
+     * [markReadPending] and the loop issues exactly one trailing call, and only while the thread is still shown (a
+     * trailing call the thread left before becomes the pending flag). The network leg is a must-complete write
      * (docs/11 §2.2), so leaving the thread right after the load still lands it. A failure is silent (the repository
      * logs the status); the next load or partner message retries.
      */
     private fun markRead() {
+        markReadWanted = false
         if (markReadInFlight) {
             markReadPending = true
             return
@@ -488,7 +577,11 @@ class ChatThreadViewModel(
                 do {
                     markReadPending = false
                     withContext(NonCancellable) { flow.markRead(conversationId) }
-                } while (markReadPending)
+                } while (markReadPending && shown)
+                if (markReadPending) {
+                    markReadPending = false
+                    markReadWanted = true
+                }
             } finally {
                 markReadInFlight = false
             }
@@ -498,7 +591,7 @@ class ChatThreadViewModel(
     private fun recompute() {
         val merged = mergeChatMessages(rest.values.toList(), optimistic.values.toList(), realtime.values.toList())
         val rows = chatMessageRows(merged, viewerId, liveEditedAt, deletedPostIds.value)
-        _rows.value = markDayStarts(rows, hasOlder = olderCursor != null)
+        _rows.value = foldReadThrough(markDayStarts(rows, hasOlder = olderCursor != null), partnerReadThrough)
         // A stored message (REST or realtime, not an optimistic row) triggers the notification prompt (design D6).
         if (!_chrome.value.hasStoredMessage && (rest.isNotEmpty() || realtime.isNotEmpty())) {
             _chrome.update { it.copy(hasStoredMessage = true) }

@@ -23,16 +23,32 @@ import kotlin.uuid.Uuid
  */
 interface ChatRealtimeSubscriber {
     /**
-     * Cold flow of inbound messages for one conversation. Collecting the flow subscribes (fetching
-     * a fresh realtime token via [RealtimeTokenProvider] and joining channel
-     * `realtime:conversation:<lowercase-uuid>`); cancelling collection unsubscribes (the channel is
-     * left). A transport drop triggers a rejoin with a freshly-fetched token. The flow never
-     * completes on its own and never emits the subscriber's own un-echoed sends — REST history +
-     * optimistic append cover those; the ViewModel merges this flow by message id (dedupe).
+     * Cold flow of realtime events for one conversation: inbound messages and read receipts, in
+     * arrival order, from ONE channel join. Collecting the flow subscribes (fetching a fresh realtime
+     * token via [RealtimeTokenProvider] and joining channel `realtime:conversation:<lowercase-uuid>`);
+     * cancelling collection unsubscribes (the channel is left). A transport drop triggers a rejoin with
+     * a freshly-fetched token. The flow never completes on its own and never emits the subscriber's own
+     * un-echoed sends — REST history + optimistic append cover those; the ViewModel merges messages by
+     * id (dedupe).
      */
     @OptIn(ExperimentalUuidApi::class)
-    fun subscribe(conversationId: Uuid): Flow<ChatMessageInbound>
+    fun subscribe(conversationId: Uuid): Flow<ChatRealtimeEvent>
 }
+
+/** One event on a conversation's channel: a [ChatMessageInbound] or a [ReadReceiptInbound]. */
+sealed interface ChatRealtimeEvent
+
+/**
+ * A `read_receipt` broadcast (chat-read-receipts): [readerId] has read the other participant's messages
+ * up to and including [readThrough], the `created_at` of the newest one read. Only the other
+ * participant's receipts mean anything to a viewer; the ViewModel ignores the viewer's own.
+ */
+@OptIn(ExperimentalUuidApi::class)
+data class ReadReceiptInbound(
+    val conversationId: Uuid,
+    val readerId: Uuid,
+    val readThrough: kotlin.time.Instant,
+) : ChatRealtimeEvent
 
 /**
  * A realtime inbound message, projected from the broadcast payload owned by the
@@ -61,7 +77,7 @@ data class ChatMessageInbound(
     val embeddedPostId: Uuid? = null,
     val embeddedPostSnapshot: EmbeddedPostSnapshot? = null,
     val embeddedPostEditId: Uuid? = null,
-)
+) : ChatRealtimeEvent
 
 /**
  * The coordinate-free, self-contained snapshot of a shared post (chat-embedded-posts), decoded from

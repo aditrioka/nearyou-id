@@ -306,6 +306,7 @@ Neither path bumps `token_version` or deletes refresh tokens — the `token_vers
 - Google/Apple ID is never exposed to other users
 - Privacy policy live before public launch
 - Chat admin-readable disclosure: explicit on the username page after sign-up, in the in-app FAQ, and in the Privacy Policy
+- Read receipts (`chat-read-receipts`): Settings › PRIVASI › "Tanda dibaca" is on by default and works both ways: off means you neither send nor see them. The other person learns only which of their own messages you read, never when you opened the chat, and nothing crosses a block or reaches a deleted or hidden account
 - Age gate + DOB declaration mandatory (18+ only)
 - Analytics consent screen at onboarding (Amplitude + Sentry + AdMob)
 - Third-party data processor disclosure in Privacy Policy: Resend (email), Amplitude (analytics), Sentry (error tracking), RevenueCat (subscription), Cloudflare (CDN + CSAM), Firebase (FCM + Remote Config), Google Play / Apple (auth + billing), Supabase (DB), Upstash (cache), Grafana Cloud (OpenTelemetry trace backend — receives pseudonymous trace data: hashed user IDs, parameterized SQL, route patterns)
@@ -393,8 +394,8 @@ Endpoint `/account/export` returns JSON + CSV ZIP:
 | Follow list | Yes | CSV | direction + user_id hash + timestamp. Shows the same relationships as the in-app follower / following lists (operator decision 2026-12-18, #668): the other account must be in `visible_users` and no block may exist between the pair, so a shadow-banned counterparty is left out (deleting an account and blocking already remove the follow rows). Only the other account is tested: the requester's own list stays complete. **Needs a legal check before launch** (UU PDP right of access vs. the shadow-ban stealth rule; `08-Roadmap-Risk.md` Open Decision 6) |
 | Block list | Yes | CSV | blocked_id hash + timestamp. Every current block the user made, whatever the blocked account's state: the in-app block list keeps those rows too and masks only the name, which this file does not carry |
 | Chat messages (sent + received) | Yes | CSV | conversation_id + content + timestamp + peer_id_hash + `redacted`. A message an admin redacted (§ chat tombstone rationale) is exported with empty content and `redacted = true` for **both** participants, matching the chat data plane; the redacted text never leaves the database (operator decision 2026-12-13, #659). A message from a currently shadow-banned sender is exported only to that sender, the chat data plane's visibility rule, so the recipient's archive can't reveal the peer's shadow ban |
-| Chat read state (own) | Yes | CSV | conversation_id + `last_read_at` from the user's own `conversation_participants` row, empty when the conversation was never marked read (operator decision 2026-12-18, #682) |
-| Chat read state of the other participant | No | - | Third-party data; the chat API never returns it either |
+| Chat read state (own) | Yes | CSV | conversation_id + `last_read_at` + `receipt_read_at` from the user's own `conversation_participants` row, each empty when unset (operator decision 2026-12-18, #682; `receipt_read_at` from `chat-read-receipts`) |
+| Chat read state of the other participant | No | - | Third-party data. The chat API returns only how far your own messages were read (`partner_read_through`), when both switches are on, never the other person's cursors |
 | Reports submitted by the user | Yes | CSV | target_id_hash + reason + timestamp |
 | Notifications received | Yes | CSV | type + target + timestamp + read state |
 | Reports received about the user | No | - | Out of scope (affects third parties) |
