@@ -49,4 +49,4 @@
 - [x] 7.2 iOS locally: `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64`
 - [x] 7.3 Implementation review by one general reviewer
 - [x] 7.4 Android emulator against a local backend, old and new build: location on with a position older than 90 seconds and no new one, and location switched off, in Nearby and in the composer; light and dark. Images stay outside the repository
-- [ ] 7.5 iOS simulator: a position older than 90 seconds and no new one, and no position held. If the older position is not readable there, say so in design § Risks
+- [x] 7.5 iOS simulator: a position older than 90 seconds and no new one, and no position held. If the older position is not readable there, say so in design § Risks
