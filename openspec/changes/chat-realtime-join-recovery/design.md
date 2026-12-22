@@ -8,9 +8,11 @@ The loop only helps when the flow ends. supabase-kt 3.6.0 handles these cases in
 |---|---|---|
 | Socket drops | `reconnect()`: new socket after 7 s, repeated until it works, then `rejoinChannels()` calls `channel.subscribe()` in a bare `scope.launch` | Works, as long as the token request works |
 | Token request fails during that rejoin | The exception leaves the `launch` unhandled | The app can end |
-| Join refused (`phx_reply` with `status: error`) | `scheduleRejoin()` runs inside the message loop: it sends a leave and waits for the answer, which only that same loop could read | No live messages. The heartbeat timeout reconnects after about 30 s; after 5 attempts the SDK gives up silently |
-| Server closes the channel (`phx_close`, for example at token expiry) | Removes the channel, and with it the last subscription, so it also closes the socket | No live messages until the thread is reopened |
+| Join refused (`phx_reply` with `status: error`) | `scheduleRejoin()` runs inside the message loop: it sends a leave and waits for the answer, which only that same loop could read | No live messages until the heartbeat timeout reconnects: 37 s for each refusal, measured on the old code with the scripted server. After the fifth refusal the SDK gives up silently. Messages sent meanwhile are missing until the next load |
+| Token expires: the server sends an error message, then closes the channel | As for a refused join: the error blocks the message loop, so the close is not read | No live messages until the heartbeat timeout reconnects, up to 37 s |
+| Server closes the channel without a message (`phx_close`) | Removes the channel, and with it the last subscription, so it also closes the socket | No live messages until the thread is reopened |
 | First connect fails (thread opened offline) | Keeps trying the socket. When it opens, `rejoinChannels()` and our own waiting `subscribe()` both join | The server closes the first join, the SDK then leaves the channel: no live messages, and the failed history stays failed |
+| Socket drops while the first token request is running | Reconnects and joins after 7 s | That late first join looks like a normal one, so messages sent in between are missing until the next load |
 
 The refusal seen on staging is `MissingPartition`: Realtime creates today's partition only once it wakes up, so the first private join after an idle night fails and the next one works.
 
@@ -33,19 +35,19 @@ The refusal seen on staging is `MissingPartition`: Realtime creates today's part
 
 ### D1. The SDK keeps repairing sockets; everything else ends the flow
 
-A dropped socket is mostly a phone that lost its network or an app in the background. The SDK retries it every 7 seconds and does not ask our server for anything until the socket is open. That is quicker than our loop after a long absence, whose pause may have grown to 60 seconds, and it costs our server nothing.
+A dropped socket is mostly a phone that lost its network or an app in the background. The SDK retries it every 7 seconds, and as long as the socket cannot be opened it asks our server for nothing. That is quicker than our loop after a long absence, whose pause may have grown to 60 seconds.
 
-A failed token, a refused join, a join without an answer and a closed channel are different: the socket works, but the channel is not joined. The SDK repairs none of them reliably. These end the flow.
+A failed token, a refused join, a join without an answer and a closed channel are different: the socket works, but the channel is not joined. The SDK repairs none of them reliably. These end the flow. So does a drop before the join is done (D3).
 
-Alternative: end the flow on every drop and turn the SDK's reconnect off. That leaves only one mechanism, but someone who returns to a thread after some minutes in the background could wait up to 60 seconds for live messages.
+Alternative: end the flow on every drop, which closes the client before the SDK reconnects (it has no setting that turns this off). That leaves only one mechanism, but someone who returns to a thread after some minutes in the background could wait up to 60 seconds for live messages.
 
 ### D2. The token provider never throws into the SDK
 
-The `accessToken` lambda catches every failure, reports it to our flow, and then waits until it is cancelled. The flow fails, its `finally` closes the client, and that cancels the waiting call.
+The `accessToken` lambda catches every failure, reports it to our flow, and then waits until it is cancelled. The flow fails, its `finally` closes the client, and that cancels the waiting call. The first join therefore runs in a coroutine of its own, beside the watcher and the failure signal: waiting inside the flow's own body would block that `finally`.
 
 - It does not return null: the SDK would then send a join without a token. The server refuses that join, but only after another round trip.
 - A `TimeoutCancellationException` from the provider is a `CancellationException`. Passed on, it would end the SDK's `launch` quietly, or end the ViewModel's loop, which takes it for its own cancellation. So the lambda first checks whether it was itself cancelled, and reports anything else as a failure.
-- The flow fails with an `IllegalStateException` with a fixed text. It carries no token and no server text.
+- The flow fails with an `IllegalStateException` with a fixed text and no `cause`. A decoding error of the token client can quote the response body, so the provider's exception is not passed along. `TokenRefresher` drops its cause for the same reason.
 
 ### D3. One rule finds a channel that is not joined
 
@@ -56,26 +58,28 @@ A watcher combines the SDK's socket status and channel status:
 - Socket connected, channel joining: fail after 30 seconds. This includes the token request, whose own limit is 15 seconds per attempt.
 - Socket connected, channel neither joined nor joining: fail after 1 second. The second covers the short moments in which the SDK has changed one of the two values and not yet the other.
 
-Two SDK settings make this rule complete:
+The provider adds one more rule: **a second token request before the first one led to a join ends the flow.** The SDK asks for a token only to join. A second request therefore means that the socket dropped before the join was done. The SDK would join late without anyone noticing, and the first request, still running, could send a second join or report a failure into the healthy subscription. Ending the flow brings the reload and the growing pause instead.
 
-- `maxAttempts = 1`: the first refusal sets the channel to not joined, instead of the retry that blocks the message loop.
+Two SDK settings make these rules complete:
+
+- `maxAttempts = 1`: a refusal sets the channel to not joined at once. Otherwise the SDK first waits two seconds and then starts the retry that blocks the message loop.
 - `disconnectOnNoSubscriptions = false`: a channel closed by the server leaves the socket connected. Otherwise that case would look like a dropped socket that the SDK is repairing.
 
 The time limits are constants in the module, not configuration.
 
 ### D4. One join when the thread was opened offline
 
-The flow first connects the socket and then looks at the result. If the socket is open, it joins. If not, it does not join: the SDK keeps trying and joins every registered channel itself when it succeeds.
+The flow first connects the socket and then looks at the result. If the socket is open, it joins. If not, it does not join: the SDK keeps trying and joins every registered channel itself when it succeeds. The subscriber logs one line with a fixed text then, because this state does not end the flow and nothing else would show it (a wrong address in an app build, for example).
 
-That late first join is reported as `ChatRealtimeRejoined`. The first page was read before the outage ended, or not at all, so the ViewModel's existing reload on that event is what is needed. `rejoins` gets a parameter that says whether the first join is already covered.
+That late first join is reported as `ChatRealtimeRejoined`. The first page was read before the outage ended, or not at all, so the ViewModel's existing reload on that event is what is needed. `rejoins` needs no change for this: a leading `true` in its input marks the first join as already past.
 
 ### D5. No scheduled token refresh
 
-When the token expires, the server sends an error message and closes the channel. With D3 the flow ends and the thread is live again after about 4 seconds, with a first-page reload that brings anything sent meanwhile. That happens once per hour in a thread that stays open. A refresh before expiry would remove those seconds, but it needs a timer and another failure path.
+When the token expires, the server sends an error message and closes the channel (`confirm_token` and `shutdown_response` in Supabase Realtime's `realtime_channel.ex`; read from the source, not observed on staging). With D3 the flow ends and the thread is live again after about 4 seconds, with a first-page reload that brings anything sent meanwhile. That happens once per hour in a thread that stays open. In a thread where nothing arrives, no event resets the pause, so it doubles with each hour, up to 60 seconds; the reload still brings everything. A refresh before expiry would remove the gap, but it needs a timer and another failure path.
 
 ### D6. The SDK's log is off
 
-At its default level the SDK logs failed sends with the whole message. A join message contains the realtime token, and `mobile-chat` says that the token is never logged. `defaultLogLevel = NONE` is the only safe level, because the text is built inside the SDK. The ViewModel still logs `chat_realtime_subscribe_failed`.
+`mobile-chat` says that neither the token nor message content is logged. The SDK builds its log lines itself, so our code cannot check them one by one. `defaultLogLevel = NONE` gives the guarantee for all of them. The ViewModel still logs `chat_realtime_subscribe_failed`.
 
 ### Standards conformance
 
@@ -89,6 +93,9 @@ Mobile only, Android and iOS from the same common code. Backend and admin are no
 
 - **A message sent between the reload and the join is missed until the next load.** This window of about a second exists today on every thread open and stays. Closing it needs a second first-page load on every open.
 - **A person who may not join** (no longer a participant) is refused on every attempt. The loop then asks at most once a minute, as with any lasting failure.
+- **A socket that joins and drops again and again** costs our server one token request and one first-page load about every 7 seconds, as in the current code. Without a successful join in between, the flow ends and the pause grows.
+- **One state of the SDK stays invisible:** if a connect finds the socket already open during a reconnect, the SDK keeps believing that a reconnect is running and does not repair later drops. That needs our join to fall into the instant right after a disconnect. Reopening the thread helps, as today.
+- **A socket that hangs while it opens** is limited only by the HTTP engine (by default 10 seconds on Android and 60 on iOS). The thread works over REST meanwhile, as today.
 - **Slow networks:** a join that takes longer than 30 seconds, token included, is started again. The pause then grows, so it cannot run in a tight loop.
 - **The tests use two SDK types marked internal** (`RealtimeWebsocketFactory` and `RealtimeMessage`). An SDK update can break the tests' compilation. That is wanted: the behaviour in the table must be checked again then.
 
