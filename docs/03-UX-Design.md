@@ -74,7 +74,7 @@ Per-category opt-in toggles (Analytics, Crash Reporting, Ads Personalization), d
 
 ### Notification Permission (Android 13+, iOS All Versions)
 
-POST_NOTIFICATIONS + UNNotification authorization runtime permission is requested at the first chat message sent/received, not at onboarding — contextual, higher conversion.
+POST_NOTIFICATIONS + UNNotification authorization runtime permission is requested at the first chat message sent/received, not at onboarding — contextual, higher conversion. In the app that is the first successful send, or the first time an open thread holds a stored message (received, a shared post, or an earlier one of your own; an unsent bubble does not count), once per install (`chat-thread-header-menu`). On iOS the system dialog currently appears at sign-in instead, through the push-token step (`mobile-fcm-token-registration` § "iOS requests only the minimal notification authorization that token acquisition structurally requires"), so the in-thread prompt does not show there.
 
 **FCM token registration**: after grant the client sends the token via `POST /api/v1/user/fcm-token`; re-register on first open after install, token refresh (SDK callback), device switch / reinstall, manual logout + re-login.
 
@@ -262,6 +262,16 @@ Each Pesan row with unread messages shows an unread count badge under its time l
 
 ---
 
+## Chat Thread Header
+
+The thread's top bar (mockup frame 5, `chat-thread-header-menu`) shows the partner's avatar, name and Premium badge, and under the name:
+- the partner's city with the pin, when the profile would show one to you. It is the same public text as on their post cards and profile, under the same rule: their newest visible post's city, hidden while their account is private and you do not follow them, and hidden when either of you blocked the other. There is never a distance. Without a city the line shows the @username.
+- A deleted or hidden partner shows "Akun Dihapus", with no city and no menu.
+
+The kebab ("Opsi lainnya") holds "Lihat profil", "Blokir @{username}" and "Laporkan" once the conversation is read. "Lihat profil" goes back to the profile if you came from it, else opens it. After a block the thread stays open and readable: the send-blocked line shows at once, the city disappears, and the menu keeps only "Laporkan" for the rest of the visit.
+
+---
+
 ## Chat Context Card UX
 
 **Edit history navigation**:
@@ -283,7 +293,7 @@ Each Pesan row with unread messages shows an unread count badge under its time l
 
 ## Block User UX
 
-- Kebab menu (post, reply, profile page): "Blokir @{username}"
+- Kebab menu (post, reply, profile page, chat thread header): "Blokir @{username}"
 - Exception: another user's cards in their profile's Postingan list carry only "Laporkan" — blocking the profile owner stays on the profile header kebab. Cards in the own Disukai list carry "Laporkan" + "Blokir @{username}"
 - Confirmation modal: "Blokir @{username}? Kalian berdua tidak akan saling melihat post, profil, atau bisa memulai percakapan baru." Red "Blokir" button, secondary "Batal"
 - Post-block: toast "Pengguna telah diblokir"
@@ -294,6 +304,7 @@ Each Pesan row with unread messages shows an unread count badge under its time l
 ## Report UX
 
 - Kebab menu (post, reply, profile page): "Laporkan"
+- Chat thread header kebab: "Laporkan" reports the partner as a user (the profile's dialog, "Laporkan pengguna ini")
 - Chat message: **long-press** a received message bubble → "Laporkan" (the chat bubble has no kebab; the long-press is the chat-surface idiom — same reason picker + note + outcome). Own/sent and already-redacted messages expose no report affordance. (`docs/06` § Report System is canonical for the four reportable surfaces incl. chat message.)
 - Reason picker: "Spam", "Ujaran kebencian (SARA)", "Pelecehan", "Konten dewasa", "Misinformasi", "Lainnya"
 - Optional 200-char note (placeholder: "Jelaskan lebih detail jika perlu")

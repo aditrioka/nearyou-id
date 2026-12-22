@@ -380,8 +380,8 @@ fun appEntryProvider(
         }
         entry<ProfileRoute> { route ->
             // The other-user profile overlay (mobile-profile). `removeLastOrNull()` is size-safe:
-            // ProfileRoute is only ever appended ATOP HomeRoute (the card identity tap), so popping it
-            // leaves HomeRoute. targetUserId = the route's resource key; onBack pops the overlay.
+            // ProfileRoute is only ever appended atop another entry (HomeRoute's card identity tap, or a chat
+            // thread's "Lihat profil"), so popping it leaves that entry. targetUserId = the route's resource key; onBack pops the overlay.
             // onOpenFollowList (mobile-follow-lists): the tappable counts push the tabbed list onto the
             // root stack at the tapped tab — the screen supplies the resolved profile userId.
             // onOpenChatThread (profile-send-message): "Kirim pesan" resolved a conversation → push the thread
@@ -466,6 +466,8 @@ fun appEntryProvider(
                 // for the defaulted likedByViewer/replyCount/distanceM.
                 // cap-upsell-parity: the 50/day chat cap dialog opens the paywall as CHAT_CAP.
                 onActivatePremium = { backStack.openPaywall(PaywallEntry.CHAT_CAP) },
+                // chat-thread-header-menu: "Lihat profil" pops back to the profile the thread came from, else pushes it.
+                onOpenProfile = { userId -> backStack.openProfile(userId) },
                 onOpenSharedPost = { postId, snapshot ->
                     backStack.add(
                         PostDetailRoute(

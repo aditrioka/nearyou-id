@@ -336,7 +336,7 @@ The pre-archive smoke is what makes the squash-merge safe (the `like-rate-limit`
 
 - **Modular monolith**, not microservices. One Ktor deployable.
 - **Dual JWT**: RS256 for REST (with JWKS + kid rotation) + HS256 for Supabase Realtime WSS. Third-Party Auth migration is trivial later. See [`docs/05-Implementation.md`](../docs/05-Implementation.md) § Authentication.
-- **Coordinate fuzzing**: posts store both `actual_location` and `display_location` (HMAC-SHA256 jitter with `JITTER_SECRET`). Non-admin reads use `display_location` only.
+- **Coordinate fuzzing**: posts store both `actual_location` and `display_location` (HMAC-SHA256 jitter with `JITTER_SECRET`). Non-admin reads use `display_location` only. **Exception, city text only (operator decision 2026-12-18, STG-9, `chat-thread-header-menu`)**: the chat thread header shows the partner's city, never a distance. It is the same public `city_name` text a post card and the profile header already show, under the same rule (newest visible post; private account → followers only; hidden after a block either way), read through the one shared fragment `personCitySql` so the chat and profile reads cannot diverge. No coordinate, `display_location` or `actual_location` leaves the server for it.
 - **Chat write path is Ktor-authoritative**: client writes REST → Ktor persists → Ktor broadcasts. No direct Postgres Changes subscription from clients.
 - **CSAM trigger path**: Cloudflare CSAM Tool does NOT emit webhooks. MVP path is admin-triggered from the Admin Panel after CF's daily email; Phase 2 adds an optional CF Worker forwarder.
 - **18+ only + under-18 blocklist** (`rejected_identifiers`); no account recovery by design.

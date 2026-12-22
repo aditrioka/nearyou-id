@@ -7,11 +7,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 
 /*
@@ -98,13 +101,18 @@ fun LetterAvatar(
         contentAlignment = Alignment.Center,
     ) {
         if (initials.isNotEmpty()) {
-            Text(
-                text = initials,
-                // Mockup avatar glyph is bold (700) at the titleSmall size.
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = content,
-            )
+            // The initials are decorative and sit in a fixed circle, so they ignore the font-scale setting
+            // (at 200% "DL" clipped to "D"); the display name beside every avatar is what grows.
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
+                Text(
+                    text = initials,
+                    // Mockup avatar glyph is bold (700) at the titleSmall size.
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = content,
+                )
+            }
         }
     }
 }

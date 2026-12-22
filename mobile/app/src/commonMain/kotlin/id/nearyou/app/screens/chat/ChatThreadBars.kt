@@ -11,9 +11,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -22,6 +25,10 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,38 +47,51 @@ import id.nearyou.app.ui.components.PremiumBadgeIcon
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.chat_account_deleted
 import id.nearyou.resources.generated.resources.chat_error_too_long
+import id.nearyou.resources.generated.resources.chat_menu_view_profile
 import id.nearyou.resources.generated.resources.chat_send
 import id.nearyou.resources.generated.resources.chat_send_blocked
 import id.nearyou.resources.generated.resources.chat_thread_input_placeholder
 import id.nearyou.resources.generated.resources.cta_close
 import id.nearyou.resources.generated.resources.cta_retry
 import id.nearyou.resources.generated.resources.ic_action_clear
+import id.nearyou.resources.generated.resources.ic_more_vert
+import id.nearyou.resources.generated.resources.ic_post_location
 import id.nearyou.resources.generated.resources.ic_send_filled
 import id.nearyou.resources.generated.resources.post_card_handle
+import id.nearyou.resources.generated.resources.profile_actions_menu_description
+import id.nearyou.resources.generated.resources.profile_block_action
+import id.nearyou.resources.generated.resources.profile_report_action
 import id.nearyou.resources.generated.resources.signin_error_network
+import id.nearyou.resources.theme.locationPin
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
  * The frame-5 partner header: an M3 TopAppBar (its own status-bar inset — this overlay owns its Scaffold, 06-#4)
  * with the shared back arrow, then the partner [LetterAvatar] (32dp) + bold display name and [PremiumBadgeIcon]
- * over the `@username`. The deleted / shadow-banned mask ([isMaskedPartner]: the backend `akun_dihapus`
- * placeholder, or a blank route name) renders the `chat_account_deleted` label with no handle and no badge.
+ * over the subtitle: the pin and the partner's [ThreadHeader.city] when there is one (frame 5 `.st`, no distance), else
+ * the `@username`. The deleted / shadow-banned mask ([isMaskedPartner]: the backend `akun_dihapus` placeholder, or a
+ * blank name) renders the `chat_account_deleted` label with no subtitle and no badge.
+ *
+ * While [ThreadHeader.hasMenu] is set, the actions slot holds the profile's kebab ("Opsi lainnya") with "Lihat profil",
+ * "Blokir @username" and "Laporkan" (`chat-thread-header-menu`); [reportOnly] leaves only "Laporkan" after a block.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChatThreadTopBar(
-    partnerDisplayName: String,
-    partnerUsername: String,
-    partnerIsPremium: Boolean,
+    header: ThreadHeader,
+    reportOnly: Boolean,
     onBack: () -> Unit,
+    onViewProfile: () -> Unit,
+    onBlock: () -> Unit,
+    onReport: () -> Unit,
 ) {
-    val masked = isMaskedPartner(partnerUsername, partnerDisplayName)
-    val name = if (masked) stringResource(Res.string.chat_account_deleted) else partnerDisplayName
+    val masked = isMaskedPartner(header.username, header.displayName)
+    val name = if (masked) stringResource(Res.string.chat_account_deleted) else header.displayName
     TopAppBar(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                LetterAvatar(displayName = name, username = partnerUsername, modifier = Modifier.size(32.dp))
+                LetterAvatar(displayName = name, username = header.username, modifier = Modifier.size(32.dp))
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
@@ -82,22 +102,103 @@ internal fun ChatThreadTopBar(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        if (partnerIsPremium && !masked) PremiumBadgeIcon(modifier = Modifier.testTag(CHAT_THREAD_PREMIUM_BADGE_TAG))
+                        if (header.isPremium && !masked) PremiumBadgeIcon(modifier = Modifier.testTag(CHAT_THREAD_PREMIUM_BADGE_TAG))
                     }
-                    if (!masked) {
-                        Text(
-                            text = stringResource(Res.string.post_card_handle, partnerUsername),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    if (!masked) ChatThreadSubtitle(username = header.username, city = header.city)
                 }
             }
         },
         navigationIcon = { BackNavigationIcon(onBack = onBack, modifier = Modifier.testTag(CHAT_THREAD_BACK_TAG)) },
+        actions = {
+            if (header.hasMenu) {
+                ChatThreadMenu(
+                    username = header.username,
+                    reportOnly = reportOnly,
+                    onViewProfile = onViewProfile,
+                    onBlock = onBlock,
+                    onReport = onReport,
+                )
+            }
+        },
     )
+}
+
+/** Frame 5 `.st`: a 13dp filled pin in `locationPin`, 4dp gap, the city in `bodySmall`; the handle when no city. */
+@Composable
+private fun ChatThreadSubtitle(
+    username: String,
+    city: String?,
+) {
+    val style = MaterialTheme.typography.bodySmall
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    if (city == null) {
+        Text(
+            text = stringResource(Res.string.post_card_handle, username),
+            style = style,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        return
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.testTag(CHAT_THREAD_CITY_TAG),
+    ) {
+        Icon(
+            painter = painterResource(Res.drawable.ic_post_location),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.locationPin,
+            modifier = Modifier.size(13.dp),
+        )
+        Text(text = city, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The profile's kebab, reused (`ProfileActionsMenu` posture): the flag is local, the actions are the caller's. */
+@Composable
+private fun ChatThreadMenu(
+    username: String,
+    reportOnly: Boolean,
+    onViewProfile: () -> Unit,
+    onBlock: () -> Unit,
+    onReport: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.testTag(CHAT_THREAD_MENU_TAG)) {
+            Icon(
+                painter = painterResource(Res.drawable.ic_more_vert),
+                contentDescription = stringResource(Res.string.profile_actions_menu_description),
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (!reportOnly) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.chat_menu_view_profile)) },
+                    onClick = {
+                        expanded = false
+                        onViewProfile()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.profile_block_action, username)) },
+                    onClick = {
+                        expanded = false
+                        onBlock()
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.profile_report_action)) },
+                onClick = {
+                    expanded = false
+                    onReport()
+                },
+            )
+        }
+    }
 }
 
 @Composable

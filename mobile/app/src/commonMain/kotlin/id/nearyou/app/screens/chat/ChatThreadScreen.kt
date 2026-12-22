@@ -28,6 +28,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.chat.SendOutcome
 import id.nearyou.app.chat.ViewerIdProvider
+import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.infra.supabaserealtime.ChatRealtimeSubscriber
@@ -37,6 +38,7 @@ import id.nearyou.app.notifications.NotificationPermissionStatus
 import id.nearyou.app.notifications.NotificationPromptOneShot
 import id.nearyou.app.post.PostEditFlow
 import id.nearyou.app.screens.routing.ChatThreadRoute
+import id.nearyou.app.ui.components.BlockConfirmDialog
 import id.nearyou.app.ui.components.DailyCapUpsellDialog
 import id.nearyou.app.ui.components.ListCenteredMessageState
 import id.nearyou.app.ui.components.ListErrorState
@@ -47,7 +49,12 @@ import id.nearyou.resources.generated.resources.chat_cap_upsell
 import id.nearyou.resources.generated.resources.cta_close
 import id.nearyou.resources.generated.resources.notif_permission_rationale
 import id.nearyou.resources.generated.resources.notif_permission_rationale_confirm
+import id.nearyou.resources.generated.resources.profile_action_failed
+import id.nearyou.resources.generated.resources.profile_block_rate_limited
+import id.nearyou.resources.generated.resources.profile_block_success_toast
+import id.nearyou.resources.generated.resources.profile_report_duplicate
 import id.nearyou.resources.generated.resources.profile_report_rate_limited
+import id.nearyou.resources.generated.resources.profile_report_reason_title
 import id.nearyou.resources.generated.resources.profile_report_success_toast
 import id.nearyou.resources.generated.resources.report_title_chat_message
 import id.nearyou.resources.generated.resources.signin_error_network
@@ -105,12 +112,20 @@ const val CHAT_REPORT_DIALOG_TAG: String = "chatReportDialog"
 const val CHAT_THREAD_PENDING_EMBED_TAG: String = "chatThreadPendingEmbed"
 const val CHAT_THREAD_PENDING_EMBED_CLOSE_TAG: String = "chatThreadPendingEmbedClose"
 
+/** chat-thread-header-menu: the header's city line, its menu button, and the menu's block / partner-report dialogs. */
+const val CHAT_THREAD_CITY_TAG: String = "chatThreadCity"
+const val CHAT_THREAD_MENU_TAG: String = "chatThreadMenu"
+const val CHAT_BLOCK_DIALOG_TAG: String = "chatBlockDialog"
+const val CHAT_PARTNER_REPORT_DIALOG_TAG: String = "chatPartnerReportDialog"
+
 /**
  * The chat-thread surface ([ChatThreadRoute], mockup frame 5) — overlaid on the section shell via the
  * ROOT back stack. Injects [ChatFlow] + [ChatRealtimeSubscriber] + [ViewerIdProvider] and observes a
  * route-scoped [ChatThreadViewModel] that owns the REST+optimistic+realtime id-deduped merge (design
  * D4). Renders, all under `NearYouTheme` with every string via `stringResource`:
- *  - a top bar with the partner display identity from the [route] (empty → `chat_account_deleted`);
+ *  - a top bar with the partner identity from the ViewModel's `chrome` header: the [route]'s display fields, then the
+ *    conversation read's (empty / masked → `chat_account_deleted`), the partner's city, and the partner menu (Lihat
+ *    profil → [onOpenProfile], Blokir, Laporkan) — `chat-thread-header-menu`;
  *  - the message list (own-vs-other alignment; a redacted message → the neutral `chat_message_redacted`
  *    bubble, never an empty/`null` one; realtime/optimistic rows animate in; load-older on scroll-up);
  *  - a bottom input bar (`chat_thread_input_placeholder` + send; the 2000-code-point client guard
@@ -126,9 +141,10 @@ const val CHAT_THREAD_PENDING_EMBED_CLOSE_TAG: String = "chatThreadPendingEmbedC
  * A root-stack overlay, it owns ONE `Scaffold` (top bar / input bar / snackbar) so the bars sit on the
  * theme surface and inherit its content color in light AND dark (#488).
  *
- * On the first successful send (per-install one-shot via [NotificationPromptOneShot]) it shows the
- * `notif_permission_rationale` rationale then the platform notification-permission prompt (task 9.4),
- * independent of FCM registration. The screen is navigation-free (the back affordance invokes [onBack]).
+ * On the first successful send, or when the thread first holds a stored message (per-install one-shot via
+ * [NotificationPromptOneShot]), it shows the `notif_permission_rationale` rationale then the platform
+ * notification-permission prompt, independent of FCM registration. The screen is navigation-free (the back affordance
+ * invokes [onBack]; "Lihat profil" invokes [onOpenProfile]).
  */
 @Composable
 fun ChatThreadScreen(
@@ -140,6 +156,8 @@ fun ChatThreadScreen(
     onOpenSharedPost: (postId: String, snapshot: EmbeddedPostSnapshot) -> Unit = { _, _ -> },
     // cap-upsell-parity: the chat cap dialog's "Aktifkan Premium" — the host pushes PaywallRoute(CHAT_CAP).
     onActivatePremium: () -> Unit = {},
+    // chat-thread-header-menu: "Lihat profil" — the host opens (or pops back to) ProfileRoute(userId).
+    onOpenProfile: (userId: String) -> Unit = {},
     // The day chips' "today". A screen test pins it so "Hari ini" / "Kemarin" cannot flip at local midnight.
     clock: Clock = Clock.System,
 ) {
@@ -147,6 +165,7 @@ fun ChatThreadScreen(
     val subscriber = koinInject<ChatRealtimeSubscriber>()
     val viewerIdProvider = koinInject<ViewerIdProvider>()
     val reportSubmitter = koinInject<ReportSubmitter>()
+    val blockSubmitter = koinInject<BlockSubmitter>()
     val postEditFlow = koinInject<PostEditFlow>()
     val postDeleteRepository = koinInject<PostDeleteRepository>()
     val notificationController = koinInject<NotificationPermissionController>()
@@ -163,6 +182,10 @@ fun ChatThreadScreen(
                 postEditFlow,
                 deletedPostIds = postDeleteRepository.deletedPostIds,
                 pendingEmbed = route.pendingEmbed,
+                blockSubmitter = blockSubmitter,
+                partnerDisplayName = route.partnerDisplayName,
+                partnerUsername = route.partnerUsername,
+                partnerIsPremium = route.partnerIsPremium,
             )
         }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -172,10 +195,14 @@ fun ChatThreadScreen(
     val reportTargetMessageId by viewModel.reportTargetMessageId.collectAsStateWithLifecycle()
     val reportMessage by viewModel.reportMessage.collectAsStateWithLifecycle()
     val pendingEmbed by viewModel.pendingEmbed.collectAsStateWithLifecycle()
+    val chrome by viewModel.chrome.collectAsStateWithLifecycle()
 
     var input by rememberSaveable { mutableStateOf("") }
     // Saveable: the one-shot below is already claimed, so a config change must not drop an open rationale.
     var showNotifRationale by rememberSaveable { mutableStateOf(false) }
+    // The menu's dialogs (composable-local, as ProfilePostsSection holds the profile's).
+    var showBlockDialog by remember { mutableStateOf(false) }
+    var showPartnerReportDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -190,19 +217,42 @@ fun ChatThreadScreen(
         }
     }
 
-    // First-send notification-permission prompt (task 9.4): on a successful send, if the OS status is
-    // NOT_DETERMINED AND the per-install one-shot is unclaimed, show the rationale → then the prompt.
-    // Also clears the input on a successful send. The Sent outcome is then consumed (docs/11 §2.2) so a
-    // recreated composition does not replay it — wiping a newer draft or re-claiming the one-shot. The
-    // clear runs LAST: it changes this effect's key, so earlier would cancel the suspending checks.
+    // chat-thread-header-menu: the menu's one-shot result copy, shown once then cleared (as the report message above).
+    val menuMessageText = chrome.menuMessage?.let { stringResource(it.resource()) }
+    LaunchedEffect(chrome.menuMessage) {
+        if (menuMessageText != null) {
+            snackbarHostState.showSnackbar(menuMessageText)
+            viewModel.onMenuMessageShown()
+        }
+    }
+
+    // "Lihat profil": navigate once, then clear the one-shot target so a recomposition does not navigate again.
+    LaunchedEffect(chrome.openProfileUserId) {
+        chrome.openProfileUserId?.let { userId ->
+            onOpenProfile(userId)
+            viewModel.onProfileOpened()
+        }
+    }
+
+    // First-message notification-permission prompt: if the OS status is NOT_DETERMINED AND the per-install one-shot is
+    // unclaimed, show the rationale → then the prompt. It runs on a successful send and when the thread first holds a
+    // stored message (received, shared, or an earlier one of the user's; never an optimistic row).
+    suspend fun promptForNotifications() {
+        if (notificationController.status() == NotificationPermissionStatus.NOT_DETERMINED && notificationOneShot.claim()) {
+            showNotifRationale = true
+        }
+    }
+    LaunchedEffect(chrome.hasStoredMessage) {
+        if (chrome.hasStoredMessage) promptForNotifications()
+    }
+
+    // A successful send clears the input and runs the prompt check. The Sent outcome is then consumed (docs/11 §2.2) so
+    // a recreated composition does not replay it — wiping a newer draft or re-claiming the one-shot. The clear runs
+    // LAST: it changes this effect's key, so earlier would cancel the suspending checks.
     LaunchedEffect(sendOutcome) {
         if (sendOutcome is SendOutcome.Sent) {
             input = ""
-            if (notificationController.status() == NotificationPermissionStatus.NOT_DETERMINED &&
-                notificationOneShot.claim()
-            ) {
-                showNotifRationale = true
-            }
+            promptForNotifications()
             viewModel.clearSendOutcome()
         }
     }
@@ -218,9 +268,11 @@ fun ChatThreadScreen(
     }
 
     ChatThreadContent(
-        partnerDisplayName = route.partnerDisplayName,
-        partnerUsername = route.partnerUsername,
-        partnerIsPremium = route.partnerIsPremium,
+        header = chrome.header,
+        reportOnly = chrome.reportOnly,
+        onViewProfile = viewModel::onViewProfileClicked,
+        onBlock = { showBlockDialog = true },
+        onReportPartner = { showPartnerReportDialog = true },
         uiState = uiState,
         clock = clock,
         isRefreshing = isRefreshing,
@@ -264,14 +316,40 @@ fun ChatThreadScreen(
             testTag = CHAT_REPORT_DIALOG_TAG,
         )
     }
+
+    // chat-thread-header-menu: the shared block dialog and the profile's user-report dialog (not the message report's).
+    if (showBlockDialog) {
+        BlockConfirmDialog(
+            username = chrome.header.username,
+            onConfirm = {
+                showBlockDialog = false
+                viewModel.onBlockConfirmed()
+            },
+            onDismiss = { showBlockDialog = false },
+            testTag = CHAT_BLOCK_DIALOG_TAG,
+        )
+    }
+    if (showPartnerReportDialog) {
+        ReportDialog(
+            title = Res.string.profile_report_reason_title,
+            onSubmit = { category, note ->
+                showPartnerReportDialog = false
+                viewModel.onPartnerReportSubmitted(category, note)
+            },
+            onDismiss = { showPartnerReportDialog = false },
+            testTag = CHAT_PARTNER_REPORT_DIALOG_TAG,
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChatThreadContent(
-    partnerDisplayName: String,
-    partnerUsername: String,
-    partnerIsPremium: Boolean,
+    header: ThreadHeader,
+    reportOnly: Boolean,
+    onViewProfile: () -> Unit,
+    onBlock: () -> Unit,
+    onReportPartner: () -> Unit,
     uiState: ChatThreadUiState,
     clock: Clock,
     isRefreshing: Boolean,
@@ -294,10 +372,12 @@ private fun ChatThreadContent(
     Scaffold(
         topBar = {
             ChatThreadTopBar(
-                partnerDisplayName = partnerDisplayName,
-                partnerUsername = partnerUsername,
-                partnerIsPremium = partnerIsPremium,
+                header = header,
+                reportOnly = reportOnly,
                 onBack = onBack,
+                onViewProfile = onViewProfile,
+                onBlock = onBlock,
+                onReport = onReportPartner,
             )
         },
         bottomBar = {
@@ -366,4 +446,15 @@ private fun ChatReportMessage.resource(): StringResource =
         ChatReportMessage.SUCCESS -> Res.string.profile_report_success_toast
         ChatReportMessage.RATE_LIMITED -> Res.string.profile_report_rate_limited
         ChatReportMessage.FAILED -> Res.string.signin_error_network
+    }
+
+/** The menu's result copy: the profile's strings (design D4). */
+private fun ThreadMenuMessage.resource(): StringResource =
+    when (this) {
+        ThreadMenuMessage.BLOCK_SUCCESS -> Res.string.profile_block_success_toast
+        ThreadMenuMessage.BLOCK_RATE_LIMITED -> Res.string.profile_block_rate_limited
+        ThreadMenuMessage.REPORT_SUCCESS -> Res.string.profile_report_success_toast
+        ThreadMenuMessage.REPORT_DUPLICATE -> Res.string.profile_report_duplicate
+        ThreadMenuMessage.REPORT_RATE_LIMITED -> Res.string.profile_report_rate_limited
+        ThreadMenuMessage.ACTION_FAILED -> Res.string.profile_action_failed
     }

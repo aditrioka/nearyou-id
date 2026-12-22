@@ -2,7 +2,7 @@
 
 Since `profile-edit` (#618) any user can set their own display name. A user can call themselves "NearYou Official" or "Admin NearYou", or take the name that deleted accounts show ("Akun Dihapus"), and message people under it (#622). Usernames have a reserved list, display names have none.
 
-Operator decision (2026-12-20): reject display names that imitate the brand, our staff or the deleted-account label, with a small reserved list, an error code of its own and its own message in the app. A verified badge is not part of this.
+Operator decision (2026-12-18): reject display names that imitate the brand, our staff or the deleted-account label, with a small reserved list, an error code of its own and its own message in the app. A verified badge is not part of this.
 
 ## What Changes
 

@@ -51,6 +51,8 @@ import id.nearyou.app.chat.FakeConversationsFlow
 import id.nearyou.app.chat.LastMessageDto
 import id.nearyou.app.chat.PartnerProfileDto
 import id.nearyou.app.chat.ViewerIdProvider
+import id.nearyou.app.data.block.BlockSubmitter
+import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.followlist.FakeFollowListFlow
@@ -165,6 +167,7 @@ class ConversationListScreenTest {
                     single<ChatRealtimeSubscriber> { FakeChatRealtimeSubscriber() }
                     single<ViewerIdProvider> { ViewerIdProvider { "viewer" } }
                     single<ReportSubmitter> { FakeReportSubmitter() }
+                    single<BlockSubmitter> { FakeBlockSubmitter() }
                     single<PostEditFlow> { FakePostEditFlow() }
                     single<NotificationPermissionController> {
                         FakeNotificationPermissionController(NotificationPermissionStatus.GRANTED)

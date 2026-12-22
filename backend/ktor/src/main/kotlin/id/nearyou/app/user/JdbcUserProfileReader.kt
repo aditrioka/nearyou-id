@@ -68,15 +68,17 @@ class JdbcUserProfileReader(
             conn.prepareStatement(SQL_OTHER).use { ps ->
                 // followed_by_viewer EXISTS subquery
                 ps.setObject(1, viewerId)
-                // location_city private gate: the viewer's follow of the target
+                // location_city (personCitySql): the follow gate, then both block sides
                 ps.setObject(2, viewerId)
-                // target id
-                ps.setObject(3, targetId)
-                // bidirectional user_blocks exclusion (viewer->target OR target->viewer)
+                ps.setObject(3, viewerId)
                 ps.setObject(4, viewerId)
+                // target id
                 ps.setObject(5, targetId)
-                ps.setObject(6, targetId)
-                ps.setObject(7, viewerId)
+                // bidirectional user_blocks exclusion (viewer->target OR target->viewer)
+                ps.setObject(6, viewerId)
+                ps.setObject(7, targetId)
+                ps.setObject(8, targetId)
+                ps.setObject(9, viewerId)
                 ps.executeQuery().use { rs ->
                     if (!rs.next()) return null
                     return rs.toRow(isSelf = false)
@@ -166,9 +168,8 @@ class JdbcUserProfileReader(
          * both-direction 404 tests are the real guardrail.
          *
          * `profile-post-tabs`: `post_count` and `location_city` read the same `visible_posts` set the post list
-         * shows. The count is viewer-independent; the location is NULL when the target is effectively private
-         * (the shared fragment, grace included) and the viewer does not follow them, so the header never
-         * reveals a location the list hides.
+         * shows. The count is viewer-independent; the location is [personCitySql], shared with the chat thread
+         * header, so the header never reveals a location the list hides.
          */
         val SQL_OTHER =
             """
@@ -182,16 +183,7 @@ class JdbcUserProfileReader(
                    (vu.subscription_status = 'premium_active') AS is_premium,
                    (SELECT COUNT(*) FROM visible_posts vp WHERE vp.author_id = vu.id) AS post_count,
                    vu.created_at AS joined_at,
-                   CASE
-                       WHEN ${effectivePrivateSql("vu")}
-                            AND NOT EXISTS (SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = vu.id)
-                       THEN NULL
-                       ELSE (SELECT NULLIF(vp.city_name, '')
-                               FROM visible_posts vp
-                              WHERE vp.author_id = vu.id
-                              ORDER BY vp.created_at DESC, vp.id DESC
-                              LIMIT 1)
-                   END AS location_city
+                   ${personCitySql(personId = "vu.id", viewerId = "?")} AS location_city
               FROM visible_users vu
              WHERE vu.id = ?
                AND NOT EXISTS (
@@ -201,4 +193,45 @@ class JdbcUserProfileReader(
                )
             """.trimIndent()
     }
+}
+
+private val CITY_SQL_ARG = Regex("^(\\?|[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*)$")
+
+/**
+ * A person's city as the profile header and the chat thread header show it (`user-profile-read`, `chat-conversations`
+ * § "Partner city on the by-id read"): the non-empty `city_name` of their newest post in `visible_posts`, or NULL when
+ * they are hidden or deleted (no `visible_users` row), when a `user_blocks` row exists either way, or when they are
+ * effectively private and the viewer does not follow them. A place name only, never a coordinate or a distance: the
+ * operator-accepted exception to "non-admin reads use `display_location` only" (`openspec/project.md`).
+ *
+ * The lookup and the block check live inside, so no caller can leave either out. [personId] and [viewerId] are SQL
+ * expressions fixed at the call site, `?` or `alias.column`, checked so nothing else is ever spliced in. A `?`
+ * viewer is bound three times, in this order: the follow gate, then both block sides.
+ */
+internal fun personCitySql(
+    personId: String,
+    viewerId: String,
+): String {
+    require(CITY_SQL_ARG.matches(personId)) { "not a ? or alias.column: $personId" }
+    require(CITY_SQL_ARG.matches(viewerId)) { "not a ? or alias.column: $viewerId" }
+    val sql =
+        """
+        (SELECT CASE
+                    WHEN ${effectivePrivateSql("city_u")}
+                         AND NOT EXISTS (SELECT 1 FROM follows city_f
+                                          WHERE city_f.follower_id = $viewerId AND city_f.followee_id = city_u.id)
+                    THEN NULL
+                    ELSE (SELECT NULLIF(city_p.city_name, '')
+                            FROM visible_posts city_p
+                           WHERE city_p.author_id = city_u.id
+                           ORDER BY city_p.created_at DESC, city_p.id DESC
+                           LIMIT 1)
+                END
+           FROM visible_users city_u
+          WHERE city_u.id = $personId
+            AND NOT EXISTS (SELECT 1 FROM user_blocks city_b
+                             WHERE (city_b.blocker_id = $viewerId AND city_b.blocked_id = city_u.id)
+                                OR (city_b.blocker_id = city_u.id AND city_b.blocked_id = $viewerId)))
+        """.trimIndent()
+    return sql
 }

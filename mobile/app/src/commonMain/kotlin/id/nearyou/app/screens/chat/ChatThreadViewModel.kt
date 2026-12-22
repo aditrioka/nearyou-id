@@ -6,7 +6,11 @@ import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.chat.ChatThreadOutcome
 import id.nearyou.app.chat.PendingPostEmbed
 import id.nearyou.app.chat.SendOutcome
+import id.nearyou.app.chat.ThreadPartner
+import id.nearyou.app.chat.ThreadPartnerOutcome
 import id.nearyou.app.chat.ViewerIdProvider
+import id.nearyou.app.data.block.BlockOutcome
+import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.data.report.ReportTargetType
@@ -14,6 +18,7 @@ import id.nearyou.app.infra.supabaserealtime.ChatMessageInbound
 import id.nearyou.app.infra.supabaserealtime.ChatRealtimeSubscriber
 import id.nearyou.app.post.PostEditFlow
 import id.nearyou.app.post.PostRefreshOutcome
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,6 +55,10 @@ import kotlin.uuid.Uuid
  *
  * Each live shared-post card's edit state is read once per thread visit via [postEditFlow] (`single-post-read`
  * `editedAt`, `chat-embed-live-edit-banner` D2) and projected onto [ChatMessageRow.editedSinceShared].
+ *
+ * The header reads its partner from the conversation (`chat-thread-header-menu`): the route's display fields first,
+ * then [ChatFlow.loadPartner] on creation, on [retry] and after a block from the menu, latest read winning. The menu
+ * blocks / reports through the shared [BlockSubmitter] / [reportSubmitter]. All of it is the one [chrome] signal.
  */
 @OptIn(ExperimentalUuidApi::class)
 class ChatThreadViewModel(
@@ -65,6 +75,11 @@ class ChatThreadViewModel(
     private val deletedPostIds: StateFlow<Set<String>>,
     // mobile-post-card-send-message: the post a card's send action opened this thread with (ChatThreadRoute.pendingEmbed).
     pendingEmbed: PendingPostEmbed? = null,
+    // chat-thread-header-menu: the menu's block seam and the route's display fields (the header's first paint).
+    private val blockSubmitter: BlockSubmitter,
+    partnerDisplayName: String,
+    partnerUsername: String,
+    partnerIsPremium: Boolean,
 ) : ViewModel() {
     // The three id-keyed sources (a map = update-in-place dedupe; the pure merge unions their values).
     private val rest = LinkedHashMap<String, ChatMessage>()
@@ -138,7 +153,18 @@ class ChatThreadViewModel(
     private val _reportMessage = MutableStateFlow<ChatReportMessage?>(null)
     val reportMessage: StateFlow<ChatReportMessage?> = _reportMessage.asStateFlow()
 
+    // chat-thread-header-menu (design D3/D7). The partner id never enters [chrome] except as the one-shot profile target,
+    // and is null for a masked partner or before the first successful read (every menu action is then a no-op).
+    private var partnerId: String? = null
+    private var partnerJob: Job? = null
+    private var blockInFlight = false
+
+    private val _chrome =
+        MutableStateFlow(ThreadChrome(header = ThreadHeader(partnerDisplayName, partnerUsername, partnerIsPremium)))
+    val chrome: StateFlow<ThreadChrome> = _chrome.asStateFlow()
+
     init {
+        readPartner()
         viewModelScope.launch {
             viewerId = viewerIdProvider.viewerId().orEmpty()
             recompute()
@@ -174,6 +200,7 @@ class ChatThreadViewModel(
     fun retry() {
         if (_isRefreshing.value || initialLoad.value) return
         _isRefreshing.value = true
+        readPartner()
         viewModelScope.launch {
             try {
                 resyncFirstPage(initial = false)
@@ -306,6 +333,86 @@ class ChatThreadViewModel(
         _reportMessage.value = null
     }
 
+    /** "Lihat profil": the one-shot profile target; the screen navigates, then calls [onProfileOpened]. */
+    fun onViewProfileClicked() {
+        val id = partnerId ?: return
+        _chrome.update { it.copy(openProfileUserId = id) }
+    }
+
+    fun onProfileOpened() {
+        _chrome.update { it.copy(openProfileUserId = null) }
+    }
+
+    /**
+     * The menu's confirmed block (design D5). One block at a time; the write finishes even if the thread closes
+     * (docs/11 § 2.2). A `Blocked` result keeps the thread open with the send-blocked banner, drops the city, re-reads
+     * the partner, and leaves only "Laporkan" in the menu for this visit.
+     */
+    fun onBlockConfirmed() {
+        val id = partnerId ?: return
+        if (blockInFlight) return
+        blockInFlight = true
+        viewModelScope.launch {
+            try {
+                val outcome = withContext(NonCancellable) { blockSubmitter.submit(id) }
+                if (outcome == BlockOutcome.Blocked) {
+                    _sendOutcome.value = SendOutcome.Blocked
+                    _chrome.update { it.copy(header = it.header.copy(city = null), reportOnly = true) }
+                    readPartner()
+                }
+                _chrome.update { it.copy(menuMessage = threadBlockMessage(outcome)) }
+            } finally {
+                blockInFlight = false
+            }
+        }
+    }
+
+    /** The menu's partner report: a `user` report, the profile's dialog and copy (not the message report). */
+    fun onPartnerReportSubmitted(
+        category: ReportReasonCategory,
+        note: String?,
+    ) {
+        val id = partnerId ?: return
+        viewModelScope.launch {
+            val outcome = withContext(NonCancellable) { reportSubmitter.submit(ReportTargetType.USER, id, category, note) }
+            _chrome.update { it.copy(menuMessage = threadReportMessage(outcome)) }
+        }
+    }
+
+    /** Clears the one-shot [ThreadChrome.menuMessage] after the snackbar showed it. */
+    fun onMenuMessageShown() {
+        _chrome.update { it.copy(menuMessage = null) }
+    }
+
+    // The latest read wins: a new read cancels the one in flight, so an older answer never lands after a newer one.
+    // Only a Loaded writes the header; Unavailable keeps whatever it holds (the route fields, or the last partner).
+    private fun readPartner() {
+        partnerJob?.cancel()
+        partnerJob =
+            viewModelScope.launch {
+                val outcome = flow.loadPartner(conversationId)
+                if (outcome is ThreadPartnerOutcome.Loaded) applyPartner(outcome.partner)
+            }
+    }
+
+    private fun applyPartner(partner: ThreadPartner) {
+        val masked = isMaskedPartner(partner.username, partner.displayName)
+        partnerId = if (masked) null else partner.userId
+        _chrome.update { chrome ->
+            chrome.copy(
+                header =
+                    ThreadHeader(
+                        displayName = partner.displayName,
+                        username = partner.username,
+                        isPremium = partner.isPremium,
+                        // After a block in this visit the city stays gone, whatever a read returns.
+                        city = partner.locationCity.takeUnless { masked || chrome.reportOnly },
+                        hasMenu = !masked,
+                    ),
+            )
+        }
+    }
+
     private fun setOlderCursor(cursor: String?) {
         olderCursor = cursor
         olderCursorSet = true
@@ -385,6 +492,10 @@ class ChatThreadViewModel(
         val merged = mergeChatMessages(rest.values.toList(), optimistic.values.toList(), realtime.values.toList())
         val rows = chatMessageRows(merged, viewerId, liveEditedAt, deletedPostIds.value)
         _rows.value = markDayStarts(rows, hasOlder = olderCursor != null)
+        // A stored message (REST or realtime, not an optimistic row) triggers the notification prompt (design D6).
+        if (!_chrome.value.hasStoredMessage && (rest.isNotEmpty() || realtime.isNotEmpty())) {
+            _chrome.update { it.copy(hasStoredMessage = true) }
+        }
         // Only a live card is read: a redacted row has no card, and a deleted-source row carries a null post id.
         rows.forEach { row -> if (row.hasEmbeddedPost) row.embeddedPostId?.let(::readLiveEditState) }
     }

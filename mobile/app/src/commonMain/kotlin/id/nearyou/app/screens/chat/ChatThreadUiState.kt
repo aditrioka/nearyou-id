@@ -3,6 +3,7 @@ package id.nearyou.app.screens.chat
 import id.nearyou.app.chat.ChatMessageDto
 import id.nearyou.app.chat.ChatThreadOutcome
 import id.nearyou.app.chat.SendOutcome
+import id.nearyou.app.data.block.BlockOutcome
 import id.nearyou.app.data.report.ReportOutcome
 import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
 import id.nearyou.app.screens.post.codePointLength
@@ -306,4 +307,58 @@ fun chatReportMessage(outcome: ReportOutcome): ChatReportMessage =
         ReportOutcome.Submitted, ReportOutcome.Duplicate -> ChatReportMessage.SUCCESS
         is ReportOutcome.RateLimited -> ChatReportMessage.RATE_LIMITED
         ReportOutcome.NetworkError -> ChatReportMessage.FAILED
+    }
+
+/**
+ * The thread's top-bar identity (`chat-thread-header-menu`): the route's display fields until the partner read returns,
+ * then the server's. It never holds the partner's user id. [city] is the public city (null = show the `@username`);
+ * [hasMenu] is true only for a loaded, unmasked partner.
+ */
+data class ThreadHeader(
+    val displayName: String,
+    val username: String,
+    val isPremium: Boolean,
+    val city: String? = null,
+    val hasMenu: Boolean = false,
+)
+
+/** The header menu's one-shot result copy (design D4); the screen maps each to its profile string. */
+enum class ThreadMenuMessage {
+    BLOCK_SUCCESS,
+    BLOCK_RATE_LIMITED,
+    REPORT_SUCCESS,
+    REPORT_DUPLICATE,
+    REPORT_RATE_LIMITED,
+    ACTION_FAILED,
+}
+
+/**
+ * The thread's one chrome signal (design D7), separate from the content `uiState`: the [header], the menu's one-shots
+ * ([menuMessage], [openProfileUserId] — the only user id here, cleared once the screen navigates), [reportOnly] (after a
+ * block in this visit the menu lists only "Laporkan") and [hasStoredMessage] (REST history or realtime holds a message,
+ * which triggers the notification prompt; an optimistic row does not count).
+ */
+data class ThreadChrome(
+    val header: ThreadHeader,
+    val menuMessage: ThreadMenuMessage? = null,
+    val openProfileUserId: String? = null,
+    val reportOnly: Boolean = false,
+    val hasStoredMessage: Boolean = false,
+)
+
+/** Pure, exhaustive [BlockOutcome] → [ThreadMenuMessage] mapping. */
+fun threadBlockMessage(outcome: BlockOutcome): ThreadMenuMessage =
+    when (outcome) {
+        BlockOutcome.Blocked -> ThreadMenuMessage.BLOCK_SUCCESS
+        is BlockOutcome.RateLimited -> ThreadMenuMessage.BLOCK_RATE_LIMITED
+        BlockOutcome.NetworkError -> ThreadMenuMessage.ACTION_FAILED
+    }
+
+/** Pure, exhaustive [ReportOutcome] → [ThreadMenuMessage] mapping for a user report (the profile's copy). */
+fun threadReportMessage(outcome: ReportOutcome): ThreadMenuMessage =
+    when (outcome) {
+        ReportOutcome.Submitted -> ThreadMenuMessage.REPORT_SUCCESS
+        ReportOutcome.Duplicate -> ThreadMenuMessage.REPORT_DUPLICATE
+        is ReportOutcome.RateLimited -> ThreadMenuMessage.REPORT_RATE_LIMITED
+        ReportOutcome.NetworkError -> ThreadMenuMessage.ACTION_FAILED
     }

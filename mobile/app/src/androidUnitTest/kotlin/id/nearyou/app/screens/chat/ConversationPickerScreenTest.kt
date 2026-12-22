@@ -4,6 +4,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -12,6 +13,7 @@ import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.chat.ChatMessageDto
+import id.nearyou.app.chat.ChatThreadOutcome
 import id.nearyou.app.chat.ConversationDto
 import id.nearyou.app.chat.ConversationListItemDto
 import id.nearyou.app.chat.ConversationListOutcome
@@ -22,6 +24,10 @@ import id.nearyou.app.chat.FakeConversationsFlow
 import id.nearyou.app.chat.PartnerProfileDto
 import id.nearyou.app.chat.SendOutcome
 import id.nearyou.app.chat.ViewerIdProvider
+import id.nearyou.app.data.block.BlockSubmitter
+import id.nearyou.app.data.block.FakeBlockSubmitter
+import id.nearyou.app.data.post.FakePostDeleteBackend
+import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.infra.revenuecat.OfferingsResult
@@ -80,6 +86,10 @@ class ConversationPickerScreenTest {
         partnerIsPremium: Boolean = false,
         nextCursor: String? = null,
         furtherPage: () -> ConversationListOutcome = { ConversationListOutcome.Loaded(emptyList(), null) },
+        // chat-thread-header-menu: the thread a share opens (its history, and the notification prompt's state).
+        threadHistory: List<ChatMessageDto> = emptyList(),
+        notificationStatus: NotificationPermissionStatus = NotificationPermissionStatus.GRANTED,
+        promptClaimed: Boolean = true,
     ) {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
         val row =
@@ -97,18 +107,21 @@ class ConversationPickerScreenTest {
                             }
                         }
                     }
-                    single<ChatFlow> { FakeChatFlow(sendOutcome = sendOutcome) }
+                    single<ChatFlow> {
+                        FakeChatFlow(historyOutcomes = listOf(ChatThreadOutcome.Loaded(threadHistory, null)), sendOutcome = sendOutcome)
+                    }
                     // The host-push test navigates onward to PaywallRoute (Unconfigured fail-soft state).
                     single<PurchaseController> { FakePurchaseController(OfferingsResult.Unavailable) }
                     // The successful-share host test lands on the chat thread.
                     single<ChatRealtimeSubscriber> { FakeChatRealtimeSubscriber() }
                     single<ViewerIdProvider> { ViewerIdProvider { "viewer" } }
                     single<ReportSubmitter> { FakeReportSubmitter() }
+                    single<BlockSubmitter> { FakeBlockSubmitter() }
                     single<PostEditFlow> { FakePostEditFlow() }
-                    single<NotificationPermissionController> {
-                        FakeNotificationPermissionController(NotificationPermissionStatus.GRANTED)
-                    }
-                    single<NotificationPromptOneShot> { FakeNotificationPromptOneShot(claimed = true) }
+                    // The thread a share opens shows the shared post card, which reads the delete seam.
+                    single<PostDeleteRepository> { FakePostDeleteBackend().repository }
+                    single<NotificationPermissionController> { FakeNotificationPermissionController(notificationStatus) }
+                    single<NotificationPromptOneShot> { FakeNotificationPromptOneShot(claimed = promptClaimed) }
                 },
             )
         }
@@ -256,6 +269,36 @@ class ConversationPickerScreenTest {
             onNodeWithTag(CONVERSATION_PICKER_ROW_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { backStack.last() is ChatThreadRoute }
             assertEquals(ChatThreadRoute("conv-1", "raka", "Raka", partnerIsPremium = true), backStack.last())
+        }
+    }
+
+    // chat-thread-header-menu § "Prompt shown on the thread a share opens": the thread opens holding the shared post
+    // (the viewer's own stored message), which is the first stored message of a fresh install.
+    @Test
+    fun promptShownOnTheThreadAShareOpens() {
+        val shared =
+            ChatMessageDto(
+                id = "m1",
+                conversationId = "conv-1",
+                senderId = "viewer",
+                createdAt = "2026-06-01T12:00:00Z",
+                embeddedPostId = POST_ID,
+            )
+        installKoin(
+            SendOutcome.Sent(shared),
+            threadHistory = listOf(shared),
+            notificationStatus = NotificationPermissionStatus.NOT_DETERMINED,
+            promptClaimed = false,
+        )
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(ConversationPickerRoute(POST_ID), onBackStack = { backStack = it }) } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_PICKER_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(CONVERSATION_PICKER_ROW_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { backStack.last() is ChatThreadRoute }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Aktifkan notifikasi agar kamu tahu saat ada pesan baru.").fetchSemanticsNodes().isNotEmpty()
+            }
         }
     }
 

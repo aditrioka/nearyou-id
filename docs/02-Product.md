@@ -304,6 +304,7 @@ Client B fetches history via REST to resync if needed
 - Persistence: all messages stored in Postgres
 - Quota: Free 50/day, Premium unlimited; message content max 2000 chars
 - Block enforcement: blocked user cannot initiate a DM; existing conversations keep visible history but sending is rejected with 403 + user-facing "Tidak dapat mengirim pesan ke user ini."
+- Thread header (`chat-thread-header-menu`, mockup frame 5): the partner's city, with no distance, under the profile's rule (newest visible post's city; hidden for a private account you don't follow; also hidden when either side blocked the other). It is the one place outside a post or profile where a person's city shows; the exception is recorded in `openspec/project.md` § Key Architectural Decisions, "Coordinate fuzzing". The header menu offers "Lihat profil", "Blokir" and "Laporkan" (a user report). After blocking from it the thread stays readable, with sending blocked.
 
 ### Embedded Post Behavior
 

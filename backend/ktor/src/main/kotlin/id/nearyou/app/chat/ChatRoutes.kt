@@ -594,6 +594,7 @@ private fun ConversationListRow.toListItemDto(): ConversationListItemDto =
                 username = partnerUsername,
                 displayName = partnerDisplayName,
                 isPremium = partnerIsPremium,
+                locationCity = partnerLocationCity,
             ),
         unreadCount = unreadCount,
         lastMessage =

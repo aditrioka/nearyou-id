@@ -71,6 +71,21 @@ class ChatRepository(
         return false
     }
 
+    override suspend fun loadPartner(conversationId: String): ThreadPartnerOutcome =
+        when (val result = conversationsApiClient.getConversation(conversationId)) {
+            is ConversationByIdResult.Success ->
+                result.body.partner.let {
+                    ThreadPartnerOutcome.Loaded(
+                        ThreadPartner(it.id, it.username, it.displayName, it.isPremium, it.locationCity),
+                    )
+                }
+            is ConversationByIdResult.Unavailable -> {
+                // Status only (-1 = transport / unparseable body).
+                diagnosticLog(result.status ?: -1)
+                ThreadPartnerOutcome.Unavailable
+            }
+        }
+
     override suspend fun createOrReturn(recipientUserId: String): CreateConversationOutcome =
         when (val result = conversationsApiClient.createOrReturnConversation(recipientUserId)) {
             is CreateConversationApiResult.Created -> CreateConversationOutcome.Ready(result.body.conversation.id)
