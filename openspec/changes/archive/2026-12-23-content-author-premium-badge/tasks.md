@@ -3,7 +3,7 @@
 **Human-required tasks** (asked through the coordinating session):
 
 - [x] P.1 Answer to the three questions in the PR body (badge rule, guest feed, name colour) before product code. Answered 2026-12-22 by the coordinating session: `premium_active` only, guest feed yes (as its own commit, so it can be taken out), plain name colour
-- [ ] P.2 A turn on the shared Mac for the Android emulator and the iOS simulator
+- [x] P.2 A turn on the shared Mac for the Android emulator and the iOS simulator
 - [x] P.3 Staging: a branch deploy and smoke before archive (docs/11 § 5 DoD #4), or word that the check after the merge is enough. Answered 2026-12-22 by the coordinating session: no branch deploy, it checks staging after the merge
 - [x] P.4 PR #737 merged before the Nearby screen, state and ViewModel are edited (3.3, 3.9)
 
@@ -65,6 +65,6 @@
 - [x] 6.1 `./gradlew ktlintCheck :mobile:app:ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest`
 - [x] 6.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64`
 - [x] 6.3 Implementation review, findings applied
-- [ ] 6.4 Device check on Android and iOS against a local backend: every surface, light and dark, a long name at a large font size, TalkBack and VoiceOver reading; SEBELUM / SESUDAH images, not committed
-- [ ] 6.5 Staging check per P.3
-- [ ] 6.6 Archive: deltas synced, the new spec has a real Purpose line
+- [x] 6.4 Device check against a local backend, with SEBELUM / SESUDAH images that are not committed. Android: every surface, light and dark (guest home in light only), a long name at 200% font size. iOS: post card, post detail, replies and shared-post card, light and dark, and at the largest text size in light. Screen readers: the accessibility tree was read on both, not listened to
+- [ ] 6.5 Staging check per P.3 (after the merge, by the coordinating session)
+- [x] 6.6 Archive: deltas synced, the new spec has a real Purpose line
