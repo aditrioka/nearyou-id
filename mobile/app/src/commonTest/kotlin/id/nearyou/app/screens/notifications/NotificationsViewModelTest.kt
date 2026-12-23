@@ -7,6 +7,7 @@ import id.nearyou.app.notifications.NotificationsOutcome
 import id.nearyou.app.notifications.agedNotification
 import id.nearyou.app.notifications.fakeNotification
 import id.nearyou.app.notifications.pageOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -676,6 +677,46 @@ class NotificationsViewModelTest {
         assertEquals("n-1", viewModel.loadedIds().first(), "precondition: the reload landed")
         assertNotNull(viewModel.readAtOf("n0"), "the server's page was cut before the read")
         assertNull(viewModel.readAtOf("n-1"))
+    }
+
+    /** A reload that finds the unread row n-1 on page 1, with "Tandai semua dibaca" tapped while page 2 is on its way. */
+    private fun markAllDuringAReload(result: MarkAllReadResult): NotificationsViewModel {
+        val fake = FakeNotificationsFlow(markAllReadResult = result)
+        val viewModel = twoLoadedPages(fake)
+        val gate = CompletableDeferred<Unit>()
+        fake.responder = { cursor ->
+            if (cursor != null) gate.await()
+            pageOf(listOf(agedNotification(-1)) + history(0 until 60), cursor)
+        }
+        viewModel.onUnreadCount(1)
+        viewModel.markAllRead()
+        gate.complete(Unit)
+        assertEquals("n-1", viewModel.loadedIds().first(), "precondition: the reload landed")
+        return viewModel
+    }
+
+    @Test
+    fun markAllRead_duringACountReload_alsoCoversTheRowsItBrings() {
+        assertNotNull(markAllDuringAReload(MarkAllReadResult.Success(1)).readAtOf("n-1"))
+    }
+
+    @Test
+    fun markAllRead_thatFailsDuringACountReload_leavesTheNewRowsUnread() {
+        assertNull(markAllDuringAReload(MarkAllReadResult.Failed).readAtOf("n-1"))
+    }
+
+    @Test
+    fun aLoadCancelledFromBelow_doesNotBlockTheNextOne() {
+        val fake = FakeNotificationsFlow()
+        val viewModel = twoLoadedPages(fake)
+        fake.responder = { throw CancellationException("a foreign job") }
+        viewModel.reload()
+        assertFalse(viewModel.isRefreshing.value)
+
+        fake.serve(listOf(agedNotification(-1)))
+        viewModel.reload()
+
+        assertEquals(listOf("n-1"), viewModel.loadedIds())
     }
 
     @Test

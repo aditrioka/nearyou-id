@@ -163,6 +163,9 @@ class NotificationsViewModel(
     // The last silent reload failed, so the list still lacks the rows its count named: the next report tries again.
     private var silentReloadFailed = false
 
+    // The server marked everything read while a load was in flight: the rows that load brings may predate it.
+    private var allReadDuringLoad = false
+
     /**
      * The screen forwards the shell's unread-badge count on every Notifikasi entry and on every change while
      * the section is open (STG-45: the badge was lit but the list still showed the stale / empty inbox until a
@@ -190,24 +193,28 @@ class NotificationsViewModel(
     // One load at a time: the construction load, a pull or a retry, or a silent reload.
     private fun load(silent: Boolean) {
         loadInFlight = true
+        allReadDuringLoad = false
         if (!silent && !initialLoad.value) _isRefreshing.value = true
         viewModelScope.launch {
-            val result =
-                try {
-                    read(coverLoadedRows = silent)
-                } catch (cancellation: CancellationException) {
-                    // Never swallow cancellation — let structured concurrency unwind (mirrors AuthApiClient).
-                    throw cancellation
-                } catch (_: Throwable) {
-                    // The fetch threw → existing retryable error state. No new outcome member.
-                    NotificationsOutcome.NetworkError
-                }
-            silentReloadFailed = silent && (result == NotificationsOutcome.NetworkError || result == NotificationsOutcome.Error)
-            // A failed background reload never swaps loaded rows for the error state.
-            if (!silentReloadFailed || loadedRows().isEmpty()) show(result, silent)
-            loadInFlight = false
-            initialLoad.value = false
-            _isRefreshing.value = false
+            try {
+                val result =
+                    try {
+                        read(coverLoadedRows = silent)
+                    } catch (cancellation: CancellationException) {
+                        // Never swallow cancellation — let structured concurrency unwind (mirrors AuthApiClient).
+                        throw cancellation
+                    } catch (_: Throwable) {
+                        // The fetch threw → existing retryable error state. No new outcome member.
+                        NotificationsOutcome.NetworkError
+                    }
+                silentReloadFailed = silent && (result == NotificationsOutcome.NetworkError || result == NotificationsOutcome.Error)
+                // A failed background reload never swaps loaded rows for the error state.
+                if (!silentReloadFailed || loadedRows().isEmpty()) show(result, silent)
+            } finally {
+                loadInFlight = false
+                initialLoad.value = false
+                _isRefreshing.value = false
+            }
             if (reloadQueued) {
                 reloadQueued = false
                 // The settled load may already hold the rows the queued count named (it ran after the push).
@@ -248,7 +255,7 @@ class NotificationsViewModel(
         val readIds = if (silent) loadedRows().filter { it.readAt != null }.map { it.id }.toSet() else emptySet()
         _outcome.value =
             if (result is NotificationsOutcome.Loaded) {
-                result.copy(items = result.items.map { if (it.id in readIds) it.asRead() else it })
+                result.copy(items = result.items.map { if (allReadDuringLoad || it.id in readIds) it.asRead() else it })
             } else {
                 result
             }
@@ -324,7 +331,13 @@ class NotificationsViewModel(
                     MarkAllReadResult.Failed
                 }
             when (result) {
-                is MarkAllReadResult.Success -> Unit // keep the flip
+                is MarkAllReadResult.Success -> {
+                    // Keep the flip, and flip the rows of a load that landed since the tap or is still in flight.
+                    allReadDuringLoad = loadInFlight
+                    (_outcome.value as? NotificationsOutcome.Loaded)?.let { now ->
+                        _outcome.value = now.copy(items = now.items.map { it.asRead() })
+                    }
+                }
                 MarkAllReadResult.Failed -> {
                     val now = _outcome.value as? NotificationsOutcome.Loaded ?: return@launch
                     _outcome.value = now.copy(items = now.items.map { if (it.id in flippedIds) it.asUnread() else it })

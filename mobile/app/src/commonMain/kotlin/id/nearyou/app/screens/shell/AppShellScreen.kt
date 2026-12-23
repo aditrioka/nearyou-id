@@ -133,7 +133,7 @@ private val noPushArrivals: StateFlow<Long> = MutableStateFlow(0L)
  * other than Home selects Home (section-back-to-home).
  *
  * A section returns as it was left (keep-section-position): its content sits in a `SaveableStateHolder` keyed by
- * [Section], which keeps its tab and scroll positions while the section itself is out of the composition. A tap on the
+ * the [Section]'s name, which keeps its tab and scroll positions while the section itself is out of the composition. A tap on the
  * item of the open section scrolls the list on screen to its top ([LocalOpenSectionTaps]).
  *
  * The composer FAB stays inside [HomeScreen] (the Home section), so it shows on Home only — never on the

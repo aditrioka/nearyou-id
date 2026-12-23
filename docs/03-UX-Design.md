@@ -411,7 +411,7 @@ The authenticated surface applies window insets in exactly **one** place — the
 
 #### Sections and feeds return as they were left
 
-A bottom-nav section comes back as the user left it: Beranda on the same feed tab, Profil on the same tab, and every list at the same scroll position. Each of the three feeds keeps its own position. When something new arrived meanwhile, a user at the top sees it at the top, and a user further down stays on the row they were reading; the badge says that something is new.
+A bottom-nav section comes back as the user left it: Beranda on the same feed tab, Profil on the same tab, and every list at the same scroll position. Each of the three feeds keeps its own position. When something new arrived in Notifikasi or Pesan meanwhile, a user at the top sees it at the top, and a user further down stays on the row they were reading; the badge says that something is new. The feeds do not reload on return.
 
 A tap on the item of the section that is already open scrolls the list on screen to its top (on Profil, to the profile header). It loads nothing and does not change the feed tab. The feed that is not on screen keeps its position.
 
