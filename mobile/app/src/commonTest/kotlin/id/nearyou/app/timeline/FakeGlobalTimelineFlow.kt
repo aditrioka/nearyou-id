@@ -14,7 +14,8 @@ import kotlinx.coroutines.awaitCancellation
  * ViewModel maps that to the existing retryable error state.
  */
 class FakeGlobalTimelineFlow(
-    private val outcome: GlobalTimelineOutcome = GlobalTimelineOutcome.Loaded(emptyList(), null, null),
+    /** What `loadFirstPage` returns; a `var` so a test can change the server's answer between loads. */
+    var outcome: GlobalTimelineOutcome = GlobalTimelineOutcome.Loaded(emptyList(), null, null),
     private val suspendForever: Boolean = false,
     private val suspendFromCall: Int = Int.MAX_VALUE,
     private val failWith: Throwable? = null,

@@ -59,6 +59,7 @@ fun <T> PostFeedList(
     listTag: String,
     cardTag: String,
     modifier: Modifier = Modifier,
+    isRefreshing: Boolean = false,
     softLimitUpsell: (() -> Unit)? = null,
     adFrequency: Int? = null,
     adSlot: (@Composable (slotKey: String) -> Unit)? = null,
@@ -75,8 +76,11 @@ fun <T> PostFeedList(
     footer: (@Composable () -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
-    LoadMoreOnScrollEnd(listState = listState, onLoadMore = onLoadMore)
+    LoadMoreOnScrollEnd(listState = listState, isRefreshing = isRefreshing, onLoadMore = onLoadMore)
     PinToTopOnPrepend(listState = listState, firstKey = posts.firstOrNull()?.let(keyOf))
+    // The soft-cap notice comes and goes above the posts: a viewer at the top sees it appear.
+    PinToTopOnPrepend(listState = listState, firstKey = softLimitUpsell != null)
+    ScrollToTopOnSectionTap(listState)
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize().testTag(listTag),

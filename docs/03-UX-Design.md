@@ -409,9 +409,17 @@ User-facing: no extra consent beyond what's already handled in the Analytics & T
 
 The authenticated surface applies window insets in exactly **one** place — the app section shell's `Scaffold` (`AppShellScreen`), running edge-to-edge (`enableEdgeToEdge()` in the Android entry + the shell `Scaffold`'s `contentWindowInsets`). For shell-rendered section surfaces, the shell `Scaffold`'s `topBar` slot is the only place a top app bar may exist — as of `mobile-timeline-card-redesign` it hosts the Home section's **centered brand-logo `CenterAlignedTopAppBar`** (`logo_brand_light`/`logo_brand_dark` per scheme, pinned, mockup frames 1/19); root-stack **overlay** screens (e.g. `PostDetailScreen`'s back bar) own their own chrome. Every composable inside the shell body — section content, the Home feed tab host, each feed/timeline screen — is **inset-free**: it declares NO `Scaffold` and NO `TopAppBar` of its own and consumes the shell's `innerPadding` (`Modifier.padding(innerPadding)` + `Modifier.consumeWindowInsets(innerPadding)`). A Compose `Scaffold` *applies but does not consume* insets, so nesting Scaffolds re-adds the status-bar inset (the gap) and re-owns content padding (the list won't fill) — the bug this rule prevents.
 
+#### Sections and feeds return as they were left
+
+A bottom-nav section comes back as the user left it: Beranda on the same feed tab, Profil on the same tab, and every list at the same scroll position. Each of the three feeds keeps its own position. When something new arrived in Notifikasi or Pesan meanwhile, a user at the top sees it at the top, and a user further down stays on the row they were reading; the badge says that something is new. The feeds do not reload on return. The user's own new post is the exception: Sekitar and Global then hold their first 30 posts again, so a user who was further down comes back at the end of those 30.
+
+A tap on the item of the section that is already open scrolls the list on screen to its top (on Profil, to the profile header). It loads nothing and does not change the feed tab. The feed that is not on screen keeps its position.
+
+These start fresh at the top: a new session (Beranda, Sekitar), a pull to refresh, a new search in Pesan, and a list that replaces a loading, empty or error state. The guest home has one section, so none of this applies to it.
+
 #### Android back on a section
 
-System back (button or gesture) on Notifikasi, Pesan or Profil selects Beranda, exactly like a tap on Beranda, and never an earlier section. On Beranda it leaves the app, whichever feed tab is open. A pushed screen, a sheet, a dialog and the open keyboard take back first. iOS has no system back and the guest home has one section, so neither changes.
+System back (button or gesture) on Notifikasi, Pesan or Profil selects Beranda as it was left, exactly like a tap on Beranda, and never an earlier section. On Beranda it leaves the app, whichever feed tab is open. A pushed screen, a sheet, a dialog and the open keyboard take back first. iOS has no system back and the guest home has one section, so neither changes.
 
 ### Material 3 icon set per destination
 

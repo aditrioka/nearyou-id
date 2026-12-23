@@ -104,8 +104,8 @@ class ProfileViewModel(
 
     /** Bumped on every screen `ON_RESUME` ([onResume]), even when the header re-read itself is skipped. Read-only
      *  sibling input for the profile post lists (docs/11 § 2.2): a list shown at a newer epoch than its last read
-     *  re-reads silently, so Disukai shown after a resume (or after the Profil section re-enters and its tab
-     *  resets to Postingan) is never a stale cached list (profile-post-tabs). */
+     *  re-reads silently, so a list that is shown after a resume, or after a return to the Profil section, is never a
+     *  stale cached one (profile-post-tabs). */
     val resumeEpoch: StateFlow<Int> = _resumeEpoch.asStateFlow()
 
     /** The screen's `ON_RESUME`: bump [resumeEpoch], then [refresh] the header. */

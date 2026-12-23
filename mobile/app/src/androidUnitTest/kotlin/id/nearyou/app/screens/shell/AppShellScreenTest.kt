@@ -6,14 +6,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -27,7 +37,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
@@ -57,6 +71,7 @@ import id.nearyou.app.data.post.FakePostDeleteBackend
 import id.nearyou.app.data.post.PostDeleteRepository
 import id.nearyou.app.data.profile.FakeProfilePostsFlow
 import id.nearyou.app.data.profile.ProfilePostsFlow
+import id.nearyou.app.data.profile.ProfilePostsOutcome
 import id.nearyou.app.data.report.FakeReportSubmitter
 import id.nearyou.app.data.report.ReportSubmitter
 import id.nearyou.app.location.FakeLocationPermissionController
@@ -69,6 +84,7 @@ import id.nearyou.app.notifications.NotificationsApiClient
 import id.nearyou.app.notifications.NotificationsFlow
 import id.nearyou.app.notifications.NotificationsOutcome
 import id.nearyou.app.notifications.NotificationsRepository
+import id.nearyou.app.notifications.agedNotification
 import id.nearyou.app.notifications.fakeNotification
 import id.nearyou.app.post.SinglePostApiClient
 import id.nearyou.app.profile.FakeProfileFlow
@@ -77,15 +93,27 @@ import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
 import id.nearyou.app.push.fakeFcmTokenRegistrar
 import id.nearyou.app.screens.FakeSystemBack
+import id.nearyou.app.screens.ScrollPlace
 import id.nearyou.app.screens.chat.CONVERSATION_LIST_HEADER_TAG
 import id.nearyou.app.screens.chat.CONVERSATION_LIST_NEW_MESSAGE_TAG
+import id.nearyou.app.screens.chat.CONVERSATION_LIST_TAG
 import id.nearyou.app.screens.chat.CONVERSATION_ROW_TAG
+import id.nearyou.app.screens.home.HOME_FEED_PAGER_TAG
+import id.nearyou.app.screens.home.Tab
+import id.nearyou.app.screens.isAtTop
 import id.nearyou.app.screens.notifications.NOTIFICATIONS_LIST_TAG
+import id.nearyou.app.screens.placeOf
 import id.nearyou.app.screens.profile.PROFILE_FOLLOWERS_TAG
+import id.nearyou.app.screens.profile.PROFILE_POSTS_LIST_TAG
+import id.nearyou.app.screens.profile.PROFILE_POSTS_STATE_TAG
 import id.nearyou.app.screens.profile.PROFILE_SETTINGS_TAG
+import id.nearyou.app.screens.profile.PROFILE_TAB_LIKED_TAG
 import id.nearyou.app.screens.routing.FaqRoute
 import id.nearyou.app.screens.routing.HomeRoute
 import id.nearyou.app.screens.routing.TestNavHost
+import id.nearyou.app.screens.routing.popUnlessLast
+import id.nearyou.app.screens.routing.replaceAll
+import id.nearyou.app.screens.scrollInto
 import id.nearyou.app.screens.timeline.FOLLOWING_TIMELINE_LIST_TAG
 import id.nearyou.app.screens.timeline.GLOBAL_TIMELINE_LIST_TAG
 import id.nearyou.app.screens.timeline.NEARBY_TIMELINE_LIST_TAG
@@ -98,6 +126,7 @@ import id.nearyou.app.timeline.GlobalTimelineFlow
 import id.nearyou.app.timeline.GlobalTimelineOutcome
 import id.nearyou.app.timeline.NearbyTimelineFlow
 import id.nearyou.app.timeline.NearbyTimelineOutcome
+import id.nearyou.app.timeline.UpsellDto
 import id.nearyou.app.timeline.fakeFollowingPost
 import id.nearyou.app.timeline.fakeGlobalPost
 import id.nearyou.app.timeline.fakeNearbyPost
@@ -112,6 +141,7 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
+import org.koin.core.context.loadKoinModules
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.core.module.Module
@@ -159,6 +189,7 @@ private fun chatItem(
 
 private const val TAB_FOLLOWING = "Mengikuti" // tab_following
 private const val TAB_GLOBAL = "Global" // tab_global
+private const val READ_CAP_NOTICE = "Kamu lagi aktif-aktifnya! Premium membuka akses baca tanpa batas." // timeline_limit_soft
 
 /** Fake self-id provider so the Profil section's live self [id.nearyou.app.screens.profile.ProfileScreen]
  *  resolves a target id without a real token (mobile-profile). */
@@ -248,6 +279,29 @@ class AppShellScreenTest {
         chatFake = fakes.conversations
         startKoin { modules(fakes.module, extra) }
     }
+
+    private lateinit var ownPosts: FakeProfilePostsFlow
+
+    /** Every list longer than the screen, its rows named after it (see [placeOf]); Notifikasi has read rows and no badge. */
+    private fun installLongLists() {
+        val posts = { name: String -> (1..30).map { fakeGlobalPost(id = "$name$it", content = "${name}_$it") } }
+        ownPosts =
+            FakeProfilePostsFlow(
+                userPosts = ProfilePostsOutcome.Loaded(posts("OWN"), null),
+                likedPosts = ProfilePostsOutcome.Loaded(posts("LIKED"), null),
+            )
+        installKoin(
+            nearbyOutcome = NearbyTimelineOutcome.Loaded((1..30).map { fakeNearbyPost(id = "n$it", content = "NEARBY_$it") }, null, null),
+            followingOutcome =
+                FollowingTimelineOutcome.Loaded((1..30).map { fakeFollowingPost(id = "f$it", content = "FOLLOWING_$it") }, null, null),
+            globalOutcome = GlobalTimelineOutcome.Loaded(posts("GLOBAL"), null, null),
+            chats = FakeConversationsFlow(outcome = ConversationListOutcome.Loaded(longChatList, null)),
+            extra = module { single<ProfilePostsFlow> { ownPosts } },
+        )
+        notifFake.serve((1..60).map { agedNotification(it, readAt = "2026-06-01T00:00:00Z") })
+    }
+
+    private val longChatList = (1..30).map { chatItem("c$it", displayName = "CHAT_$it") }
 
     @AfterTest
     fun tearDown() {
@@ -581,6 +635,533 @@ class AppShellScreenTest {
             awaitTag(PROFILE_FOLLOWERS_TAG)
             block(backStack)
         }
+
+    // keep-section-position: a section returns as it was left.
+
+    /** Each section but Beranda, with the list that keeps its position. */
+    private val sectionLists =
+        listOf(
+            SHELL_NAV_NOTIFICATIONS_TAG to NOTIFICATIONS_LIST_TAG,
+            SHELL_NAV_CHAT_TAG to CONVERSATION_LIST_TAG,
+            SHELL_NAV_PROFILE_TAG to PROFILE_POSTS_LIST_TAG,
+        )
+
+    private fun ComposeUiTest.openShell() {
+        setContent {
+            CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides systemBack) {
+                KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } }
+            }
+        }
+        awaitTag(NEARBY_TIMELINE_LIST_TAG)
+    }
+
+    private fun ComposeUiTest.openSection(
+        navTag: String,
+        listTag: String,
+    ) {
+        onNodeWithTag(navTag).performClick()
+        awaitTag(listTag)
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.openFeed(
+        tab: String,
+        listTag: String,
+    ) {
+        onNodeWithText(tab).performClick()
+        awaitTag(listTag)
+        waitForIdle()
+    }
+
+    private fun feedReads() = listOf(nearbyFake.loadInvocationCount, followingFake.loadInvocationCount, globalFake.loadInvocationCount)
+
+    /** Every request the four sections can make, so a test can say that there was none. */
+    private fun allReads() =
+        feedReads() + notifFake.loadInvocationCount + notifFake.loadMoreCalls.size + chatFake.loadInvocationCount +
+            ownPosts.userPostsCalls.size + ownPosts.likedPostsCalls.size
+
+    @Test
+    fun beranda_keepsItsFeedTabAndPosition_withoutARequest() {
+        installLongLists()
+        runComposeUiTest {
+            openShell()
+            openFeed(TAB_GLOBAL, GLOBAL_TIMELINE_LIST_TAG)
+            val left = scrollInto(GLOBAL_TIMELINE_LIST_TAG, 12)
+            val reads = feedReads()
+
+            openSection(SHELL_NAV_NOTIFICATIONS_TAG, NOTIFICATIONS_LIST_TAG)
+            openSection(SHELL_NAV_HOME_TAG, GLOBAL_TIMELINE_LIST_TAG)
+
+            onNodeWithText(TAB_GLOBAL).assertIsSelected()
+            assertEquals(left, placeOf(GLOBAL_TIMELINE_LIST_TAG))
+            assertEquals(reads, feedReads())
+        }
+    }
+
+    @Test
+    fun everyFeed_keepsItsOwnPosition() {
+        installLongLists()
+        runComposeUiTest {
+            openShell()
+            val nearby = scrollInto(NEARBY_TIMELINE_LIST_TAG, 7)
+            openFeed(TAB_FOLLOWING, FOLLOWING_TIMELINE_LIST_TAG)
+            val following = scrollInto(FOLLOWING_TIMELINE_LIST_TAG, 18)
+            openFeed(TAB_GLOBAL, GLOBAL_TIMELINE_LIST_TAG)
+            val global = scrollInto(GLOBAL_TIMELINE_LIST_TAG, 12)
+
+            openSection(SHELL_NAV_CHAT_TAG, CONVERSATION_LIST_TAG)
+            openSection(SHELL_NAV_HOME_TAG, GLOBAL_TIMELINE_LIST_TAG)
+
+            assertEquals(global, placeOf(GLOBAL_TIMELINE_LIST_TAG))
+            openFeed(TAB_SEKITAR, NEARBY_TIMELINE_LIST_TAG)
+            assertEquals(nearby, placeOf(NEARBY_TIMELINE_LIST_TAG))
+            openFeed(TAB_FOLLOWING, FOLLOWING_TIMELINE_LIST_TAG)
+            assertEquals(following, placeOf(FOLLOWING_TIMELINE_LIST_TAG))
+        }
+    }
+
+    @Test
+    fun aPushedScreen_keepsTheFeedsThatWereNotOpen() {
+        installLongLists()
+        runComposeUiTest {
+            lateinit var backStack: NavBackStack<NavKey>
+            setContent { KoinContext { TestNavHost(HomeRoute, onBackStack = { backStack = it }) } }
+            awaitTag(NEARBY_TIMELINE_LIST_TAG)
+            val nearby = scrollInto(NEARBY_TIMELINE_LIST_TAG, 7)
+            openFeed(TAB_GLOBAL, GLOBAL_TIMELINE_LIST_TAG)
+            val global = scrollInto(GLOBAL_TIMELINE_LIST_TAG, 12)
+
+            onUi { backStack.add(FaqRoute) }
+            waitForIdle()
+            onNodeWithTag(GLOBAL_TIMELINE_LIST_TAG).assertDoesNotExist()
+            onUi { backStack.popUnlessLast() }
+            awaitTag(GLOBAL_TIMELINE_LIST_TAG)
+            waitForIdle()
+
+            assertEquals(global, placeOf(GLOBAL_TIMELINE_LIST_TAG))
+            openFeed(TAB_SEKITAR, NEARBY_TIMELINE_LIST_TAG)
+            assertEquals(nearby, placeOf(NEARBY_TIMELINE_LIST_TAG))
+        }
+    }
+
+    /**
+     * Global with two loaded pages, left at item [index] for Nearby; then the user publishes a post and selects Global.
+     * [noticeBefore] and [noticeAfter]: the feed has the soft read cap's notice above its posts before / after the reload.
+     */
+    private fun globalAfterAnOwnPost(
+        index: Int,
+        noticeBefore: Boolean = false,
+        noticeAfter: Boolean = false,
+        check: ComposeUiTest.(global: FakeGlobalTimelineFlow, left: ScrollPlace) -> Unit,
+    ) {
+        val posts = { rows: IntRange -> rows.map { fakeGlobalPost(id = "g$it", content = "GLOBAL_$it") } }
+        val notice = { shown: Boolean -> UpsellDto(soft = true).takeIf { shown } }
+        val global =
+            FakeGlobalTimelineFlow(
+                GlobalTimelineOutcome.Loaded(posts(1..30), "after 30", notice(noticeBefore)),
+                loadMorePages = listOf(posts(31..60), posts(30..59)).map { GlobalTimelineOutcome.Loaded(it, null, null) },
+            )
+        installKoin(extra = module { single<GlobalTimelineFlow> { global } })
+        runComposeUiTest {
+            var ownPosts by mutableIntStateOf(0)
+            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}, feedReloadKey = ownPosts) } } }
+            awaitTag(NEARBY_TIMELINE_LIST_TAG)
+            openFeed(TAB_GLOBAL, GLOBAL_TIMELINE_LIST_TAG)
+            scrollInto(GLOBAL_TIMELINE_LIST_TAG, 28)
+            assertEquals(1, global.loadMoreCalls.size, "precondition: two loaded pages")
+            onNodeWithTag(GLOBAL_TIMELINE_LIST_TAG).performScrollToIndex(0)
+            val left = if (index == 0) placeOf(GLOBAL_TIMELINE_LIST_TAG) else scrollInto(GLOBAL_TIMELINE_LIST_TAG, index)
+            openFeed(TAB_SEKITAR, NEARBY_TIMELINE_LIST_TAG)
+
+            global.outcome =
+                GlobalTimelineOutcome.Loaded(
+                    listOf(fakeGlobalPost(id = "own", content = "OWN_1")) + posts(1..29),
+                    "after 29",
+                    notice(noticeAfter),
+                )
+            val answer = CompletableDeferred<Unit>()
+            global.firstPageGate = answer
+            ownPosts++
+            waitForIdle()
+            openFeed(TAB_GLOBAL, GLOBAL_TIMELINE_LIST_TAG)
+            // As on a device: the feed is on screen with its old rows while the reload is on its way.
+            runOnIdle { answer.complete(Unit) }
+            waitForIdle()
+
+            assertEquals(2, global.loadInvocationCount, "the first page is loaded again")
+            check(global, left)
+        }
+    }
+
+    @Test
+    fun anOwnPost_keepsTheOtherFeed_withinItsFirstPage() =
+        globalAfterAnOwnPost(index = 12) { _, left -> assertEquals(left, placeOf(GLOBAL_TIMELINE_LIST_TAG)) }
+
+    // The feed with and without the notice is one list. As two, the reload would start a new one at the top.
+    @Test
+    fun anOwnPost_thatBringsTheReadCapNotice_keepsTheOtherFeed() =
+        globalAfterAnOwnPost(index = 12, noticeAfter = true) { _, left ->
+            assertEquals(left, placeOf(GLOBAL_TIMELINE_LIST_TAG))
+            onNodeWithTag(GLOBAL_TIMELINE_LIST_TAG).performScrollToIndex(0)
+            onNodeWithText(READ_CAP_NOTICE).assertIsDisplayed()
+        }
+
+    @Test
+    fun anOwnPost_thatTakesTheReadCapNoticeAway_keepsTheOtherFeed() =
+        globalAfterAnOwnPost(index = 12, noticeBefore = true) { _, left ->
+            assertEquals(left, placeOf(GLOBAL_TIMELINE_LIST_TAG))
+            onNodeWithTag(GLOBAL_TIMELINE_LIST_TAG).performScrollToIndex(0)
+            onNodeWithText(READ_CAP_NOTICE).assertDoesNotExist()
+        }
+
+    @Test
+    fun anOwnPost_thatBringsTheReadCapNotice_showsBothAtTheTop() =
+        globalAfterAnOwnPost(index = 0, noticeAfter = true) { _, _ ->
+            assertTrue(isAtTop(GLOBAL_TIMELINE_LIST_TAG))
+            onNodeWithText(READ_CAP_NOTICE).assertIsDisplayed()
+            assertEquals("OWN_1", placeOf(GLOBAL_TIMELINE_LIST_TAG).row)
+        }
+
+    // Accepted limit (design D7): the feed ends at the last row of its first page and loads on from there.
+    @Test
+    fun anOwnPost_bringsTheOtherFeed_toTheEndOfItsFirstPage_whenItWasFurtherDown() =
+        globalAfterAnOwnPost(index = 45) { global, left ->
+            assertEquals("GLOBAL_46", left.row, "precondition: past the first page")
+            assertEquals("GLOBAL_29", placeOf(GLOBAL_TIMELINE_LIST_TAG).row)
+            assertEquals(listOf("after 30", "after 29"), global.loadMoreCalls)
+            assertEquals(left, scrollInto(GLOBAL_TIMELINE_LIST_TAG, 46))
+        }
+
+    // The end of the old rows is also the end of the new ones, so the user does not arrive there by scrolling.
+    @Test
+    fun anOwnPost_whileTheOtherFeedIsAtItsVeryEnd_stillLoadsTheNextPage() =
+        globalAfterAnOwnPost(index = 59) { global, _ ->
+            assertEquals(listOf("after 30", "after 29"), global.loadMoreCalls)
+        }
+
+    @Test
+    fun notifikasiPesanAndProfil_keepTheirPosition() {
+        for ((navTag, listTag) in sectionLists) {
+            installLongLists()
+            runComposeUiTest {
+                openShell()
+                openSection(navTag, listTag)
+                val left = scrollInto(listTag, 12)
+                openSection(SHELL_NAV_HOME_TAG, NEARBY_TIMELINE_LIST_TAG)
+                openSection(navTag, listTag)
+                assertEquals(left, placeOf(listTag))
+            }
+        }
+    }
+
+    @Test
+    fun aNewConversationWhileAway_isShownAtTheTop_orAboveAKeptPosition() {
+        for (scrolled in listOf(false, true)) {
+            installLongLists()
+            runComposeUiTest {
+                openShell()
+                openSection(SHELL_NAV_CHAT_TAG, CONVERSATION_LIST_TAG)
+                val left = if (scrolled) scrollInto(CONVERSATION_LIST_TAG, 12) else placeOf(CONVERSATION_LIST_TAG)
+                openSection(SHELL_NAV_HOME_TAG, NEARBY_TIMELINE_LIST_TAG)
+
+                val new = chatItem("new", displayName = "CHAT_99", unread = 1)
+                chatFake.outcome = ConversationListOutcome.Loaded(listOf(new) + longChatList, null)
+                openSection(SHELL_NAV_CHAT_TAG, CONVERSATION_LIST_TAG)
+
+                assertEquals(2, chatFake.loadInvocationCount, "precondition: the return's re-read landed")
+                assertEquals(if (scrolled) left else left.copy(row = "CHAT_99"), placeOf(CONVERSATION_LIST_TAG), "scrolled=$scrolled")
+                onNodeWithTag(CONVERSATION_LIST_TAG).performScrollToIndex(0)
+                onNodeWithText("CHAT_99").assertExists()
+            }
+        }
+    }
+
+    @Test
+    fun aNotificationWhileAway_keepsAUserInTheSecondPageOnTheirRow() {
+        installLongLists()
+        val signal = NotificationArrivalSignal()
+        loadKoinModules(module { single { signal } })
+        runComposeUiTest {
+            openShell()
+            openSection(SHELL_NAV_NOTIFICATIONS_TAG, NOTIFICATIONS_LIST_TAG)
+            onNodeWithTag(NOTIFICATIONS_LIST_TAG).performScrollToIndex(20)
+            waitForIdle()
+            val left = scrollInto(NOTIFICATIONS_LIST_TAG, 33)
+            assertEquals("NOTIF_33", left.row, "precondition: in the second page")
+            openSection(SHELL_NAV_HOME_TAG, NEARBY_TIMELINE_LIST_TAG)
+
+            val history = (1..60).map { agedNotification(it, readAt = "2026-06-01T00:00:00Z") }
+            notifFake.serve(listOf(agedNotification(0)) + history)
+            notifFake.unreadCountValue = 1
+            signal.onPushReceived()
+            waitUntil(timeoutMillis = 5_000) { navBadge(SHELL_NAV_NOTIFICATIONS_TAG) == BADGE_CD }
+            openSection(SHELL_NAV_NOTIFICATIONS_TAG, NOTIFICATIONS_LIST_TAG)
+
+            assertEquals(2, notifFake.loadInvocationCount, "precondition: the badge reloaded the list")
+            assertEquals(left, placeOf(NOTIFICATIONS_LIST_TAG))
+            assertEquals(BADGE_CD, navBadge(SHELL_NAV_NOTIFICATIONS_TAG), "the badge says that something is new above")
+            onNodeWithTag(NOTIFICATIONS_LIST_TAG).performScrollToIndex(1)
+            assertEquals("NOTIF_0", placeOf(NOTIFICATIONS_LIST_TAG).row)
+        }
+    }
+
+    @Test
+    fun hiddenSections_areNotComposed_andDoNoWork() {
+        installLongLists()
+        runComposeUiTest {
+            openShell()
+            scrollInto(NEARBY_TIMELINE_LIST_TAG, 12)
+            val notificationReads = notifFake.unreadCountInvocationCount
+            val chatReads = chatFake.unreadCountCalls
+            for ((navTag, listTag) in sectionLists) {
+                openSection(navTag, listTag)
+                scrollInto(listTag, 12)
+            }
+            val reads = allReads()
+            mainClock.advanceTimeBy(60_000)
+            waitForIdle()
+
+            for (hidden in listOf(NEARBY_TIMELINE_LIST_TAG, NOTIFICATIONS_LIST_TAG, CONVERSATION_LIST_TAG)) {
+                onNodeWithTag(hidden).assertDoesNotExist()
+            }
+            assertEquals(reads, allReads())
+            assertEquals(emptyList(), notifFake.markReadIds)
+            assertEquals(notificationReads + 1, notifFake.unreadCountInvocationCount, "read once, on leaving Notifikasi")
+            assertEquals(chatReads + 1, chatFake.unreadCountCalls, "read once, on leaving Pesan")
+        }
+    }
+
+    @Test
+    fun aConfigurationChange_keepsTheHiddenSections() {
+        installLongLists()
+        runComposeUiTest {
+            var saved: Map<String, List<Any?>>? = null
+            lateinit var registry: SaveableStateRegistry
+            var shown by mutableStateOf(true)
+            setContent {
+                if (shown) {
+                    registry = remember { SaveableStateRegistry(restoredValues = saved, canBeSaved = { true }) }
+                    CompositionLocalProvider(LocalSaveableStateRegistry provides registry) {
+                        KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } }
+                    }
+                }
+            }
+            awaitTag(NEARBY_TIMELINE_LIST_TAG)
+            openFeed(TAB_GLOBAL, GLOBAL_TIMELINE_LIST_TAG)
+            val left = scrollInto(GLOBAL_TIMELINE_LIST_TAG, 12)
+            openSection(SHELL_NAV_NOTIFICATIONS_TAG, NOTIFICATIONS_LIST_TAG)
+
+            runOnIdle { saved = registry.performSave() }
+            runOnIdle { shown = false }
+            waitForIdle()
+            runOnIdle { shown = true }
+            awaitTag(NOTIFICATIONS_LIST_TAG)
+            openSection(SHELL_NAV_HOME_TAG, GLOBAL_TIMELINE_LIST_TAG)
+
+            onNodeWithText(TAB_GLOBAL).assertIsSelected()
+            assertEquals(left, placeOf(GLOBAL_TIMELINE_LIST_TAG))
+        }
+    }
+
+    // Compose finds saved state by a key that includes the hash of the holder's key. The hash of an enum differs per
+    // process, so with an enum key Android would restore nothing after it ended the process. No test here can end one.
+    @Test
+    fun savedSectionsAndFeeds_haveKeysThatSurviveTheProcess() {
+        installLongLists()
+        runComposeUiTest {
+            val registry = SaveableStateRegistry(restoredValues = null, canBeSaved = { true })
+            setContent {
+                CompositionLocalProvider(LocalSaveableStateRegistry provides registry) {
+                    KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } }
+                }
+            }
+            awaitTag(NEARBY_TIMELINE_LIST_TAG)
+            openFeed(TAB_GLOBAL, GLOBAL_TIMELINE_LIST_TAG)
+            openSection(SHELL_NAV_PROFILE_TAG, PROFILE_POSTS_LIST_TAG)
+
+            val keys = runOnIdle { registry.performSave() }.values.flatMap(::keysIn)
+
+            assertTrue(keys.containsAll(listOf(Section.Home.name, Section.Profil.name, Tab.Nearby.name, Tab.Global.name)), "$keys")
+            assertEquals(emptyList(), keys.filterNot { it is String })
+        }
+    }
+
+    /** The keys of all maps inside a saved value. */
+    private fun keysIn(saved: Any?): List<Any?> =
+        when (saved) {
+            is Map<*, *> -> saved.keys.toList() + saved.values.flatMap(::keysIn)
+            is Iterable<*> -> saved.flatMap(::keysIn)
+            else -> emptyList()
+        }
+
+    // FaqRoute stands in for the sign-in screen: what counts is that HomeRoute leaves the stack and comes back.
+    @Test
+    fun aNewSession_startsOnNearbyAtTheTop() {
+        installLongLists()
+        runComposeUiTest {
+            lateinit var backStack: NavBackStack<NavKey>
+            setContent { KoinContext { TestNavHost(HomeRoute, onBackStack = { backStack = it }) } }
+            awaitTag(NEARBY_TIMELINE_LIST_TAG)
+            scrollInto(NEARBY_TIMELINE_LIST_TAG, 7)
+            openFeed(TAB_GLOBAL, GLOBAL_TIMELINE_LIST_TAG)
+            scrollInto(GLOBAL_TIMELINE_LIST_TAG, 12)
+            openSection(SHELL_NAV_PROFILE_TAG, PROFILE_POSTS_LIST_TAG)
+
+            onUi { backStack.replaceAll(FaqRoute) }
+            waitForIdle()
+            onUi { backStack.replaceAll(HomeRoute) }
+            awaitTag(NEARBY_TIMELINE_LIST_TAG)
+            waitForIdle()
+
+            onNodeWithTag(SHELL_NAV_HOME_TAG).assertIsSelected()
+            onNodeWithText(TAB_SEKITAR).assertIsSelected()
+            assertTrue(isAtTop(NEARBY_TIMELINE_LIST_TAG))
+            openFeed(TAB_GLOBAL, GLOBAL_TIMELINE_LIST_TAG)
+            assertTrue(isAtTop(GLOBAL_TIMELINE_LIST_TAG))
+        }
+    }
+
+    @Test
+    fun back_returnsToBerandaAsItWasLeft() {
+        installLongLists()
+        runComposeUiTest {
+            openShell()
+            openFeed(TAB_GLOBAL, GLOBAL_TIMELINE_LIST_TAG)
+            val left = scrollInto(GLOBAL_TIMELINE_LIST_TAG, 12)
+            openSection(SHELL_NAV_NOTIFICATIONS_TAG, NOTIFICATIONS_LIST_TAG)
+
+            pressBack()
+            awaitTag(GLOBAL_TIMELINE_LIST_TAG)
+
+            onNodeWithText(TAB_GLOBAL).assertIsSelected()
+            assertEquals(left, placeOf(GLOBAL_TIMELINE_LIST_TAG))
+        }
+    }
+
+    @Test
+    fun profil_returnsOnDisukai_withoutALoadingState() {
+        installLongLists()
+        runComposeUiTest {
+            openShell()
+            openSection(SHELL_NAV_PROFILE_TAG, PROFILE_POSTS_LIST_TAG)
+            // The header fills this small screen, so the tab row has to be scrolled into view.
+            onNodeWithTag(PROFILE_POSTS_LIST_TAG).performScrollToNode(hasTestTag(PROFILE_TAB_LIKED_TAG))
+            onNodeWithTag(PROFILE_TAB_LIKED_TAG).performClick()
+            waitForIdle()
+            val left = scrollInto(PROFILE_POSTS_LIST_TAG, 12)
+            assertTrue(left.row.startsWith("LIKED"), "precondition: ${left.row}")
+            openSection(SHELL_NAV_HOME_TAG, NEARBY_TIMELINE_LIST_TAG)
+
+            ownPosts.gate = CompletableDeferred() // the return's refresh does not land
+            openSection(SHELL_NAV_PROFILE_TAG, PROFILE_POSTS_LIST_TAG)
+
+            assertEquals(left, placeOf(PROFILE_POSTS_LIST_TAG))
+            onNodeWithTag(PROFILE_POSTS_LIST_TAG).performScrollToNode(hasTestTag(PROFILE_TAB_LIKED_TAG))
+            onNodeWithTag(PROFILE_TAB_LIKED_TAG).assertIsSelected()
+            onNodeWithTag(PROFILE_POSTS_STATE_TAG).assertDoesNotExist()
+        }
+    }
+
+    // A tap on the open section scrolls it to the top.
+    @Test
+    fun aTapOnTheOpenSection_scrollsItToTheTop_withoutARequest() {
+        for ((navTag, listTag) in sectionLists) {
+            installLongLists()
+            runComposeUiTest {
+                openShell()
+                openSection(navTag, listTag)
+                repeat(2) {
+                    scrollInto(listTag, 12)
+                    val reads = allReads()
+                    openSection(navTag, listTag)
+                    assertTrue(isAtTop(listTag), "$navTag: tap ${it + 1}")
+                    assertEquals(reads, allReads(), navTag)
+                }
+                assertEquals(emptyList(), notifFake.markReadIds)
+            }
+        }
+    }
+
+    @Test
+    fun aTapOnBeranda_scrollsOnlyTheOpenFeed() {
+        installLongLists()
+        runComposeUiTest {
+            openShell()
+            val nearby = scrollInto(NEARBY_TIMELINE_LIST_TAG, 7)
+            openFeed(TAB_GLOBAL, GLOBAL_TIMELINE_LIST_TAG)
+            scrollInto(GLOBAL_TIMELINE_LIST_TAG, 12)
+            val reads = allReads()
+
+            openSection(SHELL_NAV_HOME_TAG, GLOBAL_TIMELINE_LIST_TAG)
+
+            onNodeWithText(TAB_GLOBAL).assertIsSelected()
+            assertTrue(isAtTop(GLOBAL_TIMELINE_LIST_TAG))
+            assertEquals(reads, allReads())
+            openFeed(TAB_SEKITAR, NEARBY_TIMELINE_LIST_TAG)
+            assertEquals(nearby, placeOf(NEARBY_TIMELINE_LIST_TAG))
+        }
+    }
+
+    // A second feed can be in the composition: during a swipe, or prepared by the pager. It must not hear the tap.
+    @Test
+    fun aTapOnBeranda_leavesASecondComposedFeedAlone() {
+        installLongLists()
+        runComposeUiTest {
+            openShell()
+            openFeed(TAB_FOLLOWING, FOLLOWING_TIMELINE_LIST_TAG)
+            val following = scrollInto(FOLLOWING_TIMELINE_LIST_TAG, 18)
+            openFeed(TAB_SEKITAR, NEARBY_TIMELINE_LIST_TAG)
+            scrollInto(NEARBY_TIMELINE_LIST_TAG, 7)
+            onNodeWithTag(HOME_FEED_PAGER_TAG).performTouchInput {
+                down(centerRight)
+                repeat(10) { moveBy(Offset(-width * 0.04f, 0f)) }
+            }
+            awaitTag(FOLLOWING_TIMELINE_LIST_TAG)
+            onNodeWithText(TAB_SEKITAR).assertIsSelected()
+
+            // The finger is still down on the pager, so the item's action stands in for a second finger.
+            onNodeWithTag(SHELL_NAV_HOME_TAG).performSemanticsAction(SemanticsActions.OnClick)
+            waitForIdle()
+
+            assertTrue(isAtTop(NEARBY_TIMELINE_LIST_TAG))
+            onNodeWithTag(HOME_FEED_PAGER_TAG).performTouchInput {
+                repeat(10) { moveBy(Offset(-width * 0.04f, 0f)) }
+                up()
+            }
+            waitForIdle()
+            onNodeWithText(TAB_FOLLOWING).assertIsSelected()
+            assertEquals(following, placeOf(FOLLOWING_TIMELINE_LIST_TAG))
+        }
+    }
+
+    @Test
+    fun aTapThatOpensASection_doesNotScrollIt() {
+        installLongLists()
+        runComposeUiTest {
+            openShell()
+            openSection(SHELL_NAV_CHAT_TAG, CONVERSATION_LIST_TAG)
+            val left = scrollInto(CONVERSATION_LIST_TAG, 12)
+            repeat(3) { openSection(SHELL_NAV_NOTIFICATIONS_TAG, NOTIFICATIONS_LIST_TAG) }
+
+            openSection(SHELL_NAV_CHAT_TAG, CONVERSATION_LIST_TAG)
+
+            assertEquals(left, placeOf(CONVERSATION_LIST_TAG))
+        }
+    }
+
+    @Test
+    fun aTapOnAnOpenEmptySection_doesNothing() {
+        installKoin(notifOutcome = NotificationsOutcome.Loaded(emptyList(), null))
+        runComposeUiTest {
+            openShell()
+            onNodeWithTag(SHELL_NAV_NOTIFICATIONS_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(NOTIF_EMPTY).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(SHELL_NAV_NOTIFICATIONS_TAG).performClick()
+            waitForIdle()
+            onNodeWithText(NOTIF_EMPTY).assertExists()
+            assertEquals(1, notifFake.loadInvocationCount)
+        }
+    }
 
     // chat-bottom-nav-section design D6: the shell forwards its Pesan count, so a rise re-reads the open list.
     @Test

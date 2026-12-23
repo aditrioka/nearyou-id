@@ -6,6 +6,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlin.time.Instant
 
 /**
  * Test-only [NotificationsFlow] for screen / ViewModel / shell tests (mirrors `FakeGlobalTimelineFlow`).
@@ -20,7 +21,7 @@ import kotlinx.serialization.json.put
  * [loadMorePages] is the queue of pages `loadMore` returns in order (each [NotificationsOutcome.Loaded]
  * appends; a non-`Loaded` raises the error footer); it defaults to an end page (empty + null cursor) so a
  * test that programs no pages still terminates. [loadMoreCalls] records each load-more cursor so a test can
- * assert the retained cursor is fetched.
+ * assert the retained cursor is fetched. [responder], when set, answers both reads instead, per cursor (`null` = page 1).
  *
  * [markReadResult] / [markReadThrows] drive the optimistic-mark-read paths (204 keep / 404 keep / explicit
  * Failed revert / transport-throw revert); [markAllReadResult] drives mark-all-read (success keep / Failed
@@ -83,8 +84,16 @@ class FakeNotificationsFlow(
     /** Records the cursor of each [loadMore] call so a test can assert the retained cursor is fetched. */
     val loadMoreCalls: MutableList<String> = mutableListOf()
 
+    var responder: (suspend (cursor: String?) -> NotificationsOutcome)? = null
+
+    /** Answers like the server from now on: [rows] (newest first) in pages of 20, the last row's time as the cursor. */
+    fun serve(rows: List<NotificationDto>) {
+        responder = { cursor -> pageOf(rows, cursor) }
+    }
+
     override suspend fun loadFirstPage(): NotificationsOutcome {
         loadInvocationCount++
+        responder?.let { return it(null) }
         if (suspendForever || loadInvocationCount >= suspendFromCall) awaitCancellation()
         loadGate?.await()
         failWith?.let { throw it }
@@ -93,6 +102,7 @@ class FakeNotificationsFlow(
 
     override suspend fun loadMore(cursor: String): NotificationsOutcome {
         loadMoreCalls += cursor
+        responder?.let { return it(cursor) }
         // Default to an end page (empty + null cursor) so a test that programs no pages still terminates.
         return if (pages.isEmpty()) NotificationsOutcome.Loaded(emptyList(), null) else pages.removeFirst()
     }
@@ -109,8 +119,12 @@ class FakeNotificationsFlow(
         return markReadResult
     }
 
+    /** When set, [markAllRead] suspends on it after counting the call: the server has done it, the answer is on its way. */
+    var markAllReadGate: CompletableDeferred<Unit>? = null
+
     override suspend fun markAllRead(): MarkAllReadResult {
         markAllReadInvocationCount++
+        markAllReadGate?.await()
         return markAllReadResult
     }
 
@@ -157,6 +171,31 @@ class FakeNotificationsFlow(
         return conversationPartnerResolution
     }
 }
+
+/** The page of [rows] (newest first) after [cursor], as the server cuts it. */
+fun pageOf(
+    rows: List<NotificationDto>,
+    cursor: String?,
+): NotificationsOutcome.Loaded {
+    val rest = rows.filter { cursor == null || it.createdAt < cursor }
+    val page = rest.take(NOTIFICATIONS_PAGE)
+    return NotificationsOutcome.Loaded(page, if (rest.size > page.size) page.last().createdAt else null)
+}
+
+/** The server's page size. */
+const val NOTIFICATIONS_PAGE: Int = 20
+
+/** A row of a long history by actor `NOTIF_<age>`; a higher [age] is older, so a row newer than row 0 has a negative one. */
+fun agedNotification(
+    age: Int,
+    readAt: String? = null,
+): NotificationDto =
+    fakeNotification(
+        id = "n$age",
+        createdAt = Instant.fromEpochSeconds(1_780_000_000L - age * 60).toString(),
+        readAt = readAt,
+        actorDisplayName = "NOTIF_$age",
+    )
 
 /** Shared fixture: a fully-populated notification (incl. the PII fields + a `post_excerpt` body_data) for
  *  projection / row-render tests. Defaults to an UNREAD `post_liked` with the canonical excerpt. */

@@ -33,6 +33,7 @@ import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.LoadMoreFooter
 import id.nearyou.app.ui.components.LoadMoreOnScrollEnd
 import id.nearyou.app.ui.components.PinToTopOnPrepend
+import id.nearyou.app.ui.components.ScrollToTopOnSectionTap
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.notifications_conversation_unavailable
 import id.nearyou.resources.generated.resources.notifications_empty
@@ -65,7 +66,7 @@ private const val TARGET_UNAVAILABLE_DURATION_MS: Long = 3000L
  * (pull-to-refresh + error-retry both re-fetch). Because the screen composes under the shell's `HomeRoute`
  * entry (design D7), the `viewModel { }` resolves to that store and the loaded inbox survives section
  * switches with no re-fetch — unless [unreadCount] (the shell's badge count, forwarded on every entry and change)
- * shows unread notifications the loaded list does not hold, which reloads page 1 (STG-45). Rows render in the
+ * shows unread notifications the loaded list does not hold, which reloads the loaded rows silently (STG-45). Rows render in the
  * frame-4 groups ("Baru" unread / "Sebelumnya" read) with a per-type icon container and a relative-age time label
  * read against [clock].
  *
@@ -95,7 +96,7 @@ fun NotificationsScreen(
 ) {
     val flow = koinInject<NotificationsFlow>()
     val viewModel = viewModel { NotificationsViewModel(flow) }
-    // STG-45: the shell's badge count, forwarded on every entry and every change. The VM reloads page 1 when it
+    // STG-45: the shell's badge count, forwarded on every entry and every change. The VM reloads the loaded rows when it
     // changed and exceeds the loaded unread rows, so a lit badge never opens onto a stale / empty list.
     LaunchedEffect(viewModel, unreadCount) { viewModel.onUnreadCount(unreadCount) }
     // The single screen state — the notificationsUiState projection now lives in the VM (docs/11 §2.2),
@@ -283,6 +284,7 @@ private fun NotificationList(
     LoadMoreOnScrollEnd(listState = listState, onLoadMore = onLoadMore)
     // STG-45: a viewer at the top who pulls to refresh (or is reloaded by a risen badge) sees the newest row.
     PinToTopOnPrepend(listState = listState, firstKey = groups.firstOrNull()?.rows?.firstOrNull()?.id)
+    ScrollToTopOnSectionTap(listState)
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().testTag(NOTIFICATIONS_LIST_TAG),

@@ -276,7 +276,7 @@ private fun FollowingTimelineContent(
                     message = stringResource(Res.string.timeline_session_redirect),
                     testTag = FOLLOWING_TIMELINE_LIST_TAG,
                 )
-            is FollowingTimelineUiState.Content ->
+            is FollowingTimelineUiState.WithPosts ->
                 PostFeedList(
                     posts = uiState.posts,
                     keyOf = { it.id },
@@ -291,28 +291,8 @@ private fun FollowingTimelineContent(
                     onOpenProfile = onOpenProfile,
                     listTag = FOLLOWING_TIMELINE_LIST_TAG,
                     cardTag = FOLLOWING_POST_CARD_TAG,
-                    adFrequency = timelineAds.frequency,
-                    adSlot = { timelineAds.Slot(it) },
-                    reportActionOf = reportActionOf,
-                    blockActionOf = blockActionOf,
-                    sendMessageActionOf = sendMessageActionOf,
-                )
-            is FollowingTimelineUiState.SoftLimit ->
-                PostFeedList(
-                    posts = uiState.posts,
-                    keyOf = { it.id },
-                    cardModelOf = { it.toCardModel() },
-                    isLoadingMore = isLoadingMore,
-                    loadMoreError = loadMoreError,
-                    onLoadMore = onLoadMore,
-                    onRetryLoadMore = onRetryLoadMore,
-                    onOpenPost = onOpenPost,
-                    onToggleLike = onToggleLike,
-                    onReplyShortcut = onReplyShortcut,
-                    onOpenProfile = onOpenProfile,
-                    listTag = FOLLOWING_TIMELINE_LIST_TAG,
-                    cardTag = FOLLOWING_POST_CARD_TAG,
-                    softLimitUpsell = onReadCapUpsell,
+                    isRefreshing = isRefreshing,
+                    softLimitUpsell = onReadCapUpsell.takeIf { uiState is FollowingTimelineUiState.SoftLimit },
                     adFrequency = timelineAds.frequency,
                     adSlot = { timelineAds.Slot(it) },
                     reportActionOf = reportActionOf,

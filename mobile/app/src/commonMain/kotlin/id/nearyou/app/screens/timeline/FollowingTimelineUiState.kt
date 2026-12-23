@@ -63,8 +63,16 @@ sealed interface FollowingTimelineUiState {
      *  content (that keeps rendering [Content]; the refresh indicator is the `PullToRefreshBox` only). */
     data object Loading : FollowingTimelineUiState
 
+    /**
+     * `Loaded`, non-empty posts. The screen draws [Content] and [SoftLimit] as ONE list: with a branch for each, a
+     * reload that crosses the soft cap would start a new list at the top (keep-section-position).
+     */
+    sealed interface WithPosts : FollowingTimelineUiState {
+        val posts: List<FollowingTimelinePost>
+    }
+
     /** `Loaded`, non-empty posts, no soft upsell → the post-card list. */
-    data class Content(val posts: List<FollowingTimelinePost>) : FollowingTimelineUiState
+    data class Content(override val posts: List<FollowingTimelinePost>) : WithPosts
 
     /** `Loaded`, empty posts, no `upsell` → the DIRECTIVE empty state: `timeline_following_placeholder`
      *  copy + the "Lihat Global" CTA (NOT the loading skeleton Global-empty uses). */
@@ -74,7 +82,7 @@ sealed interface FollowingTimelineUiState {
     data object HardLimit : FollowingTimelineUiState
 
     /** `Loaded`, non-empty posts, `upsell.soft` → the post list PLUS a non-blocking soft-cap banner. */
-    data class SoftLimit(val posts: List<FollowingTimelinePost>) : FollowingTimelineUiState
+    data class SoftLimit(override val posts: List<FollowingTimelinePost>) : WithPosts
 
     /** `NetworkError` or retryable `Error` → network copy + a retry control. */
     data object Error : FollowingTimelineUiState

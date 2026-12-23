@@ -47,6 +47,7 @@ import id.nearyou.app.ui.components.LoadMoreFooter
 import id.nearyou.app.ui.components.LoadMoreOnScrollEnd
 import id.nearyou.app.ui.components.PinToTopOnPrepend
 import id.nearyou.app.ui.components.PremiumBadgeIcon
+import id.nearyou.app.ui.components.ScrollToTopOnSectionTap
 import id.nearyou.app.ui.components.SearchField
 import id.nearyou.app.ui.components.relativeDayTimeLabel
 import id.nearyou.resources.generated.resources.Res
@@ -229,6 +230,7 @@ private fun ConversationRows(
     LoadMoreOnScrollEnd(listState = listState, onLoadMore = onLoadMore)
     // A return re-read moves a conversation with a new message to the top: keep it in view.
     PinToTopOnPrepend(listState = listState, firstKey = rows.firstOrNull()?.conversationId)
+    ScrollToTopOnSectionTap(listState)
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().testTag(CONVERSATION_LIST_TAG),

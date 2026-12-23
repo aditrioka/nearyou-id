@@ -23,12 +23,15 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -57,6 +60,7 @@ import id.nearyou.app.screens.home.PostDetailTarget
 import id.nearyou.app.screens.notifications.NotificationsScreen
 import id.nearyou.app.screens.profile.ProfileScreen
 import id.nearyou.app.screens.routing.PaywallEntry
+import id.nearyou.app.ui.components.LocalOpenSectionTaps
 import id.nearyou.app.ui.components.rememberSharedLabelSize
 import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.resources.generated.resources.Res
@@ -121,12 +125,16 @@ private val noPushArrivals: StateFlow<Long> = MutableStateFlow(0L)
  * VM — resolves to the `HomeRoute` store and survives **section switches** (and configuration changes)
  * without re-fetch (design D3/D7), exactly as the feed tabs survive tab switches. Two exceptions: the self
  * profile's VM does one silent re-read on each resume, so a returning Profil section is fresh (#498); and the
- * notifications VM reloads page 1 when the forwarded unread count changed and exceeds its loaded unread rows
+ * notifications VM reloads its loaded rows when the forwarded unread count changed and exceeds its loaded unread rows
  * (STG-45, `mobile-notifications-list`); the conversation list's VM re-reads silently on each later Pesan entry and on
  * the same count rule with the unread-conversation count (`mobile-chat`, chat-bottom-nav-section).
  * `selectedSection` is a `@Serializable` [Section] in `rememberSaveable` (iOS-safe; default [Section.Home]).
  * There is **no** per-section `NavDisplay` and **no** section-root `NavKey`. On Android, system back on a section
  * other than Home selects Home (section-back-to-home).
+ *
+ * A section returns as it was left (keep-section-position): its content sits in a `SaveableStateHolder` keyed by
+ * the [Section]'s name, which keeps its tab and scroll positions while the section itself is out of the composition. A tap on the
+ * item of the open section scrolls the list on screen to its top ([LocalOpenSectionTaps]).
  *
  * The composer FAB stays inside [HomeScreen] (the Home section), so it shows on Home only — never on the
  * Notifikasi / Pesan / Profil sections. [onOpenComposer], [onOpenPost], and [onOpenPostReply] are forwarded to
@@ -172,6 +180,11 @@ fun AppShellScreen(
     val flow = koinInject<NotificationsFlow>()
     val conversations = koinInject<ConversationsFlow>()
     var selectedSection by rememberSaveable { mutableStateOf(Section.Home) }
+    // A section leaves the composition when another one opens, and its saveable state waits here (keep-section-position).
+    // The key is the name: the hash of an enum differs per process, and Android could not restore the state by it.
+    val sectionStates = rememberSaveableStateHolder()
+    // Taps on the item of the section that is already open: its list scrolls to the top.
+    var openSectionTaps by remember { mutableIntStateOf(0) }
 
     // The unread-count badge state lives in a shell-scoped ViewModel (audit 05-#9) so the count survives
     // rotation + section switches with the HomeRoute store, and no data work launches from this composable
@@ -221,7 +234,7 @@ fun AppShellScreen(
         bottomBar = {
             SectionBar(
                 selected = selectedSection,
-                onSelect = { selectedSection = it },
+                onSelect = { if (it == selectedSection) openSectionTaps++ else selectedSection = it },
                 // Badge shown only when there are unread notifications (shellState.showBadge ⇔ count > 0).
                 showNotificationBadge = shellState.showBadge,
                 chatUnreadCount = shellState.chatUnreadCount,
@@ -231,75 +244,79 @@ fun AppShellScreen(
         // The shell Scaffold applied the system-bar insets once (via `padding`); consume them so the
         // section/feed/timeline content below does NOT re-apply them (design D1 — the nested-Scaffold fix).
         Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-            when (selectedSection) {
-                // The Home section's content (HomeScreen) composes directly under the HomeRoute NavEntry
-                // (this shell IS that entry), so the feed viewModel { }s stay HomeRoute-scoped (design D3).
-                // onOpenPost + onOpenPostReply are forwarded so a Home feed-card tap / reply shortcut
-                // pushes PostDetailRoute (#159 + mobile-inline-post-actions, design D9).
-                Section.Home ->
-                    HomeScreen(
-                        onOpenComposer = onOpenComposer,
-                        feedReloadKey = feedReloadKey,
-                        onOpenPost = onOpenPost,
-                        onOpenPostReply = onOpenPostReply,
-                        onOpenProfile = onOpenProfile,
-                        onActivatePremium = onActivatePremium,
-                        onOpenPostChat = onOpenPostChat,
-                    )
-                Section.Notifikasi -> {
-                    // Deep-link tap-through (mobile-notifications-deep-link-targets): forward the shell's
-                    // already-hoisted post/profile pushes + a chat-thread push and an appeal-screen push
-                    // (appeal_decided, #390) — both wired in appEntryProvider.
-                    NotificationsScreen(
-                        onOpenPost = onOpenPost,
-                        onOpenProfile = onOpenProfile,
-                        onOpenChatThread = onOpenChatThread,
-                        onOpenAppeal = onOpenAppeal,
-                        // STG-45: a changed badge count that names unread rows the list lacks reloads it.
-                        unreadCount = shellState.unreadCount,
-                    )
-                    // Refresh the badge once when leaving Notifikasi (the user likely read some): onDispose fires
-                    // when the section body leaves composition and delegates the read to the VM (the data work
-                    // runs in viewModelScope, not here — §2.2).
-                    DisposableEffect(Unit) {
-                        onDispose { shellViewModel.refreshUnreadCount() }
+            CompositionLocalProvider(LocalOpenSectionTaps provides openSectionTaps) {
+                sectionStates.SaveableStateProvider(selectedSection.name) {
+                    when (selectedSection) {
+                        // The Home section's content (HomeScreen) composes directly under the HomeRoute NavEntry
+                        // (this shell IS that entry), so the feed viewModel { }s stay HomeRoute-scoped (design D3).
+                        // onOpenPost + onOpenPostReply are forwarded so a Home feed-card tap / reply shortcut
+                        // pushes PostDetailRoute (#159 + mobile-inline-post-actions, design D9).
+                        Section.Home ->
+                            HomeScreen(
+                                onOpenComposer = onOpenComposer,
+                                feedReloadKey = feedReloadKey,
+                                onOpenPost = onOpenPost,
+                                onOpenPostReply = onOpenPostReply,
+                                onOpenProfile = onOpenProfile,
+                                onActivatePremium = onActivatePremium,
+                                onOpenPostChat = onOpenPostChat,
+                            )
+                        Section.Notifikasi -> {
+                            // Deep-link tap-through (mobile-notifications-deep-link-targets): forward the shell's
+                            // already-hoisted post/profile pushes + a chat-thread push and an appeal-screen push
+                            // (appeal_decided, #390) — both wired in appEntryProvider.
+                            NotificationsScreen(
+                                onOpenPost = onOpenPost,
+                                onOpenProfile = onOpenProfile,
+                                onOpenChatThread = onOpenChatThread,
+                                onOpenAppeal = onOpenAppeal,
+                                // STG-45: a changed badge count that names unread rows the list lacks reloads it.
+                                unreadCount = shellState.unreadCount,
+                            )
+                            // Refresh the badge once when leaving Notifikasi (the user likely read some): onDispose fires
+                            // when the section body leaves composition and delegates the read to the VM (the data work
+                            // runs in viewModelScope, not here — §2.2).
+                            DisposableEffect(Unit) {
+                                onDispose { shellViewModel.refreshUnreadCount() }
+                            }
+                        }
+                        Section.Pesan -> {
+                            ConversationListScreen(
+                                onOpenThread = { row: ConversationRow ->
+                                    onOpenChatThread(row.conversationId, row.partnerUsername, row.partnerDisplayName, row.partnerIsPremium)
+                                },
+                                onNewMessage = onNewMessage,
+                                // A changed badge count that names unread conversations the list lacks re-reads it (design D6).
+                                unreadConversationCount = shellState.chatUnreadCount,
+                            )
+                            // Leaving Pesan (a section switch, or a thread / "Pesan baru" pushed over the shell) re-reads only
+                            // the chat count: the user likely read some.
+                            DisposableEffect(Unit) {
+                                onDispose { shellViewModel.refreshChatUnreadCount() }
+                            }
+                        }
+                        // The live self profile (mobile-profile): targetUserId = null → the VM resolves the self
+                        // id from the session; onBack = null → inset-free section body, no own Scaffold/back bar.
+                        // onSettings → the gear pushes SettingsRoute (#288); onOpenFollowList → the tappable
+                        // follower/following counts push FollowListRoute (#298); onEditProfile → the "Edit Profil"
+                        // button pushes EditProfileRoute (profile-edit). All hoisted to appEntryProvider.
+                        Section.Profil ->
+                            ProfileScreen(
+                                targetUserId = null,
+                                onBack = null,
+                                onSettings = onOpenSettings,
+                                onEditProfile = onOpenEditProfile,
+                                onOpenFollowList = onOpenFollowList,
+                                // profile-post-tabs: the self lists' card taps / reply shortcut / identity tap / like-cap
+                                // paywall reuse the Home feed's root-stack pushes.
+                                onOpenPost = onOpenPost,
+                                onOpenPostReply = onOpenPostReply,
+                                onOpenProfile = onOpenProfile,
+                                onActivatePremium = onActivatePremium,
+                                onOpenPostChat = onOpenPostChat,
+                            )
                     }
                 }
-                Section.Pesan -> {
-                    ConversationListScreen(
-                        onOpenThread = { row: ConversationRow ->
-                            onOpenChatThread(row.conversationId, row.partnerUsername, row.partnerDisplayName, row.partnerIsPremium)
-                        },
-                        onNewMessage = onNewMessage,
-                        // A changed badge count that names unread conversations the list lacks re-reads it (design D6).
-                        unreadConversationCount = shellState.chatUnreadCount,
-                    )
-                    // Leaving Pesan (a section switch, or a thread / "Pesan baru" pushed over the shell) re-reads only
-                    // the chat count: the user likely read some.
-                    DisposableEffect(Unit) {
-                        onDispose { shellViewModel.refreshChatUnreadCount() }
-                    }
-                }
-                // The live self profile (mobile-profile): targetUserId = null → the VM resolves the self
-                // id from the session; onBack = null → inset-free section body, no own Scaffold/back bar.
-                // onSettings → the gear pushes SettingsRoute (#288); onOpenFollowList → the tappable
-                // follower/following counts push FollowListRoute (#298); onEditProfile → the "Edit Profil"
-                // button pushes EditProfileRoute (profile-edit). All hoisted to appEntryProvider.
-                Section.Profil ->
-                    ProfileScreen(
-                        targetUserId = null,
-                        onBack = null,
-                        onSettings = onOpenSettings,
-                        onEditProfile = onOpenEditProfile,
-                        onOpenFollowList = onOpenFollowList,
-                        // profile-post-tabs: the self lists' card taps / reply shortcut / identity tap / like-cap
-                        // paywall reuse the Home feed's root-stack pushes.
-                        onOpenPost = onOpenPost,
-                        onOpenPostReply = onOpenPostReply,
-                        onOpenProfile = onOpenProfile,
-                        onActivatePremium = onActivatePremium,
-                        onOpenPostChat = onOpenPostChat,
-                    )
             }
         }
     }

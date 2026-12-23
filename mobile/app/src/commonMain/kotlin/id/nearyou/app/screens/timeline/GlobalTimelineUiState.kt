@@ -55,8 +55,16 @@ sealed interface GlobalTimelineUiState {
      *  content (that keeps rendering [Content]; the refresh indicator is the `PullToRefreshBox` only). */
     data object Loading : GlobalTimelineUiState
 
+    /**
+     * `Loaded`, non-empty posts. The screen draws [Content] and [SoftLimit] as ONE list: with a branch for each, a
+     * reload that crosses the soft cap would start a new list at the top (keep-section-position).
+     */
+    sealed interface WithPosts : GlobalTimelineUiState {
+        val posts: List<GlobalTimelinePost>
+    }
+
     /** `Loaded`, non-empty posts, no soft upsell → the post-card list. */
-    data class Content(val posts: List<GlobalTimelinePost>) : GlobalTimelineUiState
+    data class Content(override val posts: List<GlobalTimelinePost>) : WithPosts
 
     /**
      * `Loaded`, empty posts, no `upsell` → reuses the loading-skeleton presentation (the existing
@@ -70,7 +78,7 @@ sealed interface GlobalTimelineUiState {
     data object HardLimit : GlobalTimelineUiState
 
     /** `Loaded`, non-empty posts, `upsell.soft` → the post list PLUS a non-blocking soft-cap banner. */
-    data class SoftLimit(val posts: List<GlobalTimelinePost>) : GlobalTimelineUiState
+    data class SoftLimit(override val posts: List<GlobalTimelinePost>) : WithPosts
 
     /** `NetworkError` or retryable `Error` → network copy + a retry control. */
     data object Error : GlobalTimelineUiState

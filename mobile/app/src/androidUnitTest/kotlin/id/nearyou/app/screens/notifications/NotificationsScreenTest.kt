@@ -799,7 +799,7 @@ class NotificationsScreenTest {
     }
 
     // (b) the badge was lit but the entry-scoped list still showed the stale "Belum ada notifikasi" until a manual
-    // pull-to-refresh: a rising unread count (forwarded by the shell) reloads page 1.
+    // pull-to-refresh: a rising unread count (forwarded by the shell) reloads the list.
     @Test
     fun aRisingUnreadCount_reloadsAStaleEmptyList() {
         installKoin(NotificationsOutcome.Loaded(emptyList(), null))

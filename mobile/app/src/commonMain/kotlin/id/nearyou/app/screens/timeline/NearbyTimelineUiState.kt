@@ -62,11 +62,19 @@ sealed interface NearbyTimelineUiState {
      *  content (that keeps rendering [Content]; the refresh indicator is the `PullToRefreshBox` only). */
     data object Loading : NearbyTimelineUiState
 
+    /**
+     * `Loaded`, non-empty posts. The screen draws [Content] and [SoftLimit] as ONE list: with a branch for each, a
+     * reload that crosses the soft cap would start a new list at the top (keep-section-position).
+     */
+    sealed interface WithPosts : NearbyTimelineUiState {
+        val posts: List<NearbyTimelinePost>
+    }
+
     /** `Loaded`, non-empty posts, no soft upsell → the post-card list. */
     data class Content(
-        val posts: List<NearbyTimelinePost>,
+        override val posts: List<NearbyTimelinePost>,
         override val fromLastKnownPosition: Boolean = false,
-    ) : NearbyTimelineUiState
+    ) : WithPosts
 
     /** `Loaded`, empty posts, no `upsell` → the sparse-area copy. */
     data class Empty(override val fromLastKnownPosition: Boolean = false) : NearbyTimelineUiState
@@ -76,9 +84,9 @@ sealed interface NearbyTimelineUiState {
 
     /** `Loaded`, non-empty posts, `upsell.soft` → the post list PLUS a non-blocking soft-cap banner. */
     data class SoftLimit(
-        val posts: List<NearbyTimelinePost>,
+        override val posts: List<NearbyTimelinePost>,
         override val fromLastKnownPosition: Boolean = false,
-    ) : NearbyTimelineUiState
+    ) : WithPosts
 
     /** `PositionUnavailable` → the missing-position copy + a retry control (NOT the network copy). */
     data object PositionUnavailable : NearbyTimelineUiState
