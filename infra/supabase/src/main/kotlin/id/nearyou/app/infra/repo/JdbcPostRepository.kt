@@ -3,6 +3,7 @@ package id.nearyou.app.infra.repo
 import id.nearyou.app.core.domain.lint.AllowContentWriteWithoutModeration
 import id.nearyou.app.core.domain.lint.AllowMissingBlockJoin
 import id.nearyou.app.core.domain.lint.AllowRawPostsRead
+import java.nio.ByteBuffer
 import java.sql.Connection
 import java.util.UUID
 
@@ -47,6 +48,8 @@ class JdbcPostRepository : PostRepository {
     }
 
     // Oldest first, so later posts never change the answer. The comparison uses display_location only.
+    // The new post stores what this returns, so it must be exact. float8send gives the 8 bytes of the double. As text,
+    // a server with extra_float_digits = 0, as the staging database has, rounds it to 15 digits.
     // ponytail: the cost grows with all posts around the position, not with the author's. If a spot gets very busy,
     // add an index on author_id that includes deleted rows (posts_author_idx leaves them out).
     @AllowRawPostsRead(
@@ -65,7 +68,8 @@ class JdbcPostRepository : PostRepository {
     ): ShownPosition? =
         conn.prepareStatement(
             """
-            SELECT ST_Y(display_location::geometry) AS lat, ST_X(display_location::geometry) AS lng
+            SELECT float8send(ST_Y(display_location::geometry)) AS lat,
+                   float8send(ST_X(display_location::geometry)) AS lng
               FROM posts
              WHERE author_id = ?
                AND ST_DWithin(display_location, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?)
@@ -79,7 +83,14 @@ class JdbcPostRepository : PostRepository {
             ps.setDouble(3, lat)
             ps.setDouble(4, withinMeters)
             ps.executeQuery().use { rs ->
-                if (rs.next()) ShownPosition(lat = rs.getDouble("lat"), lng = rs.getDouble("lng")) else null
+                if (rs.next()) {
+                    ShownPosition(
+                        lat = ByteBuffer.wrap(rs.getBytes("lat")).double,
+                        lng = ByteBuffer.wrap(rs.getBytes("lng")).double,
+                    )
+                } else {
+                    null
+                }
             }
         }
 
