@@ -2,7 +2,7 @@
 
 ### Requirement: Likes export mirrors the in-app liked list
 
-`likes.csv` SHALL contain the likes the in-app liked list shows the requester (`profile-post-lists`, `GET /api/v1/user/liked-posts`), plus every like on the requester's own posts, and no others. (Operator decision 2026-12-23: a like on a shadow-banned author's post is left out, and a like on an own post always stays. The list's other rules: design decision of `read-surface-visibility-alignment`.)
+`likes.csv` SHALL contain the likes the in-app liked list shows the requester (`profile-post-lists`, `GET /api/v1/user/liked-posts`), plus every like on the requester's own posts, and no others (operator decision 2026-12-23).
 
 - **Posts by others.** The like SHALL be exported only when the liked list would show the post: it is in `visible_posts`, no `user_blocks` row exists between the requester and the author in either direction, and the author is not effectively private unless the requester follows them (the canonical formula, including the 72 h grace term). All of the list's rules apply, not a selection of them, so the file and the app never disagree about a post by someone else.
 - **The requester's own posts.** A like on a post the requester authored SHALL always be exported, whatever the state of the post (deleted and auto-hidden included, as `posts.csv` includes them) and whatever the state of the requester.

@@ -9,7 +9,7 @@ Three reads do not follow the visibility rules that the rest of the app applies:
 | `chat_message_redacted` notifications | listed independently of the message | the same rule |
 | `likes.csv` | every like in the table | the likes the in-app liked list shows, plus every like on the requester's own posts |
 
-**Who decided what.** The operator decided on 2026-12-23: the block list, the `chat_message` rule, and for `likes.csv` that likes on a shadow-banned author's posts are left out while likes on own posts always stay. The rest are design decisions of this change: the redaction notice (D3), the mark-read endpoints (D4), and the other rules of the in-app list for `likes.csv` (D5).
+**Who decided what.** The operator decided on 2026-12-23: the block list, the `chat_message` rule, and `likes.csv` with all rules of the in-app liked list plus every like on own posts. Two details are design decisions of this change: the redaction notice (D3) and the mark-read endpoints (D4).
 
 ## Goals / Non-Goals
 
@@ -67,9 +67,7 @@ A design decision of this change. Without it, `read-all` would return a `marked_
 
 ### D5: `likes.csv` takes all rules of the liked list, and every like on own posts
 
-**Decided by the operator:** likes on a shadow-banned author's posts are left out, and likes on own posts always stay.
-
-**Design decision: the list's other rules apply too** (blocks, private accounts, auto-hidden and deleted posts). The follow list set the precedent (#668, design D1): copy the in-app rule as a whole, not a selection.
+**Decided by the operator (2026-12-23):** the file follows every rule of the in-app list (shadow-banned authors, blocks, private accounts, auto-hidden and deleted posts), and likes on own posts always stay. The follow list set the precedent (#668, design D1): copy the in-app rule as a whole, not a selection.
 
 - One rule is easier to state, to explain to a user ("matches the list in the app") and to test than an export-only variant.
 - With only one of the rules, the file and the app would still disagree, now about blocked, private, deleted and auto-hidden posts.
@@ -111,4 +109,4 @@ None. The change is read-only SQL. Rolling back the deploy restores the old answ
 
 ## Open Questions
 
-The other rules of the in-app list for `likes.csv` (D5) wait for the operator's confirmation. The likes part is built last.
+_None._

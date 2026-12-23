@@ -6,6 +6,7 @@ import id.nearyou.app.admin.reportqueue.ReportQueueTestSupport
 import id.nearyou.app.admin.reportqueue.ReportResolutionTestSupport
 import id.nearyou.app.chat.ChatRepository
 import id.nearyou.app.infra.repo.JdbcNotificationRepository
+import id.nearyou.app.infra.repo.JdbcProfilePostsRepository
 import id.nearyou.app.infra.repo.JdbcUserBlockRepository
 import id.nearyou.app.infra.repo.JdbcUserFollowsRepository
 import io.kotest.core.annotation.Tags
@@ -47,6 +48,7 @@ class DataExportAppVisibilityTest : StringSpec({
     val blocksRepo = JdbcUserBlockRepository(dataSource)
     val chatRepo = ChatRepository(dataSource)
     val notificationsRepo = JdbcNotificationRepository(dataSource)
+    val profilePostsRepo = JdbcProfilePostsRepository(dataSource)
 
     val seededIds = mutableListOf<UUID>()
     afterEach {
@@ -94,6 +96,32 @@ class DataExportAppVisibilityTest : StringSpec({
         blocked: UUID,
         at: Instant = T0,
     ) = exec("INSERT INTO user_blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)", blocker, blocked, Timestamp.from(at))
+
+    fun seedPost(
+        author: UUID,
+        autoHidden: Boolean = false,
+        deleted: Boolean = false,
+    ): UUID {
+        val id = UUID.randomUUID()
+        exec(
+            "INSERT INTO posts (id, author_id, content, display_location, actual_location, is_auto_hidden, deleted_at) " +
+                "VALUES (?, ?, 'halo', ST_SetSRID(ST_MakePoint(106.8, -6.2), 4326), ST_SetSRID(ST_MakePoint(106.8, -6.2), 4326), ?, " +
+                "CASE WHEN ? THEN NOW() END)",
+            id,
+            author,
+            autoHidden,
+            deleted,
+        )
+        return id
+    }
+
+    fun seedLike(
+        user: UUID,
+        post: UUID,
+        at: Instant,
+    ) = exec("INSERT INTO post_likes (user_id, post_id, created_at) VALUES (?, ?, ?)", user, post, Timestamp.from(at))
+
+    suspend fun likes(user: UUID): List<LikeExportRow> = gatherRepo.gather(user).likes
 
     fun seedConversation(
         a: UUID,
@@ -344,6 +372,107 @@ class DataExportAppVisibilityTest : StringSpec({
             blocksRepo
                 .listOutbound(requester, null, null, LIST_LIMIT)
                 .map { BlockExportRow(hasher.hash(requester, it.blockedId), it.createdAt) }
+    }
+
+    // ---- likes (read-surface-visibility-alignment) --------------------------
+
+    fun privateAccount(): UUID =
+        seedUser().also {
+            exec("UPDATE users SET private_profile_opt_in = TRUE, subscription_status = 'premium_active' WHERE id = ?", it)
+        }
+
+    "the export equals the in-app liked list for a mix of authors and post states" {
+        val requester = seedUser()
+        val normal = seedUser()
+        val followedPrivate = privateAccount().also { seedFollow(requester, it, at(0)) }
+        val inGrace =
+            seedUser().also {
+                exec("UPDATE users SET privacy_flip_scheduled_at = NOW() + INTERVAL '1 day' WHERE id = ?", it)
+            }
+        val blocked = seedUser().also { seedBlock(requester, it) }
+        val blockedRequester = seedUser().also { seedBlock(it, requester) }
+        val shown =
+            listOf(
+                seedPost(normal),
+                seedPost(seedUser(suspended = true)),
+                seedPost(seedUser(deleted = true)),
+                seedPost(followedPrivate),
+                seedPost(requester),
+                seedPost(requester, autoHidden = true),
+            )
+        val leftOut =
+            listOf(
+                seedPost(seedUser(shadowBanned = true)),
+                seedPost(privateAccount()),
+                seedPost(inGrace),
+                seedPost(blocked),
+                seedPost(blockedRequester),
+                seedPost(normal, autoHidden = true),
+                seedPost(normal, deleted = true),
+            )
+        // Newest first, so the oldest-first order of the export is not just the insert order.
+        (shown + leftOut).forEachIndexed { i, post -> seedLike(requester, post, at(100 - i)) }
+        // Someone else's like is nobody else's data to export.
+        seedLike(normal, shown.first(), at(200))
+
+        val inApp =
+            profilePostsRepo
+                .likedPosts(requester, null, null, LIST_LIMIT)
+                .map { LikeExportRow(it.row.id, it.likedAt) }
+                .sortedBy { it.createdAt }
+        // Not vacuous: exactly the posts above, not only "the same as the app".
+        inApp shouldContainExactly shown.mapIndexed { i, post -> LikeExportRow(post, at(100 - i)) }.reversed()
+
+        likes(requester) shouldContainExactly inApp
+    }
+
+    "a like returns with its original timestamp once the author is visible again" {
+        val requester = seedUser()
+        val hidden = seedUser(shadowBanned = true)
+        val post = seedPost(hidden)
+        seedLike(requester, post, at(1))
+        likes(requester).shouldBeEmpty()
+
+        exec("UPDATE users SET is_shadow_banned = FALSE WHERE id = ?", hidden)
+
+        likes(requester) shouldContainExactly listOf(LikeExportRow(post, at(1)))
+    }
+
+    "likes on own posts always stay, whatever the state of the post or of the requester" {
+        val requester = seedUser(shadowBanned = true)
+        val posts =
+            listOf(
+                seedPost(requester),
+                seedPost(requester, autoHidden = true),
+                seedPost(requester, deleted = true),
+                seedPost(seedUser()),
+            )
+        posts.forEachIndexed { i, post -> seedLike(requester, post, at(i)) }
+
+        likes(requester) shouldContainExactly posts.mapIndexed { i, post -> LikeExportRow(post, at(i)) }
+    }
+
+    "the archive text does not depend on what was left out" {
+        val requester = seedUser()
+        val hidden = seedUser(shadowBanned = true)
+        val other = seedUser()
+        val post = seedPost(hidden)
+        val message = seedMessage(seedConversation(requester, hidden), hidden)
+        seedLike(requester, post, at(1))
+        seedFollow(requester, hidden, at(2))
+        seedNotification(requester, "chat_message", at(3), hidden, "message", message)
+
+        val files = archiveFiles(requester)
+        files["likes.csv"] shouldBe "post_id,created_at\r\n"
+        files["follows.csv"] shouldBe "direction,peer_id_hash,created_at\r\n"
+        files["notifications.csv"] shouldBe "type,target_type,target_id,created_at,read\r\n"
+        listOf(post, message, hidden).map { it.toString() }.plus(hasher.hash(requester, hidden)).forEach { id ->
+            files.values.none { it.contains(id) } shouldBe true
+        }
+        val without = archiveFiles(other)
+        files["README.txt"] shouldBe without["README.txt"]
+        files["manifest.json"]!!.replace("$requester", "$other") shouldBe without["manifest.json"]
+        Regex("sesuai daftar di aplikasi").findAll(files["README.txt"]!!).count() shouldBe 3
     }
 
     // ---- notifications (read-surface-visibility-alignment) ------------------
