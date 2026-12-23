@@ -74,7 +74,7 @@ Today this tap sets the value that is already set, so nothing happens. It belong
 - The shell counts the taps on the open section and provides the count to the section content as a `CompositionLocal` (default null: no tap can mean this list). One helper next to `PinToTopOnPrepend`, called in `PostFeedList`, `NotificationList` and `ConversationRows`, scrolls when the count changes while it is composed. A list only records the first count it sees, so one that is composed later does not scroll. Screens pushed over the shell see the default.
 - Two feeds can be composed at the same time, for example during a swipe. `HomeScreen` therefore passes the count only to the feed of the open tab and null to the others. Without this, a test showed the second feed scrolling along.
 - *Alternative*: a plain parameter, the registered way to pass a shell value down. It would go through 18 function signatures, none of which uses it except the three lists. docs/11 § 2.3 records this exception.
-- On Android, Compose does not offer TalkBack a click on a tab that is already selected, so TalkBack users do not get this shortcut. They can scroll as before; nothing depends on the tap. What VoiceOver does is checked on the simulator (task 6.4).
+- On Android, Compose does not offer TalkBack a click on a tab that is already selected, so TalkBack users do not get this shortcut. They can scroll as before; nothing depends on the tap. On the iPhone an accessibility press on the open bar item, the action VoiceOver sends, scrolls the section to its top (checked on the simulator; VoiceOver itself was not run).
 
 ### D7: What starts fresh
 
