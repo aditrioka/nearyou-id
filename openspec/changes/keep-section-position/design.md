@@ -38,7 +38,7 @@ The key is the name of the section, and of the feed tab in D2, not the enum valu
 
 `HorizontalPager` has its own saved state per page, but when the pager itself is saved it drops the state of pages that are not on screen at that moment. With D1 alone, only the open feed tab would keep its position. This gap already exists today: open Global, open a post and close it, and Sekitar is back at the top.
 
-`HomeScreen` therefore creates its own holder outside the pager and wraps each page's feed in `SaveableStateProvider(tab)`. That fixes section changes and pushed screens at once, without touching the Navigation 3 setup.
+`HomeScreen` therefore creates its own holder outside the pager and wraps each page's feed in `SaveableStateProvider(tab.name)`. That fixes section changes and pushed screens at once, without touching the Navigation 3 setup.
 
 ### D3: The pager comes back on a whole tab
 
