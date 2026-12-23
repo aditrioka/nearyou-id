@@ -251,7 +251,7 @@ class DataExportArchiveService {
         |  - posts.csv                : postingan kamu (termasuk yang masih dalam masa
         |                               tenggang hapus), beserta lokasi asli + kota.
         |  - post_edits.csv           : riwayat suntingan postingan kamu.
-        |  - likes.csv                : postingan yang kamu sukai.
+        |  - likes.csv                : postingan yang kamu sukai, sesuai daftar di aplikasi.
         |  - replies.csv              : balasan yang kamu kirim.
         |  - follows.csv              : daftar mengikuti / pengikut, sesuai daftar di aplikasi
         |                               (ID lawan di-hash).

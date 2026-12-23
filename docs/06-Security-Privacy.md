@@ -389,7 +389,7 @@ Endpoint `/account/export` returns JSON + CSV ZIP:
 | Posts (active) | Yes | CSV | Includes actual_location, city_name, timestamp |
 | Posts (soft-deleted in grace) | Yes | CSV | Marked `deleted_at` |
 | Post edit history (own) | Yes | CSV | All versions chronological |
-| Likes given | Yes | CSV | post_id + timestamp |
+| Likes given | Yes | CSV | post_id + timestamp. Shows the likes the in-app liked list shows, by all of its rules (operator decision 2026-12-23): the post is in `visible_posts`, there is no block between the pair, and the author is not effectively private unless the user follows them. Every like on the user's own posts always stays, deleted posts included. **Needs a legal check before launch**, together with the follow list (`08-Roadmap-Risk.md` Open Decision 6) |
 | Replies given | Yes | CSV | content + parent_post_id + timestamp |
 | Follow list | Yes | CSV | direction + user_id hash + timestamp. Shows the same relationships as the in-app follower / following lists (operator decision 2026-12-18, #668): the other account must be in `visible_users` and no block may exist between the pair, so a shadow-banned counterparty is left out (deleting an account and blocking already remove the follow rows). Only the other account is tested: the requester's own list stays complete. **Needs a legal check before launch** (UU PDP right of access vs. the shadow-ban stealth rule; `08-Roadmap-Risk.md` Open Decision 6) |
 | Block list | Yes | CSV | blocked_id hash + timestamp. Every current block the user made, whatever the blocked account's state, like the in-app block list |

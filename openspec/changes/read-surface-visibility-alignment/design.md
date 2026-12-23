@@ -74,7 +74,7 @@ A design decision of this change. Without it, `read-all` would return a `marked_
 
 **The exception is the requester's own posts.** The in-app list leaves out a deleted own post. The export keeps that like, because `posts.csv` keeps the deleted post during its grace period, and it concerns nobody else. The condition looks only at the author id, never at the requester's state or the post's state.
 
-The query keeps one bind parameter: `post_likes` by `user_id`, and then `EXISTS (own post)` or `EXISTS (visible_posts ⋈ users … the liked list's predicate)`, with the shared `effectivePrivateSql` fragment. As with the follow list, the copied rule cannot drift: a test compares the export with the real `JdbcProfilePostsRepository.likedPosts`.
+The query keeps one bind parameter: `post_likes` by `user_id`, joined to the liked post, which is the requester's own or passes `EXISTS (visible_posts ⋈ users … the liked list's predicate)`, with the shared `effectivePrivateSql` fragment. As with the follow list, the copied rule cannot drift: a test compares the export with the real `JdbcProfilePostsRepository.likedPosts`.
 
 Rejected: calling `likedPosts` from the gather. It takes a second pooled connection, loads content and authors the export must not carry, and is a paged contract.
 
