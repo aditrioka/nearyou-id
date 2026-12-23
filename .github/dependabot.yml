@@ -47,6 +47,8 @@ updates:
         update-types: ["version-update:semver-minor"]
       # The Kotlin + Compose MP set (CMP, the JetBrains androidx ports, kotlinx)
       # moves in lockstep with the Kotlin bump (docs/11 § 1: let CMP soak first).
+      # Exception 2026-12-23: iOS went to CMP 1.12 by hand without one, and Android
+      # stays on 1.11 until AGP 9 (docs/09). A patch here moves iOS only.
       # Kotlin/Native also can't use a klib built by a newer Kotlin than the
       # project's, and only the iOS link catches that (not in PR CI since STG-42).
       - dependency-name: "org.jetbrains.compose*"
@@ -65,8 +67,8 @@ updates:
       # material3 is on a deliberate alpha line aligned to Compose MP (the stable
       # line strips the Expressive APIs); it moves by hand with Compose MP.
       - dependency-name: "org.jetbrains.compose.material3:material3"
-      # Pinned to the androidx.compose.ui version Compose MP resolves, not to its
-      # own latest (libs.versions.toml note); moves with Compose MP.
+      # Follows the androidx.compose.ui version Compose MP resolves on Android, not
+      # its own latest (libs.versions.toml note); moves with Android's Compose MP.
       - dependency-name: "androidx.compose.ui:ui-test-manifest"
 
       # Both carry native iOS code that the Linux CI lanes never link, so each bump

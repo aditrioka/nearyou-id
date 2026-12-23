@@ -17,7 +17,8 @@ androidx-core = "1.18.0"
 androidx-credentials = "1.6.0"
 androidx-datastore = "1.1.1"
 androidx-espresso = "3.7.0"
-androidx-lifecycle = "2.10.0"
+# iOS and common code; Android resolves `androidHold-lifecycle` (see composeMultiplatform).
+androidx-lifecycle = "2.11.0"
 androidx-testExt = "1.3.0"
 androidx-testRunner = "1.7.0"
 googleid = "1.2.1"
@@ -46,7 +47,15 @@ userMessagingPlatformAndroid = "4.0.0"
 # GAD*/UMP* refs unresolved). Verified at the linkDebugFrameworkIosSimulatorArm64 gate 2026-06-27.
 googleMobileAdsIos = "12.12.0"
 googleUmpIos = "3.0.0"
-composeMultiplatform = "1.11.1"
+# iOS and common code. Android resolves the `androidHold-*` versions below.
+composeMultiplatform = "1.12.2"
+# What Android resolves instead of `composeMultiplatform`, `material3` and `androidx-lifecycle`: AndroidX
+# Compose 1.12+ needs AGP 9.1 and compileSdk 37 (we have 8.11 and 36). The `nearyou.kotlin.multiplatform`
+# convention plugin caps Android classpaths at them, so a bump above does not reach Android. Common code
+# must not use API that is new in 1.12 (docs/11 §1). Delete these with the AGP 9 upgrade.
+androidHold-compose = "1.11.1"
+androidHold-lifecycle = "2.10.0"
+androidHold-material3 = "1.11.0-alpha07"
 detekt = "1.23.8"
 firebase-admin = "9.12.0"
 # premium-image-upload-pipeline — Google Cloud Vision SDK (Safe Search upfront moderation),
@@ -116,9 +125,10 @@ slf4j = "2.0.20"
 # 2026-06-13: realtime-kt 3.6.0 is current stable on Maven Central; the vendor import is fenced to
 # :infra:supabase-realtime (CLAUDE.md invariant — no vendor SDK import outside :infra:*).
 supabase = "3.6.0"
-                          # M3 alpha line is deliberate (stable strips Expressive APIs); 1.11.0-alpha07
-                          # is the CMP-1.11.x-aligned artifact (verified 2026-06-10, docs/11 §1).
-material3 = "1.11.0-alpha07"
+# M3 alpha line is deliberate (stable strips Expressive APIs); 1.12.0-alpha03 is the artifact JetBrains
+# lists for CMP 1.12.1 and 1.12.2 (verified 2026-12-23, docs/11 §1). iOS and common code; Android resolves
+# `androidHold-material3` (see composeMultiplatform).
+material3 = "1.12.0-alpha03"
 # pgjdbc 42.7.11 fixes CVE-2026-42198 (SCRAM PBKDF2 iteration DoS) — security, immediate.
 postgresql-jdbc = "42.7.15"
 # Navigation 3 — JetBrains Compose Multiplatform port of AndroidX Navigation 3
@@ -189,8 +199,8 @@ compose-components-resources = { module = "org.jetbrains.compose.components:comp
 compose-uiToolingPreview = { module = "org.jetbrains.compose.ui:ui-tooling-preview", version.ref = "composeMultiplatform" }
 compose-ui-test = { module = "org.jetbrains.compose.ui:ui-test", version.ref = "composeMultiplatform" }
 # androidx (Google) ui-test-manifest — provides the ComponentActivity manifest entry that
-# Robolectric's runComposeUiTest (ActivityScenario) needs. Pinned to the resolved
-# androidx.compose.ui runtime version, NOT the JetBrains composeMultiplatform version.
+# Robolectric's runComposeUiTest (ActivityScenario) needs. Gradle raises it to the androidx.compose.ui
+# version that `androidHold-compose` brings (1.11.2 now); a 1.12 pin would pull all of Android up with it.
 androidx-composeUi-testManifest = { module = "androidx.compose.ui:ui-test-manifest", version = "1.10.5" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 logback = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
