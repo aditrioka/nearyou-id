@@ -671,6 +671,14 @@ class AppShellScreenTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun navLabels_belowTheNormalFontScale_followTheSetting() =
+        assertNavLabels(barWidth = 320.dp, fontScale = 0.85f) { labels, sizes ->
+            assertTrue(12f in sizes, "the lower limit must not lift the labels back to their normal size: $sizes")
+            assertTrue(labels.none { it.isLineEllipsized(0) })
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun navLabels_atTheLargestFontScale_shrinkToOneSharedSizeAboveTheNormalOne() =
         assertNavLabels(barWidth = 360.dp, fontScale = 2f) { labels, sizes ->
             assertTrue(sizes.all { it > 6f && it < 12f }, "12sp would wrap, 6sp is the unscaled size at 2.0: $sizes")

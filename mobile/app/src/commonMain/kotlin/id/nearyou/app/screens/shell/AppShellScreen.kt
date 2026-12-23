@@ -512,8 +512,8 @@ private fun RowScope.SectionItem(
 
 /**
  * One font size for the whole bar: the largest, up to the scaled size of [style], at which every one of [labels] fits its
- * item on one line. The floor is that size at normal font scale; a label that does not fit even there ends in an
- * ellipsis. All items are equally wide, so each arrives at the same size.
+ * item on one line. The floor is that size at normal font scale, or the scaled size when the user chose a smaller font;
+ * a label that does not fit even there ends in an ellipsis. All items are equally wide, so each arrives at the same size.
  *
  * The labels are measured with [measurer]: a `TextAutoSize` can only lay out its own text, because `performLayout`
  * ignores the text it is given.
@@ -528,7 +528,7 @@ private data class SharedLabelSize(
         text: AnnotatedString,
     ): TextUnit {
         val scaled = style.fontSize.value
-        val floor = scaled.dp.toSp().value
+        val floor = minOf(scaled, scaled.dp.toSp().value)
 
         fun fits(size: Float) =
             labels.all { measurer.measure(it, style.copy(fontSize = size.sp), softWrap = false).size.width <= constraints.maxWidth }

@@ -44,7 +44,7 @@
 - [x] 6.3 Mockup board: frame 1 and 2 tags to shipped (frame 1's notes the Notifikasi dot and the kept search icon), frame 2 notes the bell is not built; frames 21/22 draw the four-item guest bar and a guest top bar with search only.
 - [x] 6.4 Found on device: the badge text moves to the nav item's `stateDescription` (Pesan and Notifikasi), since M3 clears the icon slot's semantics; the badge tests read the merged item node (`AppShellScreenTest`, `GuestHomeScreenTest`, `AppShellFlowIosTest`).
 - [x] 6.5 Found on device: the Pesan and Notifikasi header rows are at least 48 dp tall, so the title holds still across a section switch.
-- [x] 6.6 Found on device: at font scale 2.0 the four labels wrapped mid-word and clipped the icons. One line, one shared size between the normal and the scaled one (`SharedLabelSize`), ellipsis only below that; tests in `AppShellScreenTest` with native text metrics.
+- [x] 6.6 Found on device: at font scale 2.0 the four labels wrapped mid-word and clipped the icons. One line, one shared size between the normal and the scaled one (`SharedLabelSize`), ellipsis only below that; tests in `AppShellScreenTest` with native text metrics. Below font scale 1.0 the labels follow the smaller setting (`navLabels_belowTheNormalFontScale_followTheSetting`).
 - [x] 6.7 Found on device (on main too): VoiceOver dropped the unread count of Premium partners. The row's avatar initials leave the spoken row; `ConversationListScreenTest` reads the merged row node. The "Dibaca" tick's test reads the merged tree too.
 
 ## 7. Gates and verification
