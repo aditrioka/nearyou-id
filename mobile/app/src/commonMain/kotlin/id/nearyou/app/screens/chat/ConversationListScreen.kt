@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -280,7 +281,9 @@ internal fun ConversationRowItem(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        LetterAvatar(displayName = name, username = row.partnerUsername)
+        // Decorative, and kept out of the spoken row: VoiceOver gets only the first five text parts of a clickable node
+        // (Compose for iOS), and the initials pushed the unread count of a Premium partner to the sixth place.
+        LetterAvatar(displayName = name, username = row.partnerUsername, modifier = Modifier.clearAndSetSemantics {})
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(

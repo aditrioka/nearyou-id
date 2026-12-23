@@ -1,11 +1,16 @@
 package id.nearyou.app.screens.shell
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
@@ -26,6 +31,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -103,6 +114,8 @@ import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -608,6 +621,69 @@ class AppShellScreenTest {
             )
         }
     }
+
+    // chat-bottom-nav-section: four labels stay on one line at every font size, at one shared size. Native graphics, since
+    // Robolectric's default text has no real widths.
+    private fun assertNavLabels(
+        barWidth: Dp,
+        fontScale: Float,
+        check: (labels: List<TextLayoutResult>, sizes: List<Float>) -> Unit,
+    ) = runComposeUiTest {
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                NearYouTheme { Box(Modifier.width(barWidth)) { SectionBar(selected = Section.Home, onSelect = {}) } }
+            }
+        }
+        val names = listOf(SECTION_HOME, SECTION_NOTIFICATIONS, SECTION_CHAT, SECTION_PROFILE)
+        val layouts =
+            names.map { name ->
+                val results = mutableListOf<TextLayoutResult>()
+                val label = onNode(hasText(name), useUnmergedTree = true).fetchSemanticsNode()
+                label.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+                results.first()
+            }
+        assertEquals(names, layouts.map { it.layoutInput.text.text }, "each item draws its own label")
+        layouts.forEach { assertEquals(1, it.lineCount, it.layoutInput.text.text) }
+        // The semantics layout reports the style before auto-size, so the size is found by measuring: the quarter-sp steps at
+        // which every whole label is exactly as wide as it was drawn. More than one can match, since glyph widths round.
+        val whole = layouts.filterNot { it.isLineEllipsized(0) }
+        val sizes =
+            generateSequence(12f) { it - 0.25f }.takeWhile { it >= 6f }
+                .filter { size -> whole.all { abs(it.lineWidth() - it.lineWidthAt(size)) < 0.01f } }.toList()
+        assertTrue(whole.isNotEmpty() && sizes.isNotEmpty(), "one size for all four: ${whole.map { it.lineWidth() }}")
+        check(layouts, sizes)
+    }
+
+    private fun TextLayoutResult.lineWidthAt(size: Float): Float =
+        with(layoutInput) {
+            TextMeasurer(fontFamilyResolver, density, layoutDirection).measure(text, style.copy(fontSize = size.sp)).lineWidth()
+        }
+
+    private fun TextLayoutResult.lineWidth(): Float = getLineRight(0) - getLineLeft(0)
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun navLabels_keepTheirSizeAtTheNormalFontScale() =
+        assertNavLabels(barWidth = 320.dp, fontScale = 1f) { labels, sizes ->
+            assertTrue(12f in sizes, "$sizes")
+            assertTrue(labels.none { it.isLineEllipsized(0) })
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun navLabels_atTheLargestFontScale_shrinkToOneSharedSizeAboveTheNormalOne() =
+        assertNavLabels(barWidth = 360.dp, fontScale = 2f) { labels, sizes ->
+            assertTrue(sizes.all { it > 6f && it < 12f }, "12sp would wrap, 6sp is the unscaled size at 2.0: $sizes")
+            assertTrue(labels.none { it.isLineEllipsized(0) }, "every word is whole")
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun navLabels_neverGoBelowTheNormalSize_andOnlyThenEndInAnEllipsis() =
+        assertNavLabels(barWidth = 200.dp, fontScale = 2f) { labels, sizes ->
+            assertTrue(6f in sizes, "12sp at 2.0, back at its unscaled size: $sizes")
+            assertTrue(labels[1].isLineEllipsized(0), "Notifikasi does not fit 44dp even there")
+        }
 
     @Test
     fun badge_hiddenWhenUnreadCountZero() {

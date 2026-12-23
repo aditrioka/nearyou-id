@@ -425,6 +425,22 @@ class ConversationListScreenTest {
         }
     }
 
+    // The row is one spoken element, and VoiceOver gets only its first five text parts, so the decorative initials must
+    // not be one of them. Read on the merged row, the node a screen reader gets.
+    @Test
+    fun unreadPremiumRow_speaksBothDescriptions_andNotTheInitials() {
+        installKoin(ConversationListOutcome.Loaded(listOf(item("c1", lastMessage = last(), isPremium = true, unread = 3)), null))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            val row = onNodeWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNode().config
+            assertEquals(listOf(PREMIUM_BADGE, unreadDescription(3)), row[SemanticsProperties.ContentDescription])
+            val texts = row[SemanticsProperties.Text].map { it.text }
+            assertTrue("Dewi Lestari" in texts && "Halo" in texts, "$texts")
+            assertTrue("DL" !in texts, "the avatar initials are decorative: $texts")
+        }
+    }
+
     @Test
     fun readRow_showsNoBadge_aMutedTime_andAMutedPreview() {
         installKoin(ConversationListOutcome.Loaded(listOf(item("c1", lastMessage = last(), unread = 0)), null))

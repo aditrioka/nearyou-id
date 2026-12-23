@@ -34,6 +34,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -1264,7 +1265,8 @@ class ChatThreadScreenTest {
             val tickY = onNodeWithTag(CHAT_THREAD_MESSAGE_READ_TAG, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
             assertTrue(onNodeWithText("OWN_READ").fetchSemanticsNode().positionInRoot.y < tickY)
             assertTrue(tickY < onNodeWithText("PARTNER").fetchSemanticsNode().positionInRoot.y)
-            onNodeWithTag(CHAT_THREAD_MESSAGE_READ_TAG, useUnmergedTree = true).assertContentDescriptionEquals("Dibaca")
+            // On the merged tree, the one a screen reader gets.
+            onNodeWithContentDescription("Dibaca").assertExists()
         }
     }
 

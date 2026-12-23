@@ -293,6 +293,45 @@ An empty search result SHALL render `stringResource(Res.string.chat_list_no_matc
 - **WHEN** the list re-reads on return, is pulled to refresh, and loads a further page
 - **THEN** every request carries `q = "rina"`
 
+### Requirement: Conversation rows render an unread badge
+
+The list DTO SHALL parse the item-level `unread_count` (`@SerialName("unread_count")`, defaulting to `0` when absent) and the projected `ConversationRow` SHALL carry it as `unreadCount`. A row with `unreadCount > 0` SHALL render, per mockup frame 2:
+- an M3 `Badge` with `containerColor = primary` / `contentColor = onPrimary`, trailing, under the last-message time, showing the count (or `stringResource(Res.string.chat_unread_overflow)` "99+" when the count exceeds 99), with `contentDescription = stringResource(Res.string.chat_unread_count_a11y, count)`, or `stringResource(Res.string.chat_unread_count_overflow_a11y)` ("Lebih dari 99 pesan belum dibaca") over 99 so the spoken label matches the visible "99+";
+- the last-message time in `primary` with bold weight.
+
+The row is one clickable element, so a screen reader hears it as one: its merged semantics node SHALL carry the badge's description. The avatar initials SHALL be hidden from screen readers: Compose for iOS passes VoiceOver only the first five text parts of such an element, and a Premium partner's row (name, Premium badge, time, preview, unread count) holds exactly five without them. The row SHALL NOT gain a sixth.
+
+A row with `unreadCount = 0` SHALL render no badge and the time in `onSurfaceVariant` (the shipped look). Every badge string SHALL come from CMP Resources. The share-to-chat picker reuses the same row composable and projection, so it shows the same badge.
+
+#### Scenario: The DTO parses unread_count and tolerates its absence
+
+- **WHEN** `GET /api/v1/conversations` returns one item with `"unread_count": 4` and one item without the field
+- **THEN** the parsed items carry `unreadCount = 4` and `unreadCount = 0` respectively
+
+#### Scenario: An unread row shows the count badge
+
+- **GIVEN** a loaded list whose row has `unreadCount = 3`
+- **WHEN** `ConversationListScreen` renders
+- **THEN** the row shows a badge node with text "3" AND content description `chat_unread_count_a11y` formatted with 3 AND its time label is `primary` + bold
+
+#### Scenario: A screen reader hears the unread count of a Premium partner
+
+- **GIVEN** a loaded list whose row has a Premium partner "Dewi Lestari" and `unreadCount = 3`
+- **WHEN** `ConversationListScreen` renders
+- **THEN** the row's merged semantics node carries the content descriptions of the Premium badge and of `chat_unread_count_a11y` with 3 AND does not contain the avatar initials "DL"
+
+#### Scenario: A read row shows no badge
+
+- **GIVEN** a loaded list whose row has `unreadCount = 0`
+- **WHEN** the screen renders
+- **THEN** the row shows no badge node AND its time label is `onSurfaceVariant`, not bold
+
+#### Scenario: A count over 99 renders 99+
+
+- **GIVEN** a row with `unreadCount = 100`
+- **WHEN** the screen renders
+- **THEN** the badge text is `chat_unread_overflow` ("99+") AND its content description is `chat_unread_count_overflow_a11y`
+
 ## ADDED Requirements
 
 ### Requirement: A changed unread-conversation count that exceeds the loaded unread rows re-reads the list

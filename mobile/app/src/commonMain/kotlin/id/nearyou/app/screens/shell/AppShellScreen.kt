@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -33,7 +35,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -383,11 +393,23 @@ internal fun SectionBar(
     chatUnreadCount: Int = 0,
 ) {
     val chatOverflow = chatUnreadCount > UNREAD_BADGE_MAX
+    val homeLabel = stringResource(Res.string.section_home)
+    val notificationsLabel = stringResource(Res.string.section_notifications)
+    val chatLabel = stringResource(Res.string.section_chat)
+    val profileLabel = stringResource(Res.string.section_profile)
+    val labelSize =
+        SharedLabelSize(
+            labels = listOf(homeLabel, notificationsLabel, chatLabel, profileLabel),
+            style = MaterialTheme.typography.labelMedium,
+            // Every item asks for the same measurements: keep them all, so only the first one pays.
+            measurer = rememberTextMeasurer(cacheSize = 100),
+        )
     NavigationBar {
         SectionItem(
             selected = selected == Section.Home,
             onSelect = { onSelect(Section.Home) },
-            label = stringResource(Res.string.section_home),
+            label = homeLabel,
+            labelSize = labelSize,
             iconOutlined = Res.drawable.ic_nav_home,
             iconFilled = Res.drawable.ic_nav_home_filled,
             iconDescription = stringResource(Res.string.section_home_icon_description),
@@ -397,7 +419,8 @@ internal fun SectionBar(
         SectionItem(
             selected = selected == Section.Notifikasi,
             onSelect = { onSelect(Section.Notifikasi) },
-            label = stringResource(Res.string.section_notifications),
+            label = notificationsLabel,
+            labelSize = labelSize,
             iconOutlined = Res.drawable.ic_nav_notifications,
             iconFilled = Res.drawable.ic_nav_notifications_filled,
             iconDescription = stringResource(Res.string.section_notifications_icon_description),
@@ -407,7 +430,8 @@ internal fun SectionBar(
         SectionItem(
             selected = selected == Section.Pesan,
             onSelect = { onSelect(Section.Pesan) },
-            label = stringResource(Res.string.section_chat),
+            label = chatLabel,
+            labelSize = labelSize,
             iconOutlined = Res.drawable.ic_action_chat,
             iconFilled = Res.drawable.ic_chat_bubble,
             iconDescription = stringResource(Res.string.section_chat_icon_description),
@@ -423,7 +447,8 @@ internal fun SectionBar(
         SectionItem(
             selected = selected == Section.Profil,
             onSelect = { onSelect(Section.Profil) },
-            label = stringResource(Res.string.section_profile),
+            label = profileLabel,
+            labelSize = labelSize,
             iconOutlined = Res.drawable.ic_nav_profile,
             iconFilled = Res.drawable.ic_nav_profile_filled,
             iconDescription = stringResource(Res.string.section_profile_icon_description),
@@ -448,6 +473,7 @@ private fun RowScope.SectionItem(
     selected: Boolean,
     onSelect: () -> Unit,
     label: String,
+    labelSize: TextAutoSize,
     iconOutlined: DrawableResource,
     iconFilled: DrawableResource,
     iconDescription: String,
@@ -480,6 +506,32 @@ private fun RowScope.SectionItem(
                 icon()
             }
         },
-        label = { Text(text = label) },
+        label = { Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = labelSize) },
     )
+}
+
+/**
+ * One font size for the whole bar: the largest, up to the scaled size of [style], at which every one of [labels] fits its
+ * item on one line. The floor is that size at normal font scale; a label that does not fit even there ends in an
+ * ellipsis. All items are equally wide, so each arrives at the same size.
+ *
+ * The labels are measured with [measurer]: a `TextAutoSize` can only lay out its own text, because `performLayout`
+ * ignores the text it is given.
+ */
+private data class SharedLabelSize(
+    val labels: List<String>,
+    val style: TextStyle,
+    val measurer: TextMeasurer,
+) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(
+        constraints: Constraints,
+        text: AnnotatedString,
+    ): TextUnit {
+        val scaled = style.fontSize.value
+        val floor = scaled.dp.toSp().value
+
+        fun fits(size: Float) =
+            labels.all { measurer.measure(it, style.copy(fontSize = size.sp), softWrap = false).size.width <= constraints.maxWidth }
+        return (generateSequence(scaled) { it - 0.25f }.takeWhile { it > floor }.firstOrNull(::fits) ?: floor).sp
+    }
 }
