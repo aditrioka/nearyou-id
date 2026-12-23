@@ -22,7 +22,7 @@ A Kotlin Multiplatform Gradle module `:shared:distance` SHALL exist with a `comm
 - `bearing_radians = bigEndianUint32(hmac, 0) / 2^32 * 2 * PI`
 - `distance_meters = 50.0 + bigEndianUint32(hmac, 4) / 2^32 * 450.0`
 
-The output LatLng MUST be the forward-geodesic offset of the input LatLng by `(bearing_radians, distance_meters)` on the WGS84 spheroid.
+The output LatLng MUST be the great-circle offset of the input LatLng by `(bearing_radians, distance_meters)` on a sphere with the mean Earth radius (6,371,008.8 m).
 
 #### Scenario: Distance within 50-500m band
 - **WHEN** `JitterEngine.offsetByBearing(actual, postId, secret)` is called for any 1000 random `postId` values with a fixed `actual` and `secret`
