@@ -10,8 +10,8 @@ The authenticated `:mobile:app` surface SHALL apply window insets in exactly **o
 
 #### Scenario: Only the shell declares a Scaffold
 
-- **WHEN** inspecting `screens/shell/AppShellScreen.kt`, `screens/home/HomeScreen.kt`, `screens/timeline/NearbyTimelineScreen.kt`, `screens/timeline/GlobalTimelineScreen.kt`, and `screens/notifications/NotificationsScreen.kt`
-- **THEN** exactly one `Scaffold` is declared among these files (in `AppShellScreen`) AND the only top app bar among them is the one in that Scaffold's `topBar` slot; `HomeScreen`, the timeline content composables, and the Notifikasi section content (`NotificationsScreen`) declare no `Scaffold` and no `TopAppBar`
+- **WHEN** inspecting `screens/shell/AppShellScreen.kt`, `screens/home/HomeScreen.kt`, `screens/timeline/NearbyTimelineScreen.kt`, `screens/timeline/GlobalTimelineScreen.kt`, `screens/notifications/NotificationsScreen.kt`, and `screens/chat/ConversationListScreen.kt`
+- **THEN** exactly one `Scaffold` is declared among these files (in `AppShellScreen`) AND the only top app bar among them is the one in that Scaffold's `topBar` slot; `HomeScreen`, the timeline content composables, the Notifikasi section content (`NotificationsScreen`) and the Pesan section content (`ConversationListScreen`, as of `chat-bottom-nav-section`) declare no `Scaffold` and no `TopAppBar`
 
 #### Scenario: The feed surface applies the system-bar inset exactly once under the shell app bar
 
@@ -88,7 +88,7 @@ A `PullToRefreshBox`'s `isRefreshing` argument SHALL reflect the refresh-of-exis
 
 ### Requirement: User-facing labels are single-language Bahasa Indonesia
 
-All user-facing labels across `:mobile:app` SHALL be a single language — Bahasa Indonesia — with no mixed English/Indonesian within the same surface, and all SHALL be sourced via `:shared:resources` `stringResource(Res.string.<name>)`. In particular the feed tab labels (previously English: "Nearby"/"Following"/"Global") SHALL be Bahasa Indonesia to match the Bahasa Indonesia bottom-nav section labels (Beranda/Notifikasi/Profil).
+All user-facing labels across `:mobile:app` SHALL be a single language — Bahasa Indonesia — with no mixed English/Indonesian within the same surface, and all SHALL be sourced via `:shared:resources` `stringResource(Res.string.<name>)`. In particular the feed tab labels (previously English: "Nearby"/"Following"/"Global") SHALL be Bahasa Indonesia to match the Bahasa Indonesia bottom-nav section labels (Beranda/Notifikasi/Pesan/Profil).
 
 #### Scenario: Feed tabs and nav sections are the same language
 
