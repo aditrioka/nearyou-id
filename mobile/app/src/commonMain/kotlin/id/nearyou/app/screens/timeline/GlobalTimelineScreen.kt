@@ -295,7 +295,7 @@ private fun GlobalTimelineContent(
                     message = stringResource(Res.string.timeline_session_redirect),
                     testTag = GLOBAL_TIMELINE_LIST_TAG,
                 )
-            is GlobalTimelineUiState.Content ->
+            is GlobalTimelineUiState.WithPosts ->
                 PostFeedList(
                     posts = uiState.posts,
                     keyOf = { it.id },
@@ -310,29 +310,7 @@ private fun GlobalTimelineContent(
                     onOpenProfile = onOpenProfile,
                     listTag = GLOBAL_TIMELINE_LIST_TAG,
                     cardTag = GLOBAL_POST_CARD_TAG,
-                    adFrequency = timelineAds.frequency,
-                    adSlot = { timelineAds.Slot(it) },
-                    reportActionOf = reportActionOf,
-                    blockActionOf = blockActionOf,
-                    sendMessageActionOf = sendMessageActionOf,
-                    deleteActionOf = deleteActionOf,
-                )
-            is GlobalTimelineUiState.SoftLimit ->
-                PostFeedList(
-                    posts = uiState.posts,
-                    keyOf = { it.id },
-                    cardModelOf = { it.toCardModel() },
-                    isLoadingMore = isLoadingMore,
-                    loadMoreError = loadMoreError,
-                    onLoadMore = onLoadMore,
-                    onRetryLoadMore = onRetryLoadMore,
-                    onOpenPost = onOpenPost,
-                    onToggleLike = onToggleLike,
-                    onReplyShortcut = onReplyShortcut,
-                    onOpenProfile = onOpenProfile,
-                    listTag = GLOBAL_TIMELINE_LIST_TAG,
-                    cardTag = GLOBAL_POST_CARD_TAG,
-                    softLimitUpsell = onReadCapUpsell,
+                    softLimitUpsell = onReadCapUpsell.takeIf { uiState is GlobalTimelineUiState.SoftLimit },
                     adFrequency = timelineAds.frequency,
                     adSlot = { timelineAds.Slot(it) },
                     reportActionOf = reportActionOf,

@@ -76,7 +76,9 @@ fun <T> PostFeedList(
 ) {
     val listState = rememberLazyListState()
     LoadMoreOnScrollEnd(listState = listState, onLoadMore = onLoadMore)
-    PinToTopOnPrepend(listState = listState, firstKey = posts.firstOrNull()?.let(keyOf))
+    // The soft-cap notice is the first item while it is shown, so a user at the top sees it appear.
+    val firstKey = if (softLimitUpsell != null) "softLimitBanner" else posts.firstOrNull()?.let(keyOf)
+    PinToTopOnPrepend(listState = listState, firstKey = firstKey)
     ScrollToTopOnSectionTap(listState)
     LazyColumn(
         state = listState,

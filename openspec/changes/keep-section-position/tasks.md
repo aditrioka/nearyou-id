@@ -11,6 +11,7 @@ Tests come first in groups 1 to 4 and must fail on the old code.
 - [x] 1.7 `AppShellFlowIosTest`: Global and its position survive Profil and back.
 - [x] 1.8 `AppShellScreenTest`: the saved keys are names, so they are the same in a new process.
 - [x] 1.9 `AppShellScreenTest`: an own post while the other feed is scrolled down, once within its first page and once past it.
+- [x] 1.10 `AppShellScreenTest`: an own post whose reload brings the read-limit notice keeps the place, and shows the notice to a user at the top. The three feed screens draw their list in one branch.
 
 ## 2. Android back and Profil (spec `mobile-home-tab-host` § Android back from a section returns to Beranda; spec `mobile-profile-post-tabs`)
 

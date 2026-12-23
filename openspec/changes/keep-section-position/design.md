@@ -94,6 +94,8 @@ Today this tap sets the value that is already set, so nothing happens. It belong
 - *Reload every loaded page, as Notifikasi does (D5).* It keeps the place, but each own post would spend several pages of the hourly read budget (150 posts for a Free account), and two more ViewModels would change. A new notification has no such budget.
 - *Open both feeds at the top.* The user sees their new post, but loses their place even when it is within the first 30 posts, and the rule for sections and feeds would get an exception.
 
+**The read-limit notice.** A feed with the notice (`SoftLimit`) and one without it (`Content`) were drawn by two branches, each with its own list. A reload that crossed the soft limit therefore opened a new list at the top, whatever the user had been reading. The device check of the own post found it; the open feed had it before this change too. All three screens now draw both states through one branch (`WithPosts`), so it is one list with an optional first item. That item counts as the first key for `PinToTopOnPrepend`, so a user at the top sees the notice when it appears.
+
 ### D8: Guest home and iPhone
 
 The guest home has one section; its other bar items open the login sheet. Nothing to keep, no change. The iPhone runs the same shared code and gets the same behaviour. The section back handler stays off on iOS, so the edge swipe still does nothing on a section.

@@ -71,6 +71,12 @@ The guest home has one section and SHALL NOT change.
 - **WHEN** the user publishes a post and selects Global
 - **THEN** Global has loaded its first page again AND shows the post it was left at
 
+#### Scenario: An own new post makes the read-limit notice appear or go away
+- **GIVEN** the Global feed left at a post within its first 30, and the Nearby feed open
+- **WHEN** the user publishes a new post, the reload of Global answers with `upsell.soft` changed, and the user selects Global
+- **THEN** Global is at the same post
+- **AND** a user who left Global at its very top sees the top again, with the notice first when it is shown
+
 #### Scenario: An own new post while a feed is scrolled down past its first page
 - **GIVEN** the Global feed with two loaded pages, left at a post past the first 30, and the Nearby feed open
 - **WHEN** the user publishes a post and selects Global

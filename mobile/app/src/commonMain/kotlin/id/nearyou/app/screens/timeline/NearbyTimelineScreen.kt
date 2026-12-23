@@ -560,7 +560,7 @@ private fun NearbyTimelineContent(
                     message = stringResource(Res.string.timeline_session_redirect),
                     testTag = NEARBY_TIMELINE_LIST_TAG,
                 )
-            is NearbyTimelineUiState.Content ->
+            is NearbyTimelineUiState.WithPosts ->
                 PostFeedList(
                     posts = uiState.posts,
                     keyOf = { it.id },
@@ -575,29 +575,7 @@ private fun NearbyTimelineContent(
                     onOpenProfile = onOpenProfile,
                     listTag = NEARBY_TIMELINE_LIST_TAG,
                     cardTag = NEARBY_POST_CARD_TAG,
-                    adFrequency = timelineAds.frequency,
-                    adSlot = { timelineAds.Slot(it) },
-                    reportActionOf = reportActionOf,
-                    blockActionOf = blockActionOf,
-                    sendMessageActionOf = sendMessageActionOf,
-                    deleteActionOf = deleteActionOf,
-                )
-            is NearbyTimelineUiState.SoftLimit ->
-                PostFeedList(
-                    posts = uiState.posts,
-                    keyOf = { it.id },
-                    cardModelOf = { it.toCardModel() },
-                    isLoadingMore = isLoadingMore,
-                    loadMoreError = loadMoreError,
-                    onLoadMore = onLoadMore,
-                    onRetryLoadMore = onRetryLoadMore,
-                    onOpenPost = onOpenPost,
-                    onToggleLike = onToggleLike,
-                    onReplyShortcut = onReplyShortcut,
-                    onOpenProfile = onOpenProfile,
-                    listTag = NEARBY_TIMELINE_LIST_TAG,
-                    cardTag = NEARBY_POST_CARD_TAG,
-                    softLimitUpsell = onReadCapUpsell,
+                    softLimitUpsell = onReadCapUpsell.takeIf { uiState is NearbyTimelineUiState.SoftLimit },
                     adFrequency = timelineAds.frequency,
                     adSlot = { timelineAds.Slot(it) },
                     reportActionOf = reportActionOf,
