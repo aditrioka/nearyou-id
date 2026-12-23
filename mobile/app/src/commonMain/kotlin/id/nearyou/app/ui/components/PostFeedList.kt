@@ -77,6 +77,7 @@ fun <T> PostFeedList(
     val listState = rememberLazyListState()
     LoadMoreOnScrollEnd(listState = listState, onLoadMore = onLoadMore)
     PinToTopOnPrepend(listState = listState, firstKey = posts.firstOrNull()?.let(keyOf))
+    ScrollToTopOnSectionTap(listState)
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize().testTag(listTag),

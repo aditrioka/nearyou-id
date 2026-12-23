@@ -35,9 +35,13 @@ import id.nearyou.app.profile.ProfileOutcome
 import id.nearyou.app.screens.FakeSystemBack
 import id.nearyou.app.screens.chat.CONVERSATION_LIST_HEADER_TAG
 import id.nearyou.app.screens.chat.CONVERSATION_ROW_TAG
+import id.nearyou.app.screens.isAtTop
+import id.nearyou.app.screens.placeOf
 import id.nearyou.app.screens.profile.PROFILE_FOLLOWERS_TAG
+import id.nearyou.app.screens.scrollInto
 import id.nearyou.app.screens.startFlowTestKoin
 import id.nearyou.app.screens.stopFlowTestKoin
+import id.nearyou.app.screens.timeline.GLOBAL_TIMELINE_LIST_TAG
 import id.nearyou.app.screens.timeline.NEARBY_TIMELINE_LIST_TAG
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.timeline.FakeGlobalTimelineFlow
@@ -53,12 +57,14 @@ import org.koin.dsl.module
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
 private const val SECTION_HOME = "Beranda"
 private const val SECTION_NOTIFICATIONS = "Notifikasi"
 private const val SECTION_PROFILE = "Profil"
 private const val SECTION_CHAT = "Pesan"
+private const val TAB_GLOBAL = "Global"
 private const val CHAT_BADGE_CD = "3 percakapan belum dibaca" // chat_nav_unread_a11y, the Pesan item's state description
 private const val NOTIF_COPY = "Seseorang menyukai postingan kamu"
 private const val BADGE_CD = "Notifikasi belum dibaca" // notifications_badge, the Notifikasi item's state description
@@ -120,7 +126,9 @@ class AppShellFlowIosTest {
                     FakeNearbyTimelineFlow(NearbyTimelineOutcome.Loaded(listOf(fakeNearbyPost(content = "NEARBY_POST")), null, null))
                 }
                 single<GlobalTimelineFlow> {
-                    FakeGlobalTimelineFlow(GlobalTimelineOutcome.Loaded(listOf(fakeGlobalPost(content = "GLOBAL_POST")), null, null))
+                    FakeGlobalTimelineFlow(
+                        GlobalTimelineOutcome.Loaded((1..30).map { fakeGlobalPost(id = "g$it", content = "GLOBAL_$it") }, null, null),
+                    )
                 }
                 single<NotificationsFlow> {
                     FakeNotificationsFlow(
@@ -197,6 +205,35 @@ class AppShellFlowIosTest {
             onNodeWithText(SECTION_PROFILE).performClick()
             // The live self profile renders (mobile-profile) — its follower count node appears.
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_FOLLOWERS_TAG).fetchSemanticsNodes().isNotEmpty() }
+        }
+    }
+
+    // keep-section-position: the saved state, the pager and the scroll helper run on another Compose version here.
+    @Test
+    fun beranda_keepsItsFeedTabAndPosition_andATapOnItScrollsToTheTop() {
+        installKoin()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(TAB_GLOBAL).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(GLOBAL_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            waitForIdle()
+            val left = scrollInto(GLOBAL_TIMELINE_LIST_TAG, 12)
+
+            onNodeWithTag(SHELL_NAV_PROFILE_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_FOLLOWERS_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(GLOBAL_TIMELINE_LIST_TAG).assertDoesNotExist()
+            onNodeWithTag(SHELL_NAV_HOME_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(GLOBAL_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            waitForIdle()
+
+            onNodeWithText(TAB_GLOBAL).assertIsSelected()
+            assertEquals(left, placeOf(GLOBAL_TIMELINE_LIST_TAG))
+
+            onNodeWithTag(SHELL_NAV_HOME_TAG).performClick()
+            waitForIdle()
+            onNodeWithText(TAB_GLOBAL).assertIsSelected()
+            assertTrue(isAtTop(GLOBAL_TIMELINE_LIST_TAG))
         }
     }
 

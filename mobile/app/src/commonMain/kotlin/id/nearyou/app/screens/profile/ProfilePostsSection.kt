@@ -149,8 +149,8 @@ internal fun ProfileLoaded(
         }
     val listViewModel = if (selectedTab == TAB_LIKED && likedViewModel != null) likedViewModel else postsViewModel
     // The resume refresh: the SHOWN list re-reads page 1 silently when a screen ON_RESUME happened since its last
-    // read. Keyed on the list too, so Disukai shown after a resume on Postingan, or after the section re-entered
-    // (its tab resets to Postingan), refreshes instead of showing its stale cached list.
+    // read. Keyed on the list too, so a list that was not on screen at that resume (a section return counts as one)
+    // refreshes when it is shown next, instead of showing its stale cached list.
     LaunchedEffect(listViewModel, epoch) { listViewModel.onShown(epoch) }
     // A server-confirmed own-post delete (either list) silently re-reads the header, so its post count and
     // location follow; the count itself is never adjusted locally.

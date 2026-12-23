@@ -2,9 +2,13 @@ package id.nearyou.app.screens.home
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -311,6 +315,43 @@ class HomeTabHostScreenTest {
             onNodeWithTag(HOME_FEED_PAGER_TAG).performTouchInput { swipeRight() }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(FOLLOWING_TIMELINE_LIST_TAG).assertDoesNotExist()
+        }
+    }
+
+    // keep-section-position: Beranda left between two feeds comes back at rest on the tab that was last at rest.
+    @Test
+    fun leavingInTheMiddleOfASwipe_comesBackOnTheTabLastAtRest_withoutAnOffset() {
+        for (share in listOf(0.4f, 0.7f)) {
+            installKoin()
+            runComposeUiTest {
+                var shown by mutableStateOf(true)
+                setContent {
+                    // As in AppShellScreen: the section leaves the composition, its saveable state stays.
+                    val sections = rememberSaveableStateHolder()
+                    if (shown) {
+                        sections.SaveableStateProvider("home") { KoinContext { NearYouTheme { HomeScreen(onOpenComposer = {}) } } }
+                    }
+                }
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+                // Still dragging: the finger has not been lifted.
+                onNodeWithTag(HOME_FEED_PAGER_TAG).performTouchInput {
+                    down(centerRight)
+                    repeat(10) { moveBy(Offset(-width * share / 10, 0f)) }
+                }
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(FOLLOWING_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+                val dragged = onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNode().positionInRoot.x
+                assertTrue(dragged < 0f, "precondition: the pager is between two feeds")
+
+                shown = false
+                waitForIdle()
+                shown = true
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+                waitForIdle()
+
+                onNodeWithText(TAB_NEARBY).assertIsSelected()
+                assertEquals(0f, onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNode().positionInRoot.x, "share=$share")
+                onNodeWithTag(FOLLOWING_TIMELINE_LIST_TAG).assertDoesNotExist()
+            }
         }
     }
 

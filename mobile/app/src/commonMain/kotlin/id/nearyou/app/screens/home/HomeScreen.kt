@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -13,11 +13,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +35,7 @@ import id.nearyou.app.screens.timeline.GlobalTimelinePost
 import id.nearyou.app.screens.timeline.GlobalTimelineScreen
 import id.nearyou.app.screens.timeline.NearbyTimelinePost
 import id.nearyou.app.screens.timeline.NearbyTimelineScreen
+import id.nearyou.app.ui.components.LocalOpenSectionTaps
 import id.nearyou.app.ui.components.rememberSharedLabelSize
 import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.resources.generated.resources.Res
@@ -74,7 +78,8 @@ const val HOME_FEED_PAGER_TAG: String = "homeFeedPager"
  * round-trip with no re-fetch (design D1/D2/D3) — except after a SUCCESSFUL post: [feedReloadKey] changes and
  * the Nearby + Global pages re-fetch page 1 once (an off-screen page on its next display); Following gets no
  * key, since own posts never appear there (#173). Per-tab back stacks are deferred (follow-up issue
- * #189, `mobile-home-tab-host-per-tab-backstacks`).
+ * #189, `mobile-home-tab-host-per-tab-backstacks`). Each feed also keeps its scroll position across all of these
+ * (keep-section-position).
  *
  * Three callbacks are hoisted (all wired by the shell + `appEntryProvider` call site to root-stack pushes):
  * - [onOpenComposer] — the single composer FAB shared across all three feed pages → `add(PostCreationRoute)`.
@@ -102,7 +107,12 @@ fun HomeScreen(
 ) {
     // The durable selection (iOS-safe @Serializable enum) — kept in sync with the settled pager page.
     var selectedTab by rememberSaveable { mutableStateOf(Tab.Nearby) }
-    val pagerState = rememberPagerState(initialPage = selectedTab.ordinal) { Tab.entries.size }
+    // Not rememberPagerState: that also saves how far a swipe had come, and Beranda left in the middle of one would come
+    // back between two feeds. The saved selectedTab is the last tab at rest (keep-section-position).
+    val pagerState = remember { PagerState(currentPage = selectedTab.ordinal) { Tab.entries.size } }
+    // Outside the pager, whose own saved state drops the pages that are not on screen when it is saved itself.
+    val feedStates = rememberSaveableStateHolder()
+    val openSectionTaps = LocalOpenSectionTaps.current
     val scope = rememberCoroutineScope()
 
     // Settled-swipe write-back: once a swipe (or a tab-tap animation) settles, persist the page into the
@@ -126,35 +136,42 @@ fun HomeScreen(
                 // — swiping/tapping between feeds OR switching bottom-nav sections and returning does not
                 // re-fetch. All three feed cards hoist onOpenPost/onOpenPostReply (mapped card →
                 // PostDetailTarget); Nearby + Following additionally hoist onSeeGlobal (empty-state CTA).
-                when (Tab.entries[page]) {
-                    Tab.Nearby ->
-                        NearbyTimelineScreen(
-                            feedReloadKey = feedReloadKey,
-                            onSeeGlobal = { scope.launch { pagerState.animateScrollToPage(Tab.Global.ordinal) } },
-                            onOpenPost = { post -> onOpenPost(post.toTarget()) },
-                            onOpenPostReply = { post -> onOpenPostReply(post.toTarget()) },
-                            onOpenProfile = onOpenProfile,
-                            onOpenPostChat = onOpenPostChat,
-                            onActivatePremium = onActivatePremium,
-                        )
-                    Tab.Following ->
-                        FollowingTimelineScreen(
-                            onSeeGlobal = { scope.launch { pagerState.animateScrollToPage(Tab.Global.ordinal) } },
-                            onOpenPost = { post -> onOpenPost(post.toTarget()) },
-                            onOpenPostReply = { post -> onOpenPostReply(post.toTarget()) },
-                            onOpenProfile = onOpenProfile,
-                            onOpenPostChat = onOpenPostChat,
-                            onActivatePremium = onActivatePremium,
-                        )
-                    Tab.Global ->
-                        GlobalTimelineScreen(
-                            feedReloadKey = feedReloadKey,
-                            onOpenPost = { post -> onOpenPost(post.toTarget()) },
-                            onOpenPostReply = { post -> onOpenPostReply(post.toTarget()) },
-                            onOpenProfile = onOpenProfile,
-                            onOpenPostChat = onOpenPostChat,
-                            onActivatePremium = onActivatePremium,
-                        )
+                val tab = Tab.entries[page]
+                feedStates.SaveableStateProvider(tab) {
+                    // A tap on Beranda is for the open feed only; a second one is composed during a swipe.
+                    val taps = openSectionTaps.takeIf { page == pagerState.currentPage }
+                    CompositionLocalProvider(LocalOpenSectionTaps provides taps) {
+                        when (tab) {
+                            Tab.Nearby ->
+                                NearbyTimelineScreen(
+                                    feedReloadKey = feedReloadKey,
+                                    onSeeGlobal = { scope.launch { pagerState.animateScrollToPage(Tab.Global.ordinal) } },
+                                    onOpenPost = { post -> onOpenPost(post.toTarget()) },
+                                    onOpenPostReply = { post -> onOpenPostReply(post.toTarget()) },
+                                    onOpenProfile = onOpenProfile,
+                                    onOpenPostChat = onOpenPostChat,
+                                    onActivatePremium = onActivatePremium,
+                                )
+                            Tab.Following ->
+                                FollowingTimelineScreen(
+                                    onSeeGlobal = { scope.launch { pagerState.animateScrollToPage(Tab.Global.ordinal) } },
+                                    onOpenPost = { post -> onOpenPost(post.toTarget()) },
+                                    onOpenPostReply = { post -> onOpenPostReply(post.toTarget()) },
+                                    onOpenProfile = onOpenProfile,
+                                    onOpenPostChat = onOpenPostChat,
+                                    onActivatePremium = onActivatePremium,
+                                )
+                            Tab.Global ->
+                                GlobalTimelineScreen(
+                                    feedReloadKey = feedReloadKey,
+                                    onOpenPost = { post -> onOpenPost(post.toTarget()) },
+                                    onOpenPostReply = { post -> onOpenPostReply(post.toTarget()) },
+                                    onOpenProfile = onOpenProfile,
+                                    onOpenPostChat = onOpenPostChat,
+                                    onActivatePremium = onActivatePremium,
+                                )
+                        }
+                    }
                 }
             }
         }

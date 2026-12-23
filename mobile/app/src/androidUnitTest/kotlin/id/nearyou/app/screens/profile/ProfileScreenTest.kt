@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -744,50 +745,49 @@ class ProfileScreenTest {
         }
     }
 
-    // E2E finding: a bottom-nav round trip takes the Profil section out of composition, so its tab resets to
-    // Postingan while the retained Disukai VM keeps its list. The resume that brought the section back must
-    // still reach Disukai the next time it is shown (once), instead of leaving its stale cached list.
+    // A bottom-nav round trip keeps the tab (keep-section-position) and counts as a resume: the shown list refreshes at
+    // once, the other one the next time it is shown, and a plain tab switch reads nothing.
     @Test
-    fun disukai_shownAfterTheSectionReEnters_refreshesOnce_andAPlainTabSwitchReadsNothing() =
+    fun afterTheSectionReEnters_eachTabRefreshesOnceWhenItIsShown() =
         runComposeUiTest {
-            installKoin(
-                selfLoaded(),
-                posts =
-                    FakeProfilePostsFlow(
-                        userPosts = page(fakeGlobalPost(id = "p1", content = "MY_POST", authorUserId = "self-1")),
-                        likedPosts = page(fakeGlobalPost(id = "l1", content = "LIKED_POST")),
-                    ),
-            )
+            val mine = fakeGlobalPost(id = "p1", content = "MY_POST", authorUserId = "self-1")
+            val liked = fakeGlobalPost(id = "l1", content = "LIKED_POST")
+            installKoin(selfLoaded(), posts = FakeProfilePostsFlow(userPosts = page(mine), likedPosts = page(liked)))
             var shown by mutableStateOf(true)
-            setContent { if (shown) SelfProfile() }
+            setContent {
+                // As in AppShellScreen: the section leaves the composition, its saveable state stays.
+                val sections = rememberSaveableStateHolder()
+                if (shown) sections.SaveableStateProvider("profil") { SelfProfile() }
+            }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("MY_POST").fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(PROFILE_TAB_LIKED_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("LIKED_POST").fetchSemanticsNodes().isNotEmpty() }
+            val userReads = postsFake.userPostsCalls.size
             assertEquals(1, postsFake.likedPostsCalls.size)
 
-            // A post is liked elsewhere, then the user comes back to Profil.
-            postsFake.likedPosts = page(fakeGlobalPost(id = "l2", content = "NEW_LIKE"), fakeGlobalPost(id = "l1", content = "LIKED_POST"))
+            // A post is liked and one is written elsewhere, then the user comes back to Profil.
+            postsFake.likedPosts = page(fakeGlobalPost(id = "l2", content = "NEW_LIKE"), liked)
+            postsFake.userPosts = page(fakeGlobalPost(id = "p2", content = "NEW_POST", authorUserId = "self-1"), mine)
             shown = false
             waitForIdle()
             shown = true
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("MY_POST").fetchSemanticsNodes().isNotEmpty() }
-            waitForIdle()
-            onNodeWithTag(PROFILE_TAB_POSTS_TAG).assertIsSelected() // the tab reset with the section
-            assertEquals(1, postsFake.likedPostsCalls.size, "the hidden Disukai list is not read on the resume")
-
-            onNodeWithTag(PROFILE_TAB_LIKED_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("NEW_LIKE").fetchSemanticsNodes().isNotEmpty() }
             waitForIdle()
-            assertEquals(2, postsFake.likedPostsCalls.size, "shown after the resume: exactly one re-read")
+            onNodeWithTag(PROFILE_TAB_LIKED_TAG).assertIsSelected()
+            assertEquals(2, postsFake.likedPostsCalls.size, "the shown tab refreshes once on the return")
+            assertEquals(userReads, postsFake.userPostsCalls.size, "the hidden one does not")
 
             onNodeWithTag(PROFILE_TAB_POSTS_TAG).performClick()
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("MY_POST").fetchSemanticsNodes().isNotEmpty() }
-            val userReads = postsFake.userPostsCalls.size
-            onNodeWithTag(PROFILE_TAB_LIKED_TAG).performClick()
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("NEW_LIKE").fetchSemanticsNodes().isNotEmpty() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("NEW_POST").fetchSemanticsNodes().isNotEmpty() }
             waitForIdle()
+            assertEquals(userReads + 1, postsFake.userPostsCalls.size, "it refreshes once when it is shown")
+
+            for (tab in listOf(PROFILE_TAB_LIKED_TAG, PROFILE_TAB_POSTS_TAG)) {
+                onNodeWithTag(tab).performClick()
+                waitForIdle()
+            }
             assertEquals(2, postsFake.likedPostsCalls.size, "a plain tab switch reads nothing")
-            assertEquals(userReads, postsFake.userPostsCalls.size)
+            assertEquals(userReads + 1, postsFake.userPostsCalls.size)
         }
 
     @Test
