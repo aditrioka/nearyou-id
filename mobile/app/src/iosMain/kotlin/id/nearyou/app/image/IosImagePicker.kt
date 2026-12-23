@@ -1,5 +1,6 @@
 package id.nearyou.app.image
 
+import id.nearyou.app.topViewController
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.readBytes
@@ -18,21 +19,18 @@ import platform.PhotosUI.PHPickerFilter
 import platform.PhotosUI.PHPickerResult
 import platform.PhotosUI.PHPickerViewController
 import platform.PhotosUI.PHPickerViewControllerDelegateProtocol
-import platform.UIKit.UIApplication
 import platform.UIKit.UIGraphicsBeginImageContextWithOptions
 import platform.UIKit.UIGraphicsEndImageContext
 import platform.UIKit.UIGraphicsGetImageFromCurrentImageContext
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageJPEGRepresentation
-import platform.UIKit.UIViewController
-import platform.UIKit.UIWindow
 import platform.darwin.NSObject
 import kotlin.coroutines.resume
 
 /**
  * iOS [ImagePicker] actual — `PHPickerViewController` (images-only, single selection) presented from
- * the key-window top view controller (mirroring [id.nearyou.app.auth.GoogleSignInClient]'s
- * `topViewController()`), then an ImageIO/`UIImage` downscale + JPEG re-encode to ≤ 5 MB.
+ * the key-window top view controller ([topViewController]), then an ImageIO/`UIImage` downscale + JPEG
+ * re-encode to ≤ 5 MB.
  *
  * Main-confined (mirrors [id.nearyou.app.location.IosLocationPermissionController]): `PHPickerViewController`
  * presents UIKit UI and the delegate callback arrives on the main run loop. The compression
@@ -127,23 +125,6 @@ private class PickerDelegate(
 /** Strong references to in-flight picker delegates (PHPickerViewController keeps its delegate weak). */
 @OptIn(ExperimentalForeignApi::class)
 private val retainedPickerDelegates = mutableSetOf<PickerDelegate>()
-
-/**
- * Walk from the key window's root view controller down the presented-VC chain to the topmost
- * presenter (sibling of [id.nearyou.app.auth.GoogleSignInClient]'s `topViewController`).
- */
-@OptIn(ExperimentalForeignApi::class)
-private fun topViewController(): UIViewController? {
-    val windows = UIApplication.sharedApplication.windows
-    val keyWindow =
-        windows.firstOrNull { (it as? UIWindow)?.isKeyWindow() == true } as? UIWindow
-            ?: windows.firstOrNull() as? UIWindow
-    var top = keyWindow?.rootViewController
-    while (top?.presentedViewController != null) {
-        top = top.presentedViewController
-    }
-    return top
-}
 
 /** Copy an [NSData]'s bytes into a Kotlin [ByteArray]. */
 @OptIn(ExperimentalForeignApi::class)

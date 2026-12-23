@@ -2,6 +2,7 @@ package id.nearyou.app.di
 
 import id.nearyou.app.screens.routing.PendingReturnDestination
 import id.nearyou.app.screens.routing.PendingSignupIdentity
+import id.nearyou.app.share.TextSharer
 import org.koin.core.context.stopKoin
 import org.koin.mp.KoinPlatformTools
 import kotlin.test.AfterTest
@@ -67,6 +68,14 @@ class KoinInitTest {
         val holder = koin.getOrNull<PendingReturnDestination>()
         assertNotNull(holder, "PendingReturnDestination must resolve from the real mobileModule")
         assertSame(holder, koin.get<PendingReturnDestination>(), "it must be a shared single instance")
+    }
+
+    @Test
+    fun textSharer_resolvesFromThePlatformModule() {
+        // Runs on Android and iOS, so it covers the binding in both platform modules.
+        initKoin()
+        val koin = KoinPlatformTools.defaultContext().get()
+        assertNotNull(koin.getOrNull<TextSharer>(), "TextSharer must be bound in this platform's module")
     }
 
     @Test

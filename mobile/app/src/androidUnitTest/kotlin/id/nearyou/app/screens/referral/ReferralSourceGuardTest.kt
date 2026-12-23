@@ -40,6 +40,8 @@ class ReferralSourceGuardTest {
         )
         // Positive: the copy flows through stringResource(Res.string.*).
         assertTrue(screen.contains("stringResource(Res.string.referral_copy_action)"), "the copy action must use stringResource")
+        assertTrue(screen.contains("stringResource(Res.string.referral_share_action)"), "the share action must use stringResource")
+        assertTrue(screen.contains("stringResource(Res.string.referral_share_message,"), "the shared text must use stringResource")
         assertTrue(screen.contains("stringResource(Res.string.referral_title)"), "the screen title must use stringResource")
     }
 
@@ -47,6 +49,16 @@ class ReferralSourceGuardTest {
     fun referralScreen_referencesNoPaywall() {
         // design D3 — the referral surface is open to ALL tiers: no PaywallRoute/PaywallEntry/upsell.
         assertFalse(screen.contains("Paywall"), "the referral surface must not reference a Paywall (open to all tiers)")
+    }
+
+    @Test
+    fun iosTextSharer_anchorsThePopoverBeforePresenting() {
+        // An iPad throws without the anchor, and no iPhone test can reach that path.
+        val sharer = code("mobile/app/src/iosMain/kotlin/id/nearyou/app/share/IosTextSharer.kt")
+        val anchor = sharer.indexOf("popoverPresentationController?.anchorTo(")
+        val present = sharer.indexOf(".presentViewController(")
+        assertTrue(anchor >= 0, "the share menu's popover must be anchored")
+        assertTrue(present > anchor, "the anchor must be set before the share menu is presented")
     }
 
     private companion object {
