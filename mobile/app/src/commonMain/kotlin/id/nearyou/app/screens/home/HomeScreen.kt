@@ -110,7 +110,8 @@ fun HomeScreen(
     // Not rememberPagerState: that also saves how far a swipe had come, and Beranda left in the middle of one would come
     // back between two feeds. The saved selectedTab is the last tab at rest (keep-section-position).
     val pagerState = remember { PagerState(currentPage = selectedTab.ordinal) { Tab.entries.size } }
-    // Outside the pager, whose own saved state drops the pages that are not on screen when it is saved itself.
+    // Outside the pager, whose own saved state drops the pages that are not on screen when it is saved itself. Keyed by
+    // name, as in AppShellScreen.
     val feedStates = rememberSaveableStateHolder()
     val openSectionTaps = LocalOpenSectionTaps.current
     val scope = rememberCoroutineScope()
@@ -137,7 +138,7 @@ fun HomeScreen(
                 // re-fetch. All three feed cards hoist onOpenPost/onOpenPostReply (mapped card →
                 // PostDetailTarget); Nearby + Following additionally hoist onSeeGlobal (empty-state CTA).
                 val tab = Tab.entries[page]
-                feedStates.SaveableStateProvider(tab) {
+                feedStates.SaveableStateProvider(tab.name) {
                     // A tap on Beranda is for the open feed only; a second one is composed during a swipe.
                     val taps = openSectionTaps.takeIf { page == pagerState.currentPage }
                     CompositionLocalProvider(LocalOpenSectionTaps provides taps) {

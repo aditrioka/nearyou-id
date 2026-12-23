@@ -44,8 +44,11 @@ import id.nearyou.app.screens.stopFlowTestKoin
 import id.nearyou.app.screens.timeline.GLOBAL_TIMELINE_LIST_TAG
 import id.nearyou.app.screens.timeline.NEARBY_TIMELINE_LIST_TAG
 import id.nearyou.app.theme.NearYouTheme
+import id.nearyou.app.timeline.FakeFollowingTimelineFlow
 import id.nearyou.app.timeline.FakeGlobalTimelineFlow
 import id.nearyou.app.timeline.FakeNearbyTimelineFlow
+import id.nearyou.app.timeline.FollowingTimelineFlow
+import id.nearyou.app.timeline.FollowingTimelineOutcome
 import id.nearyou.app.timeline.GlobalTimelineFlow
 import id.nearyou.app.timeline.GlobalTimelineOutcome
 import id.nearyou.app.timeline.NearbyTimelineFlow
@@ -125,6 +128,8 @@ class AppShellFlowIosTest {
                 single<NearbyTimelineFlow> {
                     FakeNearbyTimelineFlow(NearbyTimelineOutcome.Loaded(listOf(fakeNearbyPost(content = "NEARBY_POST")), null, null))
                 }
+                // The way from Sekitar to Global passes Mengikuti, which is then composed too.
+                single<FollowingTimelineFlow> { FakeFollowingTimelineFlow(FollowingTimelineOutcome.Loaded(emptyList(), null, null)) }
                 single<GlobalTimelineFlow> {
                     FakeGlobalTimelineFlow(
                         GlobalTimelineOutcome.Loaded((1..30).map { fakeGlobalPost(id = "g$it", content = "GLOBAL_$it") }, null, null),

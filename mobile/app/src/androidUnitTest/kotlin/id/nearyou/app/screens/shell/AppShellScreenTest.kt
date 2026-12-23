@@ -96,6 +96,7 @@ import id.nearyou.app.screens.chat.CONVERSATION_LIST_NEW_MESSAGE_TAG
 import id.nearyou.app.screens.chat.CONVERSATION_LIST_TAG
 import id.nearyou.app.screens.chat.CONVERSATION_ROW_TAG
 import id.nearyou.app.screens.home.HOME_FEED_PAGER_TAG
+import id.nearyou.app.screens.home.Tab
 import id.nearyou.app.screens.isAtTop
 import id.nearyou.app.screens.notifications.NOTIFICATIONS_LIST_TAG
 import id.nearyou.app.screens.placeOf
@@ -861,6 +862,37 @@ class AppShellScreenTest {
             assertEquals(left, placeOf(GLOBAL_TIMELINE_LIST_TAG))
         }
     }
+
+    // Compose finds saved state by a key that includes the hash of the holder's key. The hash of an enum differs per
+    // process, so with an enum key Android would restore nothing after it ended the process. No test here can end one.
+    @Test
+    fun savedSectionsAndFeeds_haveKeysThatSurviveTheProcess() {
+        installLongLists()
+        runComposeUiTest {
+            val registry = SaveableStateRegistry(restoredValues = null, canBeSaved = { true })
+            setContent {
+                CompositionLocalProvider(LocalSaveableStateRegistry provides registry) {
+                    KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } }
+                }
+            }
+            awaitTag(NEARBY_TIMELINE_LIST_TAG)
+            openFeed(TAB_GLOBAL, GLOBAL_TIMELINE_LIST_TAG)
+            openSection(SHELL_NAV_PROFILE_TAG, PROFILE_POSTS_LIST_TAG)
+
+            val keys = runOnIdle { registry.performSave() }.values.flatMap(::keysIn)
+
+            assertTrue(keys.containsAll(listOf(Section.Home.name, Section.Profil.name, Tab.Nearby.name, Tab.Global.name)), "$keys")
+            assertEquals(emptyList(), keys.filterNot { it is String })
+        }
+    }
+
+    /** The keys of all maps inside a saved value. */
+    private fun keysIn(saved: Any?): List<Any?> =
+        when (saved) {
+            is Map<*, *> -> saved.keys.toList() + saved.values.flatMap(::keysIn)
+            is Iterable<*> -> saved.flatMap(::keysIn)
+            else -> emptyList()
+        }
 
     // FaqRoute stands in for the sign-in screen: what counts is that HomeRoute leaves the stack and comes back.
     @Test

@@ -25,10 +25,12 @@
 
 ```kotlin
 val sectionStates = rememberSaveableStateHolder()
-sectionStates.SaveableStateProvider(selectedSection) { when (selectedSection) { … } }
+sectionStates.SaveableStateProvider(selectedSection.name) { when (selectedSection) { … } }
 ```
 
 This is the Compose tool for exactly this case, and it is what Navigation 3 uses for its entries. The hidden section still leaves the composition, so its effects end as before: the count re-read on leaving Notifikasi and Pesan, and the resume re-read on return, need no change. What is kept is a handful of numbers per section: the tab, the pager page, and an index and an offset per list.
+
+The key is the name of the section, and of the feed tab in D2, not the enum value. Compose mixes the hash of this key into the keys of everything saved inside, and the hash of an enum differs per process. With the enum itself as the key, the device check showed that Android restored neither the feed tab nor a position after it had ended the process, which worked before this change for the open section. A test reads the saved keys and fails on one that is not a string.
 
 *Alternatives*: keeping all four sections composed would keep their effects running, so hidden sections would load and re-read. Hoisting every `LazyListState` to the shell needs parameters through every screen, and the state would survive an error screen and then land somewhere in a fresh list.
 

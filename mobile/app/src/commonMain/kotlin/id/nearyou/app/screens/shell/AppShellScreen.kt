@@ -181,6 +181,7 @@ fun AppShellScreen(
     val conversations = koinInject<ConversationsFlow>()
     var selectedSection by rememberSaveable { mutableStateOf(Section.Home) }
     // A section leaves the composition when another one opens, and its saveable state waits here (keep-section-position).
+    // The key is the name: the hash of an enum differs per process, and Android could not restore the state by it.
     val sectionStates = rememberSaveableStateHolder()
     // Taps on the item of the section that is already open: its list scrolls to the top.
     var openSectionTaps by remember { mutableIntStateOf(0) }
@@ -244,7 +245,7 @@ fun AppShellScreen(
         // section/feed/timeline content below does NOT re-apply them (design D1 — the nested-Scaffold fix).
         Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             CompositionLocalProvider(LocalOpenSectionTaps provides openSectionTaps) {
-                sectionStates.SaveableStateProvider(selectedSection) {
+                sectionStates.SaveableStateProvider(selectedSection.name) {
                     when (selectedSection) {
                         // The Home section's content (HomeScreen) composes directly under the HomeRoute NavEntry
                         // (this shell IS that entry), so the feed viewModel { }s stay HomeRoute-scoped (design D3).
