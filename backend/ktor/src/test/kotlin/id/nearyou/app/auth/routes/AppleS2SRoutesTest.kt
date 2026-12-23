@@ -30,6 +30,7 @@ import java.security.MessageDigest
 import java.security.interfaces.RSAPrivateKey
 import java.security.interfaces.RSAPublicKey
 import java.time.Instant
+import java.util.Base64
 import java.util.Date
 import java.util.UUID
 import javax.sql.DataSource
@@ -180,6 +181,32 @@ class AppleS2SRoutesTest : StringSpec({
                 }
             response.status shouldBe HttpStatusCode.Unauthorized
             users.rows[user.id]!!.appleRelayEmail shouldBe false
+        }
+    }
+
+    "a notification that does not parse gets a fixed 400 text, never the parser's own message" {
+        val base64 = Base64.getUrlEncoder().withoutPadding()
+        val notJson = List(3) { base64.encodeToString("sentinel".toByteArray()) }.joinToString(".")
+        val wrongType =
+            JWT.create()
+                .withKeyId(kid)
+                .withAudience(bundleId)
+                .withClaim("type", mapOf("sentinel" to "x"))
+                .sign(Algorithm.RSA256(pub, priv))
+        setup(InMemoryUsers(emptyList())) {
+            val client = createClient { install(ClientCN) { json() } }
+            listOf(
+                notJson to "Could not decode JWT envelope",
+                wrongType to "Could not parse JWT payload",
+            ).forEach { (signedPayload, text) ->
+                val response =
+                    client.post("/internal/apple/s2s-notifications") {
+                        contentType(ContentType.Application.Json)
+                        setBody(AppleS2SEnvelope(signedPayload))
+                    }
+                response.status shouldBe HttpStatusCode.BadRequest
+                response.bodyAsText() shouldBe """{"error":{"code":"invalid_request","message":"$text"}}"""
+            }
         }
     }
 
