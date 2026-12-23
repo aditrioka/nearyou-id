@@ -33,8 +33,8 @@
 ## 5. Docs and verification
 
 - [x] 5.1 `docs/05` § Notifications Schema, § Shadow Ban Implementation and the effective-private gate list; `openspec/project.md` shadow-ban rule; `docs/06` § Data Export Scope Matrix (likes, block list, notifications); `docs/08` Open Decision 6 and the scope line of the pre-launch checklist.
-- [ ] 5.2 Local gate per `docs/13` § 5 on fresh containers (Postgres 54384, Redis 63884).
+- [x] 5.2 Local gate per `docs/13` § 5 on fresh containers (Postgres 54384, Redis 63884).
 - [x] 5.3 Query plans and times of the list, the unread count and the two export reads, before and after, on a large made-up data set. Medians of 5, 50,000 accounts: unread count 0.03 to 0.10 ms (40 unread) and 0.7 to 7.3 ms (5,000 unread), still on `notifications_user_unread_idx`; list 0.09 to 0.13 ms; notifications export 0.04 to 0.11 ms and 2.4 to 8.0 ms; likes export 0.04 to 0.9 ms (40 likes) and 1 to 211 ms (5,000 likes), in the background worker.
-- [ ] 5.4 Local check on a running server (port 8184) with made-up accounts: the endpoints and one export archive, before and after. Evidence stays outside the repository.
+- [x] 5.4 Local check on a running server (port 8184) with made-up accounts: the endpoints and one export archive, before and after. Evidence stays outside the repository.
 - [x] 5.5 `openspec validate read-surface-visibility-alignment --strict`.
 - [ ] 5.6 At archive: refresh the Purpose text of `user-blocking`, `account-data-export`, `private-profile` and `in-app-notifications` by hand (block-list names, likes and notifications, the gate list, the chat rule). Deltas do not touch it.
