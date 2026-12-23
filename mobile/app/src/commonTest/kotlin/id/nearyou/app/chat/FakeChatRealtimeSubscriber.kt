@@ -11,9 +11,9 @@ import kotlin.uuid.Uuid
 /**
  * A scripted [ChatRealtimeSubscriber] for ViewModel tests. Each [subscribe] collection drains a fresh
  * [Channel]; the test pushes inbound messages and read receipts via [emit] and ends the current subscription via
- * [endCurrentSubscription] (to exercise the re-subscribe + REST-resync path). [failNextSubscribe] makes
- * the next collection throw (the realtime-failure degrade-to-REST path). [subscribeCount] / [active]
- * let the test assert (re)subscribe + teardown.
+ * [endCurrentSubscription], with an exception as the real one does (to exercise the re-subscribe + REST-resync
+ * path). [failNextSubscribe] makes the next collection throw (the realtime-failure degrade-to-REST path).
+ * [subscribeCount] / [active] let the test assert (re)subscribe + teardown.
  */
 @OptIn(ExperimentalUuidApi::class)
 class FakeChatRealtimeSubscriber : ChatRealtimeSubscriber {
@@ -47,6 +47,6 @@ class FakeChatRealtimeSubscriber : ChatRealtimeSubscriber {
     }
 
     fun endCurrentSubscription() {
-        channel?.close()
+        channel?.close(IllegalStateException("subscription ended"))
     }
 }
