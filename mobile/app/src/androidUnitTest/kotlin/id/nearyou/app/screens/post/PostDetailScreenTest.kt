@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -30,6 +31,8 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
@@ -39,11 +42,13 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
@@ -647,6 +652,29 @@ class PostDetailScreenTest {
             onAllNodesWithTag(POST_DETAIL_REPLY_PROFILE_TAG).assertCountEquals(1)
             onNodeWithText(AUTHOR_UUID, substring = true).assertDoesNotExist() // UUID never rendered
             onNodeWithTag(POST_DETAIL_REPLY_PROFILE_TAG).performClick()
+            assertEquals(AUTHOR_UUID, openedProfile)
+        }
+    }
+
+    // section-back-to-home: the avatar opens the profile on touch; a screen reader has only the name line.
+    @Test
+    fun replyAvatar_isTouchOnly() {
+        val replies = RepliesOutcome.Loaded(listOf(fakeReply(authorId = AUTHOR_UUID)), nextCursor = null)
+        installKoin(FakePostDetailFlow(repliesOutcome = replies))
+        runComposeUiTest {
+            var openedProfile: String? = null
+            setContent {
+                KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}, onOpenProfile = { openedProfile = it }) } }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_DETAIL_REPLY_PROFILE_TAG).fetchSemanticsNodes().isNotEmpty() }
+            val name = onNodeWithTag(POST_DETAIL_REPLY_PROFILE_TAG).fetchSemanticsNode().boundsInRoot
+            val beside =
+                onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.boundsInRoot }
+                    .filter { it.right <= name.left && it.top < name.bottom && it.bottom > name.top }
+            assertEquals(emptyList(), beside, "no click action left of the name line")
+
+            // The avatar ends one 16dp gap before the name line.
+            onRoot().performTouchInput { click(Offset(name.left - 30.dp.toPx(), name.center.y)) }
             assertEquals(AUTHOR_UUID, openedProfile)
         }
     }

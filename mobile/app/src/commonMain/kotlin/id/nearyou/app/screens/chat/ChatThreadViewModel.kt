@@ -66,8 +66,9 @@ import kotlin.uuid.Uuid
  * into [ChatMessageRow.isRead] by [foldReadThrough].
  *
  * The header reads its partner from the conversation (`chat-thread-header-menu`): the route's display fields first,
- * then [ChatFlow.loadPartner] on creation, on [retry] and after a block from the menu, latest read winning. The menu
- * blocks / reports through the shared [BlockSubmitter] / [reportSubmitter]. All of it is the one [chrome] signal.
+ * then [ChatFlow.loadPartner] on creation, on [retry], after a block from the menu and, while no read has succeeded,
+ * after each loaded first page; the latest read wins. The menu blocks / reports through the shared [BlockSubmitter] /
+ * [reportSubmitter]. All of it is the one [chrome] signal.
  */
 @OptIn(ExperimentalUuidApi::class)
 class ChatThreadViewModel(
@@ -184,6 +185,7 @@ class ChatThreadViewModel(
     // and is null for a masked partner or before the first successful read (every menu action is then a no-op).
     private var partnerId: String? = null
     private var partnerJob: Job? = null
+    private var partnerLoaded = false
     private var blockInFlight = false
 
     private val _chrome =
@@ -462,15 +464,32 @@ class ChatThreadViewModel(
     // The latest read wins: a new read cancels the one in flight, so an older answer never lands after a newer one.
     // Only a Loaded writes the header; Unavailable keeps whatever it holds (the route fields, or the last partner).
     private fun readPartner() {
-        partnerJob?.cancel()
+        val replaced = partnerJob
         partnerJob =
             viewModelScope.launch {
                 val outcome = flow.loadPartner(conversationId)
                 if (outcome is ThreadPartnerOutcome.Loaded) applyPartner(outcome.partner)
             }
+        // Last: the cancel resumes [readMissingPartner] at once, and it must already see the newer read.
+        replaced?.cancel()
+    }
+
+    /**
+     * A loaded page proves the connection works, so a partner no read has returned yet is read once more: a thread opened
+     * offline gets its city and menu by itself (section-back-to-home). A read still in flight is awaited, not repeated.
+     */
+    private fun readMissingPartner() {
+        if (partnerLoaded) return
+        val pending = partnerJob
+        viewModelScope.launch {
+            pending?.join()
+            // A newer read (a pull) replaced the pending one: it speaks for itself.
+            if (!partnerLoaded && partnerJob === pending) readPartner()
+        }
     }
 
     private fun applyPartner(partner: ThreadPartner) {
+        partnerLoaded = true
         val masked = isMaskedPartner(partner.username, partner.displayName)
         partnerId = if (masked) null else partner.userId
         _chrome.update { chrome ->
@@ -510,6 +529,7 @@ class ChatThreadViewModel(
                     recompute()
                     // This page (initial load, resubscribe resync, pull-to-refresh) is read once it is on screen.
                     requestMarkRead()
+                    readMissingPartner()
                 }
                 else -> _historyOutcome.value = outcome
             }

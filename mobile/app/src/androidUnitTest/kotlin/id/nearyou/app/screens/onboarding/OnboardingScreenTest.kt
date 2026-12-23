@@ -35,10 +35,8 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
-import androidx.navigationevent.DirectNavigationEventInput
-import androidx.navigationevent.NavigationEventDispatcher
-import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import id.nearyou.app.screens.FakeSystemBack
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.resources.theme.NearYouColorScheme
 import org.junit.runner.RunWith
@@ -84,14 +82,7 @@ private val VERTICAL_SCROLL = SemanticsMatcher.keyIsDefined(SemanticsProperties.
 @OptIn(ExperimentalTestApi::class)
 class OnboardingScreenTest {
     private var finished = 0
-    private var leftTheApp = 0
-    private val backInput = DirectNavigationEventInput()
-
-    /** Stands in for the system: a back gesture that no handler on the screen takes leaves the app. */
-    private val systemBack =
-        object : NavigationEventDispatcherOwner {
-            override val navigationEventDispatcher = NavigationEventDispatcher { leftTheApp++ }.apply { addInput(backInput) }
-        }
+    private val systemBack = FakeSystemBack()
 
     private fun ComposeUiTest.show(
         username: String = USERNAME,
@@ -113,7 +104,7 @@ class OnboardingScreenTest {
     }
 
     private fun ComposeUiTest.back() {
-        runOnUiThread { backInput.backCompleted() }
+        runOnUiThread { systemBack.back() }
         waitForIdle()
     }
 
@@ -275,9 +266,9 @@ class OnboardingScreenTest {
             assertPage(NEARBY)
             back()
             assertPage(USERNAME_TITLE)
-            assertEquals(0, leftTheApp)
+            assertEquals(0, systemBack.leftTheApp)
             back()
-            assertEquals(1, leftTheApp)
+            assertEquals(1, systemBack.leftTheApp)
             assertEquals(0, finished)
         }
 

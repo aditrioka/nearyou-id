@@ -1,22 +1,20 @@
 package id.nearyou.app.screens.shell
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -32,15 +30,15 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.navigation3.runtime.NavBackStack
+import androidx.navigation3.runtime.NavKey
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.auth.SessionInvalidator
@@ -78,12 +76,18 @@ import id.nearyou.app.profile.ProfileApiClient
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
 import id.nearyou.app.push.fakeFcmTokenRegistrar
+import id.nearyou.app.screens.FakeSystemBack
 import id.nearyou.app.screens.chat.CONVERSATION_LIST_HEADER_TAG
 import id.nearyou.app.screens.chat.CONVERSATION_LIST_NEW_MESSAGE_TAG
 import id.nearyou.app.screens.chat.CONVERSATION_ROW_TAG
+import id.nearyou.app.screens.notifications.NOTIFICATIONS_LIST_TAG
 import id.nearyou.app.screens.profile.PROFILE_FOLLOWERS_TAG
 import id.nearyou.app.screens.profile.PROFILE_SETTINGS_TAG
+import id.nearyou.app.screens.routing.FaqRoute
+import id.nearyou.app.screens.routing.HomeRoute
+import id.nearyou.app.screens.routing.TestNavHost
 import id.nearyou.app.screens.timeline.FOLLOWING_TIMELINE_LIST_TAG
+import id.nearyou.app.screens.timeline.GLOBAL_TIMELINE_LIST_TAG
 import id.nearyou.app.screens.timeline.NEARBY_TIMELINE_LIST_TAG
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.timeline.FakeFollowingTimelineFlow
@@ -98,6 +102,7 @@ import id.nearyou.app.timeline.fakeFollowingPost
 import id.nearyou.app.timeline.fakeGlobalPost
 import id.nearyou.app.timeline.fakeNearbyPost
 import id.nearyou.app.ui.components.SEARCH_FIELD_TAG
+import id.nearyou.app.ui.components.assertSharedLabels
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.HttpSend
@@ -115,7 +120,6 @@ import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -154,6 +158,7 @@ private fun chatItem(
 )
 
 private const val TAB_FOLLOWING = "Mengikuti" // tab_following
+private const val TAB_GLOBAL = "Global" // tab_global
 
 /** Fake self-id provider so the Profil section's live self [id.nearyou.app.screens.profile.ProfileScreen]
  *  resolves a target id without a real token (mobile-profile). */
@@ -447,6 +452,136 @@ class AppShellScreenTest {
         }
     }
 
+    // section-back-to-home: system back on a section selects Beranda, on Beranda it leaves the app.
+    private val systemBack = FakeSystemBack()
+
+    /** Runs [action] and applies its state writes at once: with the test clock paused nothing else does. */
+    private fun ComposeUiTest.onUi(action: () -> Unit) =
+        runOnUiThread {
+            action()
+            Snapshot.sendApplyNotifications()
+        }
+
+    private fun ComposeUiTest.pressBack() {
+        onUi { systemBack.back() }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.awaitTag(tag: String) =
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+
+    /** Each section but Beranda, with a node only its body has. */
+    private val otherSections =
+        listOf(
+            SHELL_NAV_NOTIFICATIONS_TAG to NOTIFICATIONS_LIST_TAG,
+            SHELL_NAV_CHAT_TAG to CONVERSATION_LIST_HEADER_TAG,
+            SHELL_NAV_PROFILE_TAG to PROFILE_FOLLOWERS_TAG,
+        )
+
+    @Test
+    fun backOnASection_selectsBeranda_reReadsOnlyItsOwnCount_andThenLeavesTheApp() {
+        for ((navTag, bodyTag) in otherSections) {
+            installKoin()
+            val left = systemBack.leftTheApp
+            runComposeUiTest {
+                setContent {
+                    CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides systemBack) {
+                        KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } }
+                    }
+                }
+                awaitTag(NEARBY_TIMELINE_LIST_TAG)
+                onNodeWithTag(navTag).performClick()
+                awaitTag(bodyTag)
+                val notificationReads = notifFake.unreadCountInvocationCount
+                val chatReads = chatFake.unreadCountCalls
+
+                pressBack()
+                onNodeWithTag(SHELL_NAV_HOME_TAG).assertIsSelected()
+                awaitTag(NEARBY_TIMELINE_LIST_TAG)
+                onNodeWithTag(bodyTag).assertDoesNotExist()
+                assertEquals(left, systemBack.leftTheApp, "$navTag: the first back stays in the app")
+                assertEquals(
+                    notificationReads + if (navTag == SHELL_NAV_NOTIFICATIONS_TAG) 1 else 0,
+                    notifFake.unreadCountInvocationCount,
+                    "$navTag: notification count reads",
+                )
+                assertEquals(chatReads + if (navTag == SHELL_NAV_CHAT_TAG) 1 else 0, chatFake.unreadCountCalls, "$navTag: chat count reads")
+
+                pressBack()
+                assertEquals(left + 1, systemBack.leftTheApp, "$navTag: back on Beranda leaves the app")
+            }
+        }
+    }
+
+    @Test
+    fun backOnBeranda_leavesTheAppFromAnotherFeedTab() {
+        installKoin()
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides systemBack) {
+                    KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } }
+                }
+            }
+            awaitTag(NEARBY_TIMELINE_LIST_TAG)
+            onNodeWithText(TAB_GLOBAL).performClick()
+            awaitTag(GLOBAL_TIMELINE_LIST_TAG)
+            pressBack()
+            assertEquals(1, systemBack.leftTheApp)
+            onNodeWithText(TAB_GLOBAL).assertIsSelected()
+        }
+    }
+
+    // Under the real host: a pushed screen takes back first, also while it slides in over the still composed shell.
+    @Test
+    fun backWithAPushedScreen_closesItFirst_whileItOpensAndAfter() {
+        for (midway in listOf(true, false)) {
+            installKoin()
+            onProfilUnderTheHost { backStack ->
+                mainClock.autoAdvance = false
+                onUi { backStack.add(FaqRoute) }
+                mainClock.advanceTimeBy(if (midway) 100 else 2_000)
+                onUi { systemBack.back() }
+                mainClock.autoAdvance = true
+                waitForIdle()
+                assertEquals(listOf<NavKey>(HomeRoute), backStack.toList(), "midway=$midway: the pushed screen closed")
+                onNodeWithTag(SHELL_NAV_PROFILE_TAG).assertIsSelected()
+                assertEquals(0, systemBack.leftTheApp)
+            }
+        }
+    }
+
+    @Test
+    fun backWhileAPushedScreenCloses_selectsBeranda() {
+        installKoin()
+        onProfilUnderTheHost { backStack ->
+            onUi { backStack.add(FaqRoute) }
+            waitForIdle()
+            mainClock.autoAdvance = false
+            onUi { systemBack.back() }
+            mainClock.advanceTimeBy(100)
+            onUi { systemBack.back() }
+            mainClock.autoAdvance = true
+            waitForIdle()
+            assertEquals(listOf<NavKey>(HomeRoute), backStack.toList())
+            onNodeWithTag(SHELL_NAV_HOME_TAG).assertIsSelected()
+            assertEquals(0, systemBack.leftTheApp)
+        }
+    }
+
+    private fun onProfilUnderTheHost(block: ComposeUiTest.(NavBackStack<NavKey>) -> Unit) =
+        runComposeUiTest {
+            lateinit var backStack: NavBackStack<NavKey>
+            setContent {
+                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides systemBack) {
+                    KoinContext { TestNavHost(HomeRoute, onBackStack = { backStack = it }) }
+                }
+            }
+            awaitTag(NEARBY_TIMELINE_LIST_TAG)
+            onNodeWithTag(SHELL_NAV_PROFILE_TAG).performClick()
+            awaitTag(PROFILE_FOLLOWERS_TAG)
+            block(backStack)
+        }
+
     // chat-bottom-nav-section design D6: the shell forwards its Pesan count, so a rise re-reads the open list.
     @Test
     fun aChatCountRiseWhilePesanIsOpen_reReadsTheList() {
@@ -622,44 +757,19 @@ class AppShellScreenTest {
         }
     }
 
-    // chat-bottom-nav-section: four labels stay on one line at every font size, at one shared size. Native graphics, since
-    // Robolectric's default text has no real widths.
+    // chat-bottom-nav-section: four labels stay on one line at every font size, at one shared size.
     private fun assertNavLabels(
         barWidth: Dp,
         fontScale: Float,
         check: (labels: List<TextLayoutResult>, sizes: List<Float>) -> Unit,
-    ) = runComposeUiTest {
-        setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
-                NearYouTheme { Box(Modifier.width(barWidth)) { SectionBar(selected = Section.Home, onSelect = {}) } }
-            }
-        }
-        val names = listOf(SECTION_HOME, SECTION_NOTIFICATIONS, SECTION_CHAT, SECTION_PROFILE)
-        val layouts =
-            names.map { name ->
-                val results = mutableListOf<TextLayoutResult>()
-                val label = onNode(hasText(name), useUnmergedTree = true).fetchSemanticsNode()
-                label.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
-                results.first()
-            }
-        assertEquals(names, layouts.map { it.layoutInput.text.text }, "each item draws its own label")
-        layouts.forEach { assertEquals(1, it.lineCount, it.layoutInput.text.text) }
-        // The semantics layout reports the style before auto-size, so the size is found by measuring: the quarter-sp steps at
-        // which every whole label is exactly as wide as it was drawn. More than one can match, since glyph widths round.
-        val whole = layouts.filterNot { it.isLineEllipsized(0) }
-        val sizes =
-            generateSequence(12f) { it - 0.25f }.takeWhile { it >= 6f }
-                .filter { size -> whole.all { abs(it.lineWidth() - it.lineWidthAt(size)) < 0.01f } }.toList()
-        assertTrue(whole.isNotEmpty() && sizes.isNotEmpty(), "one size for all four: ${whole.map { it.lineWidth() }}")
-        check(layouts, sizes)
-    }
-
-    private fun TextLayoutResult.lineWidthAt(size: Float): Float =
-        with(layoutInput) {
-            TextMeasurer(fontFamilyResolver, density, layoutDirection).measure(text, style.copy(fontSize = size.sp)).lineWidth()
-        }
-
-    private fun TextLayoutResult.lineWidth(): Float = getLineRight(0) - getLineLeft(0)
+    ) = assertSharedLabels(
+        names = listOf(SECTION_HOME, SECTION_NOTIFICATIONS, SECTION_CHAT, SECTION_PROFILE),
+        normalSize = 12f,
+        width = barWidth,
+        fontScale = fontScale,
+        content = { SectionBar(selected = Section.Home, onSelect = {}) },
+        check = check,
+    )
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)

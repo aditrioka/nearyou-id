@@ -1072,7 +1072,8 @@ class ChatThreadScreenTest {
         installKoin()
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}) } } }
-            waitUntil(timeoutMillis = 5_000) { flow.loadPartnerCount == 1 }
+            // The read on opening and the one after the first page: both fail.
+            waitUntil(timeoutMillis = 5_000) { flow.loadPartnerCount >= 2 }
             waitForIdle()
             onNodeWithTag(CHAT_THREAD_MENU_TAG).assertDoesNotExist()
         }

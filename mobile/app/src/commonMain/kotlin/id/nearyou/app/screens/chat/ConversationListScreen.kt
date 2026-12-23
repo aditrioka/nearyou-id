@@ -31,7 +31,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -353,7 +352,7 @@ private fun UnreadBadge(count: Int) {
     Badge(
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
-        modifier = Modifier.testTag(CONVERSATION_ROW_UNREAD_TAG).semantics { contentDescription = description },
+        modifier = Modifier.testTag(CONVERSATION_ROW_UNREAD_TAG).clearAndSetSemantics { contentDescription = description },
     ) {
         // Frame 2's .count is 11px w700; the M3 Badge's own labelSmall carries the size, the weight is the frame's.
         Text(

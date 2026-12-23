@@ -183,6 +183,7 @@ fun appEntryProvider(
             }
             AppShellScreen(
                 feedReloadKey = feedReloadKey,
+                isTopEntry = backStack.lastOrNull() == HomeRoute,
                 onOpenComposer = { backStack.add(PostCreationRoute) },
                 // chat-bottom-nav-section: the Pesan section's new-message button pushes "Pesan baru" over the shell.
                 onNewMessage = { backStack.add(NewMessageRoute) },
