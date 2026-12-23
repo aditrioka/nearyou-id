@@ -1,11 +1,11 @@
 # mobile-chat Specification
 
 ## Purpose
-The `:mobile:app` 1:1 chat surface — the messaging half of the social loop — consuming the backend chat data plane (V15: `chat-conversations`, `chat-realtime-broadcast`, `auth-realtime`). `ConversationListScreen` lists conversations (`GET /api/v1/conversations`, partner display identity + the `Akun Dihapus` deleted/shadow-banned placeholder) with a per-row unread badge from the server's `unread_count` ("99+" past 99, primary bold time on unread rows) and a last-message preview ("Kamu: " on own messages, fixed copy for a removed message and a shared post), searches by person, pages past the first 50 rows, opens `NewMessageScreen` (the people the viewer follows) from its floating button, and clears the opened row locally and re-reads the list on return. `ChatThreadScreen` renders the 1:1 thread (cursor history, own-vs-other alignment, redacted-message neutral placeholder) with an optimistic send (`POST /api/v1/chat/{id}/messages`, 1–2000-char client guard, block-403 send-blocked state) and a create-or-return entry; a thread marks the conversation read (`PATCH /api/v1/chat/{id}/read`) after its first page loads and on each partner realtime message, but only while it is shown: a message that arrives under another screen or in the background waits for the return. Own messages the other person has read show a double tick from `partner_read_through`, kept live by `read_receipt` events (`chat-read-receipts`). The thread header reads its conversation by id and shows the partner's city under the name (the handle when there is none); a header menu opens the partner's profile, blocks them (the thread stays open with only "Laporkan" left) and reports them through the shared dialogs; and the one-time notification-permission prompt follows the first stored message in a thread as well as the first send. A live Supabase Realtime subscribe (HS256-token-authed channel `realtime:conversation:<uuid>`, inbound merged by message `id` against REST history + optimistic sends, REST resync on (re)subscribe and on a rejoin the SDK makes on its own after a drop, REST-only degrade on failure; message and read-receipt events share one join) makes two devices see messages without a manual refresh; the vendor supabase-kt SDK is fenced to `:infra:supabase-realtime` behind the vendor-free `ChatRealtimeSubscriber` seam (invariant #16). PII discipline is enforced: the `ConversationListRoute`/`ChatThreadRoute` carry display identity only (no user UUIDs, no coordinates), shadow-ban filtering stays server-authoritative (the client carries no viewer-ban signal), redaction is honored at render (`content: null` → placeholder), and no message content or token is ever logged.
+The `:mobile:app` 1:1 chat surface — the messaging half of the social loop — consuming the backend chat data plane (V15: `chat-conversations`, `chat-realtime-broadcast`, `auth-realtime`). `ConversationListScreen`, the body of the shell's Pesan section (`mobile-home-tab-host`), lists conversations (`GET /api/v1/conversations`, partner display identity + the `Akun Dihapus` deleted/shadow-banned placeholder) with a per-row unread badge from the server's `unread_count` ("99+" past 99, primary bold time on unread rows) and a last-message preview ("Kamu: " on own messages, fixed copy for a removed message and a shared post), searches by person, pages past the first 50 rows, opens `NewMessageScreen` (the people the viewer follows) from its floating button, and clears the opened row locally and re-reads the list on return. `ChatThreadScreen` renders the 1:1 thread (cursor history, own-vs-other alignment, redacted-message neutral placeholder) with an optimistic send (`POST /api/v1/chat/{id}/messages`, 1–2000-char client guard, block-403 send-blocked state) and a create-or-return entry; a thread marks the conversation read (`PATCH /api/v1/chat/{id}/read`) after its first page loads and on each partner realtime message, but only while it is shown: a message that arrives under another screen or in the background waits for the return. Own messages the other person has read show a double tick from `partner_read_through`, kept live by `read_receipt` events (`chat-read-receipts`). The thread header reads its conversation by id and shows the partner's city under the name (the handle when there is none); a header menu opens the partner's profile, blocks them (the thread stays open with only "Laporkan" left) and reports them through the shared dialogs; and the one-time notification-permission prompt follows the first stored message in a thread as well as the first send. A live Supabase Realtime subscribe (HS256-token-authed channel `realtime:conversation:<uuid>`, inbound merged by message `id` against REST history + optimistic sends, REST resync on (re)subscribe and on a rejoin the SDK makes on its own after a drop, REST-only degrade on failure; message and read-receipt events share one join) makes two devices see messages without a manual refresh; the vendor supabase-kt SDK is fenced to `:infra:supabase-realtime` behind the vendor-free `ChatRealtimeSubscriber` seam (invariant #16). PII discipline is enforced: the `ChatThreadRoute` carries display identity only (no user UUIDs, no coordinates), shadow-ban filtering stays server-authoritative (the client carries no viewer-ban signal), redaction is honored at render (`content: null` → placeholder), and no message content or token is ever logged.
 ## Requirements
 ### Requirement: ConversationListScreen renders the Pesan surface
 
-The mobile app SHALL ship a Compose Multiplatform screen `ConversationListScreen` (file under `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/chat/`) that renders the authenticated conversation list, reached via the `ConversationListRoute` NavKey. It SHALL display a top bar titled `stringResource(Res.string.chat_list_title)` ("*Pesan*") over the search field (§ "The conversation list searches by person") and a scrollable list of conversation rows wrapped in a pull-to-refresh container, with the new-message button above the list's bottom end (§ "A new-message button starts a conversation with a followed person"), with the loading / empty / error states per § "Conversation list fetches the canonical endpoint and projects six states". The screen SHALL render under `NearYouTheme` (light/dark). No hardcoded UI string literal SHALL appear in the screen source.
+The mobile app SHALL ship a Compose Multiplatform screen `ConversationListScreen` (file under `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/chat/`) that renders the authenticated conversation list as the body of the Pesan bottom-nav section (`mobile-home-tab-host` § "The Pesan section hosts the conversation list with an unread number on its nav item"); it is not a route of its own. As a section body it SHALL declare no `Scaffold` and no `TopAppBar` (`mobile-design-system` § single shell Scaffold), and SHALL take no back callback. It SHALL display an in-body header titled `stringResource(Res.string.chat_list_title)` ("*Pesan*") with no navigation icon and no actions (mockup frame 2 without its bell), in a header row at least 48 dp tall (the Notifikasi header's height with its "Tandai semua dibaca" button, so the title holds still across a section switch), over the search field (§ "The conversation list searches by person") and a scrollable list of conversation rows wrapped in a pull-to-refresh container, with the new-message button overlaid at the body's bottom end (§ "A new-message button starts a conversation with a followed person"), with the loading / empty / error states per § "Conversation list fetches the canonical endpoint and projects six states". The screen SHALL render under `NearYouTheme` (light/dark). No hardcoded UI string literal SHALL appear in the screen source.
 
 #### Scenario: Initial render shows the Pesan title
 - **WHEN** a test composes `ConversationListScreen` under `NearYouTheme` with a fake flow emitting a loaded list of conversations
@@ -15,11 +15,21 @@ The mobile app SHALL ship a Compose Multiplatform screen `ConversationListScreen
 - **WHEN** inspecting the chat screen sources (`ConversationListScreen`, `ChatThreadScreen`, `NewMessageScreen`)
 - **THEN** every `Text(...)` / `contentDescription = ...` / placeholder call site sources its text via `stringResource(Res.string.<name>)`; zero literal UI-string arguments appear
 
+#### Scenario: The list is a section body without back or app-bar actions
+- **WHEN** a test composes `ConversationListScreen` under `NearYouTheme` with a fake flow
+- **THEN** the tree holds no back-navigation node (no `contentDescription` matching `stringResource(Res.string.cta_back)` or the former `CONVERSATION_LIST_BACK_TAG`) AND the header row holds the title only, with no clickable action
+- **AND WHEN** inspecting `screens/chat/ConversationListScreen.kt` with comments stripped
+- **THEN** it declares no `Scaffold(` and no `TopAppBar(`
+
+#### Scenario: The search field lifts above the keyboard inside the shell
+- **WHEN** inspecting `ConversationListScreen.kt` and `AppShellScreen.kt` with comments stripped
+- **THEN** the shell body applies `consumeWindowInsets(padding)` around the section bodies AND the list's root applies `imePadding()`, so the keyboard inset is added once, less the consumed bottom bar (checked on a device with the keyboard up in task 7.3)
+
 ### Requirement: Conversation list fetches the canonical endpoint and projects six states
 
 `ConversationsApiClient` SHALL issue `GET /api/v1/conversations` (cursor-paginated), with `q` when a search is active and `cursor` for a further page. The seam is `ConversationsFlow.loadPage(query, cursor)`, both `null` for the plain first page. `ConversationsRepository` SHALL map the HTTP **status** to a sealed `ConversationListOutcome` (`Loaded(conversations, nextCursor)`, `NetworkError`, `Error`, `SessionExpired`) with no generic fallthrough; a terminal 401 SHALL map to `SessionExpired` (delegated to the shipped `Auth` plugin / `SessionInvalidator`, not reimplemented). A pure Compose-free `conversationListUiState(outcome, isInitialLoad, query)` projection SHALL map to `Loading` / `Content` / `Empty` / `NoMatches(query)` / `Error` / `SessionRedirect`. `query` is the search the held outcome belongs to, `null` for none; an empty result is `NoMatches` when it is set and `Empty` when it is not. The loading/refresh behavior SHALL follow `mobile-design-system` § "Canonical list loading and refresh pattern" (initial-load skeleton vs refresh-over-retained-content; never two indicators; non-`Content` states rendered inside a scrollable).
 
-The `ConversationListRoute`-scoped `ConversationListViewModel` SHALL expose exactly ONE `uiState: StateFlow<ConversationListUiState>` produced via `combine(_outcome, initialLoad, activeQuery) { … }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ConversationListUiState.Loading)`, whose projection delegates to the pure `conversationListUiState(outcome, isInitialLoad, query)` function (reused, not reimplemented) — so the outcome→state mapping is owned by the ViewModel and is NOT recomputed in the composable (docs/11 §2.2). The initial-load flag SHALL be an INTERNAL (private) `MutableStateFlow` reflected only through `uiState` (which projects to `Loading` until the first outcome arrives); it SHALL NOT be a separate public flow. The raw fetched `ConversationListOutcome` SHALL remain exposed as the ViewModel's domain-state seam (a `StateFlow<ConversationListOutcome?>`, not a `ConversationListUiState`; the raw `Loaded` carries the partner UUID the PII-free `Content` rows strip). The pull-to-refresh indicator SHALL be a SEPARATE `isRefreshing` flag, NOT folded into `uiState`. `ConversationListScreen` SHALL collect that single `uiState` via `collectAsStateWithLifecycle()` and SHALL NOT recompute `conversationListUiState(...)` in the composable over separately-collected `outcome` / `isInitialLoad` flows.
+The `HomeRoute`-scoped `ConversationListViewModel` (created inside the shell's Pesan section, so it survives section switches) SHALL expose exactly ONE `uiState: StateFlow<ConversationListUiState>` produced via `combine(_outcome, initialLoad, activeQuery) { … }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ConversationListUiState.Loading)`, whose projection delegates to the pure `conversationListUiState(outcome, isInitialLoad, query)` function (reused, not reimplemented) — so the outcome→state mapping is owned by the ViewModel and is NOT recomputed in the composable (docs/11 §2.2). The initial-load flag SHALL be an INTERNAL (private) `MutableStateFlow` reflected only through `uiState` (which projects to `Loading` until the first outcome arrives); it SHALL NOT be a separate public flow. The raw fetched `ConversationListOutcome` SHALL remain exposed as the ViewModel's domain-state seam (a `StateFlow<ConversationListOutcome?>`, not a `ConversationListUiState`; the raw `Loaded` carries the partner UUID the PII-free `Content` rows strip). The pull-to-refresh indicator SHALL be a SEPARATE `isRefreshing` flag, NOT folded into `uiState`. `ConversationListScreen` SHALL collect that single `uiState` via `collectAsStateWithLifecycle()` and SHALL NOT recompute `conversationListUiState(...)` in the composable over separately-collected `outcome` / `isInitialLoad` flows.
 
 #### Scenario: First-page request shape
 - **GIVEN** a Ktor MockEngine capturing outbound requests
@@ -375,14 +385,14 @@ This SHALL reuse the app's existing permission seam (`NotificationPermissionCont
 
 ### Requirement: Chat navigation uses serializable root-stack routes with no PII
 
-`ConversationListRoute` and `NewMessageRoute` (parameterless `@Serializable data object`s) and `ChatThreadRoute` SHALL be declared in `NavKeys.kt` and registered in the `navSavedStateConfiguration` polymorphic `SerializersModule` (the iOS-saveable back stack). `ChatThreadRoute` is a `@Serializable data class` carrying:
+`NewMessageRoute` (a parameterless `@Serializable data object`) and `ChatThreadRoute` SHALL be declared in `NavKeys.kt` and registered in the `navSavedStateConfiguration` polymorphic `SerializersModule` (the iOS-saveable back stack). `ChatThreadRoute` is a `@Serializable data class` carrying:
 
 - `conversationId: String`;
 - the partner display fields `partnerUsername` / `partnerDisplayName` (defaulted `""`);
 - the display-only Premium badge flag `partnerIsPremium: Boolean` (defaulted `false`, so a back stack saved before it existed still decodes);
 - an optional `pendingEmbed: PendingPostEmbed?` (defaulted `null`), set only by the post-card send path. `PendingPostEmbed` is a nested `@Serializable data class` holding the post id and the coordinate-free `EmbeddedPostSnapshot` built from the card's public display fields (author handle and display name, content, `cityName`, `createdAt`, `editedAt`) — the same class of data `PostDetailRoute` already carries. It is not a `NavKey`, so it needs no `SerializersModule` entry.
 
-All three routes SHALL be pushed onto the ROOT back stack (overlaying the section shell), mirroring `PostDetailRoute`. `ChatThreadRoute` (including its `pendingEmbed`) SHALL NOT declare a partner or author user-UUID property or any coordinate property (PII must not enter the serialized back stack).
+Both routes SHALL be pushed onto the ROOT back stack (overlaying the section shell), mirroring `PostDetailRoute`. The conversation list has no route: it is the Pesan section of the shell (`mobile-home-tab-host`), and as of `chat-bottom-nav-section` the former `ConversationListRoute` is removed from `NavKeys.kt`, the `SerializersModule` and the entry provider. `ChatThreadRoute` (including its `pendingEmbed`) SHALL NOT declare a partner or author user-UUID property or any coordinate property (PII must not enter the serialized back stack).
 
 #### Scenario: ChatThreadRoute carries no PII
 - **WHEN** inspecting `ChatThreadRoute` and `PendingPostEmbed`
@@ -390,7 +400,7 @@ All three routes SHALL be pushed onto the ROOT back stack (overlaying the sectio
 
 #### Scenario: Routes are registered for the saveable back stack
 - **WHEN** inspecting the `navSavedStateConfiguration` `SerializersModule`
-- **THEN** `ConversationListRoute`, `NewMessageRoute` and `ChatThreadRoute` are all registered (so the back stack restores after process death on iOS)
+- **THEN** `NewMessageRoute` and `ChatThreadRoute` are both registered (so the back stack restores after process death on iOS) AND no `ConversationListRoute` is declared or registered
 
 #### Scenario: A route with a pending embed survives the saved-state round trip
 - **GIVEN** a `ChatThreadRoute` carrying a `pendingEmbed`
@@ -432,6 +442,8 @@ The list DTO SHALL parse the item-level `unread_count` (`@SerialName("unread_cou
 - an M3 `Badge` with `containerColor = primary` / `contentColor = onPrimary`, trailing, under the last-message time, showing the count (or `stringResource(Res.string.chat_unread_overflow)` "99+" when the count exceeds 99), with `contentDescription = stringResource(Res.string.chat_unread_count_a11y, count)`, or `stringResource(Res.string.chat_unread_count_overflow_a11y)` ("Lebih dari 99 pesan belum dibaca") over 99 so the spoken label matches the visible "99+";
 - the last-message time in `primary` with bold weight.
 
+The row is one clickable element, so a screen reader hears it as one: its merged semantics node SHALL carry the badge's description. The avatar initials SHALL be hidden from screen readers: Compose for iOS passes VoiceOver only the first five text parts of such an element, and a Premium partner's row (name, Premium badge, time, preview, unread count) holds exactly five without them. The row SHALL NOT gain a sixth.
+
 A row with `unreadCount = 0` SHALL render no badge and the time in `onSurfaceVariant` (the shipped look). Every badge string SHALL come from CMP Resources. The share-to-chat picker reuses the same row composable and projection, so it shows the same badge.
 
 #### Scenario: The DTO parses unread_count and tolerates its absence
@@ -444,6 +456,12 @@ A row with `unreadCount = 0` SHALL render no badge and the time in `onSurfaceVar
 - **GIVEN** a loaded list whose row has `unreadCount = 3`
 - **WHEN** `ConversationListScreen` renders
 - **THEN** the row shows a badge node with text "3" AND content description `chat_unread_count_a11y` formatted with 3 AND its time label is `primary` + bold
+
+#### Scenario: A screen reader hears the unread count of a Premium partner
+
+- **GIVEN** a loaded list whose row has a Premium partner "Dewi Lestari" and `unreadCount = 3`
+- **WHEN** `ConversationListScreen` renders
+- **THEN** the row's merged semantics node carries the content descriptions of the Premium badge and of `chat_unread_count_a11y` with 3 AND does not contain the avatar initials "DL"
 
 #### Scenario: A read row shows no badge
 
@@ -760,7 +778,7 @@ The share-to-chat picker reuses the same row composable and projection, so it sh
 
 ### Requirement: The conversation list searches by person
 
-`ConversationListScreen` SHALL show the shared `SearchField` (`ui/components/SearchField.kt`, also used by the search screen) under the top bar, fixed above the list, with the placeholder `stringResource(Res.string.chat_list_search_hint)` ("Cari percakapan") and a clear button while it holds text. The wording names conversations, because message text is not searched.
+`ConversationListScreen` SHALL show the shared `SearchField` (`ui/components/SearchField.kt`, also used by the search screen) under the in-body header, fixed above the list, with the placeholder `stringResource(Res.string.chat_list_search_hint)` ("Cari percakapan") and a clear button while it holds text. The wording names conversations, because message text is not searched.
 
 `ConversationListViewModel` SHALL own the search:
 - The field text SHALL be its own `StateFlow` backed by one `MutableStateFlow`, capped at 60 Unicode code points. It SHALL NOT be folded into `uiState`, so typing never lags.
@@ -888,7 +906,7 @@ The conversation list SHALL load every page of `GET /api/v1/conversations`, foll
 
 ### Requirement: A new-message button starts a conversation with a followed person
 
-`ConversationListScreen` SHALL show an icon-only M3 `FloatingActionButton` (mockup frame 2, the `edit_square` glyph) with `contentDescription = stringResource(Res.string.chat_new_message)` ("Pesan baru"). Tapping it SHALL push `NewMessageRoute`.
+`ConversationListScreen` SHALL show an icon-only M3 `FloatingActionButton` (mockup frame 2, the `edit_square` glyph) with `contentDescription = stringResource(Res.string.chat_new_message)` ("Pesan baru"). Tapping it SHALL invoke the hoisted `onNewMessage`, which `appEntryProvider` wires to a root-stack `NewMessageRoute` push.
 
 `NewMessageScreen` SHALL show a top bar titled `chat_new_message` with a back arrow, and the people the caller follows as shared `UserRow`s, newest follow first, read through the shipped `FollowListFlow` (`FollowListTab.Following`, the caller's own id from `SelfUserIdProvider`) and paged with the shared `LoadMoreController`. Loading, empty and error states SHALL be the shared list-state kit inside a pull-to-refresh container; the empty copy is `chat_new_message_empty` ("Kamu belum mengikuti siapa pun. Buka profil seseorang untuk mengikuti atau mengirim pesan."). A failed pull-to-refresh SHALL keep the loaded people. A missing own id and a not-found read SHALL show the error state. It SHALL offer no search over other users: finding people the caller does not follow stays with `premium-search`.
 
@@ -909,7 +927,7 @@ Tapping a person SHALL call `ChatFlow.createOrReturn(userId)`:
 
 - **GIVEN** `createOrReturn` answers `Ready("conv-1")`
 - **WHEN** the user taps Rina's row
-- **THEN** the back stack's top entry is `ChatThreadRoute("conv-1")` with Rina's display identity AND the entry below it is `ConversationListRoute`
+- **THEN** the back stack's top entry is `ChatThreadRoute("conv-1")` with Rina's display identity AND the entry below it is `HomeRoute` (the shell, with the Pesan section still selected)
 
 #### Scenario: A refused conversation keeps the screen open
 
@@ -1033,9 +1051,9 @@ After a `Blocked` result the thread SHALL stay open with its history; the ViewMo
 - **THEN** `BlockSubmitter.submit(P)` is called once, the snackbar shows "Pengguna telah diblokir", the `chat_send_blocked` banner shows without a send, the loaded messages stay visible, the header has no city even if the re-read fails, the partner is read again, AND the menu then lists only "Laporkan"
 
 #### Scenario: Lihat profil returns to the profile the thread came from
-- **GIVEN** a back stack `[…, ProfileRoute(P), ChatThreadRoute(X)]`, and separately `[…, ConversationListRoute, ChatThreadRoute(X)]`
+- **GIVEN** a back stack `[…, ProfileRoute(P), ChatThreadRoute(X)]`, and separately `[…, HomeRoute, ChatThreadRoute(X)]` (opened from the Pesan section)
 - **WHEN** `openProfile(P)` runs on each
-- **THEN** the first becomes `[…, ProfileRoute(P)]` AND the second becomes `[…, ConversationListRoute, ChatThreadRoute(X), ProfileRoute(P)]`
+- **THEN** the first becomes `[…, ProfileRoute(P)]` AND the second becomes `[…, HomeRoute, ChatThreadRoute(X), ProfileRoute(P)]`
 
 #### Scenario: A second block while one is in flight is not sent
 - **GIVEN** a loaded partner and a block seam that has not answered yet
@@ -1280,4 +1298,57 @@ A thread that was opened without a network SHALL send one join when the socket o
 - **GIVEN** a joined channel
 - **WHEN** the collection is cancelled
 - **THEN** the socket is closed and is not opened again; a cancellation while a token request is running does the same and is not reported as a failure
+
+### Requirement: A changed unread-conversation count that exceeds the loaded unread rows re-reads the list
+
+`AppShellScreen` SHALL pass the shell's Pesan count (`AppShellUiState.chatUnreadCount`) to `ConversationListScreen(unreadConversationCount = …)`. The screen SHALL forward it to its `HomeRoute`-scoped ViewModel with `LaunchedEffect(viewModel, unreadConversationCount) { viewModel.onUnreadConversationCount(unreadConversationCount) }`, the shell-signal bridge of `mobile-notifications-list` § "A changed unread count that exceeds the loaded unread rows reloads the list" (docs/11 § 2.3).
+
+`ConversationListViewModel.onUnreadConversationCount(count)` SHALL follow that rule, with the loaded rows whose `unreadCount > 0` as the baseline and the list's silent re-read (§ "The conversation list clears the opened row and re-reads on return") as the reload:
+- **The first report SHALL only be recorded.** The construction load is already current.
+- **On a later report, it SHALL run a silent re-read when both hold:** (a) the count differs from the previously reported count; (b) the count exceeds the number of loaded rows with `unreadCount > 0`.
+- **An unchanged count, or one the loaded unread rows already cover, SHALL NOT read.**
+- **A qualifying report that arrives while any list read is in flight SHALL queue exactly one trailing silent re-read** and SHALL NOT start a concurrent read. The trailing re-read runs when that read settles, and only if the last reported count still exceeds the settled list's unread rows.
+- **A search or a pull-to-refresh SHALL drop a queued re-read.** Its own read is newer than the queued count, and it SHALL remain the only read in flight.
+
+The re-read keeps the list mounted (`isRefreshing` stays false) and never swaps content for the error state, as the resume re-read does. Two limits are accepted, as for Notifikasi: a net-zero change between reports does not re-read, and under an active search the loaded rows are the search results, so a qualifying change re-reads the search.
+
+#### Scenario: A rise while Pesan is open re-reads the list
+- **GIVEN** the Pesan section open with a loaded list holding 1 unread row, and a last report of 1
+- **WHEN** a push arrival makes the shell's count 2
+- **THEN** the list runs one silent re-read AND shows the new unread row AND no loading skeleton or refresh indicator is shown
+
+#### Scenario: The first report is only recorded
+- **GIVEN** a freshly constructed `ConversationListViewModel` (its construction load ran)
+- **WHEN** `onUnreadConversationCount(2)` is the first report
+- **THEN** the first page has been read exactly once
+
+#### Scenario: An unchanged count reads nothing
+- **GIVEN** a ViewModel whose last report was 3 and whose loaded list holds 1 unread row
+- **WHEN** `onUnreadConversationCount(3)` is reported again (twice)
+- **THEN** no further list read is made
+
+#### Scenario: A count the loaded unread rows cover reads nothing
+- **GIVEN** a ViewModel with 2 loaded unread rows whose last report was 3
+- **WHEN** `onUnreadConversationCount(2)` and then `onUnreadConversationCount(0)` are reported
+- **THEN** no further list read is made
+
+#### Scenario: A drop after reading everything here still re-reads
+- **GIVEN** a ViewModel with 3 loaded unread rows, a last report of 3, and every row then cleared by `onThreadOpened`
+- **WHEN** `onUnreadConversationCount(1)` is reported
+- **THEN** one silent re-read runs
+
+#### Scenario: Rises during an in-flight read queue one trailing re-read
+- **GIVEN** a ViewModel with no loaded unread rows and a last report of 0, and a pull-to-refresh whose read is still in flight
+- **WHEN** `onUnreadConversationCount(1)` and then `onUnreadConversationCount(2)` are reported, and then the in-flight read completes
+- **THEN** no read starts while the refresh is in flight AND exactly one trailing silent re-read runs after it completes AND its result is shown
+
+#### Scenario: A search or a pull replaces a re-read queued during a load-more
+- **GIVEN** a ViewModel whose qualifying report was queued while a further page was in flight
+- **WHEN** a search starts (or, separately, a pull-to-refresh) before that page answers
+- **THEN** no queued plain re-read starts AND the search (or the pull) is the only page-1 read AND a search shows only its own result AND the pull's indicator ends with its one read
+
+#### Scenario: A queued re-read is skipped when the settled list already holds the rows
+- **GIVEN** a ViewModel whose construction load is still in flight, whose first report (0) was recorded, and whose next report (1) was queued
+- **WHEN** the construction load settles holding 1 unread row
+- **THEN** no trailing re-read runs (one first-page read in total)
 

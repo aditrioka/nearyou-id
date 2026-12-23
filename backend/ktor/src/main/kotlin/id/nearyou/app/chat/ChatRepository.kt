@@ -26,8 +26,10 @@ const val LAST_MESSAGE_PREVIEW_MAX: Int = 100
  * participant (`other`), and the partner identity via `LEFT JOIN visible_users` with COALESCE
  * placeholders (shadow-banned / filtered partner → 'akun_dihapus'). Binds `?` = viewer twice.
  * No `user_blocks` filter on the ROWS: chat history stays readable after a block (docs/02-Product.md:234). The lint
- * allowlist marker is function-scoped, so each function that runs this literal carries its own
- * `@allow-no-block-exclusion` comment; none is needed (or effective) on this top-level value.
+ * allowlist marker is function-scoped, so each function that returns these rows carries its own
+ * `@allow-no-block-exclusion` comment; none is needed (or effective) on this top-level value. The rule reads literal
+ * text only and cannot see through an interpolated `$CONVERSATION_LIST_SELECT`. [ChatRepository.countUnreadConversations]
+ * carries none: it counts only rows with unread messages, which the block pair below zeroes.
  *
  * `unread_count` (chat-unread-badge, design D1): the partner's unredacted messages after the caller's
  * `last_read_at` (all of them while it is NULL), capped at 100. A block in either direction, or a shadow-banned
@@ -391,6 +393,37 @@ open class ChatRepository(
                     val out = mutableListOf<ConversationListRow>()
                     while (rs.next()) out += rs.toConversationListRow()
                     return out
+                }
+            }
+        }
+    }
+
+    /**
+     * How many of the viewer's conversations the list would return with `unread_count > 0`, capped at
+     * [UNREAD_COUNT_CAP] (`GET /api/v1/conversations/unread-count`, the Pesan nav badge, chat-bottom-nav-section D4).
+     * It wraps [CONVERSATION_LIST_SELECT], so "unread" is the list's own rule and the two cannot disagree: a block either
+     * way and a shadow-banned partner count 0, redacted messages never count, and a conversation either person left is
+     * not joined. It repeats the list's row filter of [listMyConversations] (a conversation with no message is listed only
+     * for its creator), so the count does not depend on every send path moving `last_message_at`. The wrapper reads no
+     * protected table itself; the shared literal carries the block pair.
+     *
+     * ponytail: one full traversal of the viewer's active conversations per call. If it measures slow, prefilter on
+     * `c.last_message_at > COALESCE(me.last_read_at, '-infinity')`, but only once the send update writes
+     * `GREATEST(last_message_at, NOW())`: as it stands two sends in flight can commit it out of order, and with a
+     * mark-read between them the prefilter would drop a conversation that has an unread message.
+     */
+    fun countUnreadConversations(viewerId: UUID): Int {
+        val sql =
+            "SELECT COUNT(*) FROM (SELECT 1 FROM (\n$CONVERSATION_LIST_SELECT\n) l " +
+                "WHERE l.unread_count > 0 AND (l.conv_last_message_at IS NOT NULL OR l.conv_created_by = l.viewer_id) " +
+                "LIMIT $UNREAD_COUNT_CAP) capped"
+        dataSource.connection.use { conn ->
+            conn.prepareStatement(sql).use { ps ->
+                ps.setObject(1, viewerId)
+                ps.setObject(2, viewerId)
+                ps.executeQuery().use { rs ->
+                    rs.next()
+                    return rs.getInt(1)
                 }
             }
         }

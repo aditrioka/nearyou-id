@@ -19,7 +19,8 @@ private fun String.stripComments(): String {
  * 1. `mobile-home-tab-host` § "The badge is never polled": the badge is refreshed by push arrivals, resumes
  *    and section leaves — never by a polling loop / repeating delay / timer, in the VM or the shell. (The old
  *    one-shot guard's `.collect` needle is gone: the VM now legitimately collects the push-arrival signal.
- *    Its re-read behaviour is pinned by `AppShellViewModelTest`, not here.)
+ *    Its re-read behaviour is pinned by `AppShellViewModelTest`, not here.) The Pesan unread-conversation count
+ *    (chat-bottom-nav-section) lives in the same two files and is held to the same rule.
  * 2. `mobile-push-message-handling` § "iOS push-driven badge refresh is deferred to the apple-paid lane":
  *    no iOS source (`iosMain` Kotlin, or the `iosApp` Swift host outside `Pods/`) records arrivals until #258
  *    wires the foreground-presentation hook — the change that
@@ -48,6 +49,9 @@ class AppShellBadgeNoPollScanTest {
             assertFalse(source.contains(delayNeedle), "$name must wire no repeating delay for the unread badge")
             assertFalse(source.contains(timerNeedle), "$name must wire no polling timer for the unread badge")
         }
+        // Not vacuous for the Pesan count: its read lives in the scanned VM.
+        val viewModel = File(findRepoRoot(), "mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/shell/AppShellViewModel.kt")
+        assertTrue(viewModel.readText().stripComments().contains("unreadConversationCount("), "the scanned VM reads the Pesan count")
     }
 
     @Test

@@ -29,7 +29,8 @@ internal const val CONVERSATION_SEARCH_DEBOUNCE_MILLIS: Long = 300
 internal const val CONVERSATION_SEARCH_MAX: Int = 60
 
 /**
- * `ConversationListRoute`-scoped ViewModel owning the conversation-list load state: the first page loads once on
+ * `HomeRoute`-scoped ViewModel (the Pesan section body's, so it survives section switches) owning the conversation-list
+ * load state: the first page loads once on
  * construction, [reload] re-fetches it (pull-to-refresh + error retry), [onLoadMore] appends further pages through
  * the shared [LoadMoreController], and [onSearchTextChange] narrows the list to one person.
  *
@@ -44,6 +45,9 @@ internal const val CONVERSATION_SEARCH_MAX: Int = 60
  *
  * `chat-unread-badge` (design D4): [onThreadOpened] zeroes the tapped row's unread count in the retained outcome,
  * and [onResumed] re-reads every loaded row silently on every return after the first resume (docs/11 §2.3).
+ *
+ * `chat-bottom-nav-section` (design D6): [onUnreadConversationCount] hears the shell's Pesan count and re-reads the list
+ * when it names unread conversations the loaded rows lack (the docs/11 §2.3 shell-signal rule of `NotificationsViewModel`).
  */
 class ConversationListViewModel(
     private val flow: ConversationsFlow,
@@ -73,6 +77,11 @@ class ConversationListViewModel(
     // Rows tapped while a read was in flight: that read predates their mark-read, so it must not restore the badge.
     private val clearedDuringLoad = HashSet<String>()
 
+    // The shell count last reported (null until the first report) and a qualifying report that arrived while a read was
+    // in flight: that read may predate the new message, so one trailing re-read runs when it settles, if still short.
+    private var seenUnreadCount: Int? = null
+    private var reReadQueued = false
+
     /**
      * The single screen state (docs/11 §2.2): the pure [conversationListUiState] projection folded into the
      * ViewModel via [stateIn] — computed once per outcome/initial-load/search change, NOT re-derived in the
@@ -100,11 +109,15 @@ class ConversationListViewModel(
 
     init {
         load(silent = false)
+        // A load-more settling is a read settling too: a report queued during it runs now.
+        viewModelScope.launch { loadMoreController.isLoadingMore.collect { if (!it) runQueuedReRead() } }
     }
 
     /** Pull-to-refresh + error-retry both call this — re-fetches page 1 while keeping content mounted. */
     fun reload() {
         if (loadInFlight) return
+        // This read is newer than a queued count report; left queued, the reset below would start it alongside.
+        reReadQueued = false
         loadMoreController.reset()
         load(silent = false)
     }
@@ -143,6 +156,8 @@ class ConversationListViewModel(
     /** Replaces whatever is loaded or loading with [query]'s first page, under the standard loading state. */
     private fun search(query: String?) {
         loadJob?.cancel()
+        // As in reload(): the reset settles a load-more, which would run a queued plain re-read under the new search.
+        reReadQueued = false
         loadMoreController.reset()
         _isRefreshing.value = false
         _outcome.value = null
@@ -170,6 +185,32 @@ class ConversationListViewModel(
         }
         if (loadInFlight) return
         load(silent = true)
+    }
+
+    /**
+     * The shell's Pesan count, forwarded on every Pesan entry and on every change while it is open. The first report is
+     * only recorded (the construction load is current). A later one re-reads silently when the count changed AND exceeds
+     * the loaded rows with unread messages: the server holds unread conversations this list has not read. The loaded
+     * rows are the baseline, not the last count, because the shell count goes stale-high while rows are opened here.
+     * A qualifying report during any read (a load, a search, a further page) queues one trailing re-read instead.
+     */
+    fun onUnreadConversationCount(count: Int) {
+        val previous = seenUnreadCount
+        seenUnreadCount = count
+        if (previous == null || previous == count || count <= loadedUnreadRows()) return
+        if (readInFlight()) reReadQueued = true else load(silent = true)
+    }
+
+    private fun loadedUnreadRows(): Int =
+        (_outcome.value as? ConversationListOutcome.Loaded)?.conversations?.count { it.unreadCount > 0 } ?: 0
+
+    private fun readInFlight(): Boolean = loadInFlight || loadMoreController.isLoadingMore.value
+
+    private fun runQueuedReRead() {
+        if (!reReadQueued || readInFlight()) return
+        reReadQueued = false
+        // The settled read may already hold the rows the queued count named.
+        if ((seenUnreadCount ?: 0) > loadedUnreadRows()) load(silent = true)
     }
 
     // One read at a time (construction, pull, a search, or a silent re-read), so results never land out of order. Only a
@@ -208,6 +249,7 @@ class ConversationListViewModel(
                 loadInFlight = false
                 initialLoad.value = false
                 _isRefreshing.value = false
+                runQueuedReRead()
             }
     }
 

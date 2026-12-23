@@ -15,9 +15,10 @@ class OpenProfileTest {
         fromProfile.openProfile("p1")
         assertEquals(listOf(HomeRoute, ProfileRoute("p1")), fromProfile.toList())
 
-        val fromList = NavBackStack<NavKey>(HomeRoute, ConversationListRoute, thread)
+        // From the Pesan section: the shell is the only entry under the thread.
+        val fromList = NavBackStack<NavKey>(HomeRoute, thread)
         fromList.openProfile("p1")
-        assertEquals(listOf(HomeRoute, ConversationListRoute, thread, ProfileRoute("p1")), fromList.toList())
+        assertEquals(listOf(HomeRoute, thread, ProfileRoute("p1")), fromList.toList())
     }
 
     @Test

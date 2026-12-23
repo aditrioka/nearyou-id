@@ -21,7 +21,6 @@ import id.nearyou.app.screens.appeal.AppealScreen
 import id.nearyou.app.screens.auth.AgeGateScreen
 import id.nearyou.app.screens.auth.SignInScreen
 import id.nearyou.app.screens.chat.ChatThreadScreen
-import id.nearyou.app.screens.chat.ConversationListScreen
 import id.nearyou.app.screens.chat.ConversationPickerScreen
 import id.nearyou.app.screens.chat.NewMessageScreen
 import id.nearyou.app.screens.consent.ConsentScreen
@@ -60,7 +59,7 @@ import org.koin.compose.koinInject
  *    sign-up on resume → `replaceAll(RootRoute)`.
  *  - [SignInRoute] → [SignInScreen] — success → `replaceAll(HomeRoute)`; 404 no-account → `add(AgeGateRoute)`;
  *    back from an age gate that has stored a session → `replaceAll(RootRoute)`.
- *  - [HomeRoute] → [AppShellScreen] — the bottom-nav section shell (Home / Notifikasi / Profil); the Home
+ *  - [HomeRoute] → [AppShellScreen] — the bottom-nav section shell (Home / Notifikasi / Pesan / Profil); the Home
  *    section hosts the feed tab host + composer FAB → `add(PostCreationRoute)`, and a feed card tap →
  *    `add(PostDetailRoute(...))` — both on the root stack (above the shell).
  *  - [AgeGateRoute] → [AgeGateScreen] — success → `replaceAll(ConsentRoute)`; account-exists / absent
@@ -185,9 +184,8 @@ fun appEntryProvider(
             AppShellScreen(
                 feedReloadKey = feedReloadKey,
                 onOpenComposer = { backStack.add(PostCreationRoute) },
-                // mobile-chat-screen (task 10.1): the Home brand app-bar "Pesan" action pushes the
-                // conversation list onto the root stack (overlaying the section bar, like PostDetailRoute).
-                onOpenChat = { backStack.add(ConversationListRoute) },
+                // chat-bottom-nav-section: the Pesan section's new-message button pushes "Pesan baru" over the shell.
+                onNewMessage = { backStack.add(NewMessageRoute) },
                 // Notification appeal_decided deep-link (appeal-decision-notification, #390): the signed-in
                 // user opens the shipped appeal screen, which reads their own status via the session.
                 onOpenAppeal = { backStack.add(AppealRoute) },
@@ -416,28 +414,10 @@ fun appEntryProvider(
                 onOpenProfile = { rowUserId -> backStack.add(ProfileRoute(rowUserId)) },
             )
         }
-        entry<ConversationListRoute> {
-            // The conversation list overlays the shell via the root stack (the Home app-bar "Pesan"
-            // action appended it ATOP HomeRoute). A row tap pushes the thread; back pops to the shell.
-            ConversationListScreen(
-                onBack = { backStack.removeLastOrNull() },
-                onOpenThread = { row ->
-                    backStack.add(
-                        ChatThreadRoute(
-                            conversationId = row.conversationId,
-                            partnerUsername = row.partnerUsername,
-                            partnerDisplayName = row.partnerDisplayName,
-                            partnerIsPremium = row.partnerIsPremium,
-                        ),
-                    )
-                },
-                onNewMessage = { backStack.add(NewMessageRoute) },
-            )
-        }
         entry<NewMessageRoute> {
-            // "Pesan baru" overlays the conversation list. A pick pops it THEN pushes the thread, so back from the
+            // "Pesan baru" overlays the shell's Pesan section. A pick pops it THEN pushes the thread, so back from the
             // thread returns to the list (the share picker's idiom below). Both act only while this entry is on top: a
-            // pick answered after a back (the VM outlives the pop during the exit transition) must not pop the list.
+            // pick answered after a back (the VM outlives the pop during the exit transition) must not pop the shell.
             NewMessageScreen(
                 onBack = { if (backStack.lastOrNull() == NewMessageRoute) backStack.removeLastOrNull() },
                 onOpenThread = { target ->
@@ -456,7 +436,7 @@ fun appEntryProvider(
             )
         }
         entry<ChatThreadRoute> { route ->
-            // The thread overlays the list (appended ATOP ConversationListRoute); back pops to the list.
+            // The thread overlays whatever opened it (the Pesan section, a profile, a notification); back pops to it.
             ChatThreadScreen(
                 route = route,
                 onBack = { backStack.removeLastOrNull() },

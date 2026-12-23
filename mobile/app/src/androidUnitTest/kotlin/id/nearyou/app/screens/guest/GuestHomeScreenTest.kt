@@ -9,12 +9,17 @@ import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -40,7 +45,9 @@ import id.nearyou.app.appeal.AppealSession
 import id.nearyou.app.auth.AuthFlow
 import id.nearyou.app.auth.FakeAuthFlow
 import id.nearyou.app.chat.ChatFlow
+import id.nearyou.app.chat.ConversationsFlow
 import id.nearyou.app.chat.FakeChatFlow
+import id.nearyou.app.chat.FakeConversationsFlow
 import id.nearyou.app.data.guest.FakeGuestFeedFlow
 import id.nearyou.app.data.guest.GuestFeedFlow
 import id.nearyou.app.data.guest.GuestFeedOutcome
@@ -56,6 +63,12 @@ import id.nearyou.app.screens.routing.PendingReturnDestination
 import id.nearyou.app.screens.routing.PendingSignupIdentity
 import id.nearyou.app.screens.routing.SignInRoute
 import id.nearyou.app.screens.routing.TestNavHost
+import id.nearyou.app.screens.shell.SHELL_NAV_CHAT_TAG
+import id.nearyou.app.screens.shell.SHELL_NAV_HOME_TAG
+import id.nearyou.app.screens.shell.SHELL_NAV_NOTIFICATIONS_TAG
+import id.nearyou.app.screens.shell.SHELL_NAV_PROFILE_TAG
+import id.nearyou.app.screens.shell.SHELL_SEARCH_ACTION_TAG
+import id.nearyou.app.screens.shell.SHELL_TOP_APP_BAR_TAG
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.ui.components.POST_CARD_IDENTITY_TAG
 import id.nearyou.app.ui.components.POST_CARD_KEBAB_TAG
@@ -115,6 +128,8 @@ class GuestHomeScreenTest {
                     single<NotificationsFlow> { FakeNotificationsFlow().also { resolved += "notifications" } }
                     single<AdFeedController> { fakeAdFeedController(enabled = true).also { resolved += "ads" } }
                     single<ChatFlow> { FakeChatFlow().also { resolved += "chat" } }
+                    // The signed-in shell reads the Pesan count through this; a guest never resolves it.
+                    single<ConversationsFlow> { FakeConversationsFlow().also { resolved += "conversations" } }
                     single<LocationPermissionController> {
                         FakeLocationPermissionController().also { resolved += "location permission" }
                     }
@@ -181,6 +196,28 @@ class GuestHomeScreenTest {
             assertEquals(emptyList(), resolved, "a guest starts no push, notification, ad, chat or permission work")
         }
 
+    // chat-bottom-nav-section: the guest bar has the four signed-in sections and no badge; the top bar keeps search only.
+    @Test
+    fun bottomBar_holdsFourSectionsWithoutBadges_andTheTopBarOffersSearchOnly() =
+        onGuestHome {
+            val items =
+                listOf(
+                    SHELL_NAV_HOME_TAG to "Beranda",
+                    SHELL_NAV_NOTIFICATIONS_TAG to "Notifikasi",
+                    SHELL_NAV_CHAT_TAG to "Pesan",
+                    SHELL_NAV_PROFILE_TAG to "Profil",
+                )
+            items.forEach { (tag, label) -> onNodeWithTag(tag).assert(hasText(label)) }
+            val xs = items.map { (tag) -> onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.x }
+            assertEquals(xs.sorted(), xs, "Beranda, Notifikasi, Pesan, Profil")
+            // No badge text on any item: it would be the item's state description (the merged node screen readers read).
+            items.forEach { (tag) ->
+                assertEquals(null, onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription), tag)
+            }
+            onNode(hasTestTag(SHELL_SEARCH_ACTION_TAG) and hasAnyAncestor(hasTestTag(SHELL_TOP_APP_BAR_TAG))).assertExists()
+            onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag(SHELL_TOP_APP_BAR_TAG))).assertCountEquals(1)
+        }
+
     @Test
     fun cardsOfferNoKebabOrSend() =
         onGuestHome {
@@ -203,7 +240,7 @@ class GuestHomeScreenTest {
                     "Masuk untuk melihat profil" to
                         { onAllNodesWithTag(POST_CARD_IDENTITY_TAG, useUnmergedTree = true).onFirst() },
                     TITLE_CREATE_POST to { onNodeWithContentDescription("Posting") },
-                    "Masuk untuk mengirim pesan" to { onNodeWithContentDescription("Pesan") },
+                    "Masuk untuk mengirim pesan" to { onNodeWithTag(SHELL_NAV_CHAT_TAG) },
                     "Masuk untuk mencari" to { onNodeWithContentDescription("Cari") },
                     "Masuk untuk melihat notifikasi" to { onNodeWithText("Notifikasi") },
                     "Masuk untuk membuka profil kamu" to { onNodeWithText("Profil") },

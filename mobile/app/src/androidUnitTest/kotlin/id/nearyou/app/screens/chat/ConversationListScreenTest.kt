@@ -12,7 +12,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -66,9 +68,12 @@ import id.nearyou.app.notifications.NotificationPromptOneShot
 import id.nearyou.app.post.FakePostEditFlow
 import id.nearyou.app.post.PostEditFlow
 import id.nearyou.app.screens.routing.ChatThreadRoute
-import id.nearyou.app.screens.routing.ConversationListRoute
+import id.nearyou.app.screens.routing.HomeRoute
 import id.nearyou.app.screens.routing.NewMessageRoute
 import id.nearyou.app.screens.routing.TestNavHost
+import id.nearyou.app.screens.shell.SHELL_NAV_CHAT_TAG
+import id.nearyou.app.screens.shell.ShellTestFakes
+import id.nearyou.app.screens.timeline.NEARBY_TIMELINE_LIST_TAG
 import id.nearyou.app.screens.username.FakeSelfUserIdProvider
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.ui.components.LOAD_MORE_RETRY_TAG
@@ -149,14 +154,19 @@ private fun unreadDescription(count: Int) = "$count pesan belum dibaca"
 class ConversationListScreenTest {
     private lateinit var fake: FakeConversationsFlow
 
+    // The hosted tests reach the list as the Pesan section under HomeRoute, so every test also binds the shell's fakes.
+    private lateinit var shell: ShellTestFakes
+
     private fun installKoin(
         outcome: ConversationListOutcome = ConversationListOutcome.Loaded(emptyList(), null),
         suspendForever: Boolean = false,
     ) {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
         fake = FakeConversationsFlow(outcome = outcome, suspendForever = suspendForever)
+        shell = ShellTestFakes(conversations = fake)
         startKoin {
             modules(
+                shell.module,
                 module {
                     single<ConversationsFlow> { fake }
                     // The host test lands on the chat thread after a row tap.
@@ -187,7 +197,7 @@ class ConversationListScreenTest {
     fun contentState_rendersRows_andTitle() {
         installKoin(ConversationListOutcome.Loaded(listOf(item("c1")), null))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText(TITLE).assertExists()
             onNodeWithText("Dewi Lestari").assertExists()
@@ -198,7 +208,7 @@ class ConversationListScreenTest {
     fun emptyState_rendersEmptyCopy() {
         installKoin(ConversationListOutcome.Loaded(emptyList(), null))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(EMPTY).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText(EMPTY).assertExists()
         }
@@ -208,7 +218,7 @@ class ConversationListScreenTest {
     fun errorState_showsNetworkCopyAndRetry_andRetryReInvokes() {
         installKoin(ConversationListOutcome.NetworkError)
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(ERROR_NETWORK).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText(RETRY).assertExists()
             assertEquals(1, fake.loadInvocationCount)
@@ -221,7 +231,7 @@ class ConversationListScreenTest {
     fun sessionExpired_rendersRedirectNotice_noRetry() {
         installKoin(ConversationListOutcome.SessionExpired)
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(SESSION_REDIRECT).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText(RETRY).assertDoesNotExist()
         }
@@ -232,7 +242,7 @@ class ConversationListScreenTest {
         installKoin(ConversationListOutcome.Loaded(listOf(item("c1")), null))
         var tapped: ConversationRow? = null
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = { tapped = it }) } } }
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = { tapped = it }) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
             // No partner UUID anywhere in the rendered tree.
             onNodeWithText(PARTNER_UUID, substring = true).assertDoesNotExist()
@@ -246,16 +256,31 @@ class ConversationListScreenTest {
 
     // Under the REAL appEntryProvider a row tap pushes the thread with the row's display identity AND its Premium flag
     // (the thread header badge, #286).
+    // chat-bottom-nav-section: the list is the Pesan section of the HomeRoute shell; the thread pushes over the shell, and
+    // popping it returns to Pesan (still selected). The push over the shell re-reads only the chat count.
     @Test
     fun rowTap_underHost_pushesTheThreadRouteWithThePartnerPremiumFlag() {
         installKoin(ConversationListOutcome.Loaded(listOf(item("c1", isPremium = true)), null))
         lateinit var backStack: NavBackStack<NavKey>
         runComposeUiTest {
-            setContent { KoinContext { TestNavHost(ConversationListRoute, onBackStack = { backStack = it }) } }
+            setContent { KoinContext { TestNavHost(HomeRoute, onBackStack = { backStack = it }) } }
+            onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            val chatReads = fake.unreadCountCalls
+            val notificationReads = shell.notifications.unreadCountInvocationCount
             onNodeWithTag(CONVERSATION_ROW_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { backStack.last() is ChatThreadRoute }
-            assertEquals(ChatThreadRoute("c1", "dewi.kuliner", "Dewi Lestari", partnerIsPremium = true), backStack.last())
+            assertEquals(
+                listOf<NavKey>(HomeRoute, ChatThreadRoute("c1", "dewi.kuliner", "Dewi Lestari", partnerIsPremium = true)),
+                backStack.toList(),
+            )
+            waitForIdle()
+            assertEquals(chatReads + 1, fake.unreadCountCalls, "the push over the shell re-read the chat count")
+            assertEquals(notificationReads, shell.notifications.unreadCountInvocationCount, "and not the notification count")
+
+            runOnIdle { backStack.removeLastOrNull() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertDoesNotExist()
         }
     }
 
@@ -265,7 +290,7 @@ class ConversationListScreenTest {
         // or Premium badge beside it.
         installKoin(ConversationListOutcome.Loaded(listOf(item("c1", displayName = "", isPremium = true)), null))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText(DELETED).assertExists()
             onNodeWithText("@dewi.kuliner").assertDoesNotExist()
@@ -284,7 +309,7 @@ class ConversationListScreenTest {
             ),
         )
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText(DELETED).assertExists()
             onNodeWithText("@akun_dihapus").assertDoesNotExist()
@@ -319,7 +344,7 @@ class ConversationListScreenTest {
             ),
         )
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}, clock = clock) } } }
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}, clock = clock) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().size == 4 }
             val weekday =
                 listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")[
@@ -348,7 +373,7 @@ class ConversationListScreenTest {
             ),
         )
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().size == 2 }
             onNodeWithText("@dewi.kuliner").assertExists()
             onNodeWithText("@raka.jkt").assertExists()
@@ -356,19 +381,18 @@ class ConversationListScreenTest {
         }
     }
 
-    // Frame 2 (#286): the top bar leads with a back ARROW (described "Kembali"), not a "Tutup" text button.
+    // chat-bottom-nav-section: a section body has no back arrow (nor the older "Tutup"), and its header is the title only.
     @Test
-    fun backArrow_invokesOnBack() {
+    fun sectionBody_hasNoBackNode_andATitleOnlyHeader() {
         installKoin(ConversationListOutcome.Loaded(listOf(item("c1")), null))
-        var backCount = 0
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = { backCount++ }, onOpenThread = {}) } } }
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithTag(CONVERSATION_LIST_BACK_TAG).assertContentDescriptionEquals(CTA_BACK)
-            onNodeWithText(CTA_CLOSE).assertDoesNotExist()
-            onNodeWithTag(CONVERSATION_LIST_BACK_TAG).performClick()
-            waitForIdle()
-            assertEquals(1, backCount)
+            onAllNodesWithContentDescription(CTA_BACK).assertCountEquals(0)
+            onAllNodesWithText(CTA_CLOSE).assertCountEquals(0)
+            onNode(hasText(TITLE) and hasAnyAncestor(hasTestTag(CONVERSATION_LIST_HEADER_TAG))).assertExists()
+            onAllNodes(hasAnyAncestor(hasTestTag(CONVERSATION_LIST_HEADER_TAG)) and hasClickAction()).assertCountEquals(0)
+            onNodeWithTag(CONVERSATION_LIST_HEADER_TAG).assertHasNoClickAction()
         }
     }
 
@@ -385,7 +409,7 @@ class ConversationListScreenTest {
                     NearYouTheme {
                         primary = MaterialTheme.colorScheme.primary
                         strong = MaterialTheme.colorScheme.onSurface
-                        ConversationListScreen(onBack = {}, onOpenThread = {})
+                        ConversationListScreen(onOpenThread = {})
                     }
                 }
             }
@@ -401,6 +425,22 @@ class ConversationListScreenTest {
         }
     }
 
+    // The row is one spoken element, and VoiceOver gets only its first five text parts, so the decorative initials must
+    // not be one of them. Read on the merged row, the node a screen reader gets.
+    @Test
+    fun unreadPremiumRow_speaksBothDescriptions_andNotTheInitials() {
+        installKoin(ConversationListOutcome.Loaded(listOf(item("c1", lastMessage = last(), isPremium = true, unread = 3)), null))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            val row = onNodeWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNode().config
+            assertEquals(listOf(PREMIUM_BADGE, unreadDescription(3)), row[SemanticsProperties.ContentDescription])
+            val texts = row[SemanticsProperties.Text].map { it.text }
+            assertTrue("Dewi Lestari" in texts && "Halo" in texts, "$texts")
+            assertTrue("DL" !in texts, "the avatar initials are decorative: $texts")
+        }
+    }
+
     @Test
     fun readRow_showsNoBadge_aMutedTime_andAMutedPreview() {
         installKoin(ConversationListOutcome.Loaded(listOf(item("c1", lastMessage = last(), unread = 0)), null))
@@ -410,7 +450,7 @@ class ConversationListScreenTest {
                 KoinContext {
                     NearYouTheme {
                         muted = MaterialTheme.colorScheme.onSurfaceVariant
-                        ConversationListScreen(onBack = {}, onOpenThread = {})
+                        ConversationListScreen(onOpenThread = {})
                     }
                 }
             }
@@ -429,7 +469,7 @@ class ConversationListScreenTest {
     fun countOver99_rendersTheOverflowLabel() {
         installKoin(ConversationListOutcome.Loaded(listOf(item("c1", unread = 100)), null))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNode(hasText("99+") and hasAnyAncestor(hasTestTag(CONVERSATION_ROW_UNREAD_TAG)), useUnmergedTree = true).assertExists()
             onNodeWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true)
@@ -441,7 +481,7 @@ class ConversationListScreenTest {
     fun countOf99_stillRendersTheExactCount() {
         installKoin(ConversationListOutcome.Loaded(listOf(item("c1", unread = 99)), null))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNode(hasText("99") and hasAnyAncestor(hasTestTag(CONVERSATION_ROW_UNREAD_TAG)), useUnmergedTree = true).assertExists()
             onNodeWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true).assertContentDescriptionEquals(unreadDescription(99))
@@ -458,7 +498,7 @@ class ConversationListScreenTest {
         )
         var tapped: ConversationRow? = null
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = { tapped = it }) } } }
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = { tapped = it }) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().size == 2 }
             onAllNodesWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true).assertCountEquals(2)
             onNodeWithText("Dewi Lestari").performClick()
@@ -479,7 +519,7 @@ class ConversationListScreenTest {
         runComposeUiTest {
             setContent {
                 CompositionLocalProvider(LocalLifecycleOwner provides owner) {
-                    KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } }
+                    KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } }
                 }
             }
             owner.registry.currentState = Lifecycle.State.RESUMED
@@ -519,7 +559,7 @@ class ConversationListScreenTest {
             // Tall enough for the five rows: a LazyColumn composes only what fits.
             setContent {
                 KoinContext {
-                    NearYouTheme { Box(Modifier.requiredHeight(900.dp)) { ConversationListScreen(onBack = {}, onOpenThread = {}) } }
+                    NearYouTheme { Box(Modifier.requiredHeight(900.dp)) { ConversationListScreen(onOpenThread = {}) } }
                 }
             }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().size == 5 }
@@ -534,7 +574,7 @@ class ConversationListScreenTest {
     fun rowWithoutAMessage_showsTheHandle_andNoTime() {
         installKoin(ConversationListOutcome.Loaded(listOf(item("c1", lastMessage = null)), null))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText("@dewi.kuliner", useUnmergedTree = true).assertExists()
             onNodeWithTag(CONVERSATION_ROW_TIME_TAG, useUnmergedTree = true).assertDoesNotExist()
@@ -546,7 +586,7 @@ class ConversationListScreenTest {
         val masked = item("c1", displayName = DELETED, username = "akun_dihapus", lastMessage = last("Oke", isOwn = true))
         installKoin(ConversationListOutcome.Loaded(listOf(masked), null))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText("Kamu: Oke", useUnmergedTree = true).assertExists()
             onNodeWithText("@akun_dihapus", useUnmergedTree = true).assertDoesNotExist()
@@ -564,7 +604,7 @@ class ConversationListScreenTest {
             }
         }
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().size == 2 }
             onNodeWithText("Cari percakapan", useUnmergedTree = true).assertExists()
 
@@ -595,7 +635,7 @@ class ConversationListScreenTest {
             if (cursor == null) ConversationListOutcome.Loaded(listOf(item("c1")), "page-2") else answer
         }
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(LOAD_MORE_RETRY_TAG).fetchSemanticsNodes().isNotEmpty() }
             onAllNodesWithTag(CONVERSATION_ROW_TAG).assertCountEquals(1)
             answer = ConversationListOutcome.Loaded(listOf(item("c2", displayName = "Raka Pratama")), null)
@@ -615,7 +655,7 @@ class ConversationListScreenTest {
         runComposeUiTest {
             setContent {
                 CompositionLocalProvider(LocalLifecycleOwner provides owner) {
-                    KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } }
+                    KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } }
                 }
             }
             owner.registry.currentState = Lifecycle.State.RESUMED
@@ -642,7 +682,7 @@ class ConversationListScreenTest {
     fun lastRow_endsAboveTheNewMessageButton() {
         installKoin(ConversationListOutcome.Loaded((1..20).map { item("c$it", displayName = "Orang $it") }, null))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(CONVERSATION_LIST_TAG).performScrollToIndex(20) // the footer, the last item
             waitForIdle()
@@ -657,12 +697,13 @@ class ConversationListScreenTest {
         installKoin(ConversationListOutcome.Loaded(listOf(item("c1")), null))
         lateinit var backStack: NavBackStack<NavKey>
         runComposeUiTest {
-            setContent { KoinContext { TestNavHost(ConversationListRoute, onBackStack = { backStack = it }) } }
+            setContent { KoinContext { TestNavHost(HomeRoute, onBackStack = { backStack = it }) } }
+            onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithContentDescription(NEW_MESSAGE).assertExists()
             onNodeWithTag(CONVERSATION_LIST_NEW_MESSAGE_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { backStack.last() == NewMessageRoute }
-            assertEquals(listOf<NavKey>(ConversationListRoute, NewMessageRoute), backStack.toList())
+            assertEquals(listOf<NavKey>(HomeRoute, NewMessageRoute), backStack.toList())
         }
     }
 
@@ -670,7 +711,7 @@ class ConversationListScreenTest {
     fun initialLoad_showsExactlyOneLoadingIndicator() {
         installKoin(suspendForever = true)
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
             // Exactly one loading list/skeleton is mounted (no double indicator).
             assertEquals(1, onAllNodesWithTag(CONVERSATION_LIST_TAG).fetchSemanticsNodes().size)

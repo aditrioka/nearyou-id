@@ -337,6 +337,40 @@ class ChatUnreadRouteTest : StringSpec({
             token?.let { header(HttpHeaders.Authorization, "Bearer $it") }
         }
 
+    suspend fun ApplicationTestBuilder.countResponse(token: String?): HttpResponse =
+        client.get("/api/v1/conversations/unread-count") { token?.let { header(HttpHeaders.Authorization, "Bearer $it") } }
+
+    suspend fun ApplicationTestBuilder.unreadConversations(token: String): Int {
+        val resp = countResponse(token)
+        resp.status shouldBe HttpStatusCode.OK
+        return Json.parseToJsonElement(resp.bodyAsText()).jsonObject["count"]!!.jsonPrimitive.int
+    }
+
+    // Every list row with unread_count > 0, following the cursor two rows at a time so the walk spans pages.
+    suspend fun ApplicationTestBuilder.listRowsWithUnread(token: String): Int {
+        var cursor: String? = null
+        var rows = 0
+        do {
+            val body =
+                client.get("/api/v1/conversations?limit=2" + (cursor?.let { "&cursor=$it" } ?: "")) {
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                }.bodyAsText()
+            val json = Json.parseToJsonElement(body).jsonObject
+            rows += json["conversations"]!!.jsonArray.count { it.jsonObject["unread_count"]!!.jsonPrimitive.int > 0 }
+            cursor = json["next_cursor"]?.jsonPrimitive?.content
+        } while (cursor != null)
+        return rows
+    }
+
+    fun softDelete(userId: UUID) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("UPDATE users SET deleted_at = NOW() WHERE id = ?").use { ps ->
+                ps.setObject(1, userId)
+                ps.executeUpdate()
+            }
+        }
+    }
+
     // ---- § Conversation unread count -------------------------------------------------
 
     "partner messages after last_read_at are counted" {
@@ -557,6 +591,186 @@ class ChatUnreadRouteTest : StringSpec({
             }
         } finally {
             cleanup(a, b)
+        }
+    }
+
+    // ---- § GET /api/v1/conversations/unread-count (chat-bottom-nav-section) --------------
+
+    "the unread-conversation count rejects an unauthenticated call with 401" {
+        withChat {
+            val resp = countResponse(null)
+            resp.status shouldBe HttpStatusCode.Unauthorized
+            Json.parseToJsonElement(resp.bodyAsText()).jsonObject["error"]!!.jsonObject["code"]!!.jsonPrimitive.content shouldBe
+                "token_revoked"
+        }
+    }
+
+    "the unread-conversation count skips a conversation the list does not show" {
+        val (a, tokA) = seedUser()
+        val (b, _) = seedUser()
+        try {
+            // No send path leaves a message without moving last_message_at; this state stands in for one that did. The
+            // list shows a conversation with no last message only to its creator (b), so a's count skips it too.
+            val c = conv(b, a)
+            seedMessage(c, b)
+            dataSource.connection.use { conn ->
+                conn.prepareStatement("UPDATE conversations SET last_message_at = NULL WHERE id = ?").use { ps ->
+                    ps.setObject(1, c)
+                    ps.executeUpdate()
+                }
+            }
+            withChat {
+                listRowsWithUnread(tokA) shouldBe 0
+                unreadConversations(tokA) shouldBe 0
+            }
+        } finally {
+            cleanup(a, b)
+        }
+    }
+
+    "the unread-conversation count counts conversations, not messages" {
+        val (a, tokA) = seedUser()
+        val (b, _) = seedUser()
+        val (c, _) = seedUser()
+        val (d, _) = seedUser()
+        try {
+            seedMessages(conv(a, b), b, 2)
+            seedMessages(conv(a, c), c, 1)
+            val read = conv(a, d)
+            seedMessage(read, d, createdAt = Instant.now().minusSeconds(60))
+            setLastReadAt(read, a, Instant.now())
+            withChat { unreadConversations(tokA) shouldBe 2 }
+        } finally {
+            cleanup(a, b, c, d)
+        }
+    }
+
+    "nothing unread returns 200 with a zero count" {
+        val (a, tokA) = seedUser()
+        val (b, tokB) = seedUser()
+        val (c, _) = seedUser()
+        try {
+            val x = conv(b, c)
+            seedMessage(x, c, createdAt = Instant.now().minusSeconds(60))
+            setLastReadAt(x, b, Instant.now())
+            withChat {
+                unreadConversations(tokA) shouldBe 0 // no conversations at all
+                unreadConversations(tokB) shouldBe 0 // every conversation read
+            }
+        } finally {
+            cleanup(a, b, c)
+        }
+    }
+
+    "blocked and shadow-banned partners do not count" {
+        val (a, tokA) = seedUser()
+        val (b, _) = seedUser()
+        val (c, _) = seedUser()
+        val (d, _) = seedUser(shadowBanned = true)
+        try {
+            seedMessages(conv(a, b), b, 2)
+            seedMessages(conv(a, c), c, 2)
+            seedMessages(conv(a, d), d, 2)
+            seedBlock(a, b)
+            seedBlock(c, a)
+            withChat { unreadConversations(tokA) shouldBe 0 }
+        } finally {
+            cleanup(a, b, c, d)
+        }
+    }
+
+    "redacted partner messages and the caller's own messages do not count" {
+        val (a, tokA) = seedUser()
+        val (b, _) = seedUser()
+        try {
+            val x = conv(a, b)
+            redact(seedMessage(x, b))
+            seedMessage(x, a)
+            withChat { unreadConversations(tokA) shouldBe 0 }
+        } finally {
+            cleanup(a, b)
+        }
+    }
+
+    "a conversation either person left does not count" {
+        val (a, tokA) = seedUser()
+        val (b, _) = seedUser()
+        val (c, _) = seedUser()
+        try {
+            val callerLeft = conv(a, b)
+            seedMessages(callerLeft, b, 2)
+            setLeft(callerLeft, a)
+            val partnerLeft = conv(a, c)
+            seedMessages(partnerLeft, c, 2)
+            setLeft(partnerLeft, c)
+            withChat { unreadConversations(tokA) shouldBe 0 }
+        } finally {
+            cleanup(a, b, c)
+        }
+    }
+
+    "the unread-conversation count agrees with the list's rows across pages" {
+        val (a, tokA) = seedUser()
+        val unreadPartners = List(3) { seedUser().first }
+        val (read, _) = seedUser()
+        val (blocked, _) = seedUser()
+        val (banned, _) = seedUser(shadowBanned = true)
+        val (deleted, _) = seedUser()
+        try {
+            unreadPartners.forEach { seedMessages(conv(a, it), it, 2) }
+            val readConv = conv(a, read)
+            seedMessage(readConv, read, createdAt = Instant.now().minusSeconds(60))
+            setLastReadAt(readConv, a, Instant.now())
+            seedMessages(conv(a, blocked), blocked, 2)
+            seedBlock(blocked, a)
+            seedMessages(conv(a, banned), banned, 2)
+            // A soft-deleted partner is masked in the list but keeps its unread count, so it counts here too.
+            seedMessages(conv(a, deleted), deleted, 2)
+            softDelete(deleted)
+            withChat {
+                val listed = listRowsWithUnread(tokA)
+                listed shouldBe 4
+                unreadConversations(tokA) shouldBe listed
+            }
+        } finally {
+            cleanup(a, *unreadPartners.toTypedArray(), read, blocked, banned, deleted)
+        }
+    }
+
+    "the unread-conversation count is capped at 100" {
+        val (a, tokA) = seedUser()
+        val partners = List(UNREAD_COUNT_CAP + 1) { seedUser().first }
+        try {
+            partners.forEach { seedMessage(conv(a, it), it) }
+            withChat { unreadConversations(tokA) shouldBe UNREAD_COUNT_CAP }
+        } finally {
+            cleanup(a, *partners.toTypedArray())
+        }
+    }
+
+    "the literal unread-count path is not read as a conversation id" {
+        val (a, tokA) = seedUser()
+        try {
+            withChat {
+                val resp = countResponse(tokA)
+                resp.status shouldBe HttpStatusCode.OK
+                Json.parseToJsonElement(resp.bodyAsText()).jsonObject.keys shouldBe setOf("count")
+            }
+        } finally {
+            cleanup(a)
+        }
+    }
+
+    "301 unread-count calls in a row are never throttled" {
+        val (a, tokA) = seedUser()
+        try {
+            withChat {
+                repeat(301) { i ->
+                    withClue("call ${i + 1}") { countResponse(tokA).status shouldBe HttpStatusCode.OK }
+                }
+            }
+        } finally {
+            cleanup(a)
         }
     }
 

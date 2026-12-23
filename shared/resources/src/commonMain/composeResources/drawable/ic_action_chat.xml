@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Material Symbols "chat_bubble_outline" — the Home app-bar "Pesan" action glyph (mobile-chat-screen
-  task 10.1; resolves the design Open Question "MailOutline vs ChatBubbleOutline" → chat bubble, the
-  clearer "messages" affordance). Source: Google Material Symbols / Material Icons (Apache-2.0).
+  Material Symbols "chat_bubble_outline" — the unselected Pesan bottom-nav glyph (chat-bottom-nav-section;
+  ic_chat_bubble is the selected one). It was the Home app-bar "Pesan" action until Pesan became a section.
+  Source: Google Material Symbols / Material Icons (Apache-2.0).
   fillColor placeholder — `Icon` tints at render.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"

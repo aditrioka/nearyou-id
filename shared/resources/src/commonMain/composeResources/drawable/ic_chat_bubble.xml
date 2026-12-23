@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Material Symbols "chat_bubble" (filled) — the notification-row type icon (mobile-notifications-grouping-and-freshness,
-  mockup frame 4 .nicon). Source: Google Material Symbols / Material Icons (Apache-2.0).
+  mockup frame 4 .nicon) and the selected Pesan nav glyph (chat-bottom-nav-section; unselected = ic_action_chat).
+  Source: Google Material Symbols / Material Icons (Apache-2.0).
   fillColor placeholder — `Icon` tints at render.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"

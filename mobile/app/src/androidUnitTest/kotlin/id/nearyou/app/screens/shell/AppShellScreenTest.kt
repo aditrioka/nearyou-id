@@ -1,21 +1,42 @@
 package id.nearyou.app.screens.shell
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -23,7 +44,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import id.nearyou.app.auth.InMemoryTokenStore
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.auth.SessionInvalidator
+import id.nearyou.app.chat.ConversationDto
+import id.nearyou.app.chat.ConversationListItemDto
+import id.nearyou.app.chat.ConversationListOutcome
 import id.nearyou.app.chat.ConversationsApiClient
+import id.nearyou.app.chat.ConversationsFlow
+import id.nearyou.app.chat.FakeConversationsFlow
+import id.nearyou.app.chat.PartnerProfileDto
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
 import id.nearyou.app.data.like.FakeLikeFlow
@@ -39,6 +66,7 @@ import id.nearyou.app.location.LocationPermissionController
 import id.nearyou.app.location.LocationPermissionStatus
 import id.nearyou.app.network.HttpClientFactory
 import id.nearyou.app.notifications.FakeNotificationsFlow
+import id.nearyou.app.notifications.NotificationArrivalSignal
 import id.nearyou.app.notifications.NotificationsApiClient
 import id.nearyou.app.notifications.NotificationsFlow
 import id.nearyou.app.notifications.NotificationsOutcome
@@ -50,6 +78,9 @@ import id.nearyou.app.profile.ProfileApiClient
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
 import id.nearyou.app.push.fakeFcmTokenRegistrar
+import id.nearyou.app.screens.chat.CONVERSATION_LIST_HEADER_TAG
+import id.nearyou.app.screens.chat.CONVERSATION_LIST_NEW_MESSAGE_TAG
+import id.nearyou.app.screens.chat.CONVERSATION_ROW_TAG
 import id.nearyou.app.screens.profile.PROFILE_FOLLOWERS_TAG
 import id.nearyou.app.screens.profile.PROFILE_SETTINGS_TAG
 import id.nearyou.app.screens.timeline.FOLLOWING_TIMELINE_LIST_TAG
@@ -58,7 +89,6 @@ import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.timeline.FakeFollowingTimelineFlow
 import id.nearyou.app.timeline.FakeGlobalTimelineFlow
 import id.nearyou.app.timeline.FakeNearbyTimelineFlow
-import id.nearyou.app.timeline.FollowingTimelineFlow
 import id.nearyou.app.timeline.FollowingTimelineOutcome
 import id.nearyou.app.timeline.GlobalTimelineFlow
 import id.nearyou.app.timeline.GlobalTimelineOutcome
@@ -67,20 +97,25 @@ import id.nearyou.app.timeline.NearbyTimelineOutcome
 import id.nearyou.app.timeline.fakeFollowingPost
 import id.nearyou.app.timeline.fakeGlobalPost
 import id.nearyou.app.timeline.fakeNearbyPost
+import id.nearyou.app.ui.components.SEARCH_FIELD_TAG
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.plugin
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
+import org.koin.core.module.Module
 import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -91,6 +126,33 @@ import kotlin.test.assertTrue
 private const val SECTION_HOME = "Beranda" // section_home
 private const val SECTION_NOTIFICATIONS = "Notifikasi" // section_notifications
 private const val SECTION_PROFILE = "Profil" // section_profile
+private const val SECTION_CHAT = "Pesan" // section_chat
+private const val CHAT_LOADING = "Memuat percakapan…" // chat_list_loading
+
+/**
+ * A nav item's screen-reader badge text: its `stateDescription` in the merged tree, the node TalkBack and VoiceOver read.
+ * M3 clears the icon slot's semantics when the item has a label, so a description on the badge itself never reaches them.
+ */
+@OptIn(ExperimentalTestApi::class)
+private fun ComposeUiTest.navBadge(tag: String): String? =
+    onNodeWithTag(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
+
+private const val CHAT_OVERFLOW_A11Y = "Lebih dari 99 percakapan belum dibaca" // chat_nav_unread_overflow_a11y
+
+private fun chatA11y(count: Int) = "$count percakapan belum dibaca" // chat_nav_unread_a11y
+
+private fun chatItem(
+    id: String,
+    displayName: String = "Dewi Lestari",
+    username: String = "dewi.kuliner",
+    unread: Int = 0,
+    isPremium: Boolean = false,
+) = ConversationListItemDto(
+    conversation = ConversationDto(id = id, createdAt = "2026-06-01T10:00:00Z", lastMessageAt = "2026-06-02T11:00:00Z"),
+    partner = PartnerProfileDto(id = "partner-$id", username = username, displayName = displayName, isPremium = isPremium),
+    unreadCount = unread,
+)
+
 private const val TAB_FOLLOWING = "Mengikuti" // tab_following
 
 /** Fake self-id provider so the Profil section's live self [id.nearyou.app.screens.profile.ProfileScreen]
@@ -101,7 +163,7 @@ private class FakeSelfUserId(private val id: String? = "self-1") : SelfUserIdPro
 
 private const val FAB_POST = "Posting" // cta_post — the Home-section icon-only composer FAB contentDescription
 private const val NOTIF_COPY = "Seseorang menyukai postingan kamu" // notif_post_liked — proves the screen rendered
-private const val BADGE_CD = "Notifikasi belum dibaca" // notifications_badge contentDescription
+private const val BADGE_CD = "Notifikasi belum dibaca" // notifications_badge, the Notifikasi item's state description
 private const val NOTIF_EMPTY = "Belum ada notifikasi" // notifications_empty — the stale inbox STG-45 reloads
 private const val APP_NAME = "NearYouID" // app_name — the shell app-bar logo contentDescription
 private const val TAB_SEKITAR = "Sekitar" // tab_nearby — the Home section's default feed tab label
@@ -130,7 +192,7 @@ private fun wcagContrast(
 
 /**
  * Render + interaction coverage of the `AppShellScreen` section shell (mobile-home-shell-redesign tasks
- * 10.1 + the `mobile-home-tab-host` shell requirements): the three bottom-nav sections + section
+ * 10.1 + the `mobile-home-tab-host` shell requirements): the four bottom-nav sections + section
  * switching swapping the body, the icon-only composer FAB on the Home section only (asserted via its
  * `contentDescription`), the Profil placeholder, the Notifikasi badge show-at-`count>0` / hide-at-`0`,
  * the Notifikasi section rendering `NotificationsScreen`, the no-re-fetch-on-section-switch invariant via
@@ -151,6 +213,7 @@ class AppShellScreenTest {
     private lateinit var followingFake: FakeFollowingTimelineFlow
     private lateinit var globalFake: FakeGlobalTimelineFlow
     private lateinit var notifFake: FakeNotificationsFlow
+    private lateinit var chatFake: FakeConversationsFlow
 
     private fun installKoin(
         nearbyOutcome: NearbyTimelineOutcome =
@@ -161,39 +224,24 @@ class AppShellScreenTest {
             GlobalTimelineOutcome.Loaded(listOf(fakeGlobalPost(content = "GLOBAL_POST")), null, null),
         notifOutcome: NotificationsOutcome = NotificationsOutcome.Loaded(listOf(fakeNotification(type = "post_liked")), null),
         unreadCount: Long? = 0L,
+        chats: FakeConversationsFlow = FakeConversationsFlow(),
+        extra: Module = module { },
     ) {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
-        nearbyFake = FakeNearbyTimelineFlow(nearbyOutcome)
-        followingFake = FakeFollowingTimelineFlow(followingOutcome)
-        globalFake = FakeGlobalTimelineFlow(globalOutcome)
-        notifFake = FakeNotificationsFlow(outcome = notifOutcome, unreadCountValue = unreadCount)
-        startKoin {
-            modules(
-                module {
-                    single<NearbyTimelineFlow> { nearbyFake }
-                    single<FollowingTimelineFlow> { followingFake }
-                    single<GlobalTimelineFlow> { globalFake }
-                    single<LikeFlow> { FakeLikeFlow() }
-                    single<ReportSubmitter> { FakeReportSubmitter() }
-                    single<BlockSubmitter> { FakeBlockSubmitter() }
-                    single<PostDeleteRepository> { FakePostDeleteBackend().repository }
-                    single<NotificationsFlow> { notifFake }
-                    // mobile-profile: the Profil section renders the live self ProfileScreen, which
-                    // injects ProfileFlow + SelfUserIdProvider. Faked here so the section renders the
-                    // self profile (isSelf = true → no follow/block/report actions).
-                    single<ProfileFlow> {
-                        FakeProfileFlow(profileOutcome = ProfileOutcome.Loaded(FakeProfileFlow.sampleProfile(isSelf = true)))
-                    }
-                    single<SelfUserIdProvider> { FakeSelfUserId() }
-                    // profile-post-tabs: the Profil section's Postingan list reads through this fake seam.
-                    single<ProfilePostsFlow> { FakeProfilePostsFlow() }
-                    single { fakeFcmTokenRegistrar() }
-                    single<LocationPermissionController> {
-                        FakeLocationPermissionController(current = LocationPermissionStatus.GRANTED)
-                    }
-                },
+        val fakes =
+            ShellTestFakes(
+                nearby = FakeNearbyTimelineFlow(nearbyOutcome),
+                following = FakeFollowingTimelineFlow(followingOutcome),
+                global = FakeGlobalTimelineFlow(globalOutcome),
+                notifications = FakeNotificationsFlow(outcome = notifOutcome, unreadCountValue = unreadCount),
+                conversations = chats,
             )
-        }
+        nearbyFake = fakes.nearby
+        followingFake = fakes.following
+        globalFake = fakes.global
+        notifFake = fakes.notifications
+        chatFake = fakes.conversations
+        startKoin { modules(fakes.module, extra) }
     }
 
     @AfterTest
@@ -201,18 +249,260 @@ class AppShellScreenTest {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
     }
 
+    // chat-bottom-nav-section: four sections in bar order, each with its Bahasa Indonesia label (stringResource reads: the
+    // literals here are byte-identical to strings.xml). The item icons are drawables (ShellAndTimelineSourceGuardTest); M3
+    // clears an icon's semantics when the item has a label, so the icon description is not in the tree to assert.
     @Test
-    fun shell_rendersThreeSections_andDefaultsToHome() {
+    fun shell_rendersFourSectionsInOrder_andDefaultsToHome() {
         installKoin()
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithText(SECTION_HOME).assertExists()
-            // SECTION_NOTIFICATIONS label may collide with a screen title; assert it appears at least once.
-            assertEquals(true, onAllNodesWithText(SECTION_NOTIFICATIONS).fetchSemanticsNodes().isNotEmpty())
-            onNodeWithText(SECTION_PROFILE).assertExists()
+            val items =
+                listOf(
+                    SHELL_NAV_HOME_TAG to SECTION_HOME,
+                    SHELL_NAV_NOTIFICATIONS_TAG to SECTION_NOTIFICATIONS,
+                    SHELL_NAV_CHAT_TAG to SECTION_CHAT,
+                    SHELL_NAV_PROFILE_TAG to SECTION_PROFILE,
+                )
+            items.forEach { (tag, label) -> onNodeWithTag(tag).assert(hasText(label)) }
+            val xs = items.map { (tag) -> onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.x }
+            assertEquals(xs.sorted(), xs, "the bar order is Beranda, Notifikasi, Pesan, Profil")
             // Default section = Home → its default feed (Nearby) renders (asserted via the feed list tag).
             onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertExists()
+        }
+    }
+
+    @Test
+    fun selectingPesan_rendersTheListWithoutAppBarOrComposer() {
+        installKoin(chats = FakeConversationsFlow(outcome = ConversationListOutcome.Loaded(listOf(chatItem("c1")), null)))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNode(hasText(SECTION_CHAT) and hasAnyAncestor(hasTestTag(CONVERSATION_LIST_HEADER_TAG))).assertExists()
+            onNodeWithTag(SEARCH_FIELD_TAG).assertExists()
+            onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertDoesNotExist()
+            // No shell app bar (no logo, no search), and the only floating button is the new-message one.
+            onNodeWithContentDescription(APP_NAME).assertDoesNotExist()
+            onNodeWithTag(SHELL_SEARCH_ACTION_TAG).assertDoesNotExist()
+            onNodeWithContentDescription(FAB_POST).assertDoesNotExist()
+            onNodeWithTag(CONVERSATION_LIST_NEW_MESSAGE_TAG).assertExists()
+        }
+    }
+
+    @Test
+    fun homeAppBar_onlyActionIsSearch() {
+        installKoin()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNode(hasTestTag(SHELL_SEARCH_ACTION_TAG) and hasAnyAncestor(hasTestTag(SHELL_TOP_APP_BAR_TAG))).assertExists()
+            onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag(SHELL_TOP_APP_BAR_TAG))).assertCountEquals(1)
+        }
+    }
+
+    private fun assertPesanBadge(
+        count: Int,
+        text: String?,
+        description: String?,
+    ) {
+        installKoin(chats = FakeConversationsFlow().apply { unreadCount = count })
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            // The screen-reader text lives on the item (the merged node TalkBack and VoiceOver read); the number is the
+            // badge's visible text inside the icon slot, whose semantics M3 clears, so it is found in the unmerged tree.
+            assertEquals(description, navBadge(SHELL_NAV_CHAT_TAG))
+            if (text != null) {
+                onNode(hasText(text) and hasAnyAncestor(hasTestTag(SHELL_NAV_CHAT_TAG)), useUnmergedTree = true).assertExists()
+            }
+        }
+    }
+
+    @Test
+    fun pesanBadge_readsTheCount() = assertPesanBadge(2, "2", chatA11y(2))
+
+    @Test
+    fun pesanBadge_reads99At99() = assertPesanBadge(99, "99", chatA11y(99))
+
+    @Test
+    fun pesanBadge_isAbsentAtZero() = assertPesanBadge(0, null, null)
+
+    @Test
+    fun pesanBadge_reads99PlusAbove99() = assertPesanBadge(100, "99+", CHAT_OVERFLOW_A11Y)
+
+    @Test
+    fun pesanBadge_staysWhilePesanIsSelected() {
+        installKoin(chats = FakeConversationsFlow().apply { unreadCount = 3 })
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_LIST_HEADER_TAG).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(chatA11y(3), navBadge(SHELL_NAV_CHAT_TAG))
+        }
+    }
+
+    @Test
+    fun pesanRowTapAndNewMessage_callTheHoistedPushes() {
+        installKoin(
+            chats = FakeConversationsFlow(outcome = ConversationListOutcome.Loaded(listOf(chatItem("c1", isPremium = true)), null)),
+        )
+        var opened: List<Any>? = null
+        var newMessages = 0
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        AppShellScreen(
+                            onOpenComposer = {},
+                            onOpenChatThread = { id, username, displayName, premium ->
+                                opened = listOf(id, username, displayName, premium)
+                            },
+                            onNewMessage = { newMessages++ },
+                        )
+                    }
+                }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(CONVERSATION_ROW_TAG).performClick()
+            waitForIdle()
+            assertEquals(listOf<Any>("c1", "dewi.kuliner", "Dewi Lestari", true), opened)
+            onNodeWithTag(CONVERSATION_LIST_NEW_MESSAGE_TAG).performClick()
+            waitForIdle()
+            assertEquals(1, newMessages)
+            // Nothing is pushed inside the shell: the list is still the body.
+            onNodeWithTag(CONVERSATION_LIST_HEADER_TAG).assertExists()
+        }
+    }
+
+    @Test
+    fun pesanSurvivesASectionSwitch_withoutSkeleton_andKeepsTheSearch() {
+        val rina = chatItem("c1", displayName = "Rina Kusuma", username = "rina_jkt")
+        val dewi = chatItem("c2")
+        val chats = FakeConversationsFlow()
+        chats.responder = { query, _ -> ConversationListOutcome.Loaded(if (query == "rina") listOf(rina) else listOf(rina, dewi), null) }
+        installKoin(chats = chats)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Dewi Lestari").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(SHELL_NAV_HOME_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            // The return's re-read is held: a kept ViewModel shows its rows meanwhile, a recreated one its skeleton.
+            val held = CompletableDeferred<Unit>()
+            chats.responder = { query, _ ->
+                held.await()
+                ConversationListOutcome.Loaded(if (query == "rina") listOf(rina) else listOf(rina, dewi), null)
+            }
+            onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
+            // waitForIdle runs the Robolectric main looper, where the re-read starts; a waitUntil poll would not.
+            waitForIdle()
+            assertEquals(2, chats.loadInvocationCount, "precondition: the return's re-read is in flight")
+            onNodeWithText(CHAT_LOADING).assertDoesNotExist()
+            onNodeWithText("Dewi Lestari").assertExists()
+            held.complete(Unit)
+            waitForIdle()
+            assertEquals(2, chats.loadInvocationCount, "the first load and the return's silent re-read")
+
+            onNodeWithTag(SEARCH_FIELD_TAG).performTextInput("rina")
+            onNodeWithTag(SEARCH_FIELD_TAG).performImeAction()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Dewi Lestari").fetchSemanticsNodes().isEmpty() }
+            onNodeWithTag(SHELL_NAV_HOME_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Rina Kusuma").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(SEARCH_FIELD_TAG).assert(hasText("rina"))
+            onNodeWithText("Dewi Lestari").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun leavingASection_reReadsOnlyItsOwnCount() {
+        installKoin()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            val chatReads = chatFake.unreadCountCalls
+            val notificationReads = notifFake.unreadCountInvocationCount
+
+            onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_LIST_HEADER_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(SHELL_NAV_PROFILE_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_FOLLOWERS_TAG).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(chatReads + 1, chatFake.unreadCountCalls, "leaving Pesan re-reads the chat count")
+            assertEquals(notificationReads, notifFake.unreadCountInvocationCount, "and not the notification count")
+
+            onNodeWithTag(SHELL_NAV_NOTIFICATIONS_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(NOTIF_COPY, substring = true).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(SHELL_NAV_HOME_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(notificationReads + 1, notifFake.unreadCountInvocationCount, "leaving Notifikasi re-reads its count")
+            assertEquals(chatReads + 1, chatFake.unreadCountCalls, "and not the chat count")
+        }
+    }
+
+    // chat-bottom-nav-section design D6: the shell forwards its Pesan count, so a rise re-reads the open list.
+    @Test
+    fun aChatCountRiseWhilePesanIsOpen_reReadsTheList() {
+        val signal = NotificationArrivalSignal()
+        val chats =
+            FakeConversationsFlow(outcome = ConversationListOutcome.Loaded(listOf(chatItem("c1", unread = 1)), null)).apply {
+                unreadCount = 1
+            }
+        installKoin(chats = chats, extra = module { single { signal } })
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Dewi Lestari").fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(1, chats.loadInvocationCount)
+
+            chats.outcome =
+                ConversationListOutcome.Loaded(
+                    listOf(chatItem("c2", displayName = "Rina Kusuma", username = "rina_jkt", unread = 1), chatItem("c1", unread = 1)),
+                    null,
+                )
+            chats.unreadCount = 2
+            signal.onPushReceived()
+
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Rina Kusuma").fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(2, chats.loadInvocationCount, "one silent re-read")
+            onNodeWithText(CHAT_LOADING).assertDoesNotExist()
+        }
+    }
+
+    // The twin of aBadgeLitWhileAway_reloadsTheNotifikasiListOnEntry: the entry's resume re-read and the count report
+    // race, and the list is read exactly once more.
+    @Test
+    fun aChatCountRisenWhileAway_reReadsOnceOnEnteringPesan() {
+        val signal = NotificationArrivalSignal()
+        val chats = FakeConversationsFlow(outcome = ConversationListOutcome.Loaded(emptyList(), null)).apply { unreadCount = 0 }
+        installKoin(chats = chats, extra = module { single { signal } })
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_LIST_HEADER_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(SHELL_NAV_HOME_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+
+            chats.outcome = ConversationListOutcome.Loaded(listOf(chatItem("c1", unread = 1)), null)
+            chats.unreadCount = 1
+            signal.onPushReceived()
+            waitUntil(timeoutMillis = 5_000) {
+                navBadge(SHELL_NAV_CHAT_TAG) == chatA11y(1)
+            }
+
+            onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Dewi Lestari").fetchSemanticsNodes().isNotEmpty() }
+            waitForIdle()
+            assertEquals(2, chats.loadInvocationCount, "the first load and exactly one read on entry")
         }
     }
 
@@ -322,15 +612,86 @@ class AppShellScreenTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
             waitUntil(timeoutMillis = 5_000) {
-                onAllNodesWithContentDescription(BADGE_CD, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                navBadge(SHELL_NAV_NOTIFICATIONS_TAG) == BADGE_CD
             }
             assertEquals(
-                1,
-                onAllNodesWithContentDescription(BADGE_CD, useUnmergedTree = true).fetchSemanticsNodes().size,
+                BADGE_CD,
+                navBadge(SHELL_NAV_NOTIFICATIONS_TAG),
                 "the unread badge is shown when count > 0",
             )
         }
     }
+
+    // chat-bottom-nav-section: four labels stay on one line at every font size, at one shared size. Native graphics, since
+    // Robolectric's default text has no real widths.
+    private fun assertNavLabels(
+        barWidth: Dp,
+        fontScale: Float,
+        check: (labels: List<TextLayoutResult>, sizes: List<Float>) -> Unit,
+    ) = runComposeUiTest {
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                NearYouTheme { Box(Modifier.width(barWidth)) { SectionBar(selected = Section.Home, onSelect = {}) } }
+            }
+        }
+        val names = listOf(SECTION_HOME, SECTION_NOTIFICATIONS, SECTION_CHAT, SECTION_PROFILE)
+        val layouts =
+            names.map { name ->
+                val results = mutableListOf<TextLayoutResult>()
+                val label = onNode(hasText(name), useUnmergedTree = true).fetchSemanticsNode()
+                label.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+                results.first()
+            }
+        assertEquals(names, layouts.map { it.layoutInput.text.text }, "each item draws its own label")
+        layouts.forEach { assertEquals(1, it.lineCount, it.layoutInput.text.text) }
+        // The semantics layout reports the style before auto-size, so the size is found by measuring: the quarter-sp steps at
+        // which every whole label is exactly as wide as it was drawn. More than one can match, since glyph widths round.
+        val whole = layouts.filterNot { it.isLineEllipsized(0) }
+        val sizes =
+            generateSequence(12f) { it - 0.25f }.takeWhile { it >= 6f }
+                .filter { size -> whole.all { abs(it.lineWidth() - it.lineWidthAt(size)) < 0.01f } }.toList()
+        assertTrue(whole.isNotEmpty() && sizes.isNotEmpty(), "one size for all four: ${whole.map { it.lineWidth() }}")
+        check(layouts, sizes)
+    }
+
+    private fun TextLayoutResult.lineWidthAt(size: Float): Float =
+        with(layoutInput) {
+            TextMeasurer(fontFamilyResolver, density, layoutDirection).measure(text, style.copy(fontSize = size.sp)).lineWidth()
+        }
+
+    private fun TextLayoutResult.lineWidth(): Float = getLineRight(0) - getLineLeft(0)
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun navLabels_keepTheirSizeAtTheNormalFontScale() =
+        assertNavLabels(barWidth = 320.dp, fontScale = 1f) { labels, sizes ->
+            assertTrue(12f in sizes, "$sizes")
+            assertTrue(labels.none { it.isLineEllipsized(0) })
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun navLabels_belowTheNormalFontScale_followTheSetting() =
+        assertNavLabels(barWidth = 320.dp, fontScale = 0.85f) { labels, sizes ->
+            assertTrue(12f in sizes, "the lower limit must not lift the labels back to their normal size: $sizes")
+            assertTrue(labels.none { it.isLineEllipsized(0) })
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun navLabels_atTheLargestFontScale_shrinkToOneSharedSizeAboveTheNormalOne() =
+        assertNavLabels(barWidth = 360.dp, fontScale = 2f) { labels, sizes ->
+            assertTrue(sizes.all { it > 6f && it < 12f }, "12sp would wrap, 6sp is the unscaled size at 2.0: $sizes")
+            assertTrue(labels.none { it.isLineEllipsized(0) }, "every word is whole")
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun navLabels_neverGoBelowTheNormalSize_andOnlyThenEndInAnEllipsis() =
+        assertNavLabels(barWidth = 200.dp, fontScale = 2f) { labels, sizes ->
+            assertTrue(6f in sizes, "12sp at 2.0, back at its unscaled size: $sizes")
+            assertTrue(labels[1].isLineEllipsized(0), "Notifikasi does not fit 44dp even there")
+        }
 
     @Test
     fun badge_hiddenWhenUnreadCountZero() {
@@ -339,8 +700,8 @@ class AppShellScreenTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
             assertEquals(
-                0,
-                onAllNodesWithContentDescription(BADGE_CD, useUnmergedTree = true).fetchSemanticsNodes().size,
+                null,
+                navBadge(SHELL_NAV_NOTIFICATIONS_TAG),
                 "the unread badge is absent when count == 0",
             )
         }
@@ -366,7 +727,7 @@ class AppShellScreenTest {
             }
             owner.registry.currentState = Lifecycle.State.RESUMED
             waitUntil(timeoutMillis = 5_000) {
-                onAllNodesWithContentDescription(BADGE_CD, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                navBadge(SHELL_NAV_NOTIFICATIONS_TAG) == BADGE_CD
             }
             assertEquals(1, notifFake.unreadCountInvocationCount, "the construction read only — the first resume is skipped")
 
@@ -375,7 +736,7 @@ class AppShellScreenTest {
             owner.registry.currentState = Lifecycle.State.STARTED
             owner.registry.currentState = Lifecycle.State.RESUMED
             waitUntil(timeoutMillis = 5_000) {
-                onAllNodesWithContentDescription(BADGE_CD, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+                navBadge(SHELL_NAV_NOTIFICATIONS_TAG) == null
             }
             assertEquals(2, notifFake.unreadCountInvocationCount, "the foreground return re-read the count once")
         }
@@ -529,7 +890,7 @@ class AppShellScreenTest {
             owner.registry.currentState = Lifecycle.State.STARTED
             owner.registry.currentState = Lifecycle.State.RESUMED
             waitUntil(timeoutMillis = 5_000) {
-                onAllNodesWithContentDescription(BADGE_CD, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                navBadge(SHELL_NAV_NOTIFICATIONS_TAG) == BADGE_CD
             }
 
             onNodeWithText(SECTION_NOTIFICATIONS).performClick()
@@ -582,6 +943,8 @@ class AppShellScreenTest {
                     // The shell's real notifications graph over the recording MockEngine (the badge's
                     // unread-count request is captured here). The deep-link resolution clients reuse the
                     // recording client; they are not exercised by these shell tests.
+                    // A fake: the Pesan badge read must not add a path to the recorded notifications client.
+                    single<ConversationsFlow> { FakeConversationsFlow() }
                     single<NotificationsFlow> {
                         NotificationsRepository(
                             NotificationsApiClient(httpClient),
@@ -652,20 +1015,27 @@ class AppShellScreenTest {
         }
     }
 
-    // mobile-home-tab-host § "Non-Home sections render no shell top app bar" — Notifikasi/Profil keep
-    // their in-body headers; the logo app bar leaves composition.
+    // mobile-home-tab-host § "Non-Home sections render no shell top app bar" — Notifikasi / Pesan / Profil keep
+    // their in-body headers; the logo app bar and its search action leave composition.
     @Test
     fun nonHomeSections_renderNoShellTopAppBar() {
         installKoin()
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(SHELL_SEARCH_ACTION_TAG).assertExists()
             onNodeWithText(SECTION_NOTIFICATIONS).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(NOTIF_COPY, substring = true).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithContentDescription(APP_NAME).assertDoesNotExist()
+            onNodeWithTag(SHELL_SEARCH_ACTION_TAG).assertDoesNotExist()
+            onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_LIST_HEADER_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithContentDescription(APP_NAME).assertDoesNotExist()
+            onNodeWithTag(SHELL_SEARCH_ACTION_TAG).assertDoesNotExist()
             onNodeWithText(SECTION_PROFILE).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_FOLLOWERS_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithContentDescription(APP_NAME).assertDoesNotExist()
+            onNodeWithTag(SHELL_SEARCH_ACTION_TAG).assertDoesNotExist()
         }
     }
 

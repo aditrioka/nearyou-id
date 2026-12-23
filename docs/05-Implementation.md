@@ -1383,6 +1383,19 @@ What counts:
 
 `chat_messages_conv_idx (conversation_id, created_at DESC)` serves the range scan. The partner is matched as `sender_id <> me.user_id` (a 1:1 conversation has one other sender), which keeps `chat_messages_sender_idx` out of the plan, so the walk never spans the partner's sends in other conversations. The `COALESCE(..., '-infinity')` bound keeps `created_at` in the index condition, where an `IS NULL OR` form would demote it to a per-row filter over the whole history. `created_at` is `NOT NULL`, so the two forms count the same rows. The mobile thread calls mark-read after each successful history load and after each partner realtime message, but only while the thread is on screen; a trigger while it is hidden waits for the next show, which loads the first page and then marks.
 
+**Unread-conversation count** (`chat-bottom-nav-section`): `GET /api/v1/conversations/unread-count` answers `{ "count": n }`, the number of the caller's conversations whose `unread_count` is above 0, for the Pesan nav badge. It wraps the same list SELECT, so every rule above (and the list's own block, shadow-ban and left-conversation filters) applies unchanged, repeats the list's row filter (a conversation with no message is listed only for its creator), and is capped at the same 100:
+
+```sql
+SELECT COUNT(*) FROM (
+  SELECT 1 FROM (<CONVERSATION_LIST_SELECT>) l
+   WHERE l.unread_count > 0
+     AND (l.conv_last_message_at IS NOT NULL OR l.conv_created_by = l.viewer_id)
+   LIMIT 100
+) capped;
+```
+
+It is authenticated, has no rate limiter (the shell reads it on start, foreground return, push and leaving Pesan, never on a timer), and reads one full list traversal per call. A `c.last_message_at > COALESCE(me.last_read_at, '-infinity')` prefilter is the upgrade path if that shows up in latency, but only after the send update writes `GREATEST(last_message_at, NOW())`: today two sends in flight can commit `last_message_at` out of order, and with a mark-read between them the prefilter would drop a conversation that has an unread message.
+
 ### Read receipts (`chat-read-receipts`)
 
 **The switch**: `users.read_receipts_enabled` (V51, default `TRUE`, every tier). `GET` / `PATCH /api/v1/user/read-receipts` read and write the caller's own value as `{"readReceipts": <boolean>}`. Off means the caller neither sends nor sees receipts.

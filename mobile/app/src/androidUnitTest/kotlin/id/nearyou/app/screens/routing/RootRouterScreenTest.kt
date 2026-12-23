@@ -28,6 +28,8 @@ import id.nearyou.app.auth.FakeAuthFlow
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.auth.SignInOutcome
 import id.nearyou.app.auth.SignUpOutcome
+import id.nearyou.app.chat.ConversationsFlow
+import id.nearyou.app.chat.FakeConversationsFlow
 import id.nearyou.app.consent.ConsentFlow
 import id.nearyou.app.consent.ConsentOutcome
 import id.nearyou.app.consent.FakeConsentFlow
@@ -162,6 +164,7 @@ class RootRouterScreenTest {
                     // The authenticated route lands on HomeRoute → AppShellScreen, whose unread badge
                     // injects a NotificationsFlow (empty/0 fake) and whose bottom-nav renders the
                     // HOME_MARKER ("Beranda") section label the route assertions key on.
+                    single<ConversationsFlow> { FakeConversationsFlow() }
                     single<NotificationsFlow> { FakeNotificationsFlow() }
                     single { fakeFcmTokenRegistrar() }
                 },

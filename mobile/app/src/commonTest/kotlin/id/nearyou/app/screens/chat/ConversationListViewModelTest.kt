@@ -26,7 +26,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Unit coverage of [ConversationListViewModel] — the `ConversationListRoute`-scoped holder for the
+ * Unit coverage of [ConversationListViewModel] — the `HomeRoute`-scoped holder (the Pesan section) for the
  * conversation-list first-page load state. Pins: the first page loads exactly once on construction,
  * [ConversationListViewModel.reload] re-fetches (pull-to-refresh + error retry), a thrown load failure
  * maps to the retryable [ConversationListOutcome.NetworkError] (and `uiState` projects to `Error`), and
@@ -91,6 +91,8 @@ class ConversationListViewModelTest {
                     query: String?,
                     cursor: String?,
                 ): ConversationListOutcome = throw RuntimeException("boom")
+
+                override suspend fun unreadConversationCount(): Int? = null
             }
         val vm = ConversationListViewModel(throwing)
         vm.activateUiState()
@@ -676,6 +678,223 @@ class ConversationListViewModelTest {
         vm.searchNow("\uD83D\uDE00".repeat(61))
         assertEquals("\uD83D\uDE00".repeat(60), vm.searchText.value)
         assertEquals("\uD83D\uDE00".repeat(60) to null, flow.calls.last())
+    }
+
+    // chat-bottom-nav-section § "A changed unread-conversation count that exceeds the loaded unread rows re-reads the list"
+
+    private fun unreadList(vararg rows: Pair<String, Int>) =
+        ConversationListOutcome.Loaded(rows.map { (id, unread) -> item(id, unread) }, nextCursor = null)
+
+    @Test
+    fun `the first count report is only recorded`() {
+        val flow = FakeConversationsFlow(outcome = unreadList("c1" to 1))
+        val vm = ConversationListViewModel(flow)
+        vm.onUnreadConversationCount(5)
+        assertEquals(1, flow.loadInvocationCount, "the construction load is current")
+    }
+
+    @Test
+    fun `an unchanged count reads nothing`() {
+        val flow = FakeConversationsFlow(outcome = unreadList())
+        val vm = ConversationListViewModel(flow)
+        vm.onUnreadConversationCount(2)
+        vm.onUnreadConversationCount(2)
+        assertEquals(1, flow.loadInvocationCount)
+    }
+
+    @Test
+    fun `a count the loaded unread rows cover reads nothing`() {
+        val flow = FakeConversationsFlow(outcome = unreadList("c1" to 3, "c2" to 1, "c3" to 0))
+        val vm = ConversationListViewModel(flow)
+        vm.onUnreadConversationCount(1)
+        vm.onUnreadConversationCount(2)
+        assertEquals(1, flow.loadInvocationCount, "two loaded rows have unread messages")
+    }
+
+    @Test
+    fun `a count re-read keeps the list mounted with no indicator and a failed one keeps the list`() {
+        val flow = FakeConversationsFlow(outcome = unreadList("c1" to 1))
+        val vm = ConversationListViewModel(flow)
+        val refreshing = mutableListOf<Boolean>()
+        CoroutineScope(Dispatchers.Main).launch { vm.isRefreshing.collect { refreshing.add(it) } }
+        vm.activateUiState()
+        vm.onUnreadConversationCount(1)
+        val gate = CompletableDeferred<Unit>()
+        flow.loadGate = gate
+        flow.outcome = unreadList("c2" to 1, "c1" to 1)
+        vm.onUnreadConversationCount(2)
+        assertEquals(2, flow.loadInvocationCount, "precondition: the count re-read is in flight")
+        assertTrue(vm.uiState.value is ConversationListUiState.Content, "the list stays mounted while it is held")
+        gate.complete(Unit)
+        assertEquals(listOf("c2", "c1"), vm.ids())
+        flow.loadGate = null
+        flow.outcome = ConversationListOutcome.NetworkError
+        vm.onUnreadConversationCount(3)
+        assertEquals(3, flow.loadInvocationCount)
+        assertEquals(listOf("c2", "c1"), vm.ids(), "a failed count re-read keeps the list")
+        assertTrue(vm.uiState.value is ConversationListUiState.Content)
+        assertTrue(refreshing.none { it }, "a count re-read never shows the pull indicator")
+    }
+
+    @Test
+    fun `a drop after reading everything still re-reads`() {
+        val flow = FakeConversationsFlow(outcome = unreadList("c1" to 1, "c2" to 2))
+        val vm = ConversationListViewModel(flow)
+        vm.onUnreadConversationCount(2)
+        vm.onThreadOpened("c1")
+        vm.onThreadOpened("c2")
+        flow.outcome = unreadList("c3" to 1, "c1" to 0, "c2" to 0)
+        vm.onUnreadConversationCount(1) // lower than before, but above the zero loaded unread rows
+        assertEquals(2, flow.loadInvocationCount)
+        assertEquals(listOf("c3", "c1", "c2"), vm.ids())
+    }
+
+    @Test
+    fun `two rises during an in-flight read queue one trailing re-read whose result is shown`() {
+        val flow = FakeConversationsFlow(outcome = unreadList())
+        val vm = ConversationListViewModel(flow)
+        vm.onUnreadConversationCount(0)
+        vm.onResumed()
+        val gate = CompletableDeferred<Unit>()
+        flow.loadGate = gate
+        vm.onResumed() // a silent re-read in flight, answered with the empty list
+        flow.outcome = unreadList("c1" to 1)
+        vm.onUnreadConversationCount(1)
+        flow.outcome = unreadList("c2" to 1, "c1" to 1)
+        vm.onUnreadConversationCount(2)
+        assertEquals(2, flow.loadInvocationCount, "the reports wait for the read in flight")
+        gate.complete(Unit)
+        assertEquals(3, flow.loadInvocationCount, "one trailing re-read for both rises")
+        assertEquals(listOf("c2", "c1"), vm.ids())
+    }
+
+    @Test
+    fun `a queued re-read is skipped when the settled list holds the rows`() {
+        val flow = FakeConversationsFlow(outcome = unreadList())
+        val vm = ConversationListViewModel(flow)
+        vm.onUnreadConversationCount(0)
+        vm.onResumed()
+        flow.outcome = unreadList("c1" to 1, "c2" to 4)
+        val gate = CompletableDeferred<Unit>()
+        flow.loadGate = gate
+        vm.onResumed() // in flight, and its answer already holds both unread rows
+        vm.onUnreadConversationCount(2)
+        gate.complete(Unit)
+        assertEquals(2, flow.loadInvocationCount, "the settled read covered the count")
+        assertEquals(listOf("c1", "c2"), vm.ids())
+    }
+
+    @Test
+    fun `a qualifying report during a load-more queues one trailing re-read`() {
+        val flow = FakeConversationsFlow()
+        val more = CompletableDeferred<Unit>()
+        var rows = listOf(item("a"), item("b"))
+        flow.responder = { _, cursor ->
+            if (cursor == null) {
+                ConversationListOutcome.Loaded(rows, "c2")
+            } else {
+                more.await()
+                page("c")
+            }
+        }
+        val vm = ConversationListViewModel(flow)
+        vm.onUnreadConversationCount(0)
+        vm.onLoadMore()
+        rows = listOf(item("n", 1), item("a"), item("b"))
+        vm.onUnreadConversationCount(1)
+        assertEquals(listOf<Pair<String?, String?>>(null to null, null to "c2"), flow.calls, "nothing while the page is in flight")
+        more.complete(Unit)
+        assertEquals(null to null, flow.calls[2], "the trailing re-read starts at page 1")
+        assertEquals("n", vm.ids().first())
+        assertEquals(1, flow.calls.count { it == null to null } - 1, "exactly one trailing re-read")
+    }
+
+    @Test
+    fun `a qualifying report during a search read queues one trailing re-read`() {
+        val flow = FakeConversationsFlow()
+        val search = CompletableDeferred<Unit>()
+        var searchRows = listOf(item("rina"))
+        flow.responder = { query, _ ->
+            if (query == null) {
+                page("plain")
+            } else {
+                val answer = searchRows
+                if (flow.calls.size == 2) search.await()
+                ConversationListOutcome.Loaded(answer, null)
+            }
+        }
+        val vm = ConversationListViewModel(flow)
+        vm.onUnreadConversationCount(0)
+        vm.searchNow("rina")
+        searchRows = listOf(item("rina", 2))
+        vm.onUnreadConversationCount(1)
+        vm.onUnreadConversationCount(2)
+        assertEquals(2, flow.calls.size, "nothing while the search is in flight")
+        search.complete(Unit)
+        assertEquals(listOf<Pair<String?, String?>>(null to null, "rina" to null, "rina" to null), flow.calls)
+        val shown = (vm.outcome.value as ConversationListOutcome.Loaded).conversations.single()
+        assertEquals("rina" to 2, shown.conversation.id to shown.unreadCount, "the trailing re-read keeps the search and shows its result")
+    }
+
+    @Test
+    fun `a search replaces a re-read queued during a load-more`() {
+        val flow = FakeConversationsFlow()
+        val more = CompletableDeferred<Unit>()
+        val plain = CompletableDeferred<Unit>()
+        flow.responder = { query, cursor ->
+            when {
+                cursor != null -> {
+                    withContext(NonCancellable) { more.await() }
+                    page("c")
+                }
+                query == null && flow.calls.size > 1 -> {
+                    withContext(NonCancellable) { plain.await() }
+                    ConversationListOutcome.Loaded(listOf(item("n", 1), item("a")), null)
+                }
+                query == null -> ConversationListOutcome.Loaded(listOf(item("a"), item("b")), "c2")
+                else -> page(query)
+            }
+        }
+        val vm = ConversationListViewModel(flow)
+        vm.onUnreadConversationCount(0)
+        vm.onLoadMore()
+        vm.onUnreadConversationCount(1)
+        vm.searchNow("rina")
+        plain.complete(Unit)
+        more.complete(Unit)
+        assertEquals(listOf<Pair<String?, String?>>(null to null, null to "c2", "rina" to null), flow.calls, "no plain re-read starts")
+        assertEquals(listOf("rina"), vm.ids(), "a plain list never lands under the search")
+    }
+
+    @Test
+    fun `a pull replaces a re-read queued during a load-more`() {
+        val flow = FakeConversationsFlow()
+        val more = CompletableDeferred<Unit>()
+        val pull = CompletableDeferred<Unit>()
+        flow.responder = { _, cursor ->
+            when {
+                cursor != null -> {
+                    more.await()
+                    page("c")
+                }
+                flow.calls.size > 1 -> {
+                    pull.await()
+                    ConversationListOutcome.Loaded(listOf(item("n", 1), item("a")), null)
+                }
+                else -> ConversationListOutcome.Loaded(listOf(item("a"), item("b")), "c2")
+            }
+        }
+        val vm = ConversationListViewModel(flow)
+        vm.onUnreadConversationCount(0)
+        vm.onLoadMore()
+        vm.onUnreadConversationCount(1)
+        vm.reload()
+        assertEquals(listOf<Pair<String?, String?>>(null to null, null to "c2", null to null), flow.calls, "one page-1 read")
+        assertEquals(true, vm.isRefreshing.value)
+        pull.complete(Unit)
+        assertEquals(false, vm.isRefreshing.value, "the indicator ends with the one read")
+        assertEquals("n", vm.ids().first())
+        assertEquals(3, flow.calls.size, "no trailing re-read: the pull covers the count")
     }
 
     // Activates the WhileSubscribed(5000) uiState share (on the Unconfined Main) so uiState.value reflects

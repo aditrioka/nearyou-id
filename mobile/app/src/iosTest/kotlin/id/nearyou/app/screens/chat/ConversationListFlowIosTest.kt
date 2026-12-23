@@ -60,7 +60,7 @@ class ConversationListFlowIosTest {
         }
         startFlowTestKoin(module { single<ConversationsFlow> { conversations } })
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { ConversationListScreen(onBack = {}, onOpenThread = {}) } } }
+            setContent { KoinContext { NearYouTheme { ConversationListScreen(onOpenThread = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().size == 2 }
             onNodeWithText("Kamu: Oke", useUnmergedTree = true).assertExists()
             onNodeWithTag(SEARCH_FIELD_TAG).performTextInput("rina")

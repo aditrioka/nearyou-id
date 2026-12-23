@@ -26,7 +26,7 @@ import org.koin.compose.koinInject
  * The first screen without a session (`mobile-guest-browse`, mockup frames 21 and 22): the home chrome around
  * a read-only Global feed. Every action that needs an account opens [LoginWallSheet] and does nothing else.
  *
- * Separate from `AppShellScreen` because that shell registers the push token, polls the unread badge and
+ * Separate from `AppShellScreen` because that shell registers the push token, reads the unread badges and
  * loads ads, none of which may run for a guest. [onLogin] pushes the sign-in screen on top, so going back
  * returns to the loaded feed.
  */
@@ -40,10 +40,7 @@ fun GuestHomeScreen(onLogin: () -> Unit) {
 
     Scaffold(
         topBar = {
-            HomeBrandTopBar(
-                onOpenChat = { wallAction = GuestWallAction.Chat },
-                onOpenSearch = { wallAction = GuestWallAction.Search },
-            )
+            HomeBrandTopBar(onOpenSearch = { wallAction = GuestWallAction.Search })
         },
         bottomBar = {
             SectionBar(
@@ -52,6 +49,7 @@ fun GuestHomeScreen(onLogin: () -> Unit) {
                     when (section) {
                         Section.Home -> Unit
                         Section.Notifikasi -> wallAction = GuestWallAction.Notifications
+                        Section.Pesan -> wallAction = GuestWallAction.Chat
                         Section.Profil -> wallAction = GuestWallAction.OwnProfile
                     }
                 },

@@ -17,11 +17,9 @@ import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.chat.ChatFlow
-import id.nearyou.app.chat.ConversationsFlow
 import id.nearyou.app.chat.CreateConversationOutcome
 import id.nearyou.app.chat.FakeChatFlow
 import id.nearyou.app.chat.FakeChatRealtimeSubscriber
-import id.nearyou.app.chat.FakeConversationsFlow
 import id.nearyou.app.chat.ViewerIdProvider
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
@@ -40,9 +38,12 @@ import id.nearyou.app.notifications.NotificationPromptOneShot
 import id.nearyou.app.post.FakePostEditFlow
 import id.nearyou.app.post.PostEditFlow
 import id.nearyou.app.screens.routing.ChatThreadRoute
-import id.nearyou.app.screens.routing.ConversationListRoute
+import id.nearyou.app.screens.routing.HomeRoute
 import id.nearyou.app.screens.routing.NewMessageRoute
 import id.nearyou.app.screens.routing.TestNavHost
+import id.nearyou.app.screens.shell.SHELL_NAV_CHAT_TAG
+import id.nearyou.app.screens.shell.ShellTestFakes
+import id.nearyou.app.screens.timeline.NEARBY_TIMELINE_LIST_TAG
 import id.nearyou.app.screens.username.FakeSelfUserIdProvider
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.ui.components.LOAD_MORE_RETRY_TAG
@@ -84,12 +85,12 @@ class NewMessageScreenTest {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
         startKoin {
             modules(
+                // The host tests open this screen above the HomeRoute shell, which a back or a pick reveals.
+                ShellTestFakes().module,
                 module {
                     single<SelfUserIdProvider> { FakeSelfUserIdProvider() }
                     single<FollowListFlow> { people }
                     single<ChatFlow> { chat }
-                    // The host test lands on the chat thread, above the conversation list.
-                    single<ConversationsFlow> { FakeConversationsFlow() }
                     single<ChatRealtimeSubscriber> { FakeChatRealtimeSubscriber() }
                     single<ViewerIdProvider> { ViewerIdProvider { "viewer" } }
                     single<ReportSubmitter> { FakeReportSubmitter() }
@@ -208,7 +209,8 @@ class NewMessageScreenTest {
         }
     }
 
-    // Under the REAL appEntryProvider a pick replaces this screen with the thread, so back returns to the list.
+    // Under the REAL appEntryProvider, opened from the Pesan section: a pick replaces this screen with the thread, and back
+    // from the thread returns to Pesan (still selected).
     @Test
     fun pick_underHost_replacesTheScreenWithTheThread() {
         val person = FakeFollowListFlow.user("u1", premium = true).copy(username = "rina_jkt", displayName = "Rina Kusuma")
@@ -217,14 +219,20 @@ class NewMessageScreenTest {
         installKoin()
         lateinit var backStack: NavBackStack<NavKey>
         runComposeUiTest {
-            setContent { KoinContext { TestNavHost(ConversationListRoute, NewMessageRoute, onBackStack = { backStack = it }) } }
+            setContent { KoinContext { TestNavHost(HomeRoute, onBackStack = { backStack = it }) } }
+            onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_LIST_NEW_MESSAGE_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(CONVERSATION_LIST_NEW_MESSAGE_TAG).performClick()
             waitForRows(1)
             onNodeWithTag(NEW_MESSAGE_ROW_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { backStack.last() is ChatThreadRoute }
             assertEquals(
-                listOf(ConversationListRoute, ChatThreadRoute("conv-1", "rina_jkt", "Rina Kusuma", partnerIsPremium = true)),
+                listOf(HomeRoute, ChatThreadRoute("conv-1", "rina_jkt", "Rina Kusuma", partnerIsPremium = true)),
                 backStack.toList(),
             )
+            runOnIdle { backStack.removeLastOrNull() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_LIST_HEADER_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertDoesNotExist()
         }
     }
 
@@ -235,12 +243,12 @@ class NewMessageScreenTest {
         installKoin()
         lateinit var backStack: NavBackStack<NavKey>
         runComposeUiTest {
-            setContent { KoinContext { TestNavHost(ConversationListRoute, NewMessageRoute, onBackStack = { backStack = it }) } }
+            setContent { KoinContext { TestNavHost(HomeRoute, NewMessageRoute, onBackStack = { backStack = it }) } }
             waitForRows(1)
             mainClock.autoAdvance = false
             onNodeWithTag(NEW_MESSAGE_BACK_TAG).performClick()
             onNodeWithTag(NEW_MESSAGE_BACK_TAG).performClick()
-            assertEquals(listOf<NavKey>(ConversationListRoute), backStack.toList())
+            assertEquals(listOf<NavKey>(HomeRoute), backStack.toList())
         }
     }
 
@@ -254,7 +262,7 @@ class NewMessageScreenTest {
         installKoin()
         lateinit var backStack: NavBackStack<NavKey>
         runComposeUiTest {
-            setContent { KoinContext { TestNavHost(ConversationListRoute, NewMessageRoute, onBackStack = { backStack = it }) } }
+            setContent { KoinContext { TestNavHost(HomeRoute, NewMessageRoute, onBackStack = { backStack = it }) } }
             waitForRows(1)
             onNodeWithTag(NEW_MESSAGE_ROW_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { chat.createdRecipientIds.isNotEmpty() }
@@ -267,7 +275,7 @@ class NewMessageScreenTest {
                 mainClock.advanceTimeByFrame()
                 shadowOf(Looper.getMainLooper()).idle()
             }
-            assertEquals(listOf<NavKey>(ConversationListRoute), backStack.toList())
+            assertEquals(listOf<NavKey>(HomeRoute), backStack.toList())
         }
     }
 }

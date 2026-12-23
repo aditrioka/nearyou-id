@@ -2,6 +2,8 @@ package id.nearyou.app.screens
 
 import id.nearyou.app.appeal.AppealSession
 import id.nearyou.app.auth.SelfUserIdProvider
+import id.nearyou.app.chat.ConversationsFlow
+import id.nearyou.app.chat.FakeConversationsFlow
 import id.nearyou.app.consent.ConsentFlow
 import id.nearyou.app.consent.FakeConsentFlow
 import id.nearyou.app.data.block.BlockSubmitter
@@ -81,6 +83,8 @@ private val flowTestDefaults =
         single { AppealSession() }
         // The start screen and the sign-in screen share the session-expiry holder.
         single { PendingReturnDestination() }
+        // The shell's Pesan section + its unread badge.
+        single<ConversationsFlow> { FakeConversationsFlow() }
         // The shell's unread badge + the push-tap effect.
         single<NotificationsFlow> { FakeNotificationsFlow() }
         // No token → registers nothing, issues no HTTP (the shell's push-token seam).

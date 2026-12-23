@@ -9,7 +9,7 @@ It also owns when the guest home must not appear: never for a stored session, an
 
 The app SHALL provide a `@Serializable` `GuestHomeRoute` (registered in `AppNavSerialization.kt`) mapped to `GuestHomeScreen` (`screens/guest/`). It is the cold-start destination when no session is stored and guest browsing is not closed on the device (`mobile-auth-signin` § "RootRouterScreen routes based on token presence").
 
-The guest home SHALL look like the signed-in home: the brand top bar with the chat and search actions, the Sekitar / Mengikuti / Global tab row, the feed, the composer button, and the Beranda / Notifikasi / Profil bottom bar. **Global** and **Beranda** are selected and stay selected; no gated tap changes the selection. The chrome SHALL reuse the shell's composables rather than copy them.
+The guest home SHALL look like the signed-in home: the brand top bar with the search action, the Sekitar / Mengikuti / Global tab row, the feed, the composer button, and the Beranda / Notifikasi / Pesan / Profil bottom bar (mockup frames 21 and 22 follow the running app). The guest bar shows no badge on any item. **Global** and **Beranda** are selected and stay selected; no gated tap changes the selection. The chrome SHALL reuse the shell's composables rather than copy them.
 
 While the guest home is shown, the app MUST NOT register a push token, read notifications, load ads, request location or notification permission, or call any API endpoint other than the two guest endpoints.
 
@@ -35,6 +35,10 @@ While the guest home is shown, the app MUST NOT register a push token, read noti
 
 - **WHEN** a terminal session expiry is handled while `GuestHomeRoute` is on top
 - **THEN** no destination is captured
+
+#### Scenario: The guest chrome matches the signed-in chrome
+- **GIVEN** the guest home is shown
+- **THEN** the bottom bar holds Beranda, Notifikasi, Pesan and Profil in that order with no badge AND the top bar holds the search action and no chat action
 
 ### Requirement: The guest home never shows for a stored session
 
@@ -205,7 +209,7 @@ Each action below SHALL open one modal bottom sheet and SHALL do nothing else: n
 | Open post | Card body |
 | Open profile | Author identity on a card |
 | Create post | Composer button |
-| Chat | Chat action in the top bar |
+| Chat | Pesan section |
 | Search | Search action in the top bar |
 | Notifications | Notifikasi section |
 | Own profile | Profil section |
@@ -224,7 +228,7 @@ The sheet SHALL have a primary button that opens the sign-in screen and a second
 
 #### Scenario: Gated tabs and sections do not change selection
 
-- **WHEN** the guest taps Sekitar, Mengikuti, Notifikasi or Profil and closes the sheet
+- **WHEN** the guest taps Sekitar, Mengikuti, Notifikasi, Pesan or Profil and closes the sheet
 - **THEN** Global and Beranda are still selected AND no request was made
 
 #### Scenario: Closing the sheet
