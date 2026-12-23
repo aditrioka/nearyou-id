@@ -40,7 +40,7 @@ jobs:
       - run: ./gradlew :mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64
       - name: Upload iOS test report on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mobile-ios-test-report
           path: |
