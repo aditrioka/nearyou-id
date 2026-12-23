@@ -31,7 +31,8 @@ import kotlin.time.Instant
  *
  * Mark-read / mark-all-read are **optimistic** local mutations of the `Loaded` items: the row(s) flip to
  * read immediately, then `204`/`404` keeps the flip while any other transport failure reverts it — no full
- * re-fetch (design D8). Both map over the retained `Loaded.items`, so once load-more has appended pages
+ * re-fetch (design D8), except when another load overlaps [markAllRead]: then one silent reload follows.
+ * Both map over the retained `Loaded.items`, so once load-more has appended pages
  * they operate over the GROWN list (mark-all-read flips appended rows too). The unread **badge** count is
  * owned separately by the shell (a one-shot `unread-count` fetch, refreshed on leaving the section), so it
  * is NOT recomputed here.
