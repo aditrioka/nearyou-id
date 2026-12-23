@@ -540,14 +540,84 @@ class BlockEndpointsTest : StringSpec({
         }
     }
 
-    "GET /blocks masks a hidden blocked user via placeholders — row survives with the real userId" {
+    fun setShadowBanned(
+        id: UUID,
+        value: Boolean,
+    ) {
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("UPDATE users SET is_shadow_banned = ? WHERE id = ?").use { ps ->
+                ps.setBoolean(1, value)
+                ps.setObject(2, id)
+                ps.executeUpdate() shouldBe 1
+            }
+        }
+    }
+
+    "GET /blocks — the summary does not depend on the blocked account's moderation state" {
         val (a, tokenA) = seedUser()
-        val (sb, _) = seedUser(shadowBanned = true)
-        val (dl, _) = seedUser(deleted = true)
+        val b = seedUser(subscriptionStatus = "premium_active")
         try {
-            blocks.create(a, sb)
-            Thread.sleep(5)
+            blocks.create(a, b.id)
+            withBlocks {
+                val client = createClient { install(ClientCN) { json() } }
+
+                suspend fun list(): String =
+                    client
+                        .get("/api/v1/blocks") { header(HttpHeaders.Authorization, "Bearer $tokenA") }
+                        .also { it.status shouldBe HttpStatusCode.OK }
+                        .bodyAsText()
+
+                val before = list()
+                setShadowBanned(b.id, true)
+                val during = list()
+                setShadowBanned(b.id, false)
+                val after = list()
+
+                during shouldBe before
+                after shouldBe before
+                val row = Json.parseToJsonElement(during).jsonObject["blocks"]!!.jsonArray.single() as JsonObject
+                row["userId"]!!.jsonPrimitive.content shouldBe b.id.toString()
+                row["username"]!!.jsonPrimitive.content shouldBe b.username
+                row["displayName"]!!.jsonPrimitive.content shouldBe "Block Tester"
+                row["isPremium"]!!.jsonPrimitive.content shouldBe "true"
+            }
+        } finally {
+            cleanup(a, b.id)
+        }
+    }
+
+    "DELETE /blocks/{shadow-banned} — 204, and the row leaves the list" {
+        val (a, tokenA) = seedUser()
+        val (b, _) = seedUser(shadowBanned = true)
+        try {
+            blocks.create(a, b)
+            withBlocks {
+                val client = createClient { install(ClientCN) { json() } }
+
+                suspend fun listedIds(): List<String> {
+                    val resp = client.get("/api/v1/blocks") { header(HttpHeaders.Authorization, "Bearer $tokenA") }
+                    return Json.parseToJsonElement(resp.bodyAsText()).jsonObject["blocks"]!!.jsonArray
+                        .map { (it as JsonObject)["userId"]!!.jsonPrimitive.content }
+                }
+
+                listedIds() shouldBe listOf(b.toString())
+                client.delete("/api/v1/blocks/$b") { header(HttpHeaders.Authorization, "Bearer $tokenA") }
+                    .status shouldBe HttpStatusCode.NoContent
+                listedIds() shouldBe emptyList()
+            }
+        } finally {
+            cleanup(a, b)
+        }
+    }
+
+    "GET /blocks — a deleted account keeps its row with the placeholder and the real userId" {
+        val (a, tokenA) = seedUser()
+        val (dl, _) = seedUser(subscriptionStatus = "premium_active", deleted = true)
+        val (both, _) = seedUser(subscriptionStatus = "premium_active", shadowBanned = true, deleted = true)
+        try {
             blocks.create(a, dl)
+            Thread.sleep(5)
+            blocks.create(a, both)
             withBlocks {
                 val resp =
                     createClient { install(ClientCN) { json() } }
@@ -562,15 +632,14 @@ class BlockEndpointsTest : StringSpec({
                     row["isPremium"]!!.jsonPrimitive.isString shouldBe false
                     row["isPremium"]!!.jsonPrimitive.content shouldBe "false"
                 }
-                val ids = rows.map { (it as JsonObject)["userId"]!!.jsonPrimitive.content }.toSet()
-                ids shouldBe setOf(sb.toString(), dl.toString())
+                rows.map { (it as JsonObject)["userId"]!!.jsonPrimitive.content } shouldBe listOf(both.toString(), dl.toString())
             }
         } finally {
-            cleanup(a, sb, dl)
+            cleanup(a, dl, both)
         }
     }
 
-    "GET /blocks — counter-block does NOT mask identity (masking is visibility-driven only)" {
+    "GET /blocks — a block in the other direction never changes the summary" {
         val (a, tokenA) = seedUser()
         val b = seedUser()
         try {

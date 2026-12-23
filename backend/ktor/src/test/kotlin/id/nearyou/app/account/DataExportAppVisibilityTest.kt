@@ -5,6 +5,7 @@ import id.nearyou.app.admin.auth.AdminAuthTestSupport
 import id.nearyou.app.admin.reportqueue.ReportQueueTestSupport
 import id.nearyou.app.admin.reportqueue.ReportResolutionTestSupport
 import id.nearyou.app.chat.ChatRepository
+import id.nearyou.app.infra.repo.JdbcNotificationRepository
 import id.nearyou.app.infra.repo.JdbcUserBlockRepository
 import id.nearyou.app.infra.repo.JdbcUserFollowsRepository
 import io.kotest.core.annotation.Tags
@@ -45,6 +46,7 @@ class DataExportAppVisibilityTest : StringSpec({
     val followsRepo = JdbcUserFollowsRepository(dataSource)
     val blocksRepo = JdbcUserBlockRepository(dataSource)
     val chatRepo = ChatRepository(dataSource)
+    val notificationsRepo = JdbcNotificationRepository(dataSource)
 
     val seededIds = mutableListOf<UUID>()
     afterEach {
@@ -105,6 +107,42 @@ class DataExportAppVisibilityTest : StringSpec({
         exec(sql, conv, b, 2, Timestamp.from(joinedAt))
         return conv
     }
+
+    fun seedMessage(
+        conv: UUID,
+        sender: UUID,
+    ): UUID {
+        val id = UUID.randomUUID()
+        exec("INSERT INTO chat_messages (id, conversation_id, sender_id, content) VALUES (?, ?, ?, 'halo')", id, conv, sender)
+        return id
+    }
+
+    /** `actor` and `target` as text, so that a missing one is stored as NULL. */
+    fun seedNotification(
+        recipient: UUID,
+        type: String,
+        at: Instant,
+        actor: UUID? = null,
+        targetType: String? = null,
+        target: UUID? = null,
+        readAt: Instant? = null,
+    ) = exec(
+        "INSERT INTO notifications (user_id, type, created_at, actor_user_id, target_type, target_id, read_at, body_data) " +
+            "VALUES (?, ?, ?, NULLIF(?, '')::uuid, NULLIF(?, ''), NULLIF(?, '')::uuid, NULLIF(?, '')::timestamptz, '{}'::jsonb)",
+        recipient,
+        type,
+        Timestamp.from(at),
+        actor?.toString().orEmpty(),
+        targetType.orEmpty(),
+        target?.toString().orEmpty(),
+        readAt?.toString().orEmpty(),
+    )
+
+    fun inAppNotifications(user: UUID): List<NotificationExportRow> =
+        notificationsRepo
+            .listByUser(user, null, null, unreadOnly = false, limit = LIST_LIMIT)
+            .map { NotificationExportRow(it.type.wire, it.targetType, it.targetId?.toString(), it.createdAt, it.readAt) }
+            .sortedBy { it.createdAt }
 
     fun storedCursor(
         column: String,
@@ -306,6 +344,55 @@ class DataExportAppVisibilityTest : StringSpec({
             blocksRepo
                 .listOutbound(requester, null, null, LIST_LIMIT)
                 .map { BlockExportRow(hasher.hash(requester, it.blockedId), it.createdAt) }
+    }
+
+    // ---- notifications (read-surface-visibility-alignment) ------------------
+
+    "the export equals the in-app notification list for a mix of senders and types" {
+        val requester = seedUser()
+        val normal = seedUser()
+        val hidden = seedUser(shadowBanned = true)
+        val deleted = seedUser(deleted = true)
+        // Newest first, so the oldest-first order of the export is not just the insert order.
+        val fromHidden = seedMessage(seedConversation(requester, hidden), hidden)
+        listOf(normal to seedMessage(seedConversation(requester, normal), normal), hidden to fromHidden)
+            .plus(deleted to seedMessage(seedConversation(requester, deleted), deleted))
+            .forEachIndexed { i, (sender, message) ->
+                seedNotification(requester, "chat_message", at(90 - i), sender, "message", message, readAt = if (i == 0) at(95) else null)
+            }
+        seedNotification(requester, "chat_message_redacted", at(80), targetType = "message", target = fromHidden)
+        val own = seedMessage(seedConversation(requester, seedUser()), requester)
+        seedNotification(requester, "chat_message_redacted", at(79), targetType = "message", target = own)
+        seedNotification(requester, "post_liked", at(70), hidden, "post", UUID.randomUUID())
+        seedNotification(requester, "followed", at(69), hidden)
+        seedNotification(requester, "subscription_expired", at(60))
+        seedNotification(normal, "followed", at(50), requester)
+
+        val exported = gatherRepo.gather(requester).notifications
+        exported shouldContainExactly inAppNotifications(requester)
+        // Not vacuous: only the two rows about the shadow-banned sender's message are left out.
+        exported.map { it.type to it.createdAt } shouldContainExactly
+            listOf(
+                "subscription_expired" to at(60),
+                "followed" to at(69),
+                "post_liked" to at(70),
+                "chat_message_redacted" to at(79),
+                "chat_message" to at(88),
+                "chat_message" to at(90),
+            )
+        exported.none { it.targetId == fromHidden.toString() } shouldBe true
+        exported.last().readAt shouldBe at(95)
+    }
+
+    "a shadow-banned requester's notifications are complete" {
+        val requester = seedUser(shadowBanned = true)
+        val peer = seedUser()
+        val conv = seedConversation(requester, peer)
+        seedNotification(requester, "chat_message", at(1), peer, "message", seedMessage(conv, peer))
+        seedNotification(requester, "chat_message_redacted", at(2), targetType = "message", target = seedMessage(conv, requester))
+
+        gatherRepo.gather(requester).notifications.map { it.type to it.createdAt } shouldContainExactly
+            listOf("chat_message" to at(1), "chat_message_redacted" to at(2))
     }
 
     // ---- own chat read state (#682) ----------------------------------------

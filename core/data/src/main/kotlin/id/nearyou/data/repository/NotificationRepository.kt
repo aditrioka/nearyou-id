@@ -55,6 +55,10 @@ interface NotificationRepository {
      * strictly before the cursor. Each row carries the actor's current
      * [NotificationRow.actorUsername] / [NotificationRow.actorDisplayName],
      * resolved in the same statement and null when the actor is masked.
+     *
+     * A `chat_message` or `chat_message_redacted` row is returned only while [userId] can see its
+     * message in the thread. [countUnread], [markRead], [markAllRead] and [existsForUser] apply the
+     * same rule, so a left-out row does not exist for any of them.
      */
     fun listByUser(
         userId: UUID,
@@ -65,15 +69,14 @@ interface NotificationRepository {
     ): List<NotificationRow>
 
     /**
-     * Index-only COUNT against `notifications_user_unread_idx` for the
-     * caller's unread rows.
+     * COUNT over `notifications_user_unread_idx` of the unread rows [listByUser]
+     * would return for the caller.
      */
     fun countUnread(userId: UUID): Long
 
     /**
-     * `UPDATE notifications SET read_at = NOW() WHERE id = ? AND user_id = ?
-     * AND read_at IS NULL`. Returns affected-row count (0 when already read,
-     * not owned, or missing — idempotent).
+     * Sets `read_at` on one unread row of the caller. Returns affected-row count
+     * (0 when already read, not owned, left out, or missing — idempotent).
      */
     fun markRead(
         userId: UUID,
@@ -81,8 +84,7 @@ interface NotificationRepository {
     ): Int
 
     /**
-     * `UPDATE notifications SET read_at = NOW() WHERE user_id = ? AND read_at
-     * IS NULL`. Returns affected-row count.
+     * Sets `read_at` on the rows [countUnread] counts. Returns affected-row count.
      */
     fun markAllRead(userId: UUID): Int
 

@@ -265,7 +265,7 @@ class DataExportArchiveService {
         |                               Kosong = belum pernah tercatat. Status baca
         |                               lawan chat tidak disertakan.
         |  - reports.csv              : laporan yang kamu ajukan (ID target di-hash).
-        |  - notifications.csv        : notifikasi yang kamu terima.
+        |  - notifications.csv        : notifikasi yang kamu terima, sesuai daftar di aplikasi.
         |  - moderation_actions.csv   : tindakan moderasi yang diterapkan ke akun kamu
         |                               (peringatan, penangguhan, penonaktifan permanen, pemulihan).
         |                               Hasil banding ada di notifications.csv.

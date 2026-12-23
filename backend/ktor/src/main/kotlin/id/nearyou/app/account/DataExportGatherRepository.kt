@@ -4,6 +4,7 @@ import id.nearyou.app.admin.reportqueue.QueueResolution
 import id.nearyou.app.core.domain.lint.AllowActualLocationRead
 import id.nearyou.app.core.domain.lint.AllowMissingBlockJoin
 import id.nearyou.app.core.domain.lint.AllowRawPostsRead
+import id.nearyou.app.infra.repo.JdbcNotificationRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -123,7 +124,7 @@ data class ReportExportRow(
     val createdAt: Instant,
 )
 
-/** A notification addressed to the user — CSV. */
+/** A notification the in-app list shows the user — CSV. */
 data class NotificationExportRow(
     val type: String,
     val targetType: String?,
@@ -203,8 +204,9 @@ data class DataExportBundle(
  * shadow-ban moderation entry (both moderation-action arms are allowlists — see
  * [gatherModerationActions]). A chat message an admin redacted is exported NULL-masked with a
  * `redacted` marker for both participants (#659), and a currently shadow-banned peer's messages
- * are withheld from the recipient, as in the chat data plane. The follow list is the one category
- * whose counterparty is resolved through `visible_users`, as in the in-app follow lists (#668).
+ * are withheld from the recipient, as in the chat data plane; the notifications about those messages
+ * follow the same rule, as in the in-app list. The follow list's counterparty is resolved through
+ * `visible_users`, as in the in-app follow lists (#668).
  */
 @AllowRawPostsRead(
     "data export own-content — the requester's own posts/replies incl. auto-hidden + " +
@@ -612,8 +614,7 @@ class DataExportGatherRepository(
              ORDER BY f.created_at ASC
             """
 
-        // Every block the requester made, whatever the blocked account's state: the in-app block
-        // list keeps those rows too (it masks only the name, which this file does not carry).
+        // Every block the requester made, whatever the blocked account's state, like the in-app block list.
         const val SQL_BLOCKS =
             """
             SELECT blocked_id, created_at
@@ -673,12 +674,15 @@ class DataExportGatherRepository(
              ORDER BY created_at ASC
             """
 
+        // The in-app list's own predicate, so a chat notification is exported exactly when its message
+        // is in the requester's thread and in chat_messages.csv (read-surface-visibility-alignment).
         const val SQL_NOTIFICATIONS =
             """
-            SELECT type, target_type, target_id, created_at, read_at
-              FROM notifications
-             WHERE user_id = ?
-             ORDER BY created_at ASC
+            SELECT n.type, n.target_type, n.target_id, n.created_at, n.read_at
+              FROM notifications n
+             WHERE n.user_id = ?
+               AND ${JdbcNotificationRepository.VISIBLE_TO_RECIPIENT_PREDICATE}
+             ORDER BY n.created_at ASC
             """
 
         // Applied-to-user actions. Both arms are allowlists, so shadow entries (direct or
