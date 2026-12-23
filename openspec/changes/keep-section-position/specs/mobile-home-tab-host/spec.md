@@ -75,8 +75,6 @@ A tap on the bottom-nav item of the section that is already open SHALL scroll th
 
 The request SHALL reach only a list that is on screen at the time of the tap: a feed or section opened later SHALL NOT scroll because of it. A tap on another section SHALL open that section as it was left (§ "A section returns as it was left"). The guest home SHALL NOT change.
 
-> Waits for the operator's decision (design D6). If declined, this requirement and task group 4 are removed before implementation; if approved, this note is removed.
-
 #### Scenario: The open section scrolls to its top
 - **GIVEN** Notifikasi, Pesan and Profil in turn, each scrolled down
 - **WHEN** the item of the open section is tapped

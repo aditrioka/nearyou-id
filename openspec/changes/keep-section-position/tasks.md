@@ -22,11 +22,11 @@ Tests come first in groups 1 to 4 and must fail on the old code.
 - [ ] 3.2 `AppShellScreenTest`: a user in the second page of Notifikasi stays on their row when the badge count rises while they are away.
 - [ ] 3.3 `NotificationsViewModel`: the count-triggered reload.
 
-## 4. Tap on the open section (spec `mobile-home-tab-host` § A tap on the open section scrolls it to the top, design D6). Only if the operator approves.
+## 4. Tap on the open section (spec `mobile-home-tab-host` § A tap on the open section scrolls it to the top, design D6)
 
 - [ ] 4.1 `AppShellScreenTest`: each section scrolls to its top without a request; Beranda scrolls only the open feed; a tap that opens a section does not scroll it; the empty state ignores the tap.
 - [ ] 4.2 The tap count in `AppShellScreen`, the helper in `ui/components`, and its calls in `PostFeedList`, `NotificationList` and `ConversationRows`.
-- [ ] 4.3 `docs/03` and `docs/11` § 2.3: the rule and the `CompositionLocal` exception. Remove the "waits for the operator" notes from this change.
+- [ ] 4.3 `docs/03` and `docs/11` § 2.3: the rule and the `CompositionLocal` exception.
 
 ## 5. Docs
 
@@ -36,8 +36,8 @@ Tests come first in groups 1 to 4 and must fail on the old code.
 
 ## 6. Gates and verification
 
-- [ ] 6.1 `ktlintCheck detekt :lint:detekt-rules:test`, `:mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest :mobile:app:testStagingDebugUnitTest`.
+- [ ] 6.1 No Compose API newer than 1.11.1 in common code (Android stays on it; iOS builds with 1.12.2). `ktlintCheck detekt :lint:detekt-rules:test`, `:mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest :mobile:app:testStagingDebugUnitTest`.
 - [ ] 6.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
-- [ ] 6.3 Android emulator on a local backend with synthetic users, old build against new build: every section by tap and by back; all three feeds, also after a pushed post; a like and a message that arrive while away, once from the top and once from further down; a section change in the middle of a swipe; sign-out and sign-in; the tap on the open section if approved.
-- [ ] 6.4 iPhone simulator, same backend: the same section changes; the edge swipe still does nothing on a section; VoiceOver on the item of the open section, if group 4 is built.
+- [ ] 6.3 Android emulator on a local backend with synthetic users, old build against new build: every section by tap and by back; all three feeds, also after a pushed post; a like and a message that arrive while away, once from the top and once from further down; a section change in the middle of a swipe; sign-out and sign-in; the tap on the open section.
+- [ ] 6.4 iPhone simulator, same backend: the same section changes; the edge swipe still does nothing on a section; the tap on the open section, also with VoiceOver.
 - [ ] 6.5 Before and after pictures or a short recording (never committed); one general review pass; `openspec validate --strict`; archive with the TBD-Purpose grep empty.

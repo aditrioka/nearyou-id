@@ -4,7 +4,7 @@
 - A screen pushed over the shell is different: Navigation 3's saveable decorator saves the whole `HomeRoute` entry, so the open section comes back at its position. This was checked in the library source and does not change. It has one gap, see D2.
 - Notifikasi reloads by itself when its badge count changes; Pesan and Profil re-read silently on every return; the feeds do not re-read on return.
 - Material 3 (navigation bar guidelines, read 2026-12-23) allows both keeping and resetting a section, recommends keeping for apps with frequent switching, and says that tapping the active item should scroll to the top.
-- The Compose sources named here were read at v1.11.1 and v1.12.2. The parts used are the same in both, so the Compose upgrade that lands first does not change this design.
+- The Compose sources named here were read at v1.11.1 and v1.12.2. The parts used are the same in both. That matters because the Compose upgrade that lands first raises only iOS to 1.12.2; Android stays on 1.11.1, so common code uses no API that is new in 1.12.
 
 ## Goals / Non-Goals
 
@@ -51,7 +51,7 @@ This is the Compose tool for exactly this case, and it is what Navigation 3 uses
 
 Both follow from existing code. A list is first drawn with the retained rows, so a re-read that lands while the section is open is anchored on the first visible row's key. The user reaches the new rows by scrolling up, or by tapping the open section (D6).
 
-*Alternative*: opening Notifikasi and Pesan at the top whenever something new arrived. It shows the news sooner, but the user loses the place they were reading, and the four sections would follow two rules. **The operator decides this** (question 1 in the pull request); the specs describe the recommended answer.
+**Decided by the operator (2026-12-23).** *Alternative, not chosen*: opening Notifikasi and Pesan at the top whenever something new arrived. It shows the news sooner, but the user loses the place they were reading, and the four sections would follow two rules.
 
 ### D5: The automatic reload of Notifikasi covers the loaded rows
 
@@ -65,9 +65,9 @@ docs/11 § 2.3 already names the answer for a list whose old rows would be wrong
 
 A pull and a retry stay as they are.
 
-### D6: A tap on the open section scrolls it to the top (waits for the operator)
+### D6: A tap on the open section scrolls it to the top
 
-Today this tap sets the value that is already set, so nothing happens. It belongs in this change because the change removes the quick way to the top that people have now: leave the section and come back. Material 3 asks for it, and it is how a user far down in Notifikasi reaches the new rows. It is still new behaviour, so it is a separate requirement and task group and **the operator decides** (question 2 in the pull request).
+Today this tap sets the value that is already set, so nothing happens. It belongs in this change because the change removes the quick way to the top that people have now: leave the section and come back. Material 3 asks for it, and it is how a user far down in Notifikasi reaches the new rows. It is new behaviour, so it has its own requirement. **Decided by the operator (2026-12-23)**: it ships in this change, without a reload and without a change of feed tab.
 
 - The shell counts the taps on the open section and provides the count to the section content as a `CompositionLocal` (default 0). One helper next to `PinToTopOnPrepend`, called in `PostFeedList`, `NotificationList` and `ConversationRows`, scrolls when the count changes while it is composed. A list that is composed later only records the count, so it does not scroll. Screens pushed over the shell see the default.
 - *Alternative*: a plain parameter, the registered way to pass a shell value down. It would go through 18 function signatures, none of which uses it except the three lists. docs/11 § 2.3 records this exception.

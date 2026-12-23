@@ -8,9 +8,9 @@ Material 3 leaves the choice to the app but names this case: an app whose users 
 
 - **A section returns as it was left.** Beranda keeps its feed tab and the scroll position of all three feeds, Notifikasi and Pesan keep their scroll position, Profil keeps its tab (Postingan or Disukai) and scroll position. It does not matter whether the user comes back by a tap or by Android back.
 - **Feed tabs that are not on screen keep their position too.** Today only the open feed tab survives a pushed screen (a post, a thread); the other two restart at the top.
-- **The text being read does not jump when something new arrives.** A user at the top of a list still sees the new item at the top. A user further down stays on the row they were reading, and the badge tells them that something is new.
+- **The text being read does not jump when something new arrives.** A user at the top of a list still sees the new item at the top. A user further down stays on the row they were reading, and the badge tells them that something is new (operator decision 2026-12-23).
 - **The automatic reload of Notifikasi covers every loaded row.** Today it fetches page 1 only, which would throw a user out of a kept position further down, and a failed reload replaces the list with an error.
-- **A tap on the open section scrolls it to the top** (*waits for the operator's decision; it is its own requirement and task group, so it can be removed cleanly*). Today such a tap does nothing. Until now, leaving a section and coming back was a quick way to the top; this change removes that way.
+- **A tap on the open section scrolls it to the top** (operator decision 2026-12-23). Today such a tap does nothing. Until now, leaving a section and coming back was a quick way to the top; this change removes that way.
 
 Sign-out, an expired session and another account start fresh. A pull to refresh, a new search and a changed radius behave as today.
 
