@@ -11,9 +11,11 @@ A feed SHALL also keep its position while another feed tab is open and while a s
 
 **New rows.** A list that gains rows above the kept position SHALL follow `mobile-design-system` § "A list stays pinned to the top when items are prepended": a user at the top sees the new row at the top, and a user further down stays on the row they were reading. The section badges tell the second user that something is new.
 
-**How it is kept.** `AppShellScreen` SHALL wrap the section content in one `SaveableStateHolder` keyed by `Section`, and `HomeScreen` SHALL wrap each feed in another one keyed by `Tab` and created outside the pager. Only saveable state is kept: a hidden section SHALL NOT stay in the composition. A hidden section therefore SHALL NOT request anything, hold a realtime subscription or mark anything as read because its position is kept, and the unread counts SHALL be re-read at the same moments as before.
+**How it is kept.** `AppShellScreen` SHALL wrap the section content in one `SaveableStateHolder` keyed by the name of the `Section`, and `HomeScreen` SHALL wrap each feed in another one keyed by the name of the `Tab` and created outside the pager. The key SHALL NOT be the enum value itself, because Android would then not restore the state after it has ended the process. Only saveable state is kept: a hidden section SHALL NOT stay in the composition. A hidden section therefore SHALL NOT request anything, hold a realtime subscription or mark anything as read because its position is kept, and the unread counts SHALL be re-read at the same moments as before.
 
 **What starts fresh.** After a sign-out, an expired session or a new sign-in the shell SHALL open on Beranda with the Nearby feed at the top. A list that a loading, empty or error state replaces while its section is open, for example on a new search in Pesan, SHALL start at the top when rows are shown again. A pull to refresh and a changed radius SHALL behave as without this requirement.
+
+**Accepted limit.** After the user's own new post, Nearby and Global hold their first page of 30 posts again (`mobile-post-creation`). A user further down than that comes back at the end of those 30 posts and SHALL be able to scroll on from there; a user within them stays on the post they were reading. The feed that was open while posting already behaves this way.
 
 **Accepted limit.** A position is kept as a row number and an offset. If a request that was still running when the user left changes the list while its section is hidden, the section comes back at the same row number: off by the rows that were added or removed above it, or, after an error and a retry, at that row number of the new list. A change that lands while the section is open is not affected.
 
@@ -58,6 +60,21 @@ The guest home has one section and SHALL NOT change.
 - **GIVEN** Beranda left on Global, scrolled down, and Notifikasi open
 - **WHEN** the shell's saved state is saved and restored and the user returns to Beranda
 - **THEN** the Global feed tab is selected at the post it was left at
+
+#### Scenario: Android ends the app and the user comes back
+- **GIVEN** Beranda left on Global, scrolled down, and Notifikasi open
+- **WHEN** Android ends the process in the background and the user returns to the app
+- **THEN** every saved section and feed is found under its name in the new process, so Notifikasi is open and Beranda returns on Global at the kept position, or at the end of the loaded posts if the new first page is shorter
+
+#### Scenario: An own new post while a feed is scrolled down within its first page
+- **GIVEN** the Global feed with two loaded pages, left at a post within the first 30, and the Nearby feed open
+- **WHEN** the user publishes a post and selects Global
+- **THEN** Global has loaded its first page again AND shows the post it was left at
+
+#### Scenario: An own new post while a feed is scrolled down past its first page
+- **GIVEN** the Global feed with two loaded pages, left at a post past the first 30, and the Nearby feed open
+- **WHEN** the user publishes a post and selects Global
+- **THEN** Global has loaded its first page again AND is at the last post of that page AND scrolling on loads the next page
 
 #### Scenario: A new session starts fresh
 - **GIVEN** Beranda left on Global, scrolled down

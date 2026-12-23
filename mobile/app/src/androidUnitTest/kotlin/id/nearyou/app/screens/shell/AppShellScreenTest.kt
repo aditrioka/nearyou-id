@@ -7,6 +7,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
@@ -91,6 +92,7 @@ import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
 import id.nearyou.app.push.fakeFcmTokenRegistrar
 import id.nearyou.app.screens.FakeSystemBack
+import id.nearyou.app.screens.ScrollPlace
 import id.nearyou.app.screens.chat.CONVERSATION_LIST_HEADER_TAG
 import id.nearyou.app.screens.chat.CONVERSATION_LIST_NEW_MESSAGE_TAG
 import id.nearyou.app.screens.chat.CONVERSATION_LIST_TAG
@@ -738,6 +740,52 @@ class AppShellScreenTest {
             assertEquals(nearby, placeOf(NEARBY_TIMELINE_LIST_TAG))
         }
     }
+
+    /** Global with two loaded pages, left at item [index] for Nearby; then the user publishes a post and selects Global. */
+    private fun globalAfterAnOwnPost(
+        index: Int,
+        check: ComposeUiTest.(global: FakeGlobalTimelineFlow, left: ScrollPlace) -> Unit,
+    ) {
+        val posts = { rows: IntRange -> rows.map { fakeGlobalPost(id = "g$it", content = "GLOBAL_$it") } }
+        val secondPage = GlobalTimelineOutcome.Loaded(posts(31..60), null, null)
+        val global =
+            FakeGlobalTimelineFlow(
+                GlobalTimelineOutcome.Loaded(posts(1..30), "page 2", null),
+                loadMorePages = listOf(secondPage, secondPage),
+            )
+        installKoin(extra = module { single<GlobalTimelineFlow> { global } })
+        runComposeUiTest {
+            var ownPosts by mutableIntStateOf(0)
+            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}, feedReloadKey = ownPosts) } } }
+            awaitTag(NEARBY_TIMELINE_LIST_TAG)
+            openFeed(TAB_GLOBAL, GLOBAL_TIMELINE_LIST_TAG)
+            scrollInto(GLOBAL_TIMELINE_LIST_TAG, 28)
+            assertEquals(1, global.loadMoreCalls.size, "precondition: two loaded pages")
+            val left = scrollInto(GLOBAL_TIMELINE_LIST_TAG, index)
+            openFeed(TAB_SEKITAR, NEARBY_TIMELINE_LIST_TAG)
+
+            ownPosts++
+            waitForIdle()
+            openFeed(TAB_GLOBAL, GLOBAL_TIMELINE_LIST_TAG)
+
+            assertEquals(2, global.loadInvocationCount, "the first page is loaded again")
+            check(global, left)
+        }
+    }
+
+    @Test
+    fun anOwnPost_keepsTheOtherFeed_withinItsFirstPage() =
+        globalAfterAnOwnPost(index = 12) { _, left -> assertEquals(left, placeOf(GLOBAL_TIMELINE_LIST_TAG)) }
+
+    // Accepted limit (design D7): the feed ends at the last row of its first page and loads on from there.
+    @Test
+    fun anOwnPost_bringsTheOtherFeed_toTheEndOfItsFirstPage_whenItWasFurtherDown() =
+        globalAfterAnOwnPost(index = 45) { global, left ->
+            assertEquals("GLOBAL_46", left.row, "precondition: past the first page")
+            assertEquals("GLOBAL_30", placeOf(GLOBAL_TIMELINE_LIST_TAG).row)
+            assertEquals(listOf("page 2", "page 2"), global.loadMoreCalls)
+            assertEquals(left, scrollInto(GLOBAL_TIMELINE_LIST_TAG, 45))
+        }
 
     @Test
     fun notifikasiPesanAndProfil_keepTheirPosition() {

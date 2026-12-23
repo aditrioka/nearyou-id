@@ -7,8 +7,10 @@ Tests come first in groups 1 to 4 and must fail on the old code.
 - [x] 1.3 `AppShellScreenTest` under the real `appEntryProvider` (`TestNavHost`): the feeds that were not open keep their position after a pushed screen; a sign-out and a sign-in start on Nearby at the top.
 - [x] 1.4 `AppShellScreenTest` with a saved-state round trip: hidden sections come back.
 - [x] 1.5 `HomeTabHostScreenTest`: leaving in the middle of a swipe comes back on the tab that was last at rest, without an offset.
-- [x] 1.6 `AppShellScreen`: one `SaveableStateHolder` keyed by `Section`. `HomeScreen`: one keyed by `Tab` outside the pager, and a pager state created from `selectedTab`.
+- [x] 1.6 `AppShellScreen`: one `SaveableStateHolder` keyed by the name of the `Section`. `HomeScreen`: one keyed by the name of the `Tab` outside the pager, and a pager state created from `selectedTab`.
 - [x] 1.7 `AppShellFlowIosTest`: Global and its position survive Profil and back.
+- [x] 1.8 `AppShellScreenTest`: the saved keys are names, so they are the same in a new process.
+- [x] 1.9 `AppShellScreenTest`: an own post while the other feed is scrolled down, once within its first page and once past it.
 
 ## 2. Android back and Profil (spec `mobile-home-tab-host` § Android back from a section returns to Beranda; spec `mobile-profile-post-tabs`)
 
@@ -38,6 +40,6 @@ Tests come first in groups 1 to 4 and must fail on the old code.
 
 - [ ] 6.1 No Compose API newer than 1.11.1 in common code (Android stays on it; iOS builds with 1.12.2). `ktlintCheck detekt :lint:detekt-rules:test`, `:mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest :mobile:app:testStagingDebugUnitTest`.
 - [ ] 6.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
-- [ ] 6.3 Android emulator on a local backend with synthetic users, old build against new build: every section by tap and by back; all three feeds, also after a pushed post; a like and a message that arrive while away, once from the top and once from further down; a section change in the middle of a swipe; sign-out and sign-in; the tap on the open section.
+- [ ] 6.3 Android emulator on a local backend with synthetic users, old build against new build: every section by tap and by back; all three feeds, also after a pushed post; a like and a message that arrive while away, once from the top and once from further down; a section change in the middle of a swipe; sign-out and sign-in; the tap on the open section; the app ended in the background; an own post while scrolled down, within the first 30 posts and past them.
 - [ ] 6.4 iPhone simulator, same backend: the same section changes; the edge swipe still does nothing on a section; the tap on the open section, also with VoiceOver.
 - [ ] 6.5 Before and after pictures or a short recording (never committed); one general review pass; `openspec validate --strict`; archive with the TBD-Purpose grep empty.

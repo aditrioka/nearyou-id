@@ -62,7 +62,7 @@ Both follow from existing code. A list is first drawn with the retained rows, so
 docs/11 § 2.3 already names the answer for a list whose old rows would be wrong: a silent re-read that follows the cursor until it covers every loaded row, then replaces the list once. `ConversationListViewModel` does this, and Notifikasi takes over its rules for the indicator, for load-more during the read, and for a failure. Three points differ:
 
 - **When to stop.** Pesan stops at the number of rows it had. New notifications push the old ones down, so that rule would drop the oldest rows, which are the ones a user at the end of the list is reading. Counting the new rows on top does not work either, because loaded rows can disappear on the server. The list is sorted by time, so the reload stops at the last loaded row or the first older one.
-- **Rows read meanwhile.** A reload over several pages takes longer, so a row can be opened while it runs. A row that is read in the loaded list stays read.
+- **Rows read meanwhile.** A reload over several pages takes longer, so a row can be opened while it runs. A row that is read in the loaded list stays read. "Tandai semua dibaca" that succeeds while a load runs also covers the rows that load brings, because its pages may have been read before.
 - **After a failure.** Pesan re-reads on every return. Notifikasi reloads only when the count has changed, so a failure that keeps the old rows would leave the list behind. The next report tries again even with the same count.
 
 A pull and a retry stay as they are.
@@ -82,11 +82,17 @@ Today this tap sets the value that is already set, so nothing happens. It belong
 |---|---|
 | Sign-out, expired session, another account | Fresh: the `HomeRoute` entry is removed, and Navigation 3 removes its saved state with it. No extra code. |
 | Pull to refresh | As today: starts at the top, page 1 again. |
+| The user's own new post | Nearby and Global load page 1 again, as today. A place within those 30 posts is kept; one further down ends at the last of them (below). |
 | New search in Pesan | As today: the list goes through its loading state and starts at the top. The search text itself is already kept. |
 | Changed radius | As today: the list stays on screen while it reloads. |
 | Loading, empty or error state on screen | As today: the next list starts at the top. |
 | Rotation and other configuration changes | Everything is kept, hidden sections included. |
 | Android process death | Android restores the saved numbers, as it already does for the open section. The lists load page 1 again, so a position further down ends at the last loaded row. |
+
+**After an own post.** Both feeds reload only page 1 when the reload key changes. The feed that is open while posting already ends at post 30 that way; with kept positions the same now happens to the other one, which used to start at the top. A test with two loaded pages showed it: left at post 46, back at post 30; left at post 13, back at post 13. This is accepted and written into the spec. Two alternatives were not taken:
+
+- *Reload every loaded page, as Notifikasi does (D5).* It keeps the place, but each own post would spend several pages of the hourly read budget (150 posts for a Free account), and two more ViewModels would change. A new notification has no such budget.
+- *Open both feeds at the top.* The user sees their new post, but loses their place even when it is within the first 30 posts, and the rule for sections and feeds would get an exception.
 
 ### D8: Guest home and iPhone
 
