@@ -118,13 +118,21 @@ The screen state SHALL be modeled as a Compose-free `NotificationsUiState` (data
 
 ### Requirement: Mark-all-read action
 
-The screen SHALL provide a "mark all read" action (labelled `stringResource(Res.string.notifications_mark_all_read)`, "*Tandai semua dibaca*") that issues `PATCH /api/v1/notifications/read-all` and, on the `{ "marked_read": <Int> }` 200 response, flips all currently-loaded rows to read.
+The screen SHALL provide a "mark all read" action (labelled `stringResource(Res.string.notifications_mark_all_read)`, "*Tandai semua dibaca*") that flips every row that is loaded at the tap to read and issues `PATCH /api/v1/notifications/read-all`. After the `{ "marked_read": <Int> }` 200 response those rows SHALL stay read, also when a load has replaced the list since the tap.
+
+A row that a load or a further page brings while the request runs SHALL NOT be flipped by the app, because it may be newer than the request. Instead, one silent reload (§ "A changed unread count that exceeds the loaded unread rows reloads the list") SHALL ask the server which rows are read. It SHALL run after the 200 response when a load or a further page is still in flight or the list holds an unread row, and it SHALL wait for a load that is in flight to settle.
 
 #### Scenario: Mark-all-read flips loaded rows to read
 
 - **GIVEN** a rendered list with at least one unread row AND `PATCH /api/v1/notifications/read-all` returns 200 `{ "marked_read": 3 }`
 - **WHEN** the mark-all-read action is activated
 - **THEN** a `PATCH /api/v1/notifications/read-all` request is issued AND every loaded row renders as read
+
+#### Scenario: A notification that arrives right after the tap stays unread
+
+- **GIVEN** a list with a reload in flight that brings an unread row the server held before the tap
+- **WHEN** the mark-all-read action is activated, `PATCH /api/v1/notifications/read-all` returns 200, and a new notification arrives before the reload is answered
+- **THEN** after one more silent reload the older row renders as read AND the new notification renders as unread (`NotificationsViewModelTest.aRowThatArrivesAfterMarkAllRead_staysUnread_inTheReloadThatWasRunning`)
 
 ### Requirement: ApiClient, Repository, ViewModel wired as Koin singletons behind a testable seam
 

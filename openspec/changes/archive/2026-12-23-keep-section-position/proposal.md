@@ -23,8 +23,9 @@ None.
 ### Modified Capabilities
 
 - `mobile-home-tab-host`: adds the kept section state and the tap on the open section; Android back returns to Beranda as it was left.
-- `mobile-notifications-list`: the reload after a changed unread count covers the loaded rows, and a failure keeps them.
+- `mobile-notifications-list`: the reload after a changed unread count covers the loaded rows, and a failure keeps them; "Tandai semua dibaca" leaves a notification that arrives right after the tap unread.
 - `mobile-profile-post-tabs`: the selected tab survives a section change, so the refresh on return applies to the tab that is shown.
+- `mobile-design-system`: a user who is already near the end of a post feed when a refresh ends gets the next page.
 
 ## Impact
 
