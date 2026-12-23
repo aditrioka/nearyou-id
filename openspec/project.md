@@ -189,7 +189,7 @@ Secrets namespaced by env prefix in GCP Secret Manager (`staging-*` vs unprefixe
 
 Enforced by CI (full list: [`docs/08-Roadmap-Risk.md`](../docs/08-Roadmap-Risk.md) § Development Tools). Notable:
 
-- **Shadow-ban safety**: business code must query `visible_*` views, never raw `FROM posts|users|post_replies|chat_messages`. Raw reads allowed only in Repository own-content paths and the admin module.
+- **Shadow-ban safety**: business code must query `visible_*` views, never raw `FROM posts|users|post_replies|chat_messages`. Raw reads allowed only in Repository own-content paths (the caller's own block list included) and the admin module.
 - **Block enforcement**: business queries touching posts/users/chat_messages/post_replies must include the block-exclusion join.
 - **Spatial**: non-admin paths must use `display_location` (HMAC-fuzzed), never `actual_location`, for `ST_DWithin`/`ST_Distance`. Exceptions: admin module + the one sanctioned reverse-geocode path (`posts_set_city_tg` trigger, DB-side only).
 - **Client IP**: use the `clientIp` request-context value (populated by the `ClientIpExtractor` plugin: `CF-Connecting-IP` only behind the `cloudflare-origin-secret` gate, else the rightmost `X-Forwarded-For` hop — docs/05 § Client IP Extraction). Direct `X-Forwarded-For` / `CF-Connecting-IP` reads are forbidden.

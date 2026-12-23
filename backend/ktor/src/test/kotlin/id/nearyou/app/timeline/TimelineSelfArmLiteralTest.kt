@@ -123,6 +123,7 @@ class TimelineSelfArmLiteralTest : StringSpec({
         sourcesMatching(Regex("""effectivePrivateSql\(""")).distinct() - "EffectivePrivateSql" shouldContainExactlyInAnyOrder
             listOf(
                 "AccountHardDeleteWorker",
+                "DataExportGatherRepository",
                 "JdbcPostsGlobalRepository",
                 "JdbcPostsGuestRepository",
                 "JdbcPostsTimelineRepository",

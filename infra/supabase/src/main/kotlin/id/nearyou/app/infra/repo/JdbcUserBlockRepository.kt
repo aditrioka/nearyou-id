@@ -1,5 +1,6 @@
 package id.nearyou.app.infra.repo
 
+import id.nearyou.app.core.domain.lint.AllowMissingBlockJoin
 import java.sql.Timestamp
 import java.time.Instant
 import java.util.UUID
@@ -78,16 +79,17 @@ class JdbcUserBlockRepository(
         }
     }
 
+    @AllowMissingBlockJoin("the caller's own block list: excluding blocked accounts would empty it")
     override fun listOutbound(
         blockerId: UUID,
         cursorCreatedAt: Instant?,
         cursorBlockedId: UUID?,
         limit: Int,
     ): List<UserBlockRow> {
-        // LEFT JOIN visible_users + COALESCE placeholders (the chat-conversations partner
-        // pattern, byte-matching ChatRepository.listMyConversations): a hidden blocked user
-        // keeps their row — the list is the owner's only unblock handle — with masked
-        // identity. Masking is driven ONLY by visible_users membership, never block state
+        // Raw `users`, not visible_users: the owner chose these accounts, so a row always names
+        // the account it is about, whatever its moderation state (read-surface-visibility-alignment
+        // D1). Only a deleted account gets the COALESCE placeholders. The row itself always stays,
+        // since the list is the owner's only unblock handle. Block state never changes the summary
         // (rows ARE the owner's blocks; counter-block masking would leak "blocked back").
         // Keyset axis stays (b.created_at, b.blocked_id) — the join feeds projection only.
         val sql =
@@ -100,7 +102,7 @@ class JdbcUserBlockRepository(
                            COALESCE(u.subscription_status = 'premium_active', FALSE) AS is_premium,
                            b.created_at
                       FROM user_blocks b
-                      LEFT JOIN visible_users u ON u.id = b.blocked_id
+                      LEFT JOIN users u ON u.id = b.blocked_id AND u.deleted_at IS NULL
                      WHERE b.blocker_id = ?
                     """.trimIndent(),
                 )

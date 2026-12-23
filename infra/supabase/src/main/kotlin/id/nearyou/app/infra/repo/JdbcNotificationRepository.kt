@@ -1,5 +1,6 @@
 package id.nearyou.app.infra.repo
 
+import id.nearyou.app.core.domain.lint.AllowMissingBlockJoin
 import id.nearyou.data.repository.NotificationRepository
 import id.nearyou.data.repository.NotificationRow
 import id.nearyou.data.repository.NotificationType
@@ -17,11 +18,12 @@ import javax.sql.DataSource
  * interface in `:core:data` stays DB-agnostic.
  *
  * Write-side methods accept a [Connection]; read-side methods open their own
- * connection from [dataSource]. No literals in this file touch `posts`,
- * `post_replies`, raw `users`, or `chat_messages`. The cross-table reads are
- * [isBlockedBetween]'s `user_blocks` existence check and [listByUser]'s actor
- * identity LEFT JOIN over `visible_users` (shadow-ban + soft-delete safe) with a
- * bidirectional `user_blocks` exclusion between the recipient and the actor.
+ * connection from [dataSource]. The cross-table reads are [isBlockedBetween]'s
+ * `user_blocks` existence check, [listByUser]'s actor identity LEFT JOIN over
+ * `visible_users` (shadow-ban + soft-delete safe) with a bidirectional `user_blocks`
+ * exclusion between the recipient and the actor, and [VISIBLE_TO_RECIPIENT_PREDICATE],
+ * which every read and mark-read statement for a recipient carries. [findById] does not:
+ * it resolves the row for the push that follows its own insert.
  */
 class JdbcNotificationRepository(
     private val dataSource: DataSource,
@@ -111,6 +113,7 @@ class JdbcNotificationRepository(
                 // nextCursor=null and silently truncated all older notifications
                 // (2026-06-10 audit, finding 03-#8). toRowOrNull stays as defense.
                 append("\n   AND n.type IN (${NotificationType.entries.joinToString(",") { "?" }})")
+                append("\n   AND ").append(VISIBLE_TO_RECIPIENT_PREDICATE)
                 if (unreadOnly) append("\n   AND ").append(UNREAD_ONLY_PREDICATE)
                 if (cursorCreatedAt != null && cursorId != null) {
                     append("\n   AND (n.created_at, n.id) < (?, ?)")
@@ -147,7 +150,11 @@ class JdbcNotificationRepository(
     override fun countUnread(userId: UUID): Long {
         dataSource.connection.use { conn ->
             conn.prepareStatement(
-                "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read_at IS NULL",
+                """
+                SELECT COUNT(*) FROM notifications n
+                 WHERE n.user_id = ? AND $UNREAD_ONLY_PREDICATE
+                   AND $VISIBLE_TO_RECIPIENT_PREDICATE
+                """.trimIndent(),
             ).use { ps ->
                 ps.setObject(1, userId)
                 ps.executeQuery().use { rs ->
@@ -165,9 +172,10 @@ class JdbcNotificationRepository(
         dataSource.connection.use { conn ->
             conn.prepareStatement(
                 """
-                UPDATE notifications
+                UPDATE notifications n
                    SET read_at = NOW()
-                 WHERE id = ? AND user_id = ? AND read_at IS NULL
+                 WHERE n.id = ? AND n.user_id = ? AND $UNREAD_ONLY_PREDICATE
+                   AND $VISIBLE_TO_RECIPIENT_PREDICATE
                 """.trimIndent(),
             ).use { ps ->
                 ps.setObject(1, notificationId)
@@ -180,7 +188,12 @@ class JdbcNotificationRepository(
     override fun markAllRead(userId: UUID): Int {
         dataSource.connection.use { conn ->
             conn.prepareStatement(
-                "UPDATE notifications SET read_at = NOW() WHERE user_id = ? AND read_at IS NULL",
+                """
+                UPDATE notifications n
+                   SET read_at = NOW()
+                 WHERE n.user_id = ? AND $UNREAD_ONLY_PREDICATE
+                   AND $VISIBLE_TO_RECIPIENT_PREDICATE
+                """.trimIndent(),
             ).use { ps ->
                 ps.setObject(1, userId)
                 return ps.executeUpdate()
@@ -194,7 +207,12 @@ class JdbcNotificationRepository(
     ): Boolean {
         dataSource.connection.use { conn ->
             conn.prepareStatement(
-                "SELECT 1 FROM notifications WHERE id = ? AND user_id = ? LIMIT 1",
+                """
+                SELECT 1 FROM notifications n
+                 WHERE n.id = ? AND n.user_id = ?
+                   AND $VISIBLE_TO_RECIPIENT_PREDICATE
+                 LIMIT 1
+                """.trimIndent(),
             ).use { ps ->
                 ps.setObject(1, notificationId)
                 ps.setObject(2, userId)
@@ -255,6 +273,28 @@ class JdbcNotificationRepository(
         /** The list's unread filter, matching the `notifications_user_unread_idx` partial-index predicate.
          *  Public so `NotificationReadPathTest` EXPLAINs the exact text this repository emits. */
         const val UNREAD_ONLY_PREDICATE = "n.read_at IS NULL"
+
+        /**
+         * A chat notification and its message are visible together (in-app-notifications § "Chat
+         * notifications follow the visibility of the chat message"): the sender rule of
+         * `ChatRepository.listMessages`, on raw `users` like there. `chat_message` names the sender in
+         * `actor_user_id`; `chat_message_redacted` has no actor, so its sender comes from the message
+         * in `target_id`, and the sender's own notice stays. Any other type makes the CASE NULL and is
+         * kept. For the alias `n`, in `WHERE`, so LIMIT and the cursor stay exact. Public because the
+         * data export's notifications file applies the same rule.
+         */
+        @AllowMissingBlockJoin("tests the message sender's visibility for rows the recipient already owns; returns no user or message data")
+        const val VISIBLE_TO_RECIPIENT_PREDICATE = """NOT EXISTS (
+                     SELECT 1 FROM users su
+                      WHERE su.is_shadow_banned = TRUE
+                        AND su.id = CASE n.type
+                                      WHEN 'chat_message' THEN n.actor_user_id
+                                      WHEN 'chat_message_redacted' THEN (
+                                        SELECT cm.sender_id FROM chat_messages cm
+                                         WHERE cm.id = n.target_id AND cm.sender_id <> n.user_id
+                                      )
+                                    END
+                   )"""
 
         /**
          * The list read's actor-identity join (in-app-notifications § "List items carry a block- and

@@ -54,8 +54,8 @@ class NotificationService(
     /**
      * Returns [MarkReadOutcome.Acknowledged] for both "now flipped unread → read"
      * and "already read"; callers return 204 in both cases (idempotent).
-     * Returns [MarkReadOutcome.NotFound] when the id does not belong to the
-     * caller or does not exist.
+     * Returns [MarkReadOutcome.NotFound] when the id is not among the caller's
+     * notifications: unknown, someone else's, or left out of their list.
      */
     suspend fun markRead(
         userId: UUID,

@@ -4,6 +4,8 @@ import id.nearyou.app.admin.reportqueue.QueueResolution
 import id.nearyou.app.core.domain.lint.AllowActualLocationRead
 import id.nearyou.app.core.domain.lint.AllowMissingBlockJoin
 import id.nearyou.app.core.domain.lint.AllowRawPostsRead
+import id.nearyou.app.infra.repo.JdbcNotificationRepository
+import id.nearyou.app.infra.repo.effectivePrivateSql
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -59,7 +61,7 @@ data class PostEditExportRow(
     val editedAt: Instant,
 )
 
-/** Likes the user gave — CSV. */
+/** A like the in-app liked list shows the user, or a like on an own post — CSV. */
 data class LikeExportRow(
     val postId: UUID,
     val createdAt: Instant,
@@ -123,7 +125,7 @@ data class ReportExportRow(
     val createdAt: Instant,
 )
 
-/** A notification addressed to the user — CSV. */
+/** A notification the in-app list shows the user — CSV. */
 data class NotificationExportRow(
     val type: String,
     val targetType: String?,
@@ -193,7 +195,7 @@ data class DataExportBundle(
  *  - [AllowRawPostsRead] — the posts/replies own-content `FROM posts|post_replies` reads,
  *  - [AllowMissingBlockJoin] — own-content has no viewer-block exclusion (it is the requester's
  *    own data; the `FROM users|posts|chat_messages|post_replies` reads carry no `user_blocks` join).
- *    The follow list is the exception: it carries the in-app lists' exclusion (#668),
+ *    The follow list and the likes are the exceptions: they carry their in-app lists' exclusion,
  *  - [AllowActualLocationRead] — the posts own-`actual_location` read (the exact token
  *    `CoordinateJitterRule` requires to exempt a non-admin `actual_location` read; the other two
  *    alone would still fail the coordinate-jitter detekt lane).
@@ -203,16 +205,19 @@ data class DataExportBundle(
  * shadow-ban moderation entry (both moderation-action arms are allowlists — see
  * [gatherModerationActions]). A chat message an admin redacted is exported NULL-masked with a
  * `redacted` marker for both participants (#659), and a currently shadow-banned peer's messages
- * are withheld from the recipient, as in the chat data plane. The follow list is the one category
- * whose counterparty is resolved through `visible_users`, as in the in-app follow lists (#668).
+ * are withheld from the recipient, as in the chat data plane; the notifications about those messages
+ * follow the same rule, as in the in-app list. The follow list's counterparty is resolved through
+ * `visible_users`, as in the in-app follow lists (#668), and a liked post by someone else through
+ * `visible_posts` plus the liked list's other rules.
  */
 @AllowRawPostsRead(
     "data export own-content — the requester's own posts/replies incl. auto-hidden + " +
-        "soft-deleted-in-grace, which visible_posts would wrongly exclude",
+        "soft-deleted-in-grace, which visible_posts would wrongly exclude; for a like only the liked post's author id is read, " +
+        "to keep the likes on own posts",
 )
 @AllowMissingBlockJoin(
     "data export own-content — every read is keyed on the requester's own user_id; no " +
-        "viewer-block exclusion applies to one's own data, except the follow list, which carries the in-app lists' one (#668)",
+        "viewer-block exclusion applies to one's own data, except the follow list and the likes, which carry their in-app lists' one",
 )
 @AllowActualLocationRead("data export own-content")
 class DataExportGatherRepository(
@@ -579,12 +584,35 @@ class DataExportGatherRepository(
              ORDER BY pe.edited_at ASC
             """
 
-        const val SQL_LIKES =
+        // The in-app liked list's rule (JdbcProfilePostsRepository.likedPosts, visible arm), so the file
+        // and the app agree about posts by others. A like on an own post always stays, also when the post
+        // is deleted: posts.csv carries that post too. Only the author id is tested there, never the
+        // requester's state. DataExportAppVisibilityTest compares this with the real in-app query.
+        val SQL_LIKES =
             """
-            SELECT post_id, created_at
-              FROM post_likes
-             WHERE user_id = ?
-             ORDER BY created_at ASC
+            SELECT pl.post_id, pl.created_at
+              FROM post_likes pl
+              JOIN posts liked ON liked.id = pl.post_id
+             WHERE pl.user_id = ?
+               AND (
+                       liked.author_id = pl.user_id
+                    OR EXISTS (
+                           SELECT 1
+                             FROM visible_posts p
+                             JOIN users u ON u.id = p.author_id
+                            WHERE p.id = liked.id
+                              AND p.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = pl.user_id)
+                              AND p.author_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = pl.user_id)
+                              AND (
+                                      NOT ${effectivePrivateSql("u")}
+                                   OR EXISTS (
+                                          SELECT 1 FROM follows f
+                                           WHERE f.follower_id = pl.user_id AND f.followee_id = p.author_id
+                                      )
+                                  )
+                       )
+                   )
+             ORDER BY pl.created_at ASC
             """
 
         const val SQL_REPLIES =
@@ -612,8 +640,7 @@ class DataExportGatherRepository(
              ORDER BY f.created_at ASC
             """
 
-        // Every block the requester made, whatever the blocked account's state: the in-app block
-        // list keeps those rows too (it masks only the name, which this file does not carry).
+        // Every block the requester made, whatever the blocked account's state, like the in-app block list.
         const val SQL_BLOCKS =
             """
             SELECT blocked_id, created_at
@@ -673,12 +700,15 @@ class DataExportGatherRepository(
              ORDER BY created_at ASC
             """
 
+        // The in-app list's own predicate, so a chat notification is exported exactly when its message
+        // is in the requester's thread and in chat_messages.csv (read-surface-visibility-alignment).
         const val SQL_NOTIFICATIONS =
             """
-            SELECT type, target_type, target_id, created_at, read_at
-              FROM notifications
-             WHERE user_id = ?
-             ORDER BY created_at ASC
+            SELECT n.type, n.target_type, n.target_id, n.created_at, n.read_at
+              FROM notifications n
+             WHERE n.user_id = ?
+               AND ${JdbcNotificationRepository.VISIBLE_TO_RECIPIENT_PREDICATE}
+             ORDER BY n.created_at ASC
             """
 
         // Applied-to-user actions. Both arms are allowlists, so shadow entries (direct or

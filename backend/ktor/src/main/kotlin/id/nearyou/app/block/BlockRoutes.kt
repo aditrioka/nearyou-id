@@ -22,8 +22,8 @@ import java.util.UUID
 /**
  * Wire row for `GET /api/v1/blocks` — the blocked user's embedded profile summary
  * (`social-list-profile-summaries`). Bare camelCase keys (no `@SerialName`), the same
- * vocabulary as `FollowListItem`/`UserProfileResponse`. Hidden blocked users arrive
- * pre-masked from the repository (`akun_dihapus` placeholders) with the row preserved —
+ * vocabulary as `FollowListItem`/`UserProfileResponse`. The summary does not depend on the
+ * account's moderation state. A deleted account arrives with the `akun_dihapus` placeholders;
  * `userId` stays the real UUID so `DELETE /blocks/{userId}` remains possible.
  *
  * `POST`/`DELETE /blocks/{user_id}` deliberately do NOT adopt the constant-404

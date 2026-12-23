@@ -7,6 +7,7 @@ import id.nearyou.app.auth.configureUserJwt
 import id.nearyou.app.auth.jwt.JwtIssuer
 import id.nearyou.app.auth.jwt.RsaKeyLoader
 import id.nearyou.app.auth.jwt.TestKeys
+import id.nearyou.app.chat.ChatRepository
 import id.nearyou.app.infra.repo.JdbcNotificationRepository
 import id.nearyou.app.infra.repo.JdbcUserRepository
 import io.kotest.core.annotation.Tags
@@ -623,7 +624,7 @@ class NotificationReadPathTest : StringSpec({
         }
     }
 
-    "unread filter is served by notifications_user_unread_idx (EXPLAIN on the notifications predicate)" {
+    "unread filter and count are served by notifications_user_unread_idx (EXPLAIN on the notifications predicate)" {
         // Plans the list's notifications predicate alone, not the actor-identity join: index toggles
         // penalise a join partner and make a joined EXPLAIN plan-unstable (PR #599). The LEFT JOIN
         // cannot filter outer rows, so the outer access path is what this scenario pins.
@@ -634,7 +635,7 @@ class NotificationReadPathTest : StringSpec({
         val (alice, _) = seedUser()
         try {
             // DROP INDEX needs the owner: the migrator, not the suite DB_USER (main_app in CI, #657).
-            val plan =
+            val plans =
                 TestDb.migratorConnection().use { conn ->
                     conn.autoCommit = false
                     try {
@@ -643,16 +644,23 @@ class NotificationReadPathTest : StringSpec({
                             it.execute("SET LOCAL enable_seqscan = off")
                             it.execute("DROP INDEX notifications_user_all_idx")
                         }
-                        conn.prepareStatement(
+                        listOf(
                             """
                             EXPLAIN SELECT n.id FROM notifications n
                              WHERE n.user_id = ? AND ${JdbcNotificationRepository.UNREAD_ONLY_PREDICATE}
                              ORDER BY n.created_at DESC, n.id DESC LIMIT 21
-                            """.trimIndent(),
-                        ).use { ps ->
-                            ps.setObject(1, alice)
-                            ps.executeQuery().use { rs ->
-                                buildString { while (rs.next()) appendLine(rs.getString(1)) }
+                            """,
+                            """
+                            EXPLAIN SELECT COUNT(*) FROM notifications n
+                             WHERE n.user_id = ? AND ${JdbcNotificationRepository.UNREAD_ONLY_PREDICATE}
+                               AND ${JdbcNotificationRepository.VISIBLE_TO_RECIPIENT_PREDICATE}
+                            """,
+                        ).map { sql ->
+                            conn.prepareStatement(sql.trimIndent()).use { ps ->
+                                ps.setObject(1, alice)
+                                ps.executeQuery().use { rs ->
+                                    buildString { while (rs.next()) appendLine(rs.getString(1)) }
+                                }
                             }
                         }
                     } finally {
@@ -660,11 +668,281 @@ class NotificationReadPathTest : StringSpec({
                         conn.autoCommit = true
                     }
                 }
-            io.kotest.assertions.withClue("EXPLAIN:\n$plan") {
-                plan.contains("notifications_user_unread_idx") shouldBe true
+            plans.forEach { plan ->
+                io.kotest.assertions.withClue("EXPLAIN:\n$plan") {
+                    plan.contains("notifications_user_unread_idx") shouldBe true
+                }
             }
         } finally {
             cleanup(alice)
+        }
+    }
+
+    // --- read-surface-visibility-alignment: a chat notification and its message are visible together ---
+
+    val chatRepo = ChatRepository(dataSource)
+
+    fun setShadowBanned(
+        id: UUID,
+        value: Boolean,
+    ) = exec("UPDATE users SET is_shadow_banned = ? WHERE id = ?", value, id)
+
+    fun seedConversation(
+        a: UUID,
+        b: UUID,
+    ): UUID {
+        val conv = UUID.randomUUID()
+        exec("INSERT INTO conversations (id, created_by) VALUES (?, ?)", conv, a)
+        exec("INSERT INTO conversation_participants (conversation_id, user_id, slot) VALUES (?, ?, 1), (?, ?, 2)", conv, a, conv, b)
+        return conv
+    }
+
+    fun seedMessage(
+        conv: UUID,
+        sender: UUID,
+    ): UUID {
+        val id = UUID.randomUUID()
+        exec("INSERT INTO chat_messages (id, conversation_id, sender_id, content) VALUES (?, ?, ?, 'halo')", id, conv, sender)
+        return id
+    }
+
+    /** A chat row as the writers store it: `target_type = 'message'`; `actor` NULL for a redaction notice. */
+    fun insertChatNotification(
+        recipient: UUID,
+        type: String,
+        actor: UUID?,
+        message: UUID,
+        createdAt: Instant = Instant.now(),
+    ): UUID =
+        insertNotificationAt(recipient, type = type, actor = actor, createdAt = createdAt).also {
+            exec("UPDATE notifications SET target_type = 'message', target_id = ? WHERE id = ?", message, it)
+        }
+
+    // chat_messages.sender_id and conversations.created_by restrict a user delete, so conversations go first.
+    fun cleanupChat(vararg ids: UUID) {
+        ids.forEach {
+            exec(
+                "DELETE FROM conversations WHERE id IN (SELECT conversation_id FROM conversation_participants WHERE user_id = ?)",
+                it,
+            )
+        }
+        cleanup(*ids)
+    }
+
+    fun threadIds(
+        conv: UUID,
+        viewer: UUID,
+    ): List<UUID> = chatRepo.listMessages(conv, viewer, cursor = null, limit = 50).rows.map { it.id }
+
+    suspend fun listedIds(
+        token: String,
+        query: String = "",
+    ): List<UUID> = listItems(token, query).first.map { UUID.fromString(it.str("id")) }
+
+    suspend fun unreadCount(token: String): Int {
+        var out = -1
+        withApp {
+            val resp =
+                createClient { install(ClientCN) { json() } }
+                    .get("/api/v1/notifications/unread-count") { header(HttpHeaders.Authorization, "Bearer $token") }
+            resp.status shouldBe HttpStatusCode.OK
+            out = Json.parseToJsonElement(resp.bodyAsText()).jsonObject["count"]!!.jsonPrimitive.int
+        }
+        return out
+    }
+
+    "chat visibility: a chat_message row leaves and returns with the message, unchanged" {
+        val (alice, ta) = seedUser()
+        val (bob, _) = seedUser()
+        try {
+            val conv = seedConversation(alice, bob)
+            val message = seedMessage(conv, bob)
+            val row = insertChatNotification(alice, "chat_message", bob, message)
+            val before = listItems(ta).first.single()
+            threadIds(conv, alice) shouldBe listOf(message)
+
+            setShadowBanned(bob, true)
+            threadIds(conv, alice) shouldBe emptyList()
+            listedIds(ta) shouldBe emptyList()
+            listedIds(ta, "?unread=true") shouldBe emptyList()
+            unreadCount(ta) shouldBe 0
+
+            setShadowBanned(bob, false)
+            threadIds(conv, alice) shouldBe listOf(message)
+            // Same row: id, created_at, still unread, and the actor's name.
+            listItems(ta).first.single() shouldBe before
+            listedIds(ta, "?unread=true") shouldBe listOf(row)
+            unreadCount(ta) shouldBe 1
+        } finally {
+            cleanupChat(alice, bob)
+        }
+    }
+
+    "chat visibility: the unread count equals the unread list for a mix of senders" {
+        val (alice, ta) = seedUser()
+        val senders = List(4) { seedUser().first }
+        val (visible, hidden, deleted, deletedAndHidden) = senders
+        try {
+            val now = Instant.now()
+            val rows =
+                senders.mapIndexed { i, sender ->
+                    val message = seedMessage(seedConversation(alice, sender), sender)
+                    insertChatNotification(alice, "chat_message", sender, message, now.minusSeconds(i + 1L))
+                }
+            val like = insertNotificationAt(alice, type = "post_liked", actor = hidden, createdAt = now.minusSeconds(9))
+            setShadowBanned(hidden, true)
+            setShadowBanned(deletedAndHidden, true)
+            exec("UPDATE users SET deleted_at = NOW() WHERE id IN (?, ?)", deleted, deletedAndHidden)
+
+            listedIds(ta, "?unread=true") shouldBe listOf(rows[0], rows[2], like)
+            unreadCount(ta) shouldBe 3
+            // The deleted sender's row stays, without a name.
+            val fromDeleted = listItems(ta).first[1]
+            fromDeleted.str("actor_user_id") shouldBe deleted.toString()
+            fromDeleted.str("actor_username") shouldBe null
+            listItems(ta).first[0].str("actor_username") shouldBe usernameOf(visible)
+        } finally {
+            cleanupChat(alice, *senders.toTypedArray())
+        }
+    }
+
+    "chat visibility: pages stay full and the cursor exact across left-out rows" {
+        val (alice, ta) = seedUser()
+        val (bob, _) = seedUser()
+        val (carol, _) = seedUser()
+        try {
+            val now = Instant.now()
+            val fromBob = seedMessage(seedConversation(alice, bob), bob)
+            val fromCarol = seedMessage(seedConversation(alice, carol), carol)
+            // Newest first; the 2nd and the 4th row are Bob's.
+            val rows =
+                (0 until 5).map { i ->
+                    val (sender, message) = if (i % 2 == 1) bob to fromBob else carol to fromCarol
+                    insertChatNotification(alice, "chat_message", sender, message, now.minusSeconds(i + 1L))
+                }
+            setShadowBanned(bob, true)
+
+            val (first, cursor) = listItems(ta, "?limit=2")
+            first.map { it.str("id") } shouldBe listOf(rows[0], rows[2]).map { it.toString() }
+            val token = cursor?.jsonPrimitive?.contentOrNull()
+            (token != null) shouldBe true
+            val (second, end) = listItems(ta, "?limit=2&cursor=$token")
+            second.map { it.str("id") } shouldBe listOf(rows[4].toString())
+            end?.jsonPrimitive?.contentOrNull() shouldBe null
+        } finally {
+            cleanupChat(alice, bob, carol)
+        }
+    }
+
+    "chat visibility: a redaction notice follows the message; the sender keeps their own" {
+        val (alice, ta) = seedUser()
+        val (bob, tb) = seedUser()
+        val admin = UUID.randomUUID()
+        try {
+            val conv = seedConversation(alice, bob)
+            val message = seedMessage(conv, bob)
+            exec(
+                "INSERT INTO admin_users (id, email, display_name, password_hash, role) " +
+                    "VALUES (?, ?, 'Redactor', 'placeholder', 'moderator')",
+                admin,
+                "redactor-$admin@test.local",
+            )
+            exec("UPDATE chat_messages SET redacted_at = NOW(), redacted_by = ? WHERE id = ?", admin, message)
+            val forAlice = insertChatNotification(alice, "chat_message_redacted", null, message)
+            val forBob = insertChatNotification(bob, "chat_message_redacted", null, message)
+            listedIds(ta) shouldBe listOf(forAlice)
+
+            setShadowBanned(bob, true)
+            threadIds(conv, alice) shouldBe emptyList()
+            listedIds(ta) shouldBe emptyList()
+            unreadCount(ta) shouldBe 0
+            threadIds(conv, bob) shouldBe listOf(message)
+            listedIds(tb) shouldBe listOf(forBob)
+            unreadCount(tb) shouldBe 1
+
+            setShadowBanned(bob, false)
+            listedIds(ta) shouldBe listOf(forAlice)
+
+            // A deleted sender's message stays in the thread, and so does the notice.
+            exec("UPDATE users SET deleted_at = NOW() WHERE id = ?", bob)
+            threadIds(conv, alice) shouldBe listOf(message)
+            listedIds(ta) shouldBe listOf(forAlice)
+        } finally {
+            cleanupChat(alice, bob)
+            exec("DELETE FROM admin_users WHERE id = ?", admin)
+        }
+    }
+
+    "chat visibility: marking read covers what the recipient sees" {
+        val (alice, ta) = seedUser()
+        val (bob, _) = seedUser()
+        try {
+            val message = seedMessage(seedConversation(alice, bob), bob)
+            val chat = insertChatNotification(alice, "chat_message", bob, message)
+            val like = insertNotificationAt(alice, type = "post_liked", actor = bob)
+            setShadowBanned(bob, true)
+            withApp {
+                val client = createClient { install(ClientCN) { json() } }
+                val one = client.patch("/api/v1/notifications/$chat/read") { header(HttpHeaders.Authorization, "Bearer $ta") }
+                one.status shouldBe HttpStatusCode.NotFound
+                val error = Json.parseToJsonElement(one.bodyAsText()).jsonObject["error"]!!.jsonObject
+                error["code"]!!.jsonPrimitive.content shouldBe "not_found"
+                val all = client.patch("/api/v1/notifications/read-all") { header(HttpHeaders.Authorization, "Bearer $ta") }
+                Json.parseToJsonElement(all.bodyAsText()).jsonObject["marked_read"]!!.jsonPrimitive.int shouldBe 1
+            }
+            unreadCount(ta) shouldBe 0
+            listedIds(ta) shouldBe listOf(like)
+
+            setShadowBanned(bob, false)
+            listedIds(ta, "?unread=true") shouldBe listOf(chat)
+            unreadCount(ta) shouldBe 1
+        } finally {
+            cleanupChat(alice, bob)
+        }
+    }
+
+    "chat visibility: an already-read left-out row is 404 too, and comes back read" {
+        val (alice, ta) = seedUser()
+        val (bob, _) = seedUser()
+        try {
+            val chat = insertChatNotification(alice, "chat_message", bob, seedMessage(seedConversation(alice, bob), bob))
+            withApp {
+                val client = createClient { install(ClientCN) { json() } }
+
+                suspend fun markRead(): HttpStatusCode {
+                    val path = "/api/v1/notifications/$chat/read"
+                    return client.patch(path) { header(HttpHeaders.Authorization, "Bearer $ta") }.status
+                }
+
+                markRead() shouldBe HttpStatusCode.NoContent
+                exec("UPDATE notifications SET read_at = '2026-01-01T00:00:00Z' WHERE id = ?", chat)
+                setShadowBanned(bob, true)
+                markRead() shouldBe HttpStatusCode.NotFound
+                setShadowBanned(bob, false)
+                markRead() shouldBe HttpStatusCode.NoContent
+            }
+            // The first read time, not the time of a later call.
+            Instant.parse(listItems(ta).first.single().str("read_at")!!) shouldBe Instant.parse("2026-01-01T00:00:00Z")
+            unreadCount(ta) shouldBe 0
+        } finally {
+            cleanupChat(alice, bob)
+        }
+    }
+
+    "chat visibility: the recipient's own state does not matter" {
+        val (alice, ta) = seedUser()
+        val (bob, _) = seedUser()
+        try {
+            val conv = seedConversation(alice, bob)
+            val now = Instant.now()
+            val fromBob = insertChatNotification(alice, "chat_message", bob, seedMessage(conv, bob), now.minusSeconds(1))
+            val ownRedacted = insertChatNotification(alice, "chat_message_redacted", null, seedMessage(conv, alice), now.minusSeconds(2))
+            setShadowBanned(alice, true)
+
+            listedIds(ta) shouldBe listOf(fromBob, ownRedacted)
+            unreadCount(ta) shouldBe 2
+        } finally {
+            cleanupChat(alice, bob)
         }
     }
 
