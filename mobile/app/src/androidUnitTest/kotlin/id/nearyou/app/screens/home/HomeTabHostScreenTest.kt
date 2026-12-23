@@ -20,6 +20,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.auth.SelfUserIdProvider
@@ -101,6 +103,7 @@ import id.nearyou.app.ui.components.POST_CARD_REPLY_ACTION_TAG
 import id.nearyou.app.ui.components.POST_CARD_SEND_ACTION_TAG
 import id.nearyou.app.ui.components.RADIUS_UPSELL_DIALOG_PREMIUM_TAG
 import id.nearyou.app.ui.components.RADIUS_UPSELL_DIALOG_TAG
+import id.nearyou.app.ui.components.assertSharedLabels
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
 import org.koin.core.context.startKoin
@@ -109,6 +112,7 @@ import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -231,6 +235,35 @@ class HomeTabHostScreenTest {
             onNodeWithText(TAB_GLOBAL).assertExists()
         }
     }
+
+    // section-back-to-home: "Mengikuti" broke inside the word at the largest font size.
+    private fun assertTabLabels(
+        fontScale: Float,
+        check: (labels: List<TextLayoutResult>, sizes: List<Float>) -> Unit,
+    ) = assertSharedLabels(
+        names = listOf(TAB_NEARBY, TAB_FOLLOWING, TAB_GLOBAL),
+        normalSize = 14f,
+        width = 360.dp,
+        fontScale = fontScale,
+        content = { HomeFeedTabRow(selected = Tab.Nearby, onSelect = {}) },
+        check = check,
+    )
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun tabLabels_keepTheirSizeAtTheNormalFontScale() =
+        assertTabLabels(fontScale = 1f) { labels, sizes ->
+            assertTrue(14f in sizes, "$sizes")
+            assertTrue(labels.none { it.isLineEllipsized(0) })
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun tabLabels_atTheLargestFontScale_areWholeAtOneSharedSizeAboveTheNormalOne() =
+        assertTabLabels(fontScale = 2f) { labels, sizes ->
+            assertTrue(sizes.all { it > 7f && it < 14f }, "14sp would wrap, 7sp is the unscaled size at 2.0: $sizes")
+            assertTrue(labels.none { it.isLineEllipsized(0) }, "every word is whole")
+        }
 
     @Test
     fun defaultTab_isNearby() {

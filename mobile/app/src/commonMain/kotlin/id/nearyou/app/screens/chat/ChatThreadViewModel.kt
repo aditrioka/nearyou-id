@@ -184,6 +184,7 @@ class ChatThreadViewModel(
     // and is null for a masked partner or before the first successful read (every menu action is then a no-op).
     private var partnerId: String? = null
     private var partnerJob: Job? = null
+    private var partnerLoaded = false
     private var blockInFlight = false
 
     private val _chrome =
@@ -470,7 +471,22 @@ class ChatThreadViewModel(
             }
     }
 
+    /**
+     * A loaded page proves the connection works, so a partner no read has returned yet is read once more: a thread opened
+     * offline gets its city and menu by itself (section-back-to-home). A read still in flight is awaited, not repeated.
+     */
+    private fun readMissingPartner() {
+        if (partnerLoaded) return
+        val pending = partnerJob
+        viewModelScope.launch {
+            pending?.join()
+            // A newer read (a pull, a block) replaced the pending one: it speaks for itself.
+            if (!partnerLoaded && partnerJob === pending) readPartner()
+        }
+    }
+
     private fun applyPartner(partner: ThreadPartner) {
+        partnerLoaded = true
         val masked = isMaskedPartner(partner.username, partner.displayName)
         partnerId = if (masked) null else partner.userId
         _chrome.update { chrome ->
@@ -510,6 +526,7 @@ class ChatThreadViewModel(
                     recompute()
                     // This page (initial load, resubscribe resync, pull-to-refresh) is read once it is on screen.
                     requestMarkRead()
+                    readMissingPartner()
                 }
                 else -> _historyOutcome.value = outcome
             }

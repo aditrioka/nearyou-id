@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -35,20 +34,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import id.nearyou.app.chat.ConversationsFlow
+import id.nearyou.app.config.devicePlatform
 import id.nearyou.app.followlist.FollowListTab
 import id.nearyou.app.notifications.NotificationArrivalSignal
 import id.nearyou.app.notifications.NotificationsFlow
@@ -61,6 +57,7 @@ import id.nearyou.app.screens.home.PostDetailTarget
 import id.nearyou.app.screens.notifications.NotificationsScreen
 import id.nearyou.app.screens.profile.ProfileScreen
 import id.nearyou.app.screens.routing.PaywallEntry
+import id.nearyou.app.ui.components.rememberSharedLabelSize
 import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.app_name
@@ -128,7 +125,8 @@ private val noPushArrivals: StateFlow<Long> = MutableStateFlow(0L)
  * (STG-45, `mobile-notifications-list`); the conversation list's VM re-reads silently on each later Pesan entry and on
  * the same count rule with the unread-conversation count (`mobile-chat`, chat-bottom-nav-section).
  * `selectedSection` is a `@Serializable` [Section] in `rememberSaveable` (iOS-safe; default [Section.Home]).
- * There is **no** per-section `NavDisplay` and **no** section-root `NavKey`.
+ * There is **no** per-section `NavDisplay` and **no** section-root `NavKey`. On Android, system back on a section
+ * other than Home selects Home (section-back-to-home).
  *
  * The composer FAB stays inside [HomeScreen] (the Home section), so it shows on Home only — never on the
  * Notifikasi / Pesan / Profil sections. [onOpenComposer], [onOpenPost], and [onOpenPostReply] are forwarded to
@@ -168,6 +166,8 @@ fun AppShellScreen(
     onActivatePremium: (PaywallEntry) -> Unit = {},
     onOpenAppeal: () -> Unit = {},
     onNewMessage: () -> Unit = {},
+    // Whether HomeRoute is the last entry of the root back stack: system back belongs to a pushed screen first.
+    isTopEntry: Boolean = true,
 ) {
     val flow = koinInject<NotificationsFlow>()
     val conversations = koinInject<ConversationsFlow>()
@@ -185,6 +185,15 @@ fun AppShellScreen(
     // The silent ON_RESUME re-read (docs/11 §2.3): a foreground return or an overlay pop refreshes the badge.
     // The VM skips the first resume (its construction read covers the shell's first composition).
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { shellViewModel.onResumed() }
+
+    // section-back-to-home: Android back on a section does what a tap on Beranda does; on Beranda the system leaves the
+    // app. This handler runs before NavDisplay's own (the last one registered wins), so it must be off while a pushed screen
+    // slides in over the shell. Off on iOS, where the edge swipe arrives here too.
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = isTopEntry && selectedSection != Section.Home && devicePlatform == "android",
+        onBackCompleted = { selectedSection = Section.Home },
+    )
 
     // mobile-fcm-token-registration — the single session-active hook (design D4). The authenticated shell is
     // where every authenticated path converges (cold-start, sign-in, signup), so registering here fires once
@@ -398,11 +407,9 @@ internal fun SectionBar(
     val chatLabel = stringResource(Res.string.section_chat)
     val profileLabel = stringResource(Res.string.section_profile)
     val labelSize =
-        SharedLabelSize(
+        rememberSharedLabelSize(
             labels = listOf(homeLabel, notificationsLabel, chatLabel, profileLabel),
             style = MaterialTheme.typography.labelMedium,
-            // Every item asks for the same measurements: keep them all, so only the first one pays.
-            measurer = rememberTextMeasurer(cacheSize = 100),
         )
     NavigationBar {
         SectionItem(
@@ -508,30 +515,4 @@ private fun RowScope.SectionItem(
         },
         label = { Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = labelSize) },
     )
-}
-
-/**
- * One font size for the whole bar: the largest, up to the scaled size of [style], at which every one of [labels] fits its
- * item on one line. The floor is that size at normal font scale, or the scaled size when the user chose a smaller font;
- * a label that does not fit even there ends in an ellipsis. All items are equally wide, so each arrives at the same size.
- *
- * The labels are measured with [measurer]: a `TextAutoSize` can only lay out its own text, because `performLayout`
- * ignores the text it is given.
- */
-private data class SharedLabelSize(
-    val labels: List<String>,
-    val style: TextStyle,
-    val measurer: TextMeasurer,
-) : TextAutoSize {
-    override fun TextAutoSizeLayoutScope.getFontSize(
-        constraints: Constraints,
-        text: AnnotatedString,
-    ): TextUnit {
-        val scaled = style.fontSize.value
-        val floor = minOf(scaled, scaled.dp.toSp().value)
-
-        fun fits(size: Float) =
-            labels.all { measurer.measure(it, style.copy(fontSize = size.sp), softWrap = false).size.width <= constraints.maxWidth }
-        return (generateSequence(scaled) { it - 0.25f }.takeWhile { it > floor }.firstOrNull(::fits) ?: floor).sp
-    }
 }

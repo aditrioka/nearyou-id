@@ -16,6 +16,7 @@ import id.nearyou.app.data.report.ReportOutcome
 import id.nearyou.app.data.report.ReportReasonCategory
 import id.nearyou.app.data.report.ReportTargetType
 import id.nearyou.app.infra.supabaserealtime.ChatMessageInbound
+import id.nearyou.app.infra.supabaserealtime.ChatRealtimeRejoined
 import id.nearyou.app.post.FakePostEditFlow
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -97,6 +98,8 @@ class ChatThreadHeaderMenuTest {
         }
     }
 
+    private val loadedPage = ChatThreadOutcome.Loaded(emptyList(), null)
+
     private val routeHeader = ThreadHeader(displayName = "Dewi L", username = "dewi", isPremium = false)
 
     @Test
@@ -120,7 +123,11 @@ class ChatThreadHeaderMenuTest {
     @Test
     fun aFailedReadKeepsTheRouteIdentityWithoutAMenuAndARefreshRetries() =
         test {
-            val flow = FakeChatFlow(partnerOutcomes = listOf(ThreadPartnerOutcome.Unavailable, partner()))
+            val flow =
+                FakeChatFlow(
+                    historyOutcomes = listOf(ChatThreadOutcome.NetworkError, loadedPage),
+                    partnerOutcomes = listOf(ThreadPartnerOutcome.Unavailable, partner()),
+                )
             val viewModel = vm(flow)
             advanceUntilIdle()
             assertEquals(routeHeader, viewModel.chrome.value.header)
@@ -131,6 +138,63 @@ class ChatThreadHeaderMenuTest {
             assertEquals(2, flow.loadPartnerCount)
             assertTrue(viewModel.chrome.value.header.hasMenu)
             assertEquals("Jakarta Selatan", viewModel.chrome.value.header.city)
+            viewModel.tearDown()
+        }
+
+    // section-back-to-home: opened offline, the thread reloads by itself, and with it a partner that was never read.
+    @Test
+    fun aThreadOpenedOfflineGetsItsCityWhenTheConnectionReturns() =
+        test {
+            val flow =
+                FakeChatFlow(
+                    historyOutcomes = listOf(ChatThreadOutcome.NetworkError, loadedPage),
+                    partnerOutcomes = listOf(ThreadPartnerOutcome.Unavailable, partner()),
+                )
+            val realtime = FakeChatRealtimeSubscriber().apply { failNextSubscribe = true }
+            val viewModel = vm(flow, realtime = realtime)
+            advanceUntilIdle()
+            assertEquals(2, flow.loadHistoryCount, "the realtime loop reloaded the page by itself")
+            assertEquals("Jakarta Selatan", viewModel.chrome.value.header.city)
+            assertTrue(viewModel.chrome.value.header.hasMenu)
+
+            realtime.emit(ChatRealtimeRejoined)
+            advanceUntilIdle()
+            assertEquals(3, flow.loadHistoryCount)
+            assertEquals(2, flow.loadPartnerCount, "a loaded partner is not read again")
+            viewModel.tearDown()
+        }
+
+    @Test
+    fun aPartnerReadInFlightIsAwaitedAndRepeatedOnlyWhenItFailed() =
+        test {
+            for ((first, reads) in listOf(partner() to 1, ThreadPartnerOutcome.Unavailable to 2)) {
+                val gate = CompletableDeferred<Unit>()
+                val flow = FakeChatFlow(partnerOutcomes = listOf(first, partner()), partnerGates = mutableListOf(gate))
+                val viewModel = vm(flow)
+                advanceUntilIdle()
+                assertEquals(1, flow.loadHistoryCount)
+                assertEquals(1, flow.loadPartnerCount, "the page loaded while the first read is still open")
+
+                gate.complete(Unit)
+                advanceUntilIdle()
+                assertEquals(reads, flow.loadPartnerCount)
+                assertEquals("Jakarta Selatan", viewModel.chrome.value.header.city)
+                viewModel.tearDown()
+            }
+        }
+
+    @Test
+    fun aMaskedPartnerFromTheSecondReadGetsNoCity() =
+        test {
+            val masked = partner(displayName = "Akun Dihapus", username = "akun_dihapus")
+            val flow = FakeChatFlow(partnerOutcomes = listOf(ThreadPartnerOutcome.Unavailable, masked))
+            val viewModel = vm(flow)
+            advanceUntilIdle()
+            assertEquals(2, flow.loadPartnerCount)
+            val header = viewModel.chrome.value.header
+            assertTrue(isMaskedPartner(header.username, header.displayName))
+            assertNull(header.city)
+            assertFalse(header.hasMenu)
             viewModel.tearDown()
         }
 

@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.nearyou.app.post.PostTargetResolution
 import id.nearyou.app.screens.routing.PaywallEntry
@@ -29,6 +32,7 @@ import id.nearyou.app.screens.timeline.GlobalTimelinePost
 import id.nearyou.app.screens.timeline.GlobalTimelineScreen
 import id.nearyou.app.screens.timeline.NearbyTimelinePost
 import id.nearyou.app.screens.timeline.NearbyTimelineScreen
+import id.nearyou.app.ui.components.rememberSharedLabelSize
 import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_post
@@ -182,21 +186,29 @@ internal fun HomeFeedTabRow(
     selected: Tab,
     onSelect: (Tab) -> Unit,
 ) {
+    val nearby = stringResource(Res.string.tab_nearby)
+    val following = stringResource(Res.string.tab_following)
+    val global = stringResource(Res.string.tab_global)
+    // At a large font size "Mengikuti" would break inside the word (section-back-to-home).
+    val labelSize = rememberSharedLabelSize(listOf(nearby, following, global), MaterialTheme.typography.titleSmall)
     PrimaryTabRow(selectedTabIndex = selected.ordinal) {
         HomeFeedTab(
             selected = selected == Tab.Nearby,
             onSelect = { onSelect(Tab.Nearby) },
-            label = stringResource(Res.string.tab_nearby),
+            label = nearby,
+            labelSize = labelSize,
         )
         HomeFeedTab(
             selected = selected == Tab.Following,
             onSelect = { onSelect(Tab.Following) },
-            label = stringResource(Res.string.tab_following),
+            label = following,
+            labelSize = labelSize,
         )
         HomeFeedTab(
             selected = selected == Tab.Global,
             onSelect = { onSelect(Tab.Global) },
-            label = stringResource(Res.string.tab_global),
+            label = global,
+            labelSize = labelSize,
         )
     }
 }
@@ -212,11 +224,12 @@ private fun HomeFeedTab(
     selected: Boolean,
     onSelect: () -> Unit,
     label: String,
+    labelSize: TextAutoSize,
 ) {
     Material3Tab(
         selected = selected,
         onClick = onSelect,
-        text = { Text(text = label) },
+        text = { Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = labelSize) },
     )
 }
 

@@ -100,8 +100,9 @@ internal fun ReplyRow(
             LetterAvatar(
                 displayName = displayName,
                 username = username,
-                // The name line is the accessible profile target; the avatar is a touch-only alias (one focus stop).
-                modifier = Modifier.clip(CircleShape).clickable(onClick = onOpenProfile).clearAndSetSemantics {},
+                // The name line is the accessible profile target; the avatar is a touch-only alias (one focus stop). Clearing
+                // covers what follows it in the chain, so it stands before the click.
+                modifier = Modifier.clip(CircleShape).clearAndSetSemantics {}.clickable(onClick = onOpenProfile),
             )
         }
         Column(modifier = Modifier.weight(1f).padding(top = 2.dp)) {

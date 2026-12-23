@@ -1,10 +1,12 @@
 package id.nearyou.app.screens.shell
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -12,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.chat.ConversationDto
 import id.nearyou.app.chat.ConversationListItemDto
@@ -29,6 +32,7 @@ import id.nearyou.app.notifications.fakeNotification
 import id.nearyou.app.profile.FakeProfileFlow
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
+import id.nearyou.app.screens.FakeSystemBack
 import id.nearyou.app.screens.chat.CONVERSATION_LIST_HEADER_TAG
 import id.nearyou.app.screens.chat.CONVERSATION_ROW_TAG
 import id.nearyou.app.screens.profile.PROFILE_FOLLOWERS_TAG
@@ -193,6 +197,25 @@ class AppShellFlowIosTest {
             onNodeWithText(SECTION_PROFILE).performClick()
             // The live self profile renders (mobile-profile) — its follower count node appears.
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_FOLLOWERS_TAG).fetchSemanticsNodes().isNotEmpty() }
+        }
+    }
+
+    // section-back-to-home: iOS has no system back, and the edge swipe arrives as the same event.
+    @Test
+    fun backOnProfil_isNotHandled() {
+        installKoin()
+        val systemBack = FakeSystemBack()
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides systemBack) {
+                    KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } }
+                }
+            }
+            onNodeWithTag(SHELL_NAV_PROFILE_TAG).performClick()
+            runOnUiThread { systemBack.back() }
+            waitForIdle()
+            onNodeWithTag(SHELL_NAV_PROFILE_TAG).assertIsSelected()
+            assertEquals(1, systemBack.leftTheApp)
         }
     }
 

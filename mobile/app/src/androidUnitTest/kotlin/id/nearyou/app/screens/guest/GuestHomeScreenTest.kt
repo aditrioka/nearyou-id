@@ -39,6 +39,7 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.navigation3.runtime.NavKey
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import id.nearyou.app.ads.AdFeedController
 import id.nearyou.app.ads.fakeAdFeedController
 import id.nearyou.app.appeal.AppealSession
@@ -58,6 +59,7 @@ import id.nearyou.app.notifications.FakeNotificationsFlow
 import id.nearyou.app.notifications.NotificationsFlow
 import id.nearyou.app.push.FcmTokenRegistrar
 import id.nearyou.app.push.fakeFcmTokenRegistrar
+import id.nearyou.app.screens.FakeSystemBack
 import id.nearyou.app.screens.routing.GuestHomeRoute
 import id.nearyou.app.screens.routing.PendingReturnDestination
 import id.nearyou.app.screens.routing.PendingSignupIdentity
@@ -217,6 +219,25 @@ class GuestHomeScreenTest {
             onNode(hasTestTag(SHELL_SEARCH_ACTION_TAG) and hasAnyAncestor(hasTestTag(SHELL_TOP_APP_BAR_TAG))).assertExists()
             onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag(SHELL_TOP_APP_BAR_TAG))).assertCountEquals(1)
         }
+
+    // section-back-to-home: the guest home has one section, so back leaves the app.
+    @Test
+    fun back_leavesTheApp() {
+        installKoin()
+        val systemBack = FakeSystemBack()
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides systemBack) {
+                    KoinContext { TestNavHost(GuestHomeRoute) }
+                }
+            }
+            waitForIdle()
+            runOnUiThread { systemBack.back() }
+            waitForIdle()
+            assertEquals(1, systemBack.leftTheApp)
+            assertGlobalAndBerandaSelected()
+        }
+    }
 
     @Test
     fun cardsOfferNoKebabOrSend() =
