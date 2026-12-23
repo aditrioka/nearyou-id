@@ -35,12 +35,12 @@ Tests come first in groups 1 to 4 and must fail on the old code.
 
 - [x] 5.1 `docs/03-UX-Design.md`: sections and feed tabs return as they were left, what starts fresh, and the line on Android back.
 - [x] 5.2 `docs/11-Engineering-Standards.md` § 2.3: where section and feed tab state is kept; a reload after a shell signal covers the loaded rows and keeps them on a failure.
-- [ ] 5.3 KDoc that describes the old reset or the page 1 reload: `AppShellScreen`, `HomeScreen`, `ProfilePostsSection`, `ProfileViewModel`, `NotificationsScreen`, `NotificationsViewModel`. At archive, the same sentence in the Purpose of `mobile-notifications-list`.
+- [x] 5.3 KDoc that describes the old reset or the page 1 reload: `AppShellScreen`, `HomeScreen`, `ProfilePostsSection`, `ProfileViewModel`, `NotificationsScreen`, `NotificationsViewModel`. At archive, the same sentence in the Purpose of `mobile-notifications-list`.
 
 ## 6. Gates and verification
 
-- [ ] 6.1 No Compose API newer than 1.11.1 in common code (Android stays on it; iOS builds with 1.12.2). `ktlintCheck detekt :lint:detekt-rules:test`, `:mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest :mobile:app:testStagingDebugUnitTest`.
-- [ ] 6.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
-- [ ] 6.3 Android emulator on a local backend with synthetic users, old build against new build: every section by tap and by back; all three feeds, also after a pushed post; a like and a message that arrive while away, once from the top and once from further down; a section change in the middle of a swipe; sign-out and sign-in; the tap on the open section; the app ended in the background; an own post while scrolled down, within the first 30 posts and past them.
+- [x] 6.1 No Compose API newer than 1.11.1 in common code (Android stays on it; iOS builds with 1.12.2). `ktlintCheck detekt :lint:detekt-rules:test`, `:mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest :mobile:app:testStagingDebugUnitTest`.
+- [x] 6.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
+- [x] 6.3 Android emulator on a local backend with synthetic users, old build against new build: every section by tap and by back; all three feeds, also after a pushed post; a like and a message that arrive while away, once from the top and once from further down; a section change in the middle of a swipe; sign-out and sign-in; the tap on the open section; the app ended in the background; an own post while scrolled down, within the first 30 posts and past them.
 - [ ] 6.4 iPhone simulator, same backend: the same section changes; the edge swipe still does nothing on a section; the tap on the open section, also with VoiceOver.
 - [ ] 6.5 Before and after pictures or a short recording (never committed); one general review pass; `openspec validate --strict`; archive with the TBD-Purpose grep empty.

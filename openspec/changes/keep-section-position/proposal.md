@@ -28,6 +28,6 @@ None.
 
 ## Impact
 
-- `:mobile:app` only, Android and iOS from the same shared code: `AppShellScreen`, `HomeScreen`, `NotificationsViewModel`; with the tap to the top also `PostFeedList`, `NotificationsScreen`, `ConversationListScreen` and one small helper in `ui/components`.
+- `:mobile:app` only, Android and iOS from the same shared code: `AppShellScreen`, `HomeScreen`, `NotificationsViewModel`; with the tap to the top also `PostFeedList`, `NotificationsScreen`, `ConversationListScreen` and one small helper in `ui/components`. The three feed screens draw their list in one branch, with or without the read-limit notice, so a reload that changes the notice keeps the place.
 - Docs: `docs/03-UX-Design.md` (kept sections, tap on the open section); `docs/11-Engineering-Standards.md` § 2.3 (where section state is kept, what a reload after a shell signal must cover).
 - No backend, wire, schema, string or dependency change. No admin surface. The guest home has one section and does not change.
