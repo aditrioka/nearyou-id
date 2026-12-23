@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The in-app-notifications capability provides the DB-backed per-user notification feed: the `notifications` table (`type` enum: 13 values reserved at V10 for forward-compatibility, widened to 14 by V40's `appeal_decided`; the per-type emit sites and `body_data` shapes are pinned by the requirements below and `docs/05-Implementation.md` § Notifications Schema) plus the read endpoints under `/api/v1/notifications`. Emit happens inside the same transaction as the source write (like, reply, follow, auto-hide) and is suppressed at write-time when the recipient and actor are blocked in either direction or when the action is on the user's own content. The `NotificationDispatcher` seam is the hook point for FCM push delivery, which lands in the `fcm-push-dispatch` capability.
+The in-app-notifications capability provides the DB-backed per-user notification feed: the `notifications` table (`type` enum: 13 values reserved at V10 for forward-compatibility, widened to 14 by V40's `appeal_decided`; the per-type emit sites and `body_data` shapes are pinned by the requirements below and `docs/05-Implementation.md` § Notifications Schema) plus the read endpoints under `/api/v1/notifications`. Emit happens inside the same transaction as the source write (like, reply, follow, auto-hide) and is suppressed at write-time when the recipient and actor are blocked in either direction or when the action is on the user's own content. A chat notification is listed, counted, marked read and exported only while its message is in the recipient's thread. The `NotificationDispatcher` seam is the hook point for FCM push delivery, which lands in the `fcm-push-dispatch` capability.
 ## Requirements
 ### Requirement: notifications table created via Flyway V10
 
@@ -114,7 +114,7 @@ A Ktor route SHALL be registered at `GET /api/v1/notifications` requiring Bearer
 - `limit` (optional int, default 20) — silently clamped to the inclusive range `[1, 50]` (a value below 1 clamps to 1, above 50 clamps to 50; a non-integer falls back to the default 20). Out-of-range values are NOT rejected.
 - `unread` (optional bool, default false) — when `unread=true` (case-insensitive), additionally filter `read_at IS NULL`.
 
-The handler MUST execute a single SELECT against `notifications` (LEFT JOINed to `visible_users` for the actor identity — see § "List items carry a block- and shadow-ban-safe actor identity"; the join MUST NOT filter or reorder outer rows) scoped `WHERE user_id = :caller AND type IN (<the known NotificationType wire values>) [AND read_at IS NULL] [AND (created_at, id) < (:cursorCreatedAt, :cursorId)] ORDER BY created_at DESC, id DESC LIMIT :limit + 1` (composite `(created_at, id)` keyset so rows sharing a `created_at` are neither skipped nor duplicated across pages; the `type` filter keeps LIMIT exact when a version-skewed row exists; the one extra row is a has-more probe and is never returned). The response body SHALL be `{items: NotificationDto[], next_cursor: string | null}` holding at most `limit` items, where `next_cursor` is the opaque token encoding the oldest returned item's `(created_at, id)` position when the probe found a further row, else `null` (so a page of exactly `limit` items with nothing older has `next_cursor = null`).
+The handler MUST execute a single SELECT against `notifications` (LEFT JOINed to `visible_users` for the actor identity — see § "List items carry a block- and shadow-ban-safe actor identity"; the join MUST NOT filter or reorder outer rows) scoped `WHERE user_id = :caller AND type IN (<the known NotificationType wire values>) AND <the chat visibility rule, § "Chat notifications follow the visibility of the chat message"> [AND read_at IS NULL] [AND (created_at, id) < (:cursorCreatedAt, :cursorId)] ORDER BY created_at DESC, id DESC LIMIT :limit + 1` (composite `(created_at, id)` keyset so rows sharing a `created_at` are neither skipped nor duplicated across pages; the `type` filter keeps LIMIT exact when a version-skewed row exists, and the chat visibility rule sits in the same `WHERE` for the same reason; the one extra row is a has-more probe and is never returned). The response body SHALL be `{items: NotificationDto[], next_cursor: string | null}` holding at most `limit` items, where `next_cursor` is the opaque token encoding the oldest returned item's `(created_at, id)` position when the probe found a further row, else `null` (so a page of exactly `limit` items with nothing older has `next_cursor = null`).
 
 `NotificationDto` fields: `id`, `type`, `actor_user_id` (nullable), `actor_username` (nullable), `actor_display_name` (nullable), `target_type` (nullable), `target_id` (nullable), `body_data` (JSON object, nullable), `created_at`, `read_at` (nullable). A null field is omitted from the JSON (the app-wide `explicitNulls = false`). The response MUST NOT include rows belonging to other users (per-caller ownership filter is mandatory).
 
@@ -148,7 +148,7 @@ The handler MUST execute a single SELECT against `notifications` (LEFT JOINed to
 
 ### Requirement: GET /api/v1/notifications/unread-count
 
-A Ktor route SHALL be registered at `GET /api/v1/notifications/unread-count` requiring Bearer JWT. The handler SHALL execute `SELECT COUNT(*) FROM notifications WHERE user_id = :caller AND read_at IS NULL` and return `{count: <int>}`. The query MUST be served by the `notifications_user_unread_idx` partial index (index-only scan).
+A Ktor route SHALL be registered at `GET /api/v1/notifications/unread-count` requiring Bearer JWT. The handler SHALL execute `SELECT COUNT(*) FROM notifications WHERE user_id = :caller AND read_at IS NULL AND <the chat visibility rule>` (§ "Chat notifications follow the visibility of the chat message") and return `{count: <int>}`, so for the types the server knows the count equals the number of rows `GET /api/v1/notifications?unread=true` pages through. The unread rows MUST be found through the `notifications_user_unread_idx` partial index.
 
 #### Scenario: Unauthenticated rejected
 - **WHEN** called without Authorization
@@ -168,7 +168,7 @@ A Ktor route SHALL be registered at `GET /api/v1/notifications/unread-count` req
 
 ### Requirement: PATCH /api/v1/notifications/:id/read marks a single notification read
 
-A Ktor route SHALL be registered at `PATCH /api/v1/notifications/:id/read` requiring Bearer JWT. A non-UUID `:id` is rejected with HTTP 400 `invalid_uuid` before any DB access. The handler SHALL execute `UPDATE notifications SET read_at = NOW() WHERE id = :id AND user_id = :caller AND read_at IS NULL` and return HTTP 204 No Content on exactly 1 row affected, HTTP 404 `not_found` on 0 rows affected (not found, not owned, or already read — all three collapse to 404 to avoid leaking ownership).
+A Ktor route SHALL be registered at `PATCH /api/v1/notifications/:id/read` requiring Bearer JWT. A non-UUID `:id` is rejected with HTTP 400 `invalid_uuid` before any DB access. The handler SHALL execute `UPDATE notifications SET read_at = NOW() WHERE id = :id AND user_id = :caller AND read_at IS NULL AND <the chat visibility rule>` (§ "Chat notifications follow the visibility of the chat message"). It SHALL return HTTP 204 No Content when the row was marked, and also when it was already read (idempotent, `read_at` unchanged). It SHALL return HTTP 404 `not_found` when the caller has no such notification: unknown id, another user's row, or a row the chat visibility rule leaves out — one answer for all three, so ownership is not leaked.
 
 #### Scenario: Unauthenticated rejected
 - **WHEN** called without Authorization
@@ -178,9 +178,9 @@ A Ktor route SHALL be registered at `PATCH /api/v1/notifications/:id/read` requi
 - **WHEN** Alice owns notification `N` with `read_at IS NULL` AND calls `PATCH /notifications/N/read`
 - **THEN** HTTP 204 No Content AND the row has `read_at` set to approximately NOW()
 
-#### Scenario: Already-read notification returns 404
+#### Scenario: Already-read notification returns 204
 - **WHEN** Alice owns notification `N` with `read_at` already set AND calls `PATCH /notifications/N/read`
-- **THEN** HTTP 404 `not_found` (idempotent-looking; no state change)
+- **THEN** HTTP 204 No Content (idempotent; no state change)
 
 #### Scenario: Other user's notification returns 404 (not 403)
 - **WHEN** Bob owns notification `N` AND Alice calls `PATCH /notifications/N/read`
@@ -196,7 +196,7 @@ A Ktor route SHALL be registered at `PATCH /api/v1/notifications/:id/read` requi
 
 ### Requirement: PATCH /api/v1/notifications/read-all marks all caller notifications read
 
-A Ktor route SHALL be registered at `PATCH /api/v1/notifications/read-all` requiring Bearer JWT. The handler SHALL execute `UPDATE notifications SET read_at = NOW() WHERE user_id = :caller AND read_at IS NULL` and return `{marked_read: <int>}` with HTTP 200 (including `marked_read: 0` when already all-read).
+A Ktor route SHALL be registered at `PATCH /api/v1/notifications/read-all` requiring Bearer JWT. The handler SHALL execute `UPDATE notifications SET read_at = NOW() WHERE user_id = :caller AND read_at IS NULL AND <the chat visibility rule>` (§ "Chat notifications follow the visibility of the chat message") and return `{marked_read: <int>}` with HTTP 200 (including `marked_read: 0` when already all-read).
 
 #### Scenario: Unauthenticated rejected
 - **WHEN** called without Authorization
@@ -333,7 +333,7 @@ The `chat_message_redacted` notification type (already present in the V10 `type`
 
 `body_data` SHALL NOT carry the message `content`, the `redaction_reason`, any actor/admin identity, or `message_id` (the redacted message is the row's `target_id`; per the catalog rule "Do NOT duplicate `target_id` inside `body_data`", `conversation_id` is the only thing the outer pair cannot supply — it lets the client route without a second fetch). One row SHALL be written per **active** conversation participant (`conversation_participants WHERE conversation_id = … AND left_at IS NULL`).
 
-The write SHALL use the **shipped admin notification pattern** — a raw in-transaction `INSERT INTO notifications (…)` mirroring `ReportResolutionRepository` / `UserModerationRepository` (which write `account_action_applied` the same way) — NOT the `NotificationEmitter` service path. Because it is a direct system INSERT (not a `NotificationEmitter` call site), no block-suppression or shadow-ban actor-masking applies, and the cross-capability shadow-ban rule (§ "NotificationEmitter write-path …") does not bind — both active participants are notified regardless of any block between them. Delivery is **in-app feed only** (no FCM push), consistent with the shipped admin `account_action_applied` notification (FCM push for admin-originated notifications is out of scope here).
+The write SHALL use the **shipped admin notification pattern** — a raw in-transaction `INSERT INTO notifications (…)` mirroring `ReportResolutionRepository` / `UserModerationRepository` (which write `account_action_applied` the same way) — NOT the `NotificationEmitter` service path. Because it is a direct system INSERT (not a `NotificationEmitter` call site), no block-suppression or shadow-ban actor-masking applies, and the cross-capability shadow-ban rule (§ "NotificationEmitter write-path …") does not bind — both active participants are notified regardless of any block between them. This concerns the write; whether a row is listed, counted or exported follows § "Chat notifications follow the visibility of the chat message". Delivery is **in-app feed only** (no FCM push), consistent with the shipped admin `account_action_applied` notification (FCM push for admin-originated notifications is out of scope here).
 
 This adds the `chat_message_redacted` shape to the catalog (which until now defined shapes only for the five written types). With this change the catalog's descriptive counts became 6 written / 7 reserved (the § "notifications table" + § "body_data shape per emitted type" wording was reworded to match at archive time).
 
@@ -353,7 +353,7 @@ This adds the `chat_message_redacted` shape to the catalog (which until now defi
 
 #### Scenario: Admin-originated redaction notification is not FCM-pushed
 - **WHEN** a `chat_message_redacted` notification is written
-- **THEN** it appears in the recipients' in-app `GET /api/v1/notifications` feed AND no FCM push is dispatched for it (matching the shipped admin `account_action_applied` behavior)
+- **THEN** it appears in the recipients' in-app `GET /api/v1/notifications` feed (as long as the message is in their thread) AND no FCM push is dispatched for it (matching the shipped admin `account_action_applied` behavior)
 
 ### Requirement: 90-day retention documented (enforcement shipped in scheduled-retention-cleanup)
 
@@ -411,7 +411,7 @@ The `appeal_decided` notification type SHALL be written by the `admin-appeal-rev
 
 Each `GET /api/v1/notifications` item SHALL carry the actor's CURRENT identity as `actor_username` and `actor_display_name`, resolved at READ time inside the same list SELECT (no per-row lookup — the page is one statement): `LEFT JOIN visible_users vu ON vu.id = n.actor_user_id AND NOT EXISTS (SELECT 1 FROM user_blocks WHERE (blocker_id = n.user_id AND blocked_id = vu.id) OR (blocker_id = vu.id AND blocked_id = n.user_id))`, projecting `vu.username` / `vu.display_name`. The identity SHALL NOT be snapshotted into `body_data` at emit time.
 
-Both fields SHALL be null (omitted) together — while the row itself is STILL returned, so pagination, `unread-count`, and mark-read are unaffected — when:
+Both fields SHALL be null (omitted) together when one of the cases below holds. The identity join itself never drops a row, so pagination, `unread-count`, and mark-read do not depend on it. (Whether a chat row is listed at all is a separate rule: § "Chat notifications follow the visibility of the chat message".)
 - the row is system/admin-originated (`actor_user_id IS NULL`);
 - the actor is hard-deleted (`actor_user_id` already SET NULL by the FK);
 - the actor is soft-deleted (`deleted_at IS NOT NULL`) or shadow-banned (`is_shadow_banned = TRUE`) — filtered by `visible_users`;
@@ -474,7 +474,52 @@ A suspended / banned actor (`is_banned = TRUE`, not shadow-banned, not deleted) 
 
 #### Scenario: A mixed page resolves in one statement with exact paging
 
-- **GIVEN** Alice has 3 rows from 3 distinct visible actors, 1 row from a shadow-banned actor, and 1 system row
+- **GIVEN** Alice has 3 rows from 3 distinct visible actors, 1 `post_liked` row from a shadow-banned actor, and 1 system row
 - **WHEN** Alice calls `GET /api/v1/notifications?limit=5`
 - **THEN** all 5 rows are returned in `created_at DESC, id DESC` order with each visible actor's own identity on its row AND the masked/system rows carry none AND `next_cursor` is null
+
+### Requirement: Chat notifications follow the visibility of the chat message
+
+A `chat_message` or `chat_message_redacted` notification SHALL be part of the recipient's notifications only while the recipient can see the message it is about in the conversation thread (for `chat_message`: operator decision 2026-12-23; for `chat_message_redacted` and the mark-read endpoints: design decision of `read-surface-visibility-alignment`). The test is the sender rule of the thread itself (`chat-conversations` § "List-messages endpoint"): the message is the recipient's own, or its sender is not currently shadow-banned. Only the sender is tested, not whether the recipient still takes part in the conversation. The sender is `actor_user_id` for `chat_message`, and the `sender_id` of the message in `target_id` for `chat_message_redacted` (which has no actor).
+
+- **One rule, every read.** The rule SHALL be one shared SQL predicate over raw `users` (not `visible_users`), used by `GET /notifications` (with and without `unread=true`), `GET /notifications/unread-count`, `PATCH /notifications/:id/read`, `PATCH /notifications/read-all`, and the notifications category of the data export (`account-data-export`). For each of them a left-out row does not exist.
+- **In the query.** The rule SHALL be applied in the SQL statement, before `LIMIT`, so a page holds `limit` rows whenever that many remain, and `next_cursor` stays exact.
+- **Current state only.** Nothing is written: the row keeps its `created_at` and `read_at`, and is back with both as soon as the message is visible again.
+- **Deleted senders.** A deleted account's messages stay in the thread, so its notifications stay too (without a name, see "List items carry a block- and shadow-ban-safe actor identity").
+- **Only these two types.** Every other type SHALL be returned as before, whatever the actor's state. The recipient's own state SHALL NOT matter.
+
+#### Scenario: A chat notification leaves and returns with the message
+- **GIVEN** Alice has an unread `chat_message` row from Bob
+- **WHEN** Bob becomes shadow-banned, and later is not shadow-banned any more
+- **THEN** in between, the row is absent from `GET /notifications` and `GET /notifications?unread=true`, as Bob's message is absent from the thread AND afterwards it is back with its original `created_at`, still unread
+
+#### Scenario: The unread count equals the unread list
+- **GIVEN** Alice has unread `chat_message` rows from a visible, a shadow-banned and a deleted sender, plus an unread `post_liked` row from a shadow-banned liker
+- **WHEN** Alice reads `GET /notifications/unread-count` and `GET /notifications?unread=true`
+- **THEN** the count is 3 AND it equals the number of listed rows
+
+#### Scenario: Pages stay full across a left-out row
+- **GIVEN** Alice has 5 rows, newest first, of which the 2nd and the 4th are `chat_message` rows from a shadow-banned sender
+- **WHEN** Alice pages with `limit=2`
+- **THEN** page 1 holds the 1st and 3rd row with a `next_cursor`, page 2 holds the 5th row, and `next_cursor` is null
+
+#### Scenario: A deleted sender's chat notifications stay
+- **GIVEN** Alice has a `chat_message` row from Bob AND Bob has `deleted_at` set and is not shadow-banned
+- **WHEN** Alice lists her notifications
+- **THEN** the row is returned without an actor name AND `unread-count` counts it
+
+#### Scenario: A redaction notice follows the redacted message
+- **GIVEN** an admin redacted a message Bob sent to Alice, so both have a `chat_message_redacted` row, AND Bob is then shadow-banned
+- **WHEN** Alice and Bob each list their notifications
+- **THEN** Alice's row is absent (the redacted message is absent from her thread) AND Bob's row is present (it is in his) AND Alice's row is back once Bob is not shadow-banned any more
+
+#### Scenario: Marking read covers what the recipient sees
+- **GIVEN** Alice has one unread `post_liked` row and one unread `chat_message` row from Bob, who is shadow-banned
+- **WHEN** Alice calls `PATCH /notifications/<the chat row>/read` and then `PATCH /notifications/read-all`
+- **THEN** the first response is HTTP 404 `not_found` AND the second is `{marked_read: 1}` AND once Bob is not shadow-banned any more, the chat row is back and still unread
+
+#### Scenario: The recipient's own state does not matter
+- **GIVEN** Alice is shadow-banned AND has `chat_message` rows from a visible sender
+- **WHEN** Alice lists her notifications
+- **THEN** all rows are returned AND `unread-count` counts them
 

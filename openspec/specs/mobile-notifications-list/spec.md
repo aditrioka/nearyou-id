@@ -224,8 +224,8 @@ The screen SHALL provide pull-to-refresh (Material 3 `PullToRefreshBox` or equiv
 ### Requirement: Tapping a row marks it read and deep-links to its target
 
 Tapping a notification row SHALL issue `PATCH /api/v1/notifications/{id}/read` and optimistically flip that row to the read state.
-- A `204 No Content` response SHALL confirm success.
-- A `404` (code `not_found`: already-read, not-owned, or non-existent) SHALL be treated as a no-op: the row remains or flips to read, and no error is surfaced.
+- A `204 No Content` response SHALL confirm success, also for a row that was already read.
+- A `404` (code `not_found`: not among the caller's notifications) SHALL be treated as a no-op: the row remains or flips to read, and no error is surfaced.
 - On any OTHER failure (5xx / network-IO), the optimistic flip SHALL be reverted to unread and NO blocking error surfaced (the next refresh reconciles).
 
 In ADDITION, tapping SHALL navigate to the row's resolved deep-link destination per § "Notification tap resolves a deep-link destination from (type, target_type, target_id, actor)". Mark-read and navigation are INDEPENDENT: a tap ALWAYS issues the mark-read call (its success/failure handling above is unchanged), navigation never blocks on mark-read, and mark-read never blocks on navigation.

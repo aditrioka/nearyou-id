@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the user-blocking contract: the V5 `user_blocks` table (schema, constraints, dual cascade FKs to `users`), the `POST/DELETE/GET /api/v1/blocks/*` HTTP endpoints (auth, idempotency, self-block prevention, pagination), and the documented future-cascade hook for follow-style relationships. Block exclusion at read time is enforced by `block-exclusion-lint` and exercised by `nearby-timeline`. As of `social-list-profile-summaries`, `GET /blocks` rows embed the blocked user's profile summary via the chat-conversations partner pattern (`LEFT JOIN visible_users` + `akun_dihapus` placeholders — rows survive hidden targets so unblock stays possible), while the block ACTIONS deliberately keep existence-based semantics (a hidden harasser must stay blockable; they are spec'd exemptions from the constant-404 visibility contract).
+Defines the user-blocking contract: the V5 `user_blocks` table (schema, constraints, dual cascade FKs to `users`), the `POST/DELETE/GET /api/v1/blocks/*` HTTP endpoints (auth, idempotency, self-block prevention, pagination), and the documented future-cascade hook for follow-style relationships. Block exclusion at read time is enforced by `block-exclusion-lint` and exercised by `nearby-timeline`. As of `social-list-profile-summaries`, `GET /blocks` rows embed the blocked user's profile summary, and since `read-surface-visibility-alignment` they always name the account, with the `akun_dihapus` placeholder for a deleted one; every row stays, so unblock is always possible, while the block ACTIONS deliberately keep existence-based semantics (a hidden harasser must stay blockable; they are spec'd exemptions from the constant-404 visibility contract).
 
 See `docs/05-Implementation.md § User Blocking` and `§ Posts Schema` for the full design.
 ## Requirements
@@ -127,7 +127,7 @@ A Ktor route SHALL be registered at `DELETE /api/v1/blocks/{user_id}` requiring 
 
 A Ktor route SHALL be registered at `GET /api/v1/blocks?cursor=` requiring Bearer JWT auth. The endpoint MUST return outbound blocks (where `blocker_id = caller`) paginated by keyset on `(created_at DESC, blocked_id DESC)` with a per-page cap of 30.
 
-**Row enrichment (chat-partner masking pattern).** Each row MUST embed the blocked user's profile summary sourced via **`LEFT JOIN visible_users`** with `COALESCE` to placeholder values — `username = 'akun_dihapus'`, `displayName = 'Akun Dihapus'`, `isPremium = false` — for blocked users that are shadow-banned or otherwise filtered out by `visible_users` (the `chat-conversations` list-conversations partner pattern). A block row MUST surface even when the blocked user is hidden: the list is the owner's only handle to find and unblock a target whose profile is no longer reachable (bidirectional exclusion 404s the blocked user's profile for the blocker). Identity masking MUST be driven ONLY by `visible_users` membership — there is NO block-direction masking (rows are the caller's own outbound blocks; masking on a counter-block would itself leak that the blocked user blocked back). `isPremium` for visible blocked users MUST be computed as `subscription_status = 'premium_active'` only (the `user-profile-read` `isPremium` formula).
+**Row enrichment.** Each row MUST embed the blocked account's current profile summary, sourced via `LEFT JOIN users u ON u.id = blocked_id AND u.deleted_at IS NULL`: `username`, `displayName`, and `isPremium` computed as `subscription_status = 'premium_active'` only (the `user-profile-read` `isPremium` formula). The summary SHALL NOT depend on the blocked account's moderation state: every account that is not deleted is shown the same way (operator decision 2026-12-23). A row whose account has `deleted_at` set SHALL carry the `COALESCE` placeholders `username = 'akun_dihapus'`, `displayName = 'Akun Dihapus'`, `isPremium = false`. (Deleting an account removes its block rows, but a deleted account can still be blocked afterwards.) A block row MUST surface in every case: the list is the owner's only handle to find and unblock a target whose profile is no longer reachable (bidirectional exclusion 404s the blocked user's profile for the blocker). There is NO block-direction masking (rows are the caller's own outbound blocks; masking on a counter-block would itself leak that the blocked user blocked back). The read uses raw `users`, not `visible_users`, and carries the lint allowlist annotation with that reason.
 
 **Response shape.** The response shape MUST be:
 
@@ -158,13 +158,23 @@ The cursor MUST use the same base64url-encoded JSON format as the `nearby-timeli
 - **WHEN** caller A has blocked a visible user with `username = "raka.jkt"`, `display_name = "Raka Pratama"`, `subscription_status = 'premium_active'`
 - **THEN** that row contains `userId`, `username = "raka.jkt"`, `displayName = "Raka Pratama"`, `isPremium = true`, `createdAt` AND contains NO snake_case key variants
 
-#### Scenario: Hidden blocked user is masked but the row survives
-- **WHEN** caller A has blocked user B AND B later becomes `is_shadow_banned = TRUE` (or `deleted_at IS NOT NULL`)
-- **THEN** `GET /api/v1/blocks` still returns B's row AND its summary is `username = "akun_dihapus"`, `displayName = "Akun Dihapus"`, `isPremium = false` AND `userId` still carries B's UUID (so `DELETE /api/v1/blocks/{B}` remains possible)
+#### Scenario: The summary does not depend on the account's moderation state
+- **GIVEN** caller A has blocked B, a Premium account (`subscription_status = 'premium_active'`), and has read `GET /api/v1/blocks`
+- **WHEN** B becomes `is_shadow_banned = TRUE` AND A reads the list again, and again after `is_shadow_banned` is set back to `FALSE`
+- **THEN** all three responses are identical: B's row carries B's current `username`, `displayName` and `isPremium = true`
+
+#### Scenario: A hidden blocked account can be unblocked
+- **GIVEN** caller A has blocked B AND B is `is_shadow_banned = TRUE`
+- **WHEN** A calls `DELETE /api/v1/blocks/{B}`
+- **THEN** the response is HTTP 204 AND the next `GET /api/v1/blocks` no longer contains B
+
+#### Scenario: A deleted blocked account keeps its row with the placeholder
+- **WHEN** caller A has a block row for user B AND B has `deleted_at` set (whatever B's `is_shadow_banned`)
+- **THEN** `GET /api/v1/blocks` returns B's row with `username = "akun_dihapus"`, `displayName = "Akun Dihapus"`, `isPremium = false` AND `userId` still carries B's UUID (so `DELETE /api/v1/blocks/{B}` remains possible)
 
 #### Scenario: Counter-block does not mask identity
 - **WHEN** caller A has blocked visible user B AND B has also blocked A
-- **THEN** A's `GET /api/v1/blocks` row for B carries B's real `username`/`displayName` (masking is driven only by `visible_users` membership, never by block state)
+- **THEN** A's `GET /api/v1/blocks` row for B carries B's real `username`/`displayName` (a block in the other direction never changes the summary)
 
 #### Scenario: Page cap of 30 enforced
 - **WHEN** caller A has 50 outbound blocks
@@ -187,7 +197,7 @@ The cursor MUST use the same base64url-encoded JSON format as the `nearby-timeli
 8. Unblock no-op returns 204.
 9. List returns own blocks only, ordered by `created_at DESC`.
 10. List rows embed the blocked user's profile summary (exact camelCase keys asserted on the raw JSON, no snake_case variants).
-11. List masks a hidden (shadow-banned or soft-deleted) blocked user via the COALESCE placeholders while the row survives with the real `userId`.
+11. List shows a shadow-banned blocked user's own summary, identical before, during and after the hidden state, and a deleted one via the COALESCE placeholders; the row survives with the real `userId` in both cases, and a hidden blocked user can be unblocked.
 12. Counter-block does not mask identity.
 13. List paginates correctly with cursor.
 14. All three endpoints (`POST /blocks/{user_id}`, `DELETE /blocks/{user_id}`, `GET /blocks`) return 401 without JWT (corrects the previous enumeration's "four" — only three routes exist).
