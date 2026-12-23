@@ -259,6 +259,14 @@ class HomeTabHostScreenTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun tabLabels_belowTheNormalFontScale_followTheSetting() =
+        assertTabLabels(fontScale = 0.85f) { labels, sizes ->
+            assertTrue(14f in sizes, "the lower limit must not lift the labels back to their normal size: $sizes")
+            assertTrue(labels.none { it.isLineEllipsized(0) })
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun tabLabels_atTheLargestFontScale_areWholeAtOneSharedSizeAboveTheNormalOne() =
         assertTabLabels(fontScale = 2f) { labels, sizes ->
             assertTrue(sizes.all { it > 7f && it < 14f }, "14sp would wrap, 7sp is the unscaled size at 2.0: $sizes")

@@ -212,6 +212,8 @@ class AppShellFlowIosTest {
                 }
             }
             onNodeWithTag(SHELL_NAV_PROFILE_TAG).performClick()
+            // The shell updates its back handler when Profil composes, so an earlier event would test Beranda's.
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_FOLLOWERS_TAG).fetchSemanticsNodes().isNotEmpty() }
             runOnUiThread { systemBack.back() }
             waitForIdle()
             onNodeWithTag(SHELL_NAV_PROFILE_TAG).assertIsSelected()

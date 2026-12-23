@@ -52,7 +52,7 @@
 #### Scenario: An older read cannot overwrite a newer one
 - **GIVEN** a partner read on create that is still in flight, and a pull-to-refresh whose read returns city "Bandung" first
 - **WHEN** the first read then returns city "Jakarta Selatan"
-- **THEN** `chrome.header` keeps city "Bandung"
+- **THEN** `chrome.header` keeps city "Bandung" AND the partner has been read twice, not a third time
 
 #### Scenario: A masked partner gets no city and no menu
 - **GIVEN** a partner read that returns the `akun_dihapus` placeholder

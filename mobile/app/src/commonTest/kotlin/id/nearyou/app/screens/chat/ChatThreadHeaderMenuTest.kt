@@ -233,6 +233,8 @@ class ChatThreadHeaderMenuTest {
             first.complete(Unit)
             advanceUntilIdle()
             assertEquals("Bandung", viewModel.chrome.value.header.city)
+            // The first page waited for the replaced read; the newer one already speaks for it.
+            assertEquals(2, flow.loadPartnerCount)
             viewModel.tearDown()
         }
 

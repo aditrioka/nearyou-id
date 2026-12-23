@@ -31,5 +31,5 @@ None.
 ## Impact
 
 - `:mobile:app` only: `AppShellScreen`, `AppEntryProvider`, `HomeScreen`, `PostDetailReplies`, `ChatThreadViewModel`, `ConversationListScreen`, and `SharedLabelSize` moved from the shell to `ui/components`.
-- Docs: `docs/03-UX-Design.md` (section back, label rule).
+- Docs: `docs/03-UX-Design.md` (section back, label rule); `docs/11-Engineering-Standards.md` § 2.3 (a back handler under pushed screens is off while its entry is not on top).
 - No backend, wire, schema, string or dependency change. No admin surface.

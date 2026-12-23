@@ -51,6 +51,7 @@ On one layout node, `clearAndSetSemantics` clears what comes after it in the mod
 A `Loaded` first page proves the connection works. If no partner read has succeeded yet, the ViewModel waits for the read in flight, if any, and reads once more if it failed too. Every automatic recovery goes through the first-page load (the realtime loop, a rejoin, a return to the screen), so one place covers all of them.
 
 - A normal open costs no extra request: the read in flight is awaited, not repeated.
+- A pull replaces the read in flight. `readPartner` stores the new read before it cancels the old one: on the immediate main dispatcher the cancel wakes the waiting code at once, and in the other order it would still see the old read and start an extra one.
 - A server that keeps refusing the partner read costs at most one extra read per first-page load.
 - The rules for masked partners and for a block in this visit stay in `applyPartner`, which every read goes through.
 
@@ -60,8 +61,8 @@ The badge sets its description with `clearAndSetSemantics` instead of `semantics
 
 ## Standards conformance
 
-- Navigation: docs/11 § 2.3 as registered (`NavigationBackHandler`, sections as state, no new route). No new pattern.
-- UI: the one shared-size pattern is reused, not duplicated; docs/11 needs no amendment.
+- Navigation: docs/11 § 2.3 as registered (`NavigationBackHandler`, sections as state, no new route). No new pattern; § 2.3 gains one sentence on the top-entry gate from D1.
+- UI: the one shared-size pattern is reused, not duplicated, so the Pattern Registry stays as it is.
 - State: `ChatThreadViewModel` keeps its one `chrome` signal.
 
 **Layers (docs/12)**: mobile only. No wire field, no backend and no admin surface is involved, and nothing is deferred.
