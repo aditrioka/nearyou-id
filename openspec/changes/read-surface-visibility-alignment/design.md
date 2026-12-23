@@ -4,7 +4,7 @@ Three reads do not follow the visibility rules that the rest of the app applies:
 
 | Read | Today | After |
 |---|---|---|
-| `GET /api/v1/blocks` | the name in a row depends on the blocked account's moderation state | the row shows the account's current name, display name and Premium flag |
+| `GET /api/v1/blocks` | a row does not always name the account | the row shows the account's current name, display name and Premium flag |
 | `chat_message` notifications: list, unread count, mark-read, `notifications.csv` | listed independently of the message | the notification and its message are visible together |
 | `chat_message_redacted` notifications | listed independently of the message | the same rule |
 | `likes.csv` | every like in the table | the likes the in-app liked list shows, plus every like on the requester's own posts |
@@ -28,7 +28,7 @@ Three reads do not follow the visibility rules that the rest of the app applies:
 
 ### D1: The block list reads `users`, with the placeholder only for a deleted account
 
-`LEFT JOIN users u ON u.id = b.blocked_id AND u.deleted_at IS NULL`, with the `COALESCE` placeholders as they are. The rows are the caller's own blocks: they chose these accounts and knew the names when they did. The guard on `deleted_at` stays because `POST /blocks` accepts a deleted target, so such a row can exist although deletion removes the older ones.
+`LEFT JOIN users u ON u.id = b.blocked_id AND u.deleted_at IS NULL`, with the `COALESCE` placeholders as they are. The rows are the caller's own blocks, and the list is their only way to recognise one and undo it. The guard on `deleted_at` stays because `POST /blocks` accepts a deleted target, so such a row can exist although deletion removes the older ones.
 
 The raw read carries `@AllowMissingBlockJoin`: excluding blocked accounts from the block list would empty it.
 
@@ -84,7 +84,7 @@ Rejected: calling `likedPosts` from the gather. It takes a second pooled connect
 
 ### D7: README wording
 
-Both lines get "sesuai daftar di aplikasi" (matches the list in the app), as on the follow-list line. It is true for every user and the same text for every user. `schema_version` stays 1.
+Both lines get "sesuai daftar di aplikasi" (matches the list in the app), as on the follow-list line. The likes line adds "termasuk postinganmu sendiri yang sudah dihapus" (including your own deleted posts), the one difference from the app (D5). The text is true and the same for every user. `schema_version` stays 1.
 
 ## Standards conformance
 

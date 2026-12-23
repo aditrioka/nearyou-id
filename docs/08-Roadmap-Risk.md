@@ -541,7 +541,7 @@ Out of scope: story/ephemeral, group chat, voice note, video post, event/meetup,
 
 Spec: 7 days. Confirm with legal advisor before launch.
 
-Confirm in the same review: the follow list, the likes and the chat notifications in the export show only what the app shows, so entries about an account hidden by moderation are left out (operator decisions 2026-12-18, #668, and 2026-12-23; `06-Security-Privacy.md` § Data Export Scope Matrix). The question is whether the UU PDP right of access allows that omission.
+Confirm in the same review: the follow list, the likes and the chat notifications in the export show only what the app shows (operator decisions 2026-12-18, #668, and 2026-12-23; `06-Security-Privacy.md` § Data Export Scope Matrix). The question is whether the UU PDP right of access allows an export that follows the app's visibility rules.
 
 ### 7. DPO External Engagement
 
