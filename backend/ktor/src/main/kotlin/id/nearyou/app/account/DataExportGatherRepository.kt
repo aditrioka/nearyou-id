@@ -212,7 +212,8 @@ data class DataExportBundle(
  */
 @AllowRawPostsRead(
     "data export own-content — the requester's own posts/replies incl. auto-hidden + " +
-        "soft-deleted-in-grace, which visible_posts would wrongly exclude",
+        "soft-deleted-in-grace, which visible_posts would wrongly exclude; for a like only the liked post's author id is read, " +
+        "to keep the likes on own posts",
 )
 @AllowMissingBlockJoin(
     "data export own-content — every read is keyed on the requester's own user_id; no " +

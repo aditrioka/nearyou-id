@@ -52,7 +52,7 @@ Their continued non-hiding is intentional (declared per docs/12 §3), not a gap 
 
 #### Scenario: No other new private-hiding field or endpoint is introduced
 - **WHEN** this change ships
-- **THEN** no read endpoint other than search, the profile post list, the profile-read `locationCity` field, the liked list, the guest feed, and the Nearby and Global timelines hides anything because of a private profile AND the self-only `is_private` projection in `user-profile-read` is unchanged
+- **THEN** no read endpoint other than search, the profile post list, the profile-read `locationCity` field, the liked list, the guest feed, the Nearby and Global timelines, and `likes.csv` in the data export hides anything because of a private profile AND the self-only `is_private` projection in `user-profile-read` is unchanged
 
 ### Requirement: When an account is effectively private (canonical formula)
 

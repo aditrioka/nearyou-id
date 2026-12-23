@@ -391,6 +391,10 @@ class DataExportAppVisibilityTest : StringSpec({
             }
         val blocked = seedUser().also { seedBlock(requester, it) }
         val blockedRequester = seedUser().also { seedBlock(it, requester) }
+        // Other people's follows and blocks change nothing for the requester.
+        val unfollowedPrivate = privateAccount().also { seedFollow(normal, it, at(0)) }
+        seedBlock(blockedRequester, normal)
+        seedBlock(normal, blocked)
         val shown =
             listOf(
                 seedPost(normal),
@@ -403,7 +407,7 @@ class DataExportAppVisibilityTest : StringSpec({
         val leftOut =
             listOf(
                 seedPost(seedUser(shadowBanned = true)),
-                seedPost(privateAccount()),
+                seedPost(unfollowedPrivate),
                 seedPost(inGrace),
                 seedPost(blocked),
                 seedPost(blockedRequester),
@@ -472,7 +476,9 @@ class DataExportAppVisibilityTest : StringSpec({
         val without = archiveFiles(other)
         files["README.txt"] shouldBe without["README.txt"]
         files["manifest.json"]!!.replace("$requester", "$other") shouldBe without["manifest.json"]
-        Regex("sesuai daftar di aplikasi").findAll(files["README.txt"]!!).count() shouldBe 3
+        val readme = files["README.txt"]!!
+        Regex("sesuai daftar di aplikasi").findAll(readme).count() shouldBe 3
+        readme.contains("termasuk postinganmu sendiri yang sudah dihapus") shouldBe true
     }
 
     // ---- notifications (read-surface-visibility-alignment) ------------------

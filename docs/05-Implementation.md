@@ -1764,13 +1764,14 @@ A writer whose state carries role-restricted content MUST add its `action_type` 
 -- merged with the V4-era is_auto_hidden filter that the reports auto-hide
 -- capability depends on. (V4..V19 had shipped ONLY the is_auto_hidden filter —
 -- audit finding 02-C1.)
+-- Since V28 there is no filter on the author's deleted_at: a deleted account's posts
+-- stay in the feeds, shown as "Akun Dihapus" (docs/06 § Account Deletion).
 CREATE OR REPLACE VIEW visible_posts AS
 SELECT p.*
 FROM posts p
 JOIN users u ON p.author_id = u.id
 WHERE p.is_auto_hidden = FALSE
     AND p.deleted_at IS NULL
-    AND u.deleted_at IS NULL
     AND u.is_shadow_banned = FALSE;
 
 CREATE VIEW visible_users AS

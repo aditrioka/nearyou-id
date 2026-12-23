@@ -14,7 +14,7 @@ Three server reads disagree with the rest of the app about accounts and content 
 - **`likes.csv` matches the in-app liked list**, with all of the list's rules, plus every like on the requester's own posts.
 - **README of the archive.** The lines for likes and notifications say that the file matches the list in the app, as the follow-list line already does; the likes line also names the deleted own posts. The text is the same for every user.
 - **Unchanged.** Like, reply, follow and system notifications, all wire formats, all CSV columns.
-- **Docs.** `docs/05` (notifications, shadow-ban views), `docs/06` § Data Export Scope Matrix, and `docs/08` Open Decision 6, where the pending legal check of the follow list now also names likes and chat notifications.
+- **Docs.** `docs/05` (notifications, shadow-ban views, the list of private-author gates), `openspec/project.md` (the block list as an own-content read), `docs/06` § Data Export Scope Matrix, and `docs/08` Open Decision 6, where the pending legal check of the follow list now also names likes and chat notifications.
 
 ## Capabilities
 

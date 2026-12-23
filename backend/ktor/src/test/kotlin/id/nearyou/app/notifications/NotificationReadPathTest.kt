@@ -624,7 +624,7 @@ class NotificationReadPathTest : StringSpec({
         }
     }
 
-    "unread filter is served by notifications_user_unread_idx (EXPLAIN on the notifications predicate)" {
+    "unread filter and count are served by notifications_user_unread_idx (EXPLAIN on the notifications predicate)" {
         // Plans the list's notifications predicate alone, not the actor-identity join: index toggles
         // penalise a join partner and make a joined EXPLAIN plan-unstable (PR #599). The LEFT JOIN
         // cannot filter outer rows, so the outer access path is what this scenario pins.
@@ -635,7 +635,7 @@ class NotificationReadPathTest : StringSpec({
         val (alice, _) = seedUser()
         try {
             // DROP INDEX needs the owner: the migrator, not the suite DB_USER (main_app in CI, #657).
-            val plan =
+            val plans =
                 TestDb.migratorConnection().use { conn ->
                     conn.autoCommit = false
                     try {
@@ -644,16 +644,23 @@ class NotificationReadPathTest : StringSpec({
                             it.execute("SET LOCAL enable_seqscan = off")
                             it.execute("DROP INDEX notifications_user_all_idx")
                         }
-                        conn.prepareStatement(
+                        listOf(
                             """
                             EXPLAIN SELECT n.id FROM notifications n
                              WHERE n.user_id = ? AND ${JdbcNotificationRepository.UNREAD_ONLY_PREDICATE}
                              ORDER BY n.created_at DESC, n.id DESC LIMIT 21
-                            """.trimIndent(),
-                        ).use { ps ->
-                            ps.setObject(1, alice)
-                            ps.executeQuery().use { rs ->
-                                buildString { while (rs.next()) appendLine(rs.getString(1)) }
+                            """,
+                            """
+                            EXPLAIN SELECT COUNT(*) FROM notifications n
+                             WHERE n.user_id = ? AND ${JdbcNotificationRepository.UNREAD_ONLY_PREDICATE}
+                               AND ${JdbcNotificationRepository.VISIBLE_TO_RECIPIENT_PREDICATE}
+                            """,
+                        ).map { sql ->
+                            conn.prepareStatement(sql.trimIndent()).use { ps ->
+                                ps.setObject(1, alice)
+                                ps.executeQuery().use { rs ->
+                                    buildString { while (rs.next()) appendLine(rs.getString(1)) }
+                                }
                             }
                         }
                     } finally {
@@ -661,8 +668,10 @@ class NotificationReadPathTest : StringSpec({
                         conn.autoCommit = true
                     }
                 }
-            io.kotest.assertions.withClue("EXPLAIN:\n$plan") {
-                plan.contains("notifications_user_unread_idx") shouldBe true
+            plans.forEach { plan ->
+                io.kotest.assertions.withClue("EXPLAIN:\n$plan") {
+                    plan.contains("notifications_user_unread_idx") shouldBe true
+                }
             }
         } finally {
             cleanup(alice)
@@ -771,8 +780,8 @@ class NotificationReadPathTest : StringSpec({
 
     "chat visibility: the unread count equals the unread list for a mix of senders" {
         val (alice, ta) = seedUser()
-        val senders = List(3) { seedUser().first }
-        val (visible, hidden, deleted) = senders
+        val senders = List(4) { seedUser().first }
+        val (visible, hidden, deleted, deletedAndHidden) = senders
         try {
             val now = Instant.now()
             val rows =
@@ -782,7 +791,8 @@ class NotificationReadPathTest : StringSpec({
                 }
             val like = insertNotificationAt(alice, type = "post_liked", actor = hidden, createdAt = now.minusSeconds(9))
             setShadowBanned(hidden, true)
-            exec("UPDATE users SET deleted_at = NOW() WHERE id = ?", deleted)
+            setShadowBanned(deletedAndHidden, true)
+            exec("UPDATE users SET deleted_at = NOW() WHERE id IN (?, ?)", deleted, deletedAndHidden)
 
             listedIds(ta, "?unread=true") shouldBe listOf(rows[0], rows[2], like)
             unreadCount(ta) shouldBe 3
@@ -905,12 +915,14 @@ class NotificationReadPathTest : StringSpec({
                 }
 
                 markRead() shouldBe HttpStatusCode.NoContent
+                exec("UPDATE notifications SET read_at = '2026-01-01T00:00:00Z' WHERE id = ?", chat)
                 setShadowBanned(bob, true)
                 markRead() shouldBe HttpStatusCode.NotFound
                 setShadowBanned(bob, false)
                 markRead() shouldBe HttpStatusCode.NoContent
             }
-            (listItems(ta).first.single().str("read_at") != null) shouldBe true
+            // The first read time, not the time of a later call.
+            Instant.parse(listItems(ta).first.single().str("read_at")!!) shouldBe Instant.parse("2026-01-01T00:00:00Z")
             unreadCount(ta) shouldBe 0
         } finally {
             cleanupChat(alice, bob)

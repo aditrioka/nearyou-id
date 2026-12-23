@@ -2,7 +2,7 @@
 
 ### Requirement: Chat notifications follow the visibility of the chat message
 
-A `chat_message` or `chat_message_redacted` notification SHALL be part of the recipient's notifications only while the recipient can see the message it is about in the conversation thread (for `chat_message`: operator decision 2026-12-23; for `chat_message_redacted` and the mark-read endpoints: design decision of `read-surface-visibility-alignment`). The test is the sender rule of the thread itself (`chat-conversations` § "List-messages endpoint"): the message is the recipient's own, or its sender is not currently shadow-banned. The sender is `actor_user_id` for `chat_message`, and the `sender_id` of the message in `target_id` for `chat_message_redacted` (which has no actor).
+A `chat_message` or `chat_message_redacted` notification SHALL be part of the recipient's notifications only while the recipient can see the message it is about in the conversation thread (for `chat_message`: operator decision 2026-12-23; for `chat_message_redacted` and the mark-read endpoints: design decision of `read-surface-visibility-alignment`). The test is the sender rule of the thread itself (`chat-conversations` § "List-messages endpoint"): the message is the recipient's own, or its sender is not currently shadow-banned. Only the sender is tested, not whether the recipient still takes part in the conversation. The sender is `actor_user_id` for `chat_message`, and the `sender_id` of the message in `target_id` for `chat_message_redacted` (which has no actor).
 
 - **One rule, every read.** The rule SHALL be one shared SQL predicate over raw `users` (not `visible_users`), used by `GET /notifications` (with and without `unread=true`), `GET /notifications/unread-count`, `PATCH /notifications/:id/read`, `PATCH /notifications/read-all`, and the notifications category of the data export (`account-data-export`). For each of them a left-out row does not exist.
 - **In the query.** The rule SHALL be applied in the SQL statement, before `LIMIT`, so a page holds `limit` rows whenever that many remain, and `next_cursor` stays exact.
@@ -88,7 +88,7 @@ The handler MUST execute a single SELECT against `notifications` (LEFT JOINed to
 
 ### Requirement: GET /api/v1/notifications/unread-count
 
-A Ktor route SHALL be registered at `GET /api/v1/notifications/unread-count` requiring Bearer JWT. The handler SHALL execute `SELECT COUNT(*) FROM notifications WHERE user_id = :caller AND read_at IS NULL AND <the chat visibility rule>` (§ "Chat notifications follow the visibility of the chat message") and return `{count: <int>}`, so the count equals the number of rows `GET /api/v1/notifications?unread=true` pages through. The unread rows MUST be found through the `notifications_user_unread_idx` partial index.
+A Ktor route SHALL be registered at `GET /api/v1/notifications/unread-count` requiring Bearer JWT. The handler SHALL execute `SELECT COUNT(*) FROM notifications WHERE user_id = :caller AND read_at IS NULL AND <the chat visibility rule>` (§ "Chat notifications follow the visibility of the chat message") and return `{count: <int>}`, so for the types the server knows the count equals the number of rows `GET /api/v1/notifications?unread=true` pages through. The unread rows MUST be found through the `notifications_user_unread_idx` partial index.
 
 #### Scenario: Unauthenticated rejected
 - **WHEN** called without Authorization

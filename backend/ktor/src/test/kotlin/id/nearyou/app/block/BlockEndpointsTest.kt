@@ -52,7 +52,7 @@ private fun hikari(): HikariDataSource {
 @Tags("database")
 class BlockEndpointsTest : StringSpec({
 
-    val dataSource = hikari()
+    val dataSource = autoClose(hikari())
     val keys = RsaKeyLoader(TestKeys.freshEncodedPemPrivateKey(), kid = "test-block")
     val jwtIssuer = JwtIssuer(keys)
     val users = JdbcUserRepository(dataSource)
