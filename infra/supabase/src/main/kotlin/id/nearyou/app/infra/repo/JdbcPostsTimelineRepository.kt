@@ -76,6 +76,7 @@ class JdbcPostsTimelineRepository(
                    p.author_id,
                    p.author_username,
                    p.author_display_name,
+                   p.author_is_premium,
                    p.content,
                    ST_Distance($APPROXIMATE_LOCATION_SQL, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography) AS distance_m,
                    p.city_name,
@@ -88,7 +89,8 @@ class JdbcPostsTimelineRepository(
               FROM (
                   (
                       SELECT p.id, p.author_id, u.username AS author_username,
-                             u.display_name AS author_display_name, p.content,
+                             u.display_name AS author_display_name,
+                             ${premiumBadgeSql("u")} AS author_is_premium, p.content,
                              p.display_location, p.city_name, p.image_id, p.created_at,
                              (u.hide_distance_opt_in AND u.subscription_status IN ('premium_active', 'premium_billing_retry')) AS author_hides_distance
                         FROM visible_posts p
@@ -108,7 +110,8 @@ class JdbcPostsTimelineRepository(
                   UNION ALL
                   (
                       SELECT p.id, p.author_id, u.username AS author_username,
-                             u.display_name AS author_display_name, p.content,
+                             u.display_name AS author_display_name,
+                             ${premiumBadgeSql("u")} AS author_is_premium, p.content,
                              p.display_location, p.city_name, p.image_id, p.created_at,
                              (u.hide_distance_opt_in AND u.subscription_status IN ('premium_active', 'premium_billing_retry')) AS author_hides_distance
                         FROM posts p
@@ -177,6 +180,7 @@ class JdbcPostsTimelineRepository(
                                 authorId = rs.getObject("author_id", UUID::class.java),
                                 authorUsername = rs.getString("author_username"),
                                 authorDisplayName = rs.getString("author_display_name"),
+                                authorIsPremium = rs.getBoolean("author_is_premium"),
                                 content = rs.getString("content"),
                                 distanceMeters = rs.getDouble("distance_m"),
                                 createdAt = rs.getTimestamp("created_at").toInstant(),

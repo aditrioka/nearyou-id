@@ -18,6 +18,7 @@ data class SearchHit(
     val authorDisplayName: String,
     val content: String,
     val createdAt: String,
+    val authorIsPremium: Boolean,
 )
 
 private fun SearchResultDto.toUi(): SearchHit =
@@ -27,6 +28,7 @@ private fun SearchResultDto.toUi(): SearchHit =
         authorDisplayName = authorDisplayName,
         content = content,
         createdAt = createdAt,
+        authorIsPremium = authorIsPremium,
     )
 
 /**

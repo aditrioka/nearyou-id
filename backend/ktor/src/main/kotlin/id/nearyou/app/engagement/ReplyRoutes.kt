@@ -200,6 +200,8 @@ data class ReplyDto(
     // every pre-existing field unchanged.
     @SerialName("author_username") val authorUsername: String,
     @SerialName("author_display_name") val authorDisplayName: String,
+    // content-author-premium: whether the author shows the Premium badge. No default, so `false` is sent too.
+    @SerialName("author_is_premium") val authorIsPremium: Boolean,
     val content: String,
     @SerialName("is_auto_hidden") val isAutoHidden: Boolean,
     @SerialName("created_at") val createdAt: String,
@@ -220,6 +222,7 @@ private fun PostReplyRow.toDto(): ReplyDto =
         authorId = authorId.toString(),
         authorUsername = authorUsername,
         authorDisplayName = authorDisplayName,
+        authorIsPremium = authorIsPremium,
         content = content,
         isAutoHidden = isAutoHidden,
         createdAt = createdAt.toString(),

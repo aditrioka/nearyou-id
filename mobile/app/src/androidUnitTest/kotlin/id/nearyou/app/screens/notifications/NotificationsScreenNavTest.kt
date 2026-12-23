@@ -74,6 +74,7 @@ class NotificationsScreenNavTest {
                 likedByViewer = true,
                 replyCount = 5,
                 imageUrl = null,
+                authorIsPremium = false,
             ),
         partnerResolution: PartnerResolution = PartnerResolution.Resolved("budi", "Budi"),
         conversationPartnerResolution: PartnerResolution = PartnerResolution.Resolved("sari", "Sari", isPremium = true),

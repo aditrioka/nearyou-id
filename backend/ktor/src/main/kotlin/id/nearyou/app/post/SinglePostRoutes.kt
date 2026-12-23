@@ -120,6 +120,8 @@ data class SinglePostResponse(
     val authorUserId: String,
     val authorUsername: String,
     val authorDisplayName: String,
+    // content-author-premium: whether the author shows the Premium badge. No default, so `false` is sent too.
+    val authorIsPremium: Boolean,
     val content: String,
     val distanceM: Double? = null,
     @SerialName("city_name") val cityName: String,

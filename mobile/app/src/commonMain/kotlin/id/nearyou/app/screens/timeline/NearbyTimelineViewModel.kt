@@ -339,7 +339,7 @@ class NearbyTimelineViewModel(
                 createdAt = post.createdAt,
                 editedAt = post.editedAt,
             )
-        return chatController.actionFor(post.authorUserId, PendingPostEmbed(post.id, snapshot))
+        return chatController.actionFor(post.authorUserId, PendingPostEmbed(post.id, snapshot), post.authorIsPremium)
     }
 
     /** Clears the [openChat] one-shot after the screen has pushed the thread. */

@@ -202,6 +202,7 @@ Each post SHALL be serialized from a dedicated guest DTO with exactly these keys
 |---|---|
 | `id` | Post UUID |
 | `authorUsername`, `authorDisplayName` | Author identity as shown on the card |
+| `authorIsPremium` | Boolean, always present: whether the author shows the Premium badge, per `content-author-premium` § "One rule decides the author Premium flag" |
 | `content` | Post text |
 | `city_name` | City name, `""` when unknown |
 | `createdAt` | ISO-8601 |
@@ -215,7 +216,7 @@ The response body SHALL be `{ "posts": [...] }`, plus `"upsell": { "hard": true 
 #### Scenario: Exact key set
 
 - **WHEN** a guest reads a feed that holds a text-only, never-edited post
-- **THEN** that post object has exactly the keys `id`, `authorUsername`, `authorDisplayName`, `content`, `city_name`, `createdAt`, `reply_count`
+- **THEN** that post object has exactly the keys `id`, `authorUsername`, `authorDisplayName`, `authorIsPremium`, `content`, `city_name`, `createdAt`, `reply_count`
 
 #### Scenario: Optional keys appear when set
 
@@ -233,6 +234,12 @@ The response body SHALL be `{ "posts": [...] }`, plus `"upsell": { "hard": true 
 
 - **WHEN** a guest reads a feed that holds posts with known authors and coordinates
 - **THEN** the raw response body contains none of the author UUIDs AND none of the keys `authorUserId`, `latitude`, `longitude`, `distanceM`, `liked_by_viewer`
+
+#### Scenario: Guests see the same flag as signed-in readers
+
+- **GIVEN** posts on the feed by a `premium_active` author, a `free` author, an author whose subscription expired and a `premium_billing_retry` author
+- **WHEN** a guest reads the feed
+- **THEN** `authorIsPremium` is `true` on the first author's post and `false` on the other three
 
 ### Requirement: Guest issuance gains device attestation and a fingerprint limit later
 

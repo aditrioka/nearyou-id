@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import id.nearyou.app.ui.components.AuthorNameLine
 import id.nearyou.app.ui.components.BackNavigationIcon
 import id.nearyou.app.ui.components.FollowToggle
 import id.nearyou.app.ui.components.LetterAvatar
@@ -181,7 +182,8 @@ private fun PostActionsMenu(
 
 /**
  * The post header (frame 7 `.post`): the author identity row — the shared [LetterAvatar] + bold display name
- * over the @handle (the `mobile-post-card` treatments, so they cannot drift; omitted gracefully for an empty
+ * (with the Premium badge when [authorIsPremium]) over the @handle (the `mobile-post-card` treatments, so they
+ * cannot drift; omitted gracefully for an empty
  * legacy payload). Frame 7's meta line also shows a distance, but post-detail stays distance-free
  * (`hide-distance` § "Scope is Nearby only" — spec over mockup). Then the content, the optional attached image, the pin-led "Diposting dari
  * {city}, {age}" line (sentence-form age; empty `cityName` → the no-city variant), and the "Diedit" label (opens the history
@@ -199,6 +201,7 @@ internal fun PostHeader(
     onEditedLabelClick: () -> Unit,
     authorUsername: String,
     authorDisplayName: String,
+    authorIsPremium: Boolean,
     imageUrl: String?,
     onOpenProfile: (() -> Unit)?,
     followToggle: FollowToggleUi?,
@@ -232,15 +235,7 @@ internal fun PostHeader(
                     LetterAvatar(displayName = authorDisplayName, username = authorUsername)
                     Column {
                         if (authorDisplayName.isNotEmpty()) {
-                            Text(
-                                text = authorDisplayName,
-                                // Bold per the shared card's identity treatment (cannot drift).
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            AuthorNameLine(displayName = authorDisplayName, isPremium = authorIsPremium)
                         }
                         if (authorUsername.isNotEmpty()) {
                             Text(

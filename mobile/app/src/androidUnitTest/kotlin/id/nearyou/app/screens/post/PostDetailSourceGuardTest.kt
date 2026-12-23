@@ -267,16 +267,11 @@ class PostDetailSourceGuardTest {
         assertFalse(viewModel.contains("SharedFlow"), "one-shots are state, never a SharedFlow")
     }
 
-    // The frame-7 deferrals still standing (#570 / #575) as structural negative guards (#569's header follow toggle
-    // and composer self-avatar shipped with post-detail-follow-and-self-avatar).
+    // The frame-7 deferral still standing (#570) as a structural negative guard.
     @Test
-    fun frame7Deferrals_noReplyLike_noReplyPremiumBadge() {
+    fun frame7Deferral_noReplyLike() {
         val replies = code("$postDir/PostDetailReplies.kt")
         assertFalse(replies.contains("ic_post_like"), "per-reply likes are deferred (#570)")
-        // The app's identity-badge idiom (ProfileScreen / FollowListScreen): ic_premium_star + the *_premium_badge_* copy.
-        for (token in listOf("ic_premium_star", "premium_badge", "workspace_premium", "premiumBadge")) {
-            assertFalse(replies.contains(token), "the reply-author Premium badge is deferred (#575): found $token")
-        }
     }
 
     // The composer sits directly on the IME only when the activity resizes for it (edge-to-edge guidance;

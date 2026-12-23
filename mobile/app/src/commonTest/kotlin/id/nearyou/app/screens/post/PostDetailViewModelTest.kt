@@ -439,6 +439,28 @@ class PostDetailViewModelTest {
             assertFalse(viewModel.ui.isAuthor)
         }
 
+    // content-author-premium-badge: the route's flag paints first, the server's answer wins, and a read that fails
+    // or comes from a backend without the key changes nothing.
+    @Test
+    fun authorPremiumFlag_startsFromTheRoute_andFollowsTheFreshnessRead() =
+        runTest {
+            fun loaded(premium: Boolean?) = PostRefreshOutcome.Loaded("halo", editedAt = null, isAuthor = false, authorIsPremium = premium)
+            val cases =
+                listOf(
+                    Triple(true, loaded(false), false),
+                    Triple(false, loaded(true), true),
+                    Triple(true, loaded(null), true),
+                    Triple(true, PostRefreshOutcome.Unavailable, true),
+                )
+            cases.forEach { (fromRoute, outcome, expected) ->
+                val viewModel =
+                    vm(editFlow = FakePostEditFlow(refreshOutcome = outcome), route = route().copy(authorIsPremium = fromRoute))
+                assertEquals(fromRoute, viewModel.ui.authorIsPremium, "first paint")
+                viewModel.refreshPost()
+                assertEquals(expected, viewModel.ui.authorIsPremium, "route $fromRoute, then $outcome")
+            }
+        }
+
     @Test
     fun selfId_stampsIsOwn_andANullIdKeepsBothGatesClosed() =
         runTest {

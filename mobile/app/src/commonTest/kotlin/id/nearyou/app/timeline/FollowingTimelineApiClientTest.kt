@@ -124,6 +124,20 @@ class FollowingTimelineApiClientTest {
             assertFalse(req.url.parameters.contains("radius_m"), "Following load-more has no spatial filter: no radius_m")
         }
 
+    // content-author-premium-badge: true and false decode; an older backend without the key means no badge.
+    @Test
+    fun `authorIsPremium decodes and is false when absent`() =
+        runTest {
+            suspend fun flag(extra: String): Boolean {
+                val body = MIXED_CASE_BODY.replace(""""reply_count":3}""", """"reply_count":3$extra}""")
+                val api = FollowingTimelineApiClient(client { respond(body, HttpStatusCode.OK, JSON_HEADERS) })
+                return assertIsSuccess(api.fetchFollowing(sessionId = "s")).posts.single().authorIsPremium
+            }
+            assertEquals(true, flag(""","authorIsPremium":true"""))
+            assertEquals(false, flag(""","authorIsPremium":false"""))
+            assertEquals(false, flag(""))
+        }
+
     // timeline-card-edited-badge: the bare camelCase `editedAt` decodes when present; an absent key is null.
     @Test
     fun `editedAt decodes when present and is null when absent`() =

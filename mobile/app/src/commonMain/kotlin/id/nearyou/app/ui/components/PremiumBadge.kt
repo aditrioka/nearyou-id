@@ -14,9 +14,9 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * The Premium identity badge shown next to a display name (profile header, follow-list rows, conversation
- * rows): the `ic_premium_star` glyph in the `primary` tint, described "Akun Premium" for accessibility. One
- * shared composable so the identity treatment cannot drift between surfaces (docs/11 § 4 rule of three).
+ * The Premium identity badge shown next to a display name wherever one appears: the `ic_premium_star`
+ * glyph in the `primary` tint, described "Akun Premium" for accessibility. One shared composable so the
+ * identity treatment cannot drift between surfaces (docs/11 § 4 rule of three).
  * Hosts render it only when the user is Premium; [size] follows the adjacent name's type size.
  */
 @Composable

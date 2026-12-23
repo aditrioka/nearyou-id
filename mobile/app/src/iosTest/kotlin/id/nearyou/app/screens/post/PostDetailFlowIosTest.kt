@@ -1,7 +1,9 @@
 package id.nearyou.app.screens.post
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -100,6 +102,26 @@ class PostDetailFlowIosTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
             onNodeWithText("IOS_REPLY").assertExists()
+        }
+    }
+
+    @Test
+    fun premiumBadge_showsInTheHeaderAndOnThePremiumReply() {
+        val replies = listOf(fakeReply(id = "r1", authorIsPremium = true), fakeReply(id = "r2", content = "IOS_FREE_REPLY"))
+        installKoin(FakePostDetailFlow(repliesOutcome = RepliesOutcome.Loaded(replies, nextCursor = null)))
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        PostDetailScreen(
+                            route = route().copy(authorUsername = "raka.jkt", authorDisplayName = "Raka", authorIsPremium = true),
+                            onBack = {},
+                        )
+                    }
+                }
+            }
+            onNodeWithText("IOS_FREE_REPLY").assertExists()
+            onAllNodesWithContentDescription("Akun Premium", useUnmergedTree = true).assertCountEquals(2)
         }
     }
 

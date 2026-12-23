@@ -20,6 +20,7 @@ class FakeGuestFeedFlow(
 fun fakeGuestPost(
     id: String = "p1",
     content: String = "Halo dari Global",
+    authorIsPremium: Boolean = false,
 ): GuestPostDto =
     GuestPostDto(
         id = id,
@@ -29,4 +30,5 @@ fun fakeGuestPost(
         cityName = "Jakarta",
         createdAt = "2026-12-01T10:00:00Z",
         replyCount = 2,
+        authorIsPremium = authorIsPremium,
     )

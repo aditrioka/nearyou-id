@@ -26,6 +26,8 @@ data class GuestPostDto(
     val id: String,
     val authorUsername: String,
     val authorDisplayName: String,
+    // content-author-premium: whether the author shows the Premium badge. No default, so `false` is sent too.
+    val authorIsPremium: Boolean,
     val content: String,
     @SerialName("city_name") val cityName: String,
     val createdAt: String,
@@ -70,6 +72,7 @@ private fun GuestPostRow.toDto() =
         id = id.toString(),
         authorUsername = authorUsername,
         authorDisplayName = authorDisplayName,
+        authorIsPremium = authorIsPremium,
         content = content,
         cityName = cityName.orEmpty(),
         createdAt = createdAt.toString(),

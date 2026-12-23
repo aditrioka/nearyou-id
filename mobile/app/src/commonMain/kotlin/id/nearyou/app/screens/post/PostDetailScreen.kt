@@ -311,6 +311,7 @@ private fun PostDetailContent(
                 onEditedLabelClick = onOpenHistory,
                 authorUsername = route.authorUsername,
                 authorDisplayName = route.authorDisplayName,
+                authorIsPremium = uiState.authorIsPremium,
                 imageUrl = route.imageUrl,
                 // post-detail-tap-to-profile: tappable iff the freshness read resolved the author UUID.
                 onOpenProfile = uiState.authorUserId?.let { id -> { onOpenProfile(id) } },

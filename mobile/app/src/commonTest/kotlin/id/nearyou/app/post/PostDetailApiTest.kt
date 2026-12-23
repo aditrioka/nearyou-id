@@ -205,6 +205,20 @@ class PostDetailApiTest {
             assertEquals("legacy", result.reply.content)
         }
 
+    // content-author-premium-badge: only the snake_case key binds; an older backend without it means no badge.
+    @Test
+    fun `reply author_is_premium decodes and is false when absent or camelCase`() =
+        runTest {
+            suspend fun flag(extra: String): Boolean {
+                val api = replyApi { respond(REPLY_JSON.dropLast(1) + extra + "}", HttpStatusCode.Created, JSON_HEADERS) }
+                return (api.postReply(POST_ID, "hi") as ReplyPostApiResult.Created).reply.authorIsPremium
+            }
+            assertEquals(true, flag(""","author_is_premium":true"""))
+            assertEquals(false, flag(""","author_is_premium":false"""))
+            assertEquals(false, flag(""))
+            assertEquals(false, flag(""","authorIsPremium":true"""))
+        }
+
     @Test
     fun `reply POST 201 with is_auto_hidden true parses cleanly`() =
         runTest {

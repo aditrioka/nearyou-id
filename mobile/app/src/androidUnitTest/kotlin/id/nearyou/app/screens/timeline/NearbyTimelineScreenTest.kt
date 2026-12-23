@@ -5,8 +5,10 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -822,6 +824,39 @@ class NearbyTimelineScreenTest {
                 )
             cardWithLabel("EDITED_NEARBY").assertExists()
             cardWithLabel("PLAIN_NEARBY").assertDoesNotExist()
+        }
+    }
+
+    // content-author-premium-badge: only the Premium author's card has the badge, and its tap carries the flag on.
+    @Test
+    fun premiumAuthorsCard_hasTheBadge_andTheTapCarriesTheFlag() {
+        installKoin(
+            NearbyTimelineOutcome.Loaded(
+                listOf(
+                    fakeNearbyPost(id = "premium", content = "PREMIUM_NEARBY", authorIsPremium = true),
+                    fakeNearbyPost(id = "free", content = "FREE_NEARBY"),
+                ),
+                null,
+                null,
+                fromLastKnownPosition = true,
+            ),
+        )
+        val tapped = mutableListOf<NearbyTimelinePost>()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NearbyTimelineScreen(onOpenPost = { tapped += it }) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("FREE_NEARBY").fetchSemanticsNodes().isNotEmpty() }
+            onAllNodesWithContentDescription("Akun Premium", useUnmergedTree = true).assertCountEquals(1)
+            // nearby-missing-position: the line above the feed is still there.
+            onNodeWithText(LAST_POSITION_NOTICE).assertIsDisplayed()
+            onNode(
+                hasTestTag(NEARBY_POST_CARD_TAG) and hasAnyDescendant(hasText("PREMIUM_NEARBY")) and
+                    hasAnyDescendant(hasContentDescription("Akun Premium")),
+                useUnmergedTree = true,
+            ).assertExists()
+            onNodeWithText("PREMIUM_NEARBY").performClick()
+            onNodeWithText("FREE_NEARBY").performClick()
+            waitForIdle()
+            assertEquals(listOf(true, false), tapped.map { it.authorIsPremium })
         }
     }
 }

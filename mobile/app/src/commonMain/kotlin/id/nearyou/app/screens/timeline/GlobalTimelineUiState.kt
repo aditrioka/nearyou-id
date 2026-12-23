@@ -16,6 +16,8 @@ data class GlobalTimelinePost(
     val id: String,
     val authorUsername: String,
     val authorDisplayName: String,
+    // content-author-premium: whether the author shows the Premium badge.
+    val authorIsPremium: Boolean = false,
     val content: String,
     val cityName: String,
     val createdAt: String,
@@ -32,6 +34,7 @@ internal fun GlobalPostDto.toUi(): GlobalTimelinePost =
         id = id,
         authorUsername = authorUsername,
         authorDisplayName = authorDisplayName,
+        authorIsPremium = authorIsPremium,
         content = content,
         cityName = cityName,
         createdAt = createdAt,

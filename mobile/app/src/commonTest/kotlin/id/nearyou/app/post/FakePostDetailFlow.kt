@@ -139,6 +139,7 @@ fun fakeReply(
     createdAt: String = "2026-06-06T10:00:00Z",
     updatedAt: String? = null,
     deletedAt: String? = null,
+    authorIsPremium: Boolean = false,
 ): ReplyDto =
     ReplyDto(
         id = id,
@@ -151,4 +152,5 @@ fun fakeReply(
         createdAt = createdAt,
         updatedAt = updatedAt,
         deletedAt = deletedAt,
+        authorIsPremium = authorIsPremium,
     )

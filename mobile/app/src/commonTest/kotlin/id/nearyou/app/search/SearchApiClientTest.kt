@@ -102,6 +102,21 @@ class SearchApiClientTest {
             assertEquals(20, body.nextOffset)
         }
 
+    // content-author-premium-badge: only the snake_case key binds; an older backend without it means no badge.
+    @Test
+    fun `author_is_premium decodes and is false when absent or camelCase`() =
+        runTest {
+            suspend fun flag(extra: String): Boolean {
+                val body = SNAKE_CASE_BODY.replace(""""rank":0.83}""", """"rank":0.83$extra}""")
+                val api = SearchApiClient(client { respond(body, HttpStatusCode.OK, JSON_HEADERS) })
+                return assertIsSuccess(api.search("jakarta", 0)).results.single().authorIsPremium
+            }
+            assertEquals(true, flag(""","author_is_premium":true"""))
+            assertEquals(false, flag(""","author_is_premium":false"""))
+            assertEquals(false, flag(""))
+            assertEquals(false, flag(""","authorIsPremium":true"""))
+        }
+
     @Test
     fun `null next_offset tolerated`() =
         runTest {

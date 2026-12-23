@@ -45,6 +45,7 @@ internal fun guestRow(
     id = UUID.randomUUID(),
     authorUsername = "warga",
     authorDisplayName = "Warga Bandung",
+    authorIsPremium = false,
     content = content,
     cityName = cityName,
     createdAt = Instant.parse("2026-12-15T03:00:00Z"),

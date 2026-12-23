@@ -543,7 +543,11 @@ class ProfilePostsViewModelTest {
         val disukai =
             vm(
                 FakeProfilePostsFlow(
-                    likedPosts = loaded(fakeGlobalPost(id = "P1", authorUserId = self), fakeGlobalPost(id = "P2", authorUserId = other)),
+                    likedPosts =
+                        loaded(
+                            fakeGlobalPost(id = "P1", authorUserId = self),
+                            fakeGlobalPost(id = "P2", authorUserId = other, authorIsPremium = true),
+                        ),
                 ),
                 ProfilePostsSource.Liked,
                 chatFlow = chat,
@@ -552,6 +556,7 @@ class ProfilePostsViewModelTest {
         disukai.sendMessageActionFor("P2", self)!!.invoke()
         assertEquals(listOf(other), chat.createdRecipientIds, "Disukai: another author's post → their chat")
         assertEquals("P2", disukai.openChat.value?.embed?.postId)
+        assertEquals(true, disukai.openChat.value?.authorIsPremium, "the chat starts with the author's badge")
 
         val unbound =
             vm(

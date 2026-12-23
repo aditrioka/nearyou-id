@@ -30,6 +30,8 @@ data class SinglePostDto(
     // post-detail-follow-and-self-avatar: whether the viewer follows the author. The backend always emits it;
     // ABSENT (an older backend) decodes to null = unknown, and the header follow toggle stays hidden.
     val followedByViewer: Boolean? = null,
+    // content-author-premium: ABSENT (an older backend) decodes to null, and the header keeps the badge it has.
+    val authorIsPremium: Boolean? = null,
 )
 
 /**
@@ -61,6 +63,8 @@ data class SinglePostFullDto(
     val id: String,
     val authorUsername: String,
     val authorDisplayName: String,
+    // content-author-premium: whether the author shows the Premium badge, BARE camelCase on the wire.
+    val authorIsPremium: Boolean = false,
     val content: String,
     val createdAt: String,
     @SerialName("city_name") val cityName: String,

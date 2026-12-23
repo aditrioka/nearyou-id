@@ -10,6 +10,7 @@ val TIMELINE_POST_KEYS: Set<String> =
         "authorUserId",
         "authorUsername",
         "authorDisplayName",
+        "authorIsPremium",
         "content",
         "city_name",
         "createdAt",

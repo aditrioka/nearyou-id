@@ -84,12 +84,12 @@ A non-UUID `{post_id}` path segment MUST produce `400` with an `invalid_request`
 
 ### Requirement: The wire shape matches the shipped timeline post DTO mixed-case convention
 
-The `SinglePostResponse` serialization MUST match the SHIPPED timeline post DTO casing in `backend/ktor/.../timeline/TimelineRoutes.kt` EXACTLY, which is mixed-case: `cityName` serializes as `@SerialName("city_name")`, `likedByViewer` as `@SerialName("liked_by_viewer")`, and `replyCount` as `@SerialName("reply_count")` (snake_case), while `id`, `authorUsername`, `authorDisplayName`, `content`, `createdAt`, `editedAt`, `isAuthor`, `followedByViewer`, and `distanceM` are bare camelCase. A negative-guard test MUST assert the all-camelCase form does not bind (the PR #128 casing-drift precedent), so the client DTO derived from this contract parses correctly.
+The `SinglePostResponse` serialization MUST match the SHIPPED timeline post DTO casing in `backend/ktor/.../timeline/TimelineRoutes.kt` EXACTLY, which is mixed-case: `cityName` serializes as `@SerialName("city_name")`, `likedByViewer` as `@SerialName("liked_by_viewer")`, and `replyCount` as `@SerialName("reply_count")` (snake_case), while `id`, `authorUsername`, `authorDisplayName`, `authorIsPremium`, `content`, `createdAt`, `editedAt`, `isAuthor`, `followedByViewer`, and `distanceM` are bare camelCase. A negative-guard test MUST assert the all-camelCase form does not bind (the PR #128 casing-drift precedent), so the client DTO derived from this contract parses correctly.
 
 #### Scenario: Response serializes with the mixed-case keys
 
 - **WHEN** a `SinglePostResponse` is serialized
-- **THEN** the JSON contains the snake_case keys `city_name`, `liked_by_viewer`, `reply_count` AND the bare camelCase keys `id`, `authorUsername`, `authorDisplayName`, `content`, `createdAt`, `isAuthor`, `followedByViewer` (except for a tombstoned author) (and `editedAt` when the post is edited) AND no snake_case `followed_by_viewer` key
+- **THEN** the JSON contains the snake_case keys `city_name`, `liked_by_viewer`, `reply_count` AND the bare camelCase keys `id`, `authorUsername`, `authorDisplayName`, `authorIsPremium`, `content`, `createdAt`, `isAuthor`, `followedByViewer` (except for a tombstoned author) (and `editedAt` when the post is edited) AND no snake_case `followed_by_viewer` key
 
 #### Scenario: camelCase cityName does not bind — negative guard
 
@@ -103,6 +103,7 @@ A Ktor route SHALL be registered at `GET /api/v1/posts/{post_id}` requiring Bear
 - `id` — the post UUID as a String
 - `authorUsername` — the author's handle (display identity)
 - `authorDisplayName` — the author's display name (display identity)
+- `authorIsPremium` — `Boolean`, always present: whether the author shows the Premium badge, per `content-author-premium` § "One rule decides the author Premium flag". It is a display fact the author's profile already shows; it introduces no PII and no coordinate.
 - `authorUserId` — `String`, the author's user UUID, exposed at **parity with the timeline post wire** (which already projects `authorUserId`). It MUST NOT be rendered in any UI node; it exists solely to drive the post-context block action (`POST /api/v1/blocks/{authorUserId}` — `mobile-block-from-content`), the same never-rendered, action-only role `post-replies`' `author_id` already plays. This is a deliberate, reviewed relaxation of issue #202's "no author UUID on the single-post wire" stance (see `mobile-block-from-content` design D1): the by-id read joins the timeline wire in carrying the author UUID, while still emitting **no coordinate** (the more sensitive PII).
 - `content` — the post text
 - `cityName` — the reverse-geocoded city label (the backend empty-string convention `""` is preserved verbatim when unset; never `null`-collapsed differently than the timelines)
@@ -120,7 +121,7 @@ The projection MUST NOT include any `latitude`/`longitude` (raw OR fuzzed) or an
 #### Scenario: Visible post returns the full projection
 
 - **WHEN** an authenticated viewer V calls `GET /api/v1/posts/{P}` for an existing, non-blocked, non-shadow-banned, non-auto-hidden post P authored by another user
-- **THEN** the response is `200` with a `SinglePostResponse` body carrying `id = P`, the author's `authorUsername` + `authorDisplayName`, `authorUserId`, `content`, `cityName`, `createdAt`, `likedByViewer`, and `replyCount`
+- **THEN** the response is `200` with a `SinglePostResponse` body carrying `id = P`, the author's `authorUsername` + `authorDisplayName` + `authorIsPremium`, `authorUserId`, `content`, `cityName`, `createdAt`, `likedByViewer`, and `replyCount`
 
 #### Scenario: Response carries authorUserId at timeline-wire parity
 
@@ -184,6 +185,30 @@ The projection MUST NOT include any `latitude`/`longitude` (raw OR fuzzed) or an
 - **GIVEN** post P by user A, and A's account is tombstoned (`deleted_at` set, `display_name = 'Akun Dihapus'`)
 - **WHEN** viewer V calls `GET /api/v1/posts/{P}`
 - **THEN** the response is `200` with `authorDisplayName = "Akun Dihapus"` AND no `followedByViewer` key (nor `followed_by_viewer`)
+
+#### Scenario: authorIsPremium follows the author's subscription
+
+- **GIVEN** visible posts by a `premium_active` author, a `free` author, an author whose subscription expired and a `premium_billing_retry` author
+- **WHEN** an authenticated viewer reads each by id
+- **THEN** `authorIsPremium` is `true` for the first and `false` for the other three
+
+#### Scenario: A deleted Premium author's post has authorIsPremium false
+
+- **GIVEN** a post whose author was deleted while `premium_active` and which still surfaces as "Akun Dihapus"
+- **WHEN** an authenticated viewer reads it by id
+- **THEN** `authorIsPremium` is `false`
+
+#### Scenario: A premium viewer reads their own post
+
+- **GIVEN** a `premium_active` viewer
+- **WHEN** they read their own post by id
+- **THEN** `authorIsPremium` is `true`
+
+#### Scenario: A reply's parent post carries the same field
+
+- **GIVEN** a visible reply on a `premium_active` author's post
+- **WHEN** an authenticated viewer reads `GET /api/v1/replies/{reply_id}/post`
+- **THEN** the body has `authorIsPremium = true`
 
 ### Requirement: The single-post projection carries no raw coordinates and exposes authorUserId at timeline-wire parity
 

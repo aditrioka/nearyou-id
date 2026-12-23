@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import id.nearyou.app.ui.components.LetterAvatar
 import id.nearyou.app.ui.components.PostIdentityText
@@ -47,12 +48,18 @@ fun SearchResultCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LetterAvatar(displayName = hit.authorDisplayName, username = hit.authorUsername)
+                LetterAvatar(
+                    displayName = hit.authorDisplayName,
+                    username = hit.authorUsername,
+                    // The name says it already, and VoiceOver reads at most five texts of the card.
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
                 PostIdentityText(
                     displayName = hit.authorDisplayName,
                     username = hit.authorUsername,
                     createdAtIso = hit.createdAt,
                     modifier = Modifier.weight(1f),
+                    authorIsPremium = hit.authorIsPremium,
                 )
                 if (isResolving) {
                     CircularProgressIndicator(

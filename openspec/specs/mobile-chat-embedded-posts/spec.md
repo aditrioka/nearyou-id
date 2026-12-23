@@ -207,7 +207,7 @@ Hosts SHALL resolve `ChatFlow` fail-safe (`getKoin().getOrNull<ChatFlow>()`, the
 
 - the conversation id;
 - the author's handle and display name as the partner identity;
-- `partnerIsPremium = false`, since the timeline wire carries no Premium flag;
+- the post's `authorIsPremium` as `partnerIsPremium`, so the thread header shows the partner's badge at once;
 - the `pendingEmbed`.
 
 The host screens stay navigation-free.
@@ -226,7 +226,7 @@ The host screens stay navigation-free.
 - **WHEN** the viewer taps P's send affordance
 - **THEN** `createOrReturn` is called once with P's `authorUserId`
 - **AND** the `openChat` one-shot carries `"c1"` plus a pending embed whose post id is P's id and whose snapshot holds P's handle, display name, content, city, `createdAt` and `editedAt`, with no coordinate
-- **AND** the host receives `onOpenPostChat` with that target, which `appEntryProvider` turns into `ChatThreadRoute("c1", "raka.jkt", <display name>, false, pendingEmbed)`
+- **AND** the host receives `onOpenPostChat` with that target, which `appEntryProvider` turns into `ChatThreadRoute("c1", "raka.jkt", <display name>, <P's authorIsPremium>, pendingEmbed)`
 - **AND** the one-shot is cleared after emission
 
 #### Scenario: A blocked author maps to the blocked message without navigating
@@ -251,6 +251,12 @@ The host screens stay navigation-free.
 - **GIVEN** the Global feed under the real `appEntryProvider` with another author's post P, and a `ChatFlow` returning `Ready("c1")`
 - **WHEN** the viewer taps P's send affordance
 - **THEN** the root back stack's top entry is a `ChatThreadRoute` with `conversationId = "c1"` and a `pendingEmbed` for P
+
+#### Scenario: The author's Premium flag reaches the thread header
+
+- **GIVEN** a Premium author's post and a free author's post, and a `ChatFlow` whose `createOrReturn` returns `Ready`
+- **WHEN** the viewer taps each card's send affordance
+- **THEN** the pushed `ChatThreadRoute` has `partnerIsPremium = true` for the first and `false` for the second
 
 ### Requirement: The thread shows a pending post embed above the input and the next send carries it
 

@@ -58,6 +58,7 @@ class JdbcSinglePostRepository(
                    p.author_id,
                    p.author_username,
                    p.author_display_name,
+                   p.author_is_premium,
                    p.content,
                    p.city_name,
                    p.image_id,
@@ -70,7 +71,8 @@ class JdbcSinglePostRepository(
               FROM (
                   (
                       SELECT p.id, p.author_id, u.username AS author_username,
-                             u.display_name AS author_display_name, p.content,
+                             u.display_name AS author_display_name,
+                             ${premiumBadgeSql("u")} AS author_is_premium, p.content,
                              p.city_name, p.image_id, p.created_at,
                              (u.deleted_at IS NOT NULL) AS author_deleted
                         FROM visible_posts p
@@ -82,7 +84,8 @@ class JdbcSinglePostRepository(
                   UNION ALL
                   (
                       SELECT p.id, p.author_id, u.username AS author_username,
-                             u.display_name AS author_display_name, p.content,
+                             u.display_name AS author_display_name,
+                             ${premiumBadgeSql("u")} AS author_is_premium, p.content,
                              p.city_name, p.image_id, p.created_at,
                              (u.deleted_at IS NOT NULL) AS author_deleted
                         FROM posts p
@@ -125,6 +128,7 @@ class JdbcSinglePostRepository(
                             authorUserId = authorId,
                             authorUsername = rs.getString("author_username"),
                             authorDisplayName = rs.getString("author_display_name"),
+                            authorIsPremium = rs.getBoolean("author_is_premium"),
                             content = rs.getString("content"),
                             cityName = rs.getString("city_name"),
                             imageId = rs.getString("image_id"),

@@ -23,6 +23,8 @@ sealed interface PostTargetResolution {
         // text-only post. NO default — every mapper states it explicitly (a silent default-null is how
         // the notification deep-link lost the image in the first place).
         val imageUrl: String?,
+        // content-author-premium: no default either, for the same reason.
+        val authorIsPremium: Boolean,
     ) : PostTargetResolution
 
     /** The endpoint's single direction-less `404 post_not_found`, any other non-200, or a transport failure. */
@@ -43,6 +45,7 @@ fun SinglePostFullResult.toPostTargetResolution(): PostTargetResolution =
                 likedByViewer = post.likedByViewer,
                 replyCount = post.replyCount,
                 imageUrl = post.imageUrl,
+                authorIsPremium = post.authorIsPremium,
             )
         SinglePostFullResult.Unavailable -> PostTargetResolution.Unavailable
     }
