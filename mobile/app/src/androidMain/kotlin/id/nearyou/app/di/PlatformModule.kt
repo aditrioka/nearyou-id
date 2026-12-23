@@ -32,6 +32,8 @@ import id.nearyou.app.push.AndroidNotificationContentPreferenceStore
 import id.nearyou.app.push.FcmTokenProvider
 import id.nearyou.app.push.NotificationContentPreference
 import id.nearyou.app.push.PersistedNotificationContentPreference
+import id.nearyou.app.share.AndroidTextSharer
+import id.nearyou.app.share.TextSharer
 import id.nearyou.app.timeline.LocationProvider
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
@@ -84,6 +86,8 @@ actual val platformModule: Module =
         // picked image to ≤5 MB JPEG (AndroidImageCompressor).
         single { ImagePickerRequestBridge() }
         single<ImagePicker> { AndroidImagePicker(androidContext(), get()) }
+        // mobile-referral: the phone's own share menu, opened from the foreground Activity.
+        single<TextSharer> { AndroidTextSharer(get()) }
         // mobile-admob-ads-foundation — the Android Google Mobile Ads + UMP AdProvider actual (vendor SDKs
         // fenced in :infra:admob, invariant #16). The UMP consent form needs a foreground Activity, supplied
         // via the existing CurrentActivityHolder (set by MainActivity onResume/onPause).
