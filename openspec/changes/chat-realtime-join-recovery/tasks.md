@@ -17,6 +17,7 @@
 - [x] 2.4 SDK log off (design D6)
 - [x] 2.5 One log line with a fixed reason word per cause (design D6); every test of section 1 that ends the flow checks it
 - [x] 2.6 KDoc: `ChatRealtimeSubscriber`, `ChatRealtimeRejoined`, `RealtimeTokenApiClient` (the class text about the token's expiry, and `fetchToken`), and the loop comment in `ChatThreadViewModel`
+- [x] 2.7 Also fixed: the iOS network engine keeps no URL cache (`PlatformHttp.kt`), with `PlatformHttpIosTest`
 
 ## 3. Docs
 
@@ -26,9 +27,9 @@
 ## 4. Verification
 
 - [x] 4.1 Rebase onto `main` once PR 738 is merged; rebuild the MODIFIED blocks from the live spec
-- [ ] 4.2 Local gate: `ktlintCheck detekt`, `:infra:supabase-realtime:testDebugUnitTest`, `:mobile:app:testDevDebugUnitTest`, `:mobile:app:testDevReleaseUnitTest`, `:backend:ktor:test`, `:lint:detekt-rules:test`
+- [x] 4.2 Local gate: `ktlintCheck detekt`, `:infra:supabase-realtime:testDebugUnitTest`, `:mobile:app:testDevDebugUnitTest`, `:mobile:app:testDevReleaseUnitTest`, `:lint:detekt-rules:test`. `:backend:ktor:test` is left to CI's full run on the final head: this change has no server code
 - [x] 4.3 iOS locally: `:infra:supabase-realtime:iosSimulatorArm64Test`, `:mobile:app:iosSimulatorArm64Test`, `:mobile:app:linkDebugFrameworkIosSimulatorArm64`
 - [x] 4.4 Android on an emulator, old and new build, against a local backend and a scripted realtime server: a failed token on a rejoin, a refused first join, a closed channel and a thread opened without a network (its log line included). The app stays open, and a live message arrives after recovery without any tap. Images are kept outside the repository
-- [ ] 4.5 The same cases on the iOS simulator
+- [x] 4.5 The same cases on the iOS simulator, and a first launch of the old and new app that shows no URL cache file with the new one
 - [x] 4.6 Review of the implementation with four lenses, two at a time: the change handles the realtime token and its logging
 - [ ] 4.7 Archive, with the spec synced
