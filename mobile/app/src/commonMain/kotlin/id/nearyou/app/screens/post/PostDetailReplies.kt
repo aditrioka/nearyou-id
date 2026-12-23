@@ -130,6 +130,8 @@ internal fun ReplyRow(
                         text = stringResource(Res.string.post_card_meta_separator),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        // Decorative, so screen readers skip it.
+                        modifier = Modifier.clearAndSetSemantics {},
                     )
                 }
                 Text(

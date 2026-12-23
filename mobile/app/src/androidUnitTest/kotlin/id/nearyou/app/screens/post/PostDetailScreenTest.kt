@@ -1712,7 +1712,7 @@ class PostDetailScreenTest {
                 assertTrue(replyBadge.left >= replyName.right, "badge $replyBadge comes after the name $replyName")
                 // VoiceOver still reaches the last text of the name line, the time.
                 val replyTime = voiceOverParts("Penjawab Biasa").last()
-                assertEquals(listOf("Premium Penjawab", "Akun Premium", "·", replyTime), voiceOverParts("Premium Penjawab"))
+                assertEquals(listOf("Premium Penjawab", "Akun Premium", replyTime), voiceOverParts("Premium Penjawab"))
             }
         }
     }
