@@ -163,7 +163,8 @@ class NotificationsViewModel(
     // The last silent reload failed, so the list still lacks the rows its count named: the next report tries again.
     private var silentReloadFailed = false
 
-    // The server marked everything read while a load was in flight: the rows that load brings may predate it.
+    // The server marked everything read while a load was in flight: that load may hold rows from before it, after it or
+    // both, so one trailing reload asks the server which are read.
     private var allReadDuringLoad = false
 
     /**
@@ -215,11 +216,10 @@ class NotificationsViewModel(
                 initialLoad.value = false
                 _isRefreshing.value = false
             }
-            if (reloadQueued) {
-                reloadQueued = false
-                // The settled load may already hold the rows the queued count named (it ran after the push).
-                if ((seenUnreadCount ?: 0L) > loadedUnreadRows()) load(silent = true)
-            }
+            val queued = reloadQueued
+            reloadQueued = false
+            // The settled load may already hold the rows the queued count named (it ran after the push).
+            if (allReadDuringLoad || (queued && (seenUnreadCount ?: 0L) > loadedUnreadRows())) load(silent = true)
         }
     }
 
@@ -251,11 +251,13 @@ class NotificationsViewModel(
         // one, because the scroll-end trigger has already fired for these rows.
         val repeatLoadMore = loadMoreController.isLoadingMore.value || loadMoreController.loadMoreError.value
         loadMoreController.reset()
-        // A row opened during a silent reload stays read: its page may have been read before the mark-read request.
-        val readIds = if (silent) loadedRows().filter { it.readAt != null }.map { it.id }.toSet() else emptySet()
+        // A row opened during a silent reload stays read: its page may have been read before the mark-read request. So do
+        // the rows of a mark-all during any load.
+        val keepRead = silent || allReadDuringLoad
+        val readIds = if (keepRead) loadedRows().filter { it.readAt != null }.map { it.id }.toSet() else emptySet()
         _outcome.value =
             if (result is NotificationsOutcome.Loaded) {
-                result.copy(items = result.items.map { if (allReadDuringLoad || it.id in readIds) it.asRead() else it })
+                result.copy(items = result.items.map { if (it.id in readIds) it.asRead() else it })
             } else {
                 result
             }
@@ -312,7 +314,8 @@ class NotificationsViewModel(
 
     /**
      * Optimistically flips ALL loaded rows to read, then issues `PATCH /read-all`. On success the flip
-     * stays; on any failure the pre-mutation snapshot is restored.
+     * stays; on any failure the pre-mutation snapshot is restored. Rows that a load or a further page brings
+     * meanwhile are not flipped, because one may be newer than the request: a silent reload asks the server.
      */
     fun markAllRead() {
         val current = _outcome.value as? NotificationsOutcome.Loaded ?: return
@@ -332,10 +335,14 @@ class NotificationsViewModel(
                 }
             when (result) {
                 is MarkAllReadResult.Success -> {
-                    // Keep the flip, and flip the rows of a load that landed since the tap or is still in flight.
-                    allReadDuringLoad = loadInFlight
+                    // A load that landed since the tap may have brought the flipped rows back as unread.
                     (_outcome.value as? NotificationsOutcome.Loaded)?.let { now ->
-                        _outcome.value = now.copy(items = now.items.map { it.asRead() })
+                        _outcome.value = now.copy(items = now.items.map { if (it.id in flippedIds) it.asRead() else it })
+                    }
+                    if (loadInFlight) {
+                        allReadDuringLoad = true
+                    } else if (loadMoreController.isLoadingMore.value || loadedUnreadRows() > 0) {
+                        load(silent = true)
                     }
                 }
                 MarkAllReadResult.Failed -> {

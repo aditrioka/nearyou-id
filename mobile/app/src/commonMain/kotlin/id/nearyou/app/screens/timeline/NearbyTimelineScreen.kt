@@ -575,6 +575,7 @@ private fun NearbyTimelineContent(
                     onOpenProfile = onOpenProfile,
                     listTag = NEARBY_TIMELINE_LIST_TAG,
                     cardTag = NEARBY_POST_CARD_TAG,
+                    isRefreshing = isRefreshing,
                     softLimitUpsell = onReadCapUpsell.takeIf { uiState is NearbyTimelineUiState.SoftLimit },
                     adFrequency = timelineAds.frequency,
                     adSlot = { timelineAds.Slot(it) },

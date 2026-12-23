@@ -18,13 +18,18 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.runComposeUiTest
 import id.nearyou.app.theme.NearYouTheme
 import org.junit.runner.RunWith
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.math.abs
+import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 private const val LIST_TAG = "feedList"
+private const val READ_CAP_NOTICE = "Kamu lagi aktif-aktifnya! Premium membuka akses baca tanpa batas." // timeline_limit_soft
 
 private data class Item(val id: String, val content: String)
 
@@ -53,6 +58,9 @@ private fun cardModel(item: Item) =
 @OptIn(ExperimentalTestApi::class)
 class PostFeedListTest {
     private val initial = (1..8).map { Item("p$it", "POST_$it") }
+
+    @AfterTest
+    fun tearDown() = stopKoin()
 
     @Test
     fun aViewerAtTheTop_seesAPrependedPost() {
@@ -112,26 +120,72 @@ class PostFeedListTest {
         }
     }
 
+    @Test
+    fun aViewerAtTheTop_seesTheReadCapNoticeComeAndGo_overUnchangedPosts() {
+        startKoin {} // The notice asks it for a purchase that is still being activated.
+        runComposeUiTest {
+            var notice by mutableStateOf(false)
+            setContent { NearYouTheme { feed(initial, softLimitUpsell = {}.takeIf { notice }) } }
+            waitForIdle()
+
+            runOnIdle { notice = true }
+            waitForIdle()
+            onNodeWithText(READ_CAP_NOTICE).assertIsDisplayed()
+
+            runOnIdle { notice = false }
+            waitForIdle()
+            onNodeWithText(READ_CAP_NOTICE).assertDoesNotExist()
+            onNodeWithText("POST_1").assertIsDisplayed()
+        }
+    }
+
+    // A reload can leave the viewer at the end of the same rows: they did not scroll there, but there is more to load.
+    @Test
+    fun aViewerAtTheEnd_asksForTheNextPageAgain_onceARefreshIsOver() {
+        runComposeUiTest {
+            var refreshing by mutableStateOf(false)
+            var asked = 0
+            setContent { NearYouTheme { feed(initial, isRefreshing = refreshing, onLoadMore = { asked++ }) } }
+            onNodeWithTag(LIST_TAG).performScrollToIndex(initial.size)
+            waitForIdle()
+            assertEquals(1, asked)
+
+            runOnIdle { refreshing = true }
+            waitForIdle()
+            assertEquals(1, asked, "not while the refresh is on its way")
+
+            runOnIdle { refreshing = false }
+            waitForIdle()
+            assertEquals(2, asked)
+        }
+    }
+
     private fun ComposeUiTest.newCard() =
         onNode(
             hasTestTag("card") and (hasText("NEW_POST", substring = true) or hasAnyDescendant(hasText("NEW_POST"))),
         )
 
     @androidx.compose.runtime.Composable
-    private fun feed(posts: List<Item>) =
-        PostFeedList(
-            posts = posts,
-            keyOf = { it.id },
-            cardModelOf = ::cardModel,
-            isLoadingMore = false,
-            loadMoreError = false,
-            onLoadMore = {},
-            onRetryLoadMore = {},
-            onOpenPost = {},
-            onToggleLike = {},
-            onReplyShortcut = {},
-            onOpenProfile = {},
-            listTag = LIST_TAG,
-            cardTag = "card",
-        )
+    private fun feed(
+        posts: List<Item>,
+        softLimitUpsell: (() -> Unit)? = null,
+        isRefreshing: Boolean = false,
+        onLoadMore: () -> Unit = {},
+    ) = PostFeedList(
+        posts = posts,
+        softLimitUpsell = softLimitUpsell,
+        isRefreshing = isRefreshing,
+        keyOf = { it.id },
+        cardModelOf = ::cardModel,
+        isLoadingMore = false,
+        loadMoreError = false,
+        onLoadMore = onLoadMore,
+        onRetryLoadMore = {},
+        onOpenPost = {},
+        onToggleLike = {},
+        onReplyShortcut = {},
+        onOpenProfile = {},
+        listTag = LIST_TAG,
+        cardTag = "card",
+    )
 }

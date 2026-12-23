@@ -12,6 +12,7 @@ Tests come first in groups 1 to 4 and must fail on the old code.
 - [x] 1.8 `AppShellScreenTest`: the saved keys are names, so they are the same in a new process.
 - [x] 1.9 `AppShellScreenTest`: an own post while the other feed is scrolled down, once within its first page and once past it.
 - [x] 1.10 `AppShellScreenTest`: an own post whose reload brings the read-limit notice keeps the place, and shows the notice to a user at the top. The three feed screens draw their list in one branch.
+- [x] 1.11 `AppShellScreenTest`: an own post whose reload takes the notice away keeps the place; one made while the other feed is at its very end still loads the next page. `PostFeedListTest`: the notice comes and goes over unchanged posts; the next page is asked for again when a refresh is over.
 
 ## 2. Android back and Profil (spec `mobile-home-tab-host` § Android back from a section returns to Beranda; spec `mobile-profile-post-tabs`)
 
@@ -24,6 +25,7 @@ Tests come first in groups 1 to 4 and must fail on the old code.
 - [x] 3.1 `NotificationsViewModelTest`: two loaded pages and one new row read three pages and replace the list once, without the pull indicator; vanished rows do not make it read on; a short list costs one request; a failure on page 1 and on page 2 keeps the rows, and the same count reported again reloads; an empty list shows the error; a page requested during the reload loads, one in flight or failed when it lands is requested again; a row read meanwhile stays read. The existing count tests stay green.
 - [x] 3.2 `AppShellScreenTest`: a user in the second page of Notifikasi stays on their row when the badge count rises while they are away.
 - [x] 3.3 `NotificationsViewModel`: the count-triggered reload.
+- [x] 3.4 `NotificationsViewModelTest`: "Tandai semua dibaca" during a reload or a further page covers their rows, and a row that arrives after it stays unread. The rows that were on screen are flipped; a silent reload asks the server about the others.
 
 ## 4. Tap on the open section (spec `mobile-home-tab-host` § A tap on the open section scrolls it to the top, design D6)
 

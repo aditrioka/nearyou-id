@@ -746,17 +746,19 @@ class AppShellScreenTest {
 
     /**
      * Global with two loaded pages, left at item [index] for Nearby; then the user publishes a post and selects Global.
-     * With [noticeAfter] the reload also crosses the soft read cap, so the feed gains the notice above its posts.
+     * [noticeBefore] and [noticeAfter]: the feed has the soft read cap's notice above its posts before / after the reload.
      */
     private fun globalAfterAnOwnPost(
         index: Int,
+        noticeBefore: Boolean = false,
         noticeAfter: Boolean = false,
         check: ComposeUiTest.(global: FakeGlobalTimelineFlow, left: ScrollPlace) -> Unit,
     ) {
         val posts = { rows: IntRange -> rows.map { fakeGlobalPost(id = "g$it", content = "GLOBAL_$it") } }
+        val notice = { shown: Boolean -> UpsellDto(soft = true).takeIf { shown } }
         val global =
             FakeGlobalTimelineFlow(
-                GlobalTimelineOutcome.Loaded(posts(1..30), "after 30", null),
+                GlobalTimelineOutcome.Loaded(posts(1..30), "after 30", notice(noticeBefore)),
                 loadMorePages = listOf(posts(31..60), posts(30..59)).map { GlobalTimelineOutcome.Loaded(it, null, null) },
             )
         installKoin(extra = module { single<GlobalTimelineFlow> { global } })
@@ -775,11 +777,16 @@ class AppShellScreenTest {
                 GlobalTimelineOutcome.Loaded(
                     listOf(fakeGlobalPost(id = "own", content = "OWN_1")) + posts(1..29),
                     "after 29",
-                    UpsellDto(soft = true).takeIf { noticeAfter },
+                    notice(noticeAfter),
                 )
+            val answer = CompletableDeferred<Unit>()
+            global.firstPageGate = answer
             ownPosts++
             waitForIdle()
             openFeed(TAB_GLOBAL, GLOBAL_TIMELINE_LIST_TAG)
+            // As on a device: the feed is on screen with its old rows while the reload is on its way.
+            runOnIdle { answer.complete(Unit) }
+            waitForIdle()
 
             assertEquals(2, global.loadInvocationCount, "the first page is loaded again")
             check(global, left)
@@ -800,6 +807,14 @@ class AppShellScreenTest {
         }
 
     @Test
+    fun anOwnPost_thatTakesTheReadCapNoticeAway_keepsTheOtherFeed() =
+        globalAfterAnOwnPost(index = 12, noticeBefore = true) { _, left ->
+            assertEquals(left, placeOf(GLOBAL_TIMELINE_LIST_TAG))
+            onNodeWithTag(GLOBAL_TIMELINE_LIST_TAG).performScrollToIndex(0)
+            onNodeWithText(READ_CAP_NOTICE).assertDoesNotExist()
+        }
+
+    @Test
     fun anOwnPost_thatBringsTheReadCapNotice_showsBothAtTheTop() =
         globalAfterAnOwnPost(index = 0, noticeAfter = true) { _, _ ->
             assertTrue(isAtTop(GLOBAL_TIMELINE_LIST_TAG))
@@ -815,6 +830,13 @@ class AppShellScreenTest {
             assertEquals("GLOBAL_29", placeOf(GLOBAL_TIMELINE_LIST_TAG).row)
             assertEquals(listOf("after 30", "after 29"), global.loadMoreCalls)
             assertEquals(left, scrollInto(GLOBAL_TIMELINE_LIST_TAG, 46))
+        }
+
+    // The end of the old rows is also the end of the new ones, so the user does not arrive there by scrolling.
+    @Test
+    fun anOwnPost_whileTheOtherFeedIsAtItsVeryEnd_stillLoadsTheNextPage() =
+        globalAfterAnOwnPost(index = 59) { global, _ ->
+            assertEquals(listOf("after 30", "after 29"), global.loadMoreCalls)
         }
 
     @Test

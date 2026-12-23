@@ -94,7 +94,9 @@ Today this tap sets the value that is already set, so nothing happens. It belong
 - *Reload every loaded page, as Notifikasi does (D5).* It keeps the place, but each own post would spend several pages of the hourly read budget (150 posts for a Free account), and two more ViewModels would change. A new notification has no such budget.
 - *Open both feeds at the top.* The user sees their new post, but loses their place even when it is within the first 30 posts, and the rule for sections and feeds would get an exception.
 
-**The read-limit notice.** A feed with the notice (`SoftLimit`) and one without it (`Content`) were drawn by two branches, each with its own list. A reload that crossed the soft limit therefore opened a new list at the top, whatever the user had been reading. The device check of the own post found it; the open feed had it before this change too. All three screens now draw both states through one branch (`WithPosts`), so it is one list with an optional first item. That item counts as the first key for `PinToTopOnPrepend`, so a user at the top sees the notice when it appears.
+**The read-limit notice.** A feed with the notice (`SoftLimit`) and one without it (`Content`) were drawn by two branches, each with its own list. A reload that crossed the soft limit therefore opened a new list at the top, whatever the user had been reading. The device check of the own post found it; the open feed had it before this change too. All three screens now draw both states through one branch (`WithPosts`), so it is one list with an optional first item. The notice has its own `PinToTopOnPrepend` call, so a user at the top sees it when it appears.
+
+**At the very end of a feed.** The scroll-end trigger fires when the user arrives near the end, and is refused while a refresh is running. A user who was at the end of the old rows is at the end of the 30 new ones without scrolling there, so nothing asked for the next page until they scrolled up and back. `LoadMoreOnScrollEnd` now fires once more when the refresh is over. The review of the notice fix found it; the open feed had it before this change too.
 
 ### D8: Guest home and iPhone
 

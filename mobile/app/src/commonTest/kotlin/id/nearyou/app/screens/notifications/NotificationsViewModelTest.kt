@@ -3,6 +3,7 @@ package id.nearyou.app.screens.notifications
 import id.nearyou.app.notifications.FakeNotificationsFlow
 import id.nearyou.app.notifications.MarkAllReadResult
 import id.nearyou.app.notifications.MarkReadResult
+import id.nearyou.app.notifications.NotificationDto
 import id.nearyou.app.notifications.NotificationsOutcome
 import id.nearyou.app.notifications.agedNotification
 import id.nearyou.app.notifications.fakeNotification
@@ -679,30 +680,94 @@ class NotificationsViewModelTest {
         assertNull(viewModel.readAtOf("n-1"))
     }
 
-    /** A reload that finds the unread row n-1 on page 1, with "Tandai semua dibaca" tapped while page 2 is on its way. */
-    private fun markAllDuringAReload(result: MarkAllReadResult): NotificationsViewModel {
-        val fake = FakeNotificationsFlow(markAllReadResult = result)
-        val viewModel = twoLoadedPages(fake)
-        val gate = CompletableDeferred<Unit>()
-        fake.responder = { cursor ->
-            if (cursor != null) gate.await()
-            pageOf(listOf(agedNotification(-1)) + history(0 until 60), cursor)
-        }
-        viewModel.onUnreadCount(1)
-        viewModel.markAllRead()
-        gate.complete(Unit)
-        assertEquals("n-1", viewModel.loadedIds().first(), "precondition: the reload landed")
-        return viewModel
+    /** Answers like the server: [rows] in pages, all read once "Tandai semua dibaca" got there; [arrived] came after that. */
+    private fun FakeNotificationsFlow.serverPage(
+        rows: List<NotificationDto>,
+        cursor: String?,
+        arrived: List<NotificationDto> = emptyList(),
+    ): NotificationsOutcome {
+        val allRead = markAllReadInvocationCount > 0
+        val now = if (allRead) arrived + rows.map { it.copy(readAt = it.readAt ?: "2026-06-02T00:00:00Z") } else rows
+        return pageOf(now, cursor)
     }
+
+    private val oneUnread = listOf(agedNotification(-1)) + history(0 until 60)
 
     @Test
     fun markAllRead_duringACountReload_alsoCoversTheRowsItBrings() {
-        assertNotNull(markAllDuringAReload(MarkAllReadResult.Success(1)).readAtOf("n-1"))
+        val fake = FakeNotificationsFlow(markAllReadResult = MarkAllReadResult.Success(1))
+        val viewModel = twoLoadedPages(fake)
+        val gate = CompletableDeferred<Unit>()
+        fake.responder = { cursor -> fake.serverPage(oneUnread, cursor).also { if (cursor != null) gate.await() } }
+        viewModel.onUnreadCount(1)
+        viewModel.markAllRead()
+        gate.complete(Unit)
+
+        assertEquals("n-1", viewModel.loadedIds().first(), "precondition: the reload landed")
+        assertNotNull(viewModel.readAtOf("n-1"))
     }
 
     @Test
     fun markAllRead_thatFailsDuringACountReload_leavesTheNewRowsUnread() {
-        assertNull(markAllDuringAReload(MarkAllReadResult.Failed).readAtOf("n-1"))
+        val fake = FakeNotificationsFlow(markAllReadResult = MarkAllReadResult.Failed)
+        val viewModel = twoLoadedPages(fake)
+        val gate = CompletableDeferred<Unit>()
+        fake.responder = { cursor -> pageOf(oneUnread, cursor).also { if (cursor != null) gate.await() } }
+        viewModel.onUnreadCount(1)
+        viewModel.markAllRead()
+        gate.complete(Unit)
+
+        assertEquals("n-1", viewModel.loadedIds().first(), "precondition: the reload landed")
+        assertNull(viewModel.readAtOf("n-1"))
+    }
+
+    @Test
+    fun aRowThatArrivesAfterMarkAllRead_staysUnread_inTheReloadThatWasRunning() {
+        val fake = FakeNotificationsFlow(markAllReadResult = MarkAllReadResult.Success(1))
+        val viewModel = twoLoadedPages(fake)
+        val gate = CompletableDeferred<Unit>()
+        fake.responder = { cursor ->
+            gate.await()
+            fake.serverPage(oneUnread, cursor, arrived = listOf(agedNotification(-2)))
+        }
+        viewModel.onUnreadCount(1)
+        viewModel.markAllRead()
+        gate.complete(Unit)
+
+        assertEquals(listOf("n-2", "n-1"), viewModel.loadedIds().take(2), "precondition: the reload landed")
+        assertNull(viewModel.readAtOf("n-2"))
+        assertNotNull(viewModel.readAtOf("n-1"))
+    }
+
+    @Test
+    fun aRowThatArrivesAfterMarkAllRead_staysUnread_whenTheAnswerIsSlow() {
+        val fake = FakeNotificationsFlow(markAllReadResult = MarkAllReadResult.Success(0))
+        val viewModel = twoLoadedPages(fake)
+        val answer = CompletableDeferred<Unit>()
+        fake.markAllReadGate = answer
+        viewModel.markAllRead()
+        fake.responder = { cursor -> fake.serverPage(history(0 until 60), cursor, arrived = listOf(agedNotification(-1))) }
+        viewModel.onUnreadCount(1)
+        assertNull(viewModel.readAtOf("n-1"), "precondition: the reload landed")
+        answer.complete(Unit)
+
+        assertNull(viewModel.readAtOf("n-1"))
+    }
+
+    @Test
+    fun markAllRead_alsoCoversAFurtherPageThatWasOnItsWay() {
+        val unread = (0 until 60).map { agedNotification(it) }
+        val fake = FakeNotificationsFlow(markAllReadResult = MarkAllReadResult.Success(60))
+        fake.serve(unread)
+        val viewModel = NotificationsViewModel(fake)
+        val gate = CompletableDeferred<Unit>()
+        fake.responder = { cursor -> fake.serverPage(unread, cursor).also { if (cursor != null) gate.await() } }
+        viewModel.onLoadMore()
+        viewModel.markAllRead()
+        gate.complete(Unit)
+
+        assertEquals(40, viewModel.loadedIds().size, "the further page is there")
+        assertNotNull(viewModel.readAtOf("n20"))
     }
 
     @Test

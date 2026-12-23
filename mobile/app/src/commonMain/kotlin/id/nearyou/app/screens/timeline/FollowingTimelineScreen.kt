@@ -291,6 +291,7 @@ private fun FollowingTimelineContent(
                     onOpenProfile = onOpenProfile,
                     listTag = FOLLOWING_TIMELINE_LIST_TAG,
                     cardTag = FOLLOWING_POST_CARD_TAG,
+                    isRefreshing = isRefreshing,
                     softLimitUpsell = onReadCapUpsell.takeIf { uiState is FollowingTimelineUiState.SoftLimit },
                     adFrequency = timelineAds.frequency,
                     adSlot = { timelineAds.Slot(it) },

@@ -119,8 +119,12 @@ class FakeNotificationsFlow(
         return markReadResult
     }
 
+    /** When set, [markAllRead] suspends on it after counting the call: the server has done it, the answer is on its way. */
+    var markAllReadGate: CompletableDeferred<Unit>? = null
+
     override suspend fun markAllRead(): MarkAllReadResult {
         markAllReadInvocationCount++
+        markAllReadGate?.await()
         return markAllReadResult
     }
 

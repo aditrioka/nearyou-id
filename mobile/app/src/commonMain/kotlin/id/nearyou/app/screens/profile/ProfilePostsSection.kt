@@ -289,6 +289,7 @@ private fun ProfilePostsList(
             posts = (state as? ProfilePostsUiState.Content)?.posts.orEmpty(),
             keyOf = { it.id },
             cardModelOf = { it.toCardModel() },
+            isRefreshing = isRefreshing,
             isLoadingMore = isLoadingMore,
             loadMoreError = loadMoreError,
             onLoadMore = viewModel::onLoadMore,

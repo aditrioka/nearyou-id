@@ -310,6 +310,7 @@ private fun GlobalTimelineContent(
                     onOpenProfile = onOpenProfile,
                     listTag = GLOBAL_TIMELINE_LIST_TAG,
                     cardTag = GLOBAL_POST_CARD_TAG,
+                    isRefreshing = isRefreshing,
                     softLimitUpsell = onReadCapUpsell.takeIf { uiState is GlobalTimelineUiState.SoftLimit },
                     adFrequency = timelineAds.frequency,
                     adSlot = { timelineAds.Slot(it) },
