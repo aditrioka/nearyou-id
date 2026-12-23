@@ -1,5 +1,6 @@
 package id.nearyou.app.common
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 
 /**
@@ -14,9 +15,15 @@ import kotlinx.serialization.json.Json
  * Deliberately NOT used by the cursor codecs (`common/Cursor`, `chat/ChatCursors`)
  * — their strict-decode posture (malformed cursor → 400) is a different contract
  * from the tolerant wire surface.
+ *
+ * `exceptionsWithDebugInfo = false` keeps the JSON document out of parse-error messages, but a
+ * message can still quote a single bad value: log the class name, and never send the message to
+ * a client.
  */
+@OptIn(ExperimentalSerializationApi::class)
 val AppJson: Json =
     Json {
         ignoreUnknownKeys = true
         explicitNulls = false
+        exceptionsWithDebugInfo = false
     }

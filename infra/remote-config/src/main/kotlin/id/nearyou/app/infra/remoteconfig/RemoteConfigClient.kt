@@ -3,12 +3,16 @@ package id.nearyou.app.infra.remoteconfig
 import com.google.firebase.FirebaseApp
 import com.google.firebase.remoteconfig.FirebaseRemoteConfig
 import com.google.firebase.remoteconfig.KeysAndValues
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import org.slf4j.LoggerFactory
+
+/** The message to log, or `null` for a parse error: that message quotes the input (docs/11 § 3.3). */
+internal fun Throwable.loggableMessage(): String? = if (this is SerializationException) null else message
 
 /**
  * Public interface for Firebase Remote Config reads. The SDK's vendor types
@@ -107,7 +111,7 @@ class FirebaseServerConfigSource(private val firebaseApp: FirebaseApp) : ConfigS
                 "event=remote_config_fetch_failed parameter={} reason={} message={}",
                 parameterName,
                 t.javaClass.simpleName,
-                t.message ?: "(no message)",
+                t.loggableMessage() ?: "(no message)",
             )
             null
         }
@@ -202,7 +206,7 @@ class FirebaseRemoteConfigClient(
             log.warn(
                 "event=remote_config_parse_failed parameter={} type=string_list reason={}",
                 parameterName,
-                t.message ?: t.javaClass.simpleName,
+                t.loggableMessage() ?: t.javaClass.simpleName,
             )
             null
         }

@@ -3,6 +3,7 @@ package id.nearyou.app.auth.provider
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.auth0.jwt.exceptions.JWTVerificationException
+import id.nearyou.app.common.AppJson
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
@@ -11,7 +12,6 @@ import io.ktor.http.HttpHeaders
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import java.math.BigInteger
 import java.security.KeyFactory
 import java.security.interfaces.RSAPublicKey
@@ -128,7 +128,7 @@ open class JwksCache(
     private suspend fun fetchLocked(): JwksCacheEntry {
         val response: HttpResponse = httpClient.get(jwksUrl)
         val body = response.body<String>()
-        val parsed = jsonParser.decodeFromString(JwksDoc.serializer(), body)
+        val parsed = AppJson.decodeFromString(JwksDoc.serializer(), body)
         val keys =
             parsed.keys
                 .asSequence()
@@ -142,8 +142,6 @@ open class JwksCache(
     }
 
     companion object {
-        private val jsonParser = Json { ignoreUnknownKeys = true }
-
         internal fun parseCacheControlMaxAge(header: String?): Long {
             if (header.isNullOrBlank()) return JWKS_DEFAULT_CACHE_SECONDS
             val match = Regex("max-age\\s*=\\s*(\\d+)").find(header) ?: return JWKS_DEFAULT_CACHE_SECONDS
