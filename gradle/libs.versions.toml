@@ -13,7 +13,7 @@ android-minSdk = "24"
 android-targetSdk = "36"
 androidx-activity = "1.13.0"
 androidx-appcompat = "1.8.0"
-androidx-core = "1.18.0"
+androidx-core = "1.20.0"
 androidx-credentials = "1.6.0"
 androidx-datastore = "1.1.1"
 androidx-espresso = "3.7.0"
@@ -34,7 +34,7 @@ playServicesLocation = "21.4.0"
 # Next-Gen is logged as a docs/09 currency watch-item, not adopted blind (design Open Questions). Latest
 # stable on Google's Maven (verified via maven-metadata.xml 2026-06-27): play-services-ads 25.4.0,
 # user-messaging-platform 4.0.0.
-playServicesAdsAndroid = "25.4.0"
+playServicesAdsAndroid = "25.6.0"
 userMessagingPlatformAndroid = "4.0.0"
 # mobile-admob-ads-foundation — the iOS Ads + UMP Pods consumed via the KMP `native.cocoapods` plugin on
 # :infra:admob (Google publishes NO official KMP Ads SDK, so we own the cinterop binding by declaring the
@@ -60,7 +60,7 @@ detekt = "1.23.8"
 firebase-admin = "9.12.0"
 # premium-image-upload-pipeline — Google Cloud Vision SDK (Safe Search upfront moderation),
 # fenced in :infra:cloud-vision. Pinned after a dated re-check 2026-06-16 (latest stable 3.x).
-google-cloud-vision = "3.103.0"
+google-cloud-vision = "3.104.0"
 # mobile-fcm-token-registration — Firebase Android BoM (co-versions firebase-messaging on the device).
 # Pinned at apply (2026-06-13); the dated pre-implementation library re-check (tasks.md 1.1) confirms /
 # bumps this. The BoM manages the firebase-messaging artifact version; no per-artifact pin.
@@ -69,7 +69,7 @@ firebase-bom = "33.7.0"
 # missingGoogleServicesStrategy = WARN so flavors without a google-services.json still build.
 googleServices = "4.6.0"
 flyway = "11.20.3"
-h2database = "2.5.252"
+h2database = "2.6.260"
 hikaricp = "6.3.3"
 junit = "4.13.2"
 # Koin bumped 4.1.0 → 4.2.1 by `mobile-nav-swap-to-navigation3`: the official
@@ -159,7 +159,7 @@ sentryCocoaIos = "8.58.2"
 # capture. Distinct from sentry-kmp (mobile). sentry + sentry-logback MUST share one version (the SDK
 # hard-fails init on mixed module versions); sentry-logback depends only on io.sentry:sentry at the
 # same version. Vendor import fenced to :infra:sentry-jvm (invariant #16).
-sentry-java = "8.68.0"
+sentry-java = "8.69.0"
 # mobile-paywall-screen — RevenueCat purchases-kmp (in-app subscriptions) for the paywall. Stable v3
 # line, on Maven Central (verified 2026-06-16: 3.0.6 is latest). Vendor import fenced to
 # :infra:revenuecat (invariant #16); consumed there only, behind the vendor-free PurchaseController.
