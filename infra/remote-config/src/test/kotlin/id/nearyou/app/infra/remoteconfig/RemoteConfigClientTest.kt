@@ -1,8 +1,18 @@
 package id.nearyou.app.infra.remoteconfig
 
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import com.google.api.client.http.HttpTransport
+import com.google.api.client.http.LowLevelHttpRequest
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
+import kotlinx.serialization.SerializationException
+import org.slf4j.LoggerFactory
 
 /**
  * Tests for [FirebaseRemoteConfigClient]. The Firebase SDK round-trip
@@ -28,6 +38,21 @@ class RemoteConfigClientTest : StringSpec({
     "Malformed JSON for string-array returns null" {
         val client = clientWith("moderation_profanity_list" to "not-an-array")
         client.fetchStringList("moderation_profanity_list").shouldBeNull()
+    }
+
+    "Malformed JSON for string-array is not quoted in the log" {
+        val logger = LoggerFactory.getLogger(FirebaseRemoteConfigClient::class.java) as Logger
+        val logged = ListAppender<ILoggingEvent>().apply { start() }
+        logger.addAppender(logged)
+        try {
+            val client = clientWith("moderation_profanity_list" to """["sentinel", 1""")
+            client.fetchStringList("moderation_profanity_list").shouldBeNull()
+        } finally {
+            logger.detachAppender(logged)
+        }
+        val line = logged.list.single().formattedMessage
+        line shouldContain "event=remote_config_parse_failed parameter=moderation_profanity_list"
+        line shouldNotContain "sentinel"
     }
 
     "Object instead of array returns null" {
@@ -209,18 +234,33 @@ class RemoteConfigClientTest : StringSpec({
         source.extractParameterFromTemplateJson("", "moderation_profanity_list").shouldBeNull()
     }
 
-    "extractParameterFromTemplateJson: malformed JSON returns null" {
+    "extractParameterFromTemplateJson: malformed JSON throws an error whose message is not logged" {
         val source = id.nearyou.app.infra.remoteconfig.FirebaseServerConfigSource(stubFirebaseApp())
-        // The current implementation lets serialization exception propagate to the outer
-        // catch in fetchRawString. extractParameterFromTemplateJson itself doesn't catch —
-        // we test by inducing a parse failure and observing the exception type.
+        val error =
+            shouldThrow<SerializationException> {
+                source.extractParameterFromTemplateJson("""{"parameters": {"a": "sentinel" """, "a")
+            }
+        error.loggableMessage().shouldBeNull()
+    }
+
+    "fetchRawString returns null for a parse error and does not quote it in the log" {
+        val failing =
+            object : HttpTransport() {
+                override fun buildRequest(
+                    method: String,
+                    url: String,
+                ): LowLevelHttpRequest = throw SerializationException("sentinel")
+            }
+        val logger = LoggerFactory.getLogger(FirebaseServerConfigSource::class.java) as Logger
+        val logged = ListAppender<ILoggingEvent>().apply { start() }
+        logger.addAppender(logged)
         try {
-            source.extractParameterFromTemplateJson("not-a-json", "moderation_profanity_list")
-            // If no exception, treat as null result (test still passes: any non-throw = OK).
-        } catch (_: Throwable) {
-            // Expected: kotlinx.serialization throws on malformed input. The outer
-            // fetchRawString catches and returns null; this test confirms the throw path.
+            FirebaseServerConfigSource(stubFirebaseApp("test-failing-transport", failing)).fetchRawString("p").shouldBeNull()
+        } finally {
+            logger.detachAppender(logged)
         }
+        logged.list.single().formattedMessage shouldBe
+            "event=remote_config_fetch_failed parameter=p reason=SerializationException message=(no message)"
     }
 })
 
@@ -230,12 +270,15 @@ class RemoteConfigClientTest : StringSpec({
  * require Firebase Admin SDK initialization with credentials — we skip that since our
  * tests target the JSON parser, not the SDK round-trip.
  */
-private fun stubFirebaseApp(): com.google.firebase.FirebaseApp {
+private fun stubFirebaseApp(
+    name: String = "test-stub",
+    transport: HttpTransport? = null,
+): com.google.firebase.FirebaseApp {
     // We use the `getApps()` registry — if no app is registered, we initialize a minimal
     // one with stub credentials. This is shared across test methods (Firebase SDK
     // singletons one app per name).
     return try {
-        com.google.firebase.FirebaseApp.getInstance("test-stub")
+        com.google.firebase.FirebaseApp.getInstance(name)
     } catch (_: IllegalStateException) {
         com.google.firebase.FirebaseApp.initializeApp(
             com.google.firebase.FirebaseOptions.builder()
@@ -245,8 +288,9 @@ private fun stubFirebaseApp(): com.google.firebase.FirebaseApp {
                     ),
                 )
                 .setProjectId("stub-project")
+                .apply { transport?.let(::setHttpTransport) }
                 .build(),
-            "test-stub",
+            name,
         )
     }
 }

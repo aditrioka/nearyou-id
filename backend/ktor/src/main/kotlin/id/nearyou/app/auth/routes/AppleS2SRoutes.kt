@@ -107,10 +107,10 @@ fun Application.appleS2SRoutes(
             val decoded =
                 try {
                     JWT.decode(envelope.signedPayload)
-                } catch (ex: Exception) {
+                } catch (_: Exception) {
                     call.respond(
                         HttpStatusCode.BadRequest,
-                        ApiError(ApiError.Envelope("invalid_request", "Could not decode JWT envelope: ${ex.message}")),
+                        ApiError(ApiError.Envelope("invalid_request", "Could not decode JWT envelope")),
                     )
                     return@post
                 }
@@ -166,10 +166,10 @@ fun Application.appleS2SRoutes(
                     // Shared AppJson (01-#14) — this previously constructed a fresh
                     // Json (codec-cache and all) on EVERY notification.
                     AppJson.decodeFromString(AppleS2SPayload.serializer(), payloadJson)
-                } catch (ex: Exception) {
+                } catch (_: Exception) {
                     call.respond(
                         HttpStatusCode.BadRequest,
-                        ApiError(ApiError.Envelope("invalid_request", "Could not parse JWT payload: ${ex.message}")),
+                        ApiError(ApiError.Envelope("invalid_request", "Could not parse JWT payload")),
                     )
                     return@post
                 }
