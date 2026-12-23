@@ -254,7 +254,8 @@ private fun BulkAddReport.toViewMap(): Map<String, Any> =
 private fun bulkSummary(o: BulkOutcome.Applied): String =
     "${o.report.added.size} added, " +
         "${o.report.skippedDuplicate.size} skipped (duplicate), " +
-        "${o.report.skippedInvalid.size} skipped (invalid)."
+        "${o.report.skippedInvalid.size} skipped (invalid)." +
+        if (o.report.added.isEmpty()) " No change made." else ""
 
 private fun bulkQuotaMessage(o: BulkOutcome.RateLimited): String =
     "Upload of ${o.wouldAdd} would exceed your 100/hour quota " +

@@ -254,7 +254,7 @@ Block vs shadow ban: block = user-initiated, visible friction (user-facing "Peng
 
 > Schema + query rules + CI lint: `05-Implementation.md` (Block User Implementation).
 
-**Accepted limit: guests.** A block applies between two accounts. A blocked person who signs out reads the guest Global feed (`guest-global-feed`) with no account, so they can see the blocker's public posts there. Only a private profile (Premium) hides posts from guests.
+**Accepted limit: guests.** A block applies between two accounts. A blocked person who signs out reads the guest Global feed (`guest-global-feed`) with no account, so they can see the blocker's public posts there, with the Premium badge if the author has one. Only a private profile (Premium) hides posts from guests.
 
 ---
 

@@ -80,6 +80,7 @@ fun fakeSearchHit(
     content: String = "Halo dari Jakarta",
     createdAt: String = "2026-05-31T10:00:00Z",
     rank: Float = 0.83f,
+    authorIsPremium: Boolean = false,
 ): SearchResultDto =
     SearchResultDto(
         postId = postId,
@@ -89,4 +90,5 @@ fun fakeSearchHit(
         content = content,
         createdAt = createdAt,
         rank = rank,
+        authorIsPremium = authorIsPremium,
     )

@@ -42,6 +42,15 @@ private class CountingLocationProvider(
         throwOnCurrent?.let { throw it }
         return fix
     }
+
+    var lastKnownCount: Int = 0
+        private set
+
+    /** Always holds an older position, so a test can prove a post never uses it. */
+    override suspend fun lastKnown(): LatLng {
+        lastKnownCount++
+        return LatLng(lat = -6.9, lng = 107.6)
+    }
 }
 
 /**
@@ -143,7 +152,7 @@ class CreatePostRepositoryTest {
         }
 
     @Test
-    fun `granted but no fix maps to LocationUnavailable with zero requests`() =
+    fun `granted but no fix maps to PositionUnavailable with zero requests and never uses the older position`() =
         runTest {
             var requestCount = 0
             val provider = CountingLocationProvider(throwOnCurrent = LocationUnavailableException())
@@ -154,9 +163,25 @@ class CreatePostRepositoryTest {
                     respond("""{"id":"p1"}""", HttpStatusCode.Created, JSON_HEADERS)
                 }
 
-            assertEquals(PostCreationOutcome.LocationUnavailable, repo.submit("halo"))
+            assertEquals(PostCreationOutcome.PositionUnavailable, repo.submit("halo"))
             assertEquals(1, provider.currentCount, "current() was attempted under the granted permission")
             assertEquals(0, requestCount, "granted-but-no-fix issues no POST")
+            assertEquals(0, provider.lastKnownCount, "a post is never placed at an older position")
+        }
+
+    @Test
+    fun `any other failure of the position read stays LocationUnavailable with zero requests`() =
+        runTest {
+            var requestCount = 0
+            val controller = FakeLocationPermissionController(current = LocationPermissionStatus.GRANTED)
+            val repo =
+                repository(controller, CountingLocationProvider(throwOnCurrent = IllegalStateException("revoked"))) {
+                    requestCount++
+                    respond("""{"id":"p1"}""", HttpStatusCode.Created, JSON_HEADERS)
+                }
+
+            assertEquals(PostCreationOutcome.LocationUnavailable, repo.submit("halo"))
+            assertEquals(0, requestCount)
         }
 
     @Test

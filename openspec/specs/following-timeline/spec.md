@@ -132,6 +132,7 @@ A successful response SHALL be HTTP 200 with body:
       "authorUserId": "<uuid>",
       "authorUsername": "<string>",
       "authorDisplayName": "<string>",
+      "authorIsPremium": <Boolean>,
       "content": "<string>",
       "city_name": "<string>",
       "createdAt": "<ISO-8601 UTC>",
@@ -358,4 +359,14 @@ Nearby and Global hide an effectively private author's posts from viewers who do
 - **GIVEN** an effectively private author A with a visible post
 - **WHEN** V requests Following before following A, after following A, and after unfollowing A
 - **THEN** A's post appears only in the second response
+
+### Requirement: Following posts carry the author Premium flag
+
+Every post element in the `GET /api/v1/timeline/following` response (`FollowingPostDto`) SHALL carry a bare camelCase boolean `authorIsPremium`, always present, per `content-author-premium` § "One rule decides the author Premium flag". The canonical query SHALL project it as `author_is_premium` from the author's `users` row it already joins. Everything else in the query SHALL stay the same: the `visible_posts` source, the bidirectional `user_blocks` exclusion, the follows filter (and the deliberate absence of a self arm), the keyset and the page cap.
+
+#### Scenario: The flag follows the author's subscription
+
+- **GIVEN** posts visible to the viewer on the Following feed by a `premium_active` author, a `free` author, an author whose subscription expired and a `premium_billing_retry` author
+- **WHEN** the viewer requests `GET /api/v1/timeline/following`
+- **THEN** `authorIsPremium` is `true` on the first author's post and `false` on the other three AND no element has a snake_case `author_is_premium` key
 

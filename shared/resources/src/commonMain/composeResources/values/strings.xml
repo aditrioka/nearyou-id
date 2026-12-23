@@ -72,6 +72,10 @@
     <string name="location_consent_allow">Izinkan lokasi</string>
     <string name="nearby_location_denied">Aktifkan lokasi untuk lihat postingan sekitar</string>
     <string name="location_open_settings">Buka Pengaturan</string>
+    <!-- nearby-missing-position. The permission is on but the phone has no position (Nearby + composer),
+         and the line above a Nearby feed loaded with an older position. -->
+    <string name="position_unavailable">Lokasi kamu belum ditemukan. Pastikan lokasi di HP kamu aktif, lalu coba lagi.</string>
+    <string name="nearby_last_position_notice">Lokasi terbaru belum ditemukan. Ini postingan di sekitar lokasi terakhir kamu.</string>
 
     <!-- mobile-post-creation-screen. `post_create_error_moderated` is DOCS-CANONICAL — byte-identical
          to openspec/specs/post-creation/spec.md § "Verdict.Reject" error.message (generic + keyword-free,
@@ -734,6 +738,10 @@
     <string name="referral_code_heading">Kode undanganmu</string>
     <string name="referral_copy_action">Salin kode</string>
     <string name="referral_code_copied">Kode disalin</string>
+    <string name="referral_share_action">Bagikan</string>
+    <!-- The text handed to the phone's share menu. No reward: it depends on conditions the sender cannot
+         see. No link: there is no public page yet. The code stays last, with nothing after it. -->
+    <string name="referral_share_message" formatted="true">Yuk, gabung di NearYouID! Masukkan kode undanganku saat mendaftar: %1$s</string>
     <string name="referral_progress_heading">Referral berhasil</string>
     <string name="referral_progress" formatted="true">%1$d dari %2$d</string>
     <string name="referral_reward_unlocked">Hadiah inviter sudah kamu klaim. Terima kasih sudah mengajak teman!</string>

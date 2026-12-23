@@ -1,6 +1,6 @@
 package id.nearyou.app.infra.repo
 
-private val SQL_ALIAS = Regex("^[a-z][a-z0-9_]*$")
+internal val SQL_ALIAS = Regex("^[a-z][a-z0-9_]*$")
 
 /**
  * The canonical effective-private formula (`docs/05-Implementation.md` § Effective private), as a boolean SQL

@@ -4,6 +4,7 @@ import id.nearyou.app.chat.CreateConversationOutcome
 import id.nearyou.app.chat.FakeChatFlow
 import id.nearyou.app.chat.PendingPostEmbed
 import id.nearyou.app.infra.supabaserealtime.EmbeddedPostSnapshot
+import id.nearyou.app.screens.routing.toRoute
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -39,12 +40,24 @@ class TimelineChatControllerTest {
             val chat = FakeChatFlow(createOutcome = CreateConversationOutcome.Ready("conv-9"))
             val controller = TimelineChatController(chat, this)
 
-            assertNotNull(controller.actionFor("author-1", embed)).invoke()
+            assertNotNull(controller.actionFor("author-1", embed, authorIsPremium = false)).invoke()
             advanceUntilIdle()
 
             assertEquals(listOf("author-1"), chat.createdRecipientIds, "create-or-return targets the post author")
-            assertEquals(PostChatTarget("conv-9", embed), controller.openChat.value)
+            assertEquals(PostChatTarget("conv-9", embed, authorIsPremium = false), controller.openChat.value)
             assertNull(controller.chatMessage.value, "Ready shows no message")
+        }
+
+    // content-author-premium-badge: the author is the chat partner, so the thread header starts with their badge.
+    @Test
+    fun theThreadOpensWithTheAuthorsPremiumFlag() =
+        runTest {
+            for (premium in listOf(true, false)) {
+                val controller = TimelineChatController(FakeChatFlow(createOutcome = CreateConversationOutcome.Ready("conv-9")), this)
+                assertNotNull(controller.actionFor("author-1", embed, authorIsPremium = premium)).invoke()
+                advanceUntilIdle()
+                assertEquals(premium, assertNotNull(controller.openChat.value).toRoute().partnerIsPremium)
+            }
         }
 
     @Test
@@ -61,7 +74,7 @@ class TimelineChatControllerTest {
                 )
             for ((outcome, expected) in table) {
                 val controller = TimelineChatController(FakeChatFlow(createOutcome = outcome), this)
-                assertNotNull(controller.actionFor("author-1", embed)).invoke()
+                assertNotNull(controller.actionFor("author-1", embed, authorIsPremium = false)).invoke()
                 advanceUntilIdle()
                 assertEquals(expected, controller.chatMessage.value, "$outcome")
                 assertNull(controller.openChat.value, "$outcome opens no thread")
@@ -75,12 +88,12 @@ class TimelineChatControllerTest {
             val gate = CompletableDeferred<Unit>()
             val chat = FakeChatFlow(createGate = gate)
             val controller = TimelineChatController(chat, this)
-            val action = assertNotNull(controller.actionFor("author-1", embed))
+            val action = assertNotNull(controller.actionFor("author-1", embed, authorIsPremium = false))
 
             action()
             advanceUntilIdle()
             action()
-            assertNotNull(controller.actionFor("author-2", embed)).invoke()
+            assertNotNull(controller.actionFor("author-2", embed, authorIsPremium = false)).invoke()
             advanceUntilIdle()
             assertEquals(listOf("author-1"), chat.createdRecipientIds, "a tap on the same or another card is dropped")
 
@@ -98,7 +111,7 @@ class TimelineChatControllerTest {
     @Test
     fun noBoundChatFlowYieldsNoAction() =
         runTest {
-            assertNull(TimelineChatController(null, this).actionFor("author-1", embed))
+            assertNull(TimelineChatController(null, this).actionFor("author-1", embed, authorIsPremium = false))
         }
 
     @Test
@@ -106,7 +119,7 @@ class TimelineChatControllerTest {
         runTest {
             val chat = FakeChatFlow()
             val controller = TimelineChatController(chat, this)
-            val action = assertNotNull(controller.actionFor("author-1", embed))
+            val action = assertNotNull(controller.actionFor("author-1", embed, authorIsPremium = false))
 
             action()
             advanceUntilIdle()

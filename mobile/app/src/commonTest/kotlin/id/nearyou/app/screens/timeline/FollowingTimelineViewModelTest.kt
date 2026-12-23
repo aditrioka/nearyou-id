@@ -339,7 +339,7 @@ class FollowingTimelineViewModelTest {
     // without a bound ChatFlow, and opens the author's chat with the post's public display fields pending.
     @Test
     fun sendMessageActionFor_isFailClosed_andOpensTheAuthorsChatWithThePostPending() {
-        val post = fakeFollowingPost(id = "p1", authorUserId = "other", editedAt = "2026-06-01T09:00:00Z")
+        val post = fakeFollowingPost(id = "p1", authorUserId = "other", editedAt = "2026-06-01T09:00:00Z", authorIsPremium = true)
         val chat = FakeChatFlow(createOutcome = CreateConversationOutcome.Ready("conv-1"))
         val viewModel = viewModelWith(FakeFollowingTimelineFlow(loadedWith(post)), chatFlow = chat)
 
@@ -360,7 +360,7 @@ class FollowingTimelineViewModelTest {
                 createdAt = "2026-06-13T10:00:00Z",
                 editedAt = "2026-06-01T09:00:00Z",
             )
-        assertEquals(PostChatTarget("conv-1", PendingPostEmbed("p1", snapshot)), viewModel.openChat.value)
+        assertEquals(PostChatTarget("conv-1", PendingPostEmbed("p1", snapshot), authorIsPremium = true), viewModel.openChat.value)
         viewModel.onChatOpened()
         assertNull(viewModel.openChat.value, "the one-shot clears once the thread is pushed")
 

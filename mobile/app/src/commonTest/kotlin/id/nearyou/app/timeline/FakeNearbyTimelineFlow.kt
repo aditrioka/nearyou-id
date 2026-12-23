@@ -11,9 +11,8 @@ import kotlinx.coroutines.awaitCancellation
  * in-flight, so the Loading state can be asserted. With [suspendFromCall] = N, only the Nth (and later)
  * call suspends forever — so the FIRST load can complete (a `Loaded` outcome + `isInitialLoad = false`)
  * and a subsequent `reload()` can be observed mid-flight (`isRefreshing = true`, the prior outcome
- * retained). With [failWith] set, `loadFirstPage` throws it after counting the invocation — used to
- * simulate the granted-but-no-fix path (the real `LocationProvider` throwing
- * `LocationUnavailableException`), which the screen maps to the existing retryable error state. Radii in
+ * retained). With [failWith] set, `loadFirstPage` throws it after counting the invocation — an exception the
+ * repository did not map (a missing position is NOT one: it is the outcome `PositionUnavailable`). Radii in
  * [gatedRadii] answer the server Premium gate ([NearbyFetchResult.PremiumGated]) on BOTH page-1 and
  * load-more — the fake "server" rejecting a Free viewer's non-20 km radius (`radius_premium_only`).
  */
@@ -94,6 +93,7 @@ fun fakeNearbyPost(
     likedByViewer: Boolean = false,
     replyCount: Int = 2,
     editedAt: String? = null,
+    authorIsPremium: Boolean = false,
 ): NearbyPostDto =
     NearbyPostDto(
         id = id,
@@ -107,4 +107,5 @@ fun fakeNearbyPost(
         likedByViewer = likedByViewer,
         replyCount = replyCount,
         editedAt = editedAt,
+        authorIsPremium = authorIsPremium,
     )

@@ -81,7 +81,8 @@ sealed interface EditHistoryOutcome {
  * (mobile-block-from-content D1) is the post author's UUID — never rendered/logged, block-target-only;
  * null on an older-backend body, which simply hides the post-header block affordance. [Loaded.followedByViewer]
  * (post-detail-follow-and-self-avatar) is whether the viewer follows the author; null on an older-backend body,
- * which hides the post-header follow toggle.
+ * which hides the post-header follow toggle. [Loaded.authorIsPremium] (content-author-premium) is null on an
+ * older-backend body, and the header then keeps the badge state it already has.
  */
 sealed interface PostRefreshOutcome {
     data class Loaded(
@@ -90,6 +91,7 @@ sealed interface PostRefreshOutcome {
         val isAuthor: Boolean,
         val authorUserId: String? = null,
         val followedByViewer: Boolean? = null,
+        val authorIsPremium: Boolean? = null,
     ) : PostRefreshOutcome
 
     data object Unavailable : PostRefreshOutcome

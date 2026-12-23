@@ -56,16 +56,17 @@ class CreatePostRepository(
         if (!granted) return PostCreationOutcome.LocationUnavailable
 
         // 2. Granted path: acquire the device fix (now safe to call the platform provider). A
-        //    granted-but-no-fix throws LocationUnavailableException; defend against a late
-        //    permission-revocation race surfacing another platform exception too — either way it
-        //    means "no usable location", so no POST is issued. Cancellation is rethrown.
+        //    granted-but-no-fix throws LocationUnavailableException → PositionUnavailable. NEVER fall back to
+        //    locationProvider.lastKnown() here: a post must not be placed where the author no longer is. Any
+        //    other platform exception (a late permission-revocation race) stays LocationUnavailable. Either
+        //    way no POST is issued. Cancellation is rethrown.
         val location =
             try {
                 locationProvider.current()
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: LocationUnavailableException) {
-                return PostCreationOutcome.LocationUnavailable
+                return PostCreationOutcome.PositionUnavailable
             } catch (_: Throwable) {
                 return PostCreationOutcome.LocationUnavailable
             }

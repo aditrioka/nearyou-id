@@ -59,6 +59,7 @@ class NotificationsViewModelNavTest {
                 likedByViewer = true,
                 replyCount = 5,
                 imageUrl = "https://img.example.test/p1.jpg",
+                authorIsPremium = true,
             ),
         partnerResolution: PartnerResolution = PartnerResolution.Resolved("budi", "Budi"),
         replyParentResolution: PostTargetResolution? = null,
@@ -94,6 +95,7 @@ class NotificationsViewModelNavTest {
         assertTrue(target.target.likedByViewer)
         // #388: a notification-resolved image post carries its imageUrl into the PostDetailRoute payload.
         assertEquals("https://img.example.test/p1.jpg", target.target.imageUrl)
+        assertTrue(target.target.authorIsPremium)
         assertNull(target.target.focusReplyId, "a plain post target carries no reply focus")
         assertNull(viewModel.targetUnavailable.value)
     }

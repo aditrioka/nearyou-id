@@ -111,6 +111,8 @@ data class PostReplyRow(
     // author (the caller's OWN shadow-banned replies have no visible_users row).
     val authorUsername: String,
     val authorDisplayName: String,
+    // Whether the author shows the Premium badge. No default, so no mapper can forget it.
+    val authorIsPremium: Boolean,
     val content: String,
     val isAutoHidden: Boolean,
     val createdAt: Instant,

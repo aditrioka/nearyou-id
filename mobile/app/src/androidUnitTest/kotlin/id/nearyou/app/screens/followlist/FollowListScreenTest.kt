@@ -1,11 +1,16 @@
 package id.nearyou.app.screens.followlist
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -15,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -30,6 +36,7 @@ import id.nearyou.app.profile.FollowToggleOutcome
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
 import id.nearyou.app.theme.NearYouTheme
+import id.nearyou.app.ui.components.UserRow
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
@@ -39,9 +46,11 @@ import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 private const val ROW_UUID = "11111111-1111-1111-1111-111111111111"
 
@@ -253,6 +262,24 @@ class FollowListScreenTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Sari Lestari").fetchSemanticsNodes().isNotEmpty() }
             // The Premium badge is an M3 icon carrying the "Akun Premium" content description (not color-only).
             onNodeWithContentDescription("Akun Premium").assertExists()
+        }
+
+    // NATIVE graphics: real text widths, so the name does overflow and must give way.
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun premiumRow_longNameGivesWayToTheBadge() =
+        runComposeUiTest {
+            setContent {
+                NearYouTheme {
+                    Box(Modifier.width(320.dp).testTag("row")) {
+                        UserRow(displayName = "N".repeat(50), username = "sari.bdg", isPremium = true, onClick = {})
+                    }
+                }
+            }
+            val badge = onNodeWithContentDescription("Akun Premium", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val row = onNodeWithTag("row").getUnclippedBoundsInRoot()
+            assertEquals(16f, (badge.right - badge.left).value, absoluteTolerance = 0.5f)
+            assertTrue(badge.right <= row.right, "badge $badge stays inside the row $row")
         }
 
     @Test

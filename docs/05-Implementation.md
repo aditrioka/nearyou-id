@@ -33,9 +33,9 @@ Alert (Sentry + Slack admin channel) if: one `sub` subscribes to >50 conversatio
 
 > Mirrors `backend/ktor/src/main/kotlin/id/nearyou/app/auth/routes/`.
 
-Priority on 401: (1) Ktor JWT expired (REST) → `POST /api/v1/auth/refresh` returns new Ktor + Supabase JWT in one round-trip. (2) Supabase JWT only (WSS disconnect) → `GET /api/v1/realtime/token` with valid Ktor JWT. (3) Our server refuses the refresh → force re-auth via Google/Apple + attestation. A refusal is a `401` or `403` with our JSON error body and a non-empty string `error.code` (`refresh_token_invalid`, `token_reuse_detected`, `token_revoked`, `account_banned`, or a code the app does not know yet). A `401`/`403` without that body comes from a proxy in front of the server and never ends the session (#677). A `401` on the retry after a *successful* refresh (account deleted, `token_version` bumped in between) follows the same rule: with our error body it is terminal and forces re-auth the same way (#595), without it the request fails as a network error. (4) Both expired → path (1) handles it.
+Priority on 401: (1) Ktor JWT expired (REST) → `POST /api/v1/auth/refresh` returns a new Ktor JWT and refresh token, not a Supabase JWT. (2) Supabase JWT (every join of a realtime channel; when it expires, the server closes the channel and the app joins again) → `GET /api/v1/realtime/token` with valid Ktor JWT. (3) Our server refuses the refresh → force re-auth via Google/Apple + attestation. A refusal is a `401` or `403` with our JSON error body and a non-empty string `error.code` (`refresh_token_invalid`, `token_reuse_detected`, `token_revoked`, `account_banned`, or a code the app does not know yet). A `401`/`403` without that body comes from a proxy in front of the server and never ends the session (#677). A `401` on the retry after a *successful* refresh (account deleted, `token_version` bumped in between) follows the same rule: with our error body it is terminal and forces re-auth the same way (#595), without it the request fails as a network error. (4) Both expired → path (1), then path (2).
 
-Preemptive refresh: on app wake / cold start, if either JWT expires in <5 min, refresh async non-blocking. Mutex against refresh storms: client uses single-flight; server allows a 30-second overlap window for the same refresh token. A refresh `POST` that fails without a refusal (timeout, IO error, `5xx`, a proxy's `4xx` or `3xx`, an unreadable `2xx`) is retried once immediately with the same refresh token, and if that fails too the session is kept. Only a `429` is not retried. The retry is immediate because the server may already have rotated it (#673: a Cloud Run cold start answered after the client's 15 s timeout, and the replay 22 min later tripped reuse detection). The immediate retry lands inside the overlap window; a later replay would not.
+Preemptive refresh: on app wake / cold start, if the Ktor JWT expires in <5 min, refresh async non-blocking. The Supabase JWT has no preemptive refresh. Mutex against refresh storms: client uses single-flight; server allows a 30-second overlap window for the same refresh token. A refresh `POST` that fails without a refusal (timeout, IO error, `5xx`, a proxy's `4xx` or `3xx`, an unreadable `2xx`) is retried once immediately with the same refresh token, and if that fails too the session is kept. Only a `429` is not retried. The retry is immediate because the server may already have rotated it (#673: a Cloud Run cold start answered after the client's 15 s timeout, and the replay 22 min later tripped reuse detection). The immediate retry lands inside the overlap window; a later replay would not.
 
 ### RLS Policy with Regex Guard
 
@@ -891,6 +891,7 @@ SELECT p.id,
        p.author_id,
        p.author_username,
        p.author_display_name,
+       p.author_is_premium,
        p.content,
        ST_Distance(<approximate position of p>, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) AS distance_m,   -- APPROXIMATE_LOCATION_SQL
        p.city_name,
@@ -903,7 +904,8 @@ SELECT p.id,
   FROM (
       (   -- visible arm: everyone else's posts — V20 view + bidirectional block exclusion
           SELECT p.id, p.author_id, u.username AS author_username,
-                 u.display_name AS author_display_name, p.content,
+                 u.display_name AS author_display_name,
+                 <Premium badge of u> AS author_is_premium, p.content,   -- premiumBadgeSql("u"), § Author Premium badge
                  p.display_location, p.city_name, p.image_id, p.created_at,
                  (u.hide_distance_opt_in AND u.subscription_status IN ('premium_active', 'premium_billing_retry')) AS author_hides_distance
             FROM visible_posts p          -- auto-hide + soft-delete + author shadow-ban via the V28 view
@@ -925,7 +927,8 @@ SELECT p.id,
           -- no user_blocks (self-blocks are CHECK-impossible). Raw posts/users reads are
           -- @AllowRawPostsRead-allowlisted, scoped to author_id = :viewer_id.
           SELECT p.id, p.author_id, u.username AS author_username,
-                 u.display_name AS author_display_name, p.content,
+                 u.display_name AS author_display_name,
+                 <Premium badge of u> AS author_is_premium, p.content,   -- premiumBadgeSql("u"), § Author Premium badge
                  p.display_location, p.city_name, p.image_id, p.created_at,
                  (u.hide_distance_opt_in AND u.subscription_status IN ('premium_active', 'premium_billing_retry')) AS author_hides_distance
             FROM posts p
@@ -969,6 +972,7 @@ SELECT p.id,
        p.author_id,
        u.username     AS author_username,
        u.display_name AS author_display_name,
+       <Premium badge of u> AS author_is_premium,   -- premiumBadgeSql("u"), § Author Premium badge
        p.content,
        p.city_name,
        p.image_id,
@@ -1000,6 +1004,7 @@ SELECT p.id,
        p.author_id,
        p.author_username,
        p.author_display_name,
+       p.author_is_premium,
        p.content,
        p.city_name,
        p.image_id,
@@ -1010,7 +1015,8 @@ SELECT p.id,
   FROM (
       (   -- visible arm: everyone else's posts — V20 view + bidirectional block exclusion
           SELECT p.id, p.author_id, u.username AS author_username,
-                 u.display_name AS author_display_name, p.content,
+                 u.display_name AS author_display_name,
+                 <Premium badge of u> AS author_is_premium, p.content,   -- premiumBadgeSql("u"), § Author Premium badge
                  p.city_name, p.image_id, p.created_at
             FROM visible_posts p
             JOIN users u ON u.id = p.author_id   -- raw users: a tombstoned author renders 'Akun Dihapus'; shadow-ban-safe (visible_posts already excluded shadow-banned authors; account-deletion-tombstone)
@@ -1027,7 +1033,8 @@ SELECT p.id,
       (   -- self arm: the viewer's own posts (§ Shadow Ban own-content exception; see the Nearby
           -- block's annotations — same predicate rationale, no spatial filter on Global)
           SELECT p.id, p.author_id, u.username AS author_username,
-                 u.display_name AS author_display_name, p.content,
+                 u.display_name AS author_display_name,
+                 <Premium badge of u> AS author_is_premium, p.content,   -- premiumBadgeSql("u"), § Author Premium badge
                  p.city_name, p.image_id, p.created_at
             FROM posts p
             JOIN users u ON u.id = p.author_id
@@ -1052,12 +1059,15 @@ SELECT p.id,
 
 **Edited indicator** (`timeline-card-edited-badge`). Every query above, the profile lists below and the `single-post-read` header read project `edited_at` from ONE shared scalar fragment, `POST_EDITED_AT_SQL` in `infra/supabase/.../PostsTimelineRepository.kt`: `(SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id)`. It is keyed on the already-resolved outer row, so a hidden post yields no edit signal, and it is never `posts.updated_at`. It is a one-row probe on a `post_id`-leading `post_edits` index (§ Post Edit History; pinned by `PostEditedAtIndexTest`), with no new index and no `posts` column. The wire key is bare camelCase `editedAt` (ISO-8601), omitted when the post was never edited.
 
+**Author Premium badge** (`content-author-premium-badge`). Every query above, the profile lists below, the search query, the reply list and insert and the `single-post-read` read project `author_is_premium` from ONE shared fragment, `premiumBadgeSql(alias)` in `infra/supabase/.../PremiumBadgeSql.kt`: `(u.subscription_status = 'premium_active' AND u.deleted_at IS NULL)`. This is the profile's badge rule, not the access rule: a payment retry (`premium_billing_retry`) keeps Premium features but shows no badge anywhere. The alias is always the row that supplies the author's name. In the reply list that is raw `users`, because a shadow-banned viewer has no `visible_users` row and would lose the badge on their own replies, which gives the ban away. The wire key is `authorIsPremium` (`author_is_premium` on replies and search) and is always sent, `false` included.
+
 **Profile post lists** (`profile-post-tabs`) — mirror `infra/supabase/src/main/kotlin/id/nearyou/app/infra/repo/JdbcProfilePostsRepository.kt`; update both when changing the canonical shape. Keyset `(created_at DESC, id DESC)` (liked list: `(liked_at DESC, id DESC)`), 30 per page (the repository reads 31 to detect `nextCursor`), no coordinates selected. Read-only and **not rate-limited** (operator decision 2026-12-06), so they do not count against the timeline-read budget. No new index: the author list and the header count ride `posts_author_idx` (V20); the liked list rides `post_likes_user_idx (user_id, created_at DESC)` (V7).
 
 `GET /api/v1/users/{user_id}/posts` — another user's posts. The route first resolves access over `visible_users`: unknown / shadow-banned / soft-deleted / blocked in either direction → the constant 404 `user_not_found` body (byte-identical to the profile read); effectively private and not followed → 403 `profile_private`. Then:
 
 ```sql
 SELECT p.id, p.author_id, u.username AS author_username, u.display_name AS author_display_name,
+       <Premium badge of u> AS author_is_premium,   -- premiumBadgeSql("u")
        p.content, p.city_name, p.image_id, p.created_at,
        (pl.user_id IS NOT NULL) AS liked_by_viewer,
        (SELECT COUNT(*) FROM post_replies pr JOIN visible_users vu ON vu.id = pr.author_id
@@ -1085,6 +1095,7 @@ SELECT p.*, TRUE AS liked_by_viewer, (/* Global reply counter */) AS reply_count
        (/* POST_EDITED_AT_SQL */) AS edited_at
   FROM (
       (SELECT p.id, p.author_id, u.username AS author_username, u.display_name AS author_display_name,
+              <Premium badge of u> AS author_is_premium,   -- premiumBadgeSql("u")
               p.content, p.city_name, p.image_id, p.created_at, pl.created_at AS liked_at
          FROM post_likes pl
          JOIN visible_posts p ON p.id = pl.post_id
@@ -1116,7 +1127,7 @@ SELECT p.*, TRUE AS liked_by_viewer, (/* Global reply counter */) AS reply_count
 
 The profile read's header fields read the same sets: `postCount` = `COUNT(*)` over `visible_posts` for the target (own: raw non-deleted posts); `locationCity` = `NULLIF(city_name, '')` of the newest row in that set, NULL when the target is effectively private and not followed; `joinedAt` = `users.created_at`.
 
-`p.city_name` is populated at INSERT by the `posts_set_city_tg` BEFORE INSERT trigger (V11) running the 4-step fallback ladder against the `admin_regions` polygon set (V12). NULL `city_name` (legacy V4 row or polygon-coverage gap) serializes as `""`. Guests read a separate route, `GET /api/v1/guest/timeline/global` (`guest-global-feed`): the 10 newest posts, no cursor, no `user_blocks` subqueries (no viewer identity), authors from `visible_users` (so deleted accounts are absent), effectively private authors excluded, and a DTO without author id, coordinates or like state. The page is the same for every guest and is served from a 5-second in-process copy.
+`p.city_name` is populated at INSERT by the `posts_set_city_tg` BEFORE INSERT trigger (V11) running the 4-step fallback ladder against the `admin_regions` polygon set (V12). NULL `city_name` (legacy V4 row or polygon-coverage gap) serializes as `""`. Guests read a separate route, `GET /api/v1/guest/timeline/global` (`guest-global-feed`): the 10 newest posts, no cursor, no `user_blocks` subqueries (no viewer identity), authors from `visible_users` (so deleted accounts are absent), effectively private authors excluded, and a DTO without author id, coordinates or like state. It does carry `authorIsPremium` (§ Author Premium badge, same fragment). The page is the same for every guest and is served from a 5-second in-process copy.
 
 ### V11 + V12 Migration History
 
@@ -1157,6 +1168,7 @@ V13 ships `CREATE EXTENSION IF NOT EXISTS pg_trgm;` plus GIN indexes (`posts_con
 
 ```sql
 SELECT p.*,
+       <Premium badge of u> AS author_is_premium,   -- premiumBadgeSql("u"), § Author Premium badge
        ts_rank(p.content_tsv, plainto_tsquery('simple', :query)) AS rank
 FROM visible_posts p
 JOIN visible_users u ON p.author_id = u.id

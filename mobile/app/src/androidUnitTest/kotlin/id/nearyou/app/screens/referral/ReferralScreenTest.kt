@@ -8,6 +8,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import id.nearyou.app.referral.ReferralRepository
 import id.nearyou.app.referral.ReferralState
+import id.nearyou.app.share.FakeTextSharer
+import id.nearyou.app.share.TextSharer
 import id.nearyou.app.theme.NearYouTheme
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.runner.RunWith
@@ -21,8 +23,11 @@ import org.robolectric.annotation.Config
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 
 private const val COPY_ACTION = "Salin kode"
+private const val SHARE_ACTION = "Bagikan"
+private const val SHARED_TEXT = "Yuk, gabung di NearYouID! Masukkan kode undanganku saat mendaftar: a3f7k2mq"
 private const val PROGRESS_3_OF_5 = "3 dari 5"
 private const val REWARD_UNLOCKED = "Hadiah inviter sudah kamu klaim. Terima kasih sudah mengajak teman!"
 private const val PAYWALL_CTA = "Aktifkan Premium" // cta_activate_premium — must NOT appear (open to all)
@@ -57,7 +62,8 @@ private class GatedReferralRepository(
  * Render coverage of `ReferralScreen` (mobile-referral) via the Robolectric-backed CMP UI runner. The
  * referral state is supplied by a fake `ReferralRepository` seeded into the test Koin module (the
  * `SettingsScreenTest` pattern). Verifies the loaded screen renders the invite code + copy action +
- * "X dari 5" progress, that copy places the code on the clipboard, the reward-unlocked state appears
+ * "X dari 5" progress, that copy places the code on the clipboard, that share hands the invitation to
+ * [TextSharer] once and only when the code is loaded, the reward-unlocked state appears
  * only when claimed, and that NO paywall/upsell is shown (the surface is open to all tiers — design D3).
  */
 @Suppress("DEPRECATION")
@@ -65,10 +71,17 @@ private class GatedReferralRepository(
 @Config(sdk = [33])
 @OptIn(ExperimentalTestApi::class)
 class ReferralScreenTest {
+    private val sharer = FakeTextSharer()
+
     private fun installRepo(repo: ReferralRepository) {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
         startKoin {
-            modules(module { single<ReferralRepository> { repo } })
+            modules(
+                module {
+                    single<ReferralRepository> { repo }
+                    single<TextSharer> { sharer }
+                },
+            )
         }
     }
 
@@ -115,6 +128,22 @@ class ReferralScreenTest {
     }
 
     @Test
+    fun tappingShare_sharesTheInvitationOnce_withNoRewardAndNoLink() {
+        installKoin(sampleLoaded())
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ReferralScreen(onBack = {}) } } }
+            waitForIdle()
+            assertEquals(emptyList(), sharer.shared, "opening the screen shares nothing")
+            onNodeWithText(SHARE_ACTION).performClick()
+            waitForIdle()
+            assertEquals(listOf(SHARED_TEXT), sharer.shared, "one tap shares the invitation once")
+            val text = sharer.shared.single()
+            assertFalse(text.contains("Premium", ignoreCase = true), "the reward depends on conditions the sender cannot see")
+            assertFalse(text.contains("http", ignoreCase = true), "there is no public page to link to")
+        }
+    }
+
+    @Test
     fun loading_showsTheLoadingMessage() {
         // A gated repository that never completes keeps the screen in the loading state.
         installRepo(GatedReferralRepository(listOf(sampleLoaded()), gate = CompletableDeferred()))
@@ -123,6 +152,8 @@ class ReferralScreenTest {
             waitForIdle()
             onNodeWithText(LOADING).assertExists()
             onNodeWithText(COPY_ACTION).assertDoesNotExist() // no loaded content yet
+            onNodeWithText(SHARE_ACTION).assertDoesNotExist()
+            assertEquals(emptyList(), sharer.shared, "nothing is shared before the code is loaded")
         }
     }
 
@@ -134,6 +165,7 @@ class ReferralScreenTest {
             setContent { KoinContext { NearYouTheme { ReferralScreen(onBack = {}) } } }
             waitForIdle()
             onNodeWithText(ERROR_TEXT).assertExists()
+            onNodeWithText(SHARE_ACTION).assertDoesNotExist()
             onNodeWithText(RETRY).assertExists().performClick()
             waitForIdle()
             onNodeWithText("a3f7k2mq").assertExists() // the retry re-fetch loaded the code

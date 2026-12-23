@@ -11,6 +11,8 @@ data class TimelineRow(
     // (shadow-ban-feed-self-visibility).
     val authorUsername: String,
     val authorDisplayName: String,
+    // Whether the author shows the Premium badge, via [premiumBadgeSql]. No default, so no mapper can forget it.
+    val authorIsPremium: Boolean,
     val content: String,
     val distanceMeters: Double,
     val createdAt: Instant,

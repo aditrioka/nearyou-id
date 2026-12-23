@@ -3,6 +3,7 @@ package id.nearyou.app.common
 import id.nearyou.app.post.PostEditConflictException
 import id.nearyou.app.post.PostEditNoChangesException
 import id.nearyou.app.post.PostEditRateLimitedException
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -27,6 +28,7 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 
 @Serializable
 private data class ProbeDto(val value: Int)
@@ -84,6 +86,14 @@ class StatusPagesClientErrorTest : StringSpec({
                 }
             response.status shouldBe HttpStatusCode.BadRequest
         }
+    }
+
+    "an AppJson parse error does not quote the document" {
+        val error =
+            shouldThrow<SerializationException> {
+                AppJson.decodeFromString(ProbeDto.serializer(), """{"note": "sentinel-text", "value": "x"}""")
+            }
+        error.message!! shouldNotContain "sentinel-text"
     }
 
     "NotFoundException maps to 404" {

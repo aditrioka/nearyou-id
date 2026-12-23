@@ -18,6 +18,8 @@ data class NearbyTimelinePost(
     val id: String,
     val authorUsername: String,
     val authorDisplayName: String,
+    // content-author-premium: whether the author shows the Premium badge.
+    val authorIsPremium: Boolean = false,
     val content: String,
     val cityName: String,
     val distanceM: Double?,
@@ -35,6 +37,7 @@ private fun NearbyPostDto.toUi(): NearbyTimelinePost =
         id = id,
         authorUsername = authorUsername,
         authorDisplayName = authorDisplayName,
+        authorIsPremium = authorIsPremium,
         content = content,
         cityName = cityName,
         distanceM = distanceM,
@@ -47,26 +50,38 @@ private fun NearbyPostDto.toUi(): NearbyTimelinePost =
 
 /**
  * Pure, Compose-free projection of the Nearby screen UI state, mirroring `mobile-age-gate`'s
- * `AgeGateUiState`. The six states are deterministic functions of the [NearbyTimelineOutcome] +
+ * `AgeGateUiState`. The states are deterministic functions of the [NearbyTimelineOutcome] +
  * in-flight flag (no wall-clock / platform dependency), and carry NO PII — the [Content] / [SoftLimit]
  * posts are [NearbyTimelinePost] (author id already dropped).
  */
 sealed interface NearbyTimelineUiState {
+    /** True when the shown page was loaded with the phone's older position → the screen shows the notice line. */
+    val fromLastKnownPosition: Boolean get() = false
+
     /** Initial load (no content yet) → skeleton + loading copy. NOT used during a refresh of loaded
      *  content (that keeps rendering [Content]; the refresh indicator is the `PullToRefreshBox` only). */
     data object Loading : NearbyTimelineUiState
 
     /** `Loaded`, non-empty posts, no soft upsell → the post-card list. */
-    data class Content(val posts: List<NearbyTimelinePost>) : NearbyTimelineUiState
+    data class Content(
+        val posts: List<NearbyTimelinePost>,
+        override val fromLastKnownPosition: Boolean = false,
+    ) : NearbyTimelineUiState
 
     /** `Loaded`, empty posts, no `upsell` → the sparse-area copy. */
-    data object Empty : NearbyTimelineUiState
+    data class Empty(override val fromLastKnownPosition: Boolean = false) : NearbyTimelineUiState
 
     /** `Loaded`, empty posts, `upsell.hard` → the hourly read-cap copy (distinct from [Empty]). */
     data object HardLimit : NearbyTimelineUiState
 
     /** `Loaded`, non-empty posts, `upsell.soft` → the post list PLUS a non-blocking soft-cap banner. */
-    data class SoftLimit(val posts: List<NearbyTimelinePost>) : NearbyTimelineUiState
+    data class SoftLimit(
+        val posts: List<NearbyTimelinePost>,
+        override val fromLastKnownPosition: Boolean = false,
+    ) : NearbyTimelineUiState
+
+    /** `PositionUnavailable` → the missing-position copy + a retry control (NOT the network copy). */
+    data object PositionUnavailable : NearbyTimelineUiState
 
     /** `NetworkError` or retryable `Error` → network copy + a retry control. */
     data object Error : NearbyTimelineUiState
@@ -88,6 +103,7 @@ sealed interface NearbyTimelineUiState {
  * - initial load (or not-yet-loaded) ⇒ [Loading].
  * - `Loaded` empty + `upsell.hard` ⇒ [HardLimit]; `Loaded` empty otherwise ⇒ [Empty] (distinct copy).
  * - `Loaded` non-empty + `upsell.soft` ⇒ [SoftLimit]; `Loaded` non-empty otherwise ⇒ [Content].
+ * - `PositionUnavailable` ⇒ [PositionUnavailable].
  * - `NetworkError` / `Error` ⇒ [Error]; `SessionExpired` ⇒ [SessionRedirect] (neutral, no retry).
  *
  * [deletedPostIds] (`mobile-post-deletion`) are filtered out at projection time; the hourly-cap copy is
@@ -102,14 +118,16 @@ fun nearbyTimelineUiState(
     return when (outcome) {
         null -> NearbyTimelineUiState.Loading
         is NearbyTimelineOutcome.Loaded -> {
+            val older = outcome.fromLastKnownPosition
             val posts = outcome.posts.filterNot { it.id in deletedPostIds }.map { it.toUi() }
             when {
                 outcome.posts.isEmpty() && outcome.upsell?.hard == true -> NearbyTimelineUiState.HardLimit
-                posts.isEmpty() -> NearbyTimelineUiState.Empty
-                outcome.upsell?.soft == true -> NearbyTimelineUiState.SoftLimit(posts)
-                else -> NearbyTimelineUiState.Content(posts)
+                posts.isEmpty() -> NearbyTimelineUiState.Empty(older)
+                outcome.upsell?.soft == true -> NearbyTimelineUiState.SoftLimit(posts, older)
+                else -> NearbyTimelineUiState.Content(posts, older)
             }
         }
+        NearbyTimelineOutcome.PositionUnavailable -> NearbyTimelineUiState.PositionUnavailable
         NearbyTimelineOutcome.NetworkError, NearbyTimelineOutcome.Error -> NearbyTimelineUiState.Error
         NearbyTimelineOutcome.SessionExpired -> NearbyTimelineUiState.SessionRedirect
     }

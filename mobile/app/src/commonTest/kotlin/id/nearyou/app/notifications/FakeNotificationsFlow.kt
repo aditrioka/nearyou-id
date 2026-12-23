@@ -47,6 +47,7 @@ class FakeNotificationsFlow(
             likedByViewer = false,
             replyCount = 3,
             imageUrl = null,
+            authorIsPremium = false,
         ),
     private val partnerResolution: PartnerResolution =
         PartnerResolution.Resolved(username = "budi", displayName = "Budi"),

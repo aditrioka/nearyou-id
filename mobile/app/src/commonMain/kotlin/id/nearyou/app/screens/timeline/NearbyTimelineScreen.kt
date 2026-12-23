@@ -61,9 +61,12 @@ import id.nearyou.app.ui.timeline.TimelineBlockTarget
 import id.nearyou.app.ui.timeline.TimelineChatMessage
 import id.nearyou.app.ui.timeline.TimelineReportMessage
 import id.nearyou.resources.generated.resources.Res
+import id.nearyou.resources.generated.resources.cta_retry
 import id.nearyou.resources.generated.resources.cta_see_global
 import id.nearyou.resources.generated.resources.location_open_settings
+import id.nearyou.resources.generated.resources.nearby_last_position_notice
 import id.nearyou.resources.generated.resources.nearby_location_denied
+import id.nearyou.resources.generated.resources.position_unavailable
 import id.nearyou.resources.generated.resources.post_detail_likes_cap_upsell
 import id.nearyou.resources.generated.resources.radius_endpoint_farthest
 import id.nearyou.resources.generated.resources.radius_endpoint_nearest
@@ -110,8 +113,8 @@ const val NEARBY_DELETE_DIALOG_TAG: String = "nearbyDeleteDialog"
  * [NearbyTimelineOutcome] + the split `isInitialLoad`/`isRefreshing` flags and (re)loads page 1
  * (pull-to-refresh + error-retry both re-fetch). Hoisting that load state into a NavEntry-scoped
  * ViewModel is what makes returning from the composer without posting (or swiping away and back) reuse the
- * loaded feed instead of re-fetching (design Decision 5); a successful post re-fetches via `feedReloadKey` (#173). Renders the six fetch states (loading / content / empty
- * / error / rate-limit-hard / rate-limit-soft) per the screen-state-mapping spec, all copy via
+ * loaded feed instead of re-fetching (design Decision 5); a successful post re-fetches via `feedReloadKey` (#173). Renders the seven fetch states (loading / content / empty
+ * / error / position-unavailable / rate-limit-hard / rate-limit-soft) per the screen-state-mapping spec, all copy via
  * `stringResource` (zero literals), under `NearYouTheme` tokens.
  *
  * The screen is **inset-free**: it declares NO `Scaffold` and NO `TopAppBar` — the app section shell
@@ -120,9 +123,8 @@ const val NEARBY_DELETE_DIALOG_TAG: String = "nearbyDeleteDialog"
  * padding. The redundant `timeline_nearby_title` "Post dari lokasi ini" header is removed (design D6);
  * the location disambiguation it carried moves to the one-time onboarding hint (docs amendment).
  *
- * The gate is a **pre-fetch** screen state, orthogonal to the six fetch-outcome states:
- * `NearbyTimelineRepository`'s status→outcome mapping is unchanged (granted-but-no-fix reuses the
- * existing retryable error state, no new outcome member).
+ * The gate is a **pre-fetch** screen state, orthogonal to the fetch-outcome states: a denied permission
+ * never fetches, while a granted one without a position is the outcome `PositionUnavailable`.
  *
  * Holds NO navigation dependency (no back-stack reference, no FAB), so the tab host can render
  * `NearbyTimelineScreen(...)` directly as the Nearby pager page (`mobile-post-creation` §
@@ -196,8 +198,7 @@ fun NearbyTimelineScreen(
  * off-screen while the
  * composer is on top OR while another feed page is shown, so popping/swiping back reuses the loaded
  * feed — except after a SUCCESSFUL post, when the HomeRoute `feedReloadKey` changes and the VM re-fetches
- * page 1 once (#173). A coordinate-acquisition failure still maps to the EXISTING retryable error state in the VM —
- * NO new [NearbyTimelineOutcome] member.
+ * page 1 once (#173).
  */
 @Composable
 private fun NearbyFeed(
@@ -279,6 +280,15 @@ private fun NearbyFeed(
             radiusUpsell = radiusUpsell,
             onSelect = viewModel::selectRadius,
         )
+        // nearby-missing-position: the distances below are measured from the older position, so say so.
+        if (uiState.fromLastKnownPosition) {
+            Text(
+                text = stringResource(Res.string.nearby_last_position_notice),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            )
+        }
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             NearbyTimelineContent(
                 // Initial load → Loading skeleton; a retained Loaded outcome during a refresh → Content (the
@@ -464,7 +474,7 @@ private fun LocationDeniedState(onOpenSettings: () -> Unit) {
 
 /**
  * Inset-free stateless render of the Nearby surface: a `PullToRefreshBox` filling the space under the
- * shell's padding (NO `Scaffold`, NO `TopAppBar`). It shows one of the six states; every non-`Content`
+ * shell's padding (NO `Scaffold`, NO `TopAppBar`). It shows one of the seven states; every non-`Content`
  * state is rendered inside a scrollable tagged [NEARBY_TIMELINE_LIST_TAG], so the pull-to-refresh
  * gesture is recognized from each of them too (mobile-design-system § "Canonical list loading and
  * refresh pattern"). [isRefreshing] drives only the pull-to-refresh indicator (the refresh-of-content
@@ -527,7 +537,18 @@ private fun NearbyTimelineContent(
                     testTag = NEARBY_TIMELINE_LIST_TAG,
                     showSkeleton = true,
                 )
-            NearbyTimelineUiState.Empty -> NearbyEmptyState(onSeeGlobal = onSeeGlobal)
+            is NearbyTimelineUiState.Empty ->
+                MessageWithActionState(
+                    message = stringResource(Res.string.timeline_empty_nearby),
+                    actionLabel = stringResource(Res.string.cta_see_global),
+                    onAction = onSeeGlobal,
+                )
+            NearbyTimelineUiState.PositionUnavailable ->
+                MessageWithActionState(
+                    message = stringResource(Res.string.position_unavailable),
+                    actionLabel = stringResource(Res.string.cta_retry),
+                    onAction = onRetry,
+                )
             // The Free read cap (Free-only, so never a Premium reader): copy + "Aktifkan Premium" → TIMELINE_CAP.
             NearbyTimelineUiState.HardLimit ->
                 HardLimitState(onActivatePremium = onReadCapUpsell, onRetry = onRetry, testTag = NEARBY_TIMELINE_LIST_TAG)
@@ -618,26 +639,29 @@ private fun NearbyTimelineContent(
 }
 
 /**
- * The sparse-area empty state: the `timeline_empty_nearby` copy ("Area kamu belum ramai…") plus a
- * "lihat Global" CTA that invokes the hoisted [onSeeGlobal] (the tab host selects the Global tab).
- * Rendered inside a scrollable so pull-to-refresh works from the empty state too
- * (`mobile-nearby-timeline` § "Pull-to-refresh works from the empty / error state").
+ * A centered message plus one button: the sparse-area empty state ("lihat Global" → the tab host selects the
+ * Global tab) and the missing-position state ("Coba lagi"). Rendered inside a scrollable so pull-to-refresh
+ * works from both (`mobile-nearby-timeline` § "Pull-to-refresh works from the empty / error state").
  */
 @Composable
-private fun NearbyEmptyState(onSeeGlobal: () -> Unit) {
+private fun MessageWithActionState(
+    message: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
     ListScrollableState(testTag = NEARBY_TIMELINE_LIST_TAG) {
         Column(
             modifier = Modifier.padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                text = stringResource(Res.string.timeline_empty_nearby),
+                text = message,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
-            Button(onClick = onSeeGlobal, modifier = Modifier.padding(top = 16.dp)) {
-                Text(text = stringResource(Res.string.cta_see_global))
+            Button(onClick = onAction, modifier = Modifier.padding(top = 16.dp)) {
+                Text(text = actionLabel)
             }
         }
     }
@@ -650,6 +674,7 @@ private fun NearbyTimelinePost.toCardModel(): PostCardModel =
         id = id,
         authorUsername = authorUsername,
         authorDisplayName = authorDisplayName,
+        authorIsPremium = authorIsPremium,
         content = content,
         cityName = cityName,
         distanceM = distanceM,

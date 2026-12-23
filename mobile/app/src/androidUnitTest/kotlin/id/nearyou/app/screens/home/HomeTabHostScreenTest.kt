@@ -153,11 +153,11 @@ class HomeTabHostScreenTest {
 
     private fun installKoin(
         nearbyOutcome: NearbyTimelineOutcome =
-            NearbyTimelineOutcome.Loaded(listOf(fakeNearbyPost(content = "NEARBY_POST")), null, null),
+            NearbyTimelineOutcome.Loaded(listOf(fakeNearbyPost(content = "NEARBY_POST", authorIsPremium = true)), null, null),
         followingOutcome: FollowingTimelineOutcome =
             FollowingTimelineOutcome.Loaded(listOf(fakeFollowingPost(content = "FOLLOWING_POST")), null, null),
         globalOutcome: GlobalTimelineOutcome =
-            GlobalTimelineOutcome.Loaded(listOf(fakeGlobalPost(content = "GLOBAL_POST")), null, null),
+            GlobalTimelineOutcome.Loaded(listOf(fakeGlobalPost(content = "GLOBAL_POST", authorIsPremium = true)), null, null),
         likeOutcome: LikeOutcome = LikeOutcome.Liked,
         // mobile-post-card-send-message: bound only by the card-send case (unbound → no card send action).
         chatFlow: FakeChatFlow? = null,
@@ -534,6 +534,7 @@ class HomeTabHostScreenTest {
             val top = backStack.last()
             assertTrue(top is PostDetailRoute, "tapping a Nearby card pushes PostDetailRoute (was: ${backStack.toList()})")
             assertEquals("NEARBY_POST", top.content)
+            assertEquals(true, top.authorIsPremium, "the badge rides the route")
             assertTrue(top.distanceM != null, "a Nearby-origin route carries the card's distance")
             // mobile-timeline-card-redesign — the route carries the author DISPLAY identity (and,
             // structurally, no lat/lng/UUID: PostDetailRoute declares no such properties).
@@ -618,7 +619,7 @@ class HomeTabHostScreenTest {
             assertEquals("44444444-4444-4444-4444-444444444444", top.conversationId)
             assertEquals("dewi.kuliner", top.partnerUsername)
             assertEquals("Dewi Lestari", top.partnerDisplayName)
-            assertEquals(false, top.partnerIsPremium)
+            assertEquals(true, top.partnerIsPremium, "the badge rides into the thread header")
             assertEquals("p1", top.pendingEmbed?.postId)
             assertEquals("GLOBAL_POST", top.pendingEmbed?.snapshot?.content)
             assertEquals(listOf(HomeRoute, top), backStack.toList(), "exactly one thread pushed above Home")
@@ -670,6 +671,7 @@ class HomeTabHostScreenTest {
             // mobile-timeline-card-redesign — identity rides the route from the Global projection too.
             assertEquals("dewi.kuliner", top.authorUsername)
             assertEquals("Dewi Lestari", top.authorDisplayName)
+            assertEquals(true, top.authorIsPremium, "the badge rides the route too")
             assertEquals(false, top.focusReplyComposer, "a whole-card open pushes focusReplyComposer = false")
         }
     }

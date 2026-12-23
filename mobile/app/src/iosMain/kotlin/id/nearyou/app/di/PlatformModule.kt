@@ -26,6 +26,8 @@ import id.nearyou.app.push.IosFcmTokenProvider
 import id.nearyou.app.push.IosNotificationContentPreferenceStore
 import id.nearyou.app.push.NotificationContentPreference
 import id.nearyou.app.push.PersistedNotificationContentPreference
+import id.nearyou.app.share.IosTextSharer
+import id.nearyou.app.share.TextSharer
 import id.nearyou.app.timeline.LocationProvider
 import org.koin.core.module.Module
 import org.koin.core.qualifier.named
@@ -64,6 +66,8 @@ actual val platformModule: Module =
         // key-window top view controller). The picker needs NO Photo Library permission; the actual
         // downscales + re-encodes the picked image to ≤5 MB JPEG (IosImageCompressor).
         single<ImagePicker> { IosImagePicker() }
+        // mobile-referral: the phone's own share menu, presented from the top view controller.
+        single<TextSharer> { IosTextSharer() }
         // mobile-admob-ads-foundation — the iOS Google Mobile Ads + UMP AdProvider actual over the
         // :infra:admob cocoapods cinterop (vendor SDKs fenced there, invariant #16). The UMP form + ad
         // loader present from the key-window top view controller (no Context needed).

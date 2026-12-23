@@ -49,6 +49,7 @@ private const val ERR_MODERATED = "Konten ini mengandung kata yang tidak diperbo
 private const val LOC_UNAVAILABLE = "Aktifkan lokasi untuk membuat postingan."
 private const val OPEN_SETTINGS = "Buka Pengaturan"
 private const val ERR_NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
+private const val POSITION_UNAVAILABLE = "Lokasi kamu belum ditemukan. Pastikan lokasi di HP kamu aktif, lalu coba lagi."
 private const val RETRY = "Coba lagi"
 private const val LOCATION_CHIP = "Lokasi saat ini"
 private const val PRIVACY_NOTE = "Lokasi kamu disamarkan sebelum tampil ke pengguna lain"
@@ -203,6 +204,24 @@ class PostCreationFlowIosTest {
             onNodeWithText(OPEN_SETTINGS).performScrollTo().performClick()
             waitForIdle()
             assertEquals(1, controller.openAppSettingsCount, "Buka Pengaturan deep-links to settings")
+        }
+    }
+
+    @Test
+    fun positionUnavailableOutcome_showsItsOwnBannerAndRetry_notTheSettingsCta() {
+        val fake = FakeCreatePostFlow(outcome = PostCreationOutcome.PositionUnavailable)
+        installKoin(fake)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}) } } }
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
+            onNodeWithText(CTA_POST).performClick()
+            waitForIdle()
+            onNodeWithText(POSITION_UNAVAILABLE).assertExists()
+            onNodeWithText(LOC_UNAVAILABLE).assertDoesNotExist()
+            onNodeWithText(OPEN_SETTINGS).assertDoesNotExist()
+            onNodeWithText(RETRY).performScrollTo().performClick()
+            waitForIdle()
+            assertEquals(2, fake.submitInvocationCount, "retry submits again")
         }
     }
 

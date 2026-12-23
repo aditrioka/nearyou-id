@@ -50,10 +50,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * canonical Navigation 3 state-retention pattern (design Decision 5). The one exception is a SUCCESSFUL
  * post: the HomeRoute feed reload key changes and [onFeedReloadKey] re-fetches page 1 once (#173).
  *
- * The first load runs once on construction; [reload] re-fetches (pull-to-refresh + error retry). A
- * coordinate-acquisition failure maps to the EXISTING retryable [NearbyTimelineOutcome.NetworkError]
- * (no new outcome member) — identical to the prior in-composable behavior, just hoisted off the
- * composition so it is not lost when the entry is disposed.
+ * The first load runs once on construction; [reload] re-fetches (pull-to-refresh + error retry). A missing
+ * position arrives from the repository as an outcome, never as an exception.
  *
  * The single screen state is exposed as ONE [uiState] `StateFlow` (docs/11 §2.2) — the pure
  * `nearbyTimelineUiState(outcome, isInitialLoad)` projection folded into the ViewModel via `stateIn`, so
@@ -341,7 +339,7 @@ class NearbyTimelineViewModel(
                 createdAt = post.createdAt,
                 editedAt = post.editedAt,
             )
-        return chatController.actionFor(post.authorUserId, PendingPostEmbed(post.id, snapshot))
+        return chatController.actionFor(post.authorUserId, PendingPostEmbed(post.id, snapshot), post.authorIsPremium)
     }
 
     /** Clears the [openChat] one-shot after the screen has pushed the thread. */
@@ -421,8 +419,7 @@ class NearbyTimelineViewModel(
                 // Never swallow cancellation — let structured concurrency unwind (mirrors AuthApiClient).
                 throw cancellation
             } catch (_: Throwable) {
-                // Granted-but-no-fix: the provider could not acquire a coordinate → existing retryable
-                // error state (network copy + retry). No new NearbyTimelineOutcome member is introduced.
+                // Nothing should escape the repository; if something does, stay on the retryable error.
                 _outcome.value = NearbyTimelineOutcome.NetworkError
             } finally {
                 // After the first outcome arrives the screen leaves the skeleton for good; subsequent

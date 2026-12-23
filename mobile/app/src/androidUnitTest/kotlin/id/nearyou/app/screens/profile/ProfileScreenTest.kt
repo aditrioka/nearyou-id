@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -584,6 +585,36 @@ class ProfileScreenTest {
                     hasAnyDescendant(hasTestTag(POST_CARD_EDITED_LABEL_TAG)),
                 useUnmergedTree = true,
             ).assertExists()
+        }
+
+    // content-author-premium-badge: the tabs show each author's own flag, not the profile owner's.
+    @Test
+    fun disukaiTab_showsTheBadge_onlyOnThePremiumAuthorsPost() =
+        runComposeUiTest {
+            installKoin(
+                selfLoaded(),
+                posts =
+                    FakeProfilePostsFlow(
+                        likedPosts =
+                            page(
+                                fakeGlobalPost(id = "p1", content = "PREMIUM_POST", authorIsPremium = true),
+                                fakeGlobalPost(id = "p2", content = "FREE_POST"),
+                            ),
+                    ),
+            )
+            setContent { SelfProfile() }
+            waitForIdle()
+            onNodeWithTag(PROFILE_TAB_LIKED_TAG).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("FREE_POST").fetchSemanticsNodes().isNotEmpty() }
+
+            fun cardWithBadge(content: String) =
+                onNode(
+                    hasTestTag(PROFILE_POST_CARD_TAG) and hasAnyDescendant(hasText(content)) and
+                        hasAnyDescendant(hasContentDescription("Akun Premium")),
+                    useUnmergedTree = true,
+                )
+            cardWithBadge("PREMIUM_POST").assertExists()
+            cardWithBadge("FREE_POST").assertDoesNotExist()
         }
 
     @Test

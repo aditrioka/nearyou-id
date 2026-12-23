@@ -13,9 +13,7 @@
    from the meta tag). #}
 {% import "icons.peb" %}
 <div id="subscription-grace-table">
-{% if message is not null %}
-    <p class="outcome-message">{{ message }}</p>
-{% endif %}
+{% include "outcome-message.peb" %}
 {% if quotaCap is not null %}
     <p class="quota">{{ icon("speed") }}Expedite actions this hour: <b>{{ quotaUsed }}/{{ quotaCap }}</b></p>
 {% endif %}

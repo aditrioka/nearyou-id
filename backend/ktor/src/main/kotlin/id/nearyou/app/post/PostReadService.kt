@@ -54,6 +54,7 @@ class PostReadService(
             authorUserId = row.authorUserId.toString(),
             authorUsername = row.authorUsername,
             authorDisplayName = row.authorDisplayName,
+            authorIsPremium = row.authorIsPremium,
             content = row.content,
             cityName = row.cityName.orEmpty(),
             createdAt = row.createdAt.toString(),

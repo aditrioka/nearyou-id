@@ -88,6 +88,19 @@ class SinglePostApiClientTest {
         }
 
     @Test
+    fun `fetchFullPost reads authorIsPremium and defaults to false`() =
+        runTest {
+            suspend fun flag(extra: String): Boolean {
+                val body = MIXED_CASE_BODY.dropLast(1) + extra + "}"
+                val api = SinglePostApiClient(client { respond(body, HttpStatusCode.OK, JSON_HEADERS) })
+                return (api.fetchFullPost("p1") as SinglePostFullResult.Success).post.authorIsPremium
+            }
+            assertEquals(true, flag(""","authorIsPremium":true"""))
+            assertEquals(false, flag(""","authorIsPremium":false"""))
+            assertEquals(false, flag(""))
+        }
+
+    @Test
     fun `fetchFullPost does NOT bind the snake fields from all-camelCase keys - regression guard`() =
         runTest {
             val api = SinglePostApiClient(client { respond(ALL_CAMEL_CASE_BODY, HttpStatusCode.OK, JSON_HEADERS) })

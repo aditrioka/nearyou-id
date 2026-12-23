@@ -40,6 +40,7 @@ private fun GuestPostDto.toCardModel() =
         id = id,
         authorUsername = authorUsername,
         authorDisplayName = authorDisplayName,
+        authorIsPremium = authorIsPremium,
         content = content,
         cityName = cityName,
         distanceM = null,

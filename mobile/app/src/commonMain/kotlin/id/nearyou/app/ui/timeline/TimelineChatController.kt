@@ -9,11 +9,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** The thread a card's send action resolved (`mobile-post-card-send-message`): the conversation to open and
- *  the post it carries as the pending embed. The host turns it into a `ChatThreadRoute`. */
+/** The thread a card's send action resolved (`mobile-post-card-send-message`): the conversation to open, the
+ *  post it carries as the pending embed, and whether its author shows the Premium badge. The host turns it into
+ *  a `ChatThreadRoute`. */
 data class PostChatTarget(
     val conversationId: String,
     val embed: PendingPostEmbed,
+    val authorIsPremium: Boolean,
 )
 
 /** The one-shot result message of a card's send action (rendered as a snackbar by `TimelineActionsOverlay`). */
@@ -79,15 +81,17 @@ class TimelineChatController(
     fun actionFor(
         authorUserId: String,
         embed: PendingPostEmbed,
+        authorIsPremium: Boolean,
     ): (() -> Unit)? {
         val chat = chatFlow ?: return null
-        return { open(chat, authorUserId, embed) }
+        return { open(chat, authorUserId, embed, authorIsPremium) }
     }
 
     private fun open(
         chat: ChatFlow,
         authorUserId: String,
         embed: PendingPostEmbed,
+        authorIsPremium: Boolean,
     ) {
         if (inFlight) return
         inFlight = true
@@ -95,7 +99,7 @@ class TimelineChatController(
             try {
                 val outcome = chat.createOrReturn(authorUserId)
                 if (outcome is CreateConversationOutcome.Ready) {
-                    _openChat.value = PostChatTarget(outcome.conversationId, embed)
+                    _openChat.value = PostChatTarget(outcome.conversationId, embed, authorIsPremium)
                 } else {
                     _chatMessage.value = timelineChatMessage(outcome)
                 }

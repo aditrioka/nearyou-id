@@ -123,7 +123,7 @@ class NotificationsRepositoryTest {
             val body =
                 """{"id":"$POST_ID","authorUsername":"budi","authorDisplayName":"Budi","content":"halo dunia",""" +
                     """"createdAt":"2026-05-31T10:00:00Z","city_name":"Jakarta","liked_by_viewer":true,"reply_count":5,""" +
-                    """"imageUrl":null}"""
+                    """"imageUrl":null,"authorIsPremium":true}"""
             val repo =
                 repository { request ->
                     paths += request.url.encodedPath
@@ -141,6 +141,7 @@ class NotificationsRepositoryTest {
                     likedByViewer = true,
                     replyCount = 5,
                     imageUrl = null,
+                    authorIsPremium = true,
                 ),
                 repo.resolveReplyParent(REPLY_ID),
             )

@@ -575,18 +575,18 @@ internal fun PostDetailTarget.toRoute(focusReplyComposer: Boolean = false): Post
         focusReplyComposer = focusReplyComposer,
         imageUrl = imageUrl,
         focusReplyId = focusReplyId,
+        authorIsPremium = authorIsPremium,
     )
 
 /**
  * The ONE [PostChatTarget] → [ChatThreadRoute] mapping (mobile-post-card-send-message): the partner IS the post's author,
- * so the top-bar identity comes from the embed snapshot. `partnerIsPremium` is false — the timeline DTOs carry no
- * Premium flag (an accepted cosmetic gap: the header badge is absent on this entry only).
+ * so the top-bar identity comes from the embed snapshot and the badge from the card's author.
  */
 internal fun PostChatTarget.toRoute(): ChatThreadRoute =
     ChatThreadRoute(
         conversationId = conversationId,
         partnerUsername = embed.snapshot.authorUsername,
         partnerDisplayName = embed.snapshot.authorDisplayName,
-        partnerIsPremium = false,
+        partnerIsPremium = authorIsPremium,
         pendingEmbed = embed,
     )

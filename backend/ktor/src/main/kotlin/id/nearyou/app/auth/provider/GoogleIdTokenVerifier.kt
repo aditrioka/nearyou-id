@@ -16,8 +16,8 @@ class GoogleIdTokenVerifier(
         val kid =
             try {
                 JWT.decode(idToken).keyId
-            } catch (ex: Exception) {
-                throw InvalidIdTokenException("malformed id_token: ${ex.message}")
+            } catch (_: Exception) {
+                throw InvalidIdTokenException("malformed id_token")
             } ?: throw InvalidIdTokenException("id_token missing kid header")
         val key = jwksCache.keyFor(kid) ?: throw InvalidIdTokenException("unknown kid: $kid")
         return verifyRs256(idToken, expectedIssuers, allowedAudiences, key, clock)

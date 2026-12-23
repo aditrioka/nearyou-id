@@ -37,6 +37,8 @@ kotlin {
         commonTest.dependencies {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)
+            // supabase-kt builds an HTTP client even when the test replaces its websocket.
+            implementation(libs.ktor.kmp.clientMock)
         }
     }
 }

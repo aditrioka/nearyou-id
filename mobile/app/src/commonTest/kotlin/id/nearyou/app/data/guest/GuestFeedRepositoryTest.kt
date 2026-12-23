@@ -82,6 +82,18 @@ class GuestFeedRepositoryTest {
         }
 
     @Test
+    fun `authorIsPremium decodes and is false when absent`() =
+        runTest {
+            suspend fun flag(extra: String): Boolean {
+                feed = { json(FEED_BODY.replace(""""reply_count":2}""", """"reply_count":2$extra}""")) }
+                return assertIs<GuestFeedOutcome.Loaded>(repository(InMemoryGuestTokenStore("kept")).load()).posts.single().authorIsPremium
+            }
+            assertEquals(true, flag(""","authorIsPremium":true"""))
+            assertEquals(false, flag(""","authorIsPremium":false"""))
+            assertEquals(false, flag(""))
+        }
+
+    @Test
     fun `a stored token skips issuance`() =
         runTest {
             assertIs<GuestFeedOutcome.Loaded>(repository(InMemoryGuestTokenStore("kept")).load())

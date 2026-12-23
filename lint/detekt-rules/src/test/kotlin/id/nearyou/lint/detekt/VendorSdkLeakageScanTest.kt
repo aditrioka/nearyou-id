@@ -64,7 +64,7 @@ class VendorSdkLeakageScanTest : StringSpec({
             listOf(
                 // Supabase server-side SDKs — `:infra:supabase` is the canonical home.
                 "io.supabase.",
-                "io.github.jan-tennert.supabase.",
+                "io.github.jan.supabase.",
                 // Lettuce — `:infra:redis` is the canonical home.
                 "io.lettuce.",
                 // Firebase Admin SDK — `:infra:fcm` is the canonical home.
@@ -101,6 +101,17 @@ class VendorSdkLeakageScanTest : StringSpec({
             )
         }
         violations shouldBe emptyList()
+    }
+
+    "no supabase-kt imports in :mobile:app — reach Realtime only via :infra:supabase-realtime" {
+        // mobile-chat § "Realtime subscribe is token-authed …" (invariant #16): the app depends on the vendor-free
+        // `ChatRealtimeSubscriber` interface; the supabase-kt import is fenced + `implementation`-scoped.
+        val prefixes = listOf("io.github.jan.supabase.")
+        // The scan finds the one production file that may import it, so finding nothing in the app means something.
+        scanImports(listOf(File(repoRoot, "infra/supabase-realtime/src/commonMain")), prefixes)
+            .map { it.substringBefore(":").substringAfterLast("/") }
+            .distinct() shouldBe listOf("SupabaseChatRealtimeSubscriber.kt")
+        scanImports(listOf(File(repoRoot, "mobile/app/src")), prefixes) shouldBe emptyList()
     }
 
     "no RevenueCat SDK imports in :mobile:app — reach RevenueCat only via :infra:revenuecat" {

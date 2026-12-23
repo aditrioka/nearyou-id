@@ -1,0 +1,7 @@
+{# The one outcome message line of the panel (admin-panel-scaffold "Outcome messages
+   show a refusal in the neutral style"). The words decide the style, so a text that
+   says nothing changed is never green. A surface whose messages are always refusals
+   passes `refused`. Success texts must not contain these phrases. #}
+{% if message is not null %}
+    <p class="outcome-message{% if refused or message contains 'No change' or message contains 'Nothing was' or message contains 'failed' %} muted{% endif %}" role="status">{{ message }}</p>
+{% endif %}

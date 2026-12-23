@@ -27,6 +27,8 @@ data class SinglePostRow(
     // the own-content self arm, whose row is always the viewer's own (shadow-ban-feed-self-visibility).
     val authorUsername: String,
     val authorDisplayName: String,
+    // Whether the author shows the Premium badge ([premiumBadgeSql]); no default, so the mapper cannot forget it.
+    val authorIsPremium: Boolean,
     val content: String,
     val cityName: String?,
     val createdAt: Instant,

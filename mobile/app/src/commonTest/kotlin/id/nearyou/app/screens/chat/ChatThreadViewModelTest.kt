@@ -345,6 +345,23 @@ class ChatThreadViewModelTest {
             }
         }
 
+    // chat-realtime-join-recovery: the subscriber ends its flow when a join fails, and the next one is live.
+    @Test
+    fun aFailedSubscriptionRecoversByItself() =
+        test {
+            val sub = FakeChatRealtimeSubscriber().apply { failNextSubscribe = true }
+            val viewModel = vm(FakeChatFlow(), sub)
+            testScheduler.runCurrent()
+            assertFalse(sub.active)
+
+            advanceTimeBy(3_001L)
+            assertEquals(2, sub.subscribeCount, "one new subscription after the pause, without a reopen or a tap")
+            sub.emit(inbound(MSG_ID))
+            testScheduler.runCurrent()
+            assertEquals(listOf(MSG_ID), viewModel.rows.value.map { it.id })
+            viewModel.tearDown()
+        }
+
     @Test
     fun blockedSendSurfacesBlockedOutcomeAndDropsOptimisticRow() =
         test {
@@ -776,6 +793,24 @@ class ChatThreadViewModelTest {
             assertEquals(listOf("m0", m2), viewModel.rows.value.map { it.id }, "the message lost in the drop is shown")
             assertEquals(2, flow.markReadConversationIds.size, "that load marks read: the thread is shown")
             assertEquals(1, sub.subscribeCount, "the subscription carries on; no resubscribe")
+            viewModel.tearDown()
+        }
+
+    // chat-realtime-join-recovery: a thread opened offline has no first page yet when its subscription reports the late join.
+    @Test
+    fun aThreadOpenedOfflineLoadsWhenItsSubscriptionJoins() =
+        test {
+            val sub = FakeChatRealtimeSubscriber()
+            val flow = FakeChatFlow(listOf(ChatThreadOutcome.NetworkError, ChatThreadOutcome.Loaded(listOf(dto("m0")), null)))
+            val viewModel = vm(flow, sub)
+            advanceUntilIdle()
+            assertEquals(ChatThreadOutcome.NetworkError, viewModel.historyOutcome.value)
+
+            sub.emit(ChatRealtimeRejoined)
+            advanceUntilIdle()
+            assertTrue(viewModel.historyOutcome.value is ChatThreadOutcome.Loaded)
+            assertEquals(listOf("m0"), viewModel.rows.value.map { it.id })
+            assertEquals(1, sub.subscribeCount)
             viewModel.tearDown()
         }
 

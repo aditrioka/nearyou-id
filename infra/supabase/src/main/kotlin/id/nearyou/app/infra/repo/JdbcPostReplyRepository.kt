@@ -37,7 +37,7 @@ class JdbcPostReplyRepository(
     @AllowContentWriteWithoutModeration("service_layer_moderated")
     @AllowMissingBlockJoin(
         "self-identity projection of the just-inserted own reply (mobile-block-from-content D7): " +
-            "the JOIN users reads only the CALLER's own username/display_name for the 201 body — " +
+            "the JOIN users reads only the CALLER's own username/display_name/badge for the 201 body — " +
             "no cross-user surface, nothing to block-exclude",
     )
     override fun insert(
@@ -92,6 +92,7 @@ class JdbcPostReplyRepository(
                            pr.author_id,
                            au.username AS author_username,
                            au.display_name AS author_display_name,
+                           ${premiumBadgeSql("au")} AS author_is_premium,
                            pr.content,
                            pr.is_auto_hidden,
                            pr.created_at,
@@ -195,7 +196,7 @@ class JdbcPostReplyRepository(
     @AllowContentWriteWithoutModeration("service_layer_moderated")
     @AllowMissingBlockJoin(
         "self-identity projection of the just-inserted own reply (mobile-block-from-content D7): " +
-            "the JOIN users reads only the CALLER's own username/display_name for the 201 body — " +
+            "the JOIN users reads only the CALLER's own username/display_name/badge for the 201 body — " +
             "no cross-user surface, nothing to block-exclude",
     )
     override fun insertInTx(
@@ -241,6 +242,7 @@ class JdbcPostReplyRepository(
             authorId = getObject("author_id", UUID::class.java),
             authorUsername = getString("author_username"),
             authorDisplayName = getString("author_display_name"),
+            authorIsPremium = getBoolean("author_is_premium"),
             content = getString("content"),
             isAutoHidden = getBoolean("is_auto_hidden"),
             createdAt = getTimestamp("created_at").toInstant(),
@@ -258,6 +260,7 @@ class JdbcPostReplyRepository(
             authorId = getObject("author_id", UUID::class.java),
             authorUsername = getString("author_username"),
             authorDisplayName = getString("author_display_name"),
+            authorIsPremium = getBoolean("author_is_premium"),
             content = getString("content"),
             isAutoHidden = getBoolean("is_auto_hidden"),
             createdAt = getTimestamp("created_at").toInstant(),
@@ -271,17 +274,18 @@ class JdbcPostReplyRepository(
         // self, so a shadow-banned caller still gets their own identity.
         @AllowMissingBlockJoin(
             "self-identity projection of the just-inserted own reply (mobile-block-from-content D7): " +
-                "the JOIN users reads only the CALLER's own username/display_name for the 201 body — " +
+                "the JOIN users reads only the CALLER's own username/display_name/badge for the 201 body — " +
                 "no cross-user surface, nothing to block-exclude",
         )
-        const val INSERT_RETURNING_WITH_IDENTITY: String =
+        val INSERT_RETURNING_WITH_IDENTITY: String =
             """
             WITH ins AS (
                 INSERT INTO post_replies (post_id, author_id, content)
                 VALUES (?, ?, ?)
                 RETURNING id, post_id, author_id, content, is_auto_hidden, created_at, updated_at, deleted_at
             )
-            SELECT ins.*, u.username AS author_username, u.display_name AS author_display_name
+            SELECT ins.*, u.username AS author_username, u.display_name AS author_display_name,
+                   ${premiumBadgeSql("u")} AS author_is_premium
               FROM ins
               JOIN users u ON u.id = ins.author_id
             """

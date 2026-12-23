@@ -29,6 +29,8 @@ data class SearchResultDto(
     @SerialName("author_id") val authorId: String,
     @SerialName("author_username") val authorUsername: String,
     @SerialName("author_display_name") val authorDisplayName: String,
+    // content-author-premium: whether the author shows the Premium badge.
+    @SerialName("author_is_premium") val authorIsPremium: Boolean = false,
     val content: String,
     @SerialName("created_at") val createdAt: String,
     val rank: Float,

@@ -3,8 +3,10 @@ package id.nearyou.app.screens.timeline
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -831,6 +833,36 @@ class GlobalTimelineScreenTest {
                 )
             cardWithLabel("EDITED_GLOBAL").assertExists()
             cardWithLabel("PLAIN_GLOBAL").assertDoesNotExist()
+        }
+    }
+
+    // content-author-premium-badge: only the Premium author's card has the badge, and its tap carries the flag on.
+    @Test
+    fun premiumAuthorsCard_hasTheBadge_andTheTapCarriesTheFlag() {
+        installKoin(
+            GlobalTimelineOutcome.Loaded(
+                listOf(
+                    fakeGlobalPost(id = "premium", content = "PREMIUM_GLOBAL", authorIsPremium = true),
+                    fakeGlobalPost(id = "free", content = "FREE_GLOBAL"),
+                ),
+                null,
+                null,
+            ),
+        )
+        val tapped = mutableListOf<GlobalTimelinePost>()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { GlobalTimelineScreen(onOpenPost = { tapped += it }) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("FREE_GLOBAL").fetchSemanticsNodes().isNotEmpty() }
+            onAllNodesWithContentDescription("Akun Premium", useUnmergedTree = true).assertCountEquals(1)
+            onNode(
+                hasTestTag(GLOBAL_POST_CARD_TAG) and hasAnyDescendant(hasText("PREMIUM_GLOBAL")) and
+                    hasAnyDescendant(hasContentDescription("Akun Premium")),
+                useUnmergedTree = true,
+            ).assertExists()
+            onNodeWithText("PREMIUM_GLOBAL").performClick()
+            onNodeWithText("FREE_GLOBAL").performClick()
+            waitForIdle()
+            assertEquals(listOf(true, false), tapped.map { it.authorIsPremium })
         }
     }
 }

@@ -155,6 +155,17 @@ class NavKeySerializationTest {
         assertEquals("p1", decoded.postId)
     }
 
+    /** content-author-premium-badge — the author's badge flag survives the round trip, and a back stack saved
+     *  before the field existed restores without a badge. */
+    @Test
+    fun postDetailRoute_authorIsPremium_roundTrips_andDefaultsToFalse() {
+        val premium = samplePostDetailRoute(distanceM = null).copy(authorIsPremium = true)
+        val encoded = json.encodeToString(navKeySerializer, premium)
+        assertEquals(premium, json.decodeFromString(navKeySerializer, encoded))
+        val withoutFlag = encoded.replace(""","authorIsPremium":true""", "")
+        assertEquals(false, (json.decodeFromString(navKeySerializer, withoutFlag) as PostDetailRoute).authorIsPremium)
+    }
+
     /** mobile-post-detail § "A payload predating focusReplyComposer still decodes" — a back stack
      *  serialized BEFORE mobile-inline-post-actions lacks the field; the default (false) keeps
      *  process-death restore decoding instead of throwing, and a whole-card open stays autofocus-free. */

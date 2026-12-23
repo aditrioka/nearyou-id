@@ -62,6 +62,7 @@ fun fakeGlobalPost(
     likedByViewer: Boolean = false,
     replyCount: Int = 2,
     editedAt: String? = null,
+    authorIsPremium: Boolean = false,
 ): GlobalPostDto =
     GlobalPostDto(
         id = id,
@@ -74,4 +75,5 @@ fun fakeGlobalPost(
         likedByViewer = likedByViewer,
         replyCount = replyCount,
         editedAt = editedAt,
+        authorIsPremium = authorIsPremium,
     )

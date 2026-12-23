@@ -18,9 +18,12 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -146,6 +149,22 @@ class GuestHomeScreenTest {
             setContent { KoinContext { TestNavHost(GuestHomeRoute, onBackStack = { liveBackStack = it }) } }
             waitForIdle()
             block()
+        }
+    }
+
+    // content-author-premium-badge
+    @Test
+    fun premiumAuthorsCard_hasTheBadge() {
+        flow.outcome =
+            GuestFeedOutcome.Loaded(listOf(fakeGuestPost("p1", "PREMIUM_POST", authorIsPremium = true), fakeGuestPost("p2", "FREE_POST")))
+        onGuestHome {
+            onNodeWithText("FREE_POST").assertExists()
+            onAllNodesWithContentDescription("Akun Premium", useUnmergedTree = true).assertCountEquals(1)
+            onNode(
+                hasTestTag(GUEST_POST_CARD_TAG) and hasAnyDescendant(hasText("PREMIUM_POST")) and
+                    hasAnyDescendant(hasContentDescription("Akun Premium")),
+                useUnmergedTree = true,
+            ).assertExists()
         }
     }
 
