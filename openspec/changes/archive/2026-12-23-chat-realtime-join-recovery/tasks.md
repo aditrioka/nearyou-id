@@ -32,4 +32,4 @@
 - [x] 4.4 Android on an emulator, old and new build, against a local backend and a scripted realtime server: a failed token on a rejoin, a refused first join, a closed channel and a thread opened without a network (its log line included). The app stays open, and a live message arrives after recovery without any tap. Images are kept outside the repository
 - [x] 4.5 The same cases on the iOS simulator, and a first launch of the old and new app that shows no URL cache file with the new one
 - [x] 4.6 Review of the implementation with four lenses, two at a time: the change handles the realtime token and its logging
-- [ ] 4.7 Archive, with the spec synced
+- [x] 4.7 Archive, with the spec synced
