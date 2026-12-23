@@ -13,6 +13,8 @@ import id.nearyou.app.common.installAppStatusPages
 import id.nearyou.app.core.domain.ratelimit.InMemoryRateLimiter
 import id.nearyou.app.core.domain.ratelimit.RateLimiter
 import id.nearyou.app.guard.ContentLengthGuard
+import id.nearyou.app.infra.db.DataSourceFactory
+import id.nearyou.app.infra.db.DbConfig
 import id.nearyou.app.infra.repo.JdbcModerationQueueRepository
 import id.nearyou.app.infra.repo.JdbcPostRepository
 import id.nearyou.app.infra.repo.JdbcUserRepository
@@ -57,6 +59,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+import javax.sql.DataSource
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.toKotlinUuid
 
@@ -75,8 +78,9 @@ class PostPlacePositionTest : StringSpec({
     fun serviceWith(
         repo: PostRepository = posts,
         limiter: RateLimiter = InMemoryRateLimiter(),
+        source: DataSource = dataSource,
     ) = CreatePostService(
-        dataSource = dataSource,
+        dataSource = source,
         posts = repo,
         contentGuard = ContentLengthGuard(mapOf("post.content" to 280)),
         textModerator = TextModerator(AllowAll),
@@ -200,6 +204,31 @@ class PostPlacePositionTest : StringSpec({
         val rows = stored(author)
         rows.map { it.shown } shouldBe listOf(first.shown, first.shown)
         rows.last().meters shouldBeLessThanOrEqual 750.0
+    }
+
+    "a known place keeps its exact shown position when the session rounds doubles to 15 digits" {
+        // The pool of the deployed server, with its one session set as the staging database is configured.
+        val pooled = DataSourceFactory.create(DbConfig(TestDb.url, TestDb.user, TestDb.password, maxPoolSize = 1))
+        (pooled as AutoCloseable).use {
+            pooled.connection.use { conn ->
+                conn.createStatement().use { it.execute("SET extra_float_digits = 0") }
+            }
+            val author = author()
+            repeat(3) { serviceWith(source = pooled).post(author) }
+            // Still the same session: the exact sum is 0.30000000000000004.
+            pooled.connection.use { conn ->
+                conn.createStatement().use { st ->
+                    st.executeQuery("SELECT 0.1::float8 + 0.2::float8").use { rs ->
+                        rs.next()
+                        rs.getDouble(1) shouldBe 0.3
+                    }
+                }
+            }
+
+            val rows = stored(author)
+            rows shouldHaveSize 3
+            rows.map { it.shown }.distinct() shouldHaveSize 1
+        }
     }
 
     "a post 1,300 m away gets a shift of its own" {

@@ -9,11 +9,12 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 /**
- * Deterministic coordinate jitter per `docs/05-Implementation.md § Coordinate Fuzzing`.
+ * Deterministic coordinate jitter per `docs/05-Implementation.md` § Jitter Generation.
  *
  * Given a stable `postId` + server-only `secret`, derives an `(bearing, distance)` pair
- * from `HMAC-SHA256(secret, postId.bytes)` and returns the forward-geodesic offset of
- * the actual point on the WGS84 spheroid. Output distance is always in `[50, 500]` m.
+ * from `HMAC-SHA256(secret, postId.bytes)` and returns the point at that bearing and distance
+ * from the actual one, on a sphere with the mean Earth radius. The distance on that sphere is
+ * always in `[50, 500)` m; PostGIS measures on the WGS84 spheroid and can differ slightly.
  *
  * Non-reversibility rests on HMAC-SHA256 preimage resistance: without the secret, recovery
  * of `actual` from `(display, postId)` is infeasible.
@@ -42,9 +43,9 @@ object JitterEngine {
     }
 
     /**
-     * WGS84 great-circle forward problem on a spherical approximation (EARTH_RADIUS_M).
-     * Precision loss vs full-spheroid is < 0.3% at 500 m scale — well within the docs/08
-     * "~500 m acceptable precision loss" decision.
+     * Great-circle forward problem on a sphere (EARTH_RADIUS_M). Near the equator a distance
+     * measured on the WGS84 spheroid differs by up to 0.6%, at most 3 m: small next to the
+     * shift itself, which docs/08 accepts.
      */
     private fun greatCircleOffset(
         origin: LatLng,
