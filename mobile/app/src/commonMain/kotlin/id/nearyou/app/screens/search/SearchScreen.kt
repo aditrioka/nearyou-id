@@ -209,9 +209,10 @@ private fun UsernameSuggestions(
     modifier: Modifier = Modifier,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    Column(modifier = modifier.fillMaxWidth().animateContentSize()) {
+    Box(modifier = modifier.fillMaxWidth().animateContentSize()) {
         if (suggestions.isNotEmpty()) {
-            Column(modifier = Modifier.testTag(SEARCH_SUGGESTIONS_TAG).verticalScroll(rememberScrollState())) {
+            val scroll = rememberScrollState()
+            Column(modifier = Modifier.testTag(SEARCH_SUGGESTIONS_TAG).verticalScroll(scroll)) {
                 Text(
                     text = stringResource(Res.string.search_suggestions_header),
                     style = MaterialTheme.typography.rowSmall,
@@ -233,6 +234,10 @@ private fun UsernameSuggestions(
                         )
                     }
                 }
+            }
+            // A row that is cut at the limit does not show its own line.
+            if (scroll.canScrollForward) {
+                HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = MaterialTheme.colorScheme.surfaceContainerHighest)
             }
         }
     }
