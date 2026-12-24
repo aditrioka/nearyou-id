@@ -82,7 +82,7 @@ The phone can fail to give a fresh position while the permission is on. That is 
 
 ### Notification Permission (Android 13+, iOS All Versions)
 
-POST_NOTIFICATIONS + UNNotification authorization runtime permission is requested at the first chat message sent/received, not at onboarding — contextual, higher conversion. In the app that is the first successful send, or the first time an open thread holds a stored message (received, a shared post, or an earlier one of your own; an unsent bubble does not count), once per install (`chat-thread-header-menu`).
+POST_NOTIFICATIONS + UNNotification authorization runtime permission is requested at the first chat message sent/received, not at onboarding — contextual, higher conversion. In the app that is the first successful send, or the first time an open thread holds a stored message (received, a shared post, or an earlier one of your own; an unsent bubble does not count), once per install (`chat-thread-header-menu`). Android shows a short in-app question first. iOS goes straight to the system prompt: it offers the switch in Settings only after the system has asked once.
 
 **FCM token registration**: after grant the client sends the token via `POST /api/v1/user/fcm-token`; re-register on first open after install, token refresh (SDK callback), device switch / reinstall, manual logout + re-login.
 

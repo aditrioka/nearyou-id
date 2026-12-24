@@ -35,11 +35,11 @@ The six screens switch to `Res.string.loading`. The search results keep `timelin
 
 Title and action sit at the two ends of one line, as now, and the action drops to a second line when the two do not fit. The title takes the shared-size call with itself as the only label, so it shrinks only when it alone is wider than the screen.
 
-### D5: The section area takes sideways drags
+### D5: The section area takes the lift, not the drag
 
-One `draggable(Orientation.Horizontal)` that does nothing sits on the shell's section area. Once a sideways drag passes the touch slop it is consumed, and the row under the finger drops its tap. It covers Notifikasi, Pesan and Profil at once. Children see the drag first, so the feed pager and vertical scrolling keep working.
+`Modifier.sidewaysSwipeIsNoTap()` sits on the shell's section area. When a finger moved sideways past the touch slop and no list, pager or slider used the movement, the lift is consumed before the row sees it, and the row drops its tap. It covers Notifikasi, Pesan and Profil at once.
 
-*Alternatives*: a filter in every row (each new row would need it); the same modifier at the app root (it would compete with the iPhone edge swipe that closes a pushed screen).
+*Alternatives*: a `draggable(Orientation.Horizontal)` that does nothing. This was the first version. It took the whole gesture as soon as it started more sideways than vertical, so a thumb moving in an arc no longer scrolled the list (found on the simulator). A filter in every row: each new row would need it. The same modifier at the app root: it would compete with the iPhone edge swipe that closes a pushed screen.
 
 ### D6: iOS reads the permission, the thread asks for it
 
@@ -47,6 +47,8 @@ One `draggable(Orientation.Horizontal)` that does nothing sits on the shell's se
 - The chat thread owns the prompt already. When the user allows it, the thread calls `FcmTokenRegistrar.registerCurrentToken()`. The push layer stays free of prompts and the chat ViewModel stays free of push.
 - Permission can also appear in the system Settings while the app is in the background. The shell therefore asks for the token on `ON_RESUME`, but only while the last answer was `NoTokenAvailable`. A registered device sends no extra request.
 - A user who already answered the prompt at sign-in keeps that answer; nothing asks twice.
+- On iOS the thread goes straight to the system prompt, without the in-app rationale. Checked on the simulator (iOS app page in Settings, fresh install, nothing requested): there is no Notifications row until the app has asked. A user who pressed "Tutup" on the rationale would use up the one-shot and could never switch notifications on. Android keeps the rationale, because its system settings always offer the switch. The difference is one property on the existing seam, `NotificationPermissionController.asksWithoutRationale`.
+- iOS does not claim the persisted one-shot. The system status already works as one, and a prompt that was cut off (the app was closed under it) can then come back.
 
 *Alternative*: keep the prompt in the provider and call the provider later. Then any future caller of `currentToken()` prompts again.
 

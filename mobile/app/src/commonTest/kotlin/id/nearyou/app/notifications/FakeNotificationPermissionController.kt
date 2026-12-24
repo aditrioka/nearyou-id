@@ -4,6 +4,7 @@ package id.nearyou.app.notifications
 class FakeNotificationPermissionController(
     var status: NotificationPermissionStatus = NotificationPermissionStatus.GRANTED,
     private val requestResult: NotificationPermissionStatus = NotificationPermissionStatus.GRANTED,
+    override val asksWithoutRationale: Boolean = false,
 ) : NotificationPermissionController {
     var requestCount: Int = 0
         private set

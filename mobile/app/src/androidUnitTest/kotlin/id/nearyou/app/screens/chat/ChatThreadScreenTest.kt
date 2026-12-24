@@ -217,6 +217,7 @@ class ChatThreadScreenTest {
         notificationStatus: NotificationPermissionStatus = NotificationPermissionStatus.GRANTED,
         permissionAnswer: NotificationPermissionStatus = NotificationPermissionStatus.GRANTED,
         rationaleAlreadyShown: Boolean = false,
+        asksWithoutRationale: Boolean = false,
         postEdits: FakePostEditFlow = FakePostEditFlow(),
         // chat-thread-header-menu: the header's partner reads (one per call, the last repeats) and the menu's block.
         partnerOutcomes: List<ThreadPartnerOutcome> = listOf(ThreadPartnerOutcome.Unavailable),
@@ -229,7 +230,7 @@ class ChatThreadScreenTest {
         blockSubmitter = FakeBlockSubmitter(blockOutcome)
         realtime = FakeChatRealtimeSubscriber()
         reportSubmitter = FakeReportSubmitter(reportOutcome)
-        notificationController = FakeNotificationPermissionController(notificationStatus, permissionAnswer)
+        notificationController = FakeNotificationPermissionController(notificationStatus, permissionAnswer, asksWithoutRationale)
         pushTokens = FakeFcmTokenProvider(token = null)
         promptOneShot = FakeNotificationPromptOneShot(claimed = rationaleAlreadyShown)
         startKoin {
@@ -489,6 +490,30 @@ class ChatThreadScreenTest {
                 onNodeWithText(RATIONALE_CONFIRM).performClick()
                 waitUntil(timeoutMillis = 5_000) { notificationController.requestCount == 1 }
                 waitForIdle()
+                assertEquals(registrations, pushTokens.currentTokenCalls, "$answer")
+            }
+        }
+    }
+
+    // iOS: the first message goes straight to the OS prompt. A closed rationale would leave no switch in Settings.
+    @Test
+    fun firstSend_whereTheRationaleIsSkipped_asksTheSystemOnce_andRegistersWhenAllowed() {
+        listOf(NotificationPermissionStatus.GRANTED to 1, NotificationPermissionStatus.DENIED to 0).forEach { (answer, registrations) ->
+            installKoin(
+                notificationStatus = NotificationPermissionStatus.NOT_DETERMINED,
+                permissionAnswer = answer,
+                asksWithoutRationale = true,
+            )
+            runComposeUiTest {
+                setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}) } } }
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CHAT_THREAD_INPUT_TAG).fetchSemanticsNodes().isNotEmpty() }
+                assertEquals(0, notificationController.requestCount, "nothing before the first message")
+                onNodeWithTag(CHAT_THREAD_INPUT_TAG).performTextInput("satu")
+                onNodeWithTag(CHAT_THREAD_SEND_TAG).performClick()
+                waitUntil(timeoutMillis = 5_000) { notificationController.requestCount > 0 }
+                waitForIdle()
+                assertEquals(1, notificationController.requestCount, "the send and the stored message ask once together")
+                onNodeWithText(RATIONALE).assertDoesNotExist()
                 assertEquals(registrations, pushTokens.currentTokenCalls, "$answer")
             }
         }

@@ -22,6 +22,13 @@ enum class NotificationPermissionStatus {
  * (no runtime notification permission) the actual reports [NotificationPermissionStatus.GRANTED].
  */
 interface NotificationPermissionController {
+    /**
+     * True where the OS prompt comes straight away, without the in-app rationale before it. iOS lists the app under
+     * Settings > Notifications only after the OS prompt was shown, so a user who closed the rationale could never
+     * switch notifications on. Android always has that switch.
+     */
+    val asksWithoutRationale: Boolean get() = false
+
     /** The current OS notification-permission status. Cheap and side-effect-free (shows no prompt). */
     suspend fun status(): NotificationPermissionStatus
 

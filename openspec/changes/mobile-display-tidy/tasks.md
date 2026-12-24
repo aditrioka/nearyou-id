@@ -14,7 +14,8 @@
 ## 3. Sideways swipe (spec `mobile-home-tab-host`, design D5)
 
 - [x] 3.1 `AppShellScreenTest`: a sideways swipe on a Notifikasi row opens nothing, a tap still does (fails first); the feed pager still swipes.
-- [x] 3.2 `AppShellScreen`: the section area takes sideways drags.
+- [x] 3.2 `AppShellScreen`: a sideways swipe on the section area is no tap (`Modifier.sidewaysSwipeIsNoTap`).
+- [x] 3.3 Found on the simulator: the first version stopped slanted scrolling. `AppShellScreenTest`: an arc that starts sideways scrolls the list and opens nothing (fails on the first version).
 
 ## 4. iPhone permission (specs `mobile-fcm-token-registration`, `mobile-chat`, design D6)
 
@@ -23,6 +24,7 @@
 - [x] 4.3 `ChatThreadScreenTest`: allowing registers the token, refusing does not (fails first); `ChatThreadScreen`.
 - [x] 4.4 `AppShellScreenTest`: a resume asks again after `NoTokenAvailable`, and not after `Registered` (fails first); `AppShellScreen`.
 - [x] 4.5 `docs/03` § Notification Permission.
+- [x] 4.6 From the hub's review: iOS skips the rationale, so "Tutup" cannot leave the user without a switch. Checked first on the simulator (no Notifications row before the app asks). `ChatThreadScreenTest` (fails first), an `iosTest` for the iOS value; `NotificationPermissionController.asksWithoutRationale`, `ChatThreadScreen`.
 
 ## 5. Texts
 
@@ -32,6 +34,6 @@
 
 - [ ] 6.1 `ktlintCheck detekt :lint:detekt-rules:test`, `:mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest :mobile:app:testStagingDebugUnitTest`.
 - [ ] 6.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
-- [ ] 6.3 Android emulator on a local backend with synthetic users: the loading texts, the profile header, the member list and Notifikasi at normal and largest text size on 320 dp, a sideways swipe on a row, the permission prompt in a thread.
+- [ ] 6.3 Android emulator on a local backend with synthetic users: the loading texts, the profile header, the member list and Notifikasi at normal and largest text size on 320 dp, a sideways swipe on a row, slanted scrolling in Notifikasi, Pesan and Profil, the permission prompt in a thread.
 - [ ] 6.4 iPhone simulator: the same, and on a fresh install no prompt at sign-in, the prompt at the first chat message, no crash after allowing.
 - [ ] 6.5 Before and after pictures (session-only, never committed); one general review pass; `openspec validate --strict`; archive with the TBD-Purpose grep empty.

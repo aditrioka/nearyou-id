@@ -15,6 +15,12 @@ A sideways drag on the content of a section SHALL NOT count as a tap on the item
 - **WHEN** the user taps the same row
 - **THEN** its target opens
 
+#### Scenario: A slanted thumb movement still scrolls
+
+- **GIVEN** a section with a list longer than the screen
+- **WHEN** the user moves the finger in an arc that starts more sideways than vertical and then goes up
+- **THEN** the list scrolls AND nothing opens
+
 #### Scenario: The feed tabs still swipe
 
 - **WHEN** the user swipes sideways on the Sekitar feed

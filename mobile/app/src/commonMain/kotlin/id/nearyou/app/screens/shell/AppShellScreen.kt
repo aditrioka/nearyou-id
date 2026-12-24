@@ -1,9 +1,6 @@
 package id.nearyou.app.screens.shell
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
@@ -67,6 +64,7 @@ import id.nearyou.app.screens.profile.ProfileScreen
 import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.ui.components.LocalOpenSectionTaps
 import id.nearyou.app.ui.components.rememberSharedLabelSize
+import id.nearyou.app.ui.components.sidewaysSwipeIsNoTap
 import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.app_name
@@ -253,9 +251,7 @@ fun AppShellScreen(
     ) { padding ->
         // The shell Scaffold applied the system-bar insets once (via `padding`); consume them so the
         // section/feed/timeline content below does NOT re-apply them (design D1 — the nested-Scaffold fix).
-        // The sideways drags that no section handles end here, so a swipe never counts as a tap on a row.
-        val takeSidewaysDrags = Modifier.draggable(rememberDraggableState {}, Orientation.Horizontal)
-        Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).then(takeSidewaysDrags)) {
+        Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).sidewaysSwipeIsNoTap()) {
             CompositionLocalProvider(LocalOpenSectionTaps provides openSectionTaps) {
                 sectionStates.SaveableStateProvider(selectedSection.name) {
                     when (selectedSection) {

@@ -6,6 +6,8 @@ The first time a user successfully sends a message in a thread, AND the first ti
 
 A stored message is one the REST history or the realtime stream holds, whoever sent it: a received message, a post shared through the share picker, or an earlier message of the user. An optimistic row that the server has not accepted SHALL NOT count. The ViewModel SHALL expose this as `chrome.hasStoredMessage`.
 
+On iOS the app SHALL skip the rationale and SHALL show the system prompt straight away, at the same moments. iOS lists an app under Settings > Notifications only after the system prompt was shown, so a user who closed the rationale could never switch notifications on. There the system status is the one-shot: once answered it is no longer `NOT_DETERMINED`. The difference SHALL sit in the permission seam (`NotificationPermissionController.asksWithoutRationale`), not in the screen.
+
 This SHALL reuse the app's existing permission seam (`NotificationPermissionController` + `NotificationPromptOneShot`, no duplicate permission machinery). It is the only place in the app that asks for the notification permission, on Android and on iOS. When the user allows it, the app SHALL register the push token right away through `FcmTokenRegistrar.registerCurrentToken()` (`mobile-fcm-token-registration`), without waiting for it. A denied permission SHALL NOT block sending and SHALL NOT start a registration.
 
 #### Scenario: Prompt shown once on first send
@@ -46,3 +48,13 @@ This SHALL reuse the app's existing permission seam (`NotificationPermissionCont
 - **GIVEN** the rationale is shown
 - **WHEN** the user confirms it and then refuses the platform prompt
 - **THEN** the thread starts no token registration
+
+#### Scenario: The iPhone asks the system without the rationale
+- **GIVEN** a fresh install on iOS and an empty conversation
+- **WHEN** the user sends their first message successfully
+- **THEN** the system prompt is requested once AND the rationale is not shown
+
+#### Scenario: Refusing on the iPhone leaves the switch in Settings
+- **GIVEN** the system prompt at the first chat message on iOS
+- **WHEN** the user refuses it
+- **THEN** the app is listed with a Notifications row in the iOS Settings AND switching it on there registers the push token on the next return to the app (`mobile-fcm-token-registration`)

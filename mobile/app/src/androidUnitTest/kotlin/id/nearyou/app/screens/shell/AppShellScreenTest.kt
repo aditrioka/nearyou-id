@@ -158,6 +158,7 @@ import kotlin.math.pow
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
@@ -1624,6 +1625,29 @@ class AppShellScreenTest {
             onNodeWithTag(CONVERSATION_ROW_TAG).performClick()
             waitForIdle()
             assertEquals(listOf("c1"), opened)
+        }
+    }
+
+    // A thumb moves in an arc: it starts more sideways than vertical. The list must still take it.
+    @Test
+    fun aSlantedThumbMovement_stillScrollsTheList_andOpensNothing() {
+        installKoin()
+        notifFake.serve((1..60).map { agedNotification(it) })
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
+            openSection(SHELL_NAV_NOTIFICATIONS_TAG, NOTIFICATIONS_LIST_TAG)
+            assertEquals("NOTIF_1", placeOf(NOTIFICATIONS_LIST_TAG).row, "precondition: at the top")
+            onNodeWithTag(NOTIFICATIONS_LIST_TAG).performTouchInput {
+                down(center)
+                // First past the touch slop sideways only, then mostly up.
+                val slop = viewConfiguration.touchSlop
+                moveBy(Offset(-1.2f * slop, -0.8f * slop))
+                repeat(5) { moveBy(Offset(-0.5f * slop, -40.dp.toPx())) }
+                up()
+            }
+            waitForIdle()
+            assertNotEquals("NOTIF_1", placeOf(NOTIFICATIONS_LIST_TAG).row)
+            assertEquals(emptyList(), notifFake.markReadIds.toList())
         }
     }
 
