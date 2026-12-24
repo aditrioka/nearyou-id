@@ -22,20 +22,20 @@ import org.jetbrains.compose.resources.stringResource
 
 /**
  * One person in a list (`mobile-design-system` § "One user row for every list of people"): letter avatar, bold display
- * name (+ the Premium badge when [isPremium]) over `@username`, and a line below. The whole row is the tap target. A
- * user id is never passed in, so it can never be rendered. [trailing] holds an optional end control (the follow list's
- * inline toggle).
+ * name (+ the Premium badge when [isPremium]) over `@username`, and a line below. The whole row is the tap target; with
+ * [onClick] null (a list whose rows open nothing) only the [trailing] end control is. A user id is never passed in, so
+ * it can never be rendered.
  */
 @Composable
 fun UserRow(
     displayName: String,
     username: String,
     isPremium: Boolean,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
-    Column(modifier = modifier.fillMaxWidth().clickable(onClick = onClick)) {
+    Column(modifier = modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,

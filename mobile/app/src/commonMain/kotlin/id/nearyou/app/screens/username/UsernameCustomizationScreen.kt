@@ -3,17 +3,13 @@ package id.nearyou.app.screens.username
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -36,19 +32,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.profile.ProfileFlow
+import id.nearyou.app.screens.settings.SettingsTopBar
 import id.nearyou.app.ui.billing.rememberPremiumActivating
 import id.nearyou.app.ui.billing.rememberPremiumConfirmed
 import id.nearyou.app.ui.components.PremiumGateAction
 import id.nearyou.app.username.UsernameFlow
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_retry
-import id.nearyou.resources.generated.resources.ic_nav_back
 import id.nearyou.resources.generated.resources.loading
 import id.nearyou.resources.generated.resources.premium_activating_body
 import id.nearyou.resources.generated.resources.signin_error_network
 import id.nearyou.resources.generated.resources.timeline_session_redirect
 import id.nearyou.resources.generated.resources.username_available
-import id.nearyou.resources.generated.resources.username_back_cd
 import id.nearyou.resources.generated.resources.username_confirm_body
 import id.nearyou.resources.generated.resources.username_confirm_dismiss
 import id.nearyou.resources.generated.resources.username_confirm_primary
@@ -66,13 +61,11 @@ import id.nearyou.resources.generated.resources.username_submit
 import id.nearyou.resources.generated.resources.username_success_toast
 import id.nearyou.resources.generated.resources.username_title
 import id.nearyou.resources.generated.resources.username_unavailable_generic
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
 const val USERNAME_FIELD_TAG: String = "usernameField"
 const val USERNAME_SUBMIT_TAG: String = "usernameSubmit"
-const val USERNAME_BACK_TAG: String = "usernameBack"
 const val USERNAME_CONFIRM_TAG: String = "usernameConfirm"
 const val USERNAME_DISMISS_TAG: String = "usernameDismiss"
 const val USERNAME_GATE_CTA_TAG: String = "usernameGateCta"
@@ -81,7 +74,7 @@ const val USERNAME_RETRY_TAG: String = "usernameRetry"
 const val USERNAME_STATUS_TAG: String = "usernameStatus"
 
 /**
- * The Premium **Ganti Username** surface (`mobile-premium-username`) — reached from the Settings AKUN
+ * The Premium **Ganti Username** surface (`mobile-premium-username`) — reached from the Settings Akun
  * "Ganti username" row (pushed onto the ROOT back stack, overlaying the section bar, the `SearchScreen`
  * precedent; the row is disabled only during the proactive 30-day cooldown). Injects [UsernameFlow] +
  * [ProfileFlow] + [SelfUserIdProvider] and observes a route-scoped [UsernameCustomizationViewModel] that
@@ -119,7 +112,7 @@ fun UsernameCustomizationScreen(
     }
 
     Scaffold(
-        topBar = { UsernameTopBar(onBack = onBack) },
+        topBar = { SettingsTopBar(title = stringResource(Res.string.username_title), onBack = onBack) },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
@@ -156,23 +149,6 @@ fun UsernameCustomizationScreen(
             onConfirm = viewModel::onConfirmChange,
             onDismiss = viewModel::onDismissConfirm,
         )
-    }
-}
-
-@Composable
-private fun UsernameTopBar(onBack: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        IconButton(onClick = onBack, modifier = Modifier.testTag(USERNAME_BACK_TAG)) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_nav_back),
-                contentDescription = stringResource(Res.string.username_back_cd),
-            )
-        }
-        Text(text = stringResource(Res.string.username_title), style = MaterialTheme.typography.titleLarge)
     }
 }
 

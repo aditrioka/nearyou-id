@@ -13,7 +13,7 @@ import kotlinx.coroutines.awaitCancellation
  * keeps returning [fetchOutcome].
  */
 class FakeBlockedUsersFlow(
-    private val fetchOutcome: BlockedUsersOutcome = BlockedUsersOutcome.Loaded(emptyList(), nextCursor = null),
+    var fetchOutcome: BlockedUsersOutcome = BlockedUsersOutcome.Loaded(emptyList(), nextCursor = null),
     private val unblockOutcome: UnblockOutcome = UnblockOutcome.Success,
     /** With N: the Nth (1-based) FIRST-PAGE fetch suspends forever — pins the refresh-in-flight gate. */
     private val suspendFromCall: Int = Int.MAX_VALUE,

@@ -1,11 +1,20 @@
 package id.nearyou.app.screens.referral
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import id.nearyou.app.referral.ReferralRepository
 import id.nearyou.app.referral.ReferralState
 import id.nearyou.app.share.FakeTextSharer
@@ -20,10 +29,12 @@ import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 private const val COPY_ACTION = "Salin kode"
 private const val SHARE_ACTION = "Bagikan"
@@ -181,6 +192,54 @@ class ReferralScreenTest {
             waitForIdle()
             onNodeWithText(REWARD_UNLOCKED).assertExists()
             onNodeWithText(PAYWALL_CTA).assertDoesNotExist() // still no upsell in the claimed state
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun codeAndCopyActionShareARow_andShareStandsBelowTheProgress() {
+        installKoin(sampleLoaded())
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ReferralScreen(onBack = {}) } } }
+            waitForIdle()
+            val code = onNodeWithText("a3f7k2mq").getUnclippedBoundsInRoot()
+            val copy = onNodeWithText(COPY_ACTION).getUnclippedBoundsInRoot()
+            val progress = onNodeWithText(PROGRESS_3_OF_5).getUnclippedBoundsInRoot()
+            val share = onNodeWithText(SHARE_ACTION).getUnclippedBoundsInRoot()
+            assertTrue(copy.left >= code.right && copy.top < code.bottom && copy.bottom > code.top, "$code beside $copy")
+            assertEquals(344f, copy.right.value, 1f, "the copy action ends 16 dp before the edge")
+            assertTrue(share.top >= progress.bottom && progress.top >= code.bottom, "$code, $progress, $share")
+            assertEquals(328f, (share.right - share.left).value, 1f, "the share action is as wide as the page")
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun largeText_movesTheCopyActionBelowTheCode_andNothingIsCut() {
+        installKoin(sampleLoaded())
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                        NearYouTheme { ReferralScreen(onBack = {}) }
+                    }
+                }
+            }
+            waitForIdle()
+            for (text in listOf("a3f7k2mq", COPY_ACTION)) {
+                val layouts = mutableListOf<TextLayoutResult>()
+                val node = onNodeWithText(text, useUnmergedTree = true)
+                node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                val layout = layouts.single()
+                assertEquals(1, layout.lineCount, "$text is on one line")
+                assertTrue(layout.getLineRight(0) <= layout.size.width && !layout.didOverflowHeight, "$text is cut")
+            }
+            val code = onNodeWithText("a3f7k2mq").getUnclippedBoundsInRoot()
+            val copy = onNodeWithText(COPY_ACTION).performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue(copy.top >= code.bottom, "$copy below $code")
+            assertTrue(copy.right <= 320.dp, "$copy")
         }
     }
 }

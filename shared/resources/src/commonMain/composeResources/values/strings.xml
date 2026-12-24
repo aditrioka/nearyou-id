@@ -345,19 +345,18 @@
     <string name="post_create_cap_upsell" formatted="true">Kamu sudah membuat 10 postingan hari ini. Upgrade ke Premium untuk posting tanpa batas, atau tunggu reset dalam %1$s.</string>
     <string name="chat_cap_upsell" formatted="true">Kamu sudah mengirim 50 pesan hari ini. Upgrade ke Premium untuk chat tanpa batas, atau tunggu reset dalam %1$s.</string>
 
-    <!-- mobile-settings-screen (mockup frame 16 "Pengaturan"). Grouped settings list: AKUN /
-         PREMIUM / PRIVASI / LAINNYA. The "Privasi & data" row + the consent sub-screen REUSE
+    <!-- mobile-settings-screen (mockup frame 16 "Pengaturan"). Grouped settings list: Akun /
+         Premium / Privasi / Lainnya. The "Privasi & data" row + the consent sub-screen REUSE
          consent_title + the consent_*_label/desc toggle strings (mobile-analytics-consent); the
          block-list error/loading REUSE signin_error_network + cta_retry + loading; the
          @-handle REUSES post_card_handle; the logout-confirm REUSES settings_row_logout. The
          Premium/DESIGN rows are rendered but DEFERRED (no backend yet) — activation shows
          settings_coming_soon. Copy consistent with the Mobile #3-#8 register — FLAGGED FOR UX REVIEW. -->
     <string name="settings_title">Pengaturan</string>
-    <string name="settings_back_description">Kembali</string>
-    <string name="settings_section_account">AKUN</string>
-    <string name="settings_section_premium">PREMIUM</string>
-    <string name="settings_section_privacy">PRIVASI</string>
-    <string name="settings_section_other">LAINNYA</string>
+    <string name="settings_section_account">Akun</string>
+    <string name="settings_section_premium">Premium</string>
+    <string name="settings_section_privacy">Privasi</string>
+    <string name="settings_section_other">Lainnya</string>
     <string name="settings_row_edit_profile">Edit profil</string>
     <string name="settings_row_change_username">Ganti username</string>
     <string name="settings_row_change_username_sub">1× per 30 hari</string>
@@ -666,7 +665,6 @@
          the Settings banner and the gate body for a customized Free user (#335). The 409 shows ONE generic
          message (the shipped username_unavailable envelope carries no reason — final, not planned). -->
     <string name="username_title">Ganti Username</string>
-    <string name="username_back_cd">Kembali</string>
     <string name="username_current_label" formatted="true">Username sekarang: @%1$s</string>
     <string name="username_field_hint">Username baru</string>
     <string name="username_error_format">Username harus 3–30 karakter: huruf kecil, angka, titik, atau garis bawah (tidak di awal/akhir, tanpa titik ganda).</string>
@@ -690,7 +688,6 @@
          alike) + docs/08 Open Decision #2. Reuses cta_retry / loading /
          timeline_session_redirect / signin_error_network / ic_nav_back (declared elsewhere). -->
     <string name="appeal_title">Ajukan banding</string>
-    <string name="appeal_back_cd">Kembali</string>
     <string name="appeal_intro">Kamu bisa mengajukan banding atas tindakan moderasi pada akunmu. Tim kami akan meninjau dan memberi keputusan.</string>
     <string name="appeal_field_hint">Tulis alasan banding kamu…</string>
     <string name="appeal_char_counter" formatted="true">%1$d/%2$d</string>

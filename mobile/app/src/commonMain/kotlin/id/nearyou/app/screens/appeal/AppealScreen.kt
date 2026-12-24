@@ -3,19 +3,15 @@ package id.nearyou.app.screens.appeal
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -32,11 +28,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.appeal.AppealFlow
 import id.nearyou.app.appeal.AppealSession
+import id.nearyou.app.screens.settings.SettingsTopBar
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.appeal_approved_body
 import id.nearyou.resources.generated.resources.appeal_approved_body_active
 import id.nearyou.resources.generated.resources.appeal_approved_title
-import id.nearyou.resources.generated.resources.appeal_back_cd
 import id.nearyou.resources.generated.resources.appeal_char_counter
 import id.nearyou.resources.generated.resources.appeal_error_invalid
 import id.nearyou.resources.generated.resources.appeal_error_not_eligible
@@ -52,17 +48,14 @@ import id.nearyou.resources.generated.resources.appeal_submit
 import id.nearyou.resources.generated.resources.appeal_submitting
 import id.nearyou.resources.generated.resources.appeal_title
 import id.nearyou.resources.generated.resources.cta_retry
-import id.nearyou.resources.generated.resources.ic_nav_back
 import id.nearyou.resources.generated.resources.loading
 import id.nearyou.resources.generated.resources.signin_error_network
 import id.nearyou.resources.generated.resources.timeline_session_redirect
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
 const val APPEAL_FIELD_TAG: String = "appealField"
 const val APPEAL_SUBMIT_TAG: String = "appealSubmit"
-const val APPEAL_BACK_TAG: String = "appealBack"
 const val APPEAL_STATUS_TAG: String = "appealStatus"
 const val APPEAL_RETRY_TAG: String = "appealRetry"
 const val APPEAL_RESIGNIN_TAG: String = "appealReSignIn"
@@ -97,7 +90,7 @@ fun AppealScreen(
         if (currentStatus is AppealStatus.SessionRedirect && !currentStatus.viaSession) onReSignIn()
     }
 
-    Scaffold(topBar = { AppealTopBar(onBack = onBack) }) { padding ->
+    Scaffold(topBar = { SettingsTopBar(title = stringResource(Res.string.appeal_title), onBack = onBack) }) { padding ->
         // consumeWindowInsets: the form's imePadding then lifts by the IME minus the nav bar already padded here.
         Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             when (val status = uiState.status) {
@@ -141,23 +134,6 @@ fun AppealScreen(
                     )
             }
         }
-    }
-}
-
-@Composable
-private fun AppealTopBar(onBack: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        IconButton(onClick = onBack, modifier = Modifier.testTag(APPEAL_BACK_TAG)) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_nav_back),
-                contentDescription = stringResource(Res.string.appeal_back_cd),
-            )
-        }
-        Text(text = stringResource(Res.string.appeal_title), style = MaterialTheme.typography.titleLarge)
     }
 }
 

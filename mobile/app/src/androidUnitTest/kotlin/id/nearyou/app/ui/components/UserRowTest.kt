@@ -7,9 +7,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -63,5 +66,22 @@ class UserRowTest {
             assertEquals(0 to 1, opened to followed)
             onNodeWithTag("row").performClick()
             assertEquals(1 to 1, opened to followed)
+        }
+
+    @Test
+    fun aRowWithoutAnAction_isNoTarget_andItsControlWorks() =
+        runComposeUiTest {
+            var tapped = 0
+            setContent {
+                NearYouTheme {
+                    UserRow("Raka Pratama", "raka", isPremium = false, onClick = null, modifier = Modifier.testTag("row")) {
+                        FollowToggle(followed = false, enabled = true, onClick = { tapped++ })
+                    }
+                }
+            }
+            onNodeWithTag("row").assertHasNoClickAction()
+            onAllNodes(hasClickAction()).assertCountEquals(1)
+            onNodeWithText("Ikuti").performClick()
+            assertEquals(1, tapped)
         }
 }
