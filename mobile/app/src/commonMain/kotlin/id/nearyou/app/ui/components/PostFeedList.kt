@@ -92,7 +92,7 @@ fun <T> PostFeedList(
         // Bottom clearance for the shell's overlaid composer FAB (56dp + 16 margin + breathing room) so
         // the last card's like/reply row never sits under it at scroll end (2026-06-10 audit, 06 low).
         // With hidden bars the list reaches the window's bottom edge, and the FAB stands above the system navigation area.
-        contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp + systemNavigation).behindHidingBars(),
+        contentPadding = PaddingValues(bottom = 88.dp + systemNavigation).behindHidingBars(),
     ) {
         header?.invoke(this)
         if (softLimitUpsell != null) {

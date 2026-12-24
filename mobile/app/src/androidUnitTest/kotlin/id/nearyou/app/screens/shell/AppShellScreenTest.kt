@@ -115,6 +115,7 @@ import id.nearyou.app.screens.chat.CONVERSATION_LIST_NEW_MESSAGE_TAG
 import id.nearyou.app.screens.chat.CONVERSATION_LIST_TAG
 import id.nearyou.app.screens.chat.CONVERSATION_ROW_TAG
 import id.nearyou.app.screens.home.HOME_FEED_PAGER_TAG
+import id.nearyou.app.screens.home.HOME_FEED_TAB_ROW_TAG
 import id.nearyou.app.screens.home.Tab
 import id.nearyou.app.screens.isAtTop
 import id.nearyou.app.screens.notifications.NOTIFICATIONS_LIST_TAG
@@ -424,6 +425,26 @@ class AppShellScreenTest {
             onNodeWithTag(SEARCH_FIELD_TAG).performImeAction()
             waitForIdle()
             onNodeWithText("HIT_1").assertIsDisplayed()
+        }
+    }
+
+// mobile-home-tab-host § "Feed states stand in the middle": ListStatesTest proves the middle of the space it gets.
+    @Test
+    fun aFeedWithoutPosts_getsAllTheSpaceBetweenTheTabsAndTheBottomBar() {
+        installKoin(
+            nearbyOutcome = NearbyTimelineOutcome.Loaded(emptyList(), null, null),
+            globalOutcome = GlobalTimelineOutcome.NetworkError,
+        )
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
+            for ((tab, list) in listOf("Sekitar" to NEARBY_TIMELINE_LIST_TAG, "Global" to GLOBAL_TIMELINE_LIST_TAG)) {
+                onNode(hasText(tab, substring = true) and hasAnyAncestor(hasTestTag(HOME_FEED_TAB_ROW_TAG))).performClick()
+                awaitTag(list)
+                waitForIdle()
+                val space = onNodeWithTag(list).getUnclippedBoundsInRoot()
+                assertEquals(onNodeWithTag(HOME_FEED_TAB_ROW_TAG).getUnclippedBoundsInRoot().bottom.value, space.top.value, 1f, tab)
+                assertEquals(onNodeWithTag(SHELL_NAV_HOME_TAG).getUnclippedBoundsInRoot().top.value, space.bottom.value, 1f, tab)
+            }
         }
     }
 

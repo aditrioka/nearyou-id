@@ -69,3 +69,19 @@ val Typography.topBarTitle: TextStyle
 /** The feed tabs' label (compact-shell-bars). The open tab draws it bold. */
 val Typography.feedTab: TextStyle
     get() = titleSmall.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+
+/** The text of a row in a list: a post's text, a name, a state's explanation (flat-post-rows). */
+val Typography.rowText: TextStyle
+    get() = bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp)
+
+/** What stands beside or below a name in a row: the handle and the age. */
+val Typography.rowMeta: TextStyle
+    get() = bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.sp)
+
+/** The smallest text of a row: the location line and the counts. */
+val Typography.rowSmall: TextStyle
+    get() = bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp)
+
+/** The title of a screen without rows (`ListMessageContent`) and of the login sheet. */
+val Typography.stateTitle: TextStyle
+    get() = headlineSmall.copy(fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold)

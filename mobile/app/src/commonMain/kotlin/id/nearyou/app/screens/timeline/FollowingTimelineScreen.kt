@@ -1,21 +1,14 @@
 package id.nearyou.app.screens.timeline
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.auth.SelfUserIdProvider
@@ -33,7 +26,7 @@ import id.nearyou.app.ui.components.HardLimitState
 import id.nearyou.app.ui.components.ListCenteredMessageState
 import id.nearyou.app.ui.components.ListErrorState
 import id.nearyou.app.ui.components.ListLoadingState
-import id.nearyou.app.ui.components.ListScrollableState
+import id.nearyou.app.ui.components.ListStateButton
 import id.nearyou.app.ui.components.PostCardModel
 import id.nearyou.app.ui.components.PostFeedList
 import id.nearyou.app.ui.timeline.PostChatTarget
@@ -44,6 +37,7 @@ import id.nearyou.app.ui.timeline.TimelineChatMessage
 import id.nearyou.app.ui.timeline.TimelineReportMessage
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_see_global
+import id.nearyou.resources.generated.resources.ic_person_add
 import id.nearyou.resources.generated.resources.post_detail_likes_cap_upsell
 import id.nearyou.resources.generated.resources.timeline_following_placeholder
 import id.nearyou.resources.generated.resources.timeline_loading
@@ -265,7 +259,14 @@ private fun FollowingTimelineContent(
                 )
             // The DIVERGENCE from Global: a directive empty (placeholder copy + "Lihat Global" CTA), NOT
             // the loading skeleton — Following-empty is a real expected state (docs/03 § Empty State).
-            FollowingTimelineUiState.Empty -> FollowingEmptyState(onSeeGlobal = onSeeGlobal)
+            FollowingTimelineUiState.Empty ->
+                ListCenteredMessageState(
+                    message = stringResource(Res.string.timeline_following_placeholder),
+                    testTag = FOLLOWING_TIMELINE_LIST_TAG,
+                    icon = Res.drawable.ic_person_add,
+                ) {
+                    ListStateButton(text = stringResource(Res.string.cta_see_global), onClick = onSeeGlobal)
+                }
             // The Free read cap (Free-only, so never a Premium reader): copy + "Aktifkan Premium" → TIMELINE_CAP.
             FollowingTimelineUiState.HardLimit ->
                 HardLimitState(onActivatePremium = onReadCapUpsell, onRetry = onRetry, testTag = FOLLOWING_TIMELINE_LIST_TAG)
@@ -324,33 +325,6 @@ private fun FollowingTimelineContent(
             onChatOpened = onChatOpened,
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
         )
-    }
-}
-
-/**
- * The directive empty state: the `timeline_following_placeholder` copy ("Kamu belum mengikuti siapa
- * pun…") plus a "Lihat Global" CTA that invokes the hoisted [onSeeGlobal] (the tab host selects the
- * Global tab). Rendered inside a scrollable so pull-to-refresh works from the empty state too. Mirrors
- * the Nearby sparse-area empty (`docs/03-UX-Design.md` § Empty State "Following empty → direct user to
- * Nearby/Global").
- */
-@Composable
-private fun FollowingEmptyState(onSeeGlobal: () -> Unit) {
-    ListScrollableState(testTag = FOLLOWING_TIMELINE_LIST_TAG) {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = stringResource(Res.string.timeline_following_placeholder),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Button(onClick = onSeeGlobal, modifier = Modifier.padding(top = 16.dp)) {
-                Text(text = stringResource(Res.string.cta_see_global))
-            }
-        }
     }
 }
 

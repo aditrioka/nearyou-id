@@ -126,7 +126,6 @@ fun EmbeddedPostCard(
                     cityName = snapshot.cityName,
                     distanceM = null,
                     modifier = Modifier.padding(top = 6.dp),
-                    pinSize = 14.dp,
                 )
                 if (editedSinceShared) {
                     Text(

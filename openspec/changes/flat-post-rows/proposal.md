@@ -32,7 +32,7 @@ None.
 - `:mobile:app` common code: `ui/components` (post card, identity, feed list, list states, user row, native ad), `screens/timeline`, `screens/guest`, the composer button in `screens/home`, and the Nearby outcome in `timeline`.
 - Screens that use the shared pieces change with them and keep their own layout until their own change: search results, the shared post in chat, follow lists, the new-message list, notifications, chat and profile states.
 - `:infra:admob`: the platform views of the native ad get the row's layout and colors.
-- `:shared:resources`: two strings, two icons, three text styles.
+- `:shared:resources`: two strings, two icons, four text styles.
 - Docs: `docs/03-UX-Design.md`, `docs/11-Engineering-Standards.md` § 2.1, the screens mockup board and its README.
-- **Deferred, declared as a requirement:** the feeds send no like count yet. The server part is `feed-like-count` (PR #757); the change that maps it into the app fills `PostCardModel.likeCount`.
+- **Deferred, declared as a requirement:** the app does not read a like count yet. The server part is `feed-like-count` (PR #757); the change that maps it into the app (issue #756) fills `PostCardModel.likeCount`.
 - No backend, wire, schema or dependency change here. No admin surface. Shared code uses no Compose 1.12 API (Android stays on 1.11.1).

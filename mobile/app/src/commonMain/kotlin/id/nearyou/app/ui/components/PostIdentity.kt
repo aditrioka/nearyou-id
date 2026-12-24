@@ -1,8 +1,9 @@
 package id.nearyou.app.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -10,27 +11,35 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import id.nearyou.distance.DistanceRenderer
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.ic_post_location
 import id.nearyou.resources.generated.resources.post_card_handle
 import id.nearyou.resources.generated.resources.post_card_meta_separator
+import id.nearyou.resources.generated.resources.post_edit_edited_label
 import id.nearyou.resources.theme.locationPin
+import id.nearyou.resources.theme.rowMeta
+import id.nearyou.resources.theme.rowSmall
+import id.nearyou.resources.theme.rowText
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
+/** Less room than this shows no more than "@a…", so the handle is left out. */
+private val MIN_HANDLE_WIDTH = 48.dp
+
 /**
- * The post author's identity text, shared by every post card (docs/11 § 4 rule of three: [PostCard], the chat
- * shared-post card and the search result card): the bold display name (titleSmall, mockup frames 1/19) over the
- * `@handle · <post age>` meta line. A long handle ellipsizes instead of pushing the age out (`fill = false`).
- * The age is the compact [relativeAgeLabel] ("@raka.jkt · 5 mnt", mockup frame 1), ticking once a minute.
- * The chat shared-post card leaves [authorIsPremium] false: its snapshot does not carry the flag.
+ * The author on one line, shared by every post (docs/11 § 4 rule of three: [PostCard], the chat shared-post card and
+ * the search result card): bold name, Premium badge, `@handle`, `· 5 mnt` ([relativeAgeLabel], ticking once a minute).
+ * When the line is too short the handle gives way first, then the name; badge and age always show in full. Weights in
+ * a `Row` cannot say that, hence the [Layout]. The chat shared-post card leaves [authorIsPremium] false: its snapshot
+ * does not carry the flag.
  */
 @Composable
 internal fun PostIdentityText(
@@ -40,37 +49,77 @@ internal fun PostIdentityText(
     modifier: Modifier = Modifier,
     authorIsPremium: Boolean = false,
 ) {
-    Column(modifier = modifier) {
-        AuthorNameLine(displayName = displayName, isPremium = authorIsPremium)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val style = MaterialTheme.typography.rowMeta
+    Layout(
+        modifier = modifier,
+        content = {
+            NameText(displayName)
+            if (authorIsPremium) PremiumBadgeIcon() else Spacer(Modifier)
             Text(
-                text = stringResource(Res.string.post_card_handle, username),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                stringResource(Res.string.post_card_handle, username),
+                style = style,
+                color = muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
             )
-            Text(
-                text = stringResource(Res.string.post_card_meta_separator),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                // Decorative. VoiceOver reads at most five texts of a card, so this one stays out.
-                modifier = Modifier.clearAndSetSemantics {},
-            )
-            Text(
-                text = relativeAgeLabel(createdAtIso),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Separator(style)
+                Text(text = relativeAgeLabel(createdAtIso), style = style, color = muted, maxLines = 1)
+            }
+        },
+    ) { (name, badge, handle, age), constraints ->
+        val gap = 4.dp.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val fixed = listOf(badge, age).map { it.measure(loose) }
+        // The name may have everything the badge and the age leave; the handle gets the rest.
+        val room = (constraints.maxWidth - fixed.sumOf { if (it.width > 0) it.width + gap else 0 }).coerceAtLeast(0)
+        val shownName = name.measure(loose.copy(maxWidth = room))
+        val handleRoom = room - shownName.width - gap
+        val shownHandle = if (handleRoom >= MIN_HANDLE_WIDTH.roundToPx()) handle.measure(loose.copy(maxWidth = handleRoom)) else null
+        val line = listOfNotNull(shownName, fixed[0], shownHandle, fixed[1]).filter { it.width > 0 }
+        val width = line.sumOf { it.width } + gap * (line.size - 1)
+        val height = line.maxOf { it.height }
+        layout(width.coerceIn(constraints.minWidth, constraints.maxWidth), height) {
+            var x = 0
+            line.forEach {
+                it.placeRelative(x, (height - it.height) / 2)
+                x += it.width + gap
+            }
         }
     }
 }
 
+@Composable
+private fun NameText(
+    displayName: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = displayName,
+        style = MaterialTheme.typography.rowText,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
+/** Decorative. VoiceOver reads at most five texts of a card, so it stays out of the accessibility tree. */
+@Composable
+private fun Separator(style: TextStyle) {
+    Text(
+        text = stringResource(Res.string.post_card_meta_separator),
+        style = style,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.clearAndSetSemantics {},
+    )
+}
+
 /**
- * The author's bold display name with the Premium badge right after it (`content-author-premium`), shared by
- * [PostIdentityText] and the post-detail header. A long name is shortened; the badge always keeps its place.
+ * The author's bold display name with the Premium badge right after it (`content-author-premium`), for the headers that
+ * have the handle on a line of its own: post detail and [UserRow]. A long name is shortened; the badge keeps its place.
  */
 @Composable
 internal fun AuthorNameLine(
@@ -78,50 +127,51 @@ internal fun AuthorNameLine(
     isPremium: Boolean,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = displayName,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
+        NameText(displayName, Modifier.weight(1f, fill = false))
         if (isPremium) PremiumBadgeIcon()
     }
 }
 
 /**
- * The post location meta row, shared by [PostCard] and the chat shared-post card: the coral `locationPin` pin, the
- * city (when not blank), then the distance via `DistanceRenderer` (when [distanceM] is non-null). The whole row,
- * pin included, is omitted when there is neither — no orphan pin. Coordinates never reach it (fuzzed display only).
+ * The post's location line, shared by [PostCard] and the chat shared-post card: the coral pin, the city (when not
+ * blank), the distance via `DistanceRenderer` (when [distanceM] is non-null) and "Diedit 5 menit lalu" (when [editedAt]
+ * is non-null). It wraps at large text. Without a city and a distance there is no pin; without all three, no line.
+ * Coordinates never reach it (fuzzed display only).
  */
 @Composable
 internal fun PostLocationMeta(
     cityName: String,
     distanceM: Double?,
     modifier: Modifier = Modifier,
-    pinSize: Dp = 16.dp,
+    editedAt: String? = null,
 ) {
-    val hasCity = cityName.isNotBlank()
-    if (!hasCity && distanceM == null) return
-    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            painter = painterResource(Res.drawable.ic_post_location),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.locationPin,
-            modifier = Modifier.size(pinSize).testTag(POST_CARD_PIN_TAG),
-        )
-        if (hasCity) MetaText(cityName)
-        if (hasCity && distanceM != null) MetaText(stringResource(Res.string.post_card_meta_separator), Modifier.clearAndSetSemantics {})
-        if (distanceM != null) MetaText(DistanceRenderer.render(distanceM))
+    val places = listOfNotNull(cityName.takeIf { it.isNotBlank() }, distanceM?.let(DistanceRenderer::render))
+    if (places.isEmpty() && editedAt == null) return
+    val style = MaterialTheme.typography.rowSmall
+    FlowRow(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        places.forEachIndexed { index, place ->
+            if (index > 0) Separator(style)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (index == 0) {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_post_location),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.locationPin,
+                        modifier = Modifier.size(14.dp).testTag(POST_CARD_PIN_TAG),
+                    )
+                }
+                Text(text = place, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (editedAt != null) {
+            if (places.isNotEmpty()) Separator(style)
+            Text(
+                text = stringResource(Res.string.post_edit_edited_label, relativeAgeLabel(editedAt, form = RelativeAgeForm.SENTENCE)),
+                style = style,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag(POST_CARD_EDITED_LABEL_TAG),
+            )
+        }
     }
-}
-
-@Composable
-private fun MetaText(
-    text: String,
-    modifier: Modifier = Modifier,
-) {
-    Text(text = text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
 }

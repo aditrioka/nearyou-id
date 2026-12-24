@@ -5,7 +5,7 @@
 Every state of a list without rows (empty, failed, limit reached, no position, redirect) SHALL be drawn by the shared list-state kit (`ui/components/ListStates.kt`): an optional icon in a `primaryContainer` circle, a bold title, a text in `onSurfaceVariant` and optional buttons, one below the other, centered in both directions in the space the list has. On a feed that is the space between the feed tabs and the bottom bar.
 
 - A state has **one** string. Its first sentence is the title and the rest is the text; a string of one sentence is a title only. The kit SHALL expose both together as one text node with the whole string, so a screen reader reads it in one go and the string stays the one pinned in `docs/03-UX-Design.md`. A caller MAY pass a separate title instead.
-- An icon is decorative. For a whole empty screen of Beranda or the guest home it SHALL stand inside two rings; other states show the circle alone or no icon.
+- An icon is decorative. A state that fills a whole list SHALL show it inside two rings. A state below other items of a list, such as the profile's header, SHALL show the circle alone. A state without an icon starts with its title.
 - The network error state SHALL show the "no connection" icon, `signin_error_network` and a `cta_retry` button on every list.
 - When the content is higher than the space, for example at large text on a low screen, it SHALL scroll and nothing SHALL be cut off.
 

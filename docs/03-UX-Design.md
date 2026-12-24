@@ -107,6 +107,7 @@ Shown once per new account, on the device that signed up, after the consent scre
 ### Empty State
 
 - **Nearby is sparse**: "Area kamu belum ramai. Sementara lihat dari seluruh Indonesia dulu?" + button to switch to Global
+- **Nearby outside Indonesia**: "Sekitar baru ada di Indonesia. Lokasi kamu sekarang di luar Indonesia. Sementara ini, lihat dulu postingan dari seluruh Indonesia." + button to switch to Global (`flat-post-rows`; before, this showed the no-connection message)
 - **Following empty**: direct user to Nearby/Global
 - **Global empty** (edge case): loading skeleton "Sedang memuat postingan…"
 
@@ -247,7 +248,7 @@ Toggle "Tampilkan preview pesan chat di notifikasi", default OFF; ON then body =
 
 ## Premium Badge on Posts and Replies
 
-- The Premium star ("Akun Premium" for screen readers) sits right after the author's name on the post card, the search result card, the post-detail header and each reply (`content-author-premium-badge`). It is the same icon as on the profile. The name keeps its normal colour
+- The Premium star ("Akun Premium" for screen readers) sits right after the author's name on the post row, in lists of people, the search result card, the post-detail header and each reply (`content-author-premium-badge`). It is the same icon as on the profile. The name keeps its normal colour
 - A long name is shortened; the star always stays visible
 - The avatar initials and the "·" on a card are hidden from screen readers. On iOS, VoiceOver reads at most five texts of one tappable element, so without this the star would push out the post's age
 - A post shared into a chat shows no star: it is a copy from the moment of sharing
@@ -438,7 +439,7 @@ System back (button or gesture) on Cari, Notifikasi, Pesan or Profil selects Ber
 
 ### Material 3 icon set per destination
 
-Bottom-nav sections, the composer FAB, and post-card affordances use **real Material 3 icon glyphs** — NOT brand-tinted placeholder dots — delivered as bundled XML vector drawables in `:shared:resources` (the `logo_brand_*.xml` idiom) accessed via `painterResource(Res.drawable.*)`, so the app ships exactly the glyphs it uses without the heavy `material-icons-extended` artifact. Canonical glyphs: bottom-nav **Home / Search / Notifications / Chat bubble / Person** (outlined when unselected, filled when selected; the search glyph, which has no filled form, gets a heavier stroke); composer **add** (`+`); composer privacy-note **shield** (`verified_user`, decorative — added by `mobile-mockup-visual-conformance` per mockup frame 6); post-card **location** (place/pin), **like** (outlined↔filled), **reply** (chat bubble), **send** (paper plane — the "kirim pesan" action between reply and like, rendered only when the host offers it: never on the viewer's own post; `mobile-post-card-send-message`) — the post **time** renders as plain TEXT in the card's identity header (the clock glyph was removed by `mobile-timeline-card-redesign`, per mockup frames 1/19). **Exception — feed tabs are text-only**: a text label over an underline in `primary`, NO icon and NO dot; only the open Sekitar tab has a small arrow after its radius, because a tap opens the radius sheet.
+Bottom-nav sections, the composer FAB, and post-card affordances use **real Material 3 icon glyphs** — NOT brand-tinted placeholder dots — delivered as bundled XML vector drawables in `:shared:resources` (the `logo_brand_*.xml` idiom) accessed via `painterResource(Res.drawable.*)`, so the app ships exactly the glyphs it uses without the heavy `material-icons-extended` artifact. Canonical glyphs: bottom-nav **Home / Search / Notifications / Chat bubble / Person** (outlined when unselected, filled when selected; the search glyph, which has no filled form, gets a heavier stroke); composer **add** (`+`); composer privacy-note **shield** (`verified_user`, decorative — added by `mobile-mockup-visual-conformance` per mockup frame 6); post-card **location** (place/pin), **like** (outlined↔filled), **reply** (chat bubble), **send** (paper plane — the "kirim pesan" action after like, rendered only when the host offers it: never on the viewer's own post; `mobile-post-card-send-message`) — the post **time** renders as plain TEXT in the card's identity header (the clock glyph was removed by `mobile-timeline-card-redesign`, per mockup frames 1/19). **Exception — feed tabs are text-only**: a text label over an underline in `primary`, NO icon and NO dot; only the open Sekitar tab has a small arrow after its radius, because a tap opens the radius sheet.
 
 ### Bar icons and tab labels stay readable
 
@@ -446,10 +447,25 @@ The bottom-bar icons are `onSurface` on `surface` in both states; the filled ico
 
 Short text elsewhere that shares a row, such as the profile's counts and tabs, stays whole on one line at every system font size: when one label does not fit, all labels of that row shrink together (`rememberSharedLabelSize`).
 
+### Post rows
+
+Every feed, the guest home, the profile's lists and the search results show posts as flat rows (`mobile-post-card`, mockup frames 1 and 19): no box around a post, only a 1 dp line below it. The 40 dp avatar stands at the left; everything else starts in one column beside it.
+
+- **One line for the author**: name, Premium star, @username, age ("Dewi Lestari ★ @dewi.lestari · 18 mnt"). When it does not fit, the username is shortened first and then left out, and only then the name. The star and the age are always whole.
+- **Text** 15 sp, then the image, then one line with the pin, city, distance and "Diedit". That line wraps instead of being cut.
+- **Reply, like and DM** as three icons with equal distances, 20 dp in a target of 48 dp. A count above zero stands beside its icon; the like count follows with #756. Without a DM action (own posts, the guest home) the other two keep their places.
+- The menu of a row stands in its top right corner, in line with the name.
+
+An ad is a row of the same shape, with "Bersponsor" beside its headline. People (followers, following, new message, username suggestions) are rows of 40 dp avatar, name and username, 60 dp high, with their button at the end. The composer button is a circle in `primary`.
+
+### States without rows
+
+Empty, failed, blocked and redirect states look the same on every list (`mobile-design-system` § "List states share one centered look"): an icon in a circle, a bold title of 24 sp, a text and a button, in the middle of the space between the bars. The copy stays one string; its first sentence is the title. The network error has the crossed-out cloud and "Coba lagi" everywhere. When the content is higher than the screen, it scrolls.
+
 ### Canonical list loading and refresh pattern
 
 Every scrollable list surface distinguishes **initial load** (no content yet) from **refresh** (a reload while content already exists), and never displays two progress indicators at once:
-- **Initial load** → a skeleton/placeholder presentation with at most one in-content indicator; the pull-to-refresh spinner is NOT shown. The state model carries an explicit `isInitialLoad` flag (not a generic `inFlight`) that the pure projection maps to the skeleton.
+- **Initial load** → a skeleton/placeholder presentation with at most one in-content indicator; the pull-to-refresh spinner is NOT shown. A list of posts shows grey rows in the shape of posts, from the top, without a spinner or a visible text; a screen reader hears "Sedang memuat postingan…". Other lists show a spinner over their text. The state model carries an explicit `isInitialLoad` flag (not a generic `inFlight`) that the pure projection maps to the skeleton.
 - **Refresh of existing content** → the `PullToRefreshBox` indicator shows over the **retained** content list; the scrollable stays mounted (the projection keeps returning `Content`), and the in-content initial-load indicator is NOT shown. The ViewModel keeps the prior outcome and flips only a separate `isRefreshing` flag, which feeds `PullToRefreshBox(isRefreshing = …)`.
 - The **empty / error / rate-limit** (non-`Content`) states are rendered inside a scrollable container (a single-item `LazyColumn`) so the pull-to-refresh gesture is recognized from them too; a refresh from a non-`Content` state retains that state (it does not flip back to the initial-load skeleton).
 

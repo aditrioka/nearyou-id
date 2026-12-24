@@ -343,7 +343,7 @@ class GuestHomeScreenTest {
     @Test
     fun aSlantedThumbMovement_scrollsTheFeed() =
         onGuestHome {
-            val before = topOf("Postingan nomor 1")
+            val before = topOf("Postingan nomor 3")
             onNodeWithTag(GUEST_FEED_LIST_TAG).performTouchInput {
                 down(center)
                 val slop = viewConfiguration.touchSlop
@@ -352,7 +352,7 @@ class GuestHomeScreenTest {
                 up()
             }
             waitForIdle()
-            assertTrue(topOf("Postingan nomor 1") < before)
+            assertTrue(topOf("Postingan nomor 3") < before)
         }
 
     @Test

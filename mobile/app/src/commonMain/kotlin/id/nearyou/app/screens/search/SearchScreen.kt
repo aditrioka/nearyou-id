@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -185,7 +184,7 @@ fun SearchScreen(
 }
 
 /**
- * The username-suggestion block (#252): a "Pengguna" label, up to five shared [UserRow]s, then a divider.
+ * The username-suggestion block (#252): a "Pengguna" label, up to five shared [UserRow]s.
  * Renders nothing for an empty list (the projection already hides it behind blocking states); the size
  * change animates instead of jumping. The user id is only the tap's navigation key.
  */
@@ -198,30 +197,27 @@ private fun UsernameSuggestions(
     val keyboard = LocalSoftwareKeyboardController.current
     Column(modifier = modifier.fillMaxWidth().animateContentSize()) {
         if (suggestions.isNotEmpty()) {
-            Column(modifier = Modifier.testTag(SEARCH_SUGGESTIONS_TAG)) {
-                Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                    Text(
-                        text = stringResource(Res.string.search_suggestions_header),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp).semantics { heading() },
-                    )
-                    suggestions.forEach { user ->
-                        key(user.userId) {
-                            UserRow(
-                                displayName = user.displayName,
-                                username = user.username,
-                                isPremium = user.isPremium,
-                                onClick = {
-                                    keyboard?.hide()
-                                    onOpenProfile(user.userId)
-                                },
-                                modifier = Modifier.testTag(SEARCH_SUGGESTION_ROW_TAG),
-                            )
-                        }
+            Column(modifier = Modifier.testTag(SEARCH_SUGGESTIONS_TAG).verticalScroll(rememberScrollState())) {
+                Text(
+                    text = stringResource(Res.string.search_suggestions_header),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp).semantics { heading() },
+                )
+                suggestions.forEach { user ->
+                    key(user.userId) {
+                        UserRow(
+                            displayName = user.displayName,
+                            username = user.username,
+                            isPremium = user.isPremium,
+                            onClick = {
+                                keyboard?.hide()
+                                onOpenProfile(user.userId)
+                            },
+                            modifier = Modifier.testTag(SEARCH_SUGGESTION_ROW_TAG),
+                        )
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
     }

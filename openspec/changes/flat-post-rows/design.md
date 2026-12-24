@@ -42,7 +42,7 @@ The approved states have a title and a text. The app has one string per state, a
 
 The rule reads ". " as the end of the first sentence. Two texts contain user input (a search query, a chat filter). Input with ". " in it would move the break, which costs nothing but looks. Accepted.
 
-An icon is optional and has two sizes: the 68 dp circle alone, or the same circle inside two rings for a whole empty screen. Buttons are a slot, because the guest feed has two and the read limit has one that changes.
+An icon is optional and has two sizes: the 68 dp circle alone, or the same circle inside two rings when the state fills the whole list. Buttons are a slot, because the guest feed has two and the read limit has one that changes.
 
 ### D6: Loading rows
 
@@ -63,7 +63,7 @@ The ad's texts must be platform views inside the ad SDK's own view, or impressio
 - Vendor fence: only `:infra:admob` touches ad SDK types.
 - Tokens: sizes that Material lacks become three text styles next to `topBarTitle` and `feedTab`.
 
-**Layers (docs/12):** mobile only. The like count is deferred with a named dependency (server PR #757) and declared in `mobile-post-card`.
+**Layers (docs/12):** mobile only. The like count is deferred with a named dependency (server PR #757, app mapping #756) and declared in `mobile-post-card`.
 
 ## Preflight
 

@@ -1,13 +1,17 @@
 package id.nearyou.app.screens.timeline
 
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runComposeUiTest
 import id.nearyou.app.ads.AdFeedController
 import id.nearyou.app.ads.fakeAdFeedController
+import id.nearyou.app.ads.sampleNativeAd
 import id.nearyou.app.auth.SelfUserIdProvider
 import id.nearyou.app.data.block.BlockSubmitter
 import id.nearyou.app.data.block.FakeBlockSubmitter
@@ -29,7 +33,7 @@ import id.nearyou.app.timeline.NearbyTimelineFlow
 import id.nearyou.app.timeline.NearbyTimelineOutcome
 import id.nearyou.app.timeline.fakeNearbyPost
 import id.nearyou.app.ui.components.NATIVE_AD_CARD_TAG
-import id.nearyou.app.ui.components.NATIVE_AD_LABEL_TAG
+import id.nearyou.app.ui.components.NativeAdCard
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
 import org.koin.core.context.startKoin
@@ -38,6 +42,7 @@ import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -96,16 +101,51 @@ class TimelineAdsScreenTest {
         // 6 posts would be below the fold and never composed by LazyColumn.
         installKoin(fakeAdFeedController(enabled = true, frequency = 2))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { NearbyTimelineScreen() } } }
-            waitUntil(timeoutMillis = 5_000) {
-                onAllNodesWithTag(NATIVE_AD_LABEL_TAG).fetchSemanticsNodes().isNotEmpty()
+            lateinit var root: View
+            setContent {
+                root = LocalView.current
+                KoinContext { NearYouTheme { NearbyTimelineScreen() } }
             }
-            onNodeWithTag(NATIVE_AD_CARD_TAG).assertExists()
-            onNodeWithTag(NATIVE_AD_LABEL_TAG).assertExists() // the localized "Bersponsor" label
-            // Bound to the injected provider's NativeAdContent (not just a labelled slot).
-            onNodeWithText("Iklan Uji").assertExists()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag(NATIVE_AD_CARD_TAG).fetchSemanticsNodes().isNotEmpty()
+            }
+            // Bound to the injected provider's NativeAdContent (not just a labelled slot). A second slot can be in view.
+            assertEquals(listOf("Iklan Uji", "· Bersponsor", "Body iklan uji", "Pasang"), root.texts().take(4).map { it.text.toString() })
         }
     }
+
+    // mobile-ads § "A long headline keeps the label", with the views that a real ad uses.
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aLongHeadlineGivesWayToTheLabel() {
+        for (headline in listOf("Kopi Senja", "Kopi Senja ".repeat(12))) {
+            runComposeUiTest {
+                lateinit var root: View
+                setContent {
+                    root = LocalView.current
+                    NearYouTheme { NativeAdCard(sampleNativeAd().copy(headline = headline)) }
+                }
+                waitForIdle()
+                val (name, label, body, action) = root.texts()
+                assertEquals("· Bersponsor", label.text.toString())
+                assertEquals(0, label.layout.getEllipsisCount(0))
+                assertTrue(label.width >= label.layout.getLineWidth(0), "the label is whole")
+                assertEquals(headline.length > 20, name.layout.getEllipsisCount(0) > 0, "only the long headline is shortened")
+                assertTrue(name.right <= label.left && label.right <= body.rootView.width, "one line inside the row")
+                assertTrue(label.left - name.right <= 8, "the label follows the headline")
+                assertTrue(action.height >= 48, "the call to action is a full target")
+            }
+        }
+    }
+
+    /** The texts that the ad shows, from top to bottom: platform views, so they are not in the semantics tree. */
+    private fun View.texts(): List<TextView> =
+        when {
+            visibility != View.VISIBLE -> emptyList()
+            this is TextView -> listOf(this)
+            this is ViewGroup -> (0 until childCount).flatMap { getChildAt(it).texts() }
+            else -> emptyList()
+        }
 
     @Test
     fun adsDisabled_rendersNoAdSlot() {
@@ -116,7 +156,6 @@ class TimelineAdsScreenTest {
                 onAllNodesWithText("POST_1").fetchSemanticsNodes().isNotEmpty()
             }
             onNodeWithTag(NATIVE_AD_CARD_TAG).assertDoesNotExist()
-            onNodeWithTag(NATIVE_AD_LABEL_TAG).assertDoesNotExist()
         }
     }
 
