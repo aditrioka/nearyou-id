@@ -8,10 +8,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -28,8 +32,10 @@ import id.nearyou.app.ui.components.PillButton
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.consent_error_retryable
 import id.nearyou.resources.generated.resources.consent_title
+import id.nearyou.resources.generated.resources.settings_consent_saved
 import id.nearyou.resources.generated.resources.settings_save
 import id.nearyou.resources.theme.rowMeta
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
@@ -39,7 +45,7 @@ import org.koin.compose.koinInject
  * analytics-consent toggles ([ConsentChoices], shared with the sign-up page) seeded by a `ConsentSettingsRoute`-scoped
  * [ConsentSettingsViewModel] (the device-local snapshot or the V2 defaults, then the server's stored
  * consent while the user has not acted) and submits via the
- * reused [ConsentFlow] (`PATCH /api/v1/user/consent`). A terminal `401` routes to sign-in via
+ * reused [ConsentFlow] (`PATCH /api/v1/user/consent`). A `200` shows a snackbar; a terminal `401` routes to sign-in via
  * [onTokenInvalid]; a `5xx`/IO/`400` shows a retryable in-screen banner. No token/sub/body is logged
  * (PII discipline, reusing the `mobile-analytics-consent` posture). All copy via `:shared:resources`.
  */
@@ -57,9 +63,19 @@ fun ConsentSettingsScreen(
     val outcome = state.outcome
     val inFlight = state.inFlight
 
-    // Terminal 401 → route to sign-in (the just-verified token failed; rare).
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val savedText = stringResource(Res.string.settings_consent_saved)
+
     LaunchedEffect(outcome) {
+        // Terminal 401 → route to sign-in (the just-verified token failed; rare).
         if (outcome == ConsentOutcome.TokenInvalid) onTokenInvalid()
+        if (outcome == ConsentOutcome.Success) {
+            // Cleared before the snackbar, not after it: a rotation must not show it again, and a second save within
+            // its four seconds must. In `scope`, because clearing restarts this effect.
+            viewModel.onSuccessShown()
+            scope.launch { snackbarHostState.showSnackbar(savedText) }
+        }
     }
 
     Scaffold(
@@ -67,13 +83,20 @@ fun ConsentSettingsScreen(
             SettingsTopBar(title = stringResource(Res.string.consent_title), onBack = onBack) {
                 PillButton(
                     text = stringResource(Res.string.settings_save),
-                    onClick = { if (!inFlight) viewModel.save() },
+                    onClick = {
+                        if (!inFlight) {
+                            // The last save's message must not stand beside this one's error.
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            viewModel.save()
+                        }
+                    },
                     enabled = !inFlight,
                     filled = true,
                     modifier = Modifier.padding(end = 8.dp),
                 )
             }
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             // Outside the scrolling part, so it is visible wherever the page is scrolled. Gone while saving, so a second

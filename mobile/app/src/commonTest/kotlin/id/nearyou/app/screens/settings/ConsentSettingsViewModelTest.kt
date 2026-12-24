@@ -201,6 +201,25 @@ class ConsentSettingsViewModelTest {
     }
 
     @Test
+    fun aShownSuccessIsCleared_andTheNextSaveReportsItAgain() {
+        val vm = newVm(FakeConsentFlow(outcome = ConsentOutcome.Success), InMemoryConsentSnapshotStore())
+        repeat(2) {
+            vm.save()
+            assertEquals(ConsentOutcome.Success, vm.uiState.value.outcome)
+            vm.onSuccessShown()
+            assertNull(vm.uiState.value.outcome)
+        }
+    }
+
+    @Test
+    fun onSuccessShown_keepsAnError() {
+        val vm = newVm(FakeConsentFlow(outcome = ConsentOutcome.RetryableError), InMemoryConsentSnapshotStore())
+        vm.save()
+        vm.onSuccessShown()
+        assertEquals(ConsentOutcome.RetryableError, vm.uiState.value.outcome)
+    }
+
+    @Test
     fun `a failed submit does not update the snapshot`() {
         val store = InMemoryConsentSnapshotStore()
         val vm = newVm(FakeConsentFlow(outcome = ConsentOutcome.RetryableError), store)

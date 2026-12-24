@@ -94,6 +94,9 @@ class ConsentSettingsViewModel(
 
     fun setAds(value: Boolean) = state.update { it.copy(toggles = it.toggles.copy(adsPersonalization = value), touched = true) }
 
+    /** The screen took over the [ConsentOutcome.Success] message: cleared, so it shows once and the next save shows it again. */
+    fun onSuccessShown() = state.update { if (it.outcome == ConsentOutcome.Success) it.copy(outcome = null) else it }
+
     fun save() {
         if (state.value.inFlight) return
         state.update { it.copy(inFlight = true, touched = true) }
