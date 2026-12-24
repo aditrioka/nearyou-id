@@ -1,20 +1,20 @@
 package id.nearyou.app.ui.components
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldColors
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.ic_action_clear
 import id.nearyou.resources.generated.resources.ic_action_search
@@ -30,8 +30,9 @@ const val SEARCH_FIELD_TAG: String = "searchField"
 const val SEARCH_CLEAR_TAG: String = "searchClear"
 
 /**
- * The single-line search field of the Cari screen and the Pesan list: a leading search glyph, a trailing clear button
- * while it holds text, and the keyboard's search action, which hides the keyboard before [onSubmit].
+ * The single-line search field of the Cari screen and the Pesan list: a 40 dp pill ([PillTextField]) with a leading search
+ * glyph, a trailing clear button while it holds text, and the keyboard's search action, which hides the keyboard before
+ * [onSubmit].
  */
 @Composable
 fun SearchField(
@@ -41,36 +42,14 @@ fun SearchField(
     onClear: () -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier,
-    shape: Shape = TextFieldDefaults.shape,
-    colors: TextFieldColors =
-        TextFieldDefaults.colors(
-            focusedIndicatorColor = MaterialTheme.colorScheme.primary,
-            unfocusedIndicatorColor = MaterialTheme.colorScheme.outlineVariant,
-        ),
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    TextField(
+    PillTextField(
         value = value,
         onValueChange = onValueChange,
+        placeholder = placeholder,
         modifier = modifier.testTag(SEARCH_FIELD_TAG),
-        singleLine = true,
-        placeholder = { Text(text = placeholder) },
-        leadingIcon = {
-            Icon(
-                painter = painterResource(Res.drawable.ic_action_search),
-                contentDescription = stringResource(Res.string.search_icon_cd),
-            )
-        },
-        trailingIcon = {
-            if (value.isNotEmpty()) {
-                IconButton(onClick = onClear, modifier = Modifier.testTag(SEARCH_CLEAR_TAG)) {
-                    Icon(
-                        painter = painterResource(Res.drawable.ic_action_clear),
-                        contentDescription = stringResource(Res.string.search_clear_cd),
-                    )
-                }
-            }
-        },
+        inset = 4.dp,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions =
             KeyboardActions(
@@ -79,7 +58,27 @@ fun SearchField(
                     onSubmit()
                 },
             ),
-        shape = shape,
-        colors = colors,
+        leading = {
+            Icon(
+                painter = painterResource(Res.drawable.ic_action_search),
+                contentDescription = stringResource(Res.string.search_icon_cd),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 12.dp, end = 8.dp).size(20.dp),
+            )
+        },
+        trailing = {
+            if (value.isEmpty()) {
+                Spacer(Modifier.width(12.dp))
+            } else {
+                IconButton(onClick = onClear, modifier = Modifier.size(48.dp).testTag(SEARCH_CLEAR_TAG)) {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_action_clear),
+                        contentDescription = stringResource(Res.string.search_clear_cd),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        },
     )
 }
