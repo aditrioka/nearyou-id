@@ -24,6 +24,7 @@ import id.nearyou.app.consent.ConsentOutcome
 import id.nearyou.app.consent.ConsentReconciler
 import id.nearyou.app.data.consent.ConsentSnapshotStore
 import id.nearyou.app.screens.consent.ConsentChoices
+import id.nearyou.app.ui.components.PillButton
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.consent_error_retryable
 import id.nearyou.resources.generated.resources.consent_title
@@ -64,7 +65,7 @@ fun ConsentSettingsScreen(
     Scaffold(
         topBar = {
             SettingsTopBar(title = stringResource(Res.string.consent_title), onBack = onBack) {
-                SettingsPillButton(
+                PillButton(
                     text = stringResource(Res.string.settings_save),
                     onClick = { if (!inFlight) viewModel.save() },
                     enabled = !inFlight,
@@ -75,8 +76,9 @@ fun ConsentSettingsScreen(
         },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            // Outside the scrolling part, so it is visible wherever the page is scrolled.
-            if (outcome == ConsentOutcome.RetryableError) {
+            // Outside the scrolling part, so it is visible wherever the page is scrolled. Gone while saving, so a second
+            // failure is announced again.
+            if (outcome == ConsentOutcome.RetryableError && !inFlight) {
                 Text(
                     text = stringResource(Res.string.consent_error_retryable),
                     style = MaterialTheme.typography.rowMeta,

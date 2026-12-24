@@ -3,34 +3,27 @@ package id.nearyou.app.screens.settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import id.nearyou.app.ui.components.BackNavigationIcon
 import id.nearyou.app.ui.components.NearYouTopBar
 import id.nearyou.app.ui.components.TopBarTitle
@@ -88,28 +81,6 @@ fun SettingsSectionHeader(
                 .padding(start = 16.dp, top = if (first) 10.dp else 12.dp, end = 16.dp, bottom = 6.dp)
                 .semantics { heading() },
     )
-}
-
-/**
- * The small button of these pages: "Simpan" in the bar ([filled]), "Buka blokir" and "Salin kode" in a row. 36 dp high
- * and higher only with larger text; the touch target stays 48 dp (so not heightIn, which that target would fill).
- */
-@Composable
-fun SettingsPillButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    filled: Boolean = false,
-) {
-    val sized = modifier.height(with(LocalDensity.current) { 36.sp.toDp() }.coerceAtLeast(36.dp))
-    val padding = PaddingValues(horizontal = 16.dp)
-    val label: @Composable RowScope.() -> Unit = { Text(text = text, fontWeight = FontWeight.Bold, maxLines = 1) }
-    if (filled) {
-        Button(onClick = onClick, modifier = sized, enabled = enabled, contentPadding = padding, content = label)
-    } else {
-        OutlinedButton(onClick = onClick, modifier = sized, enabled = enabled, contentPadding = padding, content = label)
-    }
 }
 
 /**

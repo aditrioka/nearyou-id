@@ -119,8 +119,8 @@ class SignInScreenTest {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
     }
 
-    // 6.7a — initial render shows CTA + disclosure and NO text title (frame 13: the large
-    // brand logo is the sole header; mobile-mockup-visual-conformance MODIFIED scenario).
+    // 6.7a — initial render shows CTA + disclosure and NO text title (frame 13: the
+    // logo stands in the bar and the headline is not the page's name).
     @Test
     fun initialRender_showsCtaAndDisclosureWithoutTitle() {
         installKoin(SignInOutcome.Cancelled)

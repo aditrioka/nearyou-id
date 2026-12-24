@@ -30,7 +30,7 @@ The button keeps its text while a save is in flight and is disabled; "Sedang mem
 
 ### D5: A user row without an action
 
-A blocked user has no page to open. `UserRow.onClick` becomes nullable; `null` means the row is no target and only its control is. The three existing callers do not change.
+A blocked user has no page to open. `UserRow.onClick` becomes nullable; `null` means the row is no target and only its control is. Then the control moves below the name when both do not fit (`EndAlignedPair`, also used by Undang teman), because a cut name cannot be looked up by opening the profile. The three existing callers do not change.
 
 ### D6: Undang teman keeps its texts
 

@@ -686,7 +686,7 @@
     <!-- content-moderation-appeal (mobile-appeal). The ban/suspension appeal surface — docs/03 § Suspension UX
          (the "Ajukan banding" entry on the banned sign-in screen, for a suspension and a permanent ban
          alike) + docs/08 Open Decision #2. Reuses cta_retry / loading /
-         timeline_session_redirect / signin_error_network / ic_nav_back (declared elsewhere). -->
+         timeline_session_redirect / signin_error_network (declared elsewhere). -->
     <string name="appeal_title">Ajukan banding</string>
     <string name="appeal_intro">Kamu bisa mengajukan banding atas tindakan moderasi pada akunmu. Tim kami akan meninjau dan memberi keputusan.</string>
     <string name="appeal_field_hint">Tulis alasan banding kamu…</string>

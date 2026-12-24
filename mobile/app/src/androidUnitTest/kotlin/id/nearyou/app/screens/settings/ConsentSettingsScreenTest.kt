@@ -163,6 +163,24 @@ class ConsentSettingsScreenTest {
         }
     }
 
+    // Taken away while saving, so that a screen reader announces a second failure too.
+    @Test
+    fun theErrorGoesAwayDuringTheNextSave() {
+        installKoin(outcome = ConsentOutcome.RetryableError)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ConsentSettingsScreen(onBack = {}, onTokenInvalid = {}) } } }
+            onNodeWithText(SAVE).performClick()
+            waitUntil { onAllNodesWithText(RETRYABLE).fetchSemanticsNodes().isNotEmpty() }
+            val gate = CompletableDeferred<Unit>()
+            fake.gate = gate
+            onNodeWithText(SAVE).performClick()
+            waitForIdle()
+            onNodeWithText(RETRYABLE).assertDoesNotExist()
+            gate.complete(Unit)
+            waitUntil { onAllNodesWithText(RETRYABLE).fetchSemanticsNodes().isNotEmpty() }
+        }
+    }
+
     @Test
     fun terminal401_routesToSignIn() {
         installKoin(outcome = ConsentOutcome.TokenInvalid)

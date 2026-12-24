@@ -462,7 +462,7 @@ An ad is a row of the same shape, with "Bersponsor" beside its headline. People 
 
 - **Pengaturan** (mockup frame 16, `mobile-settings`). Rows are at least 48 dp high: icon 22 dp, title 15 sp semibold, a text of 13 sp below it, and an arrow or a switch. About twelve rows fit on a phone without scrolling. A thin line and a bold name in `primary` ("Akun", "Premium", "Privasi", "Lainnya") start a group; a line stands before "Keluar". A tap anywhere on a row with a switch turns it.
 - **Privasi & data** (frame 27). "Simpan" stands in the bar, so it is visible wherever the page is scrolled. When saving fails, the message stands directly below the bar.
-- **Pengguna diblokir** (frame 28). Only "Buka blokir" reacts; the row opens nothing.
+- **Pengguna diblokir** (frame 28). Only "Buka blokir" reacts; the row opens nothing. At a large font the button moves below the name, so that the name stays whole.
 - **Undang teman** (frame 20, `mobile-referral`). The code and "Salin kode" share one row, the progress is one row, and "Bagikan" is as wide as the page. At a large font the second part of a row moves below the first.
 - **Sign-in** (frame 13, `mobile-auth-signin`). The headline "Lihat yang terjadi di sekitarmu" of 32 sp stands in the middle of the space above the buttons, which stand at the bottom. "Sesi kamu berakhir", an error and "Ajukan banding" appear directly above the Google button, which keeps its place.
 - **Consent** (frame 15, `mobile-analytics-consent`). The three choices are the same rows as in Pengaturan, with "Simpan & lanjutkan" at the bottom.

@@ -1,9 +1,7 @@
 package id.nearyou.app.screens.referral
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.semantics
@@ -31,13 +28,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.referral.ReferralRepository
-import id.nearyou.app.screens.settings.SettingsPillButton
 import id.nearyou.app.screens.settings.SettingsSectionLine
 import id.nearyou.app.screens.settings.SettingsTopBar
 import id.nearyou.app.share.TextSharer
+import id.nearyou.app.ui.components.EndAlignedPair
 import id.nearyou.app.ui.components.ListCenteredMessageState
 import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.ListStateButton
+import id.nearyou.app.ui.components.PillButton
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_retry
 import id.nearyou.resources.generated.resources.error_generic
@@ -137,7 +135,7 @@ private fun ReferralLoadedContent(
         SettingsSectionLine()
         EndAlignedPair(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             // One stop for a screen reader: "Kode undanganmu", then the code.
-            Column(modifier = Modifier.semantics(mergeDescendants = true) {}) {
+            Column(modifier = Modifier.semantics(mergeDescendants = true) {}.padding(end = 16.dp)) {
                 Text(
                     text = stringResource(Res.string.referral_code_heading),
                     style = MaterialTheme.typography.rowSmall,
@@ -149,7 +147,7 @@ private fun ReferralLoadedContent(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            SettingsPillButton(text = stringResource(Res.string.referral_copy_action), onClick = onCopy)
+            PillButton(text = stringResource(Res.string.referral_copy_action), onClick = onCopy)
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHighest)
         EndAlignedPair(
@@ -159,6 +157,7 @@ private fun ReferralLoadedContent(
                 text = stringResource(Res.string.referral_progress_heading),
                 style = MaterialTheme.typography.rowText.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(end = 16.dp),
             )
             Text(
                 text = stringResource(Res.string.referral_progress, state.grantedReferrals, state.milestone),
@@ -187,18 +186,4 @@ private fun ReferralLoadedContent(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         )
     }
-}
-
-/** Two children at the two ends of a row; the second one moves below the first when large text needs the width. */
-@Composable
-private fun EndAlignedPair(
-    modifier: Modifier,
-    content: @Composable () -> Unit,
-) {
-    FlowRow(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) { content() }
 }

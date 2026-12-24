@@ -72,8 +72,8 @@ class SignInFlowIosTest {
     @AfterTest
     fun tearDown() = stopFlowTestKoin()
 
-    // Initial render shows CTA + disclosure and NO text title (frame 13: the brand logo is the sole
-    // header since #236 — parity with SignInScreenTest) — and, implicitly, that resources resolve on iOS.
+    // Initial render shows CTA + disclosure and NO text title (frame 13: the logo stands in the bar
+    // — parity with SignInScreenTest) — and, implicitly, that resources resolve on iOS.
     @Test
     fun initialRender_showsCtaAndDisclosureWithoutTitle() {
         installKoin(SignInOutcome.Cancelled)

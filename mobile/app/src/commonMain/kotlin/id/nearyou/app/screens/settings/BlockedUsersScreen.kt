@@ -27,6 +27,7 @@ import id.nearyou.app.ui.components.ListErrorState
 import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.LoadMoreFooter
 import id.nearyou.app.ui.components.LoadMoreOnScrollEnd
+import id.nearyou.app.ui.components.PillButton
 import id.nearyou.app.ui.components.UserRow
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.blocked_users_empty
@@ -134,7 +135,7 @@ private fun BlockedUsersList(
         items(items = rows, key = { it.userId }, contentType = { "blockedUser" }) { user ->
             // The row opens nothing: only the button reacts, disabled while this user's `DELETE` is in flight.
             UserRow(displayName = user.displayName, username = user.username, isPremium = user.isPremium, onClick = null) {
-                SettingsPillButton(
+                PillButton(
                     text = stringResource(Res.string.blocked_users_unblock),
                     onClick = { onUnblock(user.userId) },
                     enabled = user.userId !in unblocking,

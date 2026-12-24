@@ -382,6 +382,8 @@ class SettingsScreenTest {
                     with(density) { it.positionInRoot.y.toDp() to (it.positionInRoot.y + it.size.height).toDp() }
                 }
             assertTrue(rows.all { (top, bottom) -> bottom - top >= 48.dp }, "$rows")
+            val (editTop, editBottom) = rows.first()
+            assertEquals(48.dp, editBottom - editTop, "a row without a subtitle")
             assertTrue(rows.count { (_, bottom) -> bottom <= screen.bottom } >= 12, "whole rows on $screen: $rows")
 
             // The line before "Keluar" keeps it apart; "Hapus akun" follows directly.

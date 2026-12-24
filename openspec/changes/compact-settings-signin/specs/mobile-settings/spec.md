@@ -8,7 +8,7 @@ The look:
 
 - A 1 dp line in `surfaceContainerHighest` SHALL stand directly below the top bar, above every section except the first, and above "Keluar", which "Hapus Akun" follows. No line stands between other rows.
 - A section header SHALL be bold, in `primary`, and a heading for screen readers.
-- A row SHALL be at least 48 dp high, with a 22 dp leading icon, a semibold title of 15 sp on lines of 20 sp and a subtitle of 13 sp. A row without a subtitle and a switch row are not higher than that at font scale 1.0 while their title fits on one line.
+- A row SHALL be at least 48 dp high, with a 22 dp leading icon, a semibold title of 15 sp on lines of 20 sp and a subtitle of 13 sp. A row without a subtitle, with or without a switch, is not higher than that at font scale 1.0 while its title fits on one line.
 - The whole row is the target, on a switch row too.
 
 The pages that Pengaturan opens, and the appeal page, SHALL use the same bar with the same line.
@@ -99,7 +99,7 @@ The pages that Pengaturan opens, and the appeal page, SHALL use the same bar wit
 
 The Privasi > "Privasi & data" sub-screen `ConsentSettingsScreen` (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/settings/ConsentSettingsScreen.kt`) SHALL present the three Material 3 toggles — Analytics, Crash Reporting, Ads Personalization — as settings rows without an icon, the whole row being the target, and SHALL submit the toggle triple via `PATCH /api/v1/user/consent` by **reusing the existing mobile consent seam** (`consent/ConsentApiClient`, `ConsentFlow`, `ConsentOutcome` from `mobile-analytics-consent`) — it SHALL NOT introduce a second consent networking path (anti-patchwork). The submit-outcome mapping SHALL be status-driven with no generic fallthrough (`200` → persist + confirm; `401` → terminal sign-in redirect; `5xx`/IO/`400` → retryable in-screen error), and a double-tap on submit SHALL issue exactly one `PATCH`. The screen and its repository SHALL never log the bearer token, the JWT `sub`, or the PATCH request/response body (PII discipline, reusing the `mobile-analytics-consent` posture; the Ktor `LogLevel` on this path MUST NOT include bodies).
 
-The save affordance SHALL be a filled "Simpan" pill in the top bar, so it is visible wherever the page is scrolled. While a save is in flight it SHALL be disabled and keep its text. The retryable error SHALL stand between the top bar and the scrolling content and SHALL be announced by a screen reader.
+The save affordance SHALL be a filled "Simpan" pill in the top bar, so it is visible wherever the page is scrolled. While a save is in flight it SHALL be disabled and keep its text. The retryable error SHALL stand between the top bar and the scrolling content, SHALL be announced by a screen reader and SHALL go away while the next save is in flight, so that a second failure is announced too.
 
 #### Scenario: Consent submit issues the canonical PATCH with the toggle triple
 
@@ -129,6 +129,12 @@ The save affordance SHALL be a filled "Simpan" pill in the top bar, so it is vis
 - **GIVEN** `ConsentSettingsScreen` at font scale 2.0 on a 360 × 640 dp screen, scrolled to its end, and a MockEngine returning `PATCH /api/v1/user/consent` → `503`
 - **WHEN** the user taps "Simpan"
 - **THEN** the error text is visible without scrolling AND "Simpan" is visible and enabled again
+
+#### Scenario: A second failed save is announced again
+
+- **GIVEN** the retryable error is shown
+- **WHEN** the user taps "Simpan" again and that save fails too
+- **THEN** the error is not shown while the save is in flight AND it is shown again after it
 
 #### Scenario: The whole consent row toggles
 

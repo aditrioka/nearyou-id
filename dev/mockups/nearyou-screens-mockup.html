@@ -2097,7 +2097,7 @@
             <div class="r-label">Kode undanganmu</div>
             <div class="r-code">k7m2qx9p</div>
           </div>
-          <span class="btn outline pill">Salin kode</span>
+          <span class="btn outline pill" style="color:var(--on-surface)">Salin kode</span>
         </div>
         <div class="r-row count"><span>Referral berhasil</span><b>5 dari 5</b></div>
         <div class="r-reward">Hadiah inviter sudah kamu klaim. Terima kasih sudah mengajak teman!</div>
@@ -2116,7 +2116,7 @@
         <i>referral_share_message</i> (tanpa janji hadiah, tanpa tautan) · progres “X dari 5” (docs/01 § Referral System: 1 minggu
         Premium untuk teman, hadiah inviter di referral ke-5) · kartu <code>primaryContainer</code> hanya
         saat <code>inviterRewardClaimed</code>; sebelum itu progres saja (mis. “3 dari 5”). Memuat =
-        baris abu-abu, gagal = tampilan frame 26 dengan pesan generik + “Coba lagi”. Terbuka untuk semua tier — tanpa
+        lingkaran putar dengan “Sedang memuat…”, gagal = tampilan frame 26 dengan pesan generik + “Coba lagi”. Terbuka untuk semua tier — tanpa
         paywall/upsell (spec <code>mobile-referral</code>). Kode sintetis.</p>
       <span class="tag ada">Sudah ada di app — mobile-referral (#426), Bagikan (#434), tampilan compact-settings-signin</span>
     </div>
@@ -2425,12 +2425,12 @@
         <div class="uitem">
           <span class="uavatar">IP</span>
           <div class="who"><div class="n">Iseng Pratama</div><div class="h">@iseng.pratama</div></div>
-          <span class="btn outline pill">Buka blokir</span>
+          <span class="btn outline pill" style="color:var(--on-surface)">Buka blokir</span>
         </div>
         <div class="uitem">
           <span class="uavatar">GN</span>
           <div class="who"><div class="n">Galih Nugraha</div><div class="h">@galih.n</div></div>
-          <span class="btn outline pill">Buka blokir</span>
+          <span class="btn outline pill" style="color:var(--on-surface)">Buka blokir</span>
         </div>
       </div>
       <div class="handle"></div>
@@ -2438,7 +2438,9 @@
     <div class="cap">
       <h3>28 · Pengguna diblokir</h3>
       <p>Dari Pengaturan › Privasi · baris orang yang sama dengan daftar pengikut, tetapi hanya “Buka blokir” yang
-        bereaksi (nonaktif selama diproses) · kosong, gagal, dan memuat memakai tampilan frame 26. Nama karangan.</p>
+        bereaksi (nonaktif selama diproses) · huruf besar: tombolnya turun ke bawah nama, supaya
+        nama tetap utuh · kosong dan gagal memakai tampilan frame 26, memuat = lingkaran putar dengan “Sedang memuat…”.
+        Nama karangan.</p>
       <span class="tag ada">Sudah ada di app (compact-settings-signin)</span>
     </div>
   </article>
