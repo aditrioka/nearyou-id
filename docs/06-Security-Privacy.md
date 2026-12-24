@@ -306,7 +306,7 @@ Neither path bumps `token_version` or deletes refresh tokens — the `token_vers
 - Google/Apple ID is never exposed to other users
 - Privacy policy live before public launch
 - Chat admin-readable disclosure: explicit on the username page after sign-up, in the in-app FAQ, and in the Privacy Policy
-- Read receipts (`chat-read-receipts`): Settings › PRIVASI › "Tanda dibaca" is on by default and works both ways: off means you neither send nor see them. The other person learns which of their own messages you read (live while they have the chat open), never your stored read time. Nothing crosses a block, and the reads of a deleted or hidden account are never shown to anyone
+- Read receipts (`chat-read-receipts`): Settings › Privasi › "Tanda dibaca" is on by default and works both ways: off means you neither send nor see them. The other person learns which of their own messages you read (live while they have the chat open), never your stored read time. Nothing crosses a block, and the reads of a deleted or hidden account are never shown to anyone
 - Age gate + DOB declaration mandatory (18+ only)
 - Analytics consent screen at onboarding (Amplitude + Sentry + AdMob)
 - Third-party data processor disclosure in Privacy Policy: Resend (email), Amplitude (analytics), Sentry (error tracking), RevenueCat (subscription), Cloudflare (CDN + CSAM), Firebase (FCM + Remote Config), Google Play / Apple (auth + billing), Supabase (DB), Upstash (cache), Grafana Cloud (OpenTelemetry trace backend — receives pseudonymous trace data: hashed user IDs, parameterized SQL, route patterns)

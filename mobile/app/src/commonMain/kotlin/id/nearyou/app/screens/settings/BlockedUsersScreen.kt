@@ -1,53 +1,45 @@
 package id.nearyou.app.screens.settings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.data.block.BlockedUser
 import id.nearyou.app.data.block.BlockedUsersFlow
 import id.nearyou.app.data.block.BlockedUsersOutcome
+import id.nearyou.app.ui.components.ListCenteredMessageState
+import id.nearyou.app.ui.components.ListErrorState
+import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.LoadMoreFooter
 import id.nearyou.app.ui.components.LoadMoreOnScrollEnd
+import id.nearyou.app.ui.components.PillButton
+import id.nearyou.app.ui.components.UserRow
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.blocked_users_empty
 import id.nearyou.resources.generated.resources.blocked_users_title
 import id.nearyou.resources.generated.resources.blocked_users_unblock
-import id.nearyou.resources.generated.resources.cta_retry
+import id.nearyou.resources.generated.resources.ic_block
 import id.nearyou.resources.generated.resources.loading
-import id.nearyou.resources.generated.resources.post_card_handle
 import id.nearyou.resources.generated.resources.signin_error_network
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
-/** Test tag on the scrollable block list — lets the screen test target rows and the empty/error states. */
+/** Test tag on the block list and on its loading, empty and error states. */
 const val BLOCKED_USERS_LIST_TAG: String = "blockedUsersList"
 
 /**
@@ -97,11 +89,18 @@ fun BlockedUsersScreen(
         Box(modifier = Modifier.fillMaxSize().padding(padding).background(MaterialTheme.colorScheme.background)) {
             // Bind to a local so the Content branch can smart-cast (uiState is a delegated property).
             when (val state = uiState) {
-                BlockedUsersUiState.Loading -> CenteredLoading()
-                BlockedUsersUiState.Empty -> SettingsCenteredMessage(stringResource(Res.string.blocked_users_empty))
-                BlockedUsersUiState.Error -> ErrorState(onRetry = viewModel::reload)
+                BlockedUsersUiState.Loading ->
+                    ListLoadingState(message = stringResource(Res.string.loading), testTag = BLOCKED_USERS_LIST_TAG)
+                BlockedUsersUiState.Empty ->
+                    ListCenteredMessageState(
+                        message = stringResource(Res.string.blocked_users_empty),
+                        testTag = BLOCKED_USERS_LIST_TAG,
+                        icon = Res.drawable.ic_block,
+                    )
+                BlockedUsersUiState.Error -> ListErrorState(onRetry = viewModel::reload, testTag = BLOCKED_USERS_LIST_TAG)
                 // Terminal 401 → neutral placeholder while the sign-in re-route lands.
-                BlockedUsersUiState.SessionRedirect -> CenteredLoading()
+                BlockedUsersUiState.SessionRedirect ->
+                    ListLoadingState(message = stringResource(Res.string.loading), testTag = BLOCKED_USERS_LIST_TAG)
                 is BlockedUsersUiState.Content ->
                     BlockedUsersList(
                         rows = state.rows,
@@ -113,41 +112,6 @@ fun BlockedUsersScreen(
                         onRetryLoadMore = viewModel::onRetryLoadMore,
                     )
             }
-        }
-    }
-}
-
-@Composable
-private fun CenteredLoading() {
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        CircularProgressIndicator()
-        Text(
-            text = stringResource(Res.string.loading),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 16.dp),
-        )
-    }
-}
-
-@Composable
-private fun ErrorState(onRetry: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            text = stringResource(Res.string.signin_error_network),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Button(onClick = onRetry, modifier = Modifier.padding(top = 16.dp)) {
-            Text(text = stringResource(Res.string.cta_retry))
         }
     }
 }
@@ -167,15 +131,16 @@ private fun BlockedUsersList(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().testTag(BLOCKED_USERS_LIST_TAG),
-        contentPadding = PaddingValues(vertical = 8.dp),
     ) {
         items(items = rows, key = { it.userId }, contentType = { "blockedUser" }) { user ->
-            BlockedUserRow(
-                user = user,
-                inFlight = user.userId in unblocking,
-                onUnblock = { onUnblock(user.userId) },
-            )
-            HorizontalDivider()
+            // The row opens nothing: only the button reacts, disabled while this user's `DELETE` is in flight.
+            UserRow(displayName = user.displayName, username = user.username, isPremium = user.isPremium, onClick = null) {
+                PillButton(
+                    text = stringResource(Res.string.blocked_users_unblock),
+                    onClick = { onUnblock(user.userId) },
+                    enabled = user.userId !in unblocking,
+                )
+            }
         }
         // Load-more footer: spinner while a page loads, non-destructive retry on error, nothing at end
         // (mobile-design-system § "Canonical list load-more pattern"). The scroll-end detector above
@@ -186,41 +151,6 @@ private fun BlockedUsersList(
                 loadMoreError = loadMoreError,
                 onRetry = onRetryLoadMore,
             )
-        }
-    }
-}
-
-/**
- * One blocked-user row: display name + @handle + an "Buka blokir" affordance. Renders NEITHER the
- * [BlockedUser.userId] UUID nor any coordinate (PII discipline). The unblock control disables while a
- * `DELETE` for this row is in flight (the VM's in-flight guard).
- */
-@Composable
-private fun BlockedUserRow(
-    user: BlockedUser,
-    inFlight: Boolean,
-    onUnblock: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = user.displayName,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = stringResource(Res.string.post_card_handle, user.username),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-        }
-        TextButton(onClick = onUnblock, enabled = !inFlight) {
-            Text(text = stringResource(Res.string.blocked_users_unblock))
         }
     }
 }
