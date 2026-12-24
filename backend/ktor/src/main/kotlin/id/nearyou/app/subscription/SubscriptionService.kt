@@ -29,10 +29,10 @@ import javax.sql.DataSource
  * duplicate the whole transaction rolls back, so the status is NOT re-applied
  * and the notification never fires — exactly-once for the user-visible effects.
  *
- * Paid events + referral `GRANT`s. A `GRANT` (a promotional entitlement the
- * referral-grant-worker granted via the RevenueCat API) records a
- * `source = 'referral'` event and activates Premium; unknown event types are
- * benign no-ops that record nothing. On `EXPIRATION` the handler also schedules the 72h
+ * Paid events + promotional grants. A grant (Premium given through the RevenueCat API by the
+ * referral-grant-worker or the admin panel) arrives as a `NON_RENEWING_PURCHASE` from the
+ * `PROMOTIONAL` store, records a `source = 'referral'` event and activates Premium; unknown
+ * event types are benign no-ops that record nothing. On `EXPIRATION` the handler also schedules the 72h
  * privacy flip for private profiles (idempotent COALESCE) + emits a
  * `privacy_flip_warning` (while a deletion is pending it extends the window
  * instead and stays silent); purchase/renewal clear any pending flip on
@@ -105,11 +105,13 @@ class SubscriptionService(
                 // CANCELLATION keeps the user premium until the period ends — no status
                 // change, and it neither schedules nor clears a privacy flip.
                 "CANCELLATION" -> Transition("cancellation", null, null, EMPTY_BODY, PrivacyFlipAction.NONE)
-                // Referral GRANT (referral-grant-worker): the promotional entitlement the
-                // activity-check worker granted via the RevenueCat v1 API; this echo records
-                // the source='referral' event and activates Premium. Re-activation clears any
-                // pending privacy flip, mirroring INITIAL_PURCHASE/RENEWAL.
-                "GRANT" ->
+                // A promotional grant (referral-grant-worker, admin manual grant): RevenueCat reports
+                // it as a one-time purchase from the PROMOTIONAL store and has no `GRANT` event. This
+                // echo records the source='referral' event and activates Premium. Re-activation
+                // clears any pending privacy flip, mirroring INITIAL_PURCHASE/RENEWAL. The app sells
+                // no one-time purchase, so one from a real store is ignored.
+                "NON_RENEWING_PURCHASE" -> {
+                    if (event.platform != STORE_PROMOTIONAL) return ignored(event)
                     Transition(
                         "grant",
                         STATUS_PREMIUM_ACTIVE,
@@ -118,10 +120,8 @@ class SubscriptionService(
                         PrivacyFlipAction.CLEAR,
                         source = SOURCE_REFERRAL,
                     )
-                else -> {
-                    log.info("event=revenuecat_event_ignored type={} user_id={}", event.type, event.userId)
-                    return Result.Ignored
                 }
+                else -> return ignored(event)
             }
 
         val emittedIds = mutableListOf<UUID>()
@@ -211,6 +211,11 @@ class SubscriptionService(
         return result
     }
 
+    private fun ignored(event: IncomingEvent): Result {
+        log.info("event=revenuecat_event_ignored type={} user_id={}", event.type, event.userId)
+        return Result.Ignored
+    }
+
     private fun billingIssueBody(): JsonObject =
         buildJsonObject {
             put("grace_end_at", JsonPrimitive(clock().plus(Duration.ofDays(GRACE_DAYS)).toString()))
@@ -231,6 +236,9 @@ class SubscriptionService(
         const val STATUS_FREE = "free"
         const val SOURCE_PAID = "paid"
         const val SOURCE_REFERRAL = "referral"
+
+        /** RevenueCat's `store` value `PROMOTIONAL`, lowercased by the route. */
+        const val STORE_PROMOTIONAL = "promotional"
         const val GRACE_DAYS = 7L
         val EMPTY_BODY: JsonObject = buildJsonObject {}
         val log = LoggerFactory.getLogger(SubscriptionService::class.java)

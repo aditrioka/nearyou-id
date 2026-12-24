@@ -266,6 +266,11 @@ class RevenueCatWebhookRoutesTest : StringSpec({
         userId: UUID,
     ) = SubscriptionService.IncomingEvent(type, rcId, userId, null, null, null, null)
 
+    fun grant(
+        rcId: String,
+        userId: UUID,
+    ) = incoming("NON_RENEWING_PURCHASE", rcId, userId).copy(platform = "promotional")
+
     // ---------- 5.1 Auth ----------
 
     "5.1 missing Authorization → 401" {
@@ -616,10 +621,60 @@ class RevenueCatWebhookRoutesTest : StringSpec({
 
     // ---------- 5.4 Deferred guards ----------
 
+    "a promotional grant as RevenueCat sends it activates Premium with its window" {
+        val u = seedUser(status = "free")
+        try {
+            withApp {
+                createClient { install(ClientCN) { json() } }.post("/internal/revenuecat-webhook") {
+                    header(HttpHeaders.Authorization, "Bearer $TEST_BEARER")
+                    contentType(ContentType.Application.Json)
+                    setBody(
+                        eventBody(
+                            "NON_RENEWING_PURCHASE",
+                            "rc_promo_$u",
+                            u.toString(),
+                            extra =
+                                ""","store":"PROMOTIONAL","period_type":"PROMOTIONAL","environment":"PRODUCTION",""" +
+                                    """"purchased_at_ms":1798124400000,"expiration_at_ms":1798729200000""",
+                        ),
+                    )
+                }.status shouldBe HttpStatusCode.OK
+            }
+            status(u) shouldBe "premium_active"
+            dataSource.connection.use { c ->
+                c.prepareStatement(
+                    "SELECT event_type, source, entitlement_end FROM subscription_events WHERE revenuecat_event_id = ?",
+                ).use { ps ->
+                    ps.setString(1, "rc_promo_$u")
+                    ps.executeQuery().use { rs ->
+                        rs.next() shouldBe true
+                        rs.getString("event_type") shouldBe "grant"
+                        rs.getString("source") shouldBe "referral"
+                        rs.getTimestamp("entitlement_end").time shouldBe 1_798_729_200_000L
+                    }
+                }
+            }
+        } finally {
+            cleanup(u)
+        }
+    }
+
+    "a one-time purchase from a real store is ignored" {
+        val u = seedUser(status = "free")
+        try {
+            val purchase = incoming("NON_RENEWING_PURCHASE", "rc_once_$u", u).copy(platform = "play_store")
+            service.process(purchase) shouldBe SubscriptionService.Result.Ignored
+            status(u) shouldBe "free"
+            countEventsForUser(u) shouldBe 0
+        } finally {
+            cleanup(u)
+        }
+    }
+
     "GRANT activates Premium and records a source=referral grant event" {
         val u = seedUser(status = "free")
         try {
-            service.process(incoming("GRANT", "rc_grant_$u", u)) shouldBe SubscriptionService.Result.Ok
+            service.process(grant("rc_grant_$u", u)) shouldBe SubscriptionService.Result.Ok
             status(u) shouldBe "premium_active"
             countEventsForUser(u) shouldBe 1
             dataSource.connection.use { c ->
@@ -642,8 +697,8 @@ class RevenueCatWebhookRoutesTest : StringSpec({
     "GRANT re-delivered is a no-op duplicate" {
         val u = seedUser(status = "free")
         try {
-            service.process(incoming("GRANT", "rc_grdup_$u", u)) shouldBe SubscriptionService.Result.Ok
-            service.process(incoming("GRANT", "rc_grdup_$u", u)) shouldBe SubscriptionService.Result.Duplicate
+            service.process(grant("rc_grdup_$u", u)) shouldBe SubscriptionService.Result.Ok
+            service.process(grant("rc_grdup_$u", u)) shouldBe SubscriptionService.Result.Duplicate
             countEventsForUser(u) shouldBe 1
             status(u) shouldBe "premium_active"
         } finally {
@@ -653,14 +708,14 @@ class RevenueCatWebhookRoutesTest : StringSpec({
 
     "GRANT for an unknown user is acknowledged without writes" {
         val ghost = UUID.randomUUID()
-        service.process(incoming("GRANT", "rc_grorph_$ghost", ghost)) shouldBe SubscriptionService.Result.UnknownUser
+        service.process(grant("rc_grorph_$ghost", ghost)) shouldBe SubscriptionService.Result.UnknownUser
         countEvents("rc_grorph_$ghost") shouldBe 0
     }
 
     "referral GRANT is excluded from the paid MRR query" {
         val u = seedUser(status = "free")
         try {
-            service.process(incoming("GRANT", "rc_grmrr_$u", u))
+            service.process(grant("rc_grmrr_$u", u))
             dataSource.connection.use { c ->
                 c.prepareStatement(
                     "SELECT COUNT(*) FROM subscription_events " +
