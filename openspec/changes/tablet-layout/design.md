@@ -52,7 +52,7 @@ The scene has the same key as the shell's own scene, so opening a conversation o
 
 - Opening another conversation replaces the open one. Back closes it.
 - The thread has no back button there, and its row is marked in the list.
-- On a phone the list and the count are read again on the way back from a thread. Beside the list there is no way back, so the list and the count are read again when the open conversation changes or closes, and when a message is added to it.
+- On a phone the list and the count are read again on the way back from a thread. Beside the list there is no way back, so the list is read again when the open conversation changes or closes, when the thread marked it as read (that follows every message from the partner), and when a message was sent. The thread counts the last two up (`ChatThreadViewModel.listChanges`), and the host passes the open conversation with that count down to the list as one value, `OpenConversation`.
 
 ## Risks
 

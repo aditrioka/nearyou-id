@@ -9,7 +9,7 @@ In a tablet window (`mobile-app-scaffold` § "A tablet window shows pages in one
 - **Nothing open.** The right column SHALL show a short text (`chat_pane_empty`) with an icon, centered.
 - **Close.** The thread SHALL show no back button there. System back SHALL close the conversation, and a second one follows the section rule (Beranda).
 - **New message.** A person picked in "Pesan baru" SHALL open in the right column, in place of the conversation that was open.
-- **Fresh list.** The list and the Pesan count SHALL be read again, silently, when the open conversation changes or closes and when a message is added to it, because there is no return to the list that would do it.
+- **Fresh list.** The list SHALL be read again, silently, when the open conversation changes or closes, when it was marked as read, and when a message was sent in it, because there is no return to the list that would do it. The Pesan count SHALL be read again with it while a conversation is open. The row of the open conversation SHALL have no unread badge.
 
 A thread that was opened from another place (a post, a profile, a notification while another section is selected) SHALL stand in the one column, with its back button. Another page over the thread (a post, a profile) SHALL stand in the one column too, and closing it SHALL bring back both columns.
 

@@ -37,6 +37,7 @@ import id.nearyou.app.ui.components.BarHeight
 import id.nearyou.app.ui.components.HidingBars
 import id.nearyou.app.ui.components.LocalHidingBars
 import id.nearyou.app.ui.components.LocalOpenSectionTaps
+import id.nearyou.app.ui.components.LocalTabletWindow
 import id.nearyou.app.ui.components.hidesUpwards
 import id.nearyou.app.ui.components.rememberHidingBars
 import id.nearyou.app.ui.timeline.PostChatTarget
@@ -117,6 +118,8 @@ fun HomeScreen(
     // ponytail: after a process restore on another feed the tab can name the old radius until Sekitar opens.
     var radiusKm by rememberSaveable { mutableStateOf<Int?>(null) }
     var radiusSheetOpen by rememberSaveable { mutableStateOf(false) }
+    // There the tab row is the only bar, and the side bar has the composer button.
+    val tablet = LocalTabletWindow.current
 
     // Settled-swipe write-back: once a swipe (or a tab-tap animation) settles, persist the page into the
     // durable @Serializable Tab (design D2). The tab row's `selected` follows pagerState.currentPage.
@@ -158,7 +161,7 @@ fun HomeScreen(
                 feedStates.SaveableStateProvider(tab.name) {
                     // A tap on Beranda is for the open feed only; a second one is composed during a swipe.
                     val taps = openSectionTaps.takeIf { page == pagerState.currentPage }
-                    CompositionLocalProvider(LocalOpenSectionTaps provides taps, LocalHidingBars provides bars) {
+                    CompositionLocalProvider(LocalOpenSectionTaps provides taps, LocalHidingBars provides bars.takeUnless { tablet }) {
                         when (tab) {
                             Tab.Nearby ->
                                 NearbyTimelineScreen(
@@ -200,7 +203,9 @@ fun HomeScreen(
             }
         }
         // The shell's bottom bar covers the system navigation area; once it is hidden the button keeps clear of that itself.
-        ComposerFab(onClick = onOpenComposer, modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp))
+        if (!tablet) {
+            ComposerFab(onClick = onOpenComposer, modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp))
+        }
     }
 }
 

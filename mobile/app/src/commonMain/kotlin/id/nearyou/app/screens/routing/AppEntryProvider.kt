@@ -99,7 +99,7 @@ fun appEntryProvider(
                 onGuestBrowsingClosed = { startSignedOut(SignInRoute) },
             )
         }
-        entry<GuestHomeRoute> {
+        entry<GuestHomeRoute>(metadata = wholeWindow) {
             // Going back from the sign-in screen can leave a session stored but never navigated to, and a
             // restored guest home can hold one. A refused sign-up can also be answered after the user went back.
             // RootRoute applies the normal cold-start routing to both.
@@ -158,7 +158,7 @@ fun appEntryProvider(
                 onBack = if (backStack.indexOf(SignInRoute) > 0) ({ if (onTop()) backStack.popUnlessLast() }) else null,
             )
         }
-        entry<HomeRoute> {
+        entry<HomeRoute>(metadata = besideSideBar) {
             // The bottom-nav section shell is the authenticated root entry (mobile-home-tab-host §
             // "Bottom navigation is a top-level section shell"). The shell hosts HomeScreen for the Home
             // section; BOTH root-stack pushes live HERE at the call site (the shell + HomeScreen hold no

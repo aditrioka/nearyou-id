@@ -26,8 +26,12 @@ import id.nearyou.app.screens.home.Tab
 import id.nearyou.app.screens.shell.HomeBrandTopBar
 import id.nearyou.app.screens.shell.Section
 import id.nearyou.app.screens.shell.SectionBar
+import id.nearyou.app.screens.shell.SideBar
+import id.nearyou.app.screens.shell.SideBarWidth
 import id.nearyou.app.ui.components.BarHeight
 import id.nearyou.app.ui.components.LocalHidingBars
+import id.nearyou.app.ui.components.LocalTabletWindow
+import id.nearyou.app.ui.components.PageColumn
 import id.nearyou.app.ui.components.hidesUpwards
 import id.nearyou.app.ui.components.rememberHidingBars
 import org.koin.compose.koinInject
@@ -50,52 +54,57 @@ fun GuestHomeScreen(onLogin: () -> Unit) {
     val bars = rememberHidingBars()
     val logoBarHeight = with(LocalDensity.current) { BarHeight.toPx() }
 
-    Scaffold(
-        topBar = { HomeBrandTopBar(bars) },
-        bottomBar = {
-            SectionBar(
-                selected = Section.Home,
-                onSelect = { section ->
-                    when (section) {
-                        Section.Home -> bars.show()
-                        Section.Cari -> wallAction = GuestWallAction.Search
-                        Section.Notifikasi -> wallAction = GuestWallAction.Notifications
-                        Section.Pesan -> wallAction = GuestWallAction.Chat
-                        Section.Profil -> wallAction = GuestWallAction.OwnProfile
-                    }
-                },
-                bars = bars,
-            )
-        },
-    ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                HomeFeedTabRow(
-                    selected = Tab.Global,
-                    onSelect = { tab ->
-                        when (tab) {
-                            Tab.Nearby -> wallAction = GuestWallAction.NearbyFeed
-                            Tab.Following -> wallAction = GuestWallAction.FollowingFeed
-                            Tab.Global -> Unit
+    val tablet = LocalTabletWindow.current
+    val openSection = { section: Section ->
+        when (section) {
+            Section.Home -> bars.show()
+            Section.Cari -> wallAction = GuestWallAction.Search
+            Section.Notifikasi -> wallAction = GuestWallAction.Notifications
+            Section.Pesan -> wallAction = GuestWallAction.Chat
+            Section.Profil -> wallAction = GuestWallAction.OwnProfile
+        }
+    }
+    val writePost = { wallAction = GuestWallAction.CreatePost }
+
+    Box {
+        PageColumn(sideBarWidth = SideBarWidth) {
+            Scaffold(
+                topBar = { if (!tablet) HomeBrandTopBar(bars) },
+                bottomBar = { if (!tablet) SectionBar(selected = Section.Home, onSelect = openSection, bars = bars) },
+            ) { padding ->
+                Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        HomeFeedTabRow(
+                            selected = Tab.Global,
+                            onSelect = { tab ->
+                                when (tab) {
+                                    Tab.Nearby -> wallAction = GuestWallAction.NearbyFeed
+                                    Tab.Following -> wallAction = GuestWallAction.FollowingFeed
+                                    Tab.Global -> Unit
+                                }
+                            },
+                            modifier = Modifier.hidesUpwards { bars.hidden - logoBarHeight },
+                        )
+                        CompositionLocalProvider(LocalHidingBars provides bars.takeUnless { tablet }) {
+                            GuestFeed(
+                                uiState = uiState,
+                                isRefreshing = isRefreshing,
+                                onReload = viewModel::reload,
+                                onGatedAction = { wallAction = it },
+                                onLogin = onLogin,
+                            )
                         }
-                    },
-                    modifier = Modifier.hidesUpwards { bars.hidden - logoBarHeight },
-                )
-                CompositionLocalProvider(LocalHidingBars provides bars) {
-                    GuestFeed(
-                        uiState = uiState,
-                        isRefreshing = isRefreshing,
-                        onReload = viewModel::reload,
-                        onGatedAction = { wallAction = it },
-                        onLogin = onLogin,
-                    )
+                    }
+                    if (!tablet) {
+                        ComposerFab(
+                            onClick = writePost,
+                            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp),
+                        )
+                    }
                 }
             }
-            ComposerFab(
-                onClick = { wallAction = GuestWallAction.CreatePost },
-                modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(16.dp),
-            )
         }
+        if (tablet) SideBar(selected = Section.Home, onSelect = openSection, onWrite = writePost)
     }
 
     wallAction?.let { action ->

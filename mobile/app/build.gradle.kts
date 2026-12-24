@@ -484,6 +484,7 @@ tasks.withType<Test>().configureEach {
             "**/NearYouTopBarTest*",
             "**/NearYouBottomSheetTest*",
             "**/NavTransitionsTest*",
+            "**/AppNavHostTest*",
             "**/RememberPremiumActivatingTest*",
             "**/ReportDialogTest*",
             "**/SettingsScreenTest*",
