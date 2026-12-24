@@ -2,6 +2,7 @@ package id.nearyou.app.screens.routing
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -101,7 +102,7 @@ class RootRouterFlowIosTest {
         runComposeUiTest {
             setContent { KoinContext { TestNavHost(RootRoute, onBackStack = { liveBackStack = it }) } }
             waitUntil(timeoutMillis = 5_000) {
-                onAllNodesWithText(HOME_MARKER).fetchSemanticsNodes().isNotEmpty()
+                onAllNodesWithContentDescription(HOME_MARKER).fetchSemanticsNodes().isNotEmpty()
             }
             assertEquals(listOf<NavKey>(HomeRoute), backStack)
         }

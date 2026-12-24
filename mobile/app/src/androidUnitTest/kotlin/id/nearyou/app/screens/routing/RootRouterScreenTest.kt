@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -78,10 +79,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 
-// HomeScreen now hosts NearbyTimelineScreen (mobile-nearby-timeline-screen): its top-bar title
-// `timeline_nearby_title` is the unique-to-Home marker (the old "Versi 1.0" placeholder is gone).
-// The authenticated home marker is the shell's always-present "Beranda" bottom-nav label (section_home)
-// — robust across the feed's gate/loading/empty states (the redundant Nearby header is removed).
+// The home marker is the name of the bottom bar's always-present Beranda item (section_home, a content description).
 private const val HOME_MARKER = "Beranda"
 private const val SIGNIN_MARKER = "Masuk dengan Google" // SignInScreen CTA — unique to SignIn
 private const val GUEST_MARKER = "Halo dari Global" // the guest feed's fake post
@@ -186,7 +184,7 @@ class RootRouterScreenTest {
         installKoin(FakeAuthFlow(authenticated = true), consentFlow = consentFlow)
         runComposeUiTest {
             hostRouter(RootRoute)
-            waitForText(HOME_MARKER)
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithContentDescription(HOME_MARKER).fetchSemanticsNodes().isNotEmpty() }
             assertEquals(listOf<NavKey>(HomeRoute), backStack)
         }
         // consent-read-reconcile: the router decides on the device snapshot alone — it never reads the server.
@@ -214,7 +212,7 @@ class RootRouterScreenTest {
                 onAllNodesWithText(CONSENT_MARKER).fetchSemanticsNodes().isNotEmpty()
             }
             onNodeWithText(CONSENT_MARKER).assertExists()
-            onNodeWithText(HOME_MARKER).assertDoesNotExist()
+            onNodeWithContentDescription(HOME_MARKER).assertDoesNotExist()
             onNodeWithText(SIGNIN_MARKER).assertDoesNotExist()
             waitUntil(timeoutMillis = 5_000) { consentFlow.fetchInvocationCount == 1 }
             waitForIdle()
@@ -684,7 +682,7 @@ class RootRouterScreenTest {
             setContent { KoinContext { TestNavHost(RootRoute) } }
 
             onNodeWithContentDescription(LOGO_DESC).assertExists()
-            onNodeWithText(HOME_MARKER).assertDoesNotExist()
+            onNodeWithContentDescription(HOME_MARKER).assertDoesNotExist()
             onNodeWithText(SIGNIN_MARKER).assertDoesNotExist()
         }
     }

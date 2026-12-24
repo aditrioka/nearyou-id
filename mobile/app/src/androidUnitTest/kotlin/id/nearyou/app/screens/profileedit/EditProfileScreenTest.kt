@@ -49,6 +49,7 @@ import id.nearyou.app.screens.routing.EditProfileRoute
 import id.nearyou.app.screens.routing.HomeRoute
 import id.nearyou.app.screens.routing.ProfileRoute
 import id.nearyou.app.screens.routing.TestNavHost
+import id.nearyou.app.screens.shell.SHELL_NAV_PROFILE_TAG
 import id.nearyou.app.screens.timeline.NEARBY_TIMELINE_LIST_TAG
 import id.nearyou.app.screens.username.FakeSelfUserIdProvider
 import id.nearyou.app.theme.NearYouTheme
@@ -77,7 +78,6 @@ private const val INVALID = "Nama tampilan atau bio tidak valid. Periksa panjang
 private const val NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
 private const val RATE_LIMITED = "Terlalu banyak percobaan yang gagal. Coba lagi nanti."
 private const val PRIVACY_NOTE = "Lokasi tidak diatur di sini — selalu dari perangkat & disamarkan"
-private const val SECTION_PROFILE = "Profil" // section_profile
 
 /**
  * Render + behavior coverage of `EditProfileScreen` (profile-edit, mockup frame 8) via the Robolectric CMP
@@ -361,7 +361,7 @@ class EditProfileScreenTest {
         runComposeUiTest {
             setContent { KoinContext { TestNavHost(HomeRoute, onBackStack = { backStack = it }) } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithText(SECTION_PROFILE).performClick()
+            onNodeWithTag(SHELL_NAV_PROFILE_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_EDIT_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(PROFILE_EDIT_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { backStack.last() == EditProfileRoute }

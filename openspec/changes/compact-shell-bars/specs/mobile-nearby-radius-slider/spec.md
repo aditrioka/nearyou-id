@@ -28,6 +28,16 @@ The selected position SHALL be held in `NearbyTimelineViewModel` state and SHALL
 - **WHEN** the viewer selects 50 km
 - **THEN** the sheet stays open AND the Sekitar tab names 50 km
 
+#### Scenario: A selection during a load is not lost
+- **GIVEN** a Premium viewer with the sheet open, and the feed still loading at 50 km
+- **WHEN** the viewer selects 100 km
+- **THEN** the Sekitar tab names 100 km AND one fetch at 100 km follows when the first one has landed
+
+#### Scenario: The sheet does not open by itself
+- **GIVEN** the pager on its way from Sekitar to another feed
+- **WHEN** the Sekitar tab is tapped
+- **THEN** the Nearby feed opens again AND no sheet is open, then or on a later visit
+
 ### Requirement: Free tier is anchored to 20 km with a Premium upsell
 
 For a Free viewer, the radius control SHALL remain anchored at 20 km: any attempt to select a non-20 km position SHALL snap the control back to 20 km AND surface the Premium upsell. The upsell is the shipped `RadiusPremiumUpsellDialog`, a countdown-less Free-upsell dialog: the radius gate is not time-bounded, so it is deliberately distinct from the daily-cap `DailyCapUpsellDialog`.

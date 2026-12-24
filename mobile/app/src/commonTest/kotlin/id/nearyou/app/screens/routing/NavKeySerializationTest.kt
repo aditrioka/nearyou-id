@@ -37,9 +37,6 @@ class NavKeySerializationTest {
                 ConsentRoute,
                 OnboardingRoute,
                 FaqRoute,
-                // The parameterless search route (mobile-search) — a missing subclass(...) registration
-                // in AppNavSerialization.kt would fail this round-trip.
-                SearchRoute,
                 // The parameterless Ganti Username route (mobile-premium-username) — a missing
                 // subclass(...) registration in AppNavSerialization.kt would fail this round-trip.
                 UsernameCustomizationRoute,

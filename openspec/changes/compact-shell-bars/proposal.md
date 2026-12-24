@@ -28,10 +28,11 @@ None.
 - `mobile-nearby-timeline`: the older-position notice sits below the tabs (no radius control there any more).
 - `mobile-guest-browse`: the guest frame follows; search opens the login wall from the bottom bar.
 - `mobile-app-scaffold`: the navigation host's transitions.
+- `mobile-paywall`, `mobile-premium-username`: no longer name `SearchRoute` as a precedent.
 
 ## Impact
 
 - `:mobile:app` common code: `App.kt`, `screens/shell`, `screens/home`, `screens/routing`, `screens/guest` (frame only), `screens/search` (location only), `screens/timeline/NearbyTimelineScreen.kt` (radius control), `ui/components`. One small expect/actual pair for "is a screen reader on".
 - `:shared:resources`: three strings, two icons, two text styles.
-- Docs: `docs/03-UX-Design.md`, `docs/11-Engineering-Standards.md` § 2.3, § 2.8 and Pattern Registry, the screens mockup board and its README.
+- Docs: `docs/03-UX-Design.md`, `docs/11-Engineering-Standards.md` § 2.3 and § 2.8, the screens mockup board and its README.
 - No backend, wire, schema or dependency change. No admin surface. Shared code uses no Compose 1.12 API (Android stays on 1.11.1).

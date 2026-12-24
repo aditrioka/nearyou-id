@@ -16,7 +16,9 @@ import id.nearyou.app.screens.routing.PushTapNavigationEffect
 import id.nearyou.app.screens.routing.RootRoute
 import id.nearyou.app.screens.routing.SessionExpiryEffect
 import id.nearyou.app.screens.routing.appEntryProvider
+import id.nearyou.app.screens.routing.closeScreen
 import id.nearyou.app.screens.routing.navSavedStateConfiguration
+import id.nearyou.app.screens.routing.openScreen
 import id.nearyou.app.screens.routing.popUnlessLast
 import id.nearyou.app.theme.NearYouTheme
 
@@ -75,6 +77,9 @@ fun App() {
                     rememberSaveableStateHolderNavEntryDecorator(),
                     rememberViewModelStoreNavEntryDecorator(),
                 ),
+            transitionSpec = { openScreen() },
+            popTransitionSpec = { closeScreen() },
+            predictivePopTransitionSpec = { closeScreen() },
             entryProvider = entryProvider,
         )
     }

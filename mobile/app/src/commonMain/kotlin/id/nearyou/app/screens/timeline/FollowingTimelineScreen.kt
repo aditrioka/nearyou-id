@@ -2,6 +2,7 @@ package id.nearyou.app.screens.timeline
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -321,7 +322,7 @@ private fun FollowingTimelineContent(
             openChat = openChat,
             onOpenChat = onOpenChat,
             onChatOpened = onChatOpened,
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
         )
     }
 }

@@ -26,9 +26,9 @@ building.
   - *D · Lifecycle & UU PDP* (15–17): Hard Delete Queue, Data Export Queue, Privacy Flip Monitor.
   - *E · Premium, growth & konfigurasi* (18–22): Subscription Grace, Referral Manual Grant, Feature
     Flags, Reserved Usernames Editor, Premium Username Change Oversight.
-- **`nearyou-screens-mockup.html`** — the 24-frame screen board, four sections:
-  - *Main screen* (1–4): Beranda (Sekitar feed + radius slider), Pesan, Profil, Notifikasi — the 4
-    bottom-nav sections.
+- **`nearyou-screens-mockup.html`** — the 25-frame screen board, four sections:
+  - *Main screen* (1–4, 25): Beranda (Sekitar feed), Pesan, Profil, Notifikasi, and the radius sheet of
+    Sekitar (25). The bottom bar has five sections; Cari has no frame yet.
   - *Layar pushed* (5–9): ruang chat 1:1 (embed `embedded_post_snapshot`), composer, detail
     postingan + balasan, edit profil, bottom sheet "Perjalanan Premium".
   - *Onboarding, langganan & pengaturan* (10–18, 20–24): onboarding 3 slide, masuk, gerbang usia,

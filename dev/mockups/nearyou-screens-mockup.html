@@ -142,25 +142,12 @@
   }
   .dot-badge { position:absolute; top:12px; right:12px; width:7px; height:7px; border-radius:50%; background:var(--error); }
   .textbtn { color:var(--primary); font-size:13.5px; font-weight:700; padding:0 14px; white-space:nowrap; }
-  /* bar logo lebih ramping: 56px − logo 40px = margin 8px atas-bawah (kelipatan 4) */
-  .appbar.center { justify-content:center; padding:0 16px; height:56px; }
-  .appbar .logo { width:40px; height:40px; color:var(--primary); display:block; }
+  /* bar logo Beranda: 48dp, logo 28dp (compact-shell-bars) */
+  .appbar.center { justify-content:center; padding:0 16px; height:48px; }
+  .appbar .logo { width:28px; height:28px; color:var(--primary); display:block; }
 
-  /* radius slider (M3 Slider, 4 posisi diskret — spek docs/02: 10/20/50/100 km).
-     Polos tanpa label; nilai muncul sebagai value indicator di atas thumb saat digeser —
-     overlay (seperti toast): melayang MENIMPA konten di atasnya, tidak memakan layout. */
-  /* semua nilai kelipatan 4 (grid 4dp). Padding bawah 0 disengaja: bawah slider sudah ditambah
-     margin kartu pertama (6px); content Beranda TIDAK pakai pad-top → jarak visual ±10px/8px.
-     Kompak: thumb 20px dalam track area 24px */
-  .radius-bar { flex:none; padding:8px 16px 0; background:var(--surface); }
-  .rb-row { display:flex; align-items:center; gap:10px; }
-  .rb-row .slider { flex:1; }
-  .rb-end { font-size:11px; font-weight:600; color:var(--on-surface-variant); flex:none; }
+  /* radius slider (M3 Slider, 4 posisi diskret — spek docs/02: 10/20/50/100 km), di dalam lembar radius (frame 25). */
   .slider { position:relative; height:24px; }
-  .slider .tooltip { position:absolute; bottom:28px; left:33.33%; transform:translateX(-50%);
-    background:var(--inverse-surface); color:var(--inverse-on-surface);
-    font-size:11.5px; font-weight:700; padding:5px 11px; border-radius:8px; white-space:nowrap;
-    z-index:40; box-shadow:0 2px 6px rgba(0,0,0,.25); }
   .slider .track, .slider .track-active { position:absolute; top:50%; transform:translateY(-50%);
     height:4px; border-radius:2px; }
   .slider .track { left:0; right:0; background:var(--sc-highest); }
@@ -179,6 +166,15 @@
   .tab.active { color:var(--primary); }
   .tab.active span::after { content:''; position:absolute; left:0; right:0; bottom:0;
     height:3px; border-radius:3px 3px 0 0; background:var(--primary); }
+
+  /* tab feed Beranda: Sekitar lebih lebar karena memuat radius; label 15px, garis selebar label */
+  .tabs.feed .tab { font-size:15px; }
+  .tabs.feed .tab:first-child { flex:1.35; }
+  .tabs.feed .tab.active { color:var(--on-surface); font-weight:700; }
+  .tabs.feed .tab span { padding:0 2px; }
+  .tabs.feed .km { color:var(--primary); font-weight:700; font-style:normal; margin-left:5px; display:inline-flex; align-items:center; }
+  .tabs.feed .km .ms { font-size:18px; padding:0; height:auto; }
+  .tabs.feed .km .ms::after { content:none; }
 
   /* content scroll area */
   .content { flex:1; overflow:hidden; position:relative; background:var(--surface); }
@@ -225,22 +221,20 @@
   .action.liked { color:var(--pin); }
   .action.liked .ms { color:var(--pin); }
 
-  /* navigation bar (3 sections) */
-  .navbar { flex:none; height:102px; background:var(--sc); display:flex;
-    padding:12px 8px 24px; position:relative; z-index:20; }
-  .navitem { flex:1; display:flex; flex-direction:column; align-items:center; gap:4px; }
-  .navitem .ind { width:64px; height:32px; border-radius:16px; display:flex;
-    align-items:center; justify-content:center; color:var(--on-surface-variant); position:relative; }
-  .navitem.active .ind { background:var(--secondary-container); color:var(--on-secondary-container); }
-  .navitem .lbl { font-size:12px; font-weight:600; color:var(--on-surface-variant); }
-  .navitem.active .lbl { color:var(--on-surface); font-weight:700; }
-  .navitem .ms { font-size:24px; }
-  .navitem .nbadge { position:absolute; top:2px; right:14px; min-width:16px; height:16px;
-    border-radius:8px; background:var(--error); color:var(--on-error); font-size:10.5px;
+  /* bar bawah: 5 seksi, ikon tanpa label (compact-shell-bars). 48dp + 24dp area gestur */
+  .navbar { flex:none; height:72px; background:var(--surface); display:flex;
+    border-top:1px solid var(--sc-highest); padding:0 0 24px; position:relative; z-index:20; }
+  .navitem { flex:1; display:flex; align-items:center; justify-content:center; color:var(--on-surface); }
+  .navitem .ind { position:relative; display:flex; }
+  .navitem .ms { font-size:26px; }
+  .navitem.active .ms.search { font-variation-settings:'wght' 700; }
+  .navitem .nbadge { position:absolute; top:-5px; left:15px; min-width:17px; height:17px;
+    border-radius:9px; background:var(--error); color:var(--on-error); font-size:11px;
     font-weight:700; display:flex; align-items:center; justify-content:center; padding:0 4px; }
+  .navitem .ndot { position:absolute; top:1px; right:2px; width:8px; height:8px; border-radius:50%; background:var(--error); }
 
   /* FAB */
-  .fab { position:absolute; right:16px; bottom:118px; width:56px; height:56px; border-radius:16px;
+  .fab { position:absolute; right:16px; bottom:88px; width:56px; height:56px; border-radius:16px;
     background:var(--primary-container); color:var(--on-primary-container);
     display:flex; align-items:center; justify-content:center; z-index:25;
     box-shadow:0 4px 8px 3px rgba(0,0,0,.15), 0 1px 3px rgba(0,0,0,.30); }
@@ -523,7 +517,7 @@
     Mockup statis high-fidelity untuk referensi/inspirasi. Semua token diambil dari theme asli app
     (<code>NearYouColorScheme.kt</code> — seed <b>#1E4FD6</b>, Material Theme Builder tonal-spot) dan setiap
     komponen adalah komponen <b>native Material 3</b> yang tersedia di Compose Multiplatform (jalan di Android
-    &amp; iOS): TopAppBar, PrimaryTabRow, NavigationBar 4 seksi, Slider diskret, OutlinedCard, FAB, Badge,
+    &amp; iOS), kecuali bar atas, tab feed, dan bar bawah yang memakai komponen bersama app (<code>ui/components/</code>): Slider diskret, OutlinedCard, FAB, Badge,
     ListItem, Chip, TextField. Jarak selalu ≥ "5km" sesuai privacy floor <code>DistanceRenderer</code>;
     radius feed Sekitar mengikuti spek 4 posisi 10/20/50/100 km (docs/02).
   </p>
@@ -536,7 +530,7 @@
   </div>
 </header>
 
-<div class="section-title">Main screen — 4 seksi bottom navigation</div>
+<div class="section-title">Main screen — 5 seksi bar bawah</div>
 <div class="grid">
 
   <!-- ============================================================ 1 · BERANDA -->
@@ -555,24 +549,10 @@
           <circle cx="51.5" cy="73.7" r="2" fill="currentColor" stroke="none"/>
         </svg>
       </header>
-      <div class="tabs">
-        <div class="tab active"><span>Sekitar</span></div>
+      <div class="tabs feed">
+        <div class="tab active"><span>Sekitar<i class="km">20 km<span class="ms">expand_more</span></i></span></div>
         <div class="tab"><span>Mengikuti</span></div>
         <div class="tab"><span>Global</span></div>
-      </div>
-      <div class="radius-bar">
-        <div class="rb-row">
-          <span class="rb-end">Terdekat</span>
-          <div class="slider">
-            <div class="tooltip">20 km</div>
-            <div class="track"></div>
-            <div class="track-active"></div>
-            <div class="dot" style="left:66.66%;"></div>
-            <div class="dot" style="left:calc(100% - 3px);"></div>
-            <div class="thumb"></div>
-          </div>
-          <span class="rb-end">Terjauh</span>
-        </div>
       </div>
       <div class="content">
 
@@ -634,33 +614,149 @@
       </div>
       <div class="fab"><span class="ms">add</span></div>
       <nav class="navbar">
-        <div class="navitem active">
-          <span class="ind"><span class="ms fill">home</span></span><span class="lbl">Beranda</span>
-        </div>
-        <div class="navitem">
-          <span class="ind"><span class="ms">notifications</span><span class="nbadge">3</span></span><span class="lbl">Notifikasi</span>
-        </div>
-        <div class="navitem">
-          <span class="ind"><span class="ms">chat_bubble</span><span class="nbadge">2</span></span><span class="lbl">Pesan</span>
-        </div>
-        <div class="navitem">
-          <span class="ind"><span class="ms">person</span></span><span class="lbl">Profil</span>
-        </div>
+        <div class="navitem active" aria-label="Beranda"><span class="ind"><span class="ms fill">home</span></span></div>
+        <div class="navitem" aria-label="Cari"><span class="ind"><span class="ms search">search</span></span></div>
+        <div class="navitem" aria-label="Notifikasi"><span class="ind"><span class="ms">notifications</span><i class="ndot"></i></span></div>
+        <div class="navitem" aria-label="Pesan"><span class="ind"><span class="ms">chat_bubble</span><span class="nbadge">2</span></span></div>
+        <div class="navitem" aria-label="Profil"><span class="ind"><span class="ms">person</span></span></div>
       </nav>
       <div class="handle"></div>
     </div>
     <div class="cap">
       <h3>1 · Beranda — tab Sekitar</h3>
-      <p>CenterAlignedTopAppBar dengan <b>logo brand</b> (vektor asli <code>logo_brand_light.xml</code>)
-        · PrimaryTabRow text-only · <b>Slider radius M3 diskret 4 posisi: 10/20/50/100 km</b> (spek docs/02;
-        Premium-only — Free fix 20km) dengan label ujung <b>Terdekat ↔ Terjauh</b>, nilai tampil sebagai
-        <b>value indicator</b> yang melayang menimpa tab row saat digeser (overlay, bukan bagian layout)
+      <p>Bar logo 48dp tanpa tombol (vektor asli <code>logo_brand_light.xml</code>, 28dp)
+        · tab feed 48dp hanya teks; tab Sekitar memuat radius, dan ketukan saat tab itu terbuka membuka
+        <b>lembar radius</b> (frame 25)
         · OutlinedCard post: avatar,
         display name, @username, waktu, pin coral + kota +
         jarak (≥5km), teks, gambar, aksi <b>balas / kirim pesan / suka</b> (suka aktif = coral)
-        · nama author Premium ber-<b>shimmer</b> warna tier · FAB composer · NavigationBar 4 seksi.</p>
-      <span class="tag ada">Sudah ada di app — NavigationBar 4 seksi; item Pesan memuat angka percakapan belum dibaca, "99+" di atas 99 (chat-bottom-nav-section)</span>
-      <span class="tag ada">Beda dari frame: badge Notifikasi berupa titik tanpa angka; app bar tetap punya ikon cari di kanan</span>
+        · nama author Premium ber-<b>shimmer</b> warna tier · FAB composer · bar bawah 48dp + area gestur:
+        lima ikon tanpa label (Beranda, Cari, Notifikasi, Pesan, Profil), ikon terisi = seksi terbuka,
+        titik di Notifikasi, angka di Pesan ("99+" di atas 99). Nama seksi dibacakan pembaca layar.</p>
+      <p>Saat feed digulir ke bawah, bar logo, tab, dan bar bawah ikut naik/turun mengikuti jari lalu hilang;
+        gulir ke atas mengembalikannya (docs/03 § Bars).</p>
+      <span class="tag ada">Sudah ada di app — bar ringkas dan lembar radius (compact-shell-bars)</span>
+    </div>
+  </article>
+
+  <!-- ============================================================ 25 · RADIUS SEKITAR (LEMBAR) -->
+  <article class="device">
+    <div class="frame">
+      <div class="statusbar">
+        <span>09.41</span>
+        <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
+      </div>
+      <header class="appbar center">
+        <svg class="logo" viewBox="31 31 46 46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M43.8,50.2 L54,56.1 L64.2,50.2 L64.2,38.5 L54,32.6 L43.8,38.5 L43.8,45.5"/>
+          <path d="M54,56.1 L43.8,50.2 L33.7,56.1 L33.7,67.9 L43.8,73.7 L46.3,73.7"/>
+          <path d="M64.2,73.7 L74.3,67.9 L74.3,56.1 L68.3,52.6"/>
+          <path d="M64.2,73.7 L56.7,73.7"/>
+          <circle cx="51.5" cy="73.7" r="2" fill="currentColor" stroke="none"/>
+        </svg>
+      </header>
+      <div class="tabs feed">
+        <div class="tab active"><span>Sekitar<i class="km">20 km<span class="ms">expand_more</span></i></span></div>
+        <div class="tab"><span>Mengikuti</span></div>
+        <div class="tab"><span>Global</span></div>
+      </div>
+      <div class="content">
+
+        <div class="post">
+          <div class="head">
+            <div class="avatar av-p">RP</div>
+            <div class="who">
+              <div class="name">Raka Pratama</div>
+              <div class="meta">@raka.jkt · 5 mnt</div>
+            </div>
+            <div class="more"><span class="ms">more_vert</span></div>
+          </div>
+          <div class="body">Ada yang tau kenapa Jalan Senopati ditutup dari arah SCBD? Macetnya sampai Gunawarman 😩</div>
+          <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 5km</div>
+          <div class="actions">
+            <span class="action"><span class="ms">mode_comment</span>4</span>
+            <span class="action"><span class="ms">send</span></span>
+            <span class="action"><span class="ms">favorite</span>12</span>
+          </div>
+        </div>
+
+        <div class="post">
+          <div class="head">
+            <div class="avatar av-t">DL</div>
+            <div class="who">
+              <div class="name"><span class="pname pname-sapphire">Dewi Lestari</span> <span class="ms fill" style="color:var(--primary);">workspace_premium</span></div>
+              <div class="meta">@dewi.kuliner · 18 mnt</div>
+            </div>
+            <div class="more"><span class="ms">more_vert</span></div>
+          </div>
+          <div class="body">Nemu warung nasi goreng baru di belakang Blok M Square. Porsinya gede, harga 15rb aja. Wajib coba sih ini 🔥</div>
+          <div class="pic pic-food"></div>
+          <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 6km</div>
+          <div class="actions">
+            <span class="action"><span class="ms">mode_comment</span>9</span>
+            <span class="action"><span class="ms">send</span></span>
+            <span class="action liked"><span class="ms fill">favorite</span>47</span>
+          </div>
+        </div>
+
+        <div class="post">
+          <div class="head">
+            <div class="avatar av-g">BW</div>
+            <div class="who">
+              <div class="name">Bagus Wicaksono</div>
+              <div class="meta">@baguswcksn · 32 mnt</div>
+            </div>
+            <div class="more"><span class="ms">more_vert</span></div>
+          </div>
+          <div class="body">Lari pagi di GBK ternyata jam 6 udah rame banget. Besok coba jam 5.30 deh, ada yang mau join?</div>
+          <div class="loc"><span class="ms fill">location_on</span>Jakarta Pusat · 9km</div>
+          <div class="actions">
+            <span class="action"><span class="ms">mode_comment</span>2</span>
+            <span class="action"><span class="ms">send</span></span>
+            <span class="action"><span class="ms">favorite</span>8</span>
+          </div>
+        </div>
+
+      </div>
+      <div class="fab"><span class="ms">add</span></div>
+      <nav class="navbar">
+        <div class="navitem active" aria-label="Beranda"><span class="ind"><span class="ms fill">home</span></span></div>
+        <div class="navitem" aria-label="Cari"><span class="ind"><span class="ms search">search</span></span></div>
+        <div class="navitem" aria-label="Notifikasi"><span class="ind"><span class="ms">notifications</span><i class="ndot"></i></span></div>
+        <div class="navitem" aria-label="Pesan"><span class="ind"><span class="ms">chat_bubble</span><span class="nbadge">2</span></span></div>
+        <div class="navitem" aria-label="Profil"><span class="ind"><span class="ms">person</span></span></div>
+      </nav>
+      <div class="scrim"></div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div style="display:flex; align-items:baseline; justify-content:space-between;">
+          <div style="font-size:20px; font-weight:700;">Radius Sekitar</div>
+          <div style="font-size:16px; font-weight:700; color:var(--primary);">20 km</div>
+        </div>
+        <div class="slider" style="margin-top:16px;">
+          <div class="track"></div><div class="track-active"></div>
+          <div class="dot" style="left:66.66%;"></div><div class="dot" style="left:calc(100% - 3px);"></div>
+          <div class="thumb"></div>
+        </div>
+        <div style="position:relative; height:34px; font-size:12px; line-height:17px; margin-top:4px;">
+          <span style="position:absolute; left:0;">10 km<br><span style="color:var(--on-surface-variant);">Terdekat</span></span>
+          <b style="position:absolute; left:33.33%; transform:translateX(-50%);">20 km</b>
+          <span style="position:absolute; left:66.66%; transform:translateX(-50%);">50 km</span>
+          <span style="position:absolute; right:0; text-align:right;">100 km<br><span style="color:var(--on-surface-variant);">Terjauh</span></span>
+        </div>
+        <div style="font-size:14px; line-height:20px; color:var(--on-surface-variant); margin-top:16px;">Pengguna gratis tetap di 20 km. Aktifkan Premium untuk memilih radius 10, 50, atau 100 km.</div>
+        <span class="btn filled" style="width:100%; margin-top:16px;">Aktifkan Premium</span>
+      </div>
+      <div class="handle"></div>
+    </div>
+    <div class="cap">
+      <h3>25 · Radius Sekitar — lembar</h3>
+      <p>ModalBottomSheet (buka 250 ms, tutup 200 ms) dari ketukan pada tab Sekitar yang sedang terbuka
+        · <b>Slider M3 diskret 4 posisi: 10/20/50/100 km</b> (spek docs/02, Premium-only) · kalimat dan tombol
+        Premium hanya untuk pengguna gratis; geseran mereka kembali ke 20 km dan membuka dialog upsell
+        (frame 18) · pilihan pengguna Premium langsung memuat ulang feed, lembar tetap terbuka
+        · tutup dengan geser ke bawah, ketuk di luar, atau tombol kembali.</p>
+      <span class="tag ada">Sudah ada di app (compact-shell-bars)</span>
     </div>
   </article>
 
@@ -744,18 +840,11 @@
       </div>
       <div class="fab"><span class="ms">edit_square</span></div>
       <nav class="navbar">
-        <div class="navitem">
-          <span class="ind"><span class="ms">home</span></span><span class="lbl">Beranda</span>
-        </div>
-        <div class="navitem">
-          <span class="ind"><span class="ms">notifications</span><span class="nbadge">3</span></span><span class="lbl">Notifikasi</span>
-        </div>
-        <div class="navitem active">
-          <span class="ind"><span class="ms fill">chat_bubble</span></span><span class="lbl">Pesan</span>
-        </div>
-        <div class="navitem">
-          <span class="ind"><span class="ms">person</span></span><span class="lbl">Profil</span>
-        </div>
+        <div class="navitem" aria-label="Beranda"><span class="ind"><span class="ms">home</span></span></div>
+        <div class="navitem" aria-label="Cari"><span class="ind"><span class="ms search">search</span></span></div>
+        <div class="navitem" aria-label="Notifikasi"><span class="ind"><span class="ms">notifications</span><i class="ndot"></i></span></div>
+        <div class="navitem active" aria-label="Pesan"><span class="ind"><span class="ms fill">chat_bubble</span></span></div>
+        <div class="navitem" aria-label="Profil"><span class="ind"><span class="ms">person</span></span></div>
       </nav>
       <div class="handle"></div>
     </div>
@@ -846,18 +935,11 @@
 
       </div>
       <nav class="navbar">
-        <div class="navitem">
-          <span class="ind"><span class="ms">home</span></span><span class="lbl">Beranda</span>
-        </div>
-        <div class="navitem">
-          <span class="ind"><span class="ms">notifications</span><span class="nbadge">3</span></span><span class="lbl">Notifikasi</span>
-        </div>
-        <div class="navitem">
-          <span class="ind"><span class="ms">chat_bubble</span><span class="nbadge">2</span></span><span class="lbl">Pesan</span>
-        </div>
-        <div class="navitem active">
-          <span class="ind"><span class="ms fill">person</span></span><span class="lbl">Profil</span>
-        </div>
+        <div class="navitem" aria-label="Beranda"><span class="ind"><span class="ms">home</span></span></div>
+        <div class="navitem" aria-label="Cari"><span class="ind"><span class="ms search">search</span></span></div>
+        <div class="navitem" aria-label="Notifikasi"><span class="ind"><span class="ms">notifications</span><i class="ndot"></i></span></div>
+        <div class="navitem" aria-label="Pesan"><span class="ind"><span class="ms">chat_bubble</span><span class="nbadge">2</span></span></div>
+        <div class="navitem active" aria-label="Profil"><span class="ind"><span class="ms fill">person</span></span></div>
       </nav>
       <div class="handle"></div>
     </div>
@@ -967,18 +1049,11 @@
         </div>
       </div>
       <nav class="navbar">
-        <div class="navitem">
-          <span class="ind"><span class="ms">home</span></span><span class="lbl">Beranda</span>
-        </div>
-        <div class="navitem active">
-          <span class="ind"><span class="ms fill">notifications</span></span><span class="lbl">Notifikasi</span>
-        </div>
-        <div class="navitem">
-          <span class="ind"><span class="ms">chat_bubble</span><span class="nbadge">2</span></span><span class="lbl">Pesan</span>
-        </div>
-        <div class="navitem">
-          <span class="ind"><span class="ms">person</span></span><span class="lbl">Profil</span>
-        </div>
+        <div class="navitem" aria-label="Beranda"><span class="ind"><span class="ms">home</span></span></div>
+        <div class="navitem" aria-label="Cari"><span class="ind"><span class="ms search">search</span></span></div>
+        <div class="navitem active" aria-label="Notifikasi"><span class="ind"><span class="ms fill">notifications</span></span></div>
+        <div class="navitem" aria-label="Pesan"><span class="ind"><span class="ms">chat_bubble</span><span class="nbadge">2</span></span></div>
+        <div class="navitem" aria-label="Profil"><span class="ind"><span class="ms">person</span></span></div>
       </nav>
       <div class="handle"></div>
     </div>
@@ -987,7 +1062,7 @@
       <p>TopAppBar judul + aksi "Tandai semua dibaca" (string asli) · item belum dibaca diberi tint
         surfaceContainerLow + titik primary · ikon kontainer per tipe: suka (coral), balasan (primary),
         follow (secondary), pesan (tertiary), moderasi auto-hide (warning) — 5 tipe sesuai
-        <i>NotificationType</i> di app · NavigationBar 4 seksi, ikon lonceng filled saat aktif
+        <i>NotificationType</i> di app · bar bawah 5 seksi, ikon lonceng filled saat aktif
         · plus contoh notifikasi <b>naik-tier badge Premium</b> (ikon amber; tipe baru — usulan,
         perlu masuk katalog NotificationType).</p>
       <span class="tag ada">Sudah ada di app sebagai seksi bottom-nav (#162)</span>
@@ -1286,18 +1361,11 @@
         </div>
       </div>
       <nav class="navbar">
-        <div class="navitem">
-          <span class="ind"><span class="ms">home</span></span><span class="lbl">Beranda</span>
-        </div>
-        <div class="navitem">
-          <span class="ind"><span class="ms">notifications</span><span class="nbadge">3</span></span><span class="lbl">Notifikasi</span>
-        </div>
-        <div class="navitem">
-          <span class="ind"><span class="ms">chat_bubble</span><span class="nbadge">2</span></span><span class="lbl">Pesan</span>
-        </div>
-        <div class="navitem active">
-          <span class="ind"><span class="ms fill">person</span></span><span class="lbl">Profil</span>
-        </div>
+        <div class="navitem" aria-label="Beranda"><span class="ind"><span class="ms">home</span></span></div>
+        <div class="navitem" aria-label="Cari"><span class="ind"><span class="ms search">search</span></span></div>
+        <div class="navitem" aria-label="Notifikasi"><span class="ind"><span class="ms">notifications</span><i class="ndot"></i></span></div>
+        <div class="navitem" aria-label="Pesan"><span class="ind"><span class="ms">chat_bubble</span><span class="nbadge">2</span></span></div>
+        <div class="navitem active" aria-label="Profil"><span class="ind"><span class="ms fill">person</span></span></div>
       </nav>
       <div class="scrim"></div>
       <div class="sheet">
@@ -1867,8 +1935,8 @@
           <circle cx="51.5" cy="73.7" r="2" fill="currentColor" stroke="none"/>
         </svg>
       </header>
-      <div class="tabs">
-        <div class="tab active"><span>Sekitar</span></div>
+      <div class="tabs feed">
+        <div class="tab active"><span>Sekitar<i class="km">20 km<span class="ms">expand_more</span></i></span></div>
         <div class="tab"><span>Mengikuti</span></div>
         <div class="tab"><span>Global</span></div>
       </div>
@@ -1967,7 +2035,7 @@
         <span>09.41</span>
         <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
       </div>
-      <header class="appbar center" style="position:relative;">
+      <header class="appbar center">
         <svg class="logo" viewBox="31 31 46 46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
           <path d="M43.8,50.2 L54,56.1 L64.2,50.2 L64.2,38.5 L54,32.6 L43.8,38.5 L43.8,45.5"/>
           <path d="M54,56.1 L43.8,50.2 L33.7,56.1 L33.7,67.9 L43.8,73.7 L46.3,73.7"/>
@@ -1975,11 +2043,8 @@
           <path d="M64.2,73.7 L56.7,73.7"/>
           <circle cx="51.5" cy="73.7" r="2" fill="currentColor" stroke="none"/>
         </svg>
-        <span style="position:absolute; right:8px; display:flex;">
-          <span class="iconbtn"><span class="ms">search</span></span>
-        </span>
       </header>
-      <div class="tabs">
+      <div class="tabs feed">
         <div class="tab"><span>Sekitar</span></div>
         <div class="tab"><span>Mengikuti</span></div>
         <div class="tab active"><span>Global</span></div>
@@ -2021,18 +2086,11 @@
       </div>
       <div class="fab"><span class="ms">add</span></div>
       <nav class="navbar">
-        <div class="navitem active">
-          <span class="ind"><span class="ms fill">home</span></span><span class="lbl">Beranda</span>
-        </div>
-        <div class="navitem">
-          <span class="ind"><span class="ms">notifications</span></span><span class="lbl">Notifikasi</span>
-        </div>
-        <div class="navitem">
-          <span class="ind"><span class="ms">chat_bubble</span></span><span class="lbl">Pesan</span>
-        </div>
-        <div class="navitem">
-          <span class="ind"><span class="ms">person</span></span><span class="lbl">Profil</span>
-        </div>
+        <div class="navitem active" aria-label="Beranda"><span class="ind"><span class="ms fill">home</span></span></div>
+        <div class="navitem" aria-label="Cari"><span class="ind"><span class="ms search">search</span></span></div>
+        <div class="navitem" aria-label="Notifikasi"><span class="ind"><span class="ms">notifications</span></span></div>
+        <div class="navitem" aria-label="Pesan"><span class="ind"><span class="ms">chat_bubble</span></span></div>
+        <div class="navitem" aria-label="Profil"><span class="ind"><span class="ms">person</span></span></div>
       </nav>
       <div class="handle"></div>
     </div>
@@ -2044,7 +2102,7 @@
         tanpa menu ⋮ dan tanpa "kirim pesan"; tanpa iklan · tap lain (Sekitar, Mengikuti, suka, balas,
         kartu, penulis, +, cari, pesan, Notifikasi, Profil) membuka frame 22 tanpa pindah tab ·
         keadaan tanpa postingan (kosong, batas per jam, jaringan dibatasi, gagal memuat) memakai pesan di
-        tengah + tombol login. TopAppBar (cari saja) dan 4 seksi bawah mengikuti app yang sudah jalan; Pesan juga membuka frame 22 (chat-bottom-nav-section).</p>
+        tengah + tombol login. Bar logo tanpa tombol, 5 seksi bawah, dan bar yang bersembunyi sama dengan beranda biasa; Cari, Notifikasi, Pesan, dan Profil membuka frame 22 (compact-shell-bars).</p>
       <span class="tag usulan">guest-global-browse (#713)</span>
     </div>
   </article>
@@ -2056,7 +2114,7 @@
         <span>09.41</span>
         <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
       </div>
-      <header class="appbar center" style="position:relative;">
+      <header class="appbar center">
         <svg class="logo" viewBox="31 31 46 46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
           <path d="M43.8,50.2 L54,56.1 L64.2,50.2 L64.2,38.5 L54,32.6 L43.8,38.5 L43.8,45.5"/>
           <path d="M54,56.1 L43.8,50.2 L33.7,56.1 L33.7,67.9 L43.8,73.7 L46.3,73.7"/>
@@ -2064,11 +2122,8 @@
           <path d="M64.2,73.7 L56.7,73.7"/>
           <circle cx="51.5" cy="73.7" r="2" fill="currentColor" stroke="none"/>
         </svg>
-        <span style="position:absolute; right:8px; display:flex;">
-          <span class="iconbtn"><span class="ms">search</span></span>
-        </span>
       </header>
-      <div class="tabs">
+      <div class="tabs feed">
         <div class="tab"><span>Sekitar</span></div>
         <div class="tab"><span>Mengikuti</span></div>
         <div class="tab active"><span>Global</span></div>
@@ -2107,18 +2162,11 @@
       </div>
       <div class="fab"><span class="ms">add</span></div>
       <nav class="navbar">
-        <div class="navitem active">
-          <span class="ind"><span class="ms fill">home</span></span><span class="lbl">Beranda</span>
-        </div>
-        <div class="navitem">
-          <span class="ind"><span class="ms">notifications</span></span><span class="lbl">Notifikasi</span>
-        </div>
-        <div class="navitem">
-          <span class="ind"><span class="ms">chat_bubble</span></span><span class="lbl">Pesan</span>
-        </div>
-        <div class="navitem">
-          <span class="ind"><span class="ms">person</span></span><span class="lbl">Profil</span>
-        </div>
+        <div class="navitem active" aria-label="Beranda"><span class="ind"><span class="ms fill">home</span></span></div>
+        <div class="navitem" aria-label="Cari"><span class="ind"><span class="ms search">search</span></span></div>
+        <div class="navitem" aria-label="Notifikasi"><span class="ind"><span class="ms">notifications</span></span></div>
+        <div class="navitem" aria-label="Pesan"><span class="ind"><span class="ms">chat_bubble</span></span></div>
+        <div class="navitem" aria-label="Profil"><span class="ind"><span class="ms">person</span></span></div>
       </nav>
       <div class="scrim"></div>
       <div class="sheet">
@@ -2253,24 +2301,10 @@
           <circle cx="51.5" cy="73.7" r="2" fill="currentColor" stroke="none"/>
         </svg>
       </header>
-      <div class="tabs">
-        <div class="tab active"><span>Sekitar</span></div>
+      <div class="tabs feed">
+        <div class="tab active"><span>Sekitar<i class="km">20 km<span class="ms">expand_more</span></i></span></div>
         <div class="tab"><span>Mengikuti</span></div>
         <div class="tab"><span>Global</span></div>
-      </div>
-      <div class="radius-bar">
-        <div class="rb-row">
-          <span class="rb-end">Terdekat</span>
-          <div class="slider">
-            <div class="tooltip">20 km</div>
-            <div class="track"></div>
-            <div class="track-active"></div>
-            <div class="dot" style="left:66.66%;"></div>
-            <div class="dot" style="left:calc(100% - 3px);"></div>
-            <div class="thumb"></div>
-          </div>
-          <span class="rb-end">Terjauh</span>
-        </div>
       </div>
       <div class="content">
 
@@ -2314,25 +2348,18 @@
       </div>
       <div class="fab"><span class="ms">add</span></div>
       <nav class="navbar">
-        <div class="navitem active">
-          <span class="ind"><span class="ms fill">home</span></span><span class="lbl">Beranda</span>
-        </div>
-        <div class="navitem">
-          <span class="ind"><span class="ms">notifications</span><span class="nbadge">3</span></span><span class="lbl">Notifikasi</span>
-        </div>
-        <div class="navitem">
-          <span class="ind"><span class="ms">chat_bubble</span><span class="nbadge">2</span></span><span class="lbl">Pesan</span>
-        </div>
-        <div class="navitem">
-          <span class="ind"><span class="ms">person</span></span><span class="lbl">Profil</span>
-        </div>
+        <div class="navitem active" aria-label="Beranda"><span class="ind"><span class="ms fill">home</span></span></div>
+        <div class="navitem" aria-label="Cari"><span class="ind"><span class="ms search">search</span></span></div>
+        <div class="navitem" aria-label="Notifikasi"><span class="ind"><span class="ms">notifications</span><i class="ndot"></i></span></div>
+        <div class="navitem" aria-label="Pesan"><span class="ind"><span class="ms">chat_bubble</span><span class="nbadge">2</span></span></div>
+        <div class="navitem" aria-label="Profil"><span class="ind"><span class="ms">person</span></span></div>
       </nav>
       <div class="handle"></div>
     </div>
     <div class="cap">
       <h3>19 · Beranda — dark theme</h3>
       <p>Token <code>NearYouColorScheme.dark</code> apa adanya: primary #B7C4FF, surface #121318,
-        coral pin #FFB59E, premium #E8B941 — komponen identik (termasuk logo &amp; slider radius),
+        coral pin #FFB59E, premium #E8B941 — komponen identik (termasuk logo &amp; tab radius),
         hanya scheme yang berganti (sudah didukung theme light/dark app saat ini).</p>
       <span class="tag ada">Theme dark sudah ada di app</span>
     </div>

@@ -21,7 +21,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import id.nearyou.app.ui.billing.rememberPremiumActivating
 import id.nearyou.app.ui.components.PremiumGateAction
-import id.nearyou.app.ui.components.capCountdownMinutes
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_retry
 import id.nearyou.resources.generated.resources.premium_activating_body
@@ -131,8 +130,9 @@ internal fun PremiumGateState(
 
 /**
  * The rate-limit surface (429): the `docs/03:245` copy with a live countdown derived from
- * [retryAfterSeconds] (floored to one minute via [capCountdownMinutes] — never a flash-clear), ticking
- * down per minute via monotonic [delay] (no wall-clock API). When the countdown reaches zero the cap has
+ * [retryAfterSeconds] (floored to one minute via `capCountdownMinutes` — never a flash-clear), ticking
+ * down per minute via monotonic [delay] (no wall-clock API). [minutesLeft] is where it starts when the surface comes
+ * (back) on screen. When the countdown reaches zero the cap has
  * reset: the countdown is replaced by a "Coba lagi" retry control so the user MAY re-issue the query
  * ([onRetry]) — a deliberate user action, NOT an auto-fetch (which would silently re-consume the hourly
  * quota and, on a same-value re-limit, could stall on the conflated `RateLimited` state).
@@ -140,10 +140,11 @@ internal fun PremiumGateState(
 @Composable
 internal fun RateLimitedState(
     retryAfterSeconds: Long,
+    minutesLeft: (retryAfterSeconds: Long) -> Int,
     onRetry: () -> Unit,
 ) {
     var remainingMinutes by remember(retryAfterSeconds) {
-        mutableStateOf(capCountdownMinutes(retryAfterSeconds))
+        mutableStateOf(minutesLeft(retryAfterSeconds))
     }
     LaunchedEffect(retryAfterSeconds) {
         while (remainingMinutes > 0) {

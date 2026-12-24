@@ -129,7 +129,7 @@ The on-entry gate is a UX pre-check, NOT an enforcement point; the server's `403
 
 During the post-purchase webhook-lag window (`mobile-premium-entitlement` § "Upsell surfaces show the activating notice during the webhook-lag window") the gate panel SHALL render `premium_activating_body` in place of the upsell body, and its button SHALL become "Coba lagi" (`cta_retry`). The button re-runs the current query through the screen's existing retry path instead of opening the paywall. That is the state the once-only re-run below lands in when it returns `PremiumGate` again. `SearchScreen` reads the signal through the shared fail-safe resolver. The on-entry gate is never shown while `purchaseConfirmed` is `true` (the effective tier is known Premium), so only the reactive gate can carry the activating notice.
 
-The gate panel SHALL NOT issue a search request on its own while shown (requests come only from the viewer editing or submitting the query), with one exception: when the `purchaseConfirmed` signal becomes `true` while the outcome is `PremiumGate`, the `SearchViewModel` SHALL re-run the current query exactly once, as if retried. The same `purchaseConfirmed` transition SHALL also mark the viewer known Premium, lifting an on-entry gate to the Idle prompt with no request issued. The server `403` remains authoritative; during the post-purchase webhook-lag window the re-run MAY return `PremiumGate` again.
+The gate panel SHALL NOT issue a search request on its own while shown (requests come only from the viewer editing or submitting the query), with one exception: when the viewer becomes known Premium while the outcome is `PremiumGate`, through the `purchaseConfirmed` signal or through the self read of a repeated opening, the `SearchViewModel` SHALL re-run the current query exactly once, as if retried. The same `purchaseConfirmed` transition SHALL also mark the viewer known Premium, lifting an on-entry gate to the Idle prompt with no request issued. The server `403` remains authoritative; during the post-purchase webhook-lag window the re-run MAY return `PremiumGate` again.
 
 This resolves the v1 informational-placeholder state: the CTA is no longer a no-op. GitHub issue [#254](https://github.com/aditrioka/nearyou-id/issues/254) is addressed by the change introducing this behavior, and the on-entry gate resolves GitHub issue [#253](https://github.com/aditrioka/nearyou-id/issues/253). The `429` rate-limit state is unaffected: it is a Premium-tier limit, so a user who reaches it is already Premium and is shown a countdown/retry, never a paywall CTA.
 
@@ -162,6 +162,12 @@ This resolves the v1 informational-placeholder state: the CTA is no longer a no-
 - **GIVEN** the Cari section left while it showed the upsell to a known-Free viewer AND no confirmed purchase on this device
 - **WHEN** the self-profile read now returns `Loaded(isPremium = true)` and the viewer opens the section again
 - **THEN** the Idle prompt replaces the upsell AND no search request is issued
+
+#### Scenario: A gated query is answered once the viewer is Premium
+
+- **GIVEN** the Cari section left while the query "kopi" showed the upsell after a `403`
+- **WHEN** the self-profile read now returns `Loaded(isPremium = true)` and the viewer opens the section again
+- **THEN** "kopi" is searched exactly once more AND its results replace the upsell
 
 #### Scenario: A repeated read that fails keeps the gate
 

@@ -2,7 +2,10 @@ package id.nearyou.resources.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.plus_jakarta_sans
 import org.jetbrains.compose.resources.Font
@@ -58,3 +61,11 @@ fun nearYouTypography(brandFamily: FontFamily): Typography {
         labelSmall = base.labelSmall.copy(fontFamily = brandFamily),
     )
 }
+
+/** The title of the 48 dp top bar (compact-shell-bars); no Material role has this size. */
+val Typography.topBarTitle: TextStyle
+    get() = titleMedium.copy(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
+
+/** The feed tabs' label (compact-shell-bars). The open tab draws it bold. */
+val Typography.feedTab: TextStyle
+    get() = titleSmall.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)

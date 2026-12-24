@@ -12,12 +12,13 @@ import kotlinx.serialization.Serializable
  *
  * Sections are **shell-internal state**, not routes: no per-section `NavDisplay` back stack and no
  * section-root `NavKey` is declared (sections swap the shell body via `when(selectedSection)`, exactly as
- * the Home feed tabs swap via `when(selectedTab)`). The authenticated default is [Home]. [Pesan] (chat-bottom-nav-section)
- * sits between Notifikasi and Profil, in bar order; a saved name restores by name, so the insertion moves nothing.
+ * the Home feed tabs swap via `when(selectedTab)`). The authenticated default is [Home]. The entries are in
+ * bar order. A saved name restores by name, so inserting one ([Pesan], later [Cari]) moves nothing.
  */
 @Serializable
 enum class Section {
     Home,
+    Cari,
     Notifikasi,
     Pesan,
     Profil,

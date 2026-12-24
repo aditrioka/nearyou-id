@@ -63,7 +63,7 @@ The change SHALL ship: (1) a Robolectric shell/host test (`mobile/app/src/androi
 
 The authenticated root surface SHALL be an app **section shell** (`screens/shell/AppShellScreen.kt`): one Material 3 `Scaffold` whose `bottomBar` holds exactly five top-level **sections** in this order: **Beranda**, **Cari**, **Notifikasi**, **Pesan**, **Profil**. This shell `Scaffold` SHALL be the **single inset-owning Scaffold** for the authenticated surface, running edge-to-edge (per `mobile-design-system` § "The app shell owns a single Scaffold and window insets"); section, feed and screen content in its body is inset-free.
 
-**Bottom bar.** The bar SHALL be 48 dp high plus the system navigation area, with a 1 dp line on its top edge. Each item SHALL show only a Material **icon** (a bundled vector drawable, outlined when not selected and filled when selected; the search glyph, which has no filled form, is drawn thicker) with no visible label. All items SHALL have the same width and be at least 48 dp high. Each item SHALL carry its section's name for screen readers through `stringResource` (`section_home`, `section_search`, `section_notifications`, `section_chat`, `section_profile`), the tab role and its selected state. The guest home shares the bar.
+**Bottom bar.** The bar SHALL be 48 dp high plus the system navigation area, including a 1 dp line on its top edge. Each item SHALL show only a Material **icon** (a bundled vector drawable, outlined when not selected and filled when selected; the search glyph, which has no filled form, is drawn thicker) with no visible label. All items SHALL have the same width and be at least 48 dp high. Each item SHALL carry its section's name for screen readers through `stringResource` (`section_home`, `section_search`, `section_notifications`, `section_chat`, `section_profile`), the tab role and its selected state. The guest home shares the bar.
 
 **Top bar.** With the Home section selected, the `topBar` slot SHALL render the shared 48 dp top bar with the brand logo centered (`mobile-design-system` § "One 48 dp top bar for every screen"): `Res.drawable.logo_brand_light` under the light scheme and `Res.drawable.logo_brand_dark` under the dark scheme, with `contentDescription = stringResource(Res.string.app_name)`. It SHALL hold no action. The other sections SHALL render no shell top bar; their content draws its own header.
 
@@ -78,7 +78,7 @@ The authenticated root surface SHALL be an app **section shell** (`screens/shell
 
 - **GIVEN** the bar at a width of 360 dp without a system navigation area
 - **WHEN** it is composed at font scale 1.0 and again at 2.0
-- **THEN** it is 48 dp high plus the 1 dp line in both cases AND every item is at least 48 dp wide and 48 dp high
+- **THEN** it is 48 dp high in both cases AND every item is at least 48 dp wide and 48 dp high
 
 #### Scenario: The open section is recognizable without color
 
@@ -491,7 +491,7 @@ A sideways drag on the content of a section SHALL NOT count as a tap on the item
 
 ### Requirement: The feed tab row names the radius and fits its labels
 
-The Home feed tab row (Sekitar, Mengikuti, Global), which the guest home shares, SHALL be 48 dp high with a 1 dp line on its bottom edge. Its labels SHALL use the `feedTab` text style: bold and `onSurface` on the open feed, `onSurfaceVariant` on the others. One underline in `primary` SHALL mark the open feed, slightly wider than its label, and follow the pager while it moves. Each tab SHALL carry the tab role and its selected state and be at least 48 dp high and wide.
+The Home feed tab row (Sekitar, Mengikuti, Global), which the guest home shares, SHALL be 48 dp high, including a 1 dp line on its bottom edge. Its labels SHALL use the `feedTab` text style: bold and `onSurface` on the open feed, `onSurfaceVariant` on the others. One underline in `primary` SHALL mark the open feed, slightly wider than its label, and follow the pager while it moves. Each tab SHALL carry the tab role and its selected state and be at least 48 dp high and wide.
 
 **Radius.** When the viewer has granted the location permission, the Sekitar tab SHALL show the selected radius after its label and a down arrow after that ("Sekitar 20 km", `radius_value_km`), whichever feed is open. Without the permission, before it is known, and on the guest home the tab SHALL say only "Sekitar". A tap on Sekitar while another feed is open SHALL open the Nearby feed and nothing else. A tap on Sekitar while it is the open feed SHALL open the radius sheet (`mobile-nearby-radius-slider`) when a radius is shown, and SHALL do nothing otherwise. For a screen reader the tab SHALL be one node that reads the label and the radius, and while it is the open feed its action SHALL be named `radius_change_cd` ("Ubah radius").
 
@@ -524,12 +524,12 @@ The Home feed tab row (Sekitar, Mengikuti, Global), which the guest home shares,
 
 On Beranda and on the guest home the logo bar, the feed tab row and the bottom bar SHALL make room for the posts while the user scrolls down, and return when the user scrolls up:
 
-- **Follow.** While the finger moves, the bars SHALL follow it 1:1: a scroll of 96 dp hides the logo bar and the tab row completely, and the bottom bar with its system navigation area hides over the same distance. A scroll up SHALL bring them back in the same way from any position in the list, before the list itself moves.
-- **Settle.** When the finger is lifted and the list has come to rest with the bars half hidden, they SHALL finish within 200 ms in the direction of the last scroll. A new touch SHALL stop that movement.
+- **Follow.** While the finger moves, the bars SHALL follow it 1:1: a scroll of 96 dp hides the logo bar and the tab row completely, and the bottom bar with its system navigation area hides over the same distance. A scroll up SHALL bring them back in the same way from any position in the list, before the list itself moves. A fling SHALL carry the posts as far as it would with bars that stay.
+- **Settle.** When the finger is lifted and the list has come to rest with the bars half hidden, they SHALL finish within 200 ms in the direction of the last scroll. A new scroll SHALL stop that movement.
 - **Status bar.** The area of the system status bar SHALL keep its background, so no post is drawn under it.
 - **Content.** The posts SHALL use the room that becomes free. The composer button SHALL follow the bottom bar and keep 16 dp to the system navigation area.
 
-The bars SHALL be fully shown again when another section is opened, when the pager moves to another feed, on a tap on the Beranda item, and when the open feed shows no list. They SHALL NOT hide when the feed is too short to scroll. They SHALL NOT hide while a screen reader (TalkBack, VoiceOver) is on, and SHALL return when one is turned on. A kept scroll position (§ "A section returns as it was left") SHALL NOT depend on the bars. The other sections and pushed screens SHALL keep their bars.
+The bars SHALL be fully shown again when another section is opened, when the pager moves to another feed, on a tap on the Beranda item, when the user comes back from a pushed screen, and when the open feed shows no list. They SHALL NOT hide when the feed is too short to scroll. They SHALL NOT hide while a screen reader (TalkBack, VoiceOver) is on, and SHALL return when one is turned on. A kept scroll position (§ "A section returns as it was left") SHALL NOT depend on the bars. The other sections and pushed screens SHALL keep their bars.
 
 Where the system asks for less motion, the settling SHALL be immediate; following the finger stays.
 
@@ -537,6 +537,11 @@ Where the system asks for less motion, the settling SHALL be immediate; followin
 - **GIVEN** Beranda with a feed longer than the screen
 - **WHEN** the user scrolls down by more than 96 dp
 - **THEN** the logo bar, the feed tab row and the bottom bar are not on screen AND the feed is as high as the window below the status bar AND the composer button is still on screen
+
+#### Scenario: A fling keeps its speed
+- **GIVEN** a feed longer than the screen
+- **WHEN** the same fling is made once with bars that hide and once with a screen reader on, so that they stay
+- **THEN** the posts travel the same distance on the screen, within a few percent
 
 #### Scenario: Scrolling up brings them back from the middle of the list
 - **GIVEN** the bars hidden and the feed far from its top

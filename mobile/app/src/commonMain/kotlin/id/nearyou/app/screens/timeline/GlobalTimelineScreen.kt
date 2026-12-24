@@ -1,6 +1,7 @@
 package id.nearyou.app.screens.timeline
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -341,7 +342,7 @@ private fun GlobalTimelineContent(
             openChat = openChat,
             onOpenChat = onOpenChat,
             onChatOpened = onChatOpened,
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
             deleteTarget = deleteTarget,
             deleteFailed = deleteFailed,
             onDeleteConfirm = onDeleteConfirm,

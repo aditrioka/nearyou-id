@@ -1,7 +1,10 @@
 package id.nearyou.app.ui.components
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -81,12 +84,15 @@ fun <T> PostFeedList(
     // The soft-cap notice comes and goes above the posts: a viewer at the top sees it appear.
     PinToTopOnPrepend(listState = listState, firstKey = softLimitUpsell != null)
     ScrollToTopOnSectionTap(listState)
+    val systemNavigation =
+        if (LocalHidingBars.current == null) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize().testTag(listTag),
+        modifier = modifier.fillMaxSize().testTag(listTag).movesHidingBars(listState),
         // Bottom clearance for the shell's overlaid composer FAB (56dp + 16 margin + breathing room) so
         // the last card's like/reply row never sits under it at scroll end (2026-06-10 audit, 06 low).
-        contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
+        // With hidden bars the list reaches the window's bottom edge, and the FAB stands above the system navigation area.
+        contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp + systemNavigation).behindHidingBars(),
     ) {
         header?.invoke(this)
         if (softLimitUpsell != null) {

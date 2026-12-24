@@ -33,7 +33,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -81,6 +80,7 @@ import id.nearyou.app.screens.routing.HomeRoute
 import id.nearyou.app.screens.routing.PostDetailRoute
 import id.nearyou.app.screens.routing.ProfileRoute
 import id.nearyou.app.screens.routing.TestNavHost
+import id.nearyou.app.screens.shell.SHELL_NAV_PROFILE_TAG
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.timeline.FakeNearbyTimelineFlow
 import id.nearyou.app.timeline.GlobalPostDto
@@ -1042,8 +1042,8 @@ class ProfileScreenTest {
         lateinit var backStack: NavBackStack<NavKey>
         runComposeUiTest {
             setContent { KoinContext { TestNavHost(HomeRoute, onBackStack = { backStack = it }) } }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Profil").fetchSemanticsNodes().isNotEmpty() }
-            onAllNodesWithText("Profil").onFirst().performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(SHELL_NAV_PROFILE_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(SHELL_NAV_PROFILE_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_POST_CARD_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(PROFILE_POST_CARD_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { backStack.last() is PostDetailRoute }

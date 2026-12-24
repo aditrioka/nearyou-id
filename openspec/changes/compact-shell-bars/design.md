@@ -20,6 +20,8 @@ A hidden bar gives its height back to the layout (`Modifier.layout`), and a scro
 - The saved scroll position of a feed does not know about the bars, so `keep-section-position` and `PinToTopOnPrepend` stay as they are.
 - The composer button and the snackbar follow the bottom bar without code of their own, because the `Scaffold` padding changes.
 
+One detail: the list node keeps its place on the screen, clipped, with its own top padding for the part of the bars that is shown (`movesHidingBars` + `behindHidingBars`). Compose 1.11 measures a fling against the list's own position and adds the list's movement once more, so a list that moved with the bars was flung at twice the speed of the finger. A test on the guest feed guards this.
+
 *Alternative:* bars that float over a full-height list. Then every list, state, refresh indicator and snackbar needs the bar height as padding, and "first visible row" means a row under a bar. Rejected.
 
 *Why not `TopAppBarScrollBehavior`:* it settles by how much is hidden, not by the last direction, and knows one bar. The state here is one offset for three bars, about 60 lines (`ui/components/HidingBars.kt`).
@@ -48,7 +50,7 @@ This replaces the shared shrinking label size (`rememberSharedLabelSize`) in the
 
 A tap on the Sekitar tab while it is open opens the sheet. The whole tab is the target, so it is 48 dp high and one stop for a screen reader ("Sekitar 20 km", action "Ubah radius"). Without location permission there is no radius: the tab says "Sekitar" and a tap does nothing.
 
-The sheet is drawn by `NearbyTimelineScreen`, where the ViewModel with the radius, the tier and the upsell already is. `HomeScreen` holds the two values both sides need in one small holder: the radius to show, and whether the sheet is open. The rules do not change: a free user's thumb goes back to 20 km and the upsell dialog shows. New is the sentence and the "Aktifkan Premium" button in the sheet for a known free viewer, in the wording of the dialog.
+The sheet is drawn by `NearbyTimelineScreen`, where the ViewModel with the radius, the tier and the upsell already is. `HomeScreen` holds the two values both sides need as saveable state: the radius to show, and whether the sheet is open. The rules do not change: a free user's thumb goes back to 20 km and the upsell dialog shows. New is the sentence and the "Aktifkan Premium" button in the sheet for a known free viewer, in the wording of the dialog.
 
 The notice about an older position stays where it is, now directly below the tabs.
 
@@ -78,7 +80,7 @@ Material sheets take their timing from `MaterialTheme.motionScheme`. The radius 
 - Navigation (docs/11 § 2.3): sections stay state, not routes. § 2.3 gains the transitions and the hiding bars.
 - State (§ 2.2): no new ViewModel. The radius and tier stay in `NearbyTimelineViewModel`, the bar offset is UI state.
 - Platform code (§ 2.5): one expect/actual pair, `rememberScreenReaderOn`.
-- Pattern Registry: top app bar, screen transitions, hiding bars and bottom sheets get a row.
+- `docs/11` § 2.3 and § 2.8 name the one pattern for the top app bar, screen transitions, hiding bars and bottom sheets.
 
 **Layers (docs/12):** mobile only. No wire field, no backend and no admin surface; nothing is deferred.
 

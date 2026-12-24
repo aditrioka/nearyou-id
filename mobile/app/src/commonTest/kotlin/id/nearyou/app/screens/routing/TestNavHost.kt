@@ -39,6 +39,9 @@ fun TestNavHost(
                     rememberSaveableStateHolderNavEntryDecorator(),
                     rememberViewModelStoreNavEntryDecorator(),
                 ),
+            transitionSpec = { openScreen() },
+            popTransitionSpec = { closeScreen() },
+            predictivePopTransitionSpec = { closeScreen() },
             entryProvider = entryProvider,
         )
     }
