@@ -93,3 +93,7 @@ val Typography.postText: TextStyle
 /** The text while writing or editing a post (flat-post-screens). */
 val Typography.writingText: TextStyle
     get() = bodyLarge.copy(fontSize = 18.sp, lineHeight = 26.sp, letterSpacing = 0.sp)
+
+/** The headline of the sign-in page (compact-settings-signin). */
+val Typography.signInHeadline: TextStyle
+    get() = headlineLarge.copy(fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp)

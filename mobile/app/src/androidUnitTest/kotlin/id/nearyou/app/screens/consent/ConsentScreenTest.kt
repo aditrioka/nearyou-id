@@ -1,14 +1,25 @@
 package id.nearyou.app.screens.consent
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import id.nearyou.app.consent.ConsentFlow
 import id.nearyou.app.consent.ConsentOutcome
 import id.nearyou.app.consent.FakeConsentFlow
@@ -34,6 +45,7 @@ import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -202,5 +214,60 @@ class ConsentScreenTest {
         assertEquals(ADS_DESC, ads, "consent_ads_desc must be byte-identical to docs/03")
         assertEquals(CONTINUE_CTA, cta)
         assertTrue(analytics.contains("Amplitude") && crash.contains("Sentry") && ads.contains("AdMob"))
+    }
+
+    @Test
+    fun tappingALabel_togglesItsRowOnly() {
+        installKoin()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ConsentScreen(onDone = {}) } } }
+            onNodeWithText(CRASH_LABEL).performClick()
+            val switches = onAllNodes(isToggleable()).assertCountEquals(3)
+            for (i in 0..2) switches[i].assertIsOff()
+        }
+    }
+
+    // A 411 x 914 dp phone without its 24 dp status bar and 24 dp gesture area, which Robolectric does not draw.
+    @Test
+    @Config(qualifiers = "w411dp-h866dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun logoInTheBar_titleBelowIt_ctaAtTheBottom_andNothingScrolls() {
+        installKoin()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { ConsentScreen(onDone = {}) } } }
+            val screen = onRoot().getUnclippedBoundsInRoot()
+            val logo = onNodeWithContentDescription("NearYouID").getUnclippedBoundsInRoot()
+            val title = onNodeWithText(TITLE).getUnclippedBoundsInRoot()
+            val cta = onNodeWithText(CONTINUE_CTA).getUnclippedBoundsInRoot()
+            assertTrue(logo.bottom <= 48.dp && title.top >= 48.dp, "$logo, then $title")
+            assertEquals(16f, (screen.bottom - cta.bottom).value, 1f, "$cta on $screen")
+            assertEquals(48f, (cta.bottom - cta.top).value, 1f)
+            val page = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).fetchSemanticsNode()
+            assertEquals(0f, page.config[SemanticsProperties.VerticalScrollAxisRange].maxValue())
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun ctaIsReachable_withLargeText() {
+        installKoin()
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                        NearYouTheme { ConsentScreen(onDone = {}) }
+                    }
+                }
+            }
+            val page = onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).fetchSemanticsNode()
+            val overflow = page.config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
+            assertTrue(overflow > 0f, "the content must be taller than the screen, or this test proves nothing")
+            val cta = onNodeWithText(CONTINUE_CTA).performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue(cta.bottom <= onRoot().getUnclippedBoundsInRoot().bottom, "$cta is cut off")
+            onNodeWithText(CONTINUE_CTA).performClick()
+            waitForIdle()
+            assertEquals(1, fake.submitInvocationCount)
+        }
     }
 }

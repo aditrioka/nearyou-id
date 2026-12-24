@@ -352,7 +352,7 @@ Every state of a list without rows (empty, failed, limit reached, no position, r
 - The network error state SHALL show the "no connection" icon, `signin_error_network` and a `cta_retry` button on every covered list.
 - When the content is higher than the space, for example at large text on a low screen, it SHALL scroll and nothing SHALL be cut off.
 
-Covered are the three feeds, the guest home, the profile and its post lists, and every other list whose states already come from the kit. **Deferred:** search (`screens/search/SearchStates.kt`), the follow lists' redirect state, the blocked-users list, the edit history and the replies of a post draw their own states. They SHALL keep them until the change that redesigns their screen moves them to the kit and removes them from this paragraph.
+Covered are the three feeds, the guest home, the profile and its post lists, and every other list whose states already come from the kit. **Deferred:** search (`screens/search/SearchStates.kt`), the follow lists' redirect state, the edit history and the replies of a post draw their own states. They SHALL keep them until the change that redesigns their screen moves them to the kit and removes them from this paragraph.
 
 #### Scenario: The first sentence is the title
 
@@ -376,7 +376,7 @@ Covered are the three feeds, the guest home, the profile and its post lists, and
 
 ### Requirement: One user row for every list of people
 
-Every list of people in `:mobile:app` (followers, following, search suggestions, the new-message list) SHALL draw its rows with the shared `UserRow`: a 40 dp letter avatar, the bold display name with the Premium badge, the `@username` below it, an optional control at the end, 12 dp padding at the sides and a 1 dp line below. The whole row is the tap target, at least 56 dp high. Name and handle SHALL each stay on one line and SHALL give way to the badge and to the end control. No user id is passed to the row.
+Every list of people in `:mobile:app` (followers, following, search suggestions, the new-message list, blocked users) SHALL draw its rows with the shared `UserRow`: a 40 dp letter avatar, the bold display name with the Premium badge, the `@username` below it, an optional control at the end, 12 dp padding at the sides and a 1 dp line below. The whole row is the tap target, at least 56 dp high. Name and handle SHALL each stay on one line and SHALL give way to the badge and to the end control. In a list whose rows open nothing (blocked users) the row SHALL have no click action, only its end control reacts, and that control SHALL move below the name when both do not fit side by side, because nothing else shows who the row is about. The avatar is decorative; a screen reader SHALL hear name, badge and handle as one stop. No user id is passed to the row.
 
 #### Scenario: A long name keeps the badge and the control
 
@@ -387,4 +387,15 @@ Every list of people in `:mobile:app` (followers, following, search suggestions,
 
 - **WHEN** the user taps the row outside its end control
 - **THEN** the row's action runs once AND the control's action does not
+
+#### Scenario: A row that opens nothing
+
+- **WHEN** a user row without an action is rendered with an end control
+- **THEN** the row has no click action AND the control still works
+
+#### Scenario: A row that opens nothing shows the whole name
+
+- **GIVEN** a 360 dp wide screen at text scale 2.0
+- **WHEN** a Premium user row without an action is rendered for "Raka Pratama" (`@raka.jkt`) with an end control
+- **THEN** the name and the handle are shown in full AND the control stands below them AND a screen reader gets the name, the badge and the handle as one stop without the initials
 
