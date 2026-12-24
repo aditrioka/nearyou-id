@@ -67,7 +67,7 @@ Builds on the registered patterns only: route → service → repository with th
 
 ## Risks / Trade-offs
 
-- **A shadow-banned user can notice that their own like does not count.** `liked_by_viewer` is `true` and the number does not include them. `docs/06` already lists this for the like counter on the detail screen, and the `post-likes` spec calls it a documented residual. The feed makes it easier to see once the app draws the number. A number that counts the reader's own like would hide it, but then the number differs between readers, which the spec forbids. Accepted, and the docs/06 row is updated.
+- **A shadow-banned user can notice that their own like does not count.** `liked_by_viewer` is `true` and the number does not include them. `docs/06` already lists this for the like counter, and the `post-likes` spec calls it a documented residual. One response now holds both facts, so it is easier to see once the app draws the number, and the client cache that `docs/06` named as a mitigation does not exist in the app. A number that counts the reader's own like would hide it, but then the number differs between readers, which the spec forbids. Accepted, and the docs/06 row now says so.
 - **Very popular posts cost more per page** (D3). Measured, with a named next step.
 - **The guest feed is cached in the process for 5 seconds**, so a new like shows there a few seconds later. Accepted, as for the other fields.
 - **The number on a loaded feed is as old as the page**, like the reply count.

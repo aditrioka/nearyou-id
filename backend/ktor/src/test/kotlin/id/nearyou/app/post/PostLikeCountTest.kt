@@ -202,6 +202,8 @@ class PostLikeCountTest : StringSpec({
         // The reader is one of the three visible likers, so that the post is on their liked list.
         listOf(reader, seedUser(), seedUser(), seedUser(shadowBanned = true), deleted).forEach { like(it, post) }
         execute("UPDATE users SET deleted_at = NOW() WHERE id = ?", deleted)
+        // A like on another post, so that a count that is not tied to the post fails too.
+        like(reader, seedPost(author))
         follow(reader, author)
         val reply = seedReply(post, author)
         withApp {
@@ -224,11 +226,14 @@ class PostLikeCountTest : StringSpec({
         block(second, blocking)
         val reply = seedReply(post, author)
         listOf(blocking, plain).forEach { follow(it, author) }
+        val own = seedPost(blocking)
+        listOf(first, second).forEach { like(it, own) }
         withApp {
             val lists = listOf(NEARBY, FOLLOWING, GLOBAL, profile(author))
             val expected = counts(plain, post, lists, reply)
             expected shouldBe expected.mapValues { "3" }
             counts(blocking, post, lists, reply) shouldBe expected
+            counts(blocking, own, listOf(profile(blocking))).values.toSet() shouldBe setOf("2")
 
             // The liked list needs the reader's own like, so both readers like the post, one after the other.
             like(blocking, post)
@@ -291,6 +296,7 @@ class PostLikeCountTest : StringSpec({
             val counts = counts(author, post, lists)
             counts shouldBe counts.mapValues { "1" }
             lists.forEach { withClue(it) { read(it, bearer(author)).all(post).single()["liked_by_viewer"].toString() shouldBe "true" } }
+            read("/api/v1/posts/$post", bearer(author))["liked_by_viewer"].toString() shouldBe "true"
 
             listOf(NEARBY, FOLLOWING, GLOBAL, LIKED).forEach { withClue(it) { read(it, bearer(reader)).all(post) shouldBe emptyList() } }
             read(GUEST, guest()).all(post) shouldBe emptyList()
