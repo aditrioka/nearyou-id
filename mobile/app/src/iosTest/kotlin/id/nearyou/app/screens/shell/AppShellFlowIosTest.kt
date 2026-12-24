@@ -5,9 +5,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -67,6 +66,7 @@ private const val SECTION_HOME = "Beranda"
 private const val SECTION_NOTIFICATIONS = "Notifikasi"
 private const val SECTION_PROFILE = "Profil"
 private const val SECTION_CHAT = "Pesan"
+private const val SECTION_SEARCH = "Cari"
 private const val TAB_GLOBAL = "Global"
 private const val CHAT_BADGE_CD = "3 percakapan belum dibaca" // chat_nav_unread_a11y, the Pesan item's state description
 private const val NOTIF_COPY = "Seseorang menyukai postingan kamu"
@@ -84,7 +84,7 @@ private class FakeSelfUserId(private val id: String? = "self-1") : SelfUserIdPro
 
 /**
  * iOS counterpart to the Robolectric `AppShellScreenTest` — the bottom-nav section shell run natively on
- * the iOS simulator (task 10.4). Covers the four sections + default Home, section switching swapping the
+ * the iOS simulator (task 10.4). Covers the five sections + default Home, section switching swapping the
  * body, the Pesan list (chat-bottom-nav-section), the Profil placeholder, and both badges, reusing the commonTest fakes. "Which feed is on
  * screen" is asserted via the feed list test tag (the redundant headers are removed). See
  * `id.nearyou.app.screens.auth.SignInFlowIosTest` for the v1-API + iosTest-placement rationale; K/N-legal
@@ -156,7 +156,7 @@ class AppShellFlowIosTest {
     fun tearDown() = stopFlowTestKoin()
 
     @Test
-    fun shell_rendersFourSectionsInOrder_andDefaultsToHome() {
+    fun shell_rendersFiveSectionsInOrder_andDefaultsToHome() {
         installKoin()
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
@@ -164,11 +164,12 @@ class AppShellFlowIosTest {
             val items =
                 listOf(
                     SHELL_NAV_HOME_TAG to SECTION_HOME,
+                    SHELL_NAV_SEARCH_TAG to SECTION_SEARCH,
                     SHELL_NAV_NOTIFICATIONS_TAG to SECTION_NOTIFICATIONS,
                     SHELL_NAV_CHAT_TAG to SECTION_CHAT,
                     SHELL_NAV_PROFILE_TAG to SECTION_PROFILE,
                 )
-            items.forEach { (tag, label) -> onNodeWithTag(tag).assert(hasText(label)) }
+            items.forEach { (tag, name) -> onNodeWithTag(tag).assertContentDescriptionEquals(name) }
             val xs = items.map { (tag) -> onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.x }
             assertEquals(xs.sorted(), xs)
             onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertExists()
@@ -195,7 +196,7 @@ class AppShellFlowIosTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithText(SECTION_NOTIFICATIONS).performClick()
+            onNodeWithTag(SHELL_NAV_NOTIFICATIONS_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(NOTIF_COPY, substring = true).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertDoesNotExist()
         }
@@ -207,7 +208,7 @@ class AppShellFlowIosTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithText(SECTION_PROFILE).performClick()
+            onNodeWithTag(SHELL_NAV_PROFILE_TAG).performClick()
             // The live self profile renders (mobile-profile) — its follower count node appears.
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_FOLLOWERS_TAG).fetchSemanticsNodes().isNotEmpty() }
         }

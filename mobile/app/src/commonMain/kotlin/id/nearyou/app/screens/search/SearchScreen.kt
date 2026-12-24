@@ -1,28 +1,23 @@
 package id.nearyou.app.screens.search
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -44,11 +39,10 @@ import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.screens.home.PostDetailTarget
 import id.nearyou.app.search.SearchFlow
 import id.nearyou.app.ui.billing.rememberPremiumConfirmed
+import id.nearyou.app.ui.components.ScrollToTopOnSectionTap
 import id.nearyou.app.ui.components.SearchField
 import id.nearyou.app.ui.components.UserRow
 import id.nearyou.resources.generated.resources.Res
-import id.nearyou.resources.generated.resources.ic_nav_back
-import id.nearyou.resources.generated.resources.search_back_cd
 import id.nearyou.resources.generated.resources.search_disabled
 import id.nearyou.resources.generated.resources.search_empty_results
 import id.nearyou.resources.generated.resources.search_hint
@@ -56,7 +50,6 @@ import id.nearyou.resources.generated.resources.search_idle_prompt
 import id.nearyou.resources.generated.resources.search_load_more
 import id.nearyou.resources.generated.resources.search_suggestions_header
 import id.nearyou.resources.generated.resources.timeline_session_redirect
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
@@ -68,9 +61,6 @@ const val SEARCH_RESULT_CARD_TAG: String = "searchResultCard"
 
 /** Test tag on a result card's spinner while its tap's by-id read is in flight (#255). */
 const val SEARCH_RESULT_RESOLVING_TAG: String = "searchResultResolving"
-
-/** Test tag on the back affordance. */
-const val SEARCH_BACK_TAG: String = "searchBack"
 
 /** Test tag on the "Lihat lebih banyak" load-more control. */
 const val SEARCH_LOAD_MORE_TAG: String = "searchLoadMore"
@@ -91,14 +81,11 @@ const val SEARCH_SUGGESTIONS_TAG: String = "searchSuggestions"
 const val SEARCH_SUGGESTION_ROW_TAG: String = "searchSuggestionRow"
 
 /**
- * The Premium-gated **Cari** (search) surface (`mobile-search`) — reached from the Home brand app bar's
- * search action icon and pushed onto the ROOT back stack (overlaying the section bar, mirroring
- * `PostDetailScreen`). Injects [SearchFlow] and observes a `SearchRoute`-scoped [SearchViewModel] that
- * holds the query + result state and issues the fetch (500 ms debounce + keyboard submit, only when the
- * `SearchQueryGuard` passes).
+ * The Premium-gated **Cari** (search) surface (`mobile-search`), the body of the shell's Cari section. Injects
+ * [SearchFlow] and observes a `HomeRoute`-scoped [SearchViewModel] that holds the query + result state and issues the
+ * fetch (500 ms debounce + keyboard submit, only when the `SearchQueryGuard` passes).
  *
- * This screen OWNS its own minimal top bar (a root-stack overlay, like `PostDetailScreen`): a back
- * affordance (hoisted [onBack]) + an M3 search text field + a clear affordance. Below, the result list /
+ * Inset-free like every section body: no `Scaffold`, no back button. Below the search field, the result list /
  * state surface fills the remaining space, mapping to exactly one [SearchUiState] (Idle / Loading /
  * Results+load-more / EmptyResults / Error / PremiumGate / RateLimited / Disabled / SessionRedirect), all
  * copy via `stringResource` (zero literals), under `NearYouTheme`. A known-Free viewer sees the PremiumGate
@@ -112,7 +99,6 @@ const val SEARCH_SUGGESTION_ROW_TAG: String = "searchSuggestionRow"
  */
 @Composable
 fun SearchScreen(
-    onBack: () -> Unit,
     onOpenPost: (PostDetailTarget) -> Unit = {},
     onActivatePremium: () -> Unit = {},
     onOpenProfile: (userId: String) -> Unit = {},
@@ -143,21 +129,20 @@ fun SearchScreen(
         viewModel.onNavConsumed()
     }
     DisposableEffect(viewModel) { onDispose(viewModel::onNavConsumed) }
+    LaunchedEffect(viewModel) { viewModel.onOpened() }
 
-    Scaffold(
-        topBar = {
-            SearchTopBar(
-                query = uiState.query,
-                onQueryChange = viewModel::onQueryChange,
-                onSubmit = viewModel::onSubmit,
-                onClear = { viewModel.onQueryChange("") },
-                onBack = onBack,
-            )
-        },
-    ) { padding ->
+    Column(modifier = Modifier.fillMaxSize()) {
+        SearchField(
+            value = uiState.query,
+            onValueChange = viewModel::onQueryChange,
+            onSubmit = viewModel::onSubmit,
+            onClear = { viewModel.onQueryChange("") },
+            placeholder = stringResource(Res.string.search_hint),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        )
         // The suggestion block never takes more than half the content height (its rows scroll inside it),
         // so the result surface and its retry / upsell controls stay reachable at any font scale.
-        BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding)) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val suggestionsMaxHeight = maxHeight / 2
             Column(modifier = Modifier.fillMaxSize()) {
                 UsernameSuggestions(
@@ -170,18 +155,25 @@ fun SearchScreen(
                         SearchUiState.Idle -> CenteredMessage(stringResource(Res.string.search_idle_prompt))
                         SearchUiState.Loading -> LoadingState()
                         is SearchUiState.Results ->
-                            ResultsState(
-                                state = state,
-                                resolvingPostId = uiState.resolvingPostId,
-                                onResultTap = viewModel::onResultTap,
-                                onLoadMore = viewModel::loadMore,
-                            )
+                            // Keyed by the query: the answer to another search starts at the top.
+                            key(uiState.query) {
+                                ResultsState(
+                                    state = state,
+                                    resolvingPostId = uiState.resolvingPostId,
+                                    onResultTap = viewModel::onResultTap,
+                                    onLoadMore = viewModel::loadMore,
+                                )
+                            }
                         is SearchUiState.EmptyResults ->
                             CenteredMessage(stringResource(Res.string.search_empty_results, state.query))
                         SearchUiState.Error -> ErrorState(onRetry = viewModel::retry)
                         SearchUiState.PremiumGate -> PremiumGateState(onActivatePremium = onActivatePremium, onRetry = viewModel::retry)
                         is SearchUiState.RateLimited ->
-                            RateLimitedState(retryAfterSeconds = state.retryAfterSeconds, onRetry = viewModel::retry)
+                            RateLimitedState(
+                                retryAfterSeconds = state.retryAfterSeconds,
+                                minutesLeft = viewModel::rateLimitMinutesLeft,
+                                onRetry = viewModel::retry,
+                            )
                         SearchUiState.Disabled -> CenteredMessage(stringResource(Res.string.search_disabled))
                         SearchUiState.SessionRedirect ->
                             CenteredMessage(stringResource(Res.string.timeline_session_redirect))
@@ -235,44 +227,6 @@ private fun UsernameSuggestions(
     }
 }
 
-/**
- * The screen's own top bar (root-stack overlay, so it applies its own status-bar inset — the
- * `PostDetailScreen` precedent): a back [IconButton] (hoisted [onBack]) + the shared [SearchField].
- */
-@Composable
-private fun SearchTopBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    onSubmit: () -> Unit,
-    onClear: () -> Unit,
-    onBack: () -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        IconButton(onClick = onBack, modifier = Modifier.testTag(SEARCH_BACK_TAG)) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_nav_back),
-                contentDescription = stringResource(Res.string.search_back_cd),
-            )
-        }
-        SearchField(
-            value = query,
-            onValueChange = onQueryChange,
-            onSubmit = onSubmit,
-            onClear = onClear,
-            placeholder = stringResource(Res.string.search_hint),
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
 @Composable
 private fun ResultsState(
     state: SearchUiState.Results,
@@ -280,7 +234,10 @@ private fun ResultsState(
     onResultTap: (SearchHit) -> Unit,
     onLoadMore: () -> Unit,
 ) {
+    val listState = rememberLazyListState()
+    ScrollToTopOnSectionTap(listState)
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().testTag(SEARCH_RESULT_LIST_TAG),
         contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
     ) {

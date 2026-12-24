@@ -1,16 +1,32 @@
 package id.nearyou.app.screens.home
 
+import androidx.activity.ComponentDialog
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertIsEqualTo
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -25,7 +41,9 @@ import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.auth.SelfUserIdProvider
@@ -85,6 +103,7 @@ import id.nearyou.app.screens.timeline.NEARBY_POST_CARD_TAG
 import id.nearyou.app.screens.timeline.NEARBY_RADIUS_SLIDER_TAG
 import id.nearyou.app.screens.timeline.NEARBY_TIMELINE_LIST_TAG
 import id.nearyou.app.screens.username.FakeSelfUserIdProvider
+import id.nearyou.app.screens.username.selfProfile
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.timeline.FakeFollowingTimelineFlow
 import id.nearyou.app.timeline.FakeGlobalTimelineFlow
@@ -107,7 +126,7 @@ import id.nearyou.app.ui.components.POST_CARD_REPLY_ACTION_TAG
 import id.nearyou.app.ui.components.POST_CARD_SEND_ACTION_TAG
 import id.nearyou.app.ui.components.RADIUS_UPSELL_DIALOG_PREMIUM_TAG
 import id.nearyou.app.ui.components.RADIUS_UPSELL_DIALOG_TAG
-import id.nearyou.app.ui.components.assertSharedLabels
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.runner.RunWith
 import org.koin.compose.KoinContext
 import org.koin.core.context.startKoin
@@ -117,9 +136,11 @@ import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
@@ -127,6 +148,10 @@ private const val TAB_NEARBY = "Sekitar" // tab_nearby
 private const val TAB_FOLLOWING = "Mengikuti" // tab_following
 private const val TAB_GLOBAL = "Global" // tab_global
 private const val FOLLOWING_PLACEHOLDER = "Kamu belum mengikuti siapa pun. Lihat Nearby atau Global dulu."
+private const val RADIUS_20 = "20 km" // radius_value_km
+private const val CHANGE_RADIUS = "Ubah radius" // radius_change_cd
+private const val RADIUS_UPSELL_BODY = "Pengguna gratis tetap di 20 km. Aktifkan Premium untuk memilih radius 10, 50, atau 100 km."
+private const val ACTIVATE_PREMIUM = "Aktifkan Premium" // cta_activate_premium
 private const val SEE_GLOBAL = "Lihat Global" // cta_see_global
 private const val FAB_POST = "Posting" // cta_post — the home-level icon-only composer FAB contentDescription
 private const val COMPOSER_TITLE = "Buat postingan" // post_create_title
@@ -169,6 +194,10 @@ class HomeTabHostScreenTest {
         likeOutcome: LikeOutcome = LikeOutcome.Liked,
         // mobile-post-card-send-message: bound only by the card-send case (unbound → no card send action).
         chatFlow: FakeChatFlow? = null,
+        location: LocationPermissionStatus = LocationPermissionStatus.GRANTED,
+        isPremium: Boolean = false,
+        // Holds the self read back, so the tier stays unknown.
+        tierGate: CompletableDeferred<Unit>? = null,
     ) {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
         nearbyFake = FakeNearbyTimelineFlow(nearbyOutcome)
@@ -182,17 +211,17 @@ class HomeTabHostScreenTest {
                     single<GlobalTimelineFlow> { globalFake }
                     single<LikeFlow> { FakeLikeFlow(likeOutcome) }
                     // mobile-nearby-radius-slider: NearbyTimelineScreen now resolves the self-profile read.
-                    single<ProfileFlow> { FakeProfileFlow() }
+                    single<ProfileFlow> { FakeProfileFlow(selfProfile(isPremium = isPremium)).apply { loadGate = tierGate } }
                     single<SelfUserIdProvider> { FakeSelfUserId() }
                     single<LocationPermissionController> {
-                        FakeLocationPermissionController(current = LocationPermissionStatus.GRANTED)
+                        FakeLocationPermissionController(current = location)
                     }
                     // The FAB appends PostCreationRoute, whose screen injects the CreatePostFlow seam plus
                     // (image-attached-posts) the image-attach + Premium-gate seams.
                     single<CreatePostFlow> { FakeCreatePostFlow() }
                     single<ImagePicker> { FakeImagePicker() }
                     single<ImageUploader> { FakeImageUploadRepository() }
-                    single<ProfileFlow> { FakeProfileFlow() }
+                    single<ProfileFlow> { FakeProfileFlow(selfProfile(isPremium = isPremium)).apply { loadGate = tierGate } }
                     single<SelfUserIdProvider> { FakeSelfUserIdProvider("self-id") }
                     // The TestNavHost(HomeRoute) cases compose the AppShellScreen section shell, whose unread
                     // badge injects a NotificationsFlow (empty/0 fake — the badge is exercised in AppShellScreenTest).
@@ -234,48 +263,240 @@ class HomeTabHostScreenTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { HomeScreen(onOpenComposer = {}) } } }
             waitForIdle()
-            onNodeWithText(TAB_NEARBY).assertExists()
+            onNodeWithText(TAB_NEARBY, substring = true).assertExists()
             onNodeWithText(TAB_FOLLOWING).assertExists()
             onNodeWithText(TAB_GLOBAL).assertExists()
         }
     }
 
-    // section-back-to-home: "Mengikuti" broke inside the word at the largest font size.
-    private fun assertTabLabels(
+    // ---- the tab row (compact-shell-bars): the radius on Sekitar, and labels that are whole at every size ----
+
+    /** The row on a 360 dp phone; [check] gets each label's layout, by its text. */
+    private fun onTabRow(
         fontScale: Float,
-        check: (labels: List<TextLayoutResult>, sizes: List<Float>) -> Unit,
-    ) = assertSharedLabels(
-        names = listOf(TAB_NEARBY, TAB_FOLLOWING, TAB_GLOBAL),
-        normalSize = 14f,
-        width = 360.dp,
-        fontScale = fontScale,
-        content = { HomeFeedTabRow(selected = Tab.Nearby, onSelect = {}) },
-        check = check,
-    )
+        radiusKm: Int?,
+        check: ComposeUiTest.(labels: Map<String, TextLayoutResult>) -> Unit,
+    ) = runComposeUiTest {
+        var selected by mutableStateOf(Tab.Nearby)
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                NearYouTheme { HomeFeedTabRow(selected = selected, onSelect = { selected = it }, radiusKm = radiusKm) }
+            }
+        }
+        val labels =
+            listOfNotNull(TAB_NEARBY, radiusKm?.let { "$it km" }, TAB_FOLLOWING, TAB_GLOBAL).associateWith { text ->
+                val results = mutableListOf<TextLayoutResult>()
+                val node = onNode(hasText(text), useUnmergedTree = true).fetchSemanticsNode()
+                node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+                results.single()
+            }
+        check(labels)
+    }
 
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun tabLabels_keepTheirSizeAtTheNormalFontScale() =
-        assertTabLabels(fontScale = 1f) { labels, sizes ->
-            assertTrue(14f in sizes, "$sizes")
-            assertTrue(labels.none { it.isLineEllipsized(0) })
+    private fun ComposeUiTest.assertWholeAtTheirSize(labels: Map<String, TextLayoutResult>) =
+        labels.forEach { (text, layout) ->
+            assertEquals(1, layout.lineCount, text)
+            assertFalse(layout.isLineEllipsized(0), text)
+            assertTrue(layout.getLineRight(0) <= layout.size.width, text)
+            assertEquals(15.sp, layout.layoutInput.style.fontSize, text)
         }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun tabLabels_belowTheNormalFontScale_followTheSetting() =
-        assertTabLabels(fontScale = 0.85f) { labels, sizes ->
-            assertTrue(14f in sizes, "the lower limit must not lift the labels back to their normal size: $sizes")
-            assertTrue(labels.none { it.isLineEllipsized(0) })
+    fun tabRow_atTheNormalFontSize_fitsASmallPhoneWithTheWidestRadius() =
+        onTabRow(fontScale = 1f, radiusKm = 100) { labels ->
+            assertWholeAtTheirSize(labels)
+            onNodeWithTag(HOME_FEED_TAB_ROW_TAG).assertHeightIsEqualTo(48.dp)
+            val tabs = listOf(TAB_NEARBY, TAB_FOLLOWING, TAB_GLOBAL).map { onNodeWithText(it, substring = true) }
+            tabs.forEach { it.assertHeightIsEqualTo(48.dp).assertWidthIsAtLeast(48.dp) }
+            assertEquals(360.dp, tabs.last().getUnclippedBoundsInRoot().right, "nothing is left to scroll to")
         }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun tabLabels_atTheLargestFontScale_areWholeAtOneSharedSizeAboveTheNormalOne() =
-        assertTabLabels(fontScale = 2f) { labels, sizes ->
-            assertTrue(sizes.all { it > 7f && it < 14f }, "14sp would wrap, 7sp is the unscaled size at 2.0: $sizes")
-            assertTrue(labels.none { it.isLineEllipsized(0) }, "every word is whole")
+    fun tabRow_atTheLargestFontSize_keepsWholeLabels_andScrollsToTheOpenTab() =
+        onTabRow(fontScale = 2f, radiusKm = 20) { labels ->
+            assertWholeAtTheirSize(labels)
+            onNodeWithTag(HOME_FEED_TAB_ROW_TAG).assertHeightIsEqualTo(48.dp)
+            val global = onNodeWithText(TAB_GLOBAL)
+            assertTrue(global.getUnclippedBoundsInRoot().right > 360.dp, "precondition: the tabs do not fit together")
+            global.performSemanticsAction(SemanticsActions.OnClick)
+            waitForIdle()
+            global.assertIsSelected()
+            assertTrue(global.getUnclippedBoundsInRoot().run { left >= 0.dp && right <= 360.dp }, "Global is whole")
         }
+
+    @Test
+    fun underline_standsBetweenTwoTabs_whileThePagerDoes() =
+        runComposeUiTest {
+            var position by mutableFloatStateOf(0f)
+            setContent { NearYouTheme { HomeFeedTabRow(selected = Tab.Nearby, onSelect = {}, position = { position }) } }
+
+            fun middle(node: SemanticsNodeInteraction) = node.getUnclippedBoundsInRoot().run { (left + right) / 2 }
+
+            fun line() = middle(onNodeWithTag(HOME_FEED_TAB_LINE_TAG))
+            val nearby = middle(onNodeWithText(TAB_NEARBY))
+            val following = middle(onNodeWithText(TAB_FOLLOWING))
+            line().assertIsEqualTo(nearby, "at rest", tolerance = 1.dp)
+            position = 0.5f
+            waitForIdle()
+            line().assertIsEqualTo((nearby + following) / 2, "half way", tolerance = 1.dp)
+            position = 1f
+            waitForIdle()
+            line().assertIsEqualTo(following, "arrived", tolerance = 1.dp)
+        }
+
+    // mobile-design-system § "Bottom-bar icons and tab labels are readable in both states": these are the colors whose
+    // contrast AppShellScreenTest measures.
+    @Test
+    fun tabLabels_useTheMeasuredColors() {
+        lateinit var colors: ColorScheme
+        runComposeUiTest {
+            setContent {
+                NearYouTheme {
+                    colors = MaterialTheme.colorScheme
+                    HomeFeedTabRow(selected = Tab.Nearby, onSelect = {}, radiusKm = 20)
+                }
+            }
+            val drawn =
+                listOf(TAB_NEARBY, RADIUS_20, TAB_FOLLOWING).map { text ->
+                    val results = mutableListOf<TextLayoutResult>()
+                    val node = onNode(hasText(text), useUnmergedTree = true).fetchSemanticsNode()
+                    node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+                    results.single().layoutInput.style.color
+                }
+            assertEquals(listOf(colors.onSurface, colors.primary, colors.onSurfaceVariant), drawn)
+        }
+    }
+
+    @Test
+    fun tabWidths_shareTheRowByTheirRatio_butNeverCutALabel() {
+        assertEquals(listOf(405, 300, 300), tabWidths(listOf(200, 100, 100), 1005))
+        // Sekitar needs more than its share; the others split the rest.
+        assertEquals(listOf(600, 200, 200), tabWidths(listOf(600, 150, 150), 1000))
+        // Sekitar and Mengikuti both do.
+        assertEquals(listOf(500, 320, 180), tabWidths(listOf(500, 320, 100), 1000))
+        // They do not fit together: the row scrolls.
+        assertEquals(listOf(700, 400, 200), tabWidths(listOf(700, 400, 200), 1000))
+    }
+
+    @Test
+    fun sekitarTab_namesTheRadius_whicheverFeedIsOpen() {
+        installKoin()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { HomeScreen(onOpenComposer = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(RADIUS_20).fetchSemanticsNodes().isNotEmpty() }
+            onNode(hasText(TAB_NEARBY) and hasText(RADIUS_20)).assertIsSelected()
+            onNodeWithText(TAB_GLOBAL).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(GLOBAL_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNode(hasText(TAB_NEARBY) and hasText(RADIUS_20)).assertIsNotSelected()
+        }
+    }
+
+    // A tap on Sekitar goes back to its feed; only the next one opens the sheet, and system back closes that again.
+    @Test
+    fun sekitarTab_opensTheRadiusSheet_onlyWhenItsFeedIsOpen() {
+        installKoin()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { HomeScreen(onOpenComposer = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(RADIUS_20).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(NEARBY_RADIUS_SLIDER_TAG).assertDoesNotExist()
+            onNodeWithText(TAB_GLOBAL).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(GLOBAL_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            val sekitar = onNodeWithText(TAB_NEARBY)
+            sekitar.performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            waitForIdle()
+            onNodeWithTag(NEARBY_RADIUS_SLIDER_TAG).assertDoesNotExist()
+
+            assertEquals(CHANGE_RADIUS, sekitar.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+            sekitar.performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_RADIUS_SLIDER_TAG).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertExists()
+
+            runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_RADIUS_SLIDER_TAG).fetchSemanticsNodes().isEmpty() }
+            onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertExists()
+        }
+    }
+
+    // On its way to another feed the pager still stands on Sekitar for a while.
+    @Test
+    fun sekitarTab_tappedOnTheWayToAnotherFeed_goesBack_andLeavesNoSheetForLater() {
+        installKoin()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { HomeScreen(onOpenComposer = {}) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(RADIUS_20).fetchSemanticsNodes().isNotEmpty() }
+            mainClock.autoAdvance = false
+            onNodeWithText(TAB_FOLLOWING).performClick()
+            repeat(3) { mainClock.advanceTimeByFrame() }
+            onNodeWithText(TAB_NEARBY).assertIsSelected().performClick()
+            mainClock.autoAdvance = true
+            waitForIdle()
+            onNodeWithText(TAB_NEARBY).assertIsSelected()
+            onNodeWithTag(NEARBY_RADIUS_SLIDER_TAG).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun beforeTheTierIsKnown_theSheetOffersNoPremium() {
+        installKoin(tierGate = CompletableDeferred())
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { HomeScreen(onOpenComposer = {}) } } }
+            openRadiusSheet()
+            waitForIdle()
+            onNodeWithText(RADIUS_UPSELL_BODY).assertDoesNotExist()
+            onNodeWithText(ACTIVATE_PREMIUM).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun withoutLocationPermission_sekitarHasNoRadius_andOpensNoSheet() {
+        installKoin(location = LocationPermissionStatus.DENIED)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { HomeScreen(onOpenComposer = {}) } } }
+            waitForIdle()
+            onNodeWithText(TAB_NEARBY).assertIsSelected().performClick()
+            waitForIdle()
+            onNodeWithText(RADIUS_20).assertDoesNotExist()
+            onNodeWithTag(NEARBY_RADIUS_SLIDER_TAG).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun aPremiumViewersSelection_showsOnTheTab_andKeepsTheSheetOpen() {
+        installKoin(isPremium = true)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { HomeScreen(onOpenComposer = {}) } } }
+            openRadiusSheet()
+            onNodeWithText(RADIUS_UPSELL_BODY).assertDoesNotExist()
+            onNodeWithTag(NEARBY_RADIUS_SLIDER_TAG).performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
+            waitUntil(timeoutMillis = 5_000) { nearbyFake.loadInvocationCount == 2 }
+            onNode(hasText(TAB_NEARBY) and hasText("50 km")).assertIsSelected()
+            onNodeWithTag(NEARBY_RADIUS_SLIDER_TAG).assert(hasStateDescription("50 km"))
+        }
+    }
+
+    // The limit is visible before a drag. Closing the sheet comes first, so the paywall does not open under it.
+    @Test
+    fun theSheetOffersPremiumToAFreeViewer_andItsButtonClosesItAndOpensThePaywall() {
+        installKoin()
+        val activated = mutableListOf<PaywallEntry>()
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { HomeScreen(onOpenComposer = {}, onActivatePremium = { activated += it }) } } }
+            openRadiusSheet()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(RADIUS_UPSELL_BODY).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(ACTIVATE_PREMIUM).performSemanticsAction(SemanticsActions.OnClick)
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_RADIUS_SLIDER_TAG).fetchSemanticsNodes().isEmpty() }
+            assertEquals(listOf(PaywallEntry.RADIUS_GATE), activated)
+        }
+    }
+
+    private fun ComposeUiTest.openRadiusSheet() {
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(RADIUS_20).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText(TAB_NEARBY).performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_RADIUS_SLIDER_TAG).fetchSemanticsNodes().isNotEmpty() }
+    }
 
     @Test
     fun defaultTab_isNearby() {
@@ -348,7 +569,7 @@ class HomeTabHostScreenTest {
                 waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
                 waitForIdle()
 
-                onNodeWithText(TAB_NEARBY).assertIsSelected()
+                onNodeWithText(TAB_NEARBY, substring = true).assertIsSelected()
                 assertEquals(0f, onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNode().positionInRoot.x, "share=$share")
                 onNodeWithTag(FOLLOWING_TIMELINE_LIST_TAG).assertDoesNotExist()
             }
@@ -449,7 +670,7 @@ class HomeTabHostScreenTest {
             assertEquals(1, globalFake.loadInvocationCount, "Global loads once on first show")
 
             // Return to each tab in turn — none re-fetches (the HomeRoute-scoped VMs are retained).
-            onNodeWithText(TAB_NEARBY).performClick()
+            onNodeWithText(TAB_NEARBY, substring = true).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
             assertEquals(1, nearbyFake.loadInvocationCount, "returning to Nearby must not re-fetch (VM retained)")
 
@@ -656,12 +877,16 @@ class HomeTabHostScreenTest {
         lateinit var backStack: NavBackStack<NavKey>
         runComposeUiTest {
             setContent { KoinContext { TestNavHost(HomeRoute, onBackStack = { backStack = it }) } }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_RADIUS_SLIDER_TAG).fetchSemanticsNodes().isNotEmpty() }
+            openRadiusSheet()
             onNodeWithTag(NEARBY_RADIUS_SLIDER_TAG).performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(RADIUS_UPSELL_DIALOG_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(RADIUS_UPSELL_DIALOG_PREMIUM_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { backStack.last() is PaywallRoute }
             assertEquals(PaywallRoute(PaywallEntry.RADIUS_GATE), backStack.last())
+            runOnUiThread { backStack.removeLastOrNull() }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            waitForIdle()
+            onNodeWithTag(NEARBY_RADIUS_SLIDER_TAG).assertDoesNotExist()
         }
     }
 

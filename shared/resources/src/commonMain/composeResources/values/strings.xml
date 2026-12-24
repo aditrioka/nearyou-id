@@ -178,9 +178,7 @@
 
     <!-- mobile-bottom-nav-sections-and-notifications. Bottom-nav SECTION labels (Beranda / Notifikasi /
          Profil) replace the old feed-as-bottom-bar; the three feeds become a top tab row inside the Home
-         section (reusing tab_nearby/tab_following/tab_global + cta_post above). The 3 section icon content
-         descriptions are derived a11y copy (descriptive, not label duplicates) — FLAGGED FOR UX REVIEW like
-         the feed-tab descriptions. `profile_placeholder` ("Profil segera hadir."), `notifications_title`
+         section (reusing tab_nearby/tab_following/tab_global + cta_post above). `profile_placeholder` ("Profil segera hadir."), `notifications_title`
          ("Notifikasi"), `notifications_empty` ("Belum ada notifikasi"), and `notifications_mark_all_read`
          ("Tandai semua dibaca") are SPEC-CANONICAL — byte-identical to the change spec. Type-keyed
          notification copy renders a GENERIC actor ("Seseorang …") per design D4: the shipped list endpoint
@@ -194,14 +192,12 @@
          keys. All non-canonical copy is derived BI consistent with the Mobile #3/#4/#5 register, FLAGGED FOR
          UX REVIEW. -->
     <string name="section_home">Beranda</string>
+    <!-- compact-shell-bars: the bar shows icons only, so these names are what a screen reader hears. -->
+    <string name="section_search">Cari</string>
     <string name="section_notifications">Notifikasi</string>
     <!-- chat-bottom-nav-section (mockup frames 1 to 4): the Pesan section between Notifikasi and Profil. -->
     <string name="section_chat">Pesan</string>
     <string name="section_profile">Profil</string>
-    <string name="section_home_icon_description">Buka beranda</string>
-    <string name="section_notifications_icon_description">Buka notifikasi</string>
-    <string name="section_chat_icon_description">Buka pesan</string>
-    <string name="section_profile_icon_description">Buka profil</string>
     <string name="profile_placeholder">Profil segera hadir.</string>
     <string name="notifications_title">Notifikasi</string>
     <string name="notifications_loading">Sedang memuat notifikasi…</string>
@@ -606,7 +602,6 @@
     <string name="search_suggestions_header">Pengguna</string>
     <string name="search_icon_cd">Cari</string>
     <string name="search_clear_cd">Hapus pencarian</string>
-    <string name="search_back_cd">Kembali</string>
     <!-- mobile-follow-lists: the tabbed follower/following member-list surface, reached by tapping the
          profile's follower/following counts. The not-found state REUSES profile_not_found; the error +
          retry states REUSE signin_error_network / cta_retry; the back affordance REUSES cta_close (the
@@ -716,6 +711,9 @@
          settings_hide_distance_premium_only register; radius_value_km formats each km tick + the selected
          value (no hardcoded "km" glyph in Kotlin). FLAGGED FOR UX REVIEW. The "Aktifkan Premium" CTA reuses
          cta_activate_premium and the dismiss reuses cta_close (declared above) — no duplicate-value keys. -->
+    <!-- compact-shell-bars: the slider sits in a sheet that the open Sekitar tab opens. -->
+    <string name="radius_sheet_title">Radius Sekitar</string>
+    <string name="radius_change_cd">Ubah radius</string>
     <string name="radius_endpoint_nearest">Terdekat</string>
     <string name="radius_endpoint_farthest">Terjauh</string>
     <string name="radius_value_km" formatted="true">%1$d km</string>

@@ -2,16 +2,16 @@
 
 ## Purpose
 
-`mobile-design-system` is the cross-cutting Material 3 substrate contract for `:mobile:app` — the durable, screen-agnostic rules every authenticated screen inherits so that atomic per-screen changes stay visually and architecturally sound instead of each reinventing (and drifting on) its own layout, loading, icon, and copy conventions. It governs: single-`Scaffold` window-inset ownership (the app shell owns the only inset-applying `Scaffold`, running edge-to-edge; all section/feed/screen content is inset-free; the guest home is a second shell under the same rule, never composed together with the first), the Material 3 icon set as the canonical navigation/action/card affordance (bundled vector drawables, not placeholder dots), navigation- and tab-label visibility (readable selected AND unselected states), the canonical list loading/refresh pattern (initial-load skeleton vs. refresh-over-retained-content, never two progress indicators), relative-age time labels for post, reply and notification times (`relativeAgeLabel` since `mobile-relative-age-timestamps`: a compact "5 mnt" / "2 j" / "Kemarin" / "3 hr" / date form and a sentence "5 menit lalu" form, re-read once a minute while visible), and the single-language Bahasa Indonesia rule. Future screen capabilities (profile, following feed, chat, search, settings) MODIFY-by-consuming these requirements rather than re-deriving them; the human-readable companion is `docs/03-UX-Design.md` § "Material 3 Design System / Foundation".
+`mobile-design-system` is the cross-cutting Material 3 substrate contract for `:mobile:app` — the durable, screen-agnostic rules every authenticated screen inherits so that atomic per-screen changes stay visually and architecturally sound instead of each reinventing (and drifting on) its own layout, loading, icon, and copy conventions. It governs: single-`Scaffold` window-inset ownership (the app shell owns the only inset-applying `Scaffold`, running edge-to-edge; all section/feed/screen content is inset-free; the guest home is a second shell under the same rule, never composed together with the first), the Material 3 icon set as the canonical navigation/action/card affordance (bundled vector drawables, not placeholder dots), the one 48 dp top bar component, how bottom sheets open and close, readable bottom-bar icons and tab labels in both states, the canonical list loading/refresh pattern (initial-load skeleton vs. refresh-over-retained-content, never two progress indicators), relative-age time labels for post, reply and notification times (`relativeAgeLabel` since `mobile-relative-age-timestamps`: a compact "5 mnt" / "2 j" / "Kemarin" / "3 hr" / date form and a sentence "5 menit lalu" form, re-read once a minute while visible), and the single-language Bahasa Indonesia rule. Future screen capabilities (profile, following feed, chat, search, settings) MODIFY-by-consuming these requirements rather than re-deriving them; the human-readable companion is `docs/03-UX-Design.md` § "Material 3 Design System / Foundation".
 ## Requirements
 ### Requirement: The app shell owns a single Scaffold and window insets
 
-The authenticated `:mobile:app` surface SHALL apply window insets in exactly **one** place: the app section shell's `Scaffold` (`AppShellScreen`), running edge-to-edge (the Android entry's `enableEdgeToEdge()` plus the shell `Scaffold`'s `contentWindowInsets`). For the **shell-rendered section surfaces**, the shell `Scaffold`'s `topBar` slot is the only place a top app bar may exist (as of `mobile-timeline-card-redesign` it hosts the Home section's centered brand-logo `CenterAlignedTopAppBar` per `mobile-home-tab-host` § "Bottom navigation is a top-level section shell") — a `topBar` on the single shell Scaffold keeps insets applied exactly once. Root-stack **overlay** screens pushed above `HomeRoute` (e.g. `PostDetailScreen`'s back bar, audit rationale 06-#4) are outside the shell body and continue to own their own surface chrome; this requirement governs the shell and everything rendered inside its body. The **guest surface** follows the same rule with its own owner: `GuestHomeScreen` (`mobile-guest-browse`) declares the only `Scaffold` and top app bar of the guest home, and its feed content is inset-free. The two shells are never composed together. Every composable rendered inside the shell body — section content, the Home feed tab host, and each feed/timeline screen — SHALL be **inset-free**: it MUST NOT wrap its body in its own `Scaffold` or `TopAppBar`, and it MUST consume the shell's `innerPadding` (via `Modifier.padding(innerPadding)` + `Modifier.consumeWindowInsets(innerPadding)`) so system-bar insets are applied once and not re-applied deeper. This is the substrate fix for the nested-Scaffold defect (a Compose `Scaffold` applies but does not consume insets, so nesting them re-adds the status-bar inset and re-owns content padding).
+The authenticated `:mobile:app` surface SHALL apply window insets in exactly **one** place: the app section shell's `Scaffold` (`AppShellScreen`), running edge-to-edge (the Android entry's `enableEdgeToEdge()` plus the shell `Scaffold`'s `contentWindowInsets`). For the **shell-rendered section surfaces**, the shell `Scaffold`'s `topBar` slot hosts the Home section's logo bar (`mobile-home-tab-host` § "Bottom navigation is a top-level section shell"). A section other than Home MAY place the shared top bar (§ "One 48 dp top bar for every screen") as the first element of its own body: the shell has consumed the system-bar insets there, so the bar adds none and insets stay applied exactly once. No other top app bar SHALL be used in the shell body. Root-stack **overlay** screens pushed above `HomeRoute` (e.g. `PostDetailScreen`'s back bar, audit rationale 06-#4) are outside the shell body and continue to own their own surface chrome; this requirement governs the shell and everything rendered inside its body. The **guest surface** follows the same rule with its own owner: `GuestHomeScreen` (`mobile-guest-browse`) declares the only `Scaffold` and top app bar of the guest home, and its feed content is inset-free. The two shells are never composed together. Every composable rendered inside the shell body — section content, the Home feed tab host, and each feed/timeline screen — SHALL be **inset-free**: it MUST NOT wrap its body in its own `Scaffold`, and it MUST consume the shell's `innerPadding` (via `Modifier.padding(innerPadding)` + `Modifier.consumeWindowInsets(innerPadding)`) so system-bar insets are applied once and not re-applied deeper. This is the substrate fix for the nested-Scaffold defect (a Compose `Scaffold` applies but does not consume insets, so nesting them re-adds the status-bar inset and re-owns content padding).
 
 #### Scenario: Only the shell declares a Scaffold
 
-- **WHEN** inspecting `screens/shell/AppShellScreen.kt`, `screens/home/HomeScreen.kt`, `screens/timeline/NearbyTimelineScreen.kt`, `screens/timeline/GlobalTimelineScreen.kt`, `screens/notifications/NotificationsScreen.kt`, and `screens/chat/ConversationListScreen.kt`
-- **THEN** exactly one `Scaffold` is declared among these files (in `AppShellScreen`) AND the only top app bar among them is the one in that Scaffold's `topBar` slot; `HomeScreen`, the timeline content composables, the Notifikasi section content (`NotificationsScreen`) and the Pesan section content (`ConversationListScreen`, as of `chat-bottom-nav-section`) declare no `Scaffold` and no `TopAppBar`
+- **WHEN** inspecting `screens/shell/AppShellScreen.kt`, `screens/home/HomeScreen.kt`, `screens/timeline/NearbyTimelineScreen.kt`, `screens/timeline/GlobalTimelineScreen.kt`, `screens/search/SearchScreen.kt`, `screens/notifications/NotificationsScreen.kt`, and `screens/chat/ConversationListScreen.kt`
+- **THEN** exactly one `Scaffold` is declared among these files (in `AppShellScreen`) AND none of them calls a Material `TopAppBar` directly; `HomeScreen` and the timeline content composables declare no top bar at all
 
 #### Scenario: The feed surface applies the system-bar inset exactly once under the shell app bar
 
@@ -25,7 +25,7 @@ The authenticated `:mobile:app` surface SHALL apply window insets in exactly **o
 
 ### Requirement: Material 3 icons are the canonical navigation, action, and card affordance
 
-Bottom-navigation sections, primary actions (the composer FAB), and post-card affordances (location, like, reply) in `:mobile:app` SHALL use Material 3 icon glyphs as their affordance — NOT brand-tinted placeholder dots. The icon glyphs SHALL be delivered as bundled vector-drawable assets in `:shared:resources` (the `logo_brand_*.xml` idiom) accessed via `painterResource(Res.drawable.*)`, so the app ships exactly the glyphs it uses without the heavy `material-icons-extended` artifact. The prior "no material-icons dependency / brand-dot" idiom is superseded for these affordances. As of `mobile-timeline-card-redesign`, the post **time** label renders as plain text in the card's identity header (after the @-handle, per mockup frames 1 + 19) — the clock glyph is REMOVED from the card affordance set (`docs/03-UX-Design.md` § canonical glyph list is amended in the same PR). **Feed tabs are the exception: they are text-only** with the Material 3 `PrimaryTabRow` underline indicator (NO icon, NO dot) — matching the operator's inspiration references (X / Niche-style text tabs).
+Bottom-navigation sections, primary actions (the composer FAB), and post-card affordances (location, like, reply) in `:mobile:app` SHALL use Material 3 icon glyphs as their affordance — NOT brand-tinted placeholder dots. The icon glyphs SHALL be delivered as bundled vector-drawable assets in `:shared:resources` (the `logo_brand_*.xml` idiom) accessed via `painterResource(Res.drawable.*)`, so the app ships exactly the glyphs it uses without the heavy `material-icons-extended` artifact. The prior "no material-icons dependency / brand-dot" idiom is superseded for these affordances. As of `mobile-timeline-card-redesign`, the post **time** label renders as plain text in the card's identity header (after the @-handle, per mockup frames 1 + 19) — the clock glyph is REMOVED from the card affordance set (`docs/03-UX-Design.md` § canonical glyph list is amended in the same PR). **Feed tabs are the exception: they are text-only** above an underline (NO icon, NO dot). The one glyph in the row is the down arrow after the radius on the Sekitar tab, which says that the tab opens a sheet (`mobile-home-tab-host` § "The feed tab row names the radius and fits its labels").
 
 #### Scenario: Navigation, action, and card affordances render Material icon drawables, not dots
 
@@ -40,26 +40,7 @@ Bottom-navigation sections, primary actions (the composer FAB), and post-card af
 #### Scenario: Feed tabs are text-only with an underline indicator (no icons)
 
 - **WHEN** inspecting the `screens/home/HomeScreen.kt` feed-tab composable
-- **THEN** each feed `Tab` renders its `stringResource` label as text under a `PrimaryTabRow` underline indicator AND renders NO icon and NO `CircleShape` dot
-
-### Requirement: Navigation and tab labels are visible in selected and unselected states
-
-`NavigationBarItem` and feed `Tab` labels SHALL remain visible in BOTH the selected and unselected states. Feed `Tab`s SHALL use the default `Tab` content color (selected = `primary` = brand cobalt, readable as-is). The bottom-nav `NavigationBarItem`s SHALL apply **readable, brand-aligned M3 content-color tokens explicitly** via `NavigationBarItemDefaults.colors(...)` — a single shared `nearYouNavigationBarItemColors()` helper (`AppShellScreen.kt`). As of Material 3 1.4 the bare `NavigationBarItemDefaults.colors()` default resolves `selectedTextColor` to `secondary` and `indicatorColor` to `secondaryContainer`; now that `NearYouColorScheme` defines those as genuine readable accents (no longer neutralized near-white), the bare default would render a *visible* selected label — so the override is **no longer a readability band-aid**. It is RETAINED as a deliberate **brand-identity** choice: the selected bottom-nav state SHALL use the PRIMARY (brand cobalt) family rather than M3's default `secondary` accent. The applied tokens are `primaryContainer` (indicator pill), `primary` (selected icon — brand cobalt), `onSurface` (selected label), and `onSurfaceVariant` (unselected icon + label) — readable in light and dark. A selected bottom-nav or tab item SHALL never render an invisible (background-colored) label, and the selected nav label SHALL clear WCAG AA contrast (≥ 4.5:1) against the nav surface.
-
-#### Scenario: Selected nav item label is readable (WCAG contrast)
-
-- **GIVEN** a `NavigationBarItem(selected = true)` composed under `NearYouTheme` with the shell's `nearYouNavigationBarItemColors()`
-- **THEN** the selected label's resolved content color (read via `LocalContentColor` in the label slot) clears **WCAG AA contrast (≥ 4.5:1)** against BOTH the `surface` and the `surfaceContainer` — a contrast check, NOT a mere inequality (a neutralized near-white-on-white selected label is unequal to the background yet unreadable, and would fail this)
-
-#### Scenario: Bottom-nav applies explicit brand-family tokens; tabs use the default
-
-- **WHEN** inspecting the `NavigationBarItem` and `Tab` call sites
-- **THEN** the bottom-nav items get their colors from `nearYouNavigationBarItemColors()` (built on `NavigationBarItemDefaults.colors(...)` with the brand-family tokens above — selected icon = `primary`, indicator = `primaryContainer`, selected label = `onSurface`, unselected = `onSurfaceVariant` — NOT the bare default, which would resolve the selected label to `secondary`), and the feed `Tab`s use the default `Tab` content color (no custom color that resolves to the container/background)
-
-#### Scenario: Selected nav icon uses the brand cobalt primary
-
-- **WHEN** inspecting `nearYouNavigationBarItemColors()` in `AppShellScreen.kt`
-- **THEN** `selectedIconColor` resolves to `MaterialTheme.colorScheme.primary` (the brand cobalt `#1E4FD6`), `indicatorColor` to `primaryContainer`, `selectedTextColor` to `onSurface`, and the unselected icon + label to `onSurfaceVariant`; the selected icon color (`primary`) clears at least 3:1 against the indicator pill (`primaryContainer`)
+- **THEN** each feed tab renders its `stringResource` label as text above one underline for the open tab AND renders no `CircleShape` dot AND no icon other than the radius arrow on Sekitar
 
 ### Requirement: Canonical list loading and refresh pattern
 
@@ -305,4 +286,55 @@ Copy and formatting rules:
 
 - **WHEN** the source-scan test reads the `commonMain` sources
 - **THEN** only the posts surfaces named above reference `timeline_loading`
+
+### Requirement: Bottom-bar icons and tab labels are readable in both states
+
+Bottom-bar icons SHALL use `onSurface` in both states; the open section is marked by its glyph (filled, or thicker where no filled form exists) and by the selected state for screen readers, never by color alone. The bar has no visible labels, so every item SHALL carry its section's name as `contentDescription`. Feed tab labels SHALL use `onSurface` when selected and `onSurfaceVariant` otherwise. No icon or label SHALL use a color that can disappear into the background: icons clear 3:1 and labels WCAG AA (≥ 4.5:1) against the bar's `surface`, in light and dark. The Notifikasi dot and the Pesan number SHALL use `error` / `onError`.
+
+#### Scenario: Contrast in both states and both schemes
+
+- **WHEN** the bottom bar and the feed tab row are composed under `NearYouTheme` light and dark
+- **THEN** the icon color clears 3:1 and both label colors clear 4.5:1 against `surface` — a contrast check, not a mere inequality
+
+#### Scenario: Every icon has a name
+
+- **WHEN** the bottom bar is composed
+- **THEN** each of its items has a non-empty content description from `:shared:resources`
+
+### Requirement: One 48 dp top bar for every screen
+
+`:mobile:app` SHALL have one top bar component in `ui/components`, used by the shell's logo bar and by every screen that shows a top bar. It SHALL wrap the Material 3 top app bar and offer only these options: a title slot, a navigation icon slot, an actions slot, and centering the title. Its height SHALL be 48 dp below the status bar at every font size. Its background SHALL be `surface`, also when content is scrolled under it.
+
+- A text title SHALL use the `topBarTitle` text style, stay on one line, end in an ellipsis when it does not fit, and be a heading for screen readers. It starts 56 dp from the edge after a navigation icon and 16 dp from the edge without one.
+- The logo SHALL be 28 dp high.
+- Every button in the bar SHALL have a touch target of at least 48 dp.
+
+The bar SHALL apply only insets that nothing above it has consumed, so it works on a pushed screen and inside a section without a parameter for it. Screens that still draw another top bar SHALL move to this component when their look is next changed; until then this requirement does not apply to them.
+
+#### Scenario: Height and title position
+- **WHEN** the bar is composed with a title, once with and once without a back button, at font scale 1.0 and 2.0
+- **THEN** it is 48 dp high each time AND the title starts at 56 dp and at 16 dp
+
+#### Scenario: Insets are applied once
+- **GIVEN** a status bar inset of 24 dp
+- **WHEN** the bar is composed at the top of a window, and inside a parent that has consumed that inset
+- **THEN** it is 72 dp high in the first case and 48 dp in the second
+
+#### Scenario: A long title keeps the actions
+- **WHEN** the bar has a title wider than the screen and one action
+- **THEN** the title is one line with an ellipsis AND the action is fully visible
+
+### Requirement: Sheets open in 250 ms and close in 200 ms
+
+Bottom sheets built with the shared `NearYouBottomSheet` SHALL open in 250 ms and close in 200 ms, on the `surfaceContainerLow` color with a drag handle. They SHALL close on a drag down, a tap outside and system back. Where the system asks for less motion they SHALL appear and disappear at once. A sheet that is still built with the plain Material component SHALL move to the shared one when its look is next changed.
+
+#### Scenario: Opening and closing time
+- **GIVEN** a shared sheet and a test clock
+- **WHEN** it is opened, and later dismissed
+- **THEN** it is at rest after 250 ms AND gone after 200 ms
+
+#### Scenario: Back closes the sheet
+- **GIVEN** an open sheet
+- **WHEN** system back is pressed
+- **THEN** the sheet closes AND nothing else changes
 

@@ -3,26 +3,22 @@ package id.nearyou.app.screens.timeline
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -68,16 +64,12 @@ import id.nearyou.resources.generated.resources.nearby_last_position_notice
 import id.nearyou.resources.generated.resources.nearby_location_denied
 import id.nearyou.resources.generated.resources.position_unavailable
 import id.nearyou.resources.generated.resources.post_detail_likes_cap_upsell
-import id.nearyou.resources.generated.resources.radius_endpoint_farthest
-import id.nearyou.resources.generated.resources.radius_endpoint_nearest
-import id.nearyou.resources.generated.resources.radius_value_km
 import id.nearyou.resources.generated.resources.timeline_empty_nearby
 import id.nearyou.resources.generated.resources.timeline_loading
 import id.nearyou.resources.generated.resources.timeline_session_redirect
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.getKoin
 import org.koin.compose.koinInject
-import kotlin.math.roundToInt
 
 /** Test tag on the scrollable surface — lets the screen test target a pull-to-refresh swipe AND lets
  *  the tab host detect "the Nearby feed is on screen" from ANY state (the redundant header is gone).
@@ -88,9 +80,6 @@ const val NEARBY_TIMELINE_LIST_TAG: String = "nearbyTimelineList"
 
 /** Test tag on each post card — lets the screen test target the open-detail tap. */
 const val NEARBY_POST_CARD_TAG: String = "nearbyPostCard"
-
-/** Test tag on the radius slider (mobile-nearby-radius-slider) — lets the screen test drag/assert it. */
-const val NEARBY_RADIUS_SLIDER_TAG: String = "nearbyRadiusSlider"
 
 /** Test tag on the timeline report dialog (timeline-card-report-kebab). */
 const val NEARBY_REPORT_DIALOG_TAG: String = "nearbyReportDialog"
@@ -146,6 +135,10 @@ fun NearbyTimelineScreen(
     // mobile-post-card-send-message: a card's send action resolved a conversation → the host pushes the thread.
     onOpenPostChat: (PostChatTarget) -> Unit = {},
     onActivatePremium: (PaywallEntry) -> Unit = {},
+    // The host's Sekitar tab names the radius (null = no location permission, so no radius) and opens the sheet.
+    onRadiusChange: (km: Int?) -> Unit = {},
+    radiusSheetOpen: Boolean = false,
+    onCloseRadiusSheet: () -> Unit = {},
 ) {
     val controller = koinInject<LocationPermissionController>()
     // HomeRoute-scoped (audit 05-#12): resolved against the same NavEntry store as the feed VM, so the gate
@@ -163,6 +156,9 @@ fun NearbyTimelineScreen(
         gateViewModel.refresh()
     }
 
+    if (gateState == LocationGateUiState.Rationale || gateState == LocationGateUiState.Denied) {
+        LaunchedEffect(Unit) { onRadiusChange(null) }
+    }
     when (gateState) {
         LocationGateUiState.Loading -> LocationGateSpinner()
         LocationGateUiState.Rationale -> {
@@ -184,6 +180,9 @@ fun NearbyTimelineScreen(
                 onOpenProfile = onOpenProfile,
                 onOpenPostChat = onOpenPostChat,
                 onActivatePremium = onActivatePremium,
+                onRadiusChange = onRadiusChange,
+                radiusSheetOpen = radiusSheetOpen,
+                onCloseRadiusSheet = onCloseRadiusSheet,
             )
     }
 }
@@ -209,6 +208,9 @@ private fun NearbyFeed(
     onOpenProfile: (authorUserId: String) -> Unit,
     onOpenPostChat: (PostChatTarget) -> Unit,
     onActivatePremium: (PaywallEntry) -> Unit,
+    onRadiusChange: (km: Int?) -> Unit,
+    radiusSheetOpen: Boolean,
+    onCloseRadiusSheet: () -> Unit,
 ) {
     val flow = koinInject<NearbyTimelineFlow>()
     // The extracted cross-surface like seam (mobile-inline-post-actions D1) — the SAME
@@ -256,10 +258,12 @@ private fun NearbyFeed(
     val likeCapRetryAfterSeconds by viewModel.likeCapRetryAfterSeconds.collectAsStateWithLifecycle()
     val isLoadingMore by viewModel.isLoadingMore.collectAsStateWithLifecycle()
     val loadMoreError by viewModel.loadMoreError.collectAsStateWithLifecycle()
-    // mobile-nearby-radius-slider: the selected radius drives the slider thumb; the upsell one-shot drives
-    // both the snap-back re-sync (in the selector) and the Premium upsell dialog (below).
+    // mobile-nearby-radius-slider: the selected radius drives the host's tab and the sheet's slider thumb; the upsell
+    // one-shot drives both the snap-back re-sync (in the sheet) and the Premium upsell dialog (below).
     val selectedRadiusM by viewModel.selectedRadiusM.collectAsStateWithLifecycle()
     val radiusUpsell by viewModel.radiusUpsell.collectAsStateWithLifecycle()
+    val isPremiumKnown by viewModel.isPremiumKnown.collectAsStateWithLifecycle()
+    LaunchedEffect(selectedRadiusM) { onRadiusChange(selectedRadiusM / 1000) }
     // timeline-card-report-kebab: the collected self id feeds reportActionFor so the kebabs appear once
     // the id resolves (compose-state read → the cards recompose); the dialog/message one-shots below.
     val selfUserId by viewModel.selfUserId.collectAsStateWithLifecycle()
@@ -273,20 +277,13 @@ private fun NearbyFeed(
     val deleteFailed by viewModel.deleteFailed.collectAsStateWithLifecycle()
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // The 4-position radius control above the feed (Premium-gated). Free sliding bounces back to 20 km
-        // + raises the upsell; Premium picks any of 10/20/50/100 km, re-fetching page 1 at the new radius.
-        NearbyRadiusSelector(
-            selectedRadiusM = selectedRadiusM,
-            radiusUpsell = radiusUpsell,
-            onSelect = viewModel::selectRadius,
-        )
         // nearby-missing-position: the distances below are measured from the older position, so say so.
         if (uiState.fromLastKnownPosition) {
             Text(
                 text = stringResource(Res.string.nearby_last_position_notice),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
@@ -368,6 +365,20 @@ private fun NearbyFeed(
         )
     }
 
+    if (radiusSheetOpen) {
+        NearbyRadiusSheet(
+            selectedRadiusM = selectedRadiusM,
+            radiusUpsell = radiusUpsell,
+            offerPremium = isPremiumKnown == false,
+            onSelect = viewModel::selectRadius,
+            onActivatePremium = {
+                onCloseRadiusSheet()
+                onActivatePremium(PaywallEntry.RADIUS_GATE)
+            },
+            onDismiss = onCloseRadiusSheet,
+        )
+    }
+
     // mobile-nearby-radius-slider: the Premium radius upsell (one-shot). Raised when a Free viewer drags
     // to a Premium-only radius (the slider has already snapped back to 20 km) OR on a `radius_premium_only`
     // 403 backstop. "Aktifkan Premium" pushes the paywall via the host; both CTAs clear the one-shot.
@@ -376,67 +387,11 @@ private fun NearbyFeed(
             onDismiss = viewModel::onRadiusUpsellShown,
             onActivatePremium = {
                 viewModel.onRadiusUpsellShown()
+                onCloseRadiusSheet()
                 // cap-upsell-parity: the radius gate names its OWN entry (the paywall leads with radius).
                 onActivatePremium(PaywallEntry.RADIUS_GATE)
             },
         )
-    }
-}
-
-/**
- * The 4-position Nearby radius slider (`mobile-nearby-radius-slider`): an M3 [Slider] over
- * [NEARBY_RADIUS_POSITIONS_M] with a centered live km value above a slider flanked by "Terdekat" /
- * "Terjauh" endpoint labels (mockup screens frame 12), the value updating live as the thumb drags.
- * The thumb is driven by the VM's [selectedRadiusM]; on release [onSelect] commits the snapped position.
- * A Free viewer's drag is rejected by the VM (radius stays 20 km + [radiusUpsell] fires), so the thumb
- * bounces back — the [LaunchedEffect] re-syncs it to the permitted position whenever the selection OR the
- * upsell signal changes (a rejected attempt doesn't move [selectedRadiusM], so [radiusUpsell] is the
- * second re-sync trigger). All copy via `stringResource`.
- */
-@Composable
-private fun NearbyRadiusSelector(
-    selectedRadiusM: Int,
-    radiusUpsell: Boolean,
-    onSelect: (Int) -> Unit,
-) {
-    val positions = NEARBY_RADIUS_POSITIONS_M
-    val selectedIndex = positions.indexOf(selectedRadiusM).coerceAtLeast(0)
-    var sliderPosition by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
-    LaunchedEffect(selectedRadiusM, radiusUpsell) {
-        sliderPosition = positions.indexOf(selectedRadiusM).coerceAtLeast(0).toFloat()
-    }
-    val displayKm = positions[sliderPosition.roundToInt().coerceIn(0, positions.lastIndex)] / 1000
-    // Mockup (screens frame 12, .radius-bar `padding:8px 16px 0`): the current value sits above a slider
-    // flanked by "Terdekat" / "Terjauh" endpoint labels — NOT a left-aligned header + right-aligned value.
-    Column(modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 16.dp)) {
-        Text(
-            text = stringResource(Res.string.radius_value_km, displayKm),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-        )
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(Res.string.radius_endpoint_nearest),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Slider(
-                value = sliderPosition,
-                onValueChange = { sliderPosition = it },
-                onValueChangeFinished = {
-                    onSelect(positions[sliderPosition.roundToInt().coerceIn(0, positions.lastIndex)])
-                },
-                valueRange = 0f..positions.lastIndex.toFloat(),
-                steps = positions.size - 2,
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp).testTag(NEARBY_RADIUS_SLIDER_TAG),
-            )
-            Text(
-                text = stringResource(Res.string.radius_endpoint_farthest),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
     }
 }
 
@@ -606,7 +561,7 @@ private fun NearbyTimelineContent(
             openChat = openChat,
             onOpenChat = onOpenChat,
             onChatOpened = onChatOpened,
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
             deleteTarget = deleteTarget,
             deleteFailed = deleteFailed,
             onDeleteConfirm = onDeleteConfirm,

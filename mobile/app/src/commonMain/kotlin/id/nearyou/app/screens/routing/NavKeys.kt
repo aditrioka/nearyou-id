@@ -60,20 +60,9 @@ data object FaqRoute : NavKey
 data object PostCreationRoute : NavKey
 
 /**
- * The Premium-gated search ("Cari") surface (the `mobile-search` capability), opened by the Home brand
- * app bar's search action icon and pushed onto the ROOT back stack (above [HomeRoute], overlaying the
- * section bar — the same mechanism [PostCreationRoute] / [PostDetailRoute] use). A **parameterless**
- * marker: unlike [PostDetailRoute] the search query is entered IN the screen, so the route carries NO
- * payload. Registered in the `navSavedStateConfiguration` polymorphic `SerializersModule` so the back
- * stack is saveable on iOS.
- */
-@Serializable
-data object SearchRoute : NavKey
-
-/**
  * The Premium username-customization ("Ganti Username") surface (the `mobile-premium-username` capability),
  * reached from the Settings AKUN "Ganti username" row and pushed onto the ROOT back stack above [HomeRoute]
- * (overlaying the section bar, the [SearchRoute] / [PostDetailRoute] mechanism); the row is disabled only
+ * (overlaying the section bar, the [PostDetailRoute] mechanism); the row is disabled only
  * during the proactive 30-day cooldown. A **parameterless** marker — the current handle is fetched by the
  * screen's ViewModel (a self-profile read), never carried on the route, so no identity enters the serialized
  * back stack. The route-scoped screen owns the Free/Premium gate (an on-entry self-`isPremium` read + the
@@ -346,7 +335,7 @@ enum class PaywallEntry {
 /**
  * Premium paywall surface (the `mobile-paywall` capability, mockup frame 17), opened from every Free cap
  * dialog and Premium gate ([PaywallEntry] names which). Pushed onto the ROOT back stack (overlaying the
- * section bar — the same mechanism [PostDetailRoute] / [SearchRoute] use). A payload-carrying
+ * section bar — the same mechanism [PostDetailRoute] / [SettingsRoute] use). A payload-carrying
  * `@Serializable data class`, so it MUST be registered in the `navSavedStateConfiguration` polymorphic
  * `SerializersModule` for the iOS-saveable back stack.
  *

@@ -29,7 +29,7 @@ The app's location-based nature is ambiguous between "posts from this location" 
 
 ### Login Wall
 
-Switching to Nearby/Following triggers it; Post/Like/Reply/Follow/Chat, opening a post, viewing a profile, search, and the Notifikasi, Pesan and Profil sections all require login. It is a bottom sheet whose title names the action, with "Masuk" and "Nanti saja" (mockup frames 21 and 22).
+Switching to Nearby/Following triggers it; Post/Like/Reply/Follow/Chat, opening a post, viewing a profile, and the Cari, Notifikasi, Pesan and Profil sections all require login. It is a bottom sheet whose title names the action, with "Masuk" and "Nanti saja" (mockup frames 21 and 22).
 
 ### Auth Flow
 
@@ -264,7 +264,7 @@ Toggle "Tampilkan preview pesan chat di notifikasi", default OFF; ON then body =
 
 ## Chat List (Pesan)
 
-Pesan is a bottom-nav section between Notifikasi and Profil (mockup frame 2, `chat-bottom-nav-section`): the list is the section's body, under a title-only header with no back arrow and no bell, and the Home app bar keeps only search. The Pesan item shows the number of conversations with unread messages, counted by the row rule in § Chat List Unread Badge; it reads "99+" above 99 and stays while Pesan is selected, like the Notifikasi badge. Opening a thread or "Pesan baru" covers the shell, and back returns to Pesan.
+Pesan is a bottom-nav section between Notifikasi and Profil (mockup frame 2, `chat-bottom-nav-section`): the list is the section's body, under a title-only header with no back arrow and no bell. The Pesan item shows the number of conversations with unread messages, counted by the row rule in § Chat List Unread Badge; it reads "99+" above 99 and stays while Pesan is selected, like the Notifikasi badge. Opening a thread or "Pesan baru" covers the shell, and back returns to Pesan.
 
 Each row shows the partner's name over the last message, on one line, with that message's time (mockup frame 2, `chat-list-preview-search`):
 - Your own message reads "Kamu: …", a shared post reads "Postingan dibagikan", and a moderator-removed message reads "Pesan ini telah dihapus". A conversation without messages shows the @username and no time. On an unread row the line is bold.
@@ -345,7 +345,7 @@ The kebab ("Opsi lainnya") holds "Lihat profil", "Blokir @{username}" and "Lapor
 
 ## Search UX (Premium)
 
-- Search bar at the top of the Timeline (Premium only; Free users see an upsell on tap)
+- Cari is a bottom-bar section between Beranda and Notifikasi, for everyone; searching is Premium only, so Free users see the upsell in it. The section keeps its query, results and position while the app is open, and opening it does not open the keyboard (`compact-shell-bars`)
 - Autocomplete: up to 5 usernames (prefix match first, then pg_trgm similarity) in a "Pengguna" block above the post results, fetched 300 ms after the last keystroke while the query looks like a username (`@` optional); a tap opens that profile. Best-effort: an empty or failed lookup just hides the block (`search-username-typeahead`)
 - Query runs on Enter or after a 500ms typing pause
 - Result: post grid (20 per page), "Lihat lebih banyak" for pagination
@@ -407,11 +407,26 @@ User-facing: no extra consent beyond what's already handled in the Analytics & T
 
 ### Single Scaffold + edge-to-edge insets
 
-The authenticated surface applies window insets in exactly **one** place — the app section shell's `Scaffold` (`AppShellScreen`), running edge-to-edge (`enableEdgeToEdge()` in the Android entry + the shell `Scaffold`'s `contentWindowInsets`). For shell-rendered section surfaces, the shell `Scaffold`'s `topBar` slot is the only place a top app bar may exist — as of `mobile-timeline-card-redesign` it hosts the Home section's **centered brand-logo `CenterAlignedTopAppBar`** (`logo_brand_light`/`logo_brand_dark` per scheme, pinned, mockup frames 1/19); root-stack **overlay** screens (e.g. `PostDetailScreen`'s back bar) own their own chrome. Every composable inside the shell body — section content, the Home feed tab host, each feed/timeline screen — is **inset-free**: it declares NO `Scaffold` and NO `TopAppBar` of its own and consumes the shell's `innerPadding` (`Modifier.padding(innerPadding)` + `Modifier.consumeWindowInsets(innerPadding)`). A Compose `Scaffold` *applies but does not consume* insets, so nesting Scaffolds re-adds the status-bar inset (the gap) and re-owns content padding (the list won't fill) — the bug this rule prevents.
+The authenticated surface applies window insets in exactly **one** place — the app section shell's `Scaffold` (`AppShellScreen`), running edge-to-edge (`enableEdgeToEdge()` in the Android entry + the shell `Scaffold`'s `contentWindowInsets`). For shell-rendered section surfaces, the shell `Scaffold`'s `topBar` slot is the only place a top app bar may exist: it hosts the logo bar of Beranda. Root-stack **overlay** screens (e.g. `PostDetailScreen`'s back bar) own their own chrome. Every composable inside the shell body — section content, the Home feed tab host, each feed/timeline screen — is **inset-free**: it declares NO `Scaffold` and NO `TopAppBar` of its own and consumes the shell's `innerPadding` (`Modifier.padding(innerPadding)` + `Modifier.consumeWindowInsets(innerPadding)`). A Compose `Scaffold` *applies but does not consume* insets, so nesting Scaffolds re-adds the status-bar inset (the gap) and re-owns content padding (the list won't fill) — the bug this rule prevents.
+
+#### Bars: 48 dp, and out of the way while reading
+
+- **Top bar.** Every screen uses `NearYouTopBar` (`ui/components/`): 48 dp plus the status bar, at every font size. The title is 17 sp bold and starts at 56 dp next to a back or close button and at 16 dp without one. A long title is cut before the actions. The logo stands only on Beranda and on the guest home, without a button beside it. Screens that still use Material's bar move to this one in their own change.
+- **Bottom bar.** 48 dp plus the system navigation area, five icons without visible labels: Beranda, Cari, Notifikasi, Pesan, Profil. The open section has the filled icon. A screen reader hears the section's name, that it is selected, and the badge ("3 percakapan belum dibaca"). Notifikasi has a dot, Pesan a number that grows with the font up to 130%, so that it stays whole in the bar.
+- **Feed tabs.** 48 dp, text only: Sekitar with its radius ("20 km"), Mengikuti, Global. The labels are never cut or shrunk: when they do not fit at a large font, the row scrolls sideways and brings the open tab into view.
+- **Hiding.** On Beranda and on the guest home the logo bar, the tabs and the bottom bar move with the finger while the feed scrolls down, and come back on the first scroll up. Let go half way, they finish within 200 ms in the last direction. They return when the user opens another feed or section, taps Beranda or comes back from another screen, and when the feed shows no list. They stay for a short feed and while a screen reader is on. Other sections keep their bar.
+
+#### Radius of Sekitar
+
+A tap on the Sekitar tab while its feed is open opens a sheet with the four positions (10, 20, 50 and 100 km). A Free viewer sees in it that the radius stays at 20 km, with the "Aktifkan Premium" button. A drag to a Premium radius goes back and shows the upsell dialog. Without location permission the tab says only "Sekitar" and opens no sheet.
+
+#### Movement
+
+A screen that opens slides in from the right in 250 ms over the old one, and slides out in 220 ms on back; the back gesture moves it with the finger. After sign-in or sign-out the new first screen fades in 200 ms. Sheets open in 250 ms and close in 200 ms. When the system asks for less motion, all of this is immediate.
 
 #### Sections and feeds return as they were left
 
-A bottom-nav section comes back as the user left it: Beranda on the same feed tab, Profil on the same tab, and every list at the same scroll position. Each of the three feeds keeps its own position. When something new arrived in Notifikasi or Pesan meanwhile, a user at the top sees it at the top, and a user further down stays on the row they were reading; the badge says that something is new. The feeds do not reload on return. The user's own new post is the exception: Sekitar and Global then hold their first 30 posts again, so a user who was further down comes back at the end of those 30.
+A bottom-nav section comes back as the user left it: Beranda on the same feed tab, Profil on the same tab, and every list at the same scroll position, Cari with its query and results. Each of the three feeds keeps its own position. When something new arrived in Notifikasi or Pesan meanwhile, a user at the top sees it at the top, and a user further down stays on the row they were reading; the badge says that something is new. The feeds do not reload on return. The user's own new post is the exception: Sekitar and Global then hold their first 30 posts again, so a user who was further down comes back at the end of those 30.
 
 A tap on the item of the section that is already open scrolls the list on screen to its top (on Profil, to the profile header). It loads nothing and does not change the feed tab. The feed that is not on screen keeps its position.
 
@@ -419,19 +434,17 @@ These start fresh at the top: a new session (Beranda, Sekitar), a pull to refres
 
 #### Android back on a section
 
-System back (button or gesture) on Notifikasi, Pesan or Profil selects Beranda as it was left, exactly like a tap on Beranda, and never an earlier section. On Beranda it leaves the app, whichever feed tab is open. A pushed screen, a sheet, a dialog and the open keyboard take back first. iOS has no system back and the guest home has one section, so neither changes.
+System back (button or gesture) on Cari, Notifikasi, Pesan or Profil selects Beranda as it was left, exactly like a tap on Beranda, and never an earlier section. On Beranda it leaves the app, whichever feed tab is open. A pushed screen, a sheet, a dialog and the open keyboard take back first. iOS has no system back and the guest home has one section, so neither changes.
 
 ### Material 3 icon set per destination
 
-Bottom-nav sections, the composer FAB, and post-card affordances use **real Material 3 icon glyphs** — NOT brand-tinted placeholder dots — delivered as bundled XML vector drawables in `:shared:resources` (the `logo_brand_*.xml` idiom) accessed via `painterResource(Res.drawable.*)`, so the app ships exactly the glyphs it uses without the heavy `material-icons-extended` artifact. Canonical glyphs: bottom-nav **Home / Notifications / Chat bubble / Person** (outlined when unselected, filled when selected); composer **add** (`+`); composer privacy-note **shield** (`verified_user`, decorative — added by `mobile-mockup-visual-conformance` per mockup frame 6); post-card **location** (place/pin), **like** (outlined↔filled), **reply** (chat bubble), **send** (paper plane — the "kirim pesan" action between reply and like, rendered only when the host offers it: never on the viewer's own post; `mobile-post-card-send-message`) — the post **time** renders as plain TEXT in the card's identity header (the clock glyph was removed by `mobile-timeline-card-redesign`, per mockup frames 1/19). **Exception — feed tabs are text-only**: a `PrimaryTabRow` text label under the M3 underline indicator, NO icon and NO dot (matching the operator's X / Niche-style references).
+Bottom-nav sections, the composer FAB, and post-card affordances use **real Material 3 icon glyphs** — NOT brand-tinted placeholder dots — delivered as bundled XML vector drawables in `:shared:resources` (the `logo_brand_*.xml` idiom) accessed via `painterResource(Res.drawable.*)`, so the app ships exactly the glyphs it uses without the heavy `material-icons-extended` artifact. Canonical glyphs: bottom-nav **Home / Search / Notifications / Chat bubble / Person** (outlined when unselected, filled when selected; the search glyph, which has no filled form, gets a heavier stroke); composer **add** (`+`); composer privacy-note **shield** (`verified_user`, decorative — added by `mobile-mockup-visual-conformance` per mockup frame 6); post-card **location** (place/pin), **like** (outlined↔filled), **reply** (chat bubble), **send** (paper plane — the "kirim pesan" action between reply and like, rendered only when the host offers it: never on the viewer's own post; `mobile-post-card-send-message`) — the post **time** renders as plain TEXT in the card's identity header (the clock glyph was removed by `mobile-timeline-card-redesign`, per mockup frames 1/19). **Exception — feed tabs are text-only**: a text label over an underline in `primary`, NO icon and NO dot; only the open Sekitar tab has a small arrow after its radius, because a tap opens the radius sheet.
 
-### Label visibility
+### Bar icons and tab labels stay readable
 
-`NavigationBarItem` and feed `Tab` labels are visible in **both** the selected and unselected states — never a custom color that can collapse to the background. A selected bottom-nav or tab item never renders an invisible (background-colored) label.
+The bottom-bar icons are `onSurface` on `surface` in both states; the filled icon marks the open section. The open feed tab is bold and `onSurface`, the others `onSurfaceVariant`, the radius `primary`. Every one of them has a contrast of at least 4.5:1 in light and dark, checked by `AppShellScreenTest`.
 
-Bottom-nav and feed tab labels stay whole on one line at every system font size: no word breaks. When one does not fit its item at the scaled size, all labels of that row shrink together to the largest size at which every one fits, never below their normal size, or below the scaled size when the user chose a smaller font (`rememberSharedLabelSize`); a label that does not fit even there ends in an ellipsis.
-
-> **Note (M3 1.4+ · brand-identity selected nav):** Material 3 1.4 resolves the bare `NavigationBarItemDefaults.colors()` default `selectedTextColor` to `secondary` and `indicatorColor` to `secondaryContainer`. `NearYouColorScheme` now defines those as genuine **readable accents** (the M3-conformant tonal scheme — `secondary = #595D72` — replacing the earlier neutralized near-white `#EEF0F4` that rendered the selected label invisible on-device, 2026-06-08), so the bare default is no longer unsafe. The shell nonetheless applies explicit tokens via `nearYouNavigationBarItemColors()` (`AppShellScreen.kt`) as a deliberate **brand-identity** choice — the selected bottom-nav state uses the **PRIMARY (brand cobalt) family** rather than M3's default `secondary` accent: a `primaryContainer` indicator pill, a `primary` selected icon (brand cobalt), an `onSurface` selected label, and `onSurfaceVariant` for the unselected state. **Any future screen adding a `NavigationBar`/`NavigationRail` SHOULD reuse `nearYouNavigationBarItemColors()` for a consistent brand-cobalt selected state.** Feed `Tab`s use the bare default (the `Tab` selected color is `primary` = brand cobalt). Enforced by WCAG-contrast assertions in `AppShellScreenTest` (selected label ≥ 4.5:1; selected icon vs pill ≥ 3:1), not mere inequality checks.
+Short text elsewhere that shares a row, such as the profile's counts and tabs, stays whole on one line at every system font size: when one label does not fit, all labels of that row shrink together (`rememberSharedLabelSize`).
 
 ### Canonical list loading and refresh pattern
 
@@ -442,4 +455,4 @@ Every scrollable list surface distinguishes **initial load** (no content yet) fr
 
 ### Single-language Bahasa Indonesia
 
-All user-facing labels are a single language — Bahasa Indonesia — with no EN/ID mix within a surface, all sourced via `:shared:resources` `stringResource(Res.string.<name>)`. (Feed tab labels are `Sekitar` / `Mengikuti` / `Global` to match the `Beranda` / `Notifikasi` / `Pesan` / `Profil` bottom-nav sections.) Runtime user-selectable language switching is **deferred** (GitHub issue [#203](https://github.com/aditrioka/nearyou-id/issues/203) `mobile-localization-language-switching`, label `follow-up`) — this rule is satisfied by normalizing the catalog copy, not by an in-app language picker.
+All user-facing labels are a single language — Bahasa Indonesia — with no EN/ID mix within a surface, all sourced via `:shared:resources` `stringResource(Res.string.<name>)`. (Feed tab labels are `Sekitar` / `Mengikuti` / `Global` to match the `Beranda` / `Cari` / `Notifikasi` / `Pesan` / `Profil` bottom-nav sections.) Runtime user-selectable language switching is **deferred** (GitHub issue [#203](https://github.com/aditrioka/nearyou-id/issues/203) `mobile-localization-language-switching`, label `follow-up`) — this rule is satisfied by normalizing the catalog copy, not by an in-app language picker.

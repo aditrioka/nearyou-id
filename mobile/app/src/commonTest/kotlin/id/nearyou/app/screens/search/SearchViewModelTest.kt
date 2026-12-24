@@ -31,6 +31,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 
 /**
  * Unit coverage of [SearchViewModel]: submit issues `search(query, 0)`; a below-2 query issues nothing
@@ -67,9 +70,11 @@ class SearchViewModelTest {
         profile: FakeProfileFlow = FakeProfileFlow(selfProfile(isPremium = true)),
         selfId: String? = "self-id",
         deletedPostIds: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
+        timeSource: TimeSource = TimeSource.Monotonic,
     ): SearchViewModel =
-        SearchViewModel(flow, profile, FakeSelfUserIdProvider(selfId), confirmed, deletedPostIds).also { vm ->
+        SearchViewModel(flow, profile, FakeSelfUserIdProvider(selfId), confirmed, deletedPostIds, timeSource).also { vm ->
             collectors += CoroutineScope(UnconfinedTestDispatcher(scheduler)).launch { vm.uiState.collect {} }
+            vm.onOpened()
         }
 
     private fun freeProfile() = FakeProfileFlow(selfProfile(isPremium = false))
@@ -430,6 +435,69 @@ class SearchViewModelTest {
         profile.loadGate?.complete(Unit)
         scheduler.advanceUntilIdle()
         assertEquals(SearchUiState.Idle, vm.surface())
+    }
+
+    // ---- the Cari section comes back (compact-shell-bars): the ViewModel outlives it ----
+
+    @Test
+    fun premiumStartedElsewhere_isNoticedWhenTheSectionOpensAgain_withoutASearch() {
+        val fake = FakeSearchFlow()
+        val profile = freeProfile()
+        val vm = searchVm(fake, profile = profile)
+        scheduler.advanceUntilIdle()
+        assertEquals(SearchUiState.PremiumGate, vm.surface())
+
+        profile.profileOutcome = selfProfile(isPremium = true)
+        vm.onOpened()
+        scheduler.advanceUntilIdle()
+        assertEquals(SearchUiState.Idle, vm.surface())
+        assertEquals(0, fake.invocationCount)
+
+        val reads = profile.loadCalls
+        vm.onOpened()
+        scheduler.advanceUntilIdle()
+        assertEquals(reads, profile.loadCalls, "a viewer known Premium is not read again")
+    }
+
+    @Test
+    fun aViewerWhoBecamePremiumElsewhere_getsTheGatedQueryAnsweredOnReturn() {
+        val fake = FakeSearchFlow(SearchOutcome.PremiumGate)
+        val profile = freeProfile()
+        val vm = searchVm(fake, profile = profile)
+        vm.onQueryChange("kopi")
+        scheduler.advanceUntilIdle()
+        assertEquals(SearchUiState.PremiumGate, vm.surface())
+        val searches = fake.invocationCount
+
+        fake.firstOutcome = SearchOutcome.Results(listOf(fakeSearchHit()), null)
+        profile.profileOutcome = selfProfile(isPremium = true)
+        vm.onOpened()
+        scheduler.advanceUntilIdle()
+        assertTrue(vm.surface() is SearchUiState.Results, vm.surface().toString())
+        assertEquals(searches + 1, fake.invocationCount)
+    }
+
+    @Test
+    fun aRepeatedReadThatFails_keepsTheGate() {
+        val profile = freeProfile()
+        val vm = searchVm(FakeSearchFlow(), profile = profile)
+        scheduler.advanceUntilIdle()
+
+        profile.profileOutcome = ProfileOutcome.NetworkError
+        vm.onOpened()
+        scheduler.advanceUntilIdle()
+        assertEquals(SearchUiState.PremiumGate, vm.surface())
+    }
+
+    @Test
+    fun rateLimitCountdown_goesOnWhileTheSectionIsAway() {
+        val clock = TestTimeSource()
+        val vm = searchVm(FakeSearchFlow(SearchOutcome.RateLimited(retryAfterSeconds = 1_740)), timeSource = clock).loaded()
+        assertEquals(29, vm.rateLimitMinutesLeft(1_740))
+        clock += 10.minutes
+        assertEquals(19, vm.rateLimitMinutesLeft(1_740))
+        clock += 30.minutes
+        assertEquals(0, vm.rateLimitMinutesLeft(1_740))
     }
 
     // ---- #255: a result tap hydrates the detail from the by-id read ----

@@ -36,7 +36,6 @@ import id.nearyou.app.screens.post.PostDetailScreen
 import id.nearyou.app.screens.profile.ProfileScreen
 import id.nearyou.app.screens.profileedit.EditProfileScreen
 import id.nearyou.app.screens.referral.ReferralScreen
-import id.nearyou.app.screens.search.SearchScreen
 import id.nearyou.app.screens.settings.BlockedUsersScreen
 import id.nearyou.app.screens.settings.ConsentSettingsScreen
 import id.nearyou.app.screens.settings.SettingsScreen
@@ -216,10 +215,6 @@ fun appEntryProvider(
                 // A card's send action resolved the author's conversation (mobile-post-card-send-message): push the
                 // thread with the post pending as an embed.
                 onOpenPostChat = { target -> backStack.add(target.toRoute()) },
-                // The Home brand app bar's search action (mobile-search) → push the parameterless
-                // SearchRoute onto the root stack (above the shell, overlaying the section bar). Same
-                // call-site mechanism as onOpenComposer; the shell + app bar hold no back-stack reference.
-                onOpenSearch = { backStack.add(SearchRoute) },
                 // The self-profile section's settings gear (mobile-settings, #288) → push the parameterless
                 // SettingsRoute onto the root stack (above the shell). Same call-site mechanism as the
                 // others; AppShellScreen forwards this to ProfileScreen's onSettings on the Profil section.
@@ -482,22 +477,6 @@ fun appEntryProvider(
                 },
                 // cap-upsell-parity: a share is a chat send — the same 50/day cap dialog → CHAT_CAP.
                 onActivatePremium = { backStack.openPaywall(PaywallEntry.CHAT_CAP) },
-            )
-        }
-        entry<SearchRoute> {
-            // The Cari surface (mobile-search). `removeLastOrNull()` is size-safe: SearchRoute is only
-            // ever appended ATOP HomeRoute (the app-bar search action). A result tap is resolved by the
-            // screen's ViewModel through the by-id single-post-read BEFORE this push (#255), so the target
-            // carries the real city / like state / reply count / image (distanceM = null — search has no
-            // spatial origin); an unavailable read falls back to the hit's fields + documented defaults
-            // (mobile-search § "A result tap opens PostDetailRoute hydrated from the by-id post read").
-            SearchScreen(
-                onBack = { backStack.removeLastOrNull() },
-                // mobile-paywall-screen (#254): the 403 / on-entry Premium-gate CTA pushes the paywall.
-                onActivatePremium = { backStack.openPaywall(PaywallEntry.SEARCH_GATE) },
-                onOpenPost = { target -> backStack.add(target.toRoute()) },
-                // #252: a username-suggestion tap opens that user's profile on the root stack.
-                onOpenProfile = { userId -> backStack.add(ProfileRoute(userId)) },
             )
         }
         entry<PaywallRoute> { route ->

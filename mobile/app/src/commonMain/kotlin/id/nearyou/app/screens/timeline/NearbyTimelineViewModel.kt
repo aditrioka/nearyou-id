@@ -252,6 +252,9 @@ class NearbyTimelineViewModel(
     // Declared before `init` — the first load() reads it.
     private var feedReloadKey: Int? = null
 
+    // A radius selected during a load, for the next one: the sheet stays open, so its slider can be faster than the feed.
+    private var radiusChanged = false
+
     init {
         load(initial = true)
         resolvePremiumOnEntry()
@@ -409,6 +412,7 @@ class NearbyTimelineViewModel(
         // during a slow refresh) re-fetches once more when it lands. Null = issued before any key was observed
         // (the VM's own first load, already current) — no follow-up.
         val keyAtStart = feedReloadKey
+        radiusChanged = false
         viewModelScope.launch {
             // A refresh keeps the prior outcome + flips only isRefreshing (the list stays mounted, the
             // screen keeps rendering Content). The initial load keeps isInitialLoad = true (skeleton).
@@ -427,7 +431,7 @@ class NearbyTimelineViewModel(
                 initialLoad.value = false
                 _isRefreshing.value = false
             }
-            if (keyAtStart != null && keyAtStart != feedReloadKey) reload()
+            if (radiusChanged || (keyAtStart != null && keyAtStart != feedReloadKey)) reload()
         }
     }
 
@@ -460,16 +464,13 @@ class NearbyTimelineViewModel(
      *  radius (re)loads page 1; a Free/unknown viewer choosing a Premium-only radius keeps 20 km AND
      *  raises the upsell one-shot (no fetch issued). */
     fun selectRadius(radiusM: Int) {
-        // The slider is inert during the initial load or an in-flight reload (one fetch at a time). The
-        // guard is race-free because viewModelScope dispatches Dispatchers.Main.immediate: reload() sets
-        // _isRefreshing = true synchronously (before the first suspension) so a second rapid selectRadius
-        // sees it set — the same reentrancy discipline reload() itself relies on.
-        if (initialLoad.value || _isRefreshing.value) return
         when (val decision = radiusSelectionDecision(_isPremiumKnown.value, radiusM)) {
             is RadiusSelectionDecision.Apply -> {
                 if (decision.radiusM == _selectedRadiusM.value) return // no-op when unchanged
                 // A new radius is a fresh page-1 load at it (new cursor lineage) — the same fetch as a refresh.
                 _selectedRadiusM.value = decision.radiusM
+                // One fetch at a time: during a load reload() does nothing, and load() follows up when it lands.
+                radiusChanged = true
                 reload()
             }
             RadiusSelectionDecision.SnapBackAndUpsell -> _radiusUpsell.value = true

@@ -397,6 +397,35 @@ class NearbyTimelineViewModelTest {
         assertEquals(listOf(20_000, 50_000, 50_000), fake.loadFirstPageRadii, "refresh reuses the selected 50 km")
     }
 
+    // The radius sheet stays open after a selection, so the next one can come before the feed has loaded.
+    @Test
+    fun selectRadius_duringALoad_isLoadedNext() {
+        val fake = FakeNearbyTimelineFlow(NearbyTimelineOutcome.Loaded(emptyList(), null, null))
+        val viewModel = viewModelWith(fake, profileFlow = premiumProfile())
+        val gate = CompletableDeferred<Unit>()
+        fake.firstPageGate = gate
+        viewModel.selectRadius(50_000)
+        viewModel.selectRadius(100_000)
+        assertEquals(100_000, viewModel.selectedRadiusM.value)
+        assertEquals(listOf(20_000, 50_000), fake.loadFirstPageRadii, "one fetch at a time")
+        gate.complete(Unit)
+        assertEquals(listOf(20_000, 50_000, 100_000), fake.loadFirstPageRadii)
+        assertFalse(viewModel.isRefreshing.value)
+    }
+
+    @Test
+    fun selectRadius_freeViewer_duringALoad_raisesTheUpsell() {
+        val fake = FakeNearbyTimelineFlow(NearbyTimelineOutcome.Loaded(emptyList(), null, null))
+        val viewModel = viewModelWith(fake)
+        val gate = CompletableDeferred<Unit>()
+        fake.firstPageGate = gate
+        viewModel.reload()
+        viewModel.selectRadius(50_000)
+        assertTrue(viewModel.radiusUpsell.value)
+        gate.complete(Unit)
+        assertEquals(listOf(20_000, 20_000), fake.loadFirstPageRadii)
+    }
+
     @Test
     fun selectRadius_freeViewer_snapsBackTo20km_andRaisesUpsell_noFetch() {
         val fake = FakeNearbyTimelineFlow(NearbyTimelineOutcome.Loaded(emptyList(), null, null))

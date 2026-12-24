@@ -1,11 +1,11 @@
 package id.nearyou.app.screens.shell
 
 import android.os.Looper
+import android.view.accessibility.AccessibilityManager
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -15,17 +15,26 @@ import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTopPositionInRootIsEqualTo
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -36,16 +45,20 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipe
-import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -117,9 +130,14 @@ import id.nearyou.app.screens.routing.TestNavHost
 import id.nearyou.app.screens.routing.popUnlessLast
 import id.nearyou.app.screens.routing.replaceAll
 import id.nearyou.app.screens.scrollInto
+import id.nearyou.app.screens.search.SEARCH_RESULT_LIST_TAG
 import id.nearyou.app.screens.timeline.FOLLOWING_TIMELINE_LIST_TAG
 import id.nearyou.app.screens.timeline.GLOBAL_TIMELINE_LIST_TAG
 import id.nearyou.app.screens.timeline.NEARBY_TIMELINE_LIST_TAG
+import id.nearyou.app.search.FakeSearchFlow
+import id.nearyou.app.search.SearchFlow
+import id.nearyou.app.search.SearchOutcome
+import id.nearyou.app.search.fakeSearchHit
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.timeline.FakeFollowingTimelineFlow
 import id.nearyou.app.timeline.FakeGlobalTimelineFlow
@@ -134,7 +152,9 @@ import id.nearyou.app.timeline.fakeFollowingPost
 import id.nearyou.app.timeline.fakeGlobalPost
 import id.nearyou.app.timeline.fakeNearbyPost
 import id.nearyou.app.ui.components.SEARCH_FIELD_TAG
-import id.nearyou.app.ui.components.assertSharedLabels
+import id.nearyou.app.ui.components.TOP_BAR_LOGO_DARK_TAG
+import id.nearyou.app.ui.components.TOP_BAR_LOGO_LIGHT_TAG
+import id.nearyou.app.ui.components.rememberHidingBars
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.HttpSend
@@ -151,9 +171,9 @@ import org.koin.core.module.Module
 import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import kotlin.math.pow
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -166,6 +186,7 @@ private const val SECTION_HOME = "Beranda" // section_home
 private const val SECTION_NOTIFICATIONS = "Notifikasi" // section_notifications
 private const val SECTION_PROFILE = "Profil" // section_profile
 private const val SECTION_CHAT = "Pesan" // section_chat
+private const val SECTION_SEARCH = "Cari" // section_search
 private const val CHAT_LOADING = "Memuat percakapan…" // chat_list_loading
 
 /**
@@ -209,11 +230,8 @@ private const val NOTIF_EMPTY = "Belum ada notifikasi" // notifications_empty �
 private const val APP_NAME = "NearYouID" // app_name — the shell app-bar logo contentDescription
 private const val TAB_SEKITAR = "Sekitar" // tab_nearby — the Home section's default feed tab label
 
-/** WCAG 2.x AA contrast threshold for normal text (4.5:1) — the selected nav label must clear it. */
+/** WCAG 2.x AA contrast threshold for normal text (4.5:1); icons need 3:1. */
 private const val MIN_LABEL_CONTRAST = 4.5
-
-/** WCAG 2.x AA non-text/UI-component threshold (3:1) — the selected nav icon vs its pill must clear it. */
-private const val MIN_ICON_CONTRAST = 3.0
 
 /** WCAG relative-luminance contrast ratio between two sRGB [Color]s (1.0 = none … 21.0 = black/white). */
 private fun wcagContrast(
@@ -233,7 +251,7 @@ private fun wcagContrast(
 
 /**
  * Render + interaction coverage of the `AppShellScreen` section shell (mobile-home-shell-redesign tasks
- * 10.1 + the `mobile-home-tab-host` shell requirements): the four bottom-nav sections + section
+ * 10.1 + the `mobile-home-tab-host` shell requirements): the five bottom-nav sections + section
  * switching swapping the body, the icon-only composer FAB on the Home section only (asserted via its
  * `contentDescription`), the Profil placeholder, the Notifikasi badge show-at-`count>0` / hide-at-`0`,
  * the Notifikasi section rendering `NotificationsScreen`, the no-re-fetch-on-section-switch invariant via
@@ -313,27 +331,27 @@ class AppShellScreenTest {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
     }
 
-    // chat-bottom-nav-section: four sections in bar order, each with its Bahasa Indonesia label (stringResource reads: the
-    // literals here are byte-identical to strings.xml). The item icons are drawables (ShellAndTimelineSourceGuardTest); M3
-    // clears an icon's semantics when the item has a label, so the icon description is not in the tree to assert.
+    // The bar shows icons only, so a section's name is the item's content description (byte-identical to strings.xml).
     @Test
-    fun shell_rendersFourSectionsInOrder_andDefaultsToHome() {
+    fun shell_rendersFiveSectionsInOrder_andDefaultsToHome() {
         installKoin()
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
+            openShell()
             val items =
                 listOf(
                     SHELL_NAV_HOME_TAG to SECTION_HOME,
+                    SHELL_NAV_SEARCH_TAG to SECTION_SEARCH,
                     SHELL_NAV_NOTIFICATIONS_TAG to SECTION_NOTIFICATIONS,
                     SHELL_NAV_CHAT_TAG to SECTION_CHAT,
                     SHELL_NAV_PROFILE_TAG to SECTION_PROFILE,
                 )
-            items.forEach { (tag, label) -> onNodeWithTag(tag).assert(hasText(label)) }
+            items.forEach { (tag, name) ->
+                onNodeWithTag(tag).assertContentDescriptionEquals(name)
+                onNodeWithText(name).assertDoesNotExist()
+            }
             val xs = items.map { (tag) -> onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.x }
-            assertEquals(xs.sorted(), xs, "the bar order is Beranda, Notifikasi, Pesan, Profil")
-            // Default section = Home → its default feed (Nearby) renders (asserted via the feed list tag).
-            onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertExists()
+            assertEquals(xs.sorted(), xs, "the bar order is Beranda, Cari, Notifikasi, Pesan, Profil")
+            onNodeWithTag(SHELL_NAV_HOME_TAG).assertIsSelected()
         }
     }
 
@@ -341,29 +359,71 @@ class AppShellScreenTest {
     fun selectingPesan_rendersTheListWithoutAppBarOrComposer() {
         installKoin(chats = FakeConversationsFlow(outcome = ConversationListOutcome.Loaded(listOf(chatItem("c1")), null)))
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_ROW_TAG).fetchSemanticsNodes().isNotEmpty() }
+            openShell()
+            openSection(SHELL_NAV_CHAT_TAG, CONVERSATION_ROW_TAG)
             onNode(hasText(SECTION_CHAT) and hasAnyAncestor(hasTestTag(CONVERSATION_LIST_HEADER_TAG))).assertExists()
             onNodeWithTag(SEARCH_FIELD_TAG).assertExists()
             onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertDoesNotExist()
-            // No shell app bar (no logo, no search), and the only floating button is the new-message one.
-            onNodeWithContentDescription(APP_NAME).assertDoesNotExist()
-            onNodeWithTag(SHELL_SEARCH_ACTION_TAG).assertDoesNotExist()
+            // No logo bar, and the only floating button is the new-message one.
+            onNodeWithTag(SHELL_TOP_APP_BAR_TAG).assertDoesNotExist()
             onNodeWithContentDescription(FAB_POST).assertDoesNotExist()
             onNodeWithTag(CONVERSATION_LIST_NEW_MESSAGE_TAG).assertExists()
         }
     }
 
     @Test
-    fun homeAppBar_onlyActionIsSearch() {
+    fun logoBar_hasNoAction() {
         installKoin()
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNode(hasTestTag(SHELL_SEARCH_ACTION_TAG) and hasAnyAncestor(hasTestTag(SHELL_TOP_APP_BAR_TAG))).assertExists()
-            onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag(SHELL_TOP_APP_BAR_TAG))).assertCountEquals(1)
+            openShell()
+            onNodeWithTag(SHELL_TOP_APP_BAR_TAG).assertExists()
+            onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag(SHELL_TOP_APP_BAR_TAG))).assertCountEquals(0)
+        }
+    }
+
+    // mobile-search: Cari is a section, not a pushed screen, and opening it does not open the keyboard.
+    @Test
+    fun selectingCari_rendersTheSearchField_withoutFocus() {
+        installKoin(extra = module { single<SearchFlow> { FakeSearchFlow() } })
+        runComposeUiTest {
+            openShell()
+            openSection(SHELL_NAV_SEARCH_TAG, SEARCH_FIELD_TAG)
+            onNodeWithTag(SEARCH_FIELD_TAG).assertIsNotFocused()
+            onNodeWithTag(SHELL_NAV_SEARCH_TAG).assertIsSelected()
+            onNodeWithContentDescription(APP_NAME).assertDoesNotExist()
+            onNodeWithContentDescription(FAB_POST).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun cari_keepsItsQueryAndPosition_andATapOnItScrollsToTheTop() {
+        val search = FakeSearchFlow(SearchOutcome.Results((1..30).map { fakeSearchHit(postId = "s$it", content = "HIT_$it") }, null))
+        installKoin(extra = module { single<SearchFlow> { search } })
+        runComposeUiTest {
+            openShell()
+            openSection(SHELL_NAV_SEARCH_TAG, SEARCH_FIELD_TAG)
+            onNodeWithTag(SEARCH_FIELD_TAG).performTextInput("kopi")
+            onNodeWithTag(SEARCH_FIELD_TAG).performImeAction()
+            awaitTag(SEARCH_RESULT_LIST_TAG)
+            onNodeWithTag(SEARCH_RESULT_LIST_TAG).performScrollToIndex(12)
+            val searches = search.invocationCount
+
+            openSection(SHELL_NAV_HOME_TAG, NEARBY_TIMELINE_LIST_TAG)
+            openSection(SHELL_NAV_SEARCH_TAG, SEARCH_RESULT_LIST_TAG)
+
+            onNodeWithTag(SEARCH_FIELD_TAG).assert(hasText("kopi"))
+            onNodeWithText("HIT_13").assertIsDisplayed()
+            onNodeWithText("HIT_1").assertDoesNotExist()
+            assertEquals(searches, search.invocationCount, "the section comes back without a new search")
+
+            openSection(SHELL_NAV_SEARCH_TAG, SEARCH_RESULT_LIST_TAG)
+            onNodeWithText("HIT_1").assertIsDisplayed()
+
+            onNodeWithTag(SEARCH_RESULT_LIST_TAG).performScrollToIndex(12)
+            onNodeWithTag(SEARCH_FIELD_TAG).performTextReplacement("sate")
+            onNodeWithTag(SEARCH_FIELD_TAG).performImeAction()
+            waitForIdle()
+            onNodeWithText("HIT_1").assertIsDisplayed()
         }
     }
 
@@ -532,6 +592,7 @@ class AppShellScreenTest {
     /** Each section but Beranda, with a node only its body has. */
     private val otherSections =
         listOf(
+            SHELL_NAV_SEARCH_TAG to SEARCH_FIELD_TAG,
             SHELL_NAV_NOTIFICATIONS_TAG to NOTIFICATIONS_LIST_TAG,
             SHELL_NAV_CHAT_TAG to CONVERSATION_LIST_HEADER_TAG,
             SHELL_NAV_PROFILE_TAG to PROFILE_FOLLOWERS_TAG,
@@ -540,7 +601,7 @@ class AppShellScreenTest {
     @Test
     fun backOnASection_selectsBeranda_reReadsOnlyItsOwnCount_andThenLeavesTheApp() {
         for ((navTag, bodyTag) in otherSections) {
-            installKoin()
+            installKoin(extra = module { single<SearchFlow> { FakeSearchFlow() } })
             val left = systemBack.leftTheApp
             runComposeUiTest {
                 setContent {
@@ -673,14 +734,14 @@ class AppShellScreenTest {
         tab: String,
         listTag: String,
     ) {
-        onNodeWithText(tab).performClick()
+        onNodeWithText(tab, substring = true).performClick()
         awaitTag(listTag)
         waitForIdle()
     }
 
     private fun feedReads() = listOf(nearbyFake.loadInvocationCount, followingFake.loadInvocationCount, globalFake.loadInvocationCount)
 
-    /** Every request the four sections can make, so a test can say that there was none. */
+    /** Every request the sections can make on their own, so a test can say that there was none. */
     private fun allReads() =
         feedReads() + notifFake.loadInvocationCount + notifFake.loadMoreCalls.size + chatFake.loadInvocationCount +
             ownPosts.userPostsCalls.size + ownPosts.likedPostsCalls.size
@@ -1019,7 +1080,7 @@ class AppShellScreenTest {
             waitForIdle()
 
             onNodeWithTag(SHELL_NAV_HOME_TAG).assertIsSelected()
-            onNodeWithText(TAB_SEKITAR).assertIsSelected()
+            onNodeWithText(TAB_SEKITAR, substring = true).assertIsSelected()
             assertTrue(isAtTop(NEARBY_TIMELINE_LIST_TAG))
             openFeed(TAB_GLOBAL, GLOBAL_TIMELINE_LIST_TAG)
             assertTrue(isAtTop(GLOBAL_TIMELINE_LIST_TAG))
@@ -1122,7 +1183,7 @@ class AppShellScreenTest {
                 repeat(10) { moveBy(Offset(-width * 0.04f, 0f)) }
             }
             awaitTag(FOLLOWING_TIMELINE_LIST_TAG)
-            onNodeWithText(TAB_SEKITAR).assertIsSelected()
+            onNodeWithText(TAB_SEKITAR, substring = true).assertIsSelected()
 
             // The finger is still down on the pager, so the item's action stands in for a second finger.
             onNodeWithTag(SHELL_NAV_HOME_TAG).performSemanticsAction(SemanticsActions.OnClick)
@@ -1228,30 +1289,12 @@ class AppShellScreenTest {
     }
 
     @Test
-    fun homeAppBar_rendersSearchAction_invokesOnOpenSearch_andIsHomeOnly() {
-        installKoin()
-        runComposeUiTest {
-            var searches = 0
-            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}, onOpenSearch = { searches++ }) } } }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            // Home section (default): the brand app bar carries the search action; tapping fires onOpenSearch.
-            onNodeWithTag(SHELL_SEARCH_ACTION_TAG).assertExists()
-            onNodeWithTag(SHELL_SEARCH_ACTION_TAG).performClick()
-            assertEquals(1, searches, "the Home app-bar search action invokes onOpenSearch")
-            // Non-Home sections render no shell app bar → no search action.
-            onNodeWithText(SECTION_PROFILE).performClick()
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_FOLLOWERS_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithTag(SHELL_SEARCH_ACTION_TAG).assertDoesNotExist()
-        }
-    }
-
-    @Test
     fun selectingNotifikasi_swapsBodyToNotificationsScreen() {
         installKoin()
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithText(SECTION_NOTIFICATIONS).performClick()
+            onNodeWithTag(SHELL_NAV_NOTIFICATIONS_TAG).performClick()
             // The NotificationsScreen rendered (its row copy shows); the Home feed is gone.
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(NOTIF_COPY, substring = true).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).assertDoesNotExist()
@@ -1264,7 +1307,7 @@ class AppShellScreenTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithText(SECTION_PROFILE).performClick()
+            onNodeWithTag(SHELL_NAV_PROFILE_TAG).performClick()
             // The live self profile renders (mobile-profile) — its follower count node appears; the Home
             // feed is gone. (The old "Profil segera hadir." placeholder is removed.)
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_FOLLOWERS_TAG).fetchSemanticsNodes().isNotEmpty() }
@@ -1285,7 +1328,7 @@ class AppShellScreenTest {
                 KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}, onOpenSettings = { settingsOpens++ }) } }
             }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithText(SECTION_PROFILE).performClick()
+            onNodeWithTag(SHELL_NAV_PROFILE_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_SETTINGS_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(PROFILE_SETTINGS_TAG).performClick()
             assertEquals(1, settingsOpens, "the Profil section's settings gear invokes onOpenSettings (→ SettingsRoute push)")
@@ -1317,11 +1360,11 @@ class AppShellScreenTest {
             // Home section → icon-only FAB present (asserted via contentDescription; no visible text label).
             onNodeWithContentDescription(FAB_POST).assertExists()
             // Notifikasi section → FAB absent.
-            onNodeWithText(SECTION_NOTIFICATIONS).performClick()
+            onNodeWithTag(SHELL_NAV_NOTIFICATIONS_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(NOTIF_COPY, substring = true).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithContentDescription(FAB_POST).assertDoesNotExist()
             // Profil section → FAB absent.
-            onNodeWithText(SECTION_PROFILE).performClick()
+            onNodeWithTag(SHELL_NAV_PROFILE_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_FOLLOWERS_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithContentDescription(FAB_POST).assertDoesNotExist()
         }
@@ -1343,51 +1386,26 @@ class AppShellScreenTest {
         }
     }
 
-    // chat-bottom-nav-section: four labels stay on one line at every font size, at one shared size.
-    private fun assertNavLabels(
-        barWidth: Dp,
-        fontScale: Float,
-        check: (labels: List<TextLayoutResult>, sizes: List<Float>) -> Unit,
-    ) = assertSharedLabels(
-        names = listOf(SECTION_HOME, SECTION_NOTIFICATIONS, SECTION_CHAT, SECTION_PROFILE),
-        normalSize = 12f,
-        width = barWidth,
-        fontScale = fontScale,
-        content = { SectionBar(selected = Section.Home, onSelect = {}) },
-        check = check,
-    )
-
+    // Nothing in the bar is text but a badge, so a large font must not make it taller or an item too small to hit.
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun navLabels_keepTheirSizeAtTheNormalFontScale() =
-        assertNavLabels(barWidth = 320.dp, fontScale = 1f) { labels, sizes ->
-            assertTrue(12f in sizes, "$sizes")
-            assertTrue(labels.none { it.isLineEllipsized(0) })
+    fun bottomBar_isAsHighAtTheLargestFont_andEveryItemIsBigEnough() {
+        for (fontScale in listOf(1f, 2f)) {
+            runComposeUiTest {
+                setContent {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                        NearYouTheme {
+                            Box(Modifier.width(320.dp).testTag("bar")) {
+                                SectionBar(Section.Home, onSelect = {}, bars = rememberHidingBars(), chatUnreadCount = 120)
+                            }
+                        }
+                    }
+                }
+                onNodeWithTag("bar").assertHeightIsEqualTo(48.dp)
+                listOf(SHELL_NAV_HOME_TAG, SHELL_NAV_SEARCH_TAG, SHELL_NAV_NOTIFICATIONS_TAG, SHELL_NAV_CHAT_TAG, SHELL_NAV_PROFILE_TAG)
+                    .forEach { onNodeWithTag(it).assertHeightIsEqualTo(48.dp).assertWidthIsAtLeast(48.dp) }
+            }
         }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun navLabels_belowTheNormalFontScale_followTheSetting() =
-        assertNavLabels(barWidth = 320.dp, fontScale = 0.85f) { labels, sizes ->
-            assertTrue(12f in sizes, "the lower limit must not lift the labels back to their normal size: $sizes")
-            assertTrue(labels.none { it.isLineEllipsized(0) })
-        }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun navLabels_atTheLargestFontScale_shrinkToOneSharedSizeAboveTheNormalOne() =
-        assertNavLabels(barWidth = 360.dp, fontScale = 2f) { labels, sizes ->
-            assertTrue(sizes.all { it > 6f && it < 12f }, "12sp would wrap, 6sp is the unscaled size at 2.0: $sizes")
-            assertTrue(labels.none { it.isLineEllipsized(0) }, "every word is whole")
-        }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun navLabels_neverGoBelowTheNormalSize_andOnlyThenEndInAnEllipsis() =
-        assertNavLabels(barWidth = 200.dp, fontScale = 2f) { labels, sizes ->
-            assertTrue(6f in sizes, "12sp at 2.0, back at its unscaled size: $sizes")
-            assertTrue(labels[1].isLineEllipsized(0), "Notifikasi does not fit 44dp even there")
-        }
+    }
 
     @Test
     fun badge_hiddenWhenUnreadCountZero() {
@@ -1438,82 +1456,20 @@ class AppShellScreenTest {
         }
     }
 
-    // mobile-design-system § "Selected nav item label is readable (WCAG contrast)" — the LITERAL scenario,
-    // asserted by CONTRAST, not mere inequality. `secondary` is now a readable accent, so the override is a
-    // deliberate brand-identity choice (selected nav = primary cobalt family) rather than a readability
-    // band-aid; the selected LABEL stays `onSurface`. This reads the ACTUAL rendered selected-label color
-    // (LocalContentColor in the label slot) and asserts it clears WCAG AA contrast (4.5:1) against BOTH the
-    // surface and the surfaceContainer (the nav's possible backgrounds). A near-white-on-white selected
-    // label scores ~1.1:1 and would FAIL here — which an inequality-only check would wrongly pass. Pairs
-    // with the ShellAndTimelineSourceGuardTest source guard.
+    // mobile-design-system § "Bottom-bar icons and tab labels are readable in both states".
     @Test
-    fun selectedNavLabel_hasReadableContrastAgainstTheNavBackground() {
-        var selectedLabelColor = Color.Unspecified
-        var surface = Color.Unspecified
-        var surfaceContainer = Color.Unspecified
-        runComposeUiTest {
-            setContent {
-                NearYouTheme {
-                    surface = MaterialTheme.colorScheme.surface
-                    surfaceContainer = MaterialTheme.colorScheme.surfaceContainer
-                    NavigationBar {
-                        NavigationBarItem(
-                            selected = true,
-                            onClick = {},
-                            colors = nearYouNavigationBarItemColors(),
-                            icon = {},
-                            label = { selectedLabelColor = LocalContentColor.current },
-                        )
-                    }
-                }
+    fun barColors_areReadableOnTheirBackground() {
+        for (dark in listOf(false, true)) {
+            lateinit var colors: ColorScheme
+            runComposeUiTest {
+                setContent { NearYouTheme(darkTheme = dark) { colors = MaterialTheme.colorScheme } }
+                waitForIdle()
             }
-            waitForIdle()
-            assertTrue(selectedLabelColor != Color.Unspecified, "the selected label resolves a concrete content color")
-            val vsSurface = wcagContrast(selectedLabelColor, surface)
-            val vsContainer = wcagContrast(selectedLabelColor, surfaceContainer)
-            assertTrue(
-                vsSurface >= MIN_LABEL_CONTRAST,
-                "selected nav label must be readable on the surface (WCAG contrast $vsSurface < $MIN_LABEL_CONTRAST)",
-            )
-            assertTrue(
-                vsContainer >= MIN_LABEL_CONTRAST,
-                "selected nav label must be readable on the surfaceContainer (WCAG contrast $vsContainer < $MIN_LABEL_CONTRAST)",
-            )
-        }
-    }
-
-    // mobile-design-system § "Selected nav icon uses the brand cobalt primary" — the override's selected
-    // icon is the brand `primary` (cobalt #1E4FD6), NOT `onPrimaryContainer`, and it must still clear the
-    // M3 non-text 3:1 contrast against its indicator pill (`primaryContainer`). Reads the ACTUAL rendered
-    // icon-slot content color (LocalContentColor) so a future token change can't silently regress it.
-    @Test
-    fun selectedNavIcon_isBrandPrimary_andContrastsWithThePill() {
-        var selectedIconColor = Color.Unspecified
-        var primary = Color.Unspecified
-        var indicatorPill = Color.Unspecified
-        runComposeUiTest {
-            setContent {
-                NearYouTheme {
-                    primary = MaterialTheme.colorScheme.primary
-                    indicatorPill = MaterialTheme.colorScheme.primaryContainer
-                    NavigationBar {
-                        NavigationBarItem(
-                            selected = true,
-                            onClick = {},
-                            colors = nearYouNavigationBarItemColors(),
-                            icon = { selectedIconColor = LocalContentColor.current },
-                            label = {},
-                        )
-                    }
-                }
+            // The icons and the open tab, the other tabs, the radius.
+            listOf(colors.onSurface, colors.onSurfaceVariant, colors.primary).forEach {
+                val contrast = wcagContrast(it, colors.surface)
+                assertTrue(contrast >= MIN_LABEL_CONTRAST, "dark=$dark: $contrast < $MIN_LABEL_CONTRAST")
             }
-            waitForIdle()
-            assertEquals(primary, selectedIconColor, "the selected nav icon uses the brand cobalt primary")
-            val vsPill = wcagContrast(selectedIconColor, indicatorPill)
-            assertTrue(
-                vsPill >= MIN_ICON_CONTRAST,
-                "selected nav icon must contrast with the indicator pill (WCAG contrast $vsPill < $MIN_ICON_CONTRAST)",
-            )
         }
     }
 
@@ -1526,9 +1482,9 @@ class AppShellScreenTest {
             assertEquals(1, nearbyFake.loadInvocationCount, "Nearby loads once on first show")
 
             // Home → Notifikasi → Home: the Home feeds are not torn down + re-fetched.
-            onNodeWithText(SECTION_NOTIFICATIONS).performClick()
+            onNodeWithTag(SHELL_NAV_NOTIFICATIONS_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(NOTIF_COPY, substring = true).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithText(SECTION_HOME).performClick()
+            onNodeWithTag(SHELL_NAV_HOME_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
             assertEquals(1, nearbyFake.loadInvocationCount, "returning to Home must not re-fetch the Nearby feed (VM retained)")
         }
@@ -1542,14 +1498,14 @@ class AppShellScreenTest {
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
 
             // First Notifikasi entry loads the inbox once.
-            onNodeWithText(SECTION_NOTIFICATIONS).performClick()
+            onNodeWithTag(SHELL_NAV_NOTIFICATIONS_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(NOTIF_COPY, substring = true).fetchSemanticsNodes().isNotEmpty() }
             assertEquals(1, notifFake.loadInvocationCount, "the inbox loads once on first Notifikasi composition")
 
             // Notifikasi → Home → Notifikasi: the shell-scoped VM survived (no re-fetch).
-            onNodeWithText(SECTION_HOME).performClick()
+            onNodeWithTag(SHELL_NAV_HOME_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithText(SECTION_NOTIFICATIONS).performClick()
+            onNodeWithTag(SHELL_NAV_NOTIFICATIONS_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(NOTIF_COPY, substring = true).fetchSemanticsNodes().isNotEmpty() }
             assertEquals(1, notifFake.loadInvocationCount, "returning to Notifikasi must not re-fetch (the shell-scoped VM is retained)")
         }
@@ -1575,9 +1531,9 @@ class AppShellScreenTest {
             }
             owner.registry.currentState = Lifecycle.State.RESUMED
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithText(SECTION_NOTIFICATIONS).performClick()
+            onNodeWithTag(SHELL_NAV_NOTIFICATIONS_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(NOTIF_EMPTY).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithText(SECTION_HOME).performClick()
+            onNodeWithTag(SHELL_NAV_HOME_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
 
             // A notification lands server-side; the app returns to the foreground and the re-read lights the badge.
@@ -1589,7 +1545,7 @@ class AppShellScreenTest {
                 navBadge(SHELL_NAV_NOTIFICATIONS_TAG) == BADGE_CD
             }
 
-            onNodeWithText(SECTION_NOTIFICATIONS).performClick()
+            onNodeWithTag(SHELL_NAV_NOTIFICATIONS_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(NOTIF_COPY, substring = true).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithText(NOTIF_EMPTY).assertDoesNotExist()
             assertEquals(2, notifFake.loadInvocationCount, "entering with a risen badge re-fetched once, no pull-to-refresh")
@@ -1608,7 +1564,7 @@ class AppShellScreenTest {
                 }
             }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithText(SECTION_NOTIFICATIONS).performClick()
+            onNodeWithTag(SHELL_NAV_NOTIFICATIONS_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(NOTIF_COPY, substring = true).fetchSemanticsNodes().isNotEmpty() }
             val notification = onNode(hasText(NOTIF_COPY, substring = true) and hasClickAction())
             listOf(80.dp, (-80).dp).forEach { dx -> notification.performTouchInput { swipe(center, center + Offset(dx.toPx(), 0f)) } }
@@ -1654,6 +1610,208 @@ class AppShellScreenTest {
             waitForIdle()
             assertNotEquals("NOTIF_1", placeOf(NOTIFICATIONS_LIST_TAG).row)
             assertEquals(emptyList(), notifFake.markReadIds.toList())
+        }
+    }
+
+    // ---- the bars hide while a feed is read (compact-shell-bars) ----
+
+    /** Drags the list by [distance] beyond the touch slop (negative = down the list) and lifts the finger at rest. */
+    private fun ComposeUiTest.dragList(
+        listTag: String,
+        distance: Dp,
+        lift: Boolean = true,
+    ) {
+        onNodeWithTag(listTag).performTouchInput {
+            down(center)
+            val direction = if (distance > 0.dp) 1 else -1
+            moveBy(Offset(0f, direction * viewConfiguration.touchSlop))
+            repeat(8) { moveBy(Offset(0f, distance.toPx() / 8)) }
+            // No speed is left for a fling.
+            advanceEventTime(500)
+            if (lift) up()
+        }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.assertBarsShown() {
+        onNodeWithTag(SHELL_TOP_APP_BAR_TAG).assertIsDisplayed().assertTopPositionInRootIsEqualTo(0.dp)
+        onNodeWithText(TAB_GLOBAL).assertIsDisplayed().assertTopPositionInRootIsEqualTo(48.dp)
+        val window = onRoot().getUnclippedBoundsInRoot().bottom
+        assertEquals(window, onNodeWithTag(SHELL_NAV_HOME_TAG).assertIsDisplayed().getUnclippedBoundsInRoot().bottom)
+    }
+
+    private fun ComposeUiTest.assertBarsHidden() {
+        onNodeWithTag(SHELL_TOP_APP_BAR_TAG).assertIsNotDisplayed()
+        onNodeWithText(TAB_GLOBAL).assertIsNotDisplayed()
+        onNodeWithTag(SHELL_NAV_HOME_TAG).assertIsNotDisplayed()
+    }
+
+    @Test
+    fun scrollingDown_hidesTheBars_andGivesTheirRoomToTheFeed() {
+        installLongLists()
+        runComposeUiTest {
+            openShell()
+            assertBarsShown()
+            dragList(NEARBY_TIMELINE_LIST_TAG, (-130).dp)
+            assertBarsHidden()
+            val window = onRoot().getUnclippedBoundsInRoot()
+            assertEquals(window, onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).getUnclippedBoundsInRoot())
+            val composer = onNodeWithContentDescription(FAB_POST).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertEquals(window.bottom - 16.dp, composer.bottom)
+        }
+    }
+
+    // The list's viewport moves with the bars. The post under the finger must still move exactly as far as the finger.
+    @Test
+    fun postsFollowTheFinger_whileTheBarsMove() {
+        installLongLists()
+        runComposeUiTest {
+            openShell()
+            val post = onNodeWithText("NEARBY_2")
+            val start = post.getUnclippedBoundsInRoot().top
+            dragList(NEARBY_TIMELINE_LIST_TAG, (-40).dp, lift = false)
+            assertEquals((start - 40.dp).value, post.getUnclippedBoundsInRoot().top.value, 1f)
+            assertEquals(-40f, onNodeWithTag(SHELL_TOP_APP_BAR_TAG).getUnclippedBoundsInRoot().top.value, 1f)
+            assertEquals(48f - 40f, onNodeWithText(TAB_GLOBAL).getUnclippedBoundsInRoot().top.value, 1f)
+        }
+    }
+
+    @Test
+    fun scrollingUp_bringsTheBarsBack_beforeTheListMoves() {
+        installLongLists()
+        runComposeUiTest {
+            openShell()
+            onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).performScrollToIndex(12)
+            dragList(NEARBY_TIMELINE_LIST_TAG, (-200).dp)
+            assertBarsHidden()
+            val before = placeOf(NEARBY_TIMELINE_LIST_TAG)
+            dragList(NEARBY_TIMELINE_LIST_TAG, 96.dp)
+            assertBarsShown()
+            assertEquals(before.row, placeOf(NEARBY_TIMELINE_LIST_TAG).row)
+        }
+    }
+
+    @Test
+    fun halfHiddenBars_finishInTheLastDirection() {
+        installLongLists()
+        runComposeUiTest {
+            openShell()
+            dragList(NEARBY_TIMELINE_LIST_TAG, (-30).dp)
+            assertBarsHidden()
+            dragList(NEARBY_TIMELINE_LIST_TAG, 30.dp)
+            assertBarsShown()
+        }
+    }
+
+    @Test
+    fun theBarsReturn_onAnotherFeed_onATapOnBeranda_andOnAnotherSection() {
+        installLongLists()
+        runComposeUiTest {
+            openShell()
+            dragList(NEARBY_TIMELINE_LIST_TAG, (-130).dp)
+            assertBarsHidden()
+            onNodeWithTag(HOME_FEED_PAGER_TAG).performTouchInput { swipeLeft() }
+            awaitTag(FOLLOWING_TIMELINE_LIST_TAG)
+            waitForIdle()
+            assertBarsShown()
+
+            dragList(FOLLOWING_TIMELINE_LIST_TAG, (-30).dp, lift = false)
+            // The bar is half visible under the finger that is still down.
+            onNodeWithTag(SHELL_NAV_HOME_TAG).performSemanticsAction(SemanticsActions.OnClick)
+            waitForIdle()
+            assertBarsShown()
+            onNodeWithTag(FOLLOWING_TIMELINE_LIST_TAG).performTouchInput { up() }
+            waitForIdle()
+
+            dragList(FOLLOWING_TIMELINE_LIST_TAG, (-130).dp)
+            onNodeWithTag(SHELL_NAV_CHAT_TAG).performSemanticsAction(SemanticsActions.OnClick)
+            awaitTag(CONVERSATION_LIST_TAG)
+            onNodeWithTag(SHELL_NAV_CHAT_TAG).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun theBarsReturn_whenTheFeedShowsNoList() {
+        installLongLists()
+        runComposeUiTest {
+            openShell()
+            openFeed(TAB_GLOBAL, GLOBAL_TIMELINE_LIST_TAG)
+            // A refresh that fails while the viewer reads on: the error takes the list's place.
+            val answer = CompletableDeferred<Unit>()
+            globalFake.firstPageGate = answer
+            globalFake.outcome = GlobalTimelineOutcome.NetworkError
+            onNodeWithTag(GLOBAL_TIMELINE_LIST_TAG).performTouchInput { swipeDown() }
+            waitUntil(timeoutMillis = 5_000) { globalFake.loadInvocationCount == 2 }
+            dragList(GLOBAL_TIMELINE_LIST_TAG, (-130).dp)
+            assertBarsHidden()
+            answer.complete(Unit)
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("GLOBAL_", substring = true).fetchSemanticsNodes().isEmpty() }
+            waitForIdle()
+            assertBarsShown()
+        }
+    }
+
+    @Test
+    @Config(sdk = [33], qualifiers = "w360dp-h891dp")
+    fun aShortFeed_keepsTheBars() {
+        installKoin()
+        runComposeUiTest {
+            openShell()
+            dragList(NEARBY_TIMELINE_LIST_TAG, (-130).dp)
+            assertBarsShown()
+        }
+    }
+
+    @Test
+    fun aScreenReader_keepsTheBars() {
+        installLongLists()
+        val accessibility = RuntimeEnvironment.getApplication().getSystemService(AccessibilityManager::class.java)
+        shadowOf(accessibility).setTouchExplorationEnabled(true)
+        runComposeUiTest {
+            openShell()
+            dragList(NEARBY_TIMELINE_LIST_TAG, (-130).dp)
+            assertBarsShown()
+        }
+    }
+
+    @Test
+    fun theOtherSections_keepTheirBar() {
+        for ((navTag, listTag) in sectionLists) {
+            installLongLists()
+            runComposeUiTest {
+                openShell()
+                openSection(navTag, listTag)
+                dragList(listTag, (-130).dp)
+                onNodeWithTag(navTag).assertIsDisplayed()
+            }
+        }
+    }
+
+    // #753: with hidden bars too, a sideways movement opens nothing and an arc still scrolls.
+    @Test
+    fun withHiddenBars_aSidewaysSwipeOpensNothing_andASlantedOneScrolls() {
+        installLongLists()
+        val opened = mutableListOf<String>()
+        runComposeUiTest {
+            setContent {
+                KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}, onOpenPost = { opened += it.postId }) } }
+            }
+            awaitTag(NEARBY_TIMELINE_LIST_TAG)
+            dragList(NEARBY_TIMELINE_LIST_TAG, (-130).dp)
+            assertBarsHidden()
+            onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).performTouchInput { swipe(center, center + Offset(80.dp.toPx(), 0f)) }
+            waitForIdle()
+            val before = placeOf(NEARBY_TIMELINE_LIST_TAG)
+            onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).performTouchInput {
+                down(center)
+                val slop = viewConfiguration.touchSlop
+                moveBy(Offset(-0.8f * slop, -1.2f * slop))
+                repeat(5) { moveBy(Offset(-0.5f * slop, -40.dp.toPx())) }
+                up()
+            }
+            waitForIdle()
+            assertNotEquals(before, placeOf(NEARBY_TIMELINE_LIST_TAG))
+            assertEquals(emptyList(), opened)
         }
     }
 
@@ -1772,7 +1930,7 @@ class AppShellScreenTest {
             waitUntil(timeoutMillis = 30_000) { recordedPaths.isNotEmpty() }
             val pathsAfterCompose = recordedPaths.toList()
 
-            onNodeWithText(SECTION_PROFILE).performClick()
+            onNodeWithTag(SHELL_NAV_PROFILE_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_FOLLOWERS_TAG).fetchSemanticsNodes().isNotEmpty() }
 
             assertEquals(
@@ -1794,7 +1952,7 @@ class AppShellScreenTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithContentDescription(APP_NAME).assertExists()
-            onNodeWithTag(SHELL_LOGO_LIGHT_TAG, useUnmergedTree = true).assertExists()
+            onNodeWithTag(TOP_BAR_LOGO_LIGHT_TAG, useUnmergedTree = true).assertExists()
         }
     }
 
@@ -1808,32 +1966,21 @@ class AppShellScreenTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithTag(SHELL_LOGO_DARK_TAG, useUnmergedTree = true).assertExists()
-            onNodeWithTag(SHELL_LOGO_LIGHT_TAG, useUnmergedTree = true).assertDoesNotExist()
+            onNodeWithTag(TOP_BAR_LOGO_DARK_TAG, useUnmergedTree = true).assertExists()
+            onNodeWithTag(TOP_BAR_LOGO_LIGHT_TAG, useUnmergedTree = true).assertDoesNotExist()
         }
     }
 
-    // mobile-home-tab-host § "Non-Home sections render no shell top app bar" — Notifikasi / Pesan / Profil keep
-    // their in-body headers; the logo app bar and its search action leave composition.
     @Test
-    fun nonHomeSections_renderNoShellTopAppBar() {
-        installKoin()
+    fun otherSections_renderNoLogoBar() {
+        installKoin(extra = module { single<SearchFlow> { FakeSearchFlow() } })
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithTag(SHELL_SEARCH_ACTION_TAG).assertExists()
-            onNodeWithText(SECTION_NOTIFICATIONS).performClick()
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(NOTIF_COPY, substring = true).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithContentDescription(APP_NAME).assertDoesNotExist()
-            onNodeWithTag(SHELL_SEARCH_ACTION_TAG).assertDoesNotExist()
-            onNodeWithTag(SHELL_NAV_CHAT_TAG).performClick()
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CONVERSATION_LIST_HEADER_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithContentDescription(APP_NAME).assertDoesNotExist()
-            onNodeWithTag(SHELL_SEARCH_ACTION_TAG).assertDoesNotExist()
-            onNodeWithText(SECTION_PROFILE).performClick()
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_FOLLOWERS_TAG).fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithContentDescription(APP_NAME).assertDoesNotExist()
-            onNodeWithTag(SHELL_SEARCH_ACTION_TAG).assertDoesNotExist()
+            openShell()
+            onNodeWithTag(SHELL_TOP_APP_BAR_TAG).assertExists()
+            otherSections.forEach { (navTag, bodyTag) ->
+                openSection(navTag, bodyTag)
+                onNodeWithTag(SHELL_TOP_APP_BAR_TAG).assertDoesNotExist()
+            }
         }
     }
 
@@ -1847,9 +1994,9 @@ class AppShellScreenTest {
             setContent { KoinContext { NearYouTheme { AppShellScreen(onOpenComposer = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(NEARBY_TIMELINE_LIST_TAG).fetchSemanticsNodes().isNotEmpty() }
             val logoBottom =
-                onNodeWithTag(SHELL_LOGO_LIGHT_TAG, useUnmergedTree = true)
+                onNodeWithTag(TOP_BAR_LOGO_LIGHT_TAG, useUnmergedTree = true)
                     .getUnclippedBoundsInRoot().bottom
-            val tabTop = onNodeWithText(TAB_SEKITAR).getUnclippedBoundsInRoot().top
+            val tabTop = onNodeWithText(TAB_SEKITAR, substring = true).getUnclippedBoundsInRoot().top
             assertTrue(
                 tabTop >= logoBottom,
                 "the feed tab row must sit below the shell app bar (tabTop=$tabTop, logoBottom=$logoBottom)",
