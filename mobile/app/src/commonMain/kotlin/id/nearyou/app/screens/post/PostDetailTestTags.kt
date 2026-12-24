@@ -10,9 +10,6 @@ const val POST_DETAIL_REPLY_FIELD_TAG: String = "postDetailReplyField"
 /** Test tag on the composer's send action (the "Balas" CTA). */
 const val POST_DETAIL_REPLY_SEND_TAG: String = "postDetailReplySend"
 
-/** Test tag on the pill that holds the reply field and the send action. */
-const val POST_DETAIL_REPLY_PILL_TAG: String = "postDetailReplyPill"
-
 /** Test tag on the back affordance (the top app bar's back arrow). */
 const val POST_DETAIL_BACK_TAG: String = "postDetailBack"
 

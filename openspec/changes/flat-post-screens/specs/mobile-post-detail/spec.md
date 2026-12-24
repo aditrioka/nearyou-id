@@ -298,6 +298,8 @@ The composer SHALL keep itself above the navigation bar and the IME, directly on
 
 **Empty-vs-over-limit is a CLIENT-side concern.** The pre-submit code-point projection disables the CTA, so the client never submits empty or >280 content. There is no server round-trip to distinguish "empty" from "too long", and the backend would not provide one (see below).
 
+While a reply is on its way, the field SHALL NOT take the focus, so nothing can be typed into it: the draft is cleared when the server has the reply, and text typed in between would be lost.
+
 Submitting SHALL call `POST /api/v1/posts/{post_id}/replies` with the body `{ "content": "<text>" }`, issued by `PostDetailViewModel` (cancel-safe per § "PostDetailViewModel owns all post-detail work with cancel-safe writes"). The request DTO declares `content: String` (non-null), **deliberately tightening** the shipped `ReplyCreateRequest(content: String? = null)`. The client always sends a non-null `content`; the wire's nullable+default is backend input-leniency, irrelevant to an outbound-only request DTO.
 
 The repository SHALL map results to a sealed `ReplyPostOutcome`:
@@ -335,6 +337,12 @@ Replies can only be written on post-detail, so this is the Free reply cap's sole
 
 - **WHEN** the composer renders empty, and again with a text of five lines
 - **THEN** the send button lies within the pill's bounds in both AND the pill is 48 dp high in the first and higher in the second
+
+#### Scenario: Nothing can be typed while a reply is being sent
+
+- **GIVEN** a draft "halo" in the focused field
+- **WHEN** the user sends it, taps the field before the server answers, and taps it again after the `201`
+- **THEN** the field is not focused after the first tap AND it is focused after the second
 
 #### Scenario: The Android activity resizes for the IME
 

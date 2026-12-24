@@ -1485,16 +1485,39 @@ class PostDetailScreenTest {
                 listOf("", "a\nb\nc\nd\ne").map { text ->
                     if (text.isNotEmpty()) onNodeWithTag(POST_DETAIL_REPLY_FIELD_TAG).performTextInput(text)
                     waitForIdle()
-                    val pill = onNodeWithTag(POST_DETAIL_REPLY_PILL_TAG).getUnclippedBoundsInRoot()
-                    for (tag in listOf(POST_DETAIL_REPLY_FIELD_TAG, POST_DETAIL_REPLY_SEND_TAG)) {
-                        val part = onNodeWithTag(tag).getUnclippedBoundsInRoot()
-                        assertTrue(part.left >= pill.left && part.right <= pill.right, "$tag $part lies within $pill")
-                        assertTrue(part.top >= pill.top && part.bottom <= pill.bottom, "$tag $part lies within $pill")
-                    }
+                    val pill = onNodeWithTag(POST_DETAIL_REPLY_FIELD_TAG).getUnclippedBoundsInRoot()
+                    val send = onNodeWithTag(POST_DETAIL_REPLY_SEND_TAG).getUnclippedBoundsInRoot()
+                    assertTrue(send.left >= pill.left && send.right <= pill.right, "$send lies within $pill")
+                    assertTrue(send.top >= pill.top && send.bottom <= pill.bottom, "$send lies within $pill")
                     (pill.bottom - pill.top).value
                 }
             assertEquals(48f, heights[0], 0.5f)
             assertTrue(heights[1] > 100f, "five lines: $heights")
+        }
+    }
+
+    // mobile-post-detail § "Nothing can be typed while a reply is being sent".
+    @Test
+    fun replyInFlight_theFieldCannotBeFocused_andWorksAgainAfterwards() {
+        val gate = CompletableDeferred<Unit>()
+        installKoin(FakePostDetailFlow(replyOutcome = ReplyPostOutcome.Success(fakeReply(content = "NEW_REPLY")), replyGate = gate))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { PostDetailScreen(route = route(), onBack = {}) } } }
+            val field = onNodeWithTag(POST_DETAIL_REPLY_FIELD_TAG)
+            field.performTextInput("halo")
+            field.assertIsFocused()
+            onNodeWithContentDescription(CTA_REPLY).performClick()
+            waitForIdle()
+            field.assertIsNotFocused()
+            field.performClick()
+            waitForIdle()
+            field.assertIsNotFocused()
+            gate.complete(Unit)
+            waitForIdle()
+            onNodeWithText("NEW_REPLY").assertExists()
+            field.performClick()
+            waitForIdle()
+            field.assertIsFocused()
         }
     }
 

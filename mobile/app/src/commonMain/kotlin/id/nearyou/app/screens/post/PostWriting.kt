@@ -32,7 +32,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,13 +61,12 @@ internal fun PlainTextField(
     onValueChange: (String) -> Unit,
     placeholder: String,
     modifier: Modifier = Modifier,
-    textStyle: TextStyle = MaterialTheme.typography.writingText,
     enabled: Boolean = true,
     minLines: Int = 1,
-    maxLines: Int = Int.MAX_VALUE,
     // Part of the field, so a tap on it sets the cursor.
     contentPadding: PaddingValues = PaddingValues(),
 ) {
+    val textStyle = MaterialTheme.typography.writingText
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -76,7 +74,6 @@ internal fun PlainTextField(
         enabled = enabled,
         textStyle = textStyle.copy(color = MaterialTheme.colorScheme.onSurface),
         minLines = minLines,
-        maxLines = maxLines,
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         decorationBox = { field ->
             Box(modifier = Modifier.padding(contentPadding)) {

@@ -1,13 +1,12 @@
 package id.nearyou.app.screens.post
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -16,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.dp
 import id.nearyou.app.data.profile.SelfIdentity
 import id.nearyou.app.ui.components.LetterAvatar
+import id.nearyou.app.ui.components.PillTextField
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_reply
 import id.nearyou.resources.generated.resources.ic_send_filled
@@ -31,7 +32,6 @@ import id.nearyou.resources.generated.resources.post_detail_reply_counter
 import id.nearyou.resources.generated.resources.post_detail_reply_placeholder
 import id.nearyou.resources.generated.resources.signin_error_network
 import id.nearyou.resources.theme.rowSmall
-import id.nearyou.resources.theme.rowText
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -85,37 +85,34 @@ internal fun ReplyComposer(
                             .clearAndSetSemantics { testTag = POST_DETAIL_COMPOSER_AVATAR_TAG },
                 )
             }
-            Row(
+            PillTextField(
+                value = content,
+                onValueChange = onContentChange,
+                placeholder = stringResource(Res.string.post_detail_reply_placeholder),
+                maxLines = 5,
+                leading = { Spacer(Modifier.width(14.dp)) },
+                trailing = {
+                    IconButton(
+                        onClick = onSubmit,
+                        enabled = composer.submitEnabled,
+                        colors = writingIconColors(),
+                        modifier = Modifier.align(Alignment.Bottom).size(48.dp).testTag(POST_DETAIL_REPLY_SEND_TAG),
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_send_filled),
+                            contentDescription = stringResource(Res.string.cta_reply),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                },
                 modifier =
                     Modifier
                         .weight(1f)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(24.dp))
-                        .testTag(POST_DETAIL_REPLY_PILL_TAG),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                PlainTextField(
-                    value = content,
-                    onValueChange = onContentChange,
-                    placeholder = stringResource(Res.string.post_detail_reply_placeholder),
-                    textStyle = MaterialTheme.typography.rowText,
-                    enabled = !inFlight,
-                    maxLines = 5,
-                    contentPadding = PaddingValues(start = 14.dp, top = 14.dp, bottom = 14.dp),
-                    modifier = Modifier.weight(1f).focusRequester(focusRequester).testTag(POST_DETAIL_REPLY_FIELD_TAG),
-                )
-                IconButton(
-                    onClick = onSubmit,
-                    enabled = composer.submitEnabled,
-                    colors = writingIconColors(),
-                    modifier = Modifier.size(48.dp).testTag(POST_DETAIL_REPLY_SEND_TAG),
-                ) {
-                    Icon(
-                        painter = painterResource(Res.drawable.ic_send_filled),
-                        contentDescription = stringResource(Res.string.cta_reply),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
+                        // No typing while a reply is on its way: the field is emptied when the server has it.
+                        .focusProperties { canFocus = !inFlight }
+                        .focusRequester(focusRequester)
+                        .testTag(POST_DETAIL_REPLY_FIELD_TAG),
+            )
         }
     }
 }

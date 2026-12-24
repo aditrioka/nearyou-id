@@ -33,9 +33,9 @@ The card's action (glyph, number, 48 dp target, spoken label with the count) bec
 
 The order is the card's: reply, like, share. The reply part is not a button, as before.
 
-### D4: One text field for three screens
+### D4: Two text fields: a pill for replies, a plain one for writing
 
-A Material `TextField` has a fixed inner padding and a minimum height of 56 dp, which fits none of the three mockup fields. `PlainTextField` is `BasicTextField` with the theme's colors and a placeholder, about 30 lines, used by the reply field, the composer and the editor. The placeholder is part of the field's node, so a screen reader hears it as before.
+A Material `TextField` has a fixed inner padding and a minimum height of 56 dp, which fits none of the three mockup fields. The reply field is `PillTextField`, the pill that search, chat and replies share; its commit is cherry-picked unchanged from `flat-chat-and-notifications`, and the send icon stands in its trailing slot. It has no `enabled` parameter, so the reply field gives up its focus while a reply is being sent. `PlainTextField` is `BasicTextField` with the theme's colors and a placeholder, for the composer and the editor, which have no pill. In both, the placeholder is part of the field's node, so a screen reader hears it as before.
 
 ### D5: The bar above the keyboard
 
@@ -61,7 +61,7 @@ It was a full-screen surface drawn over the post, without back handling: system 
 
 ## Standards conformance
 
-- Reuse first (`docs/11` § 2.1): bar, sheet, states, avatar, name line and action come from `ui/components`. New are only `PlainTextField`, the bar button and the counter, all shared by at least two screens of this change.
+- Reuse first (`docs/11` § 2.1): bar, sheet, states, avatar, name line and action come from `ui/components`. The reply pill is the shared `PillTextField`. New are only `PlainTextField`, the bar button and the counter, all shared by at least two screens of this change.
 - State (§ 2.2): no new ViewModel and no new flow.
 - Tokens: two text styles, 17/24 for the post on its own page and 18/26 for writing.
 
