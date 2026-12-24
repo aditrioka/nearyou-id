@@ -28,7 +28,7 @@ Order within a section: the test first, seen failing, then the code. "Screen tes
 
 ## 6. Gates and verification
 
-- [ ] 6.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, the three mobile unit test variants.
-- [ ] 6.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
-- [ ] 6.3 Android emulator on a local backend with made-up users: before and after, light and dark, text at 100% and 200%, loading, empty and failed.
-- [ ] 6.4 One general review pass; `openspec validate --strict`; Purpose texts of the changed specs; archive with the TBD-Purpose grep empty.
+- [x] 6.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, the three mobile unit test variants.
+- [x] 6.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
+- [x] 6.3 Android emulator on a local backend with made-up users: before and after, light and dark, text at 100% and 200%, loading, empty and failed.
+- [x] 6.4 One general review pass; `openspec validate --strict`; Purpose texts of the changed specs; archive with the TBD-Purpose grep empty.
