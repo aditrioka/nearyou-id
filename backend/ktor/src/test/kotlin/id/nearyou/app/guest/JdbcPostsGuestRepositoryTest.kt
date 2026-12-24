@@ -232,7 +232,7 @@ class JdbcPostsGuestRepositoryTest : StringSpec({
         ids shouldNotContain post
     }
 
-    "the response body holds no author id, coordinate, distance, like state or photo" {
+    "the response body holds no author id, coordinate, distance, own-like state or photo" {
         val author = seedUser()
         val post = seedPost(author)
         execute("UPDATE posts SET image_id = 'img-guest' WHERE id = ?", post)

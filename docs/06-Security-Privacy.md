@@ -254,7 +254,7 @@ Block vs shadow ban: block = user-initiated, visible friction (user-facing "Peng
 
 > Schema + query rules + CI lint: `05-Implementation.md` (Block User Implementation).
 
-**Accepted limit: guests.** A block applies between two accounts. A blocked person who signs out reads the guest Global feed (`guest-global-feed`) with no account, so they can see the blocker's public posts there, with the Premium badge if the author has one. Only a private profile (Premium) hides posts from guests.
+**Accepted limit: guests.** A block applies between two accounts. A blocked person who signs out reads the guest Global feed (`guest-global-feed`) with no account, so they can see the blocker's public posts there, with the reply and like counts and the Premium badge if the author has one. Only a private profile (Premium) hides posts from guests.
 
 ---
 
@@ -268,13 +268,13 @@ Principle: **all actions succeed from the banned user's perspective, invisible t
 
 ### Known Leak Surfaces (Accepted Risk, Documented)
 
-Shadow ban is not 100% invisible across multiple devices:
+Shadow ban is not 100% invisible:
 
 | Surface | Leak mechanism | Mitigation |
 |---------|----------------|------------|
-| Like counter cross-device | Device A shows +1, Device B shows real count | Client caches like state per-user-per-post TTL 5 min. Stale-consistent 5 min is acceptable. |
+| Like counter | The banned user's own like shows as liked (`liked_by_viewer`), but the public number leaves it out. One feed response shows both (`like_count`), so no second device is needed | Accepted, no mitigation. A number that included that like would differ from what everyone else sees. |
 | Reply visible on device A, missing on device B | Thread fetch on device B returns the canonical list | Client optimistic reply injection, no re-fetch for 30 min. Force refresh then reply "disappears". |
-| Follow count on own profile | Device A shows followed=true, device B fresh followed=false | Same 5-minute client cache per follow relationship. |
+| Follow count on own profile | Device A shows followed=true, device B fresh followed=false | Accepted, no mitigation. |
 | Guest Global feed (`guest-global-feed`) | The signed-in feeds show an author their own shadow-banned or auto-hidden post; the guest feed does not, so a new post missing from the first 10 is a hint that needs no second account | Accepted. Showing the post to guests would defeat the moderation. |
 | Chat "delivered" status | Other party not replying = suspicious | Accepted. Banned user eventually realizes via social signals. Shadow ban = friction + time-buy for admin, not eternal deception. |
 

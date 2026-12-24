@@ -512,7 +512,7 @@ CREATE INDEX post_likes_user_idx ON post_likes(user_id, created_at DESC);
 CREATE INDEX post_likes_post_idx ON post_likes(post_id, created_at DESC);
 ```
 
-Like counter aggregation reads via `JOIN visible_users` to exclude shadow-banned contributors from the public counter.
+Like counter aggregation reads via `JOIN visible_users` to exclude shadow-banned contributors from the public counter, on `GET /likes/count` and on every post read (§ Public like count).
 
 Rate limit: Free 10/day + 500/hour burst, Premium unlimited + 500/hour burst (see Layer 2 table below).
 
@@ -900,6 +900,7 @@ SELECT p.id,
        p.created_at,
        (pl.user_id IS NOT NULL) AS liked_by_viewer,
        c.n AS reply_count,
+       (<visible likes of p>) AS like_count,   -- VISIBLE_LIKE_COUNT_SQL, § Public like count
        (SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id) AS edited_at   -- POST_EDITED_AT_SQL
   FROM (
       (   -- visible arm: everyone else's posts — V20 view + bidirectional block exclusion
@@ -979,6 +980,7 @@ SELECT p.id,
        p.created_at,
        (pl.user_id IS NOT NULL) AS liked_by_viewer,
        c.n AS reply_count,
+       (<visible likes of p>) AS like_count,   -- VISIBLE_LIKE_COUNT_SQL, § Public like count
        (SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id) AS edited_at   -- POST_EDITED_AT_SQL
   FROM visible_posts p          -- auto-hide + soft-delete + author shadow-ban via the V28 view
   JOIN users u ON u.id = p.author_id   -- raw users: a tombstoned author renders 'Akun Dihapus'; shadow-ban-safe (visible_posts already excluded shadow-banned authors; account-deletion-tombstone)
@@ -1011,6 +1013,7 @@ SELECT p.id,
        p.created_at,
        (pl.user_id IS NOT NULL) AS liked_by_viewer,
        c.n AS reply_count,
+       (<visible likes of p>) AS like_count,   -- VISIBLE_LIKE_COUNT_SQL, § Public like count
        (SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id) AS edited_at   -- POST_EDITED_AT_SQL
   FROM (
       (   -- visible arm: everyone else's posts — V20 view + bidirectional block exclusion
@@ -1061,6 +1064,8 @@ SELECT p.id,
 
 **Author Premium badge** (`content-author-premium-badge`). Every query above, the profile lists below, the search query, the reply list and insert and the `single-post-read` read project `author_is_premium` from ONE shared fragment, `premiumBadgeSql(alias)` in `infra/supabase/.../PremiumBadgeSql.kt`: `(u.subscription_status = 'premium_active' AND u.deleted_at IS NULL)`. This is the profile's badge rule, not the access rule: a payment retry (`premium_billing_retry`) keeps Premium features but shows no badge anywhere. The alias is always the row that supplies the author's name. In the reply list that is raw `users`, because a shadow-banned viewer has no `visible_users` row and would lose the badge on their own replies, which gives the ban away. The wire key is `authorIsPremium` (`author_is_premium` on replies and search) and is always sent, `false` included.
 
+**Public like count** (`feed-like-count`). Every query above, the profile lists below, the guest feed and the `single-post-read` read project `like_count` from ONE shared constant, `VISIBLE_LIKE_COUNT_SQL` in `infra/supabase/.../PostsTimelineRepository.kt`: `SELECT COUNT(*) FROM post_likes pl JOIN visible_users vu ON vu.id = pl.user_id WHERE pl.post_id =` followed by the post. `GET /likes/count` runs the same constant, so a feed and the endpoint cannot disagree. Likes by shadow-banned and deleted accounts do not count, and the reader's blocks deliberately do not matter: a number that changed per reader would show who blocked whom. The subquery sits in the outer select, so it runs once per returned row, after the page is cut. It is counted at read time; there is no stored counter to keep in step. The cost grows with the likes on the page, so a stored counter is the next step if posts with thousands of likes become normal. The wire key is `like_count` and is always sent, `0` included. Search results and the chat's shared-post copy do not carry it.
+
 **Profile post lists** (`profile-post-tabs`) — mirror `infra/supabase/src/main/kotlin/id/nearyou/app/infra/repo/JdbcProfilePostsRepository.kt`; update both when changing the canonical shape. Keyset `(created_at DESC, id DESC)` (liked list: `(liked_at DESC, id DESC)`), 30 per page (the repository reads 31 to detect `nextCursor`), no coordinates selected. Read-only and **not rate-limited** (operator decision 2026-12-06), so they do not count against the timeline-read budget. No new index: the author list and the header count ride `posts_author_idx` (V20); the liked list rides `post_likes_user_idx (user_id, created_at DESC)` (V7).
 
 `GET /api/v1/users/{user_id}/posts` — another user's posts. The route first resolves access over `visible_users`: unknown / shadow-banned / soft-deleted / blocked in either direction → the constant 404 `user_not_found` body (byte-identical to the profile read); effectively private and not followed → 403 `profile_private`. Then:
@@ -1072,6 +1077,7 @@ SELECT p.id, p.author_id, u.username AS author_username, u.display_name AS autho
        (pl.user_id IS NOT NULL) AS liked_by_viewer,
        (SELECT COUNT(*) FROM post_replies pr JOIN visible_users vu ON vu.id = pr.author_id
          WHERE pr.post_id = p.id AND pr.deleted_at IS NULL) AS reply_count,
+       (<visible likes of p>) AS like_count,   -- VISIBLE_LIKE_COUNT_SQL, § Public like count
        (SELECT MAX(pe.edited_at) FROM post_edits pe WHERE pe.post_id = p.id) AS edited_at   -- POST_EDITED_AT_SQL
   FROM visible_posts p
   JOIN visible_users u ON u.id = p.author_id
@@ -1092,6 +1098,7 @@ When `:target_id = :viewer_id` the route takes the **own-content path** instead 
 
 ```sql
 SELECT p.*, TRUE AS liked_by_viewer, (/* Global reply counter */) AS reply_count,
+       (<visible likes of p>) AS like_count,   -- VISIBLE_LIKE_COUNT_SQL, § Public like count
        (/* POST_EDITED_AT_SQL */) AS edited_at
   FROM (
       (SELECT p.id, p.author_id, u.username AS author_username, u.display_name AS author_display_name,
@@ -1127,7 +1134,7 @@ SELECT p.*, TRUE AS liked_by_viewer, (/* Global reply counter */) AS reply_count
 
 The profile read's header fields read the same sets: `postCount` = `COUNT(*)` over `visible_posts` for the target (own: raw non-deleted posts); `locationCity` = `NULLIF(city_name, '')` of the newest row in that set, NULL when the target is effectively private and not followed; `joinedAt` = `users.created_at`.
 
-`p.city_name` is populated at INSERT by the `posts_set_city_tg` BEFORE INSERT trigger (V11) running the 4-step fallback ladder against the `admin_regions` polygon set (V12). NULL `city_name` (legacy V4 row or polygon-coverage gap) serializes as `""`. Guests read a separate route, `GET /api/v1/guest/timeline/global` (`guest-global-feed`): the 10 newest posts, no cursor, no `user_blocks` subqueries (no viewer identity), authors from `visible_users` (so deleted accounts are absent), effectively private authors excluded, and a DTO without author id, coordinates or like state. It does carry `authorIsPremium` (§ Author Premium badge, same fragment). The page is the same for every guest and is served from a 5-second in-process copy.
+`p.city_name` is populated at INSERT by the `posts_set_city_tg` BEFORE INSERT trigger (V11) running the 4-step fallback ladder against the `admin_regions` polygon set (V12). NULL `city_name` (legacy V4 row or polygon-coverage gap) serializes as `""`. Guests read a separate route, `GET /api/v1/guest/timeline/global` (`guest-global-feed`): the 10 newest posts, no cursor, no `user_blocks` subqueries (no viewer identity), authors from `visible_users` (so deleted accounts are absent), effectively private authors excluded, and a DTO without author id, coordinates or anyone's like state. It does carry `authorIsPremium` (§ Author Premium badge, same fragment) and `like_count` (§ Public like count, same constant). The page is the same for every guest and is served from a 5-second in-process copy.
 
 ### V11 + V12 Migration History
 
@@ -1787,7 +1794,7 @@ WHERE u.deleted_at IS NULL
 **Own-content exception**: a banned user sees their own content normally. The exception is carried at the consuming layer (the views stay viewer-agnostic — views take no parameters):
 
 - **Repository own-content paths** that bypass the views with `WHERE author_id = current_user_id OR viewer_id = current_user_id` (e.g., the profile self read).
-- **Viewer-aware feed/engagement self arms** (`shadow-ban-feed-self-visibility`): the Nearby + Global timeline queries and the like/reply `resolveVisiblePost` literals carry a `UNION ALL` own-content arm over raw `posts` scoped to `author_id = :viewer AND deleted_at IS NULL`, and the reply-list query's `visible_users` join carries the author bypass `(vu.id IS NOT NULL OR pr.author_id = :viewer)` — so a shadow-banned author still sees and engages with their own posts while every other viewer sees nothing. Following deliberately has NO self arm (self-follow is impossible; own posts never appear there for anyone). Deliberately NOT self-visible: own soft-deleted posts (`deleted_at IS NULL` stays), the viewer-independent public counters (`reply_count`, `likes/count` — both keep their `visible_users` filter for everyone including the author), and search (`premium-search` pins the exclusion: discovery surface, not a self-archive). The username typeahead goes further and never returns the viewer's own row for anyone, so typing your own handle cannot reveal a ban.
+- **Viewer-aware feed/engagement self arms** (`shadow-ban-feed-self-visibility`): the Nearby + Global timeline queries and the like/reply `resolveVisiblePost` literals carry a `UNION ALL` own-content arm over raw `posts` scoped to `author_id = :viewer AND deleted_at IS NULL`, and the reply-list query's `visible_users` join carries the author bypass `(vu.id IS NOT NULL OR pr.author_id = :viewer)` — so a shadow-banned author still sees and engages with their own posts while every other viewer sees nothing. Following deliberately has NO self arm (self-follow is impossible; own posts never appear there for anyone). Deliberately NOT self-visible: own soft-deleted posts (`deleted_at IS NULL` stays), the viewer-independent public counters (`reply_count`, `like_count`, `likes/count` — all keep their `visible_users` filter for everyone including the author), and search (`premium-search` pins the exclusion: discovery surface, not a self-archive). The username typeahead goes further and never returns the viewer's own row for anyone, so typing your own handle cannot reveal a ban.
 
 `RawFromPostsRule` Detekt rule detects raw `FROM posts` / `FROM users` / `FROM post_replies` in business queries (allowed only in the Repository own-content path + admin module).
 

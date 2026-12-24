@@ -41,6 +41,8 @@ data class NearbyPostDto(
     val createdAt: String,
     @SerialName("liked_by_viewer") val likedByViewer: Boolean,
     @SerialName("reply_count") val replyCount: Int,
+    // feed-like-count: the public like count, the number GET /likes/count returns. No default, so `0` is sent too.
+    @SerialName("like_count") val likeCount: Long,
     // image-attached-posts: public Cloudflare delivery URL of the attached image, or null/omitted
     // (explicitNulls=false) for a text-only post. Bare camelCase wire (same convention as the other
     // bare fields); coordinate-independent (no PII). Built server-side via the shared builder.
@@ -73,6 +75,8 @@ data class FollowingPostDto(
     val createdAt: String,
     @SerialName("liked_by_viewer") val likedByViewer: Boolean,
     @SerialName("reply_count") val replyCount: Int,
+    // feed-like-count: the public like count, the number GET /likes/count returns. No default, so `0` is sent too.
+    @SerialName("like_count") val likeCount: Long,
     // image-attached-posts: public Cloudflare delivery URL of the attached image, or null/omitted
     // (explicitNulls=false) for a text-only post. Bare camelCase wire (same convention as the other
     // bare fields); coordinate-independent (no PII). Built server-side via the shared builder.
@@ -105,6 +109,8 @@ data class GlobalPostDto(
     val createdAt: String,
     @SerialName("liked_by_viewer") val likedByViewer: Boolean,
     @SerialName("reply_count") val replyCount: Int,
+    // feed-like-count: the public like count, the number GET /likes/count returns. No default, so `0` is sent too.
+    @SerialName("like_count") val likeCount: Long,
     // image-attached-posts: public Cloudflare delivery URL of the attached image, or null/omitted
     // (explicitNulls=false) for a text-only post. Bare camelCase wire (same convention as the other
     // bare fields); coordinate-independent (no PII). Built server-side via the shared builder.
@@ -128,6 +134,7 @@ internal fun TimelineRow.toGlobalPostDto(imageUrls: ImageDeliveryUrls): GlobalPo
         createdAt = createdAt.toString(),
         likedByViewer = likedByViewer,
         replyCount = replyCount,
+        likeCount = likeCount,
         imageUrl = imageUrls.forImage(imageId),
         editedAt = editedAt?.toString(),
     )
@@ -196,6 +203,7 @@ fun Application.followingTimelineRoutes(
                                             createdAt = it.createdAt.toString(),
                                             likedByViewer = it.likedByViewer,
                                             replyCount = it.replyCount,
+                                            likeCount = it.likeCount,
                                             imageUrl = imageUrls.forImage(it.imageId),
                                             editedAt = it.editedAt?.toString(),
                                         )
@@ -341,6 +349,7 @@ fun Application.timelineRoutes(
                                             createdAt = it.createdAt.toString(),
                                             likedByViewer = it.likedByViewer,
                                             replyCount = it.replyCount,
+                                            likeCount = it.likeCount,
                                             imageUrl = imageUrls.forImage(it.imageId),
                                             editedAt = it.editedAt?.toString(),
                                         )

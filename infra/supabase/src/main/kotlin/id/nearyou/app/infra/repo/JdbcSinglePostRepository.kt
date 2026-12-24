@@ -44,6 +44,8 @@ class JdbcSinglePostRepository(
         //    RESOLVED p.id so an invisible/blocked post yields no edit-existence signal; post_edits is in
         //    neither lint rule's pattern, and the four block tokens stay co-located in this literal
         //    (BlockExclusionJoinRule integrity).
+        //  - `like_count` via the shared VISIBLE_LIKE_COUNT_SQL constant (feed-like-count): the number
+        //    GET /likes/count returns, on the RESOLVED p.id, so a post that does not resolve yields none.
         //  - No display_location / coordinates projected at all (the #202 coordinate discipline).
         //  - p.author_id backs the per-viewer is_author flag AND (mobile-block-from-content D1) the
         //    row's authorUserId — timeline-wire parity, never rendered client-side, block-action-only.
@@ -65,6 +67,7 @@ class JdbcSinglePostRepository(
                    p.created_at,
                    (pl.user_id IS NOT NULL) AS liked_by_viewer,
                    c.n AS reply_count,
+                   ($VISIBLE_LIKE_COUNT_SQL p.id) AS like_count,
                    $POST_EDITED_AT_SQL AS edited_at,
                    (f.follower_id IS NOT NULL) AS followed_by_viewer,
                    p.author_deleted
@@ -135,6 +138,7 @@ class JdbcSinglePostRepository(
                             createdAt = rs.getTimestamp("created_at").toInstant(),
                             likedByViewer = rs.getBoolean("liked_by_viewer"),
                             replyCount = rs.getInt("reply_count"),
+                            likeCount = rs.getLong("like_count"),
                             editedAt = rs.getTimestamp("edited_at")?.toInstant(),
                             followedByViewer = rs.getBoolean("followed_by_viewer"),
                             authorDeleted = rs.getBoolean("author_deleted"),

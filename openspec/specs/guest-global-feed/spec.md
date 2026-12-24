@@ -142,9 +142,9 @@ The page is identical for every guest. The backend SHALL serve it from an in-pro
 
 The feed query SHALL read `FROM visible_posts` joined to `visible_users` on the author, and SHALL exclude every author whose profile is effectively private per the canonical `effectivePrivateSql` fragment, including the 72-hour grace window. It MUST NOT read raw `posts` or raw `users`, and MUST NOT read `actual_location`.
 
-There is no viewer, so the query SHALL NOT join `user_blocks` or `post_likes`. The SQL-holding declaration SHALL carry `@AllowMissingBlockJoin` with that reason. `BlockExclusionJoinRule` itself MUST NOT be changed.
+There is no viewer, so the query SHALL NOT read `user_blocks`, and SHALL read `post_likes` only to count a post's likes. The SQL-holding declaration SHALL carry `@AllowMissingBlockJoin` with that reason. `BlockExclusionJoinRule` itself MUST NOT be changed.
 
-The reply count SHALL use the same expression as the signed-in feed: replies by shadow-banned or deleted repliers and deleted replies do not count.
+The reply count SHALL use the same expression as the signed-in feed: replies by shadow-banned or deleted repliers and deleted replies do not count. The like count SHALL be the signed-in one too (`post-likes` § "Post reads carry the public like count").
 
 #### Scenario: Shadow-banned author
 
@@ -194,6 +194,12 @@ The reply count SHALL use the same expression as the signed-in feed: replies by 
 - **WHEN** a guest reads the feed
 - **THEN** its `reply_count` is 1
 
+#### Scenario: Like count skips hidden likers
+
+- **GIVEN** a post liked by one visible user, one shadow-banned user and one deleted user
+- **WHEN** a guest reads the feed
+- **THEN** its `like_count` is 1
+
 ### Requirement: Guest post wire shape carries no author id or coordinates
 
 Each post SHALL be serialized from a dedicated guest DTO with exactly these keys:
@@ -207,16 +213,17 @@ Each post SHALL be serialized from a dedicated guest DTO with exactly these keys
 | `city_name` | City name, `""` when unknown |
 | `createdAt` | ISO-8601 |
 | `reply_count` | Integer |
+| `like_count` | Integer, always present: the public like count, per `post-likes` § "Post reads carry the public like count" |
 | `editedAt` | ISO-8601; omitted when never edited |
 
-The response MUST NOT contain the author's user id, latitude, longitude, any distance, any like state, or any sign that the post has a photo. Every post has text, so a post with a photo is served as its text. The names and casing of shared keys SHALL match the signed-in `GlobalPostDto`.
+The response MUST NOT contain the author's user id, latitude, longitude, any distance, any person's like state, or any sign that the post has a photo. Every post has text, so a post with a photo is served as its text. The names and casing of shared keys SHALL match the signed-in `GlobalPostDto`.
 
 The response body SHALL be `{ "posts": [...] }`, plus `"upsell": { "hard": true }` only at the hourly cap.
 
 #### Scenario: Exact key set
 
 - **WHEN** a guest reads a feed that holds a text-only, never-edited post
-- **THEN** that post object has exactly the keys `id`, `authorUsername`, `authorDisplayName`, `authorIsPremium`, `content`, `city_name`, `createdAt`, `reply_count`
+- **THEN** that post object has exactly the keys `id`, `authorUsername`, `authorDisplayName`, `authorIsPremium`, `content`, `city_name`, `createdAt`, `reply_count`, `like_count`
 
 #### Scenario: Optional keys appear when set
 

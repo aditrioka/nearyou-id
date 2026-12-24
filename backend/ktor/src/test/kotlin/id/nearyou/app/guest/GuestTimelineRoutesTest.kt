@@ -82,10 +82,21 @@ class GuestTimelineRoutesTest : StringSpec({
             body.keys shouldBe setOf("posts")
             val post = body["posts"]!!.jsonArray.single().jsonObject
             post.keys shouldBe
-                setOf("id", "authorUsername", "authorDisplayName", "authorIsPremium", "content", "city_name", "createdAt", "reply_count")
+                setOf(
+                    "id",
+                    "authorUsername",
+                    "authorDisplayName",
+                    "authorIsPremium",
+                    "content",
+                    "city_name",
+                    "createdAt",
+                    "reply_count",
+                    "like_count",
+                )
             post["city_name"].toString() shouldBe "\"\""
             post["createdAt"].toString() shouldBe "\"2026-12-15T03:00:00Z\""
             post["reply_count"].toString() shouldBe "2"
+            post["like_count"].toString() shouldBe "0"
         }
     }
 
