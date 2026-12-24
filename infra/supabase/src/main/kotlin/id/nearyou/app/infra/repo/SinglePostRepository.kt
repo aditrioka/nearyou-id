@@ -34,6 +34,8 @@ data class SinglePostRow(
     val createdAt: Instant,
     val likedByViewer: Boolean,
     val replyCount: Int,
+    // The public like count, via [VISIBLE_LIKE_COUNT_SQL]; no default, so the mapper cannot forget it.
+    val likeCount: Long,
     // True iff the calling viewer authored this post (computed from author_id, which is NEVER projected as
     // a UUID) — gates the mobile-post-editing edit affordance. Defaulted for non-DB construction.
     val isAuthor: Boolean = false,

@@ -194,7 +194,8 @@ A successful response SHALL be HTTP 200 with body:
       "city_name": "<string>",
       "createdAt": "<ISO-8601 UTC>",
       "liked_by_viewer": <boolean>,
-      "reply_count": <integer>
+      "reply_count": <integer>,
+      "like_count": <integer>
     }
   ],
   "nextCursor": "<string or null>"
@@ -206,6 +207,8 @@ The shape is identical to Nearby **minus** `distanceM`. The only location field 
 The `city_name` field MUST be a JSON string and MUST be present on EVERY post in the response (never omitted). It MUST equal `posts.city_name` as populated by the `posts_set_city_tg` trigger (see `region-polygons` capability). If the underlying DB value is NULL (legacy pre-trigger post or polygon-coverage gap), the field MUST serialize as the empty string `""`, never as JSON `null` and never omitted.
 
 The `liked_by_viewer` and `reply_count` fields MUST behave exactly as in the Nearby and Following specs: `liked_by_viewer` is derived from the V7 LEFT JOIN, `reply_count` from the V8 LEFT JOIN LATERAL, both always present and never null.
+
+The `like_count` field (added by `feed-like-count`) MUST be a JSON integer ≥ 0 and MUST be present on EVERY post in the response (never omitted, never null), per `post-likes` § "Post reads carry the public like count".
 
 The `authorUsername` and `authorDisplayName` fields (added by `mobile-timeline-card-redesign`) MUST be JSON strings present on EVERY post in the response (never omitted, never null — the V2 columns are NOT NULL). Their wire names are declared EXPLICITLY as bare camelCase `authorUsername` / `authorDisplayName` (no `@SerialName`), following the shipped identity-field precedent (`authorUserId`; `username`/`displayName` in `UserProfileRoutes.kt`) — NOT snake_case. They MUST equal the post author's `users.username` / `users.display_name` values as projected by the canonical query's per-arm author-identity join (raw `users` on both arms: the visible arm so that a deleted account's post renders as "Akun Dihapus", the self arm because a shadow-banned author has no `visible_users` row).
 
@@ -244,6 +247,10 @@ The `authorUsername` and `authorDisplayName` fields (added by `mobile-timeline-c
 #### Scenario: Identity fields populated on a shadow-banned author's own rows
 - **WHEN** shadow-banned caller A's own post appears in A's Global response
 - **THEN** `authorUsername` / `authorDisplayName` carry A's `users` row values (non-null strings — sourced via the self arm's raw `users` join, since A has no `visible_users` row)
+
+#### Scenario: like_count present on every post
+- **WHEN** the response contains any number of posts, one of them with no likes
+- **THEN** every post object contains the key `like_count` with a JSON integer value, `0` for the post with no likes, AND no post object contains a `likeCount` key
 
 ### Requirement: Integration test coverage
 

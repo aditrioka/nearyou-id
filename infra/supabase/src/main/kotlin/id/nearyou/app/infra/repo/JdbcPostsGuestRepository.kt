@@ -15,6 +15,7 @@ data class GuestPostRow(
     val cityName: String?,
     val createdAt: Instant,
     val replyCount: Int,
+    val likeCount: Long,
     val editedAt: Instant?,
 )
 
@@ -28,8 +29,8 @@ class JdbcPostsGuestRepository(
 ) : PostsGuestRepository {
     /**
      * Reads only the moderation-safe views, so shadow-banned and deleted authors and hidden posts never
-     * appear. Effective-private authors are left out too: a guest follows nobody. The reply count is the
-     * same expression as the signed-in feed (`JdbcPostsGlobalRepository`).
+     * appear. Effective-private authors are left out too: a guest follows nobody. The reply and
+     * like counts are the same expressions as the signed-in feed (`JdbcPostsGlobalRepository`).
      */
     @AllowMissingBlockJoin("guest feed: the caller is anonymous, so there is no viewer whose blocks could apply")
     override fun newest(limit: Int): List<GuestPostRow> {
@@ -43,6 +44,7 @@ class JdbcPostsGuestRepository(
                    p.city_name,
                    p.created_at,
                    c.n AS reply_count,
+                   ($VISIBLE_LIKE_COUNT_SQL p.id) AS like_count,
                    $POST_EDITED_AT_SQL AS edited_at
               FROM visible_posts p
               JOIN visible_users u ON u.id = p.author_id
@@ -73,6 +75,7 @@ class JdbcPostsGuestRepository(
                                     cityName = rs.getString("city_name"),
                                     createdAt = rs.getTimestamp("created_at").toInstant(),
                                     replyCount = rs.getInt("reply_count"),
+                                    likeCount = rs.getLong("like_count"),
                                     editedAt = rs.getTimestamp("edited_at")?.toInstant(),
                                 ),
                             )

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The single-post-read capability provides `GET /api/v1/posts/{post_id}` (Bearer JWT via `AUTH_PROVIDER_USER`) — the by-id single-post projection that lets a consumer with no feed card (notably notification deep-links into a post/reply) render a post header. It returns only non-PII display fields — `id`, the author display identity (`authorUsername`/`authorDisplayName`), `content`, `cityName`, `createdAt`, `likedByViewer`, `replyCount` — plus `authorUserId` at timeline-wire parity (never rendered). Like the timelines, it carries no coordinates. Reads are shadow-ban-safe, bidirectional-block-aware, and auto-hide-safe via the shipped `resolveVisiblePost` two-arm gate (`visible_posts` with bidirectional `user_blocks` exclusion, `UNION ALL` an own-content raw-`posts` self arm so a shadow-banned author still reads their own post), collapsing every unresolvable cause — unknown, soft-deleted, shadow-banned author, auto-hidden, blocked-in-either-direction — to one constant, direction-less `404 post_not_found`. It is read-only and adds no schema.
+The single-post-read capability provides `GET /api/v1/posts/{post_id}` (Bearer JWT via `AUTH_PROVIDER_USER`) — the by-id single-post projection that lets a consumer with no feed card (notably notification deep-links into a post/reply) render a post header. It returns the display fields of a post header (the exact list is in the requirements below), plus `authorUserId` at timeline-wire parity (never rendered). Like the timelines, it carries no coordinates. Reads are shadow-ban-safe, bidirectional-block-aware, and auto-hide-safe via the shipped `resolveVisiblePost` two-arm gate (`visible_posts` with bidirectional `user_blocks` exclusion, `UNION ALL` an own-content raw-`posts` self arm so a shadow-banned author still reads their own post), collapsing every unresolvable cause — unknown, soft-deleted, shadow-banned author, auto-hidden, blocked-in-either-direction — to one constant, direction-less `404 post_not_found`. It is read-only and adds no schema.
 ## Requirements
 ### Requirement: Other-viewer reads resolve through visible_posts and collapse hidden posts to 404
 
@@ -84,12 +84,12 @@ A non-UUID `{post_id}` path segment MUST produce `400` with an `invalid_request`
 
 ### Requirement: The wire shape matches the shipped timeline post DTO mixed-case convention
 
-The `SinglePostResponse` serialization MUST match the SHIPPED timeline post DTO casing in `backend/ktor/.../timeline/TimelineRoutes.kt` EXACTLY, which is mixed-case: `cityName` serializes as `@SerialName("city_name")`, `likedByViewer` as `@SerialName("liked_by_viewer")`, and `replyCount` as `@SerialName("reply_count")` (snake_case), while `id`, `authorUsername`, `authorDisplayName`, `authorIsPremium`, `content`, `createdAt`, `editedAt`, `isAuthor`, `followedByViewer`, and `distanceM` are bare camelCase. A negative-guard test MUST assert the all-camelCase form does not bind (the PR #128 casing-drift precedent), so the client DTO derived from this contract parses correctly.
+The `SinglePostResponse` serialization MUST match the SHIPPED timeline post DTO casing in `backend/ktor/.../timeline/TimelineRoutes.kt` EXACTLY, which is mixed-case: `cityName` serializes as `@SerialName("city_name")`, `likedByViewer` as `@SerialName("liked_by_viewer")`, `replyCount` as `@SerialName("reply_count")`, and `likeCount` as `@SerialName("like_count")` (snake_case), while `id`, `authorUsername`, `authorDisplayName`, `authorIsPremium`, `content`, `createdAt`, `editedAt`, `isAuthor`, `followedByViewer`, and `distanceM` are bare camelCase. A negative-guard test MUST assert the all-camelCase form does not bind (the PR #128 casing-drift precedent), so the client DTO derived from this contract parses correctly.
 
 #### Scenario: Response serializes with the mixed-case keys
 
 - **WHEN** a `SinglePostResponse` is serialized
-- **THEN** the JSON contains the snake_case keys `city_name`, `liked_by_viewer`, `reply_count` AND the bare camelCase keys `id`, `authorUsername`, `authorDisplayName`, `authorIsPremium`, `content`, `createdAt`, `isAuthor`, `followedByViewer` (except for a tombstoned author) (and `editedAt` when the post is edited) AND no snake_case `followed_by_viewer` key
+- **THEN** the JSON contains the snake_case keys `city_name`, `liked_by_viewer`, `reply_count`, `like_count` AND the bare camelCase keys `id`, `authorUsername`, `authorDisplayName`, `authorIsPremium`, `content`, `createdAt`, `isAuthor`, `followedByViewer` (except for a tombstoned author) (and `editedAt` when the post is edited) AND no snake_case `followed_by_viewer` key
 
 #### Scenario: camelCase cityName does not bind — negative guard
 
@@ -113,6 +113,7 @@ A Ktor route SHALL be registered at `GET /api/v1/posts/{post_id}` requiring Bear
 - `likedByViewer` — whether the calling viewer has liked this post
 - `followedByViewer` — `Boolean`, whether the calling viewer follows the post's author. It MUST be computed from the `follows` primary key (`follower_id = viewer AND followee_id = <resolved post's author_id>`, ≤1 row), on the RESOLVED post only, so a post that does not resolve for the viewer yields no follow signal. It is `false` on the viewer's own post (self-follow is CHECK-impossible). For a tombstoned author (`users.deleted_at` set: the post still surfaces, anonymized as "Akun Dihapus", per `account-deletion-tombstone`) the field MUST be omitted, because the account cannot be followed. It drives the `mobile-post-detail` header follow toggle; it introduces no PII and no coordinate.
 - `replyCount` — the post's reply count, computed identically to the timeline DTOs' `reply_count` (NOT viewer-block-filtered — the documented `post-likes` / `post-replies` counter tradeoff)
+- `likeCount` — the post's public like count, always present, per `post-likes` § "Post reads carry the public like count": the number `GET /api/v1/posts/{post_id}/likes/count` returns for the same post
 - `distanceM` — `Double?`, always `null` in v1 (no viewer-location context on a by-id read)
 - `imageUrl` — `String?`, the public delivery URL of an attached image (`image-attached-posts`), `null`/absent for a text-only post
 
@@ -121,7 +122,7 @@ The projection MUST NOT include any `latitude`/`longitude` (raw OR fuzzed) or an
 #### Scenario: Visible post returns the full projection
 
 - **WHEN** an authenticated viewer V calls `GET /api/v1/posts/{P}` for an existing, non-blocked, non-shadow-banned, non-auto-hidden post P authored by another user
-- **THEN** the response is `200` with a `SinglePostResponse` body carrying `id = P`, the author's `authorUsername` + `authorDisplayName` + `authorIsPremium`, `authorUserId`, `content`, `cityName`, `createdAt`, `likedByViewer`, and `replyCount`
+- **THEN** the response is `200` with a `SinglePostResponse` body carrying `id = P`, the author's `authorUsername` + `authorDisplayName` + `authorIsPremium`, `authorUserId`, `content`, `cityName`, `createdAt`, `likedByViewer`, `replyCount`, and `likeCount`
 
 #### Scenario: Response carries authorUserId at timeline-wire parity
 

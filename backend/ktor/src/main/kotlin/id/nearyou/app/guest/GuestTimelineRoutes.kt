@@ -19,7 +19,7 @@ import kotlinx.serialization.Serializable
 
 /**
  * A post as guests see it. Separate from `GlobalPostDto` on purpose: a field added there must not
- * reach guests. No author id, no coordinates, no like state, no photo. Shared keys keep that DTO's names.
+ * reach guests. No author id, no coordinates, nobody's like state, no photo. Shared keys keep that DTO's names.
  */
 @Serializable
 data class GuestPostDto(
@@ -32,6 +32,8 @@ data class GuestPostDto(
     @SerialName("city_name") val cityName: String,
     val createdAt: String,
     @SerialName("reply_count") val replyCount: Int,
+    // feed-like-count: the public like count, the number GET /likes/count returns. No default, so `0` is sent too.
+    @SerialName("like_count") val likeCount: Long,
     val editedAt: String? = null,
 )
 
@@ -77,5 +79,6 @@ private fun GuestPostRow.toDto() =
         cityName = cityName.orEmpty(),
         createdAt = createdAt.toString(),
         replyCount = replyCount,
+        likeCount = likeCount,
         editedAt = editedAt?.toString(),
     )
