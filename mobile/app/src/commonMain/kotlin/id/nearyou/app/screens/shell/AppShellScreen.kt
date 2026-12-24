@@ -1,6 +1,9 @@
 package id.nearyou.app.screens.shell
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
@@ -30,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -51,6 +55,7 @@ import id.nearyou.app.config.devicePlatform
 import id.nearyou.app.followlist.FollowListTab
 import id.nearyou.app.notifications.NotificationArrivalSignal
 import id.nearyou.app.notifications.NotificationsFlow
+import id.nearyou.app.push.FcmRegistrationOutcome
 import id.nearyou.app.push.FcmTokenRegistrar
 import id.nearyou.app.screens.chat.ConversationListScreen
 import id.nearyou.app.screens.chat.ConversationRow
@@ -211,14 +216,19 @@ fun AppShellScreen(
     // mobile-fcm-token-registration — the single session-active hook (design D4). The authenticated shell is
     // where every authenticated path converges (cold-start, sign-in, signup), so registering here fires once
     // per authenticated entry, never while unauthenticated (the shell is composed only behind the auth gate),
-    // and without coupling AuthRepository to push. Fire-and-forget on the shell's composition scope:
-    // registerCurrentToken() acquires+registers the current token (launched so it never blocks); the refresh
-    // collector then re-registers a rotated token for the shell's lifetime (cancelled on sign-out, when the
-    // shell leaves composition). registration NEVER delays navigation (the shell is already composed).
+    // and without coupling AuthRepository to push. Fire-and-forget on the shell's composition scope: the refresh
+    // collector re-registers a rotated token for the shell's lifetime (cancelled on sign-out, when the shell
+    // leaves composition). registration NEVER delays navigation (the shell is already composed).
     val fcmRegistrar = koinInject<FcmTokenRegistrar>()
-    LaunchedEffect(Unit) {
-        launch { fcmRegistrar.registerCurrentToken() }
-        fcmRegistrar.observeTokenRefreshes()
+    LaunchedEffect(Unit) { fcmRegistrar.observeTokenRefreshes() }
+    // Acquires + registers on the first resume, and again on a later one only while there was no token: iOS has none
+    // before the notification permission, which the user can give in Settings while the app is in the background.
+    val pushScope = rememberCoroutineScope()
+    var tokenMissing by remember { mutableStateOf(true) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (tokenMissing) {
+            pushScope.launch { tokenMissing = fcmRegistrar.registerCurrentToken() == FcmRegistrationOutcome.NoTokenAvailable }
+        }
     }
 
     Scaffold(
@@ -243,7 +253,15 @@ fun AppShellScreen(
     ) { padding ->
         // The shell Scaffold applied the system-bar insets once (via `padding`); consume them so the
         // section/feed/timeline content below does NOT re-apply them (design D1 — the nested-Scaffold fix).
-        Box(modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .consumeWindowInsets(padding)
+                    // Takes the sideways drags that no section handles, so a swipe never counts as a tap on a row.
+                    .draggable(rememberDraggableState {}, Orientation.Horizontal),
+        ) {
             CompositionLocalProvider(LocalOpenSectionTaps provides openSectionTaps) {
                 sectionStates.SaveableStateProvider(selectedSection.name) {
                     when (selectedSection) {

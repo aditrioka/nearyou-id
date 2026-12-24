@@ -41,9 +41,9 @@ import id.nearyou.resources.generated.resources.blocked_users_empty
 import id.nearyou.resources.generated.resources.blocked_users_title
 import id.nearyou.resources.generated.resources.blocked_users_unblock
 import id.nearyou.resources.generated.resources.cta_retry
+import id.nearyou.resources.generated.resources.loading
 import id.nearyou.resources.generated.resources.post_card_handle
 import id.nearyou.resources.generated.resources.signin_error_network
-import id.nearyou.resources.generated.resources.timeline_loading
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
@@ -126,7 +126,7 @@ private fun CenteredLoading() {
     ) {
         CircularProgressIndicator()
         Text(
-            text = stringResource(Res.string.timeline_loading),
+            text = stringResource(Res.string.loading),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 16.dp),

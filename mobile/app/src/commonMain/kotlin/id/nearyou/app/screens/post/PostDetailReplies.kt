@@ -36,6 +36,7 @@ import id.nearyou.app.ui.components.relativeAgeLabel
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_retry
 import id.nearyou.resources.generated.resources.ic_more_vert
+import id.nearyou.resources.generated.resources.loading
 import id.nearyou.resources.generated.resources.post_card_handle
 import id.nearyou.resources.generated.resources.post_card_meta_separator
 import id.nearyou.resources.generated.resources.post_detail_replies_empty
@@ -45,7 +46,6 @@ import id.nearyou.resources.generated.resources.profile_actions_menu_description
 import id.nearyou.resources.generated.resources.profile_block_action
 import id.nearyou.resources.generated.resources.profile_report_action
 import id.nearyou.resources.generated.resources.signin_error_network
-import id.nearyou.resources.generated.resources.timeline_loading
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -214,7 +214,7 @@ internal fun RepliesLoading() {
     ) {
         CircularProgressIndicator()
         Text(
-            text = stringResource(Res.string.timeline_loading),
+            text = stringResource(Res.string.loading),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 12.dp),

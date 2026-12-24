@@ -53,8 +53,8 @@ import id.nearyou.resources.generated.resources.appeal_submitting
 import id.nearyou.resources.generated.resources.appeal_title
 import id.nearyou.resources.generated.resources.cta_retry
 import id.nearyou.resources.generated.resources.ic_nav_back
+import id.nearyou.resources.generated.resources.loading
 import id.nearyou.resources.generated.resources.signin_error_network
-import id.nearyou.resources.generated.resources.timeline_loading
 import id.nearyou.resources.generated.resources.timeline_session_redirect
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -253,7 +253,7 @@ private fun DecidedSurface(
 }
 
 @Composable
-private fun CenteredLoading(message: String = stringResource(Res.string.timeline_loading)) {
+private fun CenteredLoading(message: String = stringResource(Res.string.loading)) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator()

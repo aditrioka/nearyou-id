@@ -40,6 +40,7 @@ import id.nearyou.app.notifications.NotificationPermissionController
 import id.nearyou.app.notifications.NotificationPermissionStatus
 import id.nearyou.app.notifications.NotificationPromptOneShot
 import id.nearyou.app.post.PostEditFlow
+import id.nearyou.app.push.FcmTokenRegistrar
 import id.nearyou.app.screens.routing.ChatThreadRoute
 import id.nearyou.app.ui.components.BlockConfirmDialog
 import id.nearyou.app.ui.components.DailyCapUpsellDialog
@@ -50,6 +51,7 @@ import id.nearyou.app.ui.components.ReportDialog
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.chat_cap_upsell
 import id.nearyou.resources.generated.resources.cta_close
+import id.nearyou.resources.generated.resources.loading
 import id.nearyou.resources.generated.resources.notif_permission_rationale
 import id.nearyou.resources.generated.resources.notif_permission_rationale_confirm
 import id.nearyou.resources.generated.resources.profile_action_failed
@@ -61,7 +63,6 @@ import id.nearyou.resources.generated.resources.profile_report_reason_title
 import id.nearyou.resources.generated.resources.profile_report_success_toast
 import id.nearyou.resources.generated.resources.report_title_chat_message
 import id.nearyou.resources.generated.resources.signin_error_network
-import id.nearyou.resources.generated.resources.timeline_loading
 import id.nearyou.resources.generated.resources.timeline_session_redirect
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
@@ -149,8 +150,8 @@ const val CHAT_PARTNER_REPORT_DIALOG_TAG: String = "chatPartnerReportDialog"
  *
  * On the first successful send, or when the thread first holds a stored message (per-install one-shot via
  * [NotificationPromptOneShot]), it shows the `notif_permission_rationale` rationale then the platform
- * notification-permission prompt, independent of FCM registration. The screen is navigation-free (the back affordance
- * invokes [onBack]; "Lihat profil" invokes [onOpenProfile]).
+ * notification-permission prompt; allowing it registers the push token, which iOS has only from then on. The screen is
+ * navigation-free (the back affordance invokes [onBack]; "Lihat profil" invokes [onOpenProfile]).
  */
 @Composable
 fun ChatThreadScreen(
@@ -176,6 +177,7 @@ fun ChatThreadScreen(
     val postDeleteRepository = koinInject<PostDeleteRepository>()
     val notificationController = koinInject<NotificationPermissionController>()
     val notificationOneShot = koinInject<NotificationPromptOneShot>()
+    val fcmRegistrar = koinInject<FcmTokenRegistrar>()
 
     val viewModel =
         viewModel {
@@ -274,7 +276,9 @@ fun ChatThreadScreen(
         NotificationRationaleDialog(
             onConfirm = {
                 showNotifRationale = false
-                scope.launch { notificationController.request() }
+                scope.launch {
+                    if (notificationController.request() == NotificationPermissionStatus.GRANTED) fcmRegistrar.registerCurrentToken()
+                }
             },
             onDismiss = { showNotifRationale = false },
         )
@@ -424,7 +428,7 @@ private fun ChatThreadContent(
         ) {
             when (uiState) {
                 ChatThreadUiState.Loading ->
-                    ListLoadingState(message = stringResource(Res.string.timeline_loading), testTag = CHAT_THREAD_LIST_TAG)
+                    ListLoadingState(message = stringResource(Res.string.loading), testTag = CHAT_THREAD_LIST_TAG)
                 ChatThreadUiState.Error -> ListErrorState(onRetry = onRefresh, testTag = CHAT_THREAD_LIST_TAG)
                 ChatThreadUiState.SessionRedirect ->
                     ListCenteredMessageState(

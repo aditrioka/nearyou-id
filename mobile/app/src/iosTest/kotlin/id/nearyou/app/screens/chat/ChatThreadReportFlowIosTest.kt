@@ -25,6 +25,7 @@ import id.nearyou.app.notifications.FakeNotificationPermissionController
 import id.nearyou.app.notifications.FakeNotificationPromptOneShot
 import id.nearyou.app.notifications.NotificationPermissionController
 import id.nearyou.app.notifications.NotificationPromptOneShot
+import id.nearyou.app.push.fakeFcmTokenRegistrar
 import id.nearyou.app.screens.routing.ChatThreadRoute
 import id.nearyou.app.screens.startFlowTestKoin
 import id.nearyou.app.screens.stopFlowTestKoin
@@ -83,6 +84,7 @@ class ChatThreadReportFlowIosTest {
                 single<ReportSubmitter> { FakeReportSubmitter(ReportOutcome.Submitted) }
                 single<NotificationPermissionController> { FakeNotificationPermissionController() }
                 single<NotificationPromptOneShot> { FakeNotificationPromptOneShot() }
+                single { fakeFcmTokenRegistrar() }
             },
         )
     }

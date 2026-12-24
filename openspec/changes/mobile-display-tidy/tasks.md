@@ -1,31 +1,31 @@
 ## 1. Loading text (spec `mobile-design-system`, `mobile-post-detail`, design D1)
 
-- [ ] 1.1 Source-scan test: `timeline_loading` is used only by the posts lists (fails first); `PostDetailScreenTest` expects the neutral text.
-- [ ] 1.2 Six screens use `Res.string.loading`; the comments in `strings.xml` and `PostDetailUiState` follow.
+- [x] 1.1 Source-scan test: `timeline_loading` is used only by the posts lists (fails first); `PostDetailScreenTest` expects the neutral text.
+- [x] 1.2 Six screens use `Res.string.loading`; the comments in `strings.xml` and `PostDetailUiState` follow.
 
 ## 2. Large text (specs `mobile-profile`, `mobile-follow-lists`, `mobile-notifications-list`, design D2, D3, D4)
 
-- [ ] 2.1 Native-metrics tests at font scale 2.0 on 320 dp: the stat labels and counts are whole on one line at one size, the joined date is one line; unchanged at 1.0 (fail first).
-- [ ] 2.2 `ProfileHeader`: shared sizes and the `FlowRow`.
-- [ ] 2.3 `FollowToggle`: test that the label fits inside the button at the largest scale and the button is 34 dp at 1.0 (fails first); the height follows the font scale.
-- [ ] 2.4 `NotificationsScreen` header: test that the title is one line at the largest scale and shares a line with the action at 1.0 (fails first); the `FlowRow`.
+- [x] 2.1 Native-metrics tests at font scale 2.0 on 320 dp: the stat labels and counts are whole on one line at one size, the joined date is one line; unchanged at 1.0 (fail first).
+- [x] 2.2 `ProfileHeader`: shared sizes and the `FlowRow`.
+- [x] 2.3 `FollowToggle`: test that the label fits inside the button at the largest scale and the button is 34 dp at 1.0 (fails first); the height follows the font scale.
+- [x] 2.4 `NotificationsScreen` header: test that the title is one line at the largest scale and shares a line with the action at 1.0 (fails first); the `FlowRow`.
 
 ## 3. Sideways swipe (spec `mobile-home-tab-host`, design D5)
 
-- [ ] 3.1 `AppShellScreenTest`: a sideways swipe on a Notifikasi row opens nothing, a tap still does (fails first); the feed pager still swipes.
-- [ ] 3.2 `AppShellScreen`: the section area takes sideways drags.
+- [x] 3.1 `AppShellScreenTest`: a sideways swipe on a Notifikasi row opens nothing, a tap still does (fails first); the feed pager still swipes.
+- [x] 3.2 `AppShellScreen`: the section area takes sideways drags.
 
 ## 4. iPhone permission (specs `mobile-fcm-token-registration`, `mobile-chat`, design D6)
 
-- [ ] 4.1 `FcmPushSourceGuardTest`: the iOS provider contains no `requestAuthorization` (fails first). `iosTest`: with the permission undecided or denied, `currentToken()` is `null` and nothing is requested.
-- [ ] 4.2 `IosFcmTokenProvider` reads `NotificationPermissionController.status()`; `PlatformModule` passes it.
-- [ ] 4.3 `ChatThreadScreenTest`: allowing registers the token, refusing does not (fails first); `ChatThreadScreen`.
-- [ ] 4.4 `AppShellScreenTest`: a resume asks again after `NoTokenAvailable`, and not after `Registered` (fails first); `AppShellScreen`.
-- [ ] 4.5 `docs/03` § Notification Permission.
+- [x] 4.1 `FcmPushSourceGuardTest`: the iOS provider contains no `requestAuthorization` (fails first). `iosTest`: with the permission undecided or denied, `currentToken()` is `null` and nothing is requested.
+- [x] 4.2 `IosFcmTokenProvider` reads `NotificationPermissionController.status()`; `PlatformModule` passes it.
+- [x] 4.3 `ChatThreadScreenTest`: allowing registers the token, refusing does not (fails first); `ChatThreadScreen`.
+- [x] 4.4 `AppShellScreenTest`: a resume asks again after `NoTokenAvailable`, and not after `Registered` (fails first); `AppShellScreen`.
+- [x] 4.5 `docs/03` § Notification Permission.
 
 ## 5. Texts
 
-- [ ] 5.1 KDoc in `NotificationsApiClient`; the Purpose texts of `mobile-notifications-list` and `mobile-fcm-token-registration`.
+- [x] 5.1 KDoc in `NotificationsApiClient`; the Purpose texts of `mobile-notifications-list` and `mobile-fcm-token-registration`.
 
 ## 6. Gates and verification
 

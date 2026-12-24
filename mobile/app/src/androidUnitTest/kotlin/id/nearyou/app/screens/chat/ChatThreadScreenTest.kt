@@ -94,6 +94,8 @@ import id.nearyou.app.post.PostRefreshOutcome
 import id.nearyou.app.profile.FakeProfileFlow
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
+import id.nearyou.app.push.FakeFcmTokenProvider
+import id.nearyou.app.push.fakeFcmTokenRegistrar
 import id.nearyou.app.screens.paywall.FakePurchaseController
 import id.nearyou.app.screens.routing.ChatThreadRoute
 import id.nearyou.app.screens.routing.PaywallEntry
@@ -204,6 +206,7 @@ class ChatThreadScreenTest {
     private lateinit var reportSubmitter: FakeReportSubmitter
     private lateinit var notificationController: FakeNotificationPermissionController
     private lateinit var promptOneShot: FakeNotificationPromptOneShot
+    private lateinit var pushTokens: FakeFcmTokenProvider
     private lateinit var blockSubmitter: FakeBlockSubmitter
 
     private fun installKoin(
@@ -212,6 +215,7 @@ class ChatThreadScreenTest {
         reportOutcome: ReportOutcome = ReportOutcome.Submitted,
         historyOutcomes: List<ChatThreadOutcome> = listOf(history),
         notificationStatus: NotificationPermissionStatus = NotificationPermissionStatus.GRANTED,
+        permissionAnswer: NotificationPermissionStatus = NotificationPermissionStatus.GRANTED,
         rationaleAlreadyShown: Boolean = false,
         postEdits: FakePostEditFlow = FakePostEditFlow(),
         // chat-thread-header-menu: the header's partner reads (one per call, the last repeats) and the menu's block.
@@ -225,7 +229,8 @@ class ChatThreadScreenTest {
         blockSubmitter = FakeBlockSubmitter(blockOutcome)
         realtime = FakeChatRealtimeSubscriber()
         reportSubmitter = FakeReportSubmitter(reportOutcome)
-        notificationController = FakeNotificationPermissionController(notificationStatus)
+        notificationController = FakeNotificationPermissionController(notificationStatus, permissionAnswer)
+        pushTokens = FakeFcmTokenProvider(token = null)
         promptOneShot = FakeNotificationPromptOneShot(claimed = rationaleAlreadyShown)
         startKoin {
             modules(
@@ -251,6 +256,7 @@ class ChatThreadScreenTest {
                     single<PostDeleteRepository> { FakePostDeleteBackend().repository }
                     single<NotificationPermissionController> { notificationController }
                     single<NotificationPromptOneShot> { promptOneShot }
+                    single { fakeFcmTokenRegistrar(pushTokens) }
                     // The host-push test navigates onward to PaywallRoute (Unconfigured fail-soft state).
                     single<PurchaseController> { FakePurchaseController(OfferingsResult.Unavailable) }
                 },
@@ -465,6 +471,26 @@ class ChatThreadScreenTest {
             waitForIdle()
             onNodeWithText(RATIONALE).assertDoesNotExist()
             assertEquals(1, notificationController.requestCount, "a subsequent send does not re-prompt")
+        }
+    }
+
+    // mobile-chat § "First-message notification-permission prompt": on iOS there is no push token before the grant.
+    @Test
+    fun rationaleConfirmed_registersThePushToken_onlyWhenAllowed() {
+        listOf(NotificationPermissionStatus.GRANTED to 1, NotificationPermissionStatus.DENIED to 0).forEach { (answer, registrations) ->
+            installKoin(notificationStatus = NotificationPermissionStatus.NOT_DETERMINED, permissionAnswer = answer)
+            runComposeUiTest {
+                setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}) } } }
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CHAT_THREAD_INPUT_TAG).fetchSemanticsNodes().isNotEmpty() }
+                onNodeWithTag(CHAT_THREAD_INPUT_TAG).performTextInput("satu")
+                onNodeWithTag(CHAT_THREAD_SEND_TAG).performClick()
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(RATIONALE).fetchSemanticsNodes().isNotEmpty() }
+                assertEquals(0, pushTokens.currentTokenCalls, "nothing before the answer")
+                onNodeWithText(RATIONALE_CONFIRM).performClick()
+                waitUntil(timeoutMillis = 5_000) { notificationController.requestCount == 1 }
+                waitForIdle()
+                assertEquals(registrations, pushTokens.currentTokenCalls, "$answer")
+            }
         }
     }
 

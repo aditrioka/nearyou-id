@@ -1,13 +1,23 @@
 package id.nearyou.app.screens.notifications
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -16,7 +26,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import id.nearyou.app.notifications.FakeNotificationsFlow
 import id.nearyou.app.notifications.MarkReadResult
 import id.nearyou.app.notifications.NotificationsFlow
@@ -35,9 +48,11 @@ import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -847,4 +862,43 @@ class NotificationsScreenTest {
             onAllNodesWithTag(LOAD_MORE_RETRY_TAG).assertCountEquals(0)
         }
     }
+
+    // § "The Notifikasi header stays readable at large text sizes": the title broke into three lines.
+    private fun ComposeUiTest.showHeader(fontScale: Float) {
+        installKoin(NotificationsOutcome.Loaded(listOf(fakeNotification(type = "post_liked")), null))
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                KoinContext { NearYouTheme { Box(Modifier.width(320.dp)) { NotificationsScreen() } } }
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(MARK_ALL).fetchSemanticsNodes().isNotEmpty() }
+        val layouts = mutableListOf<TextLayoutResult>()
+        onNodeWithText(TITLE).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertEquals(1, layouts.single().lineCount, "the title is one line")
+        assertFalse(layouts.single().isLineEllipsized(0), "the title is whole")
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun header_atTheLargestTextSizes_putsTheActionBelowTheTitle() =
+        listOf(2f, 3.1f).forEach { scale ->
+            runComposeUiTest {
+                showHeader(scale)
+                assertTrue(
+                    onNodeWithText(MARK_ALL).getUnclippedBoundsInRoot().top >= onNodeWithText(TITLE).getUnclippedBoundsInRoot().bottom,
+                )
+            }
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun header_atTheNormalTextSize_keepsBothEndsOfOneLine() =
+        runComposeUiTest {
+            showHeader(1f)
+            val title = onNodeWithText(TITLE).getUnclippedBoundsInRoot()
+            val action = onNode(hasText(MARK_ALL) and hasClickAction()).getUnclippedBoundsInRoot()
+            assertEquals(16.dp, title.left)
+            assertEquals(304.dp, action.right)
+            assertEquals((title.top + title.bottom) / 2, (action.top + action.bottom) / 2, "centered on one line")
+        }
 }

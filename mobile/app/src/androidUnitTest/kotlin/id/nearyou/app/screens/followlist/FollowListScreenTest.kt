@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
@@ -20,7 +22,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -36,6 +42,7 @@ import id.nearyou.app.profile.FollowToggleOutcome
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.profile.ProfileOutcome
 import id.nearyou.app.theme.NearYouTheme
+import id.nearyou.app.ui.components.FollowToggle
 import id.nearyou.app.ui.components.UserRow
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.runner.RunWith
@@ -465,4 +472,31 @@ class FollowListScreenTest {
             // Reverted: the row is back to "Ikuti".
             onNodeWithText("Ikuti").assertExists()
         }
+
+    // mobile-follow-lists § "The follow toggle shows its whole label at every text size": the fixed 34 dp cut it.
+    private fun toggleAndLabelHeights(
+        fontScale: Float,
+        check: (toggle: Dp, label: Dp) -> Unit,
+    ) = runComposeUiTest {
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                NearYouTheme { FollowToggle(followed = true, enabled = true, onClick = {}, modifier = Modifier.testTag("toggle")) }
+            }
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        val label = onNodeWithText("Mengikuti", useUnmergedTree = true).fetchSemanticsNode()
+        label.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        check(onNodeWithTag("toggle").getUnclippedBoundsInRoot().height, with(density) { layouts.single().multiParagraph.height.toDp() })
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun followToggle_atTheLargestTextSizes_isAsTallAsItsLabel() =
+        listOf(2f, 3.1f).forEach { scale ->
+            toggleAndLabelHeights(scale) { toggle, label -> assertTrue(toggle >= label, "at $scale: $toggle < $label") }
+        }
+
+    @Test
+    fun followToggle_isAsTallAsBeforeUpToTheNormalTextSize() =
+        listOf(0.85f, 1f).forEach { scale -> toggleAndLabelHeights(scale) { toggle, _ -> assertEquals(34.dp, toggle) } }
 }

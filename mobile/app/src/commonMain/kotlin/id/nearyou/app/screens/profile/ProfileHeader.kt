@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -28,10 +29,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import id.nearyou.app.followlist.FollowListTab
 import id.nearyou.app.profile.UserProfile
@@ -40,6 +45,7 @@ import id.nearyou.app.ui.components.PremiumBadgeIcon
 import id.nearyou.app.ui.components.groupedCount
 import id.nearyou.app.ui.components.localMonthYear
 import id.nearyou.app.ui.components.monthShortLabel
+import id.nearyou.app.ui.components.rememberSharedLabelSize
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.ic_edit
 import id.nearyou.resources.generated.resources.ic_more_vert
@@ -135,15 +141,29 @@ internal fun ProfileHeader(
         // (mobile-follow-lists design D3). Postingan is not tappable.
         val followersOpenCd = stringResource(Res.string.profile_followers_open_cd)
         val followingOpenCd = stringResource(Res.string.profile_following_open_cd)
-        Row(modifier = Modifier.fillMaxWidth().padding(start = 20.dp, top = 18.dp, end = 20.dp)) {
+        val postCount = groupedCount(profile.postCount.toLong())
+        val followerCount = groupedCount(profile.followerCount.toLong())
+        val followingCount = groupedCount(profile.followingCount.toLong())
+        val postsLabel = stringResource(Res.string.profile_stat_posts)
+        val followersLabel = stringResource(Res.string.profile_stat_followers)
+        val followingLabel = stringResource(Res.string.profile_stat_following)
+        // At large text the three counts shrink to one size, and so do the labels, instead of breaking inside a word.
+        val countSize = rememberSharedLabelSize(listOf(postCount, followerCount, followingCount), statCountStyle)
+        val labelSize =
+            rememberSharedLabelSize(listOf(postsLabel, followersLabel, followingLabel), MaterialTheme.typography.labelMedium)
+        Row(modifier = Modifier.fillMaxWidth().padding(start = 20.dp, top = 18.dp, end = 20.dp).roundedToThirds()) {
             ProfileStat(
-                count = profile.postCount.toLong(),
-                label = stringResource(Res.string.profile_stat_posts),
+                count = postCount,
+                label = postsLabel,
+                countSize = countSize,
+                labelSize = labelSize,
                 modifier = Modifier.weight(1f).testTag(PROFILE_STAT_POSTS_TAG),
             )
             ProfileStat(
-                count = profile.followerCount.toLong(),
-                label = stringResource(Res.string.profile_stat_followers),
+                count = followerCount,
+                label = followersLabel,
+                countSize = countSize,
+                labelSize = labelSize,
                 modifier =
                     Modifier
                         .weight(1f)
@@ -152,8 +172,10 @@ internal fun ProfileHeader(
                         .semantics(mergeDescendants = true) { contentDescription = followersOpenCd },
             )
             ProfileStat(
-                count = profile.followingCount.toLong(),
-                label = stringResource(Res.string.profile_stat_following),
+                count = followingCount,
+                label = followingLabel,
+                countSize = countSize,
+                labelSize = labelSize,
                 modifier =
                     Modifier
                         .weight(1f)
@@ -202,7 +224,7 @@ internal fun ProfileHeader(
     }
 }
 
-/** The pin + city · "Gabung {Mon} {yyyy}" row; renders nothing when both parts are absent. */
+/** The pin + city · "Gabung {Mon} {yyyy}" row, which wraps between the parts; renders nothing when both are absent. */
 @Composable
 private fun LocationJoinedRow(
     city: String?,
@@ -213,19 +235,18 @@ private fun LocationJoinedRow(
     if (city == null && joined == null) return
     val style = MaterialTheme.typography.bodySmall
     val color = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val spacing = Arrangement.spacedBy(5.dp)
+    FlowRow(modifier = modifier, horizontalArrangement = spacing, itemVerticalAlignment = Alignment.CenterVertically) {
         if (city != null) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_post_location),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.locationPin,
-                modifier = Modifier.size(15.dp).testTag(PROFILE_LOCATION_ICON_TAG),
-            )
-            Text(text = city, style = style, color = color)
+            Row(horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_post_location),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.locationPin,
+                    modifier = Modifier.size(15.dp).testTag(PROFILE_LOCATION_ICON_TAG),
+                )
+                Text(text = city, style = style, color = color)
+            }
         }
         if (city != null && joined != null) {
             Text(text = stringResource(Res.string.post_card_meta_separator), style = style, color = color)
@@ -241,25 +262,43 @@ private fun LocationJoinedRow(
     }
 }
 
-/** One stat column: the grouped count ("1.204") over its label. */
+/** Leaves out the last pixel or two, so three weighted columns are equally wide and arrive at one text size. */
+private fun Modifier.roundedToThirds(): Modifier =
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(Constraints.fixedWidth(constraints.maxWidth / 3 * 3))
+        layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+    }
+
+private val statCountStyle: TextStyle
+    @Composable get() = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
+
+/** One stat column: the grouped count ("1.204") over its label, each on one line at the size it shares with its row. */
 @Composable
 private fun ProfileStat(
-    count: Long,
+    count: String,
     label: String,
+    countSize: TextAutoSize,
+    labelSize: TextAutoSize,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier) {
         Text(
-            text = groupedCount(count),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.ExtraBold,
+            text = count,
+            autoSize = countSize,
+            style = statCountStyle,
             color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(end = 8.dp),
         )
         Text(
             text = label,
+            autoSize = labelSize,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 2.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp, end = 8.dp),
         )
     }
 }

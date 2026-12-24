@@ -43,9 +43,9 @@ import id.nearyou.app.username.UsernameFlow
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_retry
 import id.nearyou.resources.generated.resources.ic_nav_back
+import id.nearyou.resources.generated.resources.loading
 import id.nearyou.resources.generated.resources.premium_activating_body
 import id.nearyou.resources.generated.resources.signin_error_network
-import id.nearyou.resources.generated.resources.timeline_loading
 import id.nearyou.resources.generated.resources.timeline_session_redirect
 import id.nearyou.resources.generated.resources.username_available
 import id.nearyou.resources.generated.resources.username_back_cd
@@ -324,7 +324,7 @@ private fun CenteredLoading() {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator()
             Text(
-                text = stringResource(Res.string.timeline_loading),
+                text = stringResource(Res.string.loading),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 16.dp),

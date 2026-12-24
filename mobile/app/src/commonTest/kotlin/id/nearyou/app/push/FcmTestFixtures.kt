@@ -8,13 +8,17 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 
 /**
- * A test [FcmTokenRegistrar] whose provider yields NO token, so `registerCurrentToken()` short-circuits to
+ * A test [FcmTokenRegistrar]; [diagnosticLog] receives one line with the outcome per registration, and the backend
+ * accepts every token. By default the [provider] yields NO token, so `registerCurrentToken()` short-circuits to
  * `NoTokenAvailable` and `observeTokenRefreshes()` collects a never-emitting flow — it issues NO HTTP. Used
  * by the shell-rendering Robolectric tests (`AppShellScreenTest`, `HomeScreenFabTest`, `HomeTabHostScreenTest`,
  * `RootRouterScreenTest`) to satisfy the shell's `koinInject<FcmTokenRegistrar>()` without any outbound
  * request, keeping their no-fetch / routing assertions intact.
  */
-fun fakeFcmTokenRegistrar(): FcmTokenRegistrar {
+fun fakeFcmTokenRegistrar(
+    provider: FcmTokenProvider = FakeFcmTokenProvider(token = null),
+    diagnosticLog: (String) -> Unit = {},
+): FcmTokenRegistrar {
     val client =
         HttpClientFactory.create(
             installTimeouts = false,
@@ -25,5 +29,5 @@ fun fakeFcmTokenRegistrar(): FcmTokenRegistrar {
             installLogging = false,
             nowMillis = { 0L },
         )
-    return FcmTokenRegistrar(FakeFcmTokenProvider(token = null), FcmTokenApiClient(client, "android", null), "android")
+    return FcmTokenRegistrar(provider, FcmTokenApiClient(client, "android", null), "android", diagnosticLog)
 }
