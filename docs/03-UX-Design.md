@@ -120,6 +120,14 @@ Shown once per new account, on the device that signed up, after the consent scre
 
 **Paywall terms** (`compact-onboarding-agegate-paywall`, mockup frame 17): the button and the sentence below it are always in view. The sentence follows the selected plan and uses the store's price: "Rp29.000 per bulan, diperpanjang otomatis sampai kamu batalkan di Google Play." (iPhone: "App Store"). Google Play and Apple both require price, period and renewal here. Prices that failed to load show "Tidak bisa terhubung" with "Coba lagi"; "Premium belum tersedia" is only for Premium that is not on sale.
 
+**Restoring a purchase** (`paywall-restore-purchases`, mockup frame 17): "Pulihkan pembelian" stands below the plans, for someone who already pays and has a new phone or reinstalled the app. Premium found: the page becomes "Premium aktif lagi. Langgananmu sudah dipulihkan ke akun ini." with "Lanjut", and nothing to buy is left on it. Otherwise a sentence stands above the buy button:
+
+- none found: "Tidak ada langganan Premium aktif di akun Google Play kamu." (iPhone: "App Store")
+- it belongs to another account: "Langganan ini milik akun NearYouID lain. Masuk dengan akun itu untuk memakainya."
+- failed: "Pemulihan gagal. Periksa koneksi, lalu coba lagi."
+
+The page has no links to the terms and the privacy policy yet: neither page is published (#769).
+
 **Paywall disclosure**: the paywall screen shows features available NOW (no mention of image upload before it ships). Disclosure-window mandate, ToS clause, downgrade-flow internals — policy: `01-Business.md`; flow spec: `02-Product.md` § Privacy Downgrade Flow.
 
 **Downgrade flow privacy flip**: downgrading to Free with a private profile does NOT auto-flip it. Send push + in-app banner:

@@ -528,6 +528,29 @@ class RevenueCatWebhookRoutesTest : StringSpec({
         }
     }
 
+    // paywall-restore-purchases: what a move between accounts means is still open (#770); until then it changes nothing.
+    "a TRANSFER between two users changes no status and records nothing" {
+        val from = seedUser(status = "premium_active")
+        val to = seedUser(status = "free")
+        val rcId = "rc_transfer_$from"
+        try {
+            withApp {
+                // RevenueCat sends no app_user_id with this type, so the route still refuses it as malformed.
+                createClient { install(ClientCN) { json() } }.post("/internal/revenuecat-webhook") {
+                    header(HttpHeaders.Authorization, "Bearer $TEST_BEARER")
+                    contentType(ContentType.Application.Json)
+                    setBody("""{"event":{"type":"TRANSFER","id":"$rcId","transferred_from":["$from"],"transferred_to":["$to"]}}""")
+                }.status shouldBe HttpStatusCode.BadRequest
+            }
+            status(from) shouldBe "premium_active"
+            status(to) shouldBe "free"
+            countEvents(rcId) shouldBe 0
+        } finally {
+            cleanup(from)
+            cleanup(to)
+        }
+    }
+
     "5.2 CANCELLATION for an unknown user → UnknownUser, no writes (self-assign existence path)" {
         val orphan = UUID.randomUUID()
         // Exercises the newStatus=null (cancellation) self-assign UPDATE on a

@@ -6,6 +6,7 @@ import com.revenuecat.purchases.kmp.ktx.awaitLogIn
 import com.revenuecat.purchases.kmp.ktx.awaitLogOut
 import com.revenuecat.purchases.kmp.ktx.awaitOfferings
 import com.revenuecat.purchases.kmp.ktx.awaitPurchase
+import com.revenuecat.purchases.kmp.ktx.awaitRestore
 import com.revenuecat.purchases.kmp.models.CacheFetchPolicy
 import com.revenuecat.purchases.kmp.models.CustomerInfo
 import com.revenuecat.purchases.kmp.models.Offering
@@ -60,6 +61,22 @@ class RevenueCatPurchaseController(
             transactionFailureResult(e.userCancelled, e.code, e.message)
         } catch (e: PurchasesException) {
             PurchaseResult.Error(message = e.message)
+        }
+    }
+
+    override suspend fun restore(): RestoreResult {
+        // Anonymous: the subscription would move to an id that maps to no users.id, like a purchase (above).
+        if (!Purchases.isConfigured || Purchases.sharedInstance.isAnonymous) return RestoreResult.FAILED
+        val purchases = Purchases.sharedInstance
+        return try {
+            // When the store has no purchases, the Android SDK answers from its cache, even without a connection. So
+            // "nothing" counts only after a fresh answer; offline that one throws and becomes FAILED.
+            restoreAnswerResult(
+                purchases.awaitRestore().hasActiveEntitlement() ||
+                    purchases.awaitCustomerInfo(CacheFetchPolicy.FETCH_CURRENT).hasActiveEntitlement(),
+            )
+        } catch (e: PurchasesException) {
+            restoreFailureResult(e.code)
         }
     }
 
@@ -152,6 +169,22 @@ internal fun transactionFailureResult(
         userCancelled -> PurchaseResult.Cancelled
         code == PurchasesErrorCode.PaymentPendingError -> PurchaseResult.Pending
         else -> PurchaseResult.Error(message = message)
+    }
+
+/** RevenueCat reports "nothing found" as a success without the entitlement. Pure, like [transactionFailureResult]. */
+internal fun restoreAnswerResult(entitlementActive: Boolean): RestoreResult =
+    if (entitlementActive) RestoreResult.RESTORED else RestoreResult.NOTHING_TO_RESTORE
+
+/** Maps a failed restore. Pure, like [transactionFailureResult]. */
+internal fun restoreFailureResult(code: PurchasesErrorCode): RestoreResult =
+    when (code) {
+        PurchasesErrorCode.ReceiptAlreadyInUseError,
+        PurchasesErrorCode.ReceiptInUseByOtherSubscriberError,
+        -> RestoreResult.OTHER_ACCOUNT
+
+        PurchasesErrorCode.PurchaseCancelledError -> RestoreResult.CANCELLED
+
+        else -> RestoreResult.FAILED
     }
 
 /**

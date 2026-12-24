@@ -14,10 +14,10 @@ A tap SHALL first align the RevenueCat identity via `PremiumEntitlementSession.s
 | `FAILED` | "Pemulihan gagal. Periksa koneksi, lalu coba lagi.", styled as an error. |
 | `CANCELLED` | Nothing. |
 
-- The messages stand above the CTA, where the purchase error stands. A screen reader SHALL announce them and the restored message without moving the focus.
+- The messages stand above the CTA, where the purchase error stands, and come into view when they appear. A screen reader SHALL announce them and the restored message without moving the focus.
 - One message at most is shown: starting a restore or a purchase clears the last one.
 - `RESTORED` SHALL invoke `PremiumEntitlementSession.onPurchaseConfirmed()`, so gated surfaces treat it like a confirmed purchase: the client entitlement opens them, and the server's `subscription_status` stays authoritative for server-gated actions. No other result does.
-- "Lanjut" SHALL invoke the hoisted return lambda of a purchase.
+- "Lanjut" SHALL invoke the hoisted return lambda of a purchase. The host SHALL close only the Premium page, also when "Lanjut" or the close button is tapped twice.
 - While a restore runs, its button shows the progress, and neither it nor the CTA reacts to a tap. While a purchase runs the restore button does not react either.
 - While a purchase is pending the button SHALL NOT be shown: the CTA already checks the status.
 
@@ -78,6 +78,18 @@ A tap SHALL first align the RevenueCat identity via `PremiumEntitlementSession.s
 
 - **GIVEN** the Content state at font scale 2 on a 360 × 800 dp window and on an 891 × 411 dp landscape window
 - **THEN** "Pulihkan pembelian" can be scrolled into view as a whole
+
+#### Scenario: The answer comes into view in a low window
+
+- **GIVEN** the Content state at font scale 2 on an 891 × 411 dp landscape window, scrolled so that "Pulihkan pembelian" stands at the bottom edge
+- **WHEN** a restore ends with `NOTHING_TO_RESTORE`
+- **THEN** its message is in view as a whole without scrolling
+
+#### Scenario: A second tap closes nothing else
+
+- **GIVEN** the Premium page on top of another page, showing the restored message
+- **WHEN** "Lanjut" is tapped twice before the page is gone
+- **THEN** only the Premium page is removed from the back stack
 
 ### Requirement: Terms and privacy links on the Premium page are deferred
 
@@ -192,7 +204,7 @@ The change SHALL introduce a new KMP module `:infra:revenuecat` exposing a vendo
 
 `PurchaseResult` SHALL model `Success(entitlementActive)`, `Cancelled`, `Error(message)`, and `Pending`. `Pending` is the store's payment-pending outcome (the RevenueCat `PaymentPendingError`, e.g. a Play cash / convenience-store / carrier-billing payment awaiting settlement). The production `purchase(...)` SHALL refuse to purchase while the SDK identity is anonymous, returning `Error` rather than making a purchase the backend cannot attribute to a `users.id`.
 
-`RestoreResult` SHALL model `RESTORED` (the Premium entitlement is active afterwards), `NOTHING_TO_RESTORE` (the store answered and it is not), `OTHER_ACCOUNT` (the subscription belongs to another app-user id), `CANCELLED` and `FAILED`. The production `restore()` SHALL return `FAILED`, without asking the store, when the SDK is unconfigured or its identity is anonymous.
+`RestoreResult` SHALL model `RESTORED` (the Premium entitlement is active afterwards), `NOTHING_TO_RESTORE` (the store answered and it is not), `OTHER_ACCOUNT` (the subscription belongs to another app-user id), `CANCELLED` and `FAILED`. The production `restore()` SHALL return `FAILED`, without asking the store, when the SDK is unconfigured or its identity is anonymous. The Android SDK answers from its cache when the store has no purchases, so `restore()` SHALL return `NOTHING_TO_RESTORE` only after customer info fetched anew also shows no active entitlement; when that fetch fails the result is `FAILED`.
 
 The RevenueCat Kotlin Multiplatform SDK (`purchases-kmp-core`) SHALL be imported ONLY inside `:infra:revenuecat`, declared `implementation`-scoped so the vendor SDK never reaches `:mobile:app`'s compile classpath (invariant #16 — no vendor SDK import outside `:infra:*`). `:mobile:app` SHALL depend only on the `PurchaseController` interface. Platform SDK initialization (the Android `Application` context; the iOS configuration) SHALL be provided via per-platform Koin bindings (the established platform-module pattern, docs/11 §2.5), not an `expect class`. The module SHALL be added to `settings.gradle.kts`, the `purchases-kmp` version pinned in `gradle/libs.versions.toml`, and the module documented in `dev/module-descriptions.txt` with `dev/scripts/sync-readme.sh --write` run.
 

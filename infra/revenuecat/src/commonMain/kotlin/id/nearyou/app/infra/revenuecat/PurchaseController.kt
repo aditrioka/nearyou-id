@@ -61,6 +61,13 @@ sealed interface PurchaseResult {
 }
 
 /**
+ * The result of asking the store for earlier purchases. [NOTHING_TO_RESTORE]: the store answered, and no Premium
+ * subscription is active (an expired one counts as none). [OTHER_ACCOUNT]: the subscription belongs to another
+ * app-user id and stays there, so trying again does not help. [CANCELLED]: the user closed the store's sign-in sheet.
+ */
+enum class RestoreResult { RESTORED, NOTHING_TO_RESTORE, OTHER_ACCOUNT, CANCELLED, FAILED }
+
+/**
  * The vendor-SDK-FREE purchase + entitlement seam for the `mobile-paywall` capability. The production
  * binding (`RevenueCatPurchaseController`, in this module, alongside the `purchases-kmp` SDK) fences the
  * vendor import; `:mobile:app` (the `PaywallViewModel`) consumes ONLY this interface, and commonTest
@@ -79,6 +86,12 @@ interface PurchaseController {
 
     /** Drive the platform store purchase flow for [pkg]; maps the outcome to a [PurchaseResult]. */
     suspend fun purchase(pkg: PaywallPackage): PurchaseResult
+
+    /**
+     * Look up the purchases of the device's store account and give them to the signed-in user. The store may show its
+     * own sign-in sheet, so call it only after a tap.
+     */
+    suspend fun restore(): RestoreResult
 
     /**
      * True iff the RevenueCat `CustomerInfo` currently carries an active Premium entitlement — the

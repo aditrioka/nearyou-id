@@ -175,7 +175,7 @@ KMP code is ~70% shared; iOS incremental ~1.3-1.5x.
 - Sign in with Apple Swift bridge + cinterop (~6 days) — **eventual-state iOS primary auth**. Mobile #3 (`mobile-auth-google-signin-flow`) shipped Google-on-iOS as a substrate-proving stopgap; the swap adds an `AppleSignInClient` iosMain actual (`ASAuthorizationController`), flips the iOS primary CTA to "Masuk dengan Apple" (keep Google as Android primary), and maps the Apple identity-token exchange onto the existing `/signin` contract (`provider: "apple"`, already backend-supported). It also adds the Apple deletion notice to the username page and the FAQ (`docs/03` § Account Recovery). **App Store Review Guideline 4.8 gate** — Sign in with Apple is required once other social logins are offered.
 - App Attest bridge (~3 days)
 - Apple S2S notification endpoint + Apple JWKS verification (~1 day)
-- "Restore Purchases" button in Settings (mandatory per App Store Review 3.1.1)
+- "Restore Purchases" button (mandatory per App Store Review 3.1.1): "Pulihkan pembelian" on the Premium page, shipped with `paywall-restore-purchases`; left for this lane is the check against the App Store. Links to the terms and the privacy policy on that page wait for the pages (#769)
 - **Notification Service Extension (core implementation for chat preview toggle)** (~2 days)
 - App Group UserDefaults for NSE shared preference read (~0.5 day). Full checklist must be followed (see `04-Architecture.md` Push Notification section)
 - Sentry Cocoa SDK cinterop (~0.5 day) + dSYM upload build phase

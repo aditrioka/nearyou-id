@@ -14,7 +14,7 @@ Issue #502 asked for a restore action in the settings. The Premium page is where
 
 ### D1: `PurchaseController.restore(): RestoreResult`
 
-An enum: `RESTORED`, `NOTHING_TO_RESTORE`, `OTHER_ACCOUNT`, `CANCELLED`, `FAILED`. RevenueCat has no signal for "nothing found": the call succeeds and the entitlement is simply not active, so the implementation reads the entitlement from the answer. Its two errors for a receipt of someone else (`ReceiptAlreadyInUseError`, `ReceiptInUseByOtherSubscriberError`) become `OTHER_ACCOUNT`, because "try again" would never help there. `CANCELLED` is the user closing the store's sign-in sheet; the page shows nothing for it. The error mapping is a pure function like the two next to it.
+An enum: `RESTORED`, `NOTHING_TO_RESTORE`, `OTHER_ACCOUNT`, `CANCELLED`, `FAILED`. RevenueCat has no signal for "nothing found": the call succeeds and the entitlement is simply not active, so the implementation reads the entitlement from the answer. When the store has no purchases, the Android SDK (10.8.0) gives that answer from its cache, even without a connection; so without an active entitlement the implementation asks once more with `FETCH_CURRENT`, and no connection becomes `FAILED` instead of "nothing found". Its two errors for a receipt of someone else (`ReceiptAlreadyInUseError`, `ReceiptInUseByOtherSubscriberError`) become `OTHER_ACCOUNT`, because "try again" would never help there. `CANCELLED` is the user closing the store's sign-in sheet; the page shows nothing for it. The error mapping is a pure function like the two next to it.
 
 As with a purchase, the call is refused while RevenueCat is anonymous: the subscription would move to an id that belongs to nobody on the server.
 
@@ -26,9 +26,11 @@ Checked on 25 December 2026: `awaitRestore()` in `purchases-kmp` 3.0.6, the vers
 
 "Lanjut" calls the same `onPurchaseComplete` as a purchase. The signal is published when the restore succeeds, not on the tap, so leaving with X or system back works as well.
 
+The page closes only itself: `entry<PaywallRoute>` pops only while it is on top, like `EditProfileRoute`. Without that a second tap on "Lanjut" or X during the closing animation also closed the page underneath.
+
 ### D3: The other results stand where "Pembayaran gagal" stands
 
-The footer is always in view and its message is a live region already. Only one message shows at a time: starting a restore or a purchase clears the last one. While one of them runs the other is disabled. While a payment is pending the restore button is hidden: "Cek status pembayaran" does that job.
+The footer is always in view and its message is a live region already. In a low window the footer scrolls with the page, so a message comes into view when it appears. Only one message shows at a time: starting a restore or a purchase clears the last one. While one of them runs the other is disabled. While a payment is pending the restore button is hidden: "Cek status pembayaran" does that job.
 
 ### D4: Where the button is
 
@@ -38,13 +40,13 @@ A text button of 48 dp, centered below the plans, inside the scrolling part. It 
 
 RevenueCat decides by a dashboard setting what happens when account B restores the subscription of account A (https://www.revenuecat.com/docs/projects/restore-behavior). With the default it moves to B, and the `TRANSFER` event that reports it is not acted on by our webhook. This is not new with the button: the setting applies to purchases too, and `premium-entitlement-lifecycle` noted that it should be chosen before a restore button ships.
 
-The app side is right for every choice (D1). The server side is not written now, because the recommended choice, "Transfer if there are no active subscriptions", needs none: an active subscription never moves. Only if the operator keeps the default does the webhook have to act on `TRANSFER`, with a check of the entitlement and a change to the ledger. #770 holds the choice. It has to be made before the first purchase through a real store; until then only RevenueCat's Test Store exists.
+The app side is right for every choice (D1). The server side is not written now, because it depends on the choice. With the recommended one, "Transfer if there are no active subscriptions", an active subscription never moves and the webhook only has to acknowledge `TRANSFER`, which it now refuses with `400` (RevenueCat then tries a few more times, without harm). If the operator keeps the default, the webhook has to act on it, with a check of the entitlement and a change to the ledger. #770 holds the choice. It has to be made before the first purchase through a real store; until then only RevenueCat's Test Store exists.
 
 ## Standards conformance
 
 - State (`docs/11` § 2.2): the existing `PaywallViewModel`; one new exclusive state, two new fields in `Content`. No event stream.
 - Vendor SDK only in `:infra:revenuecat`, behind the existing interface.
-- Reuse: `ListScrollableState`, `ListMessageContent`, `PurchaseMessage`, the store names. No new component, no Compose 1.12 API.
+- Reuse: `ListScrollableState`, `ListMessageContent` (new: `announced`), `PurchaseMessage`, the store names. No new component, no Compose 1.12 API.
 
 **Layers (docs/12):** mobile, plus RevenueCat behind its interface. The backend needs nothing for a restore into the same account: the subscription never left it. The other-account case is a deferred requirement in `subscription-billing-webhook`. Admin: none, the subscription status it shows does not change shape.
 
