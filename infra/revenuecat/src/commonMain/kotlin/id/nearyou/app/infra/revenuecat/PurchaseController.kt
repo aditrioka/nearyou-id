@@ -27,15 +27,18 @@ data class PaywallPackage(
 
 /**
  * The result of fetching the current offering. [Loaded] carries the available packages (Weekly / Monthly
- * / Yearly, as published). [Unavailable] is the fail-soft state — the RevenueCat SDK is not configured,
- * no offering is published, or the fetch failed (the expected state until the operator provisions the
- * dashboard / store products / publishable key) — and drives the paywall's "Premium belum tersedia"
- * surface. The seam NEVER throws across this boundary; every failure maps to [Unavailable].
+ * / Yearly, as published). [Unavailable] is the fail-soft state — the RevenueCat SDK is not configured or
+ * no offering is published (the expected state until the operator provisions the dashboard / store products /
+ * publishable key) — and drives the paywall's "Premium belum tersedia" surface. [Failed] means the prices
+ * could not be loaded now (no connection, a store or server problem): a retry can help. The seam NEVER throws
+ * across this boundary; every failure maps to one of the two.
  */
 sealed interface OfferingsResult {
     data class Loaded(val packages: List<PaywallPackage>) : OfferingsResult
 
     data object Unavailable : OfferingsResult
+
+    data object Failed : OfferingsResult
 }
 
 /**
@@ -70,7 +73,7 @@ sealed interface PurchaseResult {
 interface PurchaseController {
     /**
      * Fetch the current offering's Weekly / Monthly / Yearly packages, or [OfferingsResult.Unavailable]
-     * when the SDK is unconfigured / no offering is published / the fetch fails.
+     * when the SDK is unconfigured / no offering is published, or [OfferingsResult.Failed] when the fetch fails.
      */
     suspend fun fetchOfferings(): OfferingsResult
 

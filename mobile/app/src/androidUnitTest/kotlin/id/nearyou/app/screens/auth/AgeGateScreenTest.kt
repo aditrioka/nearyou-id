@@ -1,10 +1,27 @@
 package id.nearyou.app.screens.auth
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.Density
 import id.nearyou.app.appeal.AppealSession
 import id.nearyou.app.auth.AuthFlow
 import id.nearyou.app.auth.FakeAuthFlow
@@ -21,6 +38,7 @@ import id.nearyou.resources.generated.resources.age_gate_title
 import id.nearyou.resources.generated.resources.age_gate_under18_blocked
 import id.nearyou.resources.generated.resources.cta_create_account
 import id.nearyou.resources.generated.resources.signup_error_account_exists
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.datetime.LocalDate
 import org.jetbrains.compose.resources.stringResource
 import org.junit.runner.RunWith
@@ -31,6 +49,7 @@ import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,6 +63,14 @@ private const val LOGO_DESC = "NearYouID" // brand-logo contentDescription (app_
 private const val SIGNIN_CTA = "Masuk dengan Google" // SignInScreen CTA — proves the absent-identity re-route landed
 private const val BLOCKED_COPY = "Platform ini hanya tersedia untuk pengguna usia 18 tahun ke atas."
 private const val ACCOUNT_EXISTS_COPY = "Akun sudah terdaftar. Silakan masuk."
+private const val NETWORK_COPY = "Tidak bisa terhubung. Periksa koneksi internet kamu."
+private const val PICK_DATE = "Pilih tanggal lahir"
+private const val CONTINUE = "Lanjut"
+private const val CANCEL = "Batal"
+private const val BACK_DESC = "Kembali"
+
+/** The calendar opens in the month of "today", so a day of August needs no paging through months. */
+private val TODAY_AUGUST = LocalDate(2026, 8, 31)
 
 /**
  * Render coverage of `AgeGateScreen` via the Robolectric-backed CMP UI runner (Mobile #4 +
@@ -52,9 +79,7 @@ private const val ACCOUNT_EXISTS_COPY = "Akun sudah terdaftar. Silakan masuk."
  * Koin module, NOT a constructor arg). The DOB-validation + outcome→state projection is covered by
  * `AgeGateUiStateTest`; the holder primitive by `PendingSignupIdentityTest`; and the terminal-exit
  * clear/navigate decision (Success / AccountExists clear + route; retryable survives) by the pure
- * `AgeGateOutcomeHandlerTest` (which tests the production `handleAgeGateTerminalOutcome` seam without
- * driving the Material 3 DOB picker — whose day cells expose only a locale-formatted
- * `contentDescription`, not addressable text). This suite verifies the composable renders the
+ * `AgeGateOutcomeHandlerTest`; leaving with back by `RootRouterScreenTest`. This suite verifies the composable renders the
  * canonical strings, leaks no PII, does not auto-fire signup on entry, and — the process-death guard
  * — re-routes to SignIn (and leaves the holder cleared) on a restored back stack with an absent
  * identity.
@@ -70,6 +95,7 @@ class AgeGateScreenTest {
     private lateinit var fake: FakeAuthFlow
     private lateinit var holder: PendingSignupIdentity
     private val today = LocalDate(2026, 5, 31)
+    private var backs = 0
 
     private fun installKoin(
         signUpOutcome: SignUpOutcome = SignUpOutcome.Success,
@@ -103,7 +129,7 @@ class AgeGateScreenTest {
     fun initialRender_showsTitleDobLabelCreateCtaAndLogo() {
         installKoin()
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { AgeGateScreen(onSignedUp = {}, onExitToSignIn = {}, today = today) } } }
+            setContent { KoinContext { NearYouTheme { AgeGateScreen(onSignedUp = {}, onExitToSignIn = {}, onBack = {}, today = today) } } }
             onNodeWithText(TITLE).assertExists()
             onNodeWithText(DOB_LABEL).assertExists()
             onNodeWithText(CREATE_CTA).assertExists()
@@ -114,13 +140,12 @@ class AgeGateScreenTest {
 
     // mobile-referral 5.5 — the optional invite-code field is non-blocking: it renders and is editable,
     // and entering text leaves the create-account CTA present (the CTA is gated solely by the DOB, proven
-    // rigorously at the VM layer by AgeGateViewModelTest.emptyInviteCode_withSubmittableDob_keepsTheCtaEnabled
-    // — the Material DatePicker cannot be driven from this render runner, so the CTA stays DOB-gated here).
+    // rigorously at the VM layer by AgeGateViewModelTest.emptyInviteCode_withSubmittableDob_keepsTheCtaEnabled).
     @Test
     fun inviteCodeField_isEditableAndDoesNotRemoveTheCta() {
         installKoin()
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { AgeGateScreen(onSignedUp = {}, onExitToSignIn = {}, today = today) } } }
+            setContent { KoinContext { NearYouTheme { AgeGateScreen(onSignedUp = {}, onExitToSignIn = {}, onBack = {}, today = today) } } }
             onNodeWithText(INVITE_CODE_LABEL).assertExists().performTextInput("a3f7k2mq")
             waitForIdle()
             onNodeWithText("a3f7k2mq", substring = true).assertExists() // the typed code is reflected in the field
@@ -134,7 +159,7 @@ class AgeGateScreenTest {
     fun composingScreen_doesNotAutoFireSignup() {
         installKoin()
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { AgeGateScreen(onSignedUp = {}, onExitToSignIn = {}, today = today) } } }
+            setContent { KoinContext { NearYouTheme { AgeGateScreen(onSignedUp = {}, onExitToSignIn = {}, onBack = {}, today = today) } } }
             waitForIdle()
             assertEquals(0, fake.signUpInvocationCount, "signup must not fire on screen entry")
         }
@@ -147,7 +172,7 @@ class AgeGateScreenTest {
     fun screen_rendersNoGooglePiiNorIdToken() {
         installKoin(SignUpOutcome.Blocked, seedIdentity = "g-id-SENTINEL")
         runComposeUiTest {
-            setContent { KoinContext { NearYouTheme { AgeGateScreen(onSignedUp = {}, onExitToSignIn = {}, today = today) } } }
+            setContent { KoinContext { NearYouTheme { AgeGateScreen(onSignedUp = {}, onExitToSignIn = {}, onBack = {}, today = today) } } }
             waitForIdle()
             onNodeWithText("g-id-SENTINEL", substring = true).assertDoesNotExist()
             onNodeWithText("test@example.com", substring = true).assertDoesNotExist()
@@ -169,6 +194,183 @@ class AgeGateScreenTest {
             onNodeWithText(TITLE).assertDoesNotExist() // …and the signup form was NOT rendered.
             assertNull(holder.peek(), "the absent-identity guard leaves the holder cleared")
         }
+    }
+
+    private fun ComposeUiTest.show(fontScale: Float = 1f) {
+        setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                KoinContext {
+                    NearYouTheme {
+                        AgeGateScreen(onSignedUp = {}, onExitToSignIn = {}, onBack = { backs++ }, today = TODAY_AUGUST)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Year first, then the day, in the month of "today". Material names a day by its full date. */
+    private fun ComposeUiTest.pickDate() {
+        onNodeWithText(DOB_LABEL).performClick()
+        onNodeWithText("1998").performClick()
+        onNodeWithText("August 17, 1998", substring = true).performClick()
+        onNodeWithText(CONTINUE).performClick()
+    }
+
+    // mobile-age-gate § "The date is written out, the wire format stays".
+    @Test
+    fun theDateIsWrittenOut_andSentUnchanged() {
+        installKoin()
+        runComposeUiTest {
+            show()
+            pickDate()
+            onNodeWithText("17 Agustus 1998").assertIsDisplayed()
+            onNodeWithText("1998-08-17").assertDoesNotExist()
+            onNodeWithText(CREATE_CTA).performClick()
+            waitForIdle()
+        }
+        assertEquals("1998-08-17", fake.lastDateOfBirth.toString())
+    }
+
+    // mobile-age-gate § "The calendar opens on the list of years".
+    @Test
+    fun theCalendarOpensOnTheYears_withNoneMarked() {
+        installKoin()
+        runComposeUiTest {
+            show()
+            onNodeWithText(DOB_LABEL).performClick()
+            // Over and under 18 in the first view: the list does not steer towards a year that passes.
+            onNodeWithText("1994").assertIsDisplayed().assertIsNotSelected()
+            onNodeWithText("2010").assertIsDisplayed().assertIsNotSelected()
+            onAllNodes(isSelected()).assertCountEquals(0)
+            onNodeWithText("1998").performClick()
+            onNodeWithTag(DOB_YEARS_TAG).assertDoesNotExist()
+            onNodeWithText("August 1998").assertIsDisplayed()
+        }
+    }
+
+    // Reopened, the list stands at the chosen year.
+    @Test
+    fun theChosenYearIsMarked_whenTheCalendarIsOpenedAgain() {
+        installKoin()
+        runComposeUiTest {
+            show()
+            pickDate()
+            onNodeWithText(DOB_LABEL).performClick()
+            onNodeWithText("1998").assertIsDisplayed().assertIsSelected()
+        }
+    }
+
+    // mobile-age-gate § "Closing without a date changes nothing".
+    @Test
+    fun closingTheYearsWithoutADate_changesNothing() {
+        installKoin()
+        runComposeUiTest {
+            show()
+            listOf(CONTINUE, CANCEL).forEach { button ->
+                onNodeWithText(DOB_LABEL).performClick()
+                onNodeWithText(button).performClick()
+                onNodeWithTag(DOB_YEARS_TAG).assertDoesNotExist()
+                onNodeWithText(PICK_DATE).assertIsDisplayed()
+                onNodeWithText(CREATE_CTA).assertIsNotEnabled()
+            }
+        }
+    }
+
+    // The pencil of the first view leads to the field for typing the date.
+    @Test
+    fun theDateCanBeTyped() {
+        installKoin()
+        runComposeUiTest {
+            show()
+            onNodeWithText(DOB_LABEL).performClick()
+            onNodeWithContentDescription("Ketik tanggal").performClick()
+            onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("08171998")
+            onNodeWithText(CONTINUE).performClick()
+            onNodeWithText("17 Agustus 1998").assertIsDisplayed()
+        }
+    }
+
+    // mobile-age-gate § "The CTA stays reachable after a refusal at large text".
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun afterARefusalAtLargeText_messageAndCtaAreInView() {
+        installKoin(SignUpOutcome.Blocked)
+        runComposeUiTest {
+            show(fontScale = 2f)
+            pickDate()
+            onNodeWithText(CREATE_CTA).performClick()
+            assertWhollyShown(BLOCKED_COPY)
+            assertWhollyShown(CREATE_CTA)
+            onNodeWithText(TITLE).performScrollTo()
+            assertWhollyShown(TITLE)
+            assertWhollyShown(CREATE_CTA)
+        }
+    }
+
+    // mobile-age-gate § "Everything can be reached in a low window".
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun inALowWindow_messageAndCtaCanBeScrolledTo() {
+        installKoin(SignUpOutcome.Blocked)
+        runComposeUiTest {
+            show(fontScale = 2f)
+            onNodeWithText(DOB_LABEL).performScrollTo().performClick()
+            // Typed: the month calendar is higher than this window.
+            onNodeWithContentDescription("Ketik tanggal").performClick()
+            onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("08171998")
+            onNodeWithText(CONTINUE).performClick()
+            onNodeWithText(CREATE_CTA).performScrollTo().performClick()
+            waitForIdle()
+            onNodeWithText(CREATE_CTA).performScrollTo()
+            assertWhollyShown(CREATE_CTA)
+            onNodeWithText(BLOCKED_COPY).performScrollTo()
+            assertWhollyShown(BLOCKED_COPY)
+            onNodeWithText(TITLE).performScrollTo()
+            assertWhollyShown(TITLE)
+        }
+    }
+
+    // mobile-age-gate § "A message does not move the rows".
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aMessageDoesNotMoveTheRows() {
+        installKoin(SignUpOutcome.RetryableError)
+        runComposeUiTest {
+            show()
+            pickDate()
+            val rows = { listOf(DOB_LABEL, INVITE_CODE_LABEL).map { onNodeWithText(it).fetchSemanticsNode().boundsInRoot } }
+            val before = rows()
+            onNodeWithText(CREATE_CTA).performClick()
+            onNodeWithText(NETWORK_COPY).assertIsDisplayed()
+            assertEquals(before, rows())
+        }
+    }
+
+    // mobile-age-gate § "Back leaves the age check without a half-finished sign-up".
+    @Test
+    fun theBackArrow_waitsForARunningSignUp() {
+        installKoin(SignUpOutcome.RetryableError)
+        fake.gate = CompletableDeferred()
+        runComposeUiTest {
+            show()
+            onNodeWithContentDescription(BACK_DESC).assertIsEnabled()
+            pickDate()
+            onNodeWithText(CREATE_CTA).performClick()
+            onNodeWithContentDescription(BACK_DESC).assertIsNotEnabled()
+            fake.gate!!.complete(Unit)
+            onNodeWithText(NETWORK_COPY).assertIsDisplayed()
+            onNodeWithContentDescription(BACK_DESC).assertIsEnabled().performClick()
+            assertEquals(1, backs)
+        }
+    }
+
+    /** Displayed in full: `assertIsDisplayed` accepts a node of which one line is visible. */
+    private fun ComposeUiTest.assertWhollyShown(text: String) {
+        val node = onNodeWithText(text).assertIsDisplayed().fetchSemanticsNode()
+        assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, 1f, "$text is cut off")
     }
 
     // 7.12 — the Mobile #4 strings carry their exact canonical Bahasa Indonesia copy. Captured via

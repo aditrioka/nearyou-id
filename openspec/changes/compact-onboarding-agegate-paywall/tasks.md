@@ -22,8 +22,8 @@ Order within a section: the test first, seen failing, then the code. "Screen tes
 
 ## 5. Docs and mockup board
 
-- [ ] 5.1 `docs/03-UX-Design.md`: age check, onboarding, Premium page.
-- [ ] 5.2 `dev/mockups/nearyou-screens-mockup.html`: frames 10, 11, 12, 14, 17 and 23.
+- [x] 5.1 `docs/03-UX-Design.md`: age check, onboarding, Premium page.
+- [x] 5.2 `dev/mockups/nearyou-screens-mockup.html`: frames 10, 11, 12, 14, 17 and 23.
 
 ## 6. Gates and verification
 

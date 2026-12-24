@@ -39,7 +39,13 @@ class FakePurchaseController(
     /** Completes on the first counted [logOut] — awaitable when the call lands after a signal the test sees. */
     val logOutCalled = CompletableDeferred<Unit>()
 
-    override suspend fun fetchOfferings(): OfferingsResult = offerings
+    /** When set, [fetchOfferings] suspends until it completes — holds the loading state. */
+    var offeringsGate: CompletableDeferred<Unit>? = null
+
+    override suspend fun fetchOfferings(): OfferingsResult {
+        offeringsGate?.await()
+        return offerings
+    }
 
     override suspend fun purchase(pkg: PaywallPackage): PurchaseResult {
         purchaseInvocations++

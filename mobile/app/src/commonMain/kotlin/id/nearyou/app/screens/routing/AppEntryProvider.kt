@@ -125,10 +125,13 @@ fun appEntryProvider(
             // so nothing stays below. The session check needs the flag: a screen recreated during a sign-in also
             // finds a stored session, and that sign-in must be left to finish.
             val authFlow = koinInject<AuthFlow>()
+            val pendingSignupIdentity = koinInject<PendingSignupIdentity>()
             var openedAgeGate by rememberSaveable { mutableStateOf(false) }
             val isOnTop = onTop()
             LaunchedEffect(isOnTop) {
                 if (isOnTop && openedAgeGate) {
+                    // The user came back: a new attempt starts with a new Google sign-in.
+                    pendingSignupIdentity.clear()
                     if (authFlow.isAuthenticated() && onTop()) {
                         pendingReturnDestination.clear()
                         backStack.replaceAll(RootRoute)
@@ -240,6 +243,8 @@ fun appEntryProvider(
                     backStack.replaceAll(ConsentRoute)
                 },
                 onExitToSignIn = { backStack.replaceAll(SignInRoute) },
+                // The same as system back: what follows happens in the SignInRoute entry.
+                onBack = { if (backStack.lastOrNull() == AgeGateRoute) backStack.popUnlessLast() },
             )
         }
         entry<ConsentRoute> {

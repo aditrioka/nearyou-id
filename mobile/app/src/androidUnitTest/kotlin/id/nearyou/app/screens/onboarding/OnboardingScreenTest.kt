@@ -24,6 +24,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -386,11 +387,27 @@ class OnboardingScreenTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun landscape_showsEachSlidesTextInsteadOfThePicture() = assertSlidesNeedNoScrolling(fontScale = 1f, drawn = emptyList())
 
-    // The sample chat grows with the text and no longer fits above it; slide 2's picture still does.
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun phone_showsTheTitlesAtTheSameHeight() = assertSlidesNeedNoScrolling(fontScale = 1f, drawn = listOf(ART_DISTANCE, ART_CHAT))
+
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun phoneWithTheLargestText_showsTheTitlesAtTheSameHeight() =
+        assertSlidesNeedNoScrolling(fontScale = 2f, drawn = listOf(ART_DISTANCE, ART_CHAT))
+
+    // The sample chat grows with the text: in full size it would stand over the title.
     @Test
     @Config(qualifiers = "w402dp-h778dp-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun largeText_leavesOutOnlyThePictureThatDoesNotFit() = assertSlidesNeedNoScrolling(fontScale = 1.8f, drawn = listOf(ART_DISTANCE))
+    fun largeText_drawsThePicturesSmaller() = assertSlidesNeedNoScrolling(fontScale = 1.8f, drawn = listOf(ART_DISTANCE, ART_CHAT))
+
+    @Test
+    @Config(qualifiers = "w402dp-h600dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun largeTextOnALowScreen_leavesThePicturesOut() = assertSlidesNeedNoScrolling(fontScale = 1.8f, drawn = emptyList())
 
     private fun assertSlidesNeedNoScrolling(
         fontScale: Float,
@@ -399,17 +416,25 @@ class OnboardingScreenTest {
         show(fontScale = fontScale)
         val seen = mutableSetOf<String>()
         val heights = mutableSetOf<Int>()
+        val titleTops = mutableSetOf<Float>()
         listOf(NEARBY to NEARBY_BODY, LOCATION to LOCATION_BODY, CHAT to CHAT_BODY).forEach { (title, body) ->
             next()
             val area = onNode(VERTICAL_SCROLL).fetchSemanticsNode()
             assertEquals(0f, area.config[SemanticsProperties.VerticalScrollAxisRange].maxValue(), "$title needs no scrolling")
             onNodeWithText(title).assertIsDisplayed()
             onNodeWithText(body).assertIsDisplayed()
-            seen += listOf(ART_DISTANCE, ART_CHAT).filter { isDrawn(it) }
+            val titleTop = onNodeWithText(title).fetchSemanticsNode().boundsInRoot.top
+            listOf(ART_DISTANCE, ART_CHAT).filter { isDrawn(it) }.forEach { art ->
+                seen += art
+                val bottom = onAllNodesWithText(art, useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot.bottom
+                assertTrue(bottom <= titleTop, "$art stands over the title")
+            }
+            titleTops += titleTop
             heights += area.size.height
         }
         assertEquals(drawn, seen.toList())
         assertEquals(1, heights.size, "the page area changes its height: $heights")
+        assertEquals(1, titleTops.size, "the titles jump: $titleTops")
     }
 
     @Test

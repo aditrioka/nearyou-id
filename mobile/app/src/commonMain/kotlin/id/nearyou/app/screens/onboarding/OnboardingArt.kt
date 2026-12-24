@@ -37,13 +37,15 @@ import id.nearyou.resources.generated.resources.onboarding_chat_sample_3
 import id.nearyou.resources.generated.resources.onboarding_location_min_distance
 import id.nearyou.resources.theme.locationPin
 import id.nearyou.resources.theme.locationPinContainer
+import id.nearyou.resources.theme.rowSmall
+import id.nearyou.resources.theme.rowText
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 // The pictures of the intro slides (mockup frames 10–12). Decorative: SlidePage hides them from screen readers.
 
-private val ART_SIZE = 224.dp
+private val ART_SIZE = 280.dp
 
 /** Frame 10: posts around the viewer's pin. */
 @Composable
@@ -51,12 +53,12 @@ internal fun NearbyArt() {
     val colors = MaterialTheme.colorScheme
     Box(modifier = Modifier.size(ART_SIZE), contentAlignment = Alignment.Center) {
         Box(Modifier.size(ART_SIZE).border(2.dp, colors.outlineVariant.copy(alpha = 0.6f), CircleShape))
-        Box(Modifier.size(152.dp).border(2.dp, colors.primaryContainer, CircleShape))
-        Box(Modifier.size(80.dp).background(colors.primaryContainer.copy(alpha = 0.5f), CircleShape))
+        Box(Modifier.size(190.dp).border(2.dp, colors.primaryContainer, CircleShape))
+        Box(Modifier.size(100.dp).background(colors.primaryContainer.copy(alpha = 0.5f), CircleShape))
         Pin()
-        PostMarker(28.dp, colors.tertiaryContainer, colors.onTertiaryContainer, Modifier.align(Alignment.TopStart).offset(150.dp, 18.dp))
-        PostMarker(28.dp, colors.primaryContainer, colors.onPrimaryContainer, Modifier.align(Alignment.TopStart).offset(26.dp, 164.dp))
-        PostMarker(24.dp, colors.secondaryContainer, colors.onSecondaryContainer, Modifier.align(Alignment.TopStart).offset(4.dp, 86.dp))
+        PostMarker(35.dp, colors.tertiaryContainer, colors.onTertiaryContainer, Modifier.align(Alignment.TopStart).offset(188.dp, 22.dp))
+        PostMarker(35.dp, colors.primaryContainer, colors.onPrimaryContainer, Modifier.align(Alignment.TopStart).offset(32.dp, 205.dp))
+        PostMarker(30.dp, colors.secondaryContainer, colors.onSecondaryContainer, Modifier.align(Alignment.TopStart).offset(5.dp, 108.dp))
     }
 }
 
@@ -67,7 +69,7 @@ private fun PostMarker(
     content: Color,
     modifier: Modifier,
 ) {
-    val iconSize = if (size < 28.dp) 14.dp else 16.dp
+    val iconSize = if (size < 35.dp) 18.dp else 20.dp
     Box(modifier = modifier.size(size).background(container, CircleShape), contentAlignment = Alignment.Center) {
         Icon(painterResource(Res.drawable.ic_mode_comment), contentDescription = null, tint = content, modifier = Modifier.size(iconSize))
     }
@@ -86,25 +88,25 @@ internal fun LocationArt() {
                 drawCircle(ring, radius = (size.minDimension - stroke) / 2, style = Stroke(stroke, pathEffect = dash))
             },
         )
-        Box(Modifier.size(144.dp).background(colors.locationPinContainer.copy(alpha = 0.55f), CircleShape))
-        Pin(Modifier.offset(26.dp, (-18).dp))
+        Box(Modifier.size(180.dp).background(colors.locationPinContainer.copy(alpha = 0.55f), CircleShape))
+        Pin(Modifier.offset(32.dp, (-22).dp))
         Icon(
             painter = painterResource(Res.drawable.ic_nav_profile_filled),
             contentDescription = null,
             tint = colors.primary,
-            modifier = Modifier.offset((-34).dp, 30.dp).size(22.dp),
+            modifier = Modifier.offset((-42).dp, 38.dp).size(28.dp),
         )
         Text(
             text = stringResource(Res.string.onboarding_location_min_distance),
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.rowSmall,
             fontWeight = FontWeight.Bold,
             color = colors.inverseOnSurface,
             modifier =
                 Modifier
                     .align(Alignment.TopCenter)
-                    .offset(y = (-6).dp)
+                    .offset(y = (-8).dp)
                     .background(colors.inverseSurface, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
         )
     }
 }
@@ -115,14 +117,14 @@ private fun Pin(modifier: Modifier = Modifier) {
         painter = painterResource(Res.drawable.ic_post_location),
         contentDescription = null,
         tint = MaterialTheme.colorScheme.locationPin,
-        modifier = modifier.size(44.dp),
+        modifier = modifier.size(55.dp),
     )
 }
 
 /** Frame 12: a short sample chat, in the bubble style of the chat screen (frame 5). */
 @Composable
 internal fun ChatArt() {
-    Column(modifier = Modifier.width(248.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = Modifier.width(310.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SampleBubble(Res.string.onboarding_chat_sample_1, own = false)
         SampleBubble(Res.string.onboarding_chat_sample_2, own = true)
         SampleBubble(Res.string.onboarding_chat_sample_3, own = false)
@@ -138,13 +140,13 @@ private fun ColumnScope.SampleBubble(
     Surface(
         color = if (own) colors.primaryContainer else colors.surfaceContainerHigh,
         contentColor = if (own) colors.onPrimaryContainer else colors.onSurface,
-        shape = RoundedCornerShape(18.dp, 18.dp, if (own) 6.dp else 18.dp, if (own) 18.dp else 6.dp),
-        modifier = Modifier.align(if (own) Alignment.End else Alignment.Start).widthIn(max = 213.dp),
+        shape = RoundedCornerShape(18.dp, 18.dp, if (own) 5.dp else 18.dp, if (own) 18.dp else 5.dp),
+        modifier = Modifier.align(if (own) Alignment.End else Alignment.Start).widthIn(max = 266.dp),
     ) {
         Text(
             text = stringResource(text),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            style = MaterialTheme.typography.rowText,
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
         )
     }
 }

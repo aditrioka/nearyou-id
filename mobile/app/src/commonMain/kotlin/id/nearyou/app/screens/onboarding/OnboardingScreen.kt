@@ -5,14 +5,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
@@ -21,8 +21,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,7 +37,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -44,12 +45,13 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import id.nearyou.app.ui.components.NearYouTopBar
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.account_loss_disclosure
 import id.nearyou.resources.generated.resources.account_separation_disclosure
@@ -71,6 +73,9 @@ import id.nearyou.resources.generated.resources.onboarding_skip
 import id.nearyou.resources.generated.resources.onboarding_slide_position
 import id.nearyou.resources.generated.resources.onboarding_username_body
 import id.nearyou.resources.generated.resources.onboarding_username_title
+import id.nearyou.resources.theme.rowText
+import id.nearyou.resources.theme.stateTitle
+import id.nearyou.resources.theme.topBarTitle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -86,13 +91,17 @@ private enum class Slide(val title: StringResource, val body: StringResource, va
     CHAT(Res.string.onboarding_chat_title, Res.string.onboarding_chat_body, { ChatArt() }),
 }
 
-private val PAGE_PADDING = 16.dp
+/** Free space above and below a slide's picture. */
+private val ART_GAP = 8.dp
+
+/** A slide's picture is drawn smaller to fit, but not below this part of its size. */
+private const val MIN_ART_SCALE = 0.5f
 
 /**
  * Shown once after a sign-up (`mobile-onboarding`, mockup frames 23 and 10–12): page 0 is the username page with the
  * account disclosures, pages 1–3 are the intro slides. [username] is empty when the sign-up response had none.
  *
- * The top row, the dots and the button sit outside the pager and follow the lower of the current and the settled page,
+ * The bar, the dots and the button sit outside the pager and follow the lower of the current and the settled page,
  * so on the way forward they advance once the next page has settled. The button ignores taps until then, and for at
  * least the length of a double tap (pages change at once with animations off), so a double tap can neither skip a page
  * nor finish onboarding by accident.
@@ -139,94 +148,92 @@ fun OnboardingScreen(
         }
     }
 
-    Column(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .safeDrawingPadding()
-                .semantics { paneTitle = title },
-    ) {
-        // "Lewati" always takes its height, so a page does not move when it appears. Hidden, it is neither drawn nor read.
-        val canSkip = slide != null && !isLast
-        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            TextButton(
-                onClick = onFinish,
-                enabled = canSkip,
-                modifier = Modifier.align(Alignment.CenterEnd).then(if (canSkip) Modifier else Modifier.alpha(0f).clearAndSetSemantics { }),
+    Scaffold(
+        modifier = Modifier.semantics { paneTitle = title },
+        topBar = {
+            NearYouTopBar(
+                title = {},
+                actions = {
+                    if (slide != null && !isLast) {
+                        TextButton(onClick = onFinish) {
+                            Text(text = stringResource(Res.string.onboarding_skip), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                },
+            )
+        },
+        contentWindowInsets = WindowInsets.safeDrawing,
+    ) { padding ->
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            HorizontalPager(state = pagerState, modifier = Modifier.weight(1f).fillMaxWidth()) { index ->
+                val pageSlide = Slide.entries.getOrNull(index - 1)
+                val scroll = rememberScrollState()
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val height = maxHeight
+                    Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp)) {
+                        if (pageSlide == null) UsernamePage(username) else SlidePage(pageSlide, height)
+                    }
+                    if (scroll.canScrollForward || scroll.canScrollBackward) {
+                        HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = MaterialTheme.colorScheme.surfaceContainerHighest)
+                    }
+                }
+            }
+            // Always takes its height, so the button does not move between the username page and the slides.
+            Box(modifier = Modifier.fillMaxWidth().height(42.dp), contentAlignment = Alignment.Center) {
+                if (slide != null) PageDots(current = page - 1)
+            }
+            Button(
+                onClick = {
+                    when {
+                        move?.isActive == true -> Unit
+                        isLast -> onFinish()
+                        else -> goTo(page + 1)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp),
             ) {
-                Text(text = stringResource(Res.string.onboarding_skip))
+                Text(
+                    text = stringResource(if (isLast) Res.string.onboarding_cta_start else Res.string.cta_continue),
+                    fontWeight = FontWeight.Bold,
+                )
             }
-        }
-        HorizontalPager(state = pagerState, modifier = Modifier.weight(1f).fillMaxWidth()) { index ->
-            val pageSlide = Slide.entries.getOrNull(index - 1)
-            BoxWithConstraints {
-                val height = maxHeight - PAGE_PADDING * 2
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = if (pageSlide == null) 24.dp else 28.dp, vertical = PAGE_PADDING),
-                    horizontalAlignment = if (pageSlide == null) Alignment.Start else Alignment.CenterHorizontally,
-                    verticalArrangement = if (pageSlide == null) Arrangement.Top else Arrangement.Center,
-                ) {
-                    if (pageSlide == null) UsernamePage(username) else SlidePage(pageSlide, height)
-                }
-            }
-        }
-        // Always takes its height, so the button does not move between the username page and the slides.
-        Box(modifier = Modifier.fillMaxWidth().height(42.dp), contentAlignment = Alignment.Center) {
-            if (slide != null) PageDots(current = page - 1)
-        }
-        Button(
-            onClick = {
-                when {
-                    move?.isActive == true -> Unit
-                    isLast -> onFinish()
-                    else -> goTo(page + 1)
-                }
-            },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 28.dp).heightIn(min = 48.dp),
-        ) {
-            Text(text = stringResource(if (isLast) Res.string.onboarding_cta_start else Res.string.cta_continue))
         }
     }
 }
 
 @Composable
-private fun ColumnScope.UsernamePage(username: String) {
-    if (username.isNotEmpty()) {
-        Icon(
-            painter = painterResource(Res.drawable.ic_alternate_email),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(40.dp),
-        )
+private fun UsernamePage(username: String) {
+    Column(modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)) {
+        if (username.isNotEmpty()) {
+            Icon(
+                painter = painterResource(Res.drawable.ic_alternate_email),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(40.dp),
+            )
+            Text(
+                text = stringResource(Res.string.onboarding_username_title, username),
+                style = MaterialTheme.typography.stateTitle,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(top = 12.dp).semantics { heading() },
+            )
+            Text(
+                text = stringResource(Res.string.onboarding_username_body),
+                style = MaterialTheme.typography.rowText,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp, bottom = 28.dp),
+            )
+        }
         Text(
-            text = stringResource(Res.string.onboarding_username_title, username),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.ExtraBold,
+            text = stringResource(Res.string.onboarding_disclosures_title),
+            style = MaterialTheme.typography.topBarTitle,
             color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(top = 16.dp).semantics { heading() },
+            modifier = Modifier.semantics { heading() },
         )
-        Text(
-            text = stringResource(Res.string.onboarding_username_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp, bottom = 32.dp),
-        )
+        Disclosure(Res.drawable.ic_lock, Res.string.account_loss_disclosure)
+        Disclosure(Res.drawable.ic_nav_profile, Res.string.account_separation_disclosure)
+        Disclosure(Res.drawable.ic_chat_bubble, Res.string.chat_moderation_disclosure)
     }
-    Text(
-        text = stringResource(Res.string.onboarding_disclosures_title),
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onBackground,
-        modifier = Modifier.semantics { heading() },
-    )
-    Disclosure(Res.drawable.ic_lock, Res.string.account_loss_disclosure)
-    Disclosure(Res.drawable.ic_nav_profile, Res.string.account_separation_disclosure)
-    Disclosure(Res.drawable.ic_chat_bubble, Res.string.chat_moderation_disclosure)
 }
 
 @Composable
@@ -246,14 +253,18 @@ private fun Disclosure(
         )
         Text(
             text = stringResource(text),
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.rowText,
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.weight(1f),
         )
     }
 }
 
-/** [slide]'s picture above its text, or only the text when [height] cannot hold both (landscape, large text). */
+/**
+ * [slide]'s text at the bottom of the [height] and its picture centered above. The text area is as high as the longest
+ * text of the three slides, so the titles start at the same height. The picture shrinks to the room that is left, and
+ * goes when that is too little (landscape, very large text).
+ */
 @Composable
 private fun SlidePage(
     slide: Slide,
@@ -263,35 +274,46 @@ private fun SlidePage(
         content = {
             Box(modifier = Modifier.clearAndSetSemantics { }) { slide.art() }
             SlideText(slide)
+            // Only measured: never placed, never read.
+            Slide.entries.forEach { if (it != slide) SlideText(it, Modifier.clearAndSetSemantics { }) }
         },
     ) { measurables, constraints ->
-        val (picture, words) = measurables.map { it.measure(constraints) }
-        val fits = picture.height + words.height <= height.roundToPx()
-        val top = if (fits) picture.height else 0
-        layout(constraints.maxWidth, top + words.height) {
-            if (fits) picture.place((constraints.maxWidth - picture.width) / 2, 0)
-            words.place((constraints.maxWidth - words.width) / 2, top)
+        val picture = measurables.first().measure(Constraints())
+        val texts = measurables.drop(1).map { it.measure(constraints) }
+        val text = texts.first()
+        val top = (height.roundToPx() - texts.maxOf { it.height }).coerceAtLeast(0)
+        val room = (top - 2 * ART_GAP.roundToPx()).toFloat()
+        val scale = minOf(1f, room / picture.height, constraints.maxWidth.toFloat() / picture.width)
+        layout(constraints.maxWidth, maxOf(height.roundToPx(), top + text.height)) {
+            if (scale >= MIN_ART_SCALE) {
+                picture.placeWithLayer((constraints.maxWidth - picture.width) / 2, (top - picture.height) / 2) {
+                    scaleX = scale
+                    scaleY = scale
+                }
+            }
+            text.place(0, top)
         }
     }
 }
 
 @Composable
-private fun SlideText(slide: Slide) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun SlideText(
+    slide: Slide,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
         Text(
             text = stringResource(slide.title),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.ExtraBold,
             color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 28.dp).semantics { heading() },
+            modifier = Modifier.semantics { heading() },
         )
         Text(
             text = stringResource(slide.body),
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.rowText,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 10.dp).widthIn(max = 480.dp),
+            modifier = Modifier.padding(top = 8.dp).widthIn(max = 480.dp),
         )
     }
 }
