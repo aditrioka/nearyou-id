@@ -519,6 +519,7 @@
     <string name="chat_preview_own" formatted="true">Kamu: %1$s</string>
     <string name="chat_list_search_hint">Cari percakapan</string>
     <string name="chat_list_no_matches" formatted="true">Tidak ada percakapan dengan '%1$s'. Coba nama atau username lain.</string>
+    <string name="chat_pane_empty">Pilih percakapan. Isinya tampil di sini.</string>
     <string name="chat_new_message">Pesan baru</string>
     <string name="chat_new_message_empty">Kamu belum mengikuti siapa pun. Buka profil seseorang untuk mengikuti atau mengirim pesan.</string>
     <string name="chat_thread_input_placeholder">Tulis pesan…</string>

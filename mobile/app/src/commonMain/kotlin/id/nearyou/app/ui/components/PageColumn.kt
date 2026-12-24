@@ -45,11 +45,13 @@ internal fun isTabletWindow(): Boolean {
 
 /**
  * The place of a page: the whole window on a phone, on a tablet one column in the middle of the room beside the side bar
- * ([sideBarWidth], 0 without one). The column has a line on both sides where there is a side bar.
+ * ([sideBarWidth], 0 without one). The column has a line on both sides where there is a side bar. A [wide] page takes all
+ * the room instead.
  */
 @Composable
 internal fun PageColumn(
     sideBarWidth: Dp,
+    wide: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val tablet = LocalTabletWindow.current
@@ -63,12 +65,12 @@ internal fun PageColumn(
     ) {
         Box(
             modifier =
-                (if (tablet) Modifier.widthIn(max = PageColumnWidth) else Modifier)
+                (if (tablet && !wide) Modifier.widthIn(max = PageColumnWidth) else Modifier)
                     .fillMaxWidth()
                     .fillMaxHeight()
                     .testTag(PAGE_COLUMN_TAG)
                     .drawBehind {
-                        if (!tablet || sideBarWidth == 0.dp) return@drawBehind
+                        if (!tablet || wide || sideBarWidth == 0.dp) return@drawBehind
                         val stroke = 1.dp.toPx()
                         val top = statusBar.getTop(this).toFloat()
                         for (x in listOf(-stroke / 2, size.width + stroke / 2)) {

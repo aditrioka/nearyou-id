@@ -899,6 +899,48 @@ class ConversationListViewModelTest {
 
     // Activates the WhileSubscribed(5000) uiState share (on the Unconfined Main) so uiState.value reflects
     // the projected state in these synchronous tests; the collector is abandoned at test end (no runTest).
+    @Test
+    fun `a change of the open conversation re-reads silently and an unchanged one reads nothing`() {
+        val flow = FakeConversationsFlow(outcome = unreadList("c1" to 2, "c2" to 1))
+        val vm = ConversationListViewModel(flow)
+        vm.onOpenConversation(null)
+        assertEquals(1, flow.loadInvocationCount, "no conversation open, as on a phone")
+
+        flow.loadGate = CompletableDeferred()
+        vm.onOpenConversation(OpenConversation("c1", changes = 0))
+        assertEquals(2, flow.loadInvocationCount)
+        assertEquals(false, vm.isRefreshing.value, "silent")
+        flow.loadGate?.complete(Unit)
+        flow.loadGate = null
+        // The server may not have the mark-read yet; the user is looking at the messages.
+        assertEquals(mapOf("c1" to 0, "c2" to 1), vm.unreadById(), "the open row is never unread")
+
+        vm.onOpenConversation(OpenConversation("c1", changes = 0))
+        assertEquals(2, flow.loadInvocationCount, "the same report")
+        vm.onOpenConversation(OpenConversation("c1", changes = 1))
+        assertEquals(3, flow.loadInvocationCount, "read, or a message sent")
+        vm.onOpenConversation(null)
+        assertEquals(4, flow.loadInvocationCount, "closed")
+        assertEquals(mapOf("c1" to 2, "c2" to 1), vm.unreadById(), "from here the server's count counts")
+    }
+
+    @Test
+    fun `changes during a read queue one trailing re-read`() {
+        val flow = FakeConversationsFlow(outcome = unreadList("c1" to 0))
+        val vm = ConversationListViewModel(flow)
+        val gate = CompletableDeferred<Unit>()
+        flow.loadGate = gate
+        vm.onResumed()
+        vm.onResumed()
+        assertEquals(2, flow.loadInvocationCount, "a silent re-read is in flight")
+        vm.onOpenConversation(OpenConversation("c1", changes = 1))
+        vm.onOpenConversation(OpenConversation("c1", changes = 2))
+        assertEquals(2, flow.loadInvocationCount, "one read at a time")
+        flow.loadGate = null
+        gate.complete(Unit)
+        assertEquals(3, flow.loadInvocationCount, "exactly one follows")
+    }
+
     private fun ConversationListViewModel.activateUiState() {
         CoroutineScope(Dispatchers.Main).launch { uiState.collect {} }
     }

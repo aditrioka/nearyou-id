@@ -51,6 +51,18 @@ fun NavBackStack<NavKey>.restoreAfterReauth(destination: NavKey?) {
 }
 
 /**
+ * Opens [thread] from the conversation list or "Pesan baru". On a wide tablet a thread may stand beside the list already:
+ * another one replaces it, and the same one stays as it is.
+ */
+fun NavBackStack<NavKey>.openConversation(thread: ChatThreadRoute) {
+    val open = if (size == 2) last() as? ChatThreadRoute else null
+    when {
+        open == null -> add(thread)
+        open.conversationId != thread.conversationId -> this[1] = thread
+    }
+}
+
+/**
  * The chat thread's "Lihat profil" (`chat-thread-header-menu`): when the entry under the top one is already
  * `ProfileRoute(userId)` (the thread was opened from that profile's "Kirim pesan"), pop back to it instead of stacking
  * a second copy of the same profile; otherwise push it.

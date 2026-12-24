@@ -35,18 +35,18 @@ class NavTransitionsTest {
         slides: Boolean = true,
         block: ComposeUiTest.() -> Unit,
     ) = runComposeUiTest {
-        setContent {
-            NavDisplay(
-                backStack = stack,
-                transitionSpec = { openScreen(slides) },
-                popTransitionSpec = { closeScreen(slides) },
-                entryProvider = { key -> NavEntry(key) { Box(Modifier.fillMaxSize().testTag(key)) } },
-            )
+            setContent {
+                NavDisplay(
+                    backStack = stack,
+                    transitionSpec = { openScreen(slides) },
+                    popTransitionSpec = { closeScreen(slides) },
+                    entryProvider = { key -> NavEntry(key) { Box(Modifier.fillMaxSize().testTag(key)) } },
+                )
+            }
+            waitForIdle()
+            mainClock.autoAdvance = false
+            block()
         }
-        waitForIdle()
-        mainClock.autoAdvance = false
-        block()
-    }
 
     private fun ComposeUiTest.x(screen: String) = onNodeWithTag(screen).fetchSemanticsNode().positionInRoot.x
 

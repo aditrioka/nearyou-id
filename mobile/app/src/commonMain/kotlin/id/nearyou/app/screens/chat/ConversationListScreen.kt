@@ -1,5 +1,6 @@
 package id.nearyou.app.screens.chat
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +48,7 @@ import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.ListStateButton
 import id.nearyou.app.ui.components.LoadMoreFooter
 import id.nearyou.app.ui.components.LoadMoreOnScrollEnd
+import id.nearyou.app.ui.components.LocalTabletWindow
 import id.nearyou.app.ui.components.NearYouTopBar
 import id.nearyou.app.ui.components.PinToTopOnPrepend
 import id.nearyou.app.ui.components.PremiumBadgeIcon
@@ -99,6 +103,9 @@ const val CONVERSATION_LIST_NEW_MESSAGE_TAG: String = "conversationListNewMessag
 /** Room under the last row for the new-message button: its 56dp plus the 16dp margin above and below it. */
 private val NEW_MESSAGE_BUTTON_SPACE = 88.dp
 
+/** The tint of the row whose thread stands beside the list. */
+private const val OPEN_ROW_ALPHA = 0.09f
+
 /** Above this a badge reads [chat_unread_overflow] ("99+"): a row's and the Pesan nav item's. The server caps both at 100. */
 internal const val UNREAD_BADGE_MAX: Int = 99
 
@@ -118,6 +125,9 @@ internal const val UNREAD_BADGE_MAX: Int = 99
  * `chat-list-preview-search`: a person search over the list, further pages on scroll, and the new-message button
  * ([onNewMessage]). [unreadConversationCount] is the shell's Pesan badge count, forwarded to the ViewModel so a rise
  * re-reads the list (docs/11 §2.3).
+ *
+ * `tablet-layout`: [openConversation] is the thread that stands beside this list; its row is marked and a change of it
+ * re-reads the list. On a tablet the new-message button is the side bar's.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -125,6 +135,7 @@ fun ConversationListScreen(
     onOpenThread: (ConversationRow) -> Unit,
     onNewMessage: () -> Unit = {},
     unreadConversationCount: Int = 0,
+    openConversation: OpenConversation? = null,
     // The row times' "today". A screen test pins it so "09.12" / "Kemarin" cannot flip at local midnight.
     clock: Clock = Clock.System,
 ) {
@@ -137,6 +148,7 @@ fun ConversationListScreen(
     val loadMoreError by viewModel.loadMoreError.collectAsStateWithLifecycle()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onResumed() }
     LaunchedEffect(viewModel, unreadConversationCount) { viewModel.onUnreadConversationCount(unreadConversationCount) }
+    LaunchedEffect(viewModel, openConversation) { viewModel.onOpenConversation(openConversation) }
 
     // The shell consumed its padding (bottom bar included), so imePadding lifts the body by the keyboard less that bar.
     Box(modifier = Modifier.fillMaxSize().imePadding()) {
@@ -184,6 +196,7 @@ fun ConversationListScreen(
                     is ConversationListUiState.Content ->
                         ConversationRows(
                             rows = state.rows,
+                            openConversationId = openConversation?.conversationId,
                             clock = clock,
                             isLoadingMore = isLoadingMore,
                             loadMoreError = loadMoreError,
@@ -197,18 +210,21 @@ fun ConversationListScreen(
                 }
             }
         }
-        FloatingActionButton(
-            onClick = onNewMessage,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).testTag(CONVERSATION_LIST_NEW_MESSAGE_TAG),
-            // A circle, like the composer button on Beranda.
-            shape = MaterialTheme.shapes.extraLarge,
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-        ) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_edit_square),
-                contentDescription = stringResource(Res.string.chat_new_message),
-            )
+        // On a tablet the side bar has this button.
+        if (!LocalTabletWindow.current) {
+            FloatingActionButton(
+                onClick = onNewMessage,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).testTag(CONVERSATION_LIST_NEW_MESSAGE_TAG),
+                // A circle, like the composer button on Beranda.
+                shape = MaterialTheme.shapes.extraLarge,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_edit_square),
+                    contentDescription = stringResource(Res.string.chat_new_message),
+                )
+            }
         }
     }
 }
@@ -216,6 +232,7 @@ fun ConversationListScreen(
 @Composable
 private fun ConversationRows(
     rows: List<ConversationRow>,
+    openConversationId: String?,
     clock: Clock,
     isLoadingMore: Boolean,
     loadMoreError: Boolean,
@@ -234,7 +251,13 @@ private fun ConversationRows(
         contentPadding = PaddingValues(bottom = NEW_MESSAGE_BUTTON_SPACE),
     ) {
         items(items = rows, key = { it.conversationId }, contentType = { "conversation" }) { row ->
-            ConversationRowItem(row = row, rowTag = CONVERSATION_ROW_TAG, onOpen = { onOpenThread(row) }, clock = clock)
+            ConversationRowItem(
+                row = row,
+                rowTag = CONVERSATION_ROW_TAG,
+                onOpen = { onOpenThread(row) },
+                clock = clock,
+                isOpen = row.conversationId == openConversationId,
+            )
         }
         item(key = "loadMoreFooter", contentType = "footer") {
             LoadMoreFooter(isLoadingMore = isLoadingMore, loadMoreError = loadMoreError, onRetry = onRetryLoadMore)
@@ -247,7 +270,8 @@ private fun ConversationRows(
  * at its end the last message's time ([relativeDayTimeLabel]); the second has the last-message preview (the `@username`
  * while there is no message) and at its end the count [Badge]. An unread row (`chat-unread-badge`) turns the time
  * `primary` and the preview `onSurface` + semibold. Also the share-to-chat picker's row ([ConversationPickerScreen]), so
- * both lists show the same identity and badge treatment. [clock] is the time label's "today".
+ * both lists show the same identity and badge treatment. [clock] is the time label's "today". [isOpen]: its thread stands
+ * beside the list.
  */
 @Composable
 internal fun ConversationRowItem(
@@ -255,6 +279,7 @@ internal fun ConversationRowItem(
     rowTag: String,
     onOpen: () -> Unit,
     clock: Clock = Clock.System,
+    isOpen: Boolean = false,
 ) {
     // The backend COALESCE-masks a shadow-banned / deleted partner to "Akun Dihapus" / akun_dihapus. The mask (or a
     // blank edge value) renders the chat_account_deleted label with no handle or badge beside it.
@@ -272,7 +297,13 @@ internal fun ConversationRowItem(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onOpen)
+                .then(
+                    if (isOpen) {
+                        Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = OPEN_ROW_ALPHA)).semantics { selected = true }
+                    } else {
+                        Modifier
+                    },
+                ).clickable(onClick = onOpen)
                 .testTag(rowTag)
                 .padding(start = 12.dp, end = 14.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,

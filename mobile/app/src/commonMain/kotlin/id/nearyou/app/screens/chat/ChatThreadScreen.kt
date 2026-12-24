@@ -161,7 +161,8 @@ const val CHAT_PARTNER_REPORT_DIALOG_TAG: String = "chatPartnerReportDialog"
 @Composable
 fun ChatThreadScreen(
     route: ChatThreadRoute,
-    onBack: () -> Unit,
+    // Null beside the conversation list: there is nothing to go back to, so no back button.
+    onBack: (() -> Unit)?,
     // chat-embedded-posts: tapping a (live) shared-post context card navigates to that post's detail.
     // The host builds the PostDetailRoute from the snapshot's display fields (the same nav-arg pattern
     // a feed-card tap uses); a deleted-source card is not tappable so this never fires for it.
@@ -170,6 +171,8 @@ fun ChatThreadScreen(
     onActivatePremium: () -> Unit = {},
     // chat-thread-header-menu: "Lihat profil" — the host opens (or pops back to) ProfileRoute(userId).
     onOpenProfile: (userId: String) -> Unit = {},
+    // tablet-layout: the conversation list may be out of date (this conversation was marked read, or a message was sent).
+    onListChange: () -> Unit = {},
     // The day chips' "today". A screen test pins it so "Hari ini" / "Kemarin" cannot flip at local midnight.
     clock: Clock = Clock.System,
 ) {
@@ -208,6 +211,8 @@ fun ChatThreadScreen(
     val reportTargetMessageId by viewModel.reportTargetMessageId.collectAsStateWithLifecycle()
     val reportMessage by viewModel.reportMessage.collectAsStateWithLifecycle()
     val pendingEmbed by viewModel.pendingEmbed.collectAsStateWithLifecycle()
+    val listChanges by viewModel.listChanges.collectAsStateWithLifecycle()
+    LaunchedEffect(listChanges) { if (listChanges > 0) onListChange() }
     val chrome by viewModel.chrome.collectAsStateWithLifecycle()
 
     // Mark-read only while the thread is on screen (mobile-chat § "An open thread marks the conversation read"):
@@ -390,7 +395,7 @@ private fun ChatThreadContent(
     onLoadOlder: () -> Unit,
     onReportMessage: (String) -> Unit,
     onOpenSharedPost: (postId: String, snapshot: EmbeddedPostSnapshot) -> Unit,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     snackbarHostState: SnackbarHostState,
 ) {
     // The single Scaffold of this root-stack overlay (mobile-design-system): its surface gives the bars the

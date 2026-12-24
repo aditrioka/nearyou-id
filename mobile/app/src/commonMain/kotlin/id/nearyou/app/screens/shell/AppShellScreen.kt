@@ -63,6 +63,7 @@ import id.nearyou.app.push.FcmRegistrationOutcome
 import id.nearyou.app.push.FcmTokenRegistrar
 import id.nearyou.app.screens.chat.ConversationListScreen
 import id.nearyou.app.screens.chat.ConversationRow
+import id.nearyou.app.screens.chat.OpenConversation
 import id.nearyou.app.screens.chat.UNREAD_BADGE_MAX
 import id.nearyou.app.screens.home.HomeScreen
 import id.nearyou.app.screens.home.PostDetailTarget
@@ -185,6 +186,8 @@ fun AppShellScreen(
     onNewMessage: () -> Unit = {},
     // Whether HomeRoute is the last entry of the root back stack: system back belongs to a pushed screen first.
     isTopEntry: Boolean = true,
+    // The thread that stands beside the Pesan section on a wide tablet.
+    openConversation: OpenConversation? = null,
 ) {
     val flow = koinInject<NotificationsFlow>()
     val conversations = koinInject<ConversationsFlow>()
@@ -319,7 +322,10 @@ fun AppShellScreen(
                                 onNewMessage = onNewMessage,
                                 // A changed badge count that names unread conversations the list lacks re-reads it (design D6).
                                 unreadConversationCount = shellState.chatUnreadCount,
+                                openConversation = openConversation,
                             )
+                            // Beside the list a conversation is read without leaving Pesan.
+                            LaunchedEffect(openConversation) { if (openConversation != null) shellViewModel.refreshChatUnreadCount() }
                             // Leaving Pesan (a section switch, or a thread / "Pesan baru" pushed over the shell) re-reads only
                             // the chat count: the user likely read some.
                             DisposableEffect(Unit) {

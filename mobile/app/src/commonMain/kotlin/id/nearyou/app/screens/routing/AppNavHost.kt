@@ -59,11 +59,12 @@ import id.nearyou.app.ui.components.isTabletWindow
  */
 @Composable
 internal fun AppNavHost(backStack: NavBackStack<NavKey>) {
-    // Once per back stack, not per recomposition: the mapping never changes.
     // Saved: beside a side bar a post can be written over another page, and Beranda hears of it only after that page.
     val postCreated = rememberSaveable { mutableStateOf(false) }
+    // Once per back stack, not per recomposition: the mapping never changes.
     val entryProvider = remember(backStack) { appEntryProvider(backStack, postCreated) }
     val tablet = isTabletWindow()
+    val twoPanes = tablet && isTwoPaneWindow()
     val signedIn = backStack.firstOrNull() == HomeRoute
     val counts = viewModel { ShellCounts() }
     // One per session: the next one starts on Beranda, and without the counts of the last one.
@@ -94,6 +95,7 @@ internal fun AppNavHost(backStack: NavBackStack<NavKey>) {
                         rememberSaveableStateHolderNavEntryDecorator(),
                         rememberViewModelStoreNavEntryDecorator(),
                     ),
+                sceneStrategies = listOf(ConversationPanesStrategy(enabled = twoPanes && signedIn && shell.section == Section.Pesan)),
                 sceneDecoratorStrategies = remember { listOf(PageColumnStrategy()) },
                 transitionSpec = { openScreen(slides = !tablet) },
                 popTransitionSpec = { closeScreen(slides = !tablet) },
@@ -167,6 +169,6 @@ private class PageColumnStrategy : SceneDecoratorStrategy<NavKey> {
 private data class PageColumnScene(private val scene: Scene<NavKey>) : Scene<NavKey> by scene {
     override val content: @Composable () -> Unit = {
         val hasSideBar = BesideSideBar in (scene.previousEntries + scene.entries).first().metadata
-        PageColumn(sideBarWidth = if (hasSideBar) SideBarWidth else 0.dp) { scene.content() }
+        PageColumn(sideBarWidth = if (hasSideBar) SideBarWidth else 0.dp, wide = scene is ConversationPanesScene) { scene.content() }
     }
 }

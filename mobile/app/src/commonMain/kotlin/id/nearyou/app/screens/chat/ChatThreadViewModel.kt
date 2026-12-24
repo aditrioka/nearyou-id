@@ -111,6 +111,11 @@ class ChatThreadViewModel(
     private var olderCursorSet: Boolean = false
     private var tempCounter: Int = 0
 
+    private val _listChanges = MutableStateFlow(0)
+
+    /** Counts up when the conversation list may be out of date: this conversation was marked read, or a message was sent. */
+    val listChanges: StateFlow<Int> = _listChanges.asStateFlow()
+
     // chat-unread-badge (design D3): one mark-read in flight; triggers during it collapse into one trailing call.
     // All touched on viewModelScope's main dispatcher, so plain vars suffice.
     private var markReadInFlight = false
@@ -307,6 +312,7 @@ class ChatThreadViewModel(
                         // Keep the Sent outcome so the screen can clear the input + run the first-send
                         // notification-permission prompt (task 9.4); sendBarState maps Sent → Idle.
                         _sendOutcome.value = outcome
+                        _listChanges.value++
                         recompute()
                     }
                     else -> {
@@ -617,6 +623,7 @@ class ChatThreadViewModel(
                 do {
                     markReadPending = false
                     withContext(NonCancellable) { flow.markRead(conversationId) }
+                    _listChanges.value++
                 } while (markReadPending) // only set while shown; onScreenHidden turns it into the pending flag
             } finally {
                 markReadInFlight = false

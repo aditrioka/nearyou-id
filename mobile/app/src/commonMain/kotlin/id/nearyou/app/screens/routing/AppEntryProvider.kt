@@ -1,6 +1,7 @@
 package id.nearyou.app.screens.routing
 
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -23,6 +24,7 @@ import id.nearyou.app.screens.auth.SignInScreen
 import id.nearyou.app.screens.chat.ChatThreadScreen
 import id.nearyou.app.screens.chat.ConversationPickerScreen
 import id.nearyou.app.screens.chat.NewMessageScreen
+import id.nearyou.app.screens.chat.OpenConversation
 import id.nearyou.app.screens.consent.ConsentScreen
 import id.nearyou.app.screens.faq.FaqScreen
 import id.nearyou.app.screens.followlist.FollowListScreen
@@ -81,6 +83,8 @@ fun appEntryProvider(
     // feed-refresh-on-post (#173): the one-shot "a post just succeeded" signal, raised by the composer entry and
     // consumed by the HomeRoute entry. Hoisted state, not an event bus; AppNavHost saves it across a rotation.
     postCreated: MutableState<Boolean> = mutableStateOf(false),
+    // tablet-layout: raised by a chat thread, for the conversation list that may stand beside it.
+    conversationChanges: MutableIntState = mutableIntStateOf(0),
 ): (NavKey) -> NavEntry<NavKey> =
     entryProvider {
         entry<RootRoute> {
@@ -182,6 +186,10 @@ fun appEntryProvider(
             AppShellScreen(
                 feedReloadKey = feedReloadKey,
                 isTopEntry = backStack.lastOrNull() == HomeRoute,
+                openConversation =
+                    (backStack.getOrNull(1) as? ChatThreadRoute)
+                        ?.takeIf { LocalConversationPanes.current }
+                        ?.let { OpenConversation(it.conversationId, conversationChanges.intValue) },
                 onOpenComposer = { backStack.add(PostCreationRoute) },
                 // chat-bottom-nav-section: the Pesan section's new-message button pushes "Pesan baru" over the shell.
                 onNewMessage = { backStack.add(NewMessageRoute) },
@@ -191,7 +199,7 @@ fun appEntryProvider(
                 // Notification chat_message deep-link (mobile-notifications-deep-link-targets): push the
                 // thread directly atop the shell (the VM resolved the partner identity via user-profile-read).
                 onOpenChatThread = { conversationId, partnerUsername, partnerDisplayName, partnerIsPremium ->
-                    backStack.add(
+                    backStack.openConversation(
                         ChatThreadRoute(
                             conversationId = conversationId,
                             partnerUsername = partnerUsername,
@@ -417,7 +425,7 @@ fun appEntryProvider(
                 onOpenThread = { target ->
                     if (backStack.lastOrNull() == NewMessageRoute) {
                         backStack.removeLastOrNull()
-                        backStack.add(
+                        backStack.openConversation(
                             ChatThreadRoute(
                                 conversationId = target.conversationId,
                                 partnerUsername = target.partnerUsername,
@@ -429,13 +437,15 @@ fun appEntryProvider(
                 },
             )
         }
-        entry<ChatThreadRoute> { route ->
+        entry<ChatThreadRoute>(metadata = besideConversations) { route ->
             // The thread overlays whatever opened it (the Pesan section, a profile, a notification); back pops to it. Only
             // while this entry is on top: the arrow stays pressable during the exit transition, and quick presses must not
             // pop the entries below.
+            val back: () -> Unit = { if (backStack.lastOrNull() == route) backStack.removeLastOrNull() }
             ChatThreadScreen(
                 route = route,
-                onBack = { if (backStack.lastOrNull() == route) backStack.removeLastOrNull() },
+                onBack = back.takeUnless { LocalConversationPanes.current },
+                onListChange = { conversationChanges.intValue++ },
                 // chat-embedded-posts: tapping a live shared-post context card opens that post's detail.
                 // The PostDetailRoute is built from the immutable snapshot's display fields (the nav-arg
                 // pattern a feed-card tap uses); the detail's /likes + /replies fetches are authoritative
