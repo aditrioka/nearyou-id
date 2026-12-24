@@ -106,8 +106,8 @@ A row whose read state flips (tap-to-read, mark-all-read) SHALL move to the "Seb
 
 Each notification row SHALL render, per mockup frame 4:
 - a leading 24 dp type icon in a 28 dp wide column, without a circle behind it (`painterResource(Res.drawable.*)`, decorative `contentDescription = null`), test-tagged `"$NOTIFICATION_TYPE_ICON_TAG:<kind>"`;
-- **when the item names an actor**, a first line with the actor's 30 dp `LetterAvatar` at the start and the time label at the end, and the type-keyed copy below it;
-- **when it names none**, the copy and the time label on the first line;
+- **when the copy names the actor** (`post_liked`, `post_replied`, `followed` and `chat_message` with an actor identity), a first line with the actor's 30 dp `LetterAvatar` at the start and the time label at the end, and the type-keyed copy below it;
+- **when it names nobody**, the copy and the time label on the first line;
 - the excerpt below the copy, one line with an ellipsis;
 - the **time label** in `rowSmall` / `onSurfaceVariant`: the compact relative age of `createdAt` per `mobile-design-system` § "Post and notification times render as relative ages" ("5 mnt" / "1 j" / "Kemarin" / "2 hr"), with `now` taken from the screen's injectable `Clock`;
 - when unread, a background of `primary` at 7% over the surface. There is no dot; the "Baru" heading states the same in words.
@@ -156,9 +156,9 @@ The icon is chosen by a pure `notificationIconKind(type)` carried on the project
 - **WHEN** the screen renders
 - **THEN** the row shows "5 mnt" AND no clock time ("HH.mm") for that row
 
-#### Scenario: The actor's avatar is shown only when the item names one
+#### Scenario: The actor's avatar is shown only when the copy names the actor
 
-- **GIVEN** a `post_liked` row with `actor_display_name = "Bob Builder"` and `actor_username = "bob_x"`, a `post_replied` row whose actor is masked, and a `post_auto_hidden` row
+- **GIVEN** a `post_liked` row with `actor_display_name = "Bob Builder"` and `actor_username = "bob_x"`, a `post_replied` row whose actor is masked, and a `post_auto_hidden` row with `actor_display_name = "Zed"`
 - **WHEN** the screen renders
 - **THEN** exactly one avatar is shown, with the initials "BB", AND the merged semantics of its row do not contain "BB" AND no row contains a UUID
 

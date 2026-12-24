@@ -32,6 +32,7 @@ None.
 ## Impact
 
 - `:mobile:app` common code: `screens/chat`, `screens/notifications`, and in `ui/components` the new `PillTextField` and `SearchField`.
+- `AppEntryProvider.kt`: one guard on the thread's back arrow. Quick presses emptied the back stack and closed the app (found while checking this change on the emulator; `main` has it too).
 - Cari (`mobile-search`) gets the pill through `SearchField` and keeps its layout until its own change.
 - `:shared:resources`: no new string and no new icon.
 - Docs: `docs/03-UX-Design.md`, `docs/11-Engineering-Standards.md` § 2.1, frames 2, 4 and 5 of the screens mockup board.

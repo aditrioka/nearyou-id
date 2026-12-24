@@ -1,6 +1,8 @@
 package id.nearyou.app.screens.chat
 
 import android.os.Looper
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -8,13 +10,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.SemanticsNodeInteractionCollection
@@ -22,11 +27,13 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
@@ -40,10 +47,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -98,6 +107,7 @@ import id.nearyou.app.push.FakeFcmTokenProvider
 import id.nearyou.app.push.fakeFcmTokenRegistrar
 import id.nearyou.app.screens.paywall.FakePurchaseController
 import id.nearyou.app.screens.routing.ChatThreadRoute
+import id.nearyou.app.screens.routing.FaqRoute
 import id.nearyou.app.screens.routing.PaywallEntry
 import id.nearyou.app.screens.routing.PaywallRoute
 import id.nearyou.app.screens.routing.ProfileRoute
@@ -120,9 +130,11 @@ import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlin.time.Clock
@@ -146,6 +158,10 @@ private const val CTA_CLOSE = "Tutup"
 private const val PREMIUM_BADGE = "Akun Premium"
 private const val MSG_NEW_ID = "66666666-6666-6666-6666-666666666666"
 private const val MSG_NEW_ID2 = "77777777-7777-7777-7777-777777777777"
+
+// The list is reversed: index 0 is the newest message (MSG_40). With both pages the day chip above MSG_1 is the top.
+private const val MSG_21_INDEX = 19
+private const val TOP_INDEX = 40
 
 /** Every indeterminate progress indicator (the initial-load spinner and the refreshing PTR spinner). */
 private val INDETERMINATE =
@@ -759,6 +775,22 @@ class ChatThreadScreenTest {
         }
     }
 
+    // The arrow stays pressable while the thread slides away: without the guard, quick presses emptied the back stack
+    // and closed the app.
+    @Test
+    fun quickPressesOnTheBackArrow_leaveOnlyTheThread() {
+        installKoin()
+        lateinit var backStack: NavBackStack<NavKey>
+        runComposeUiTest {
+            setContent { KoinContext { TestNavHost(FaqRoute, route(), onBackStack = { backStack = it }) } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CHAT_THREAD_BACK_TAG).fetchSemanticsNodes().isNotEmpty() }
+            val press = checkNotNull(onNodeWithTag(CHAT_THREAD_BACK_TAG).fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+            runOnUiThread { repeat(4) { press() } }
+            waitForIdle()
+            assertEquals(listOf<NavKey>(FaqRoute), backStack.toList())
+        }
+    }
+
     @Test
     fun deletedPartner_topBarRendersAkunDihapus() {
         installKoin()
@@ -806,21 +838,21 @@ class ChatThreadScreenTest {
             // Hold the older page so the reader's position can be read before and after it lands.
             val olderGate = CompletableDeferred<Unit>()
             flow.historyGate = olderGate
-            onNodeWithTag(CHAT_THREAD_LIST_TAG).performScrollToIndex(0)
+            onNodeWithTag(CHAT_THREAD_LIST_TAG).performScrollToIndex(MSG_21_INDEX)
             waitUntil(timeoutMillis = 5_000) { flow.loadHistoryCount == 2 }
             val listTop = onNodeWithTag(CHAT_THREAD_LIST_TAG).fetchSemanticsNode().positionInRoot.y
             val before = onNodeWithText("MSG_21").fetchSemanticsNode().positionInRoot.y
             olderGate.complete(Unit)
             waitForIdle()
 
-            // The older page is prepended above; MSG_21 stays where the reader left it, the newest is off screen.
+            // The older page lands above; MSG_21 stays where the reader left it, the newest is off screen.
             onAllNodesWithText("MSG_21").assertCountEquals(1)
             assertEquals(before, onNodeWithText("MSG_21").fetchSemanticsNode().positionInRoot.y, "the reader keeps their place")
             assertTrue(before >= listTop, "MSG_21 is at the top of the viewport")
             onAllNodesWithText("MSG_40").assertCountEquals(0)
 
-            // Scroll through the prepended page to the real top; there the pull still resyncs.
-            onNodeWithTag(CHAT_THREAD_LIST_TAG).performScrollToIndex(0)
+            // Scroll through the older page to the real top; there the pull still resyncs.
+            onNodeWithTag(CHAT_THREAD_LIST_TAG).performScrollToIndex(TOP_INDEX)
             waitForIdle()
             onNodeWithText("MSG_1").assertExists()
             onNodeWithTag(CHAT_THREAD_LIST_TAG).performTouchInput { swipeDown() }
@@ -846,7 +878,7 @@ class ChatThreadScreenTest {
 
             val olderGate = CompletableDeferred<Unit>()
             flow.historyGate = olderGate
-            onNodeWithTag(CHAT_THREAD_LIST_TAG).performScrollToIndex(0)
+            onNodeWithTag(CHAT_THREAD_LIST_TAG).performScrollToIndex(MSG_21_INDEX)
             waitUntil(timeoutMillis = 5_000) { flow.loadHistoryCount == 2 }
             onAllNodesWithTag(CHAT_THREAD_DAY_CHIP_TAG, useUnmergedTree = true).assertCountEquals(0)
             val before = onNodeWithText("MSG_21").fetchSemanticsNode().positionInRoot.y
@@ -854,8 +886,8 @@ class ChatThreadScreenTest {
             waitForIdle()
 
             assertEquals(before, onNodeWithText("MSG_21").fetchSemanticsNode().positionInRoot.y, "the reader keeps their place")
-            // Just above the anchored row: the new day's chip (chip(m1), m1..m20, chip(m21), m21, …).
-            onNodeWithTag(CHAT_THREAD_LIST_TAG).performScrollToIndex(21)
+            // Just above the anchored row: the new day's chip (m40..m21, chip(m21), m20..m1, chip(m1)).
+            onNodeWithTag(CHAT_THREAD_LIST_TAG).performScrollToIndex(MSG_21_INDEX + 1)
             waitForIdle()
             onNodeWithText(localDateLabel(day2)).assertExists()
         }
@@ -872,7 +904,7 @@ class ChatThreadScreenTest {
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("MSG_40").fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithTag(CHAT_THREAD_LIST_TAG).performScrollToIndex(0)
+            onNodeWithTag(CHAT_THREAD_LIST_TAG).performScrollToIndex(MSG_21_INDEX)
             waitUntil(timeoutMillis = 5_000) { flow.loadHistoryCount == 2 }
             waitForIdle()
             onAllNodesWithText("MSG_40").assertCountEquals(0)
@@ -901,10 +933,10 @@ class ChatThreadScreenTest {
         runComposeUiTest {
             val restore = restorableChatThread(processDeath = true)
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("MSG_40").fetchSemanticsNodes().isNotEmpty() }
-            onNodeWithTag(CHAT_THREAD_LIST_TAG).performScrollToIndex(0)
+            onNodeWithTag(CHAT_THREAD_LIST_TAG).performScrollToIndex(MSG_21_INDEX)
             waitUntil(timeoutMillis = 5_000) { flow.loadHistoryCount == 2 }
             waitForIdle()
-            onNodeWithTag(CHAT_THREAD_LIST_TAG).performScrollToIndex(0)
+            onNodeWithTag(CHAT_THREAD_LIST_TAG).performScrollToIndex(TOP_INDEX)
             waitForIdle()
             onNodeWithText("MSG_1").assertExists()
 
@@ -955,12 +987,12 @@ class ChatThreadScreenTest {
         }
     }
 
-    // Frame 5 (#286): each bubble shows its send time ("09.12"), and a day chip heads the first row of each
+    // Frame 5 (#286): each message group shows its send time ("09.12"), and a day chip heads the first row of each
     // day: the date for an older day, "Kemarin", then "Hari ini". A phone-height screen keeps all three rows composed.
     // The screen's clock is pinned, so the labels cannot flip if the run crosses local midnight.
     @Test
     @Config(qualifiers = "w411dp-h891dp")
-    fun bubblesShowTheirSendTime_andDayChipsHeadEachDay() {
+    fun eachDayHasItsChip_andEndsTheGroupBefore() {
         val now = Instant.parse("2026-06-03T05:00:00Z")
         val clock =
             object : Clock {
@@ -993,8 +1025,190 @@ class ChatThreadScreenTest {
         }
     }
 
+    /** The texts from the top of the screen to the bottom. */
     private fun SemanticsNodeInteractionCollection.texts(): List<String> =
-        fetchSemanticsNodes().map { node -> node.config[SemanticsProperties.Text].joinToString("") { it.text } }
+        fetchSemanticsNodes()
+            .sortedBy { it.positionInRoot.y }
+            .map { node -> node.config[SemanticsProperties.Text].joinToString("") { it.text } }
+
+    // mobile-chat § "Messages of one person form a group with one time".
+    @Test
+    fun messagesInARow_shareOneTime() {
+        installKoin(
+            ChatThreadOutcome.Loaded(
+                listOf(
+                    dto("m1", content = "SATU", createdAt = "2026-06-01T09:10:00Z"),
+                    dto("m2", content = "DUA", createdAt = "2026-06-01T09:12:00Z"),
+                    dto("m3", sender = VIEWER, content = "TIGA", createdAt = "2026-06-01T09:13:00Z"),
+                ),
+                null,
+            ),
+        )
+        runComposeUiTest {
+            showThread()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("TIGA").fetchSemanticsNodes().isNotEmpty() }
+            val times = onAllNodesWithTag(CHAT_THREAD_MESSAGE_TIME_TAG, useUnmergedTree = true)
+            assertEquals(listOf("2026-06-01T09:12:00Z", "2026-06-01T09:13:00Z").map { localTimeLabel(it) }, times.texts())
+            val firstTime = times.fetchSemanticsNodes().minOf { it.positionInRoot.y }
+            assertTrue(onNodeWithText("DUA").fetchSemanticsNode().positionInRoot.y < firstTime, "the time is below the last message")
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aLongMessage_leavesRoomOnTheOtherSide() {
+        val long = "Pesan yang panjang sekali ini memakai lebih dari satu baris di layar ponsel mana pun."
+        installKoin(ChatThreadOutcome.Loaded(listOf(dto("m1", content = long)), null))
+        runComposeUiTest {
+            showThread()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(long).fetchSemanticsNodes().isNotEmpty() }
+            // The partner's bubble takes a long press, so the merged node has the bubble's bounds. 76% of 360 - 2 x 12 dp.
+            val bubble = onNodeWithText(long).getUnclippedBoundsInRoot()
+            assertEquals(12.dp, bubble.left)
+            assertTrue(bubble.right - bubble.left <= 256.dp, "$bubble")
+            assertTrue(bubble.bottom - bubble.top >= 56.dp, "precondition: two lines, $bubble")
+        }
+    }
+
+    // mobile-chat § "The newest message stays visible above the input": what the open keyboard does to the thread.
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-mdpi")
+    fun aLowerViewport_keepsItsLowerEdge() {
+        installKoin(ChatThreadOutcome.Loaded(newestPage() + olderPage(), null))
+        var height by mutableStateOf(800.dp)
+        runComposeUiTest {
+            setContent {
+                KoinContext { NearYouTheme { Box(Modifier.height(height)) { ChatThreadScreen(route = route(), onBack = {}) } } }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("MSG_40").fetchSemanticsNodes().isNotEmpty() }
+
+            /** How far [text]'s lower edge is above the lower edge of the list. */
+            fun gapBelow(text: String): Float {
+                waitForIdle()
+                val list = onNodeWithTag(CHAT_THREAD_LIST_TAG).getUnclippedBoundsInRoot()
+                return (list.bottom - onNodeWithText(text).getUnclippedBoundsInRoot().bottom).value
+            }
+
+            val atTheNewest = gapBelow("MSG_40")
+            assertTrue(atTheNewest >= 0f, "precondition: the newest message is whole")
+            height = 500.dp
+            assertEquals(atTheNewest, gapBelow("MSG_40"), 1f, "the newest message stays above the input")
+            onNodeWithText("MSG_40").assertIsDisplayed()
+
+            height = 800.dp
+            onNodeWithTag(CHAT_THREAD_LIST_TAG).performScrollToIndex(12) // MSG_28 at the lower edge
+            val furtherUp = gapBelow("MSG_28")
+            height = 500.dp
+            assertEquals(furtherUp, gapBelow("MSG_28"), 1f, "a reader further up keeps their place")
+            height = 800.dp
+            assertEquals(furtherUp, gapBelow("MSG_28"), 1f)
+        }
+    }
+
+    @Test
+    fun aShortThread_startsBelowTheHeader_oldestFirst() {
+        installKoin(ChatThreadOutcome.Loaded(listOf(dto("m1", content = "LAMA"), dto("m2", content = "BARU")), null))
+        runComposeUiTest {
+            showThread()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("BARU").fetchSemanticsNodes().isNotEmpty() }
+            val list = onNodeWithTag(CHAT_THREAD_LIST_TAG).getUnclippedBoundsInRoot()
+            val chip = onNodeWithTag(CHAT_THREAD_DAY_CHIP_TAG, useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val (old, new) = listOf("LAMA", "BARU").map { onNodeWithText(it).getUnclippedBoundsInRoot() }
+            assertTrue(chip.top - list.top < 24.dp, "the day chip starts the list, $chip in $list")
+            assertTrue(old.top - chip.bottom < 24.dp && old.top < new.top, "$chip, $old, $new")
+        }
+    }
+
+    // mobile-chat § "The thread input is one pill with the send button inside".
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theSendButtonIsInsideTheInput_whichStopsGrowingAtFiveLines() {
+        installKoin()
+        runComposeUiTest {
+            showThread()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(CHAT_THREAD_INPUT_TAG).fetchSemanticsNodes().isNotEmpty() }
+
+            fun inputHeightWith(text: String): Dp {
+                onNodeWithTag(CHAT_THREAD_INPUT_TAG).performTextReplacement(text)
+                waitForIdle()
+                val pill = onNodeWithTag(CHAT_THREAD_INPUT_TAG).getUnclippedBoundsInRoot()
+                val button = onNodeWithTag(CHAT_THREAD_SEND_TAG).assertIsDisplayed().getUnclippedBoundsInRoot()
+                assertTrue(button.left >= pill.left && button.right <= pill.right, "$button in $pill")
+                assertTrue(button.top >= pill.top && button.bottom <= pill.bottom, "$button in $pill")
+                assertTrue(button.right - button.left >= 48.dp && button.bottom - button.top >= 48.dp, "$button")
+                return pill.bottom - pill.top
+            }
+
+            assertEquals(48f, inputHeightWith("").value, 0.5f)
+            onNodeWithTag(CHAT_THREAD_SEND_TAG).assertIsNotEnabled()
+            assertEquals(48f, inputHeightWith("Halo").value, 0.5f)
+            onNodeWithTag(CHAT_THREAD_SEND_TAG).assertIsEnabled()
+
+            fun lines(count: Int) = (1..count).joinToString("\n") { "Baris $it" }
+            val five = inputHeightWith(lines(5))
+            assertTrue(five > inputHeightWith(lines(4)), "precondition: the field grows up to five lines")
+            assertEquals(five, inputHeightWith(lines(10)))
+        }
+    }
+
+    // A reversed list measures its items from the bottom, so a placement animation would throw a short thread up and down.
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-mdpi")
+    fun aShortThread_standsStillInEveryFrame_whenTheViewportChanges() {
+        installKoin(ChatThreadOutcome.Loaded(listOf(dto("m1", content = "LAMA"), dto("m2", content = "BARU")), null))
+        var height by mutableStateOf(800.dp)
+        runComposeUiTest {
+            setContent {
+                KoinContext { NearYouTheme { Box(Modifier.height(height)) { ChatThreadScreen(route = route(), onBack = {}) } } }
+            }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("BARU").fetchSemanticsNodes().isNotEmpty() }
+            waitForIdle()
+
+            fun tops() = listOf("LAMA", "BARU").map { onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
+            val before = tops()
+            mainClock.autoAdvance = false
+            for (next in listOf(500.dp, 800.dp)) {
+                runOnUiThread { height = next }
+                repeat(5) { frame ->
+                    mainClock.advanceTimeByFrame()
+                    assertEquals(before, tops(), "frame $frame at $next")
+                }
+            }
+        }
+    }
+
+    // mobile-chat § "The thread header reads its conversation and shows the partner's city": both lines stay whole.
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theHeaderIs48dpHigh_withBothLinesWhole_atEveryTextSize() {
+        for (fontScale in listOf(1f, 2f)) {
+            installKoin(partnerOutcomes = listOf(loadedPartner(city = "Jakarta Selatan")))
+            runComposeUiTest {
+                setContent {
+                    DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(fontScale)) {
+                        KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}) } }
+                    }
+                }
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Jakarta Selatan").fetchSemanticsNodes().isNotEmpty() }
+                val bar = onNodeWithTag(CHAT_THREAD_TOP_BAR_TAG).assertHeightIsEqualTo(48.dp).getUnclippedBoundsInRoot()
+                for (line in listOf("Dewi Lestari", "Jakarta Selatan")) {
+                    val node = onNodeWithText(line, useUnmergedTree = true)
+                    val bounds = node.getUnclippedBoundsInRoot()
+                    assertTrue(bounds.top >= bar.top && bounds.bottom <= bar.bottom, "$line at $fontScale: $bounds in $bar")
+                    val layouts = mutableListOf<TextLayoutResult>()
+                    node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                    // hasVisualOverflow is no use here: the rebuilt layout is as wide as the space the text had.
+                    assertFalse(layouts.single().let { it.isLineEllipsized(0) || it.didOverflowHeight }, "$line at $fontScale is whole")
+                }
+            }
+        }
+    }
+
+    private fun ComposeUiTest.showThread() =
+        setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}) } } }
 
     private fun inbound(
         id: String,
@@ -1313,12 +1527,35 @@ class ChatThreadScreenTest {
             setContent { KoinContext { NearYouTheme { ChatThreadScreen(route = route(), onBack = {}) } } }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("OWN_UNREAD").fetchSemanticsNodes().isNotEmpty() }
             onAllNodesWithTag(CHAT_THREAD_MESSAGE_READ_TAG, useUnmergedTree = true).assertCountEquals(1)
-            // The one tick sits in OWN_READ's bubble: below its text, above the partner's message.
+            // The one tick is below OWN_READ's bubble and above the partner's message.
             val tickY = onNodeWithTag(CHAT_THREAD_MESSAGE_READ_TAG, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
             assertTrue(onNodeWithText("OWN_READ").fetchSemanticsNode().positionInRoot.y < tickY)
             assertTrue(tickY < onNodeWithText("PARTNER").fetchSemanticsNode().positionInRoot.y)
             // On the merged tree, the one a screen reader gets.
             onNodeWithContentDescription("Dibaca").assertExists()
+        }
+    }
+
+    // The border between read and unread ends a group, so the one tick stands for exactly the messages above it.
+    @Test
+    fun twoOwnMessagesInARow_onlyTheFirstRead_showTwoTimesAndOneTickBetweenThem() {
+        installKoin(
+            ChatThreadOutcome.Loaded(
+                listOf(
+                    dto("m1", sender = VIEWER, content = "OWN_READ", createdAt = "2026-06-01T10:00:00Z"),
+                    dto("m2", sender = VIEWER, content = "OWN_UNREAD", createdAt = "2026-06-01T10:01:00Z"),
+                ),
+                null,
+                partnerReadThrough = "2026-06-01T10:00:30Z",
+            ),
+        )
+        runComposeUiTest {
+            showThread()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("OWN_UNREAD").fetchSemanticsNodes().isNotEmpty() }
+            onAllNodesWithTag(CHAT_THREAD_MESSAGE_TIME_TAG, useUnmergedTree = true).assertCountEquals(2)
+            val tickY = onNodeWithTag(CHAT_THREAD_MESSAGE_READ_TAG, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
+            assertTrue(onNodeWithText("OWN_READ").fetchSemanticsNode().positionInRoot.y < tickY)
+            assertTrue(tickY < onNodeWithText("OWN_UNREAD").fetchSemanticsNode().positionInRoot.y)
         }
     }
 

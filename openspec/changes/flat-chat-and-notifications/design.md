@@ -24,7 +24,7 @@ The Material `TextField` is at least 56 dp high and has no slot that keeps a but
 
 `LazyColumn(reverseLayout = true)` holds the newest message as item 0. A reversed list keeps its bottom edge in place when its height changes, so opening the keyboard, a banner or the shared-post preview moves the messages up with the input in the same frame. It also makes older pages an append at the end, which cannot move the reader.
 
-The tail follow stays, with item 0 as its target: a new newest row scrolls to it, and a list that came back shorter after process death starts there again. The first positioning disappears, because a reversed list starts at its newest item. A short thread still starts at the top of the screen (`Arrangement.spacedBy(3.dp, Alignment.Top)`).
+The tail follow stays, with item 0 as its target: a new newest row scrolls to it, and a list that came back shorter after process death starts there again. The first positioning disappears, because a reversed list starts at its newest item. A short thread still starts at the top of the screen (`Arrangement.spacedBy(3.dp, Alignment.Top)`). Its rows fade in but have no placement animation (`animateItem(placementSpec = null)`): the list counts from its bottom, so the animation would throw a short thread up and back at every height change.
 
 *Alternative:* keep the list and scroll by the height difference when the viewport changes. It corrects one frame late and has to treat the end of the list differently from the middle. Rejected.
 
@@ -48,7 +48,7 @@ Two lines of 15 and 12 sp need 35 dp at normal text and 70 dp at 200%. The share
 
 ### D5: The notification row
 
-The row shows the type icon in its own 28 dp column. When the server names the actor, a 30 dp avatar and the time share the first line and the text follows. Without an actor the text and the time share the first line. `NotificationRow` gets `actorUsername` next to `actorName`: both are display strings, and the avatar color comes from the username everywhere in the app. The two UUIDs stay out of the model.
+The row shows the type icon in its own 28 dp column. When the copy names a person, that person's 30 dp avatar and the time share the first line and the text follows. Otherwise the text and the time share the first line. The copy decides, not the server field: a system notice such as a hidden post names nobody, so it shows no avatar even if an actor name arrives. `NotificationRow` gets `actorUsername` next to `actorName`: both are display strings, and the avatar color comes from the username everywhere in the app. The two UUIDs stay out of the model.
 
 Unread rows have `primary` at 7% as background. The "Baru" heading above them says the same in words, so the state does not depend on color alone.
 

@@ -169,7 +169,7 @@ class NotificationsFlowIosTest {
             setContent { KoinContext { NearYouTheme { NotificationsScreen() } } }
             onNodeWithText(COPY_POST_LIKED, substring = true).performClick()
             waitUntil(timeoutMillis = 5_000) {
-                onAllNodesWithTag(NOTIFICATION_UNREAD_DOT_TAG, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+                onAllNodesWithTag(NOTIFICATION_UNREAD_TAG, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
             }
             assertEquals(listOf("n1"), fake.markReadIds, "tapping the row marks it read")
         }

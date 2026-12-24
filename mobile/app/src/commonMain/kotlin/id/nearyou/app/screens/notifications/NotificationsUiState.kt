@@ -19,9 +19,10 @@ import kotlinx.serialization.json.JsonPrimitive
  * for `appeal_decided` rows (#390): the raw `body_data.decision` string (`approved` / `rejected`), keying the
  * row copy; null when absent or non-string (→ the neutral appeal copy). [actorName] is the actor's
  * display string (notification-actor-identity): the display name, else the username, else null (system row
- * or an actor the backend masked) → the generic "Seseorang …" copy. A display string, never the UUID.
+ * or an actor the backend masked) → the generic "Seseorang …" copy and no avatar. [actorUsername] is the actor's handle,
+ * which picks the avatar's color. Both are display strings, never the UUID.
  * [createdAt] is the raw ISO instant, rendered as the row's relative-age time label; [iconKind] keys the row's type icon
- * container (mockup frame 4).
+ * (mockup frame 4).
  */
 data class NotificationRow(
     val id: String,
@@ -32,14 +33,13 @@ data class NotificationRow(
     val flipDeadlineDate: String? = null,
     val appealDecision: String? = null,
     val actorName: String? = null,
+    val actorUsername: String? = null,
     val iconKind: NotificationIconKind = NotificationIconKind.GENERIC,
 )
 
 /**
- * The type icon family of a notification row (mockup frame 4 `.nicon`): the glyph + container colour the row
- * renders. Frame 4 fixes the five social / moderation families (like → coral, reply → primary, follow →
- * secondary, chat → tertiary, auto-hide → warning) plus the amber premium one; the remaining emitted system
- * types join the nearest family, and anything else (incl. unknown future types) is [GENERIC].
+ * The type icon family of a notification row (mockup frame 4): the glyph + colour the row renders. The
+ * remaining emitted system types join the nearest family, and anything else (incl. unknown future types) is [GENERIC].
  */
 enum class NotificationIconKind { LIKE, REPLY, FOLLOW, CHAT, HIDDEN, MODERATION, PRIVACY, PREMIUM, GENERIC }
 
@@ -106,6 +106,7 @@ private fun NotificationDto.toRow(): NotificationRow =
         flipDeadlineDate = extractFlipDeadlineDate(type, bodyData),
         appealDecision = extractAppealDecision(type, bodyData),
         actorName = actorDisplayName?.takeIf { it.isNotBlank() } ?: actorUsername?.takeIf { it.isNotBlank() },
+        actorUsername = actorUsername?.takeIf { it.isNotBlank() },
         iconKind = notificationIconKind(type),
     )
 

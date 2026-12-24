@@ -31,7 +31,7 @@ A redacted message SHALL count like any other. A bubble SHALL be at most 76% of 
 
 The message list SHALL keep its lower edge in place when its height changes. When the keyboard, a banner or the shared-post preview takes space from it, the message that stood directly above the input SHALL still stand there, and the messages above it move up. When the space comes back, the same message SHALL stay above the input.
 
-A thread SHALL open at its newest message. A thread that does not fill the screen SHALL start at the top, below the header. Loading an older page SHALL NOT move the messages on screen, and a new newest message SHALL be scrolled into view, also for a reader further up.
+A thread SHALL open at its newest message. A thread that does not fill the screen SHALL start at the top, below the header, and SHALL NOT move while it still fits. Loading an older page SHALL NOT move the messages on screen, and a new newest message SHALL be scrolled into view, also for a reader further up.
 
 #### Scenario: The keyboard does not cover the newest message
 - **GIVEN** a thread longer than the screen, opened at its newest message
@@ -48,6 +48,11 @@ A thread SHALL open at its newest message. A thread that does not fill the scree
 - **WHEN** it renders
 - **THEN** the older message is directly below the header AND the newer one below it
 
+#### Scenario: A short thread stands still when the keyboard opens
+- **GIVEN** a thread with two messages
+- **WHEN** the height of the list shrinks by 300 dp and grows back
+- **THEN** both messages stand at the same place in every frame
+
 ### Requirement: The thread input is one pill with the send button inside
 
 The input bar SHALL be one pill on `surfaceContainerHigh`, at least 48 dp high, with the text field and the send button inside it, and a line above the bar (mockup frame 5). The send button SHALL be `primary` while a message can be sent and `onSurfaceVariant` otherwise, with a touch target of at least 48 dp and `contentDescription = stringResource(Res.string.chat_send)`. The field SHALL grow with its text up to five lines and scroll inside itself after that, with the button at the lower end.
@@ -59,6 +64,15 @@ The input bar SHALL be one pill on `surfaceContainerHigh`, at least 48 dp high, 
 #### Scenario: A long draft does not push the thread away
 - **WHEN** the draft has ten lines
 - **THEN** the field is five lines high AND the send button is fully visible
+
+### Requirement: Leaving the thread removes only the thread
+
+The thread's back arrow SHALL remove the thread's own entry from the back stack and nothing below it, however often it is pressed. The arrow stays pressable while the thread slides away, and an empty back stack closes the app.
+
+#### Scenario: Quick presses on the back arrow
+- **WHEN** the back arrow of a thread is pressed four times before the thread has left the screen
+- **THEN** the screen the thread was opened from is shown
+- **AND** its entry is still on the back stack
 
 ### Requirement: Empty chat lists show an icon and the next step
 
