@@ -94,8 +94,8 @@ private enum class Slide(val title: StringResource, val body: StringResource, va
 /** Free space above and below a slide's picture. */
 private val ART_GAP = 8.dp
 
-/** A slide's picture is drawn smaller to fit, but not below this part of its size. */
-private const val MIN_ART_SCALE = 0.5f
+/** With less room than this above the text no slide draws its picture (half the height of the largest one). */
+private val MIN_ART_ROOM = 140.dp
 
 /**
  * Shown once after a sign-up (`mobile-onboarding`, mockup frames 23 and 10–12): page 0 is the username page with the
@@ -285,7 +285,7 @@ private fun SlidePage(
         val room = (top - 2 * ART_GAP.roundToPx()).toFloat()
         val scale = minOf(1f, room / picture.height, constraints.maxWidth.toFloat() / picture.width)
         layout(constraints.maxWidth, maxOf(height.roundToPx(), top + text.height)) {
-            if (scale >= MIN_ART_SCALE) {
+            if (room >= MIN_ART_ROOM.toPx()) {
                 picture.placeWithLayer((constraints.maxWidth - picture.width) / 2, (top - picture.height) / 2) {
                     scaleX = scale
                     scaleY = scale

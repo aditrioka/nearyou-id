@@ -39,7 +39,7 @@ Title and body SHALL be start-aligned and stand below the picture, directly abov
 ### Requirement: Onboarding stays usable on small screens, with large text, and with a screen reader
 
 - Page content SHALL scroll vertically when it does not fit, while the button stays visible below it. A line above the dots SHALL show that a page can scroll.
-- When picture and text do not fit together, a slide SHALL first draw the picture smaller, down to half its size, and leave it out below that. The picture never pushes the text out of view, as it would on a phone in landscape or with large text.
+- When picture and text do not fit together, a slide SHALL first draw the picture smaller. With less than 140 dp left above the text, every slide leaves it out. The picture never pushes the text out of view, as it would on a phone in landscape or with large text.
 - Page titles SHALL be semantic headings, and moving to another page SHALL be announced to a screen reader with that page's title ("Yang perlu kamu tahu" for a first page without a username). Android announces the screen's pane title; iOS needs an explicit VoiceOver notification, because Compose does not pass the pane title on.
 - The pictures, including the sample chat on slide 3, SHALL be hidden from screen readers. The dots SHALL be read as "Slide {n} dari 3".
 - The screen SHALL use `NearYouTheme` tokens in light and dark.
@@ -65,9 +65,9 @@ Title and body SHALL be start-aligned and stand below the picture, directly abov
 
 #### Scenario: Large text makes the picture smaller
 
-- **GIVEN** a 402 × 778 dp Android window at font scale 1.8, where the sample chat of slide 3 grows with the text
+- **GIVEN** a 402 × 700 dp Android window at font scale 1.8
 - **WHEN** slides 1, 2 and 3 are shown in turn
-- **THEN** each title and body is displayed without scrolling AND every picture is drawn, not overlapping the title
+- **THEN** each title and body is displayed without scrolling AND every picture is drawn smaller than its size, not overlapping the title
 
 #### Scenario: A picture that would be too small is left out
 

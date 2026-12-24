@@ -2,15 +2,16 @@ package id.nearyou.app.screens.auth
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
@@ -36,8 +37,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.age_gate_dob_type_cd
@@ -57,10 +60,13 @@ const val DOB_YEARS_TAG: String = "dobYears"
 private const val MIN_DOB_YEAR = 1900
 
 /**
- * Without a chosen date the list of years opens this many years ago: what most users look for, with years under 18 in
- * the same view. The client must not steer towards a birth year that passes (`mobile-age-gate`).
+ * Without a chosen date the list of years opens around the years that turn [ADULT_AGE], so years over and under it are
+ * in the first view, in a low window too. The client must not steer towards a birth year that passes
+ * (`mobile-age-gate`). Up to [ROWS_ABOVE] rows of [YEAR_COLUMNS] years stand above them.
  */
-private const val YEARS_BACK = 32
+private const val ADULT_AGE = 18
+private const val ROWS_ABOVE = 5
+private const val YEAR_COLUMNS = 3
 
 /**
  * The date-of-birth dialog: a list of years first, then the Material 3 `DatePicker` at the tapped year. The list is
@@ -116,7 +122,7 @@ private fun DobYears(
 ) {
     val chosenYear = state.selectedDateMillis?.let { dobFromUtcMillis(it).year }
     val years = MIN_DOB_YEAR..today.year
-    val grid = rememberLazyGridState(initialFirstVisibleItemIndex = (chosenYear ?: (today.year - YEARS_BACK)) - MIN_DOB_YEAR)
+    val rowHeight = with(LocalDensity.current) { maxOf(52.dp, MaterialTheme.typography.bodyLarge.lineHeight.toDp() + 12.dp) }
     Column {
         DatePickerDefaults.DatePickerTitle(
             displayMode = DisplayMode.Picker,
@@ -139,23 +145,28 @@ private fun DobYears(
             }
         }
         HorizontalDivider()
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            state = grid,
-            contentPadding = PaddingValues(horizontal = 12.dp),
-            modifier = Modifier.weight(1f).testTag(DOB_YEARS_TAG),
-        ) {
-            items(count = years.count(), key = { it }) { index ->
-                val year = MIN_DOB_YEAR + index
-                DobYear(
-                    year = year,
-                    selected = year == chosenYear,
-                    onClick = {
-                        val month = dobFromUtcMillis(state.displayedMonthMillis).month
-                        state.displayedMonthMillis = LocalDate(year, month, 1).toUtcMillis()
-                        onDone()
-                    },
-                )
+        BoxWithConstraints(modifier = Modifier.weight(1f)) {
+            val rowsAbove = ((maxHeight / rowHeight).toInt() - 2).coerceIn(0, ROWS_ABOVE)
+            val firstYear = chosenYear ?: (today.year - ADULT_AGE - rowsAbove * YEAR_COLUMNS)
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(YEAR_COLUMNS),
+                state = remember(firstYear) { LazyGridState(firstVisibleItemIndex = firstYear - MIN_DOB_YEAR) },
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier.testTag(DOB_YEARS_TAG),
+            ) {
+                items(count = years.count(), key = { it }) { index ->
+                    val year = MIN_DOB_YEAR + index
+                    DobYear(
+                        year = year,
+                        selected = year == chosenYear,
+                        height = rowHeight,
+                        onClick = {
+                            val month = dobFromUtcMillis(state.displayedMonthMillis).month
+                            state.displayedMonthMillis = LocalDate(year, month, 1).toUtcMillis()
+                            onDone()
+                        },
+                    )
+                }
             }
         }
         HorizontalDivider()
@@ -166,6 +177,7 @@ private fun DobYears(
 private fun DobYear(
     year: Int,
     selected: Boolean,
+    height: Dp,
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -173,7 +185,7 @@ private fun DobYear(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 52.dp)
+                .height(height)
                 .clip(MaterialTheme.shapes.extraLarge)
                 .selectable(selected = selected, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,

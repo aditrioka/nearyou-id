@@ -13,9 +13,12 @@ import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import id.nearyou.app.infra.revenuecat.OfferingsResult
@@ -356,12 +359,18 @@ class PaywallScreenTest {
             show(fontScale = 2f)
             onNodeWithTag(PAYWALL_CTA_TAG).performScrollTo().performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(PENDING).fetchSemanticsNodes().isNotEmpty() }
-            for (text in listOf(PENDING, CHECK_STATUS, DISCLOSURE, TITLE)) {
+            for (text in listOf(PENDING, CHECK_STATUS, DISCLOSURE)) {
                 onNodeWithText(text).performScrollTo()
                 assertWhollyShown(text)
             }
+            dragToTheTop()
+            assertWhollyShown(TITLE)
         }
     }
+
+    /** In a low window the page scrolls as a whole: `performScrollTo` only moves the content's own, idle scroll. */
+    private fun ComposeUiTest.dragToTheTop() =
+        repeat(4) { onRoot().performTouchInput { swipeDown(startY = centerY, endY = bottom - 1f) } }
 
     /** Displayed in full: `assertIsDisplayed` accepts a node of which one line is visible. */
     private fun ComposeUiTest.assertWhollyShown(text: String) {

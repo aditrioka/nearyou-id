@@ -104,9 +104,12 @@ fun appEntryProvider(
             // restored guest home can hold one. A refused sign-up can also be answered after the user went back.
             // RootRoute applies the normal cold-start routing to both.
             val authFlow = koinInject<AuthFlow>()
+            val pendingSignupIdentity = koinInject<PendingSignupIdentity>()
             val lifecycleOwner = LocalLifecycleOwner.current
             LaunchedEffect(lifecycleOwner) {
                 lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    // Two quick backs from the age gate skip the SignInRoute entry, which normally does this.
+                    pendingSignupIdentity.clear()
                     if (authFlow.isAuthenticated() || authFlow.isGuestBrowsingClosed()) backStack.replaceAll(RootRoute)
                 }
             }

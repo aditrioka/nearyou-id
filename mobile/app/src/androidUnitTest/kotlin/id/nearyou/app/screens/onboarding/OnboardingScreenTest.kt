@@ -398,11 +398,12 @@ class OnboardingScreenTest {
     fun phoneWithTheLargestText_showsTheTitlesAtTheSameHeight() =
         assertSlidesNeedNoScrolling(fontScale = 2f, drawn = listOf(ART_DISTANCE, ART_CHAT))
 
-    // The sample chat grows with the text: in full size it would stand over the title.
+    // In full size the pictures would stand over the title.
     @Test
-    @Config(qualifiers = "w402dp-h778dp-mdpi")
+    @Config(qualifiers = "w402dp-h700dp-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun largeText_drawsThePicturesSmaller() = assertSlidesNeedNoScrolling(fontScale = 1.8f, drawn = listOf(ART_DISTANCE, ART_CHAT))
+    fun largeText_drawsThePicturesSmaller() =
+        assertSlidesNeedNoScrolling(fontScale = 1.8f, drawn = listOf(ART_DISTANCE, ART_CHAT), smaller = true)
 
     @Test
     @Config(qualifiers = "w402dp-h600dp-mdpi")
@@ -412,6 +413,7 @@ class OnboardingScreenTest {
     private fun assertSlidesNeedNoScrolling(
         fontScale: Float,
         drawn: List<String>,
+        smaller: Boolean = false,
     ) = runComposeUiTest {
         show(fontScale = fontScale)
         val seen = mutableSetOf<String>()
@@ -426,8 +428,9 @@ class OnboardingScreenTest {
             val titleTop = onNodeWithText(title).fetchSemanticsNode().boundsInRoot.top
             listOf(ART_DISTANCE, ART_CHAT).filter { isDrawn(it) }.forEach { art ->
                 seen += art
-                val bottom = onAllNodesWithText(art, useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot.bottom
-                assertTrue(bottom <= titleTop, "$art stands over the title")
+                val node = onAllNodesWithText(art, useUnmergedTree = true).fetchSemanticsNodes().first()
+                assertTrue(node.boundsInRoot.bottom <= titleTop, "$art stands over the title")
+                if (smaller) assertTrue(node.boundsInRoot.height < node.size.height - 1, "$art is not drawn smaller")
             }
             titleTops += titleTop
             heights += area.size.height

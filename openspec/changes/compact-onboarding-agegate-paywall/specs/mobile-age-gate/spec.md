@@ -32,7 +32,7 @@ The date row SHALL show the chosen date as day, full Indonesian month name and y
 
 #### Scenario: Everything can be reached in a low window
 
-- **GIVEN** an 891 × 411 dp landscape window at font scale 2 with an outcome message
+- **GIVEN** an 891 × 360 dp landscape window at font scale 2 with an outcome message
 - **WHEN** the user scrolls to the end
 - **THEN** message and CTA are fully displayed
 
@@ -83,6 +83,12 @@ The DOB sanity-validation SHALL take an injectable notion of "today" (a `Clock` 
 - **THEN** a list of years is shown with no year selected AND both 1994 and 2010 are displayed without scrolling
 - **WHEN** 1998 is tapped
 - **THEN** the calendar shows a month of 1998
+
+#### Scenario: A low window shows both sides of the age limit too
+
+- **GIVEN** no date is chosen, an injected "today" in 2026 and an 891 × 360 dp landscape window at font scale 2
+- **WHEN** the date row is tapped
+- **THEN** both 2008 and 2009 are displayed without scrolling
 
 #### Scenario: Closing without a date changes nothing
 

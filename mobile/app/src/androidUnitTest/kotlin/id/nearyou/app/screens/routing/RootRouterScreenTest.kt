@@ -508,6 +508,23 @@ class RootRouterScreenTest {
         assertNull(identity.peek(), "going back must forget the Google token")
     }
 
+    // Both pops land before a redraw, so the SignInRoute entry never sees the first one.
+    @Test
+    fun twoQuickBacksFromTheAgeGate_forgetTheGoogleToken() {
+        installKoin(FakeAuthFlow(outcome = SignInOutcome.NoAccount("g-id"), authenticated = false))
+        val identity = KoinPlatformTools.defaultContext().get().get<PendingSignupIdentity>()
+        runComposeUiTest {
+            hostRouter(GuestHomeRoute, SignInRoute)
+            waitForText(SIGNIN_MARKER)
+            onNodeWithText(SIGNIN_MARKER).performClick()
+            waitForText(AGE_GATE_MARKER)
+            runOnUiThread { repeat(2) { liveBackStack.removeLastOrNull() } }
+            waitForBackStack(GuestHomeRoute)
+            waitForIdle()
+        }
+        assertNull(identity.peek(), "going back must forget the Google token")
+    }
+
     // mobile-age-gate § "Back waits for a running sign-up".
     @Test
     fun backDuringTheSignUp_staysUntilTheAnswer_thenOpensConsent() {

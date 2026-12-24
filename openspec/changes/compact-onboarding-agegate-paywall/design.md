@@ -20,19 +20,19 @@ The consent and sign-in pages keep their single scrolling column: nothing there 
 
 ### D2: Slides: the text sets the height, the picture takes the rest
 
-Each slide measures the texts of all three and reserves the height of the tallest, so the titles start at the same height at every width and text size. The picture is centered in the space above and scaled down to fit; below half its size it is left out. The texts of the other slides are measured only: not placed, not in the semantics tree.
+Each slide measures the texts of all three and reserves the height of the tallest, so the titles start at the same height at every width and text size. The picture is centered in the space above and scaled down to fit; with less than 140 dp of room no slide draws one, so the three look alike. The texts of the other slides are measured only: not placed, not in the semantics tree.
 
 ### D3: The year list is ours, the calendar stays Material's
 
 Neither material3 version in use has a parameter or state that opens the year list of `DatePicker`; whether it is open is private to it. So the dialog shows our grid of years first and `DatePicker` after a tap, with `DatePickerState.displayedMonthMillis` set to that year. Title and headline come from `DatePickerDefaults`, so they are the calendar's own localized texts.
 
-The grid runs from 1900 to this year and opens with the year 32 years ago in its first line. No year is marked unless a date was picked before. Years under 18 are in the first view: the client must not steer towards a birth year that passes.
+The grid runs from 1900 to this year and opens around the years that turn 18: up to five rows above them, fewer in a low window. No year is marked unless a date was picked before. Years under 18 are in the first view: the client must not steer towards a birth year that passes.
 
 ### D4: Back from the age check
 
 The arrow pops the entry exactly like system back, so the effect that already runs in the `SignInRoute` entry on return covers both. That effect now also clears `PendingSignupIdentity`; clearing in `onCleared()` instead could wipe a token that a newer sign-in had just set.
 
-While the sign-up request runs, back does nothing: the arrow is disabled and a `NavigationBackHandler` holds system back. If the request were cancelled at that moment the server may already have made the account; the next sign-in would find it and go straight to Beranda, past consent and onboarding. The shared client's 15 s timeout bounds the wait.
+While the sign-up request runs, back does nothing: the arrow is disabled and a `NavigationBackHandler` holds system back. If the request were cancelled at that moment the server may already have made the account; the next sign-in would find it and go straight to Beranda, past consent and onboarding. Each request ends after the shared client's 15 s timeout. When Google's token has expired, the retry shows Google's own sheet, so that wait ends when the user answers it.
 
 ### D5: `OfferingsResult.Failed`
 
@@ -54,7 +54,7 @@ Rounded to whole units from 100 units up, left alone below that: Rp1.414,29 beco
 
 - State (`docs/11` § 2.2): the existing entry-scoped ViewModels; one new `PaywallUiState` member. No new holder.
 - Navigation (§ 2.3): hoisted `onBack`; `NavigationBackHandler` enabled only while there is something to hold back.
-- Reuse first (§ 2.1): `NearYouTopBar`, `TopBarLogo`, `BackNavigationIcon`, `CloseNavigationIcon`, the list-state kit, `EndAlignedPair`. One new component with two users.
+- Reuse first (§ 2.1): `NearYouTopBar`, `TopBarLogo`, `BackNavigationIcon`, `CloseNavigationIcon`, the list-state kit. One new component with two users.
 - No Compose 1.12 API; Android stays on 1.11.1.
 
 **Layers (docs/12):** mobile only. No new field is read; the store sends the prices.
@@ -68,5 +68,5 @@ Rounded to whole units from 100 units up, left alone below that: Rp1.414,29 beco
 ## Risks / Trade-offs
 
 - [The own year list differs from Material's in detail] → same grid, sizes and selected look; replaced once Material offers an opening mode.
-- [Holding back during sign-up] → up to the client timeout, with "Sedang membuat akun…" on the button.
+- [Holding back during sign-up] → up to the client timeout (longer only while Google's own sheet is open), with "Sedang membuat akun…" on the button.
 - [Six open changes edit the board, `docs/03` and `strings.xml`] → only the parts of these screens are touched; `main` is merged once before review.

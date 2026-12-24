@@ -17,10 +17,13 @@ import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.Density
 import id.nearyou.app.appeal.AppealSession
 import id.nearyou.app.auth.AuthFlow
@@ -310,13 +313,16 @@ class AgeGateScreenTest {
 
     // mobile-age-gate § "Everything can be reached in a low window".
     @Test
-    @Config(qualifiers = "w891dp-h411dp-land-mdpi")
+    @Config(qualifiers = "w891dp-h360dp-land-mdpi", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun inALowWindow_messageAndCtaCanBeScrolledTo() {
         installKoin(SignUpOutcome.Blocked)
         runComposeUiTest {
             show(fontScale = 2f)
             onNodeWithText(DOB_LABEL).performScrollTo().performClick()
+            // The last year over 18 and the first under it, in this window too.
+            onNodeWithText("2008").assertIsDisplayed()
+            onNodeWithText("2009").assertIsDisplayed()
             // Typed: the month calendar is higher than this window.
             onNodeWithContentDescription("Ketik tanggal").performClick()
             onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("08171998")
@@ -327,10 +333,14 @@ class AgeGateScreenTest {
             assertWhollyShown(CREATE_CTA)
             onNodeWithText(BLOCKED_COPY).performScrollTo()
             assertWhollyShown(BLOCKED_COPY)
-            onNodeWithText(TITLE).performScrollTo()
+            dragToTheTop()
             assertWhollyShown(TITLE)
         }
     }
+
+    /** In a low window the page scrolls as a whole: `performScrollTo` only moves the content's own, idle scroll. */
+    private fun ComposeUiTest.dragToTheTop() =
+        repeat(4) { onRoot().performTouchInput { swipeDown(startY = centerY, endY = bottom - 1f) } }
 
     // mobile-age-gate § "A message does not move the rows".
     @Test
