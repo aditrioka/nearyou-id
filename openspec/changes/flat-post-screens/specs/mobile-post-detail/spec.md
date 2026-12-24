@@ -583,3 +583,35 @@ The viewer's own new reply SHALL show the badge as soon as it appears, from the 
 
 - **WHEN** a reply row renders at 320 dp width and a font scale of 2 with a 50-character display name and `author_is_premium = true`
 - **THEN** the badge and the time are both displayed inside the row's bounds
+
+### Requirement: Post-detail ViewModel, delete, and restyle are covered by tests
+
+The change SHALL ship:
+
+1. `PostDetailViewModelTest` (commonTest) rewritten onto the single `uiState` (a background collector). It covers:
+   - every previously-asserted VM behaviour;
+   - the cancel-safety scenarios: reply, like and delete each complete after the `ViewModelStore` is cleared mid-flight;
+   - the reply and like double-submit guards;
+   - the like optimistic flip + exact-count revert, and the reply `replyPosted` one-shot;
+   - own-reply delete: the optimistic removal + decrement, the keep on `Deleted`, the positional restore + count restore + failure message on `NetworkError`, the no-duplicate restore after a re-list, a no-op for a non-own reply, a null self id keeping both gates closed, and dismiss-without-request;
+   - `onBlockPostClicked()` as a no-op without an `authorUserId` or on an own post.
+2. `PostDetailUiStateTest` coverage of `ReplyUi.isOwn` (own / other / null self id).
+3. `PostDetailApiTest` MockEngine coverage of the DELETE → `ReplyDeleteOutcome` mapping.
+4. `PostDetailScreenTest` (Robolectric) coverage of:
+   - the delete item present on the own reply and absent on another's;
+   - dialog confirm → row removed + count decremented;
+   - dialog cancel → no request;
+   - a failed delete → row restored + failure snackbar;
+   - the frame-7 chrome nodes (title "Postingan", the back arrow's "Kembali" description, the "N balasan" subhead, the like count in the like action's label, the send action described "Balas");
+   - every pre-existing screen scenario migrated to the new selectors.
+5. `PostDetailSourceGuardTest` scanning all four post-detail UI files (concatenated) for:
+   - the no-literal guard and the existing `stringResource` presence checks;
+   - the no-composition-launch guard, including the injected-dependency call pattern.
+
+   It also scans `PostDetailViewModel.kt` for the single public `StateFlow` and no event bus, and adds it to the no-`println` / no-logging scan.
+6. `PostDetailFlowIosTest` kept green under `:mobile:app:iosSimulatorArm64Test`. Only its selectors may change to follow the restyle; its scenarios are unchanged.
+
+#### Scenario: The new and migrated tests pass in every gate
+
+- **WHEN** running `./gradlew :mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest :mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64`
+- **THEN** the post-detail VM, projection, API, screen, source-guard and iOS flow tests are discovered and pass, AND `PostDetailScreenTest` stays in the Release-variant `*ScreenTest` exclude

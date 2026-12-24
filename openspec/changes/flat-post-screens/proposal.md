@@ -28,6 +28,7 @@ None.
 - `mobile-post-editing`: the look of the editor; the history as a bottom sheet.
 - `mobile-image-attachment`: the attach action is an icon in the bar above the keyboard.
 - `mobile-following-timeline`: the text of the empty feed.
+- `mobile-search`: the like count in the target of a result tap.
 
 ## Impact
 

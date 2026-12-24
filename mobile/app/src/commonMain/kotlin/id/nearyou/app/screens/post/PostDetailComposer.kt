@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -107,7 +106,7 @@ internal fun ReplyComposer(
                 IconButton(
                     onClick = onSubmit,
                     enabled = composer.submitEnabled,
-                    colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+                    colors = writingIconColors(),
                     modifier = Modifier.size(48.dp).testTag(POST_DETAIL_REPLY_SEND_TAG),
                 ) {
                     Icon(

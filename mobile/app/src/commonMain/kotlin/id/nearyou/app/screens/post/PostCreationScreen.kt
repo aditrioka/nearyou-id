@@ -21,7 +21,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -31,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -150,7 +150,8 @@ const val POST_IMAGE_REMOVE_TAG: String = "postImageRemove"
  * `Scaffold`.
  *
  * Leaving with a draft (✕, system back, the back gesture) asks first ([DiscardDraftDialog]): the text is not saved
- * anywhere. A blank text, also with an image attached, closes at once.
+ * anywhere. A blank text, also with an image attached, closes at once. So does a post on its way to the server: the
+ * question says that the text was not posted, and by then nobody can promise that.
  *
  * Layering (design D2): observes a route-scoped [PostCreationViewModel] (production deps: [CreatePostFlow],
  * [ImagePicker], [ImageUploader], [ProfileFlow], [SelfUserIdProvider], [SelfProfileCache]) through its one
@@ -179,6 +180,8 @@ fun PostCreationScreen(
     onClose: () -> Unit,
     onPostCreated: () -> Unit,
     onActivatePremium: (PaywallEntry) -> Unit = {},
+    // Whether the composer is the last entry of the root back stack: system back belongs to the paywall over it first.
+    isTopEntry: Boolean = true,
 ) {
     val flow = koinInject<CreatePostFlow>()
     val imagePicker = koinInject<ImagePicker>()
@@ -254,12 +257,12 @@ fun PostCreationScreen(
             }
         }
 
-    val hasDraft = state.content.isNotBlank()
-    // Not saveable: the text is not either, and the question without it makes no sense.
+    val asksFirst = state.content.isNotBlank() && !uiState.loading
+    // Not saveable: after a rotation the draft is still there and the question can be asked again.
     var askDiscard by remember { mutableStateOf(false) }
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
-        isBackEnabled = hasDraft,
+        isBackEnabled = isTopEntry && asksFirst,
         onBackCompleted = { askDiscard = true },
     )
     if (askDiscard) {
@@ -274,9 +277,13 @@ fun PostCreationScreen(
 
     val focusRequester = remember { FocusRequester() }
     val title = stringResource(Res.string.post_create_title)
+    // Once per composer: coming back from the paywall or a rotation does not open the keyboard again.
+    var focused by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         // The bar shows no title, so the screen says its name: Android by paneTitle, iOS by this call.
         announcePage(title)
+        if (focused) return@LaunchedEffect
+        focused = true
         // Wait one frame: a first-composition requestFocus can race the focus system's attachment pass.
         withFrameNanos {}
         focusRequester.requestFocus()
@@ -288,7 +295,7 @@ fun PostCreationScreen(
             NearYouTopBar(
                 navigationIcon = {
                     CloseNavigationIcon(
-                        onClick = { if (hasDraft) askDiscard = true else onClose() },
+                        onClick = { if (asksFirst) askDiscard = true else onClose() },
                         modifier = Modifier.testTag(POST_CREATE_CLOSE_TAG),
                     )
                 },
@@ -316,7 +323,7 @@ fun PostCreationScreen(
                         enabled =
                             state.isPremium != null &&
                                 (state.imageAttach == ImageAttachUiState.None || state.imageAttach is ImageAttachUiState.Failed),
-                        colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+                        colors = writingIconColors(),
                         modifier = Modifier.testTag(POST_ATTACH_IMAGE_TAG),
                     ) {
                         Icon(

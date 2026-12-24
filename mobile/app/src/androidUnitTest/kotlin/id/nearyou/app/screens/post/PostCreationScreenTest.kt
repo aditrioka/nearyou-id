@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -321,6 +322,34 @@ class PostCreationScreenTest {
         }
     }
 
+    // mobile-post-creation § "The bar stays complete at 200% text".
+    @Test
+    @Config(qualifiers = "w360dp-h640dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theBarStaysCompleteAt200PercentText() {
+        installKoin(FakeCreatePostFlow())
+        runComposeUiTest {
+            setContent {
+                KoinContext {
+                    NearYouTheme {
+                        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                            PostCreationScreen(onClose = {}, onPostCreated = {})
+                        }
+                    }
+                }
+            }
+            val screen = onRoot().getUnclippedBoundsInRoot()
+            val texts = listOf(PRIVACY_NOTE, LOCATION_CHIP, COUNTER_ZERO).map { onNodeWithText(it) }
+            for (tool in texts + onNodeWithTag(POST_ATTACH_IMAGE_TAG)) {
+                val bounds = tool.getUnclippedBoundsInRoot()
+                assertTrue(
+                    bounds.left >= screen.left && bounds.right <= screen.right && bounds.bottom <= screen.bottom && bounds.top > screen.top,
+                    "$bounds is inside the screen $screen",
+                )
+            }
+        }
+    }
+
     @Test
     fun typingValidContent_enablesCta_andUpdatesCounter() {
         installKoin(FakeCreatePostFlow())
@@ -437,6 +466,50 @@ class PostCreationScreenTest {
                     onNodeWithTag(POST_CREATE_DISCARD_DIALOG_TAG).assertDoesNotExist()
                 }
             }
+        }
+    }
+
+    @Test
+    fun aPostInFlight_leavesAtOnce_withoutAQuestion() {
+        for (byBack in listOf(false, true)) {
+            installKoin(FakeCreatePostFlow(suspendForever = true))
+            val systemBack = FakeSystemBack()
+            val below = PaywallRoute(PaywallEntry.POST_CAP)
+            lateinit var backStack: NavBackStack<NavKey>
+            runComposeUiTest {
+                setContent {
+                    CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides systemBack) {
+                        KoinContext { TestNavHost(below, PostCreationRoute, onBackStack = { backStack = it }) }
+                    }
+                }
+                waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(POST_CONTENT_FIELD_TAG).fetchSemanticsNodes().isNotEmpty() }
+                onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
+                onNodeWithText(CTA_POST).performClick()
+                onNodeWithText(LOADING).assertExists()
+                if (byBack) runOnUiThread { systemBack.back() } else onNodeWithTag(POST_CREATE_CLOSE_TAG).performClick()
+                waitUntil(timeoutMillis = 5_000) { backStack.size == 1 }
+                onNodeWithTag(POST_CREATE_DISCARD_DIALOG_TAG).assertDoesNotExist()
+            }
+            stopKoin()
+        }
+    }
+
+    @Test
+    fun systemBack_isNotTheComposersWhileAnotherScreenIsOverIt() {
+        installKoin(FakeCreatePostFlow())
+        val systemBack = FakeSystemBack()
+        runComposeUiTest {
+            setContent {
+                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides systemBack) {
+                    KoinContext { NearYouTheme { PostCreationScreen(onClose = {}, onPostCreated = {}, isTopEntry = false) } }
+                }
+            }
+            onNodeWithTag(POST_CONTENT_FIELD_TAG).performTextInput("halo")
+            waitForIdle()
+            runOnUiThread { systemBack.back() }
+            waitForIdle()
+            assertEquals(1, systemBack.leftTheApp, "the composer let it pass")
+            onNodeWithTag(POST_CREATE_DISCARD_DIALOG_TAG).assertDoesNotExist()
         }
     }
 

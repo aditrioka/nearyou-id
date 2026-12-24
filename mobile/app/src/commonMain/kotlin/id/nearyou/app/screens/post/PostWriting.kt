@@ -18,6 +18,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButtonColors
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +46,14 @@ import org.jetbrains.compose.resources.stringResource
 /*
  * What the composer, the editor and the reply field share (flat-post-screens, mockup frames 6 and 7).
  */
+
+/** Blue while it works, Material's grey while it does not (the default would be a pale blue). */
+@Composable
+internal fun writingIconColors(): IconButtonColors =
+    IconButtonDefaults.iconButtonColors(
+        contentColor = MaterialTheme.colorScheme.primary,
+        disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+    )
 
 /** A text field without a box. A Material field is at least 56 dp high and has a fixed inner padding. */
 @Composable

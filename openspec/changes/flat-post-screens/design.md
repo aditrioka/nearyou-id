@@ -45,7 +45,9 @@ The count is a number with a ring. The ring is decoration, the number says it.
 
 ### D6: The question before a draft is lost
 
-"Draft" means the text is not blank. An image alone does not ask, because the approved text speaks about writing. The dialog's state is UI state of the screen (saveable), not of the ViewModel. `NavigationBackHandler` is enabled only while there is a draft, so without one the back gesture keeps its preview.
+"Draft" means the text is not blank. An image alone does not ask, because the approved text speaks about writing. The dialog's state is UI state of the screen, not of the ViewModel, and is not saved: after a rotation the draft is still there and the question can be asked again. `NavigationBackHandler` is enabled only while there is a draft, so without one the back gesture keeps its preview. It is off while the composer is not the last entry of the back stack (`docs/11` § 2.3), so it never takes the back that is meant for the paywall over it.
+
+While a post is on its way to the server, nothing is asked and the composer closes at once, as before this change. The question says "Tulisanmu belum diposting", and by then nobody can promise that.
 
 The two buttons stand below each other at full width, as in the mockup, in a Material `AlertDialog`.
 

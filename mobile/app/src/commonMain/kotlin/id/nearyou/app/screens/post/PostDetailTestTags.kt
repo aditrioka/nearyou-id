@@ -19,7 +19,7 @@ const val POST_DETAIL_BACK_TAG: String = "postDetailBack"
 /** Test tag on the Edit affordance (shown for the viewer's own post within the 30-min window). */
 const val POST_DETAIL_EDIT_TAG: String = "postDetailEdit"
 
-/** Test tag on the "Diedit" label (opens the "Riwayat edit" history overlay). */
+/** Test tag on the "Diedit" label (opens the "Riwayat edit" history sheet). */
 const val POST_DETAIL_EDITED_LABEL_TAG: String = "postDetailEditedLabel"
 
 /** Test tag on the attached-image node (`image-attached-posts`) — present only when the route carries a

@@ -7,7 +7,7 @@ When the content field holds text that is not blank, leaving the composer SHALL 
 - `stringResource(Res.string.post_create_discard_confirm)` ("Buang"), filled in the `error` color, closes the composer. No post is sent and the feeds do not reload.
 - `stringResource(Res.string.post_create_discard_keep)` ("Lanjut menulis"), outlined, closes the dialog. The text stays as it was. A tap outside and system back on the dialog do the same.
 
-Without such text, the composer SHALL close at once, also when an image is attached, and the back gesture SHALL keep its normal preview. A successful post SHALL never ask.
+Without such text, the composer SHALL close at once, also when an image is attached, and the back gesture SHALL keep its normal preview. While a post is in flight it SHALL also close at once, because the server may already have the text. A successful post SHALL never ask. The question SHALL take system back only while `PostCreationRoute` is the last entry of the root back stack.
 
 #### Scenario: Closing with a draft asks first
 
@@ -45,6 +45,18 @@ Without such text, the composer SHALL close at once, also when an image is attac
 - **WHEN** it is submitted and the server accepts it
 - **THEN** the composer closes without a dialog
 
+#### Scenario: A post in flight does not ask
+
+- **GIVEN** the composer with the text "halo", submitted, and no answer from the server yet
+- **WHEN** the close ✕ is tapped, or system back is pressed
+- **THEN** the composer closes without a dialog
+
+#### Scenario: System back over the composer is not the composer's
+
+- **GIVEN** the composer with the text "halo" AND it is not the last entry of the root back stack
+- **WHEN** system back is pressed
+- **THEN** the composer does not take it AND no dialog is shown
+
 ## MODIFIED Requirements
 
 ### Requirement: PostCreationScreen renders the composer surface
@@ -52,7 +64,7 @@ Without such text, the composer SHALL close at once, also when an image is attac
 The mobile app SHALL ship a composable `PostCreationScreen` (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/post/PostCreationScreen.kt`), mapped from the `PostCreationRoute` `NavKey` by the `entryProvider`, that renders the post composer. The layout SHALL follow mockup frame 6. From top to bottom:
 
 - **(a) The shared 48 dp top bar** without a visible title: the close ✕ at the left, and at the right the "Posting" CTA (`stringResource(Res.string.cta_post)`) as a filled pill. The CTA is disabled while the content is blank, over the limit or in flight, **or while an image upload is in flight** (per `mobile-image-attachment`). Screen readers SHALL hear `stringResource(Res.string.post_create_title)` as the name of the screen.
-- **(b) The viewer's own avatar and a multiline content field** beside it, without a box, in 18/26 text, with the placeholder `stringResource(Res.string.post_create_content_placeholder)`. The field SHALL take the focus when the composer opens, so the keyboard opens by itself.
+- **(b) The viewer's own avatar and a multiline content field** beside it, without a box, in 18/26 text, with the placeholder `stringResource(Res.string.post_create_content_placeholder)`. The field SHALL take the focus once, when the composer opens, so the keyboard opens by itself. Coming back from the paywall does not take it again.
 - **(c) The attached image and the error of a failed submit**, below the text in the scrolling part (§ "Screen state mapping covers loading, success, and each error, all copy via stringResource"). A new error SHALL be scrolled into view.
 - **(d) A bar directly above the keyboard**, with a 1 dp line on top, holding two rows:
   - the **privacy note**: `ic_privacy_shield` (tinted the `NearYouColors` `success` token) + `stringResource(Res.string.post_create_privacy_note)` in 13/18 `onSurfaceVariant` text, the UU-PDP location-fuzzing transparency surface;
@@ -71,6 +83,12 @@ No hardcoded UI string literals SHALL appear in the screen source. The screen SH
 
 - **WHEN** the composer opens
 - **THEN** the content field is focused without a tap
+
+#### Scenario: The bar stays complete at 200% text
+
+- **GIVEN** a font scale of 2.0
+- **WHEN** the composer renders
+- **THEN** the privacy note, the image action, the location label and the counter are all fully inside the screen
 
 #### Scenario: Location label and privacy note are rendered with static copy only
 

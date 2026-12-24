@@ -76,7 +76,7 @@ import kotlin.time.Instant
  * This composable is the wiring only: every network operation, in-flight guard and one-shot lives in the
  * entry-scoped [PostDetailViewModel] (docs/11 § 2.2) and is read from its single `uiState`; nothing launches
  * from a composition scope. The screen keeps only UI element state: the saveable reply draft (cleared on the
- * VM's `replyPosted` one-shot), the consume-once autofocus marker, and the edit-history overlay flag. It holds
+ * VM's `replyPosted` one-shot), the consume-once autofocus marker, and the edit-history sheet flag. It holds
  * NO back-stack reference — back, Edit, share, profile and paywall are hoisted lambdas. PII discipline: no
  * `author_id` and no coordinate is rendered; this screen never logs.
  */

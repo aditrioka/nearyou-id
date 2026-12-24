@@ -178,10 +178,10 @@ private fun PostActionsMenu(
  * Post-detail stays distance-free (`hide-distance` § "Scope is Nearby only" — spec over mockup). Then the content in
  * a larger text than a reply's, the optional attached image, the pin-led "Diposting dari
  * {city}, {age}" line (sentence-form age; empty `cityName` → the no-city variant), and the "Diedit" label (opens the history
- * overlay). Built solely from the route payload + the freshness read — no `author_id`, no coordinate. The
+ * sheet). Built solely from the route payload + the freshness read — no `author_id`, no coordinate. The
  * identity row is a tap target iff [onOpenProfile] is non-null (the freshness read resolved the author). A
  * non-null [followToggle] adds frame 7's "Ikuti" / "Mengikuti" (the shared [FollowToggle]) after the identity,
- * — a separate tap target from the identity (post-detail-follow-and-self-avatar).
+ * as a separate tap target (post-detail-follow-and-self-avatar).
  */
 @Composable
 internal fun PostHeader(
