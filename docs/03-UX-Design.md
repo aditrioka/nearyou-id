@@ -360,8 +360,9 @@ The kebab ("Opsi lainnya") holds "Lihat profil", "Blokir @{username}" and "Lapor
 - Cari is a bottom-bar section between Beranda and Notifikasi, for everyone; searching is Premium only, so Free users see the upsell in it. The section keeps its query, results and position while the app is open, and opening it does not open the keyboard (`compact-shell-bars`)
 - Autocomplete: up to 5 usernames (prefix match first, then pg_trgm similarity) in a "Pengguna" block above the post results, fetched 300 ms after the last keystroke while the query looks like a username (`@` optional); a tap opens that profile. Best-effort: an empty or failed lookup just hides the block (`search-username-typeahead`)
 - Query runs on Enter or after a 500ms typing pause
-- Result: post grid (20 per page), "Lihat lebih banyak" for pagination
-- Empty state: "Tidak ada hasil untuk '{query}'. Coba kata kunci lain."
+- The search field is the bar of the section (mockup frame 31): 48 dp at normal text size, and higher with larger text, so its text is never cut
+- Result: flat rows with author, age and text (20 per page), "Lihat lebih banyak" for pagination
+- Empty state: "Tidak ada postingan untuk '{query}'. Coba kata kunci lain." It names posts, because a matching user can stand right above it
 - 60 queries/hour rate limit: modal "Kamu sudah mencapai batas pencarian. Reset dalam X menit."
 
 ---
@@ -370,7 +371,9 @@ The kebab ("Opsi lainnya") holds "Lihat profil", "Blokir @{username}" and "Lapor
 
 ### Profile Tabs
 
-- Header per mockup frame 3: avatar, name + Premium badge, handle, bio, then "{kota} · Gabung {Bln} {tahun}" (the location is hidden when unknown or gated), then the Postingan / Pengikut / Mengikuti counts (grouped "1.204"; Pengikut / Mengikuti open the follow lists)
+- Header per mockup frames 3 and 29: avatar with the actions beside it, name + Premium star, handle, bio, then "{kota} · Gabung {Bln} {tahun}" (the location is hidden when unknown or gated), then the counts "128 Postingan", "356 Mengikuti", "1.204 Pengikut" in one line (the last two open the follow lists, frame 30)
+- The name is on the screen once. The own profile has no top bar and no title; when the name scrolls out of view, a bar with the name and the settings gear fades in over the list. Another user's bar has only the back arrow and the kebab, and gets the name at that same moment. The gear stays reachable when the own profile does not load
+- At large text the actions move below the avatar and the counts to a second line; no label is cut or shrunk
 - Tabs "Postingan" and "Disukai" on the own profile; another user's profile shows only its Postingan list (no tab row)
 - Empty: "Kamu belum membuat postingan." (own Postingan), "Belum ada postingan." (another user's), "Postingan yang kamu sukai akan muncul di sini." (Disukai)
 - Private (another user's effectively-private profile, viewer not following): "Profil ini privat" / "Ikuti untuk melihat postingannya." under the header, with the follow button still available; following opens the list
@@ -456,7 +459,7 @@ Bottom-nav sections, the composer FAB, and post-card affordances use **real Mate
 
 The bottom-bar icons are `onSurface` on `surface` in both states; the filled icon marks the open section. The open feed tab is bold and `onSurface`, the others `onSurfaceVariant`, the radius `primary`. Every one of them has a contrast of at least 4.5:1 in light and dark, checked by `AppShellScreenTest`.
 
-Short text elsewhere that shares a row, such as the profile's counts and tabs, stays whole on one line at every system font size: when one label does not fit, all labels of that row shrink together (`rememberSharedLabelSize`).
+Short text elsewhere that shares a row stays whole at every system font size. The tabs of a profile and of the follow lists share one size: when one label does not fit, all of them shrink together (`TextTabRow`, `rememberSharedLabelSize`). The profile's counts keep their size and wrap: a count that does not fit moves to the next line together with its label.
 
 ### Post rows
 

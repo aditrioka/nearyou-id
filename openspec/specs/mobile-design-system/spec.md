@@ -45,7 +45,7 @@ Bottom-navigation sections, primary actions (the composer FAB), and post-card af
 ### Requirement: Canonical list loading and refresh pattern
 
 Every scrollable list surface in `:mobile:app` SHALL distinguish **initial load** (no content yet) from **refresh** (a reload while content already exists), and SHALL never display two progress indicators simultaneously:
-- **Initial load** → a skeleton/placeholder presentation with at most one in-content progress indicator; the pull-to-refresh indicator is NOT shown. A list of **posts** SHALL show skeleton rows only: the shapes and heights of a post row (`mobile-post-card`), starting at the top of the list, with **no** spinner and **no** visible loading text. The rows together SHALL be one element for accessibility services, with the loading text as its text and an indeterminate progress. **Deferred:** search results keep the spinner with its visible text (`mobile-search`) until the change that redesigns Cari.
+- **Initial load** → a skeleton/placeholder presentation with at most one in-content progress indicator; the pull-to-refresh indicator is NOT shown. A list of **posts** SHALL show skeleton rows only: the shapes and heights of a post row (`mobile-post-card`), starting at the top of the list, with **no** spinner and **no** visible loading text. The rows together SHALL be one element for accessibility services, with the loading text as its text and an indeterminate progress.
 - **Refresh of existing content** → the pull-to-refresh indicator is shown over the **retained** content list; the list (the scrollable the gesture is attached to) MUST stay mounted, and the in-content initial-load indicator is NOT shown.
 
 A `PullToRefreshBox`'s `isRefreshing` argument SHALL reflect the refresh-of-existing-content state only (not the initial load). The **empty, error, and rate-limit states** (the non-`Content` post-initial-load states) SHALL be rendered inside a scrollable container so the pull-to-refresh gesture remains available from them (a `PullToRefreshBox` requires a scrollable child to recognize the gesture). A refresh triggered from a non-`Content` state SHALL **retain that state** (it MUST NOT flip back to the initial-load skeleton) while showing the pull-to-refresh indicator.
@@ -69,7 +69,7 @@ A `PullToRefreshBox`'s `isRefreshing` argument SHALL reflect the refresh-of-exis
 
 #### Scenario: Posts load as rows without a spinner
 
-- **WHEN** a post list other than the search results is in its initial-load state
+- **WHEN** a post list, the search results included, is in its initial-load state
 - **THEN** there is no spinner AND exactly one node carries the loading text and an indeterminate progress AND a skeleton row with three lines of text is as high as a post with three lines of text, a city and no image, at text scale 1.0 and 2.0
 
 ### Requirement: User-facing labels are single-language Bahasa Indonesia
@@ -348,11 +348,11 @@ Bottom sheets built with the shared `NearYouBottomSheet` SHALL open in 250 ms an
 Every state of a list without rows (empty, failed, limit reached, no position, redirect) that this requirement covers SHALL be drawn by the shared list-state kit (`ui/components/ListStates.kt`): an optional icon in a `primaryContainer` circle, a bold title, a text in `onSurfaceVariant` and optional buttons, one below the other, centered in both directions in the space the list has. On a feed that is the space between the feed tabs and the bottom bar.
 
 - A state has **one** string. Its first sentence is the title and the rest is the text; a string of one sentence is a title only. The kit SHALL expose both together as one text node with the whole string, so a screen reader reads it in one go and the string stays the one pinned in `docs/03-UX-Design.md`. A caller MAY pass a separate title instead.
-- An icon is decorative. A state that fills a whole list SHALL show it inside two rings. A state below other items of a list, such as the profile's header, SHALL show the circle alone. A state without an icon starts with its title.
+- An icon is decorative. A state that fills a whole list SHALL show it inside two rings, except the empty follow lists and the Premium gate of Cari: they SHALL show the circle alone, as SHALL a state below other items of a list, such as the profile's header. A state without an icon starts with its title.
 - The network error state SHALL show the "no connection" icon, `signin_error_network` and a `cta_retry` button on every covered list.
 - When the content is higher than the space, for example at large text on a low screen, it SHALL scroll and nothing SHALL be cut off.
 
-Covered are the three feeds, the guest home, the profile and its post lists, and every other list whose states already come from the kit. **Deferred:** search (`screens/search/SearchStates.kt`), the follow lists' redirect state, the edit history and the replies of a post draw their own states. They SHALL keep them until the change that redesigns their screen moves them to the kit and removes them from this paragraph.
+Covered are the three feeds, the guest home, the profile and its post lists, and every other list whose states already come from the kit. **Deferred:** the edit history and the replies of a post draw their own states. They SHALL keep them until the change that redesigns their screen moves them to the kit and removes them from this paragraph.
 
 #### Scenario: The first sentence is the title
 
@@ -398,4 +398,18 @@ Every list of people in `:mobile:app` (followers, following, search suggestions,
 - **GIVEN** a 360 dp wide screen at text scale 2.0
 - **WHEN** a Premium user row without an action is rendered for "Raka Pratama" (`@raka.jkt`) with an end control
 - **THEN** the name and the handle are shown in full AND the control stands below them AND a screen reader gets the name, the badge and the handle as one stop without the initials
+
+### Requirement: Small actions share one pill button
+
+A small text action beside other content (Ikuti / Mengikuti, Edit Profil, Simpan in a top bar) SHALL be the shared `PillButton` (`ui/components/PillButton.kt`): one bold line of text, 16 dp padding at the sides, 36 dp high at normal text size and higher with larger text so the label is never cut, a touch target of at least 48 dp, and one of two looks: filled in `primary`, or outlined with `onSurface` text.
+
+#### Scenario: The label is whole at the largest text size
+
+- **WHEN** a pill button is shown at font scale 2.0
+- **THEN** the button is at least as high as its label AND the label is one line without an ellipsis
+
+#### Scenario: The height and the touch target at normal text size
+
+- **WHEN** a pill button is shown at font scale 1.0
+- **THEN** it is 36 dp high AND its touch target is at least 48 dp high
 

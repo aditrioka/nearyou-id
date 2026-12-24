@@ -426,7 +426,6 @@
          Counts are static (lists deferred). Report categories mirror docs/03-UX-Design.md § Report UX;
          block copy mirrors docs/03 § Block User UX. The neutral follow-TargetGone / generic-failure copy
          is direction-less (the constant 404 carries no cause). -->
-    <string name="profile_premium_badge">Premium</string>
     <string name="profile_premium_badge_icon_description">Akun Premium</string>
     <string name="profile_follow">Ikuti</string>
     <string name="profile_unfollow">Mengikuti</string>
@@ -592,7 +591,7 @@
          destination — Phase 4 billing; follow-up issue). -->
     <string name="search_hint">Cari postingan</string>
     <string name="search_idle_prompt">Cari postingan atau pengguna.</string>
-    <string name="search_empty_results" formatted="true">Tidak ada hasil untuk '%1$s'. Coba kata kunci lain.</string>
+    <string name="search_empty_results" formatted="true">Tidak ada postingan untuk '%1$s'. Coba kata kunci lain.</string>
     <string name="search_premium_gate_body">Pencarian hanya untuk pengguna Premium. Aktifkan Premium untuk mencari postingan dan pengguna di seluruh Indonesia.</string>
     <!-- The gate's primary CTA reuses cta_activate_premium ("Aktifkan Premium", declared for the
          cap-upsell dialog) — same copy, no duplicate-value key. -->
@@ -606,10 +605,9 @@
     <string name="search_clear_cd">Hapus pencarian</string>
     <!-- mobile-follow-lists: the tabbed follower/following member-list surface, reached by tapping the
          profile's follower/following counts. The not-found state REUSES profile_not_found; the error +
-         retry states REUSE signin_error_network / cta_retry; the back affordance REUSES cta_close (the
+         retry states REUSE signin_error_network / cta_retry; the back affordance REUSES cta_back (the
          ProfileScreen overlay precedent) — no new keys for those. profile_followers_open_cd /
          profile_following_open_cd are the tappable-count content descriptions on ProfileScreen. -->
-    <string name="follow_list_title">Koneksi</string>
     <string name="follow_list_tab_followers">Pengikut</string>
     <string name="follow_list_tab_following">Mengikuti</string>
     <string name="follow_list_empty_followers">Belum ada pengikut</string>
