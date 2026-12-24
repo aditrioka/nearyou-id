@@ -3,6 +3,7 @@ package id.nearyou.app.infra.resend
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.apache5.Apache5
+import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -41,7 +42,11 @@ class ResendEmailSender(
     // Owns (and so must close) the HTTP engine only when none was injected. Tests pass a
     // MockEngine they manage; closing that here would yank an engine the caller still owns.
     private val ownsEngine: Boolean = engine == null
-    private val client: HttpClient = if (engine != null) HttpClient(engine) else HttpClient(Apache5)
+    private val client: HttpClient =
+        (if (engine != null) HttpClient(engine) else HttpClient(Apache5)).config {
+            // Never a gzip answer: see VendorClientCompressedAnswerTest.
+            defaultRequest { header(HttpHeaders.AcceptEncoding, "identity") }
+        }
 
     override fun isConfigured(): Boolean = true
 
