@@ -369,8 +369,7 @@ class PaywallScreenTest {
     }
 
     /** In a low window the page scrolls as a whole: `performScrollTo` only moves the content's own, idle scroll. */
-    private fun ComposeUiTest.dragToTheTop() =
-        repeat(4) { onRoot().performTouchInput { swipeDown(startY = centerY, endY = bottom - 1f) } }
+    private fun ComposeUiTest.dragToTheTop() = repeat(4) { onRoot().performTouchInput { swipeDown(startY = centerY, endY = bottom - 1f) } }
 
     /** Displayed in full: `assertIsDisplayed` accepts a node of which one line is visible. */
     private fun ComposeUiTest.assertWhollyShown(text: String) {

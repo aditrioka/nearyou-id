@@ -92,7 +92,8 @@ private val TODAY_AUGUST = LocalDate(2026, 8, 31)
  */
 @Suppress("DEPRECATION")
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
+// A phone: the default 320 x 470 dp window cannot hold the date dialog.
+@Config(sdk = [33], qualifiers = "w411dp-h914dp-mdpi")
 @OptIn(ExperimentalTestApi::class)
 class AgeGateScreenTest {
     private lateinit var fake: FakeAuthFlow
@@ -339,8 +340,7 @@ class AgeGateScreenTest {
     }
 
     /** In a low window the page scrolls as a whole: `performScrollTo` only moves the content's own, idle scroll. */
-    private fun ComposeUiTest.dragToTheTop() =
-        repeat(4) { onRoot().performTouchInput { swipeDown(startY = centerY, endY = bottom - 1f) } }
+    private fun ComposeUiTest.dragToTheTop() = repeat(4) { onRoot().performTouchInput { swipeDown(startY = centerY, endY = bottom - 1f) } }
 
     // mobile-age-gate § "A message does not move the rows".
     @Test

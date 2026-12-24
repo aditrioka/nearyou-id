@@ -527,6 +527,7 @@ class RootRouterScreenTest {
 
     // mobile-age-gate § "Back waits for a running sign-up".
     @Test
+    @Config(qualifiers = "w411dp-h914dp-mdpi")
     fun backDuringTheSignUp_staysUntilTheAnswer_thenOpensConsent() {
         val authFlow = FakeAuthFlow(outcome = SignInOutcome.NoAccount("g-id"), authenticated = false)
         installKoin(authFlow, consentSnapshotStore = InMemoryConsentSnapshotStore())
@@ -586,7 +587,7 @@ class RootRouterScreenTest {
             onNodeWithText(SIGNIN_MARKER).performClick()
             waitForText(AGE_GATE_MARKER)
             onNodeWithText("Pilih tanggal lahir").performClick()
-            onNodeWithContentDescription("Switch to text input mode").performClick()
+            onNodeWithContentDescription("Ketik tanggal").performClick()
             onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("01151995")
             onNodeWithText("Lanjut").performClick()
             onNodeWithText("Buat akun").performClick()
