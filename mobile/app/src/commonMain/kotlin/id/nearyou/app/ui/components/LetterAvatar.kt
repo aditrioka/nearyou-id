@@ -72,9 +72,8 @@ fun avatarTone(username: String): AvatarTone {
 
 /**
  * The circular letter avatar: [avatarInitials] of [displayName] centered on the [avatarTone]
- * container of [username]. Carries no tap handling of its own — hosts that make the identity a
- * profile entry (feed cards, the post-detail header/reply rows) put the clickable on the
- * enclosing identity row, not on the avatar.
+ * container of [username]. Carries no tap handling of its own: a host that makes the identity a
+ * profile entry adds it.
  */
 @Composable
 fun LetterAvatar(

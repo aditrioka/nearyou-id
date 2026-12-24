@@ -186,3 +186,44 @@ Both read limits are Free-only: `timeline-read-rate-limit` skips both buckets fo
 - **GIVEN** a counting `FakeNearbyTimelineFlow` whose outcome is `OutsideRegion`
 - **WHEN** the screen renders, the `cta_see_global` control is activated, and the pull-to-refresh gesture is performed
 - **THEN** the rendered tree contained a node whose text matches `stringResource(Res.string.nearby_outside_region)` AND no node with `stringResource(Res.string.signin_error_network)` AND `onSeeGlobal` was invoked once AND the first page is fetched a second time
+
+### Requirement: Pure NearbyTimelineUiState plus a unit-testable projection
+
+The mobile app SHALL model the screen state as a Compose-free `NearbyTimelineUiState` data class (or sealed type) and a pure projection function `nearbyTimelineUiState(outcome: NearbyTimelineOutcome?, isInitialLoad: Boolean, deletedPostIds: Set<String> = emptySet()): NearbyTimelineUiState` — mirroring `mobile-age-gate`'s `AgeGateUiState` — so the outcome→state mapping is deterministically unit-testable in commonTest without composing the UI. The projection SHALL map `isInitialLoad = true` (no content yet) to `Loading`, and otherwise map the `outcome` to its state — so that during a refresh (`isInitialLoad = false`, a previous `Loaded` outcome retained) it returns `Content`, NOT `Loading`. The pull-to-refresh indicator state (`isRefreshing`) is carried separately and passed to `PullToRefreshBox`, NOT folded into this projection. The projection MUST NOT carry any PII (no `author_user_id`, no coordinates) beyond the display fields the cards render. The `Content`, `SoftLimit` and `Empty` states SHALL carry the outcome's `fromLastKnownPosition` mark (a Boolean, never the position), and `PositionUnavailable` and `OutsideRegion` SHALL each project to their own state, never to `Error`. The projection SHALL drop every post whose id is in `deletedPostIds` (the app-wide session-deleted set, `mobile-post-deletion`) without a re-fetch, and SHALL decide the hard-limit state from the RAW page: a page emptied only by session deletions projects to `Empty`, never `HardLimit`.
+
+#### Scenario: Projection maps each outcome to its state with the initial-vs-refresh distinction
+
+- **WHEN** the projection is invoked for `isInitialLoad = true` (any outcome), for `Loaded(non-empty, no upsell)` with `isInitialLoad = false`, for `Loaded(empty, no upsell)`, for `Loaded(empty, upsell.hard)`, for `Loaded(non-empty, upsell.soft)`, and for `NetworkError`
+- **THEN** the `isInitialLoad = true` call returns `Loading`; each non-initial call returns the corresponding content / empty / hard-limit / soft-limit / error state respectively, deterministically (no wall-clock or platform dependency)
+
+#### Scenario: A missing position and the older-position mark are projected
+
+- **WHEN** the projection is invoked with `isInitialLoad = false` for `PositionUnavailable`, and for `Loaded` with `fromLastKnownPosition = true` once with posts, once with posts and `upsell.soft`, and once empty
+- **THEN** the first call returns the position-unavailable state (NOT `Error`) AND the others return `Content`, `SoftLimit` and `Empty` with the mark set AND a `Loaded` without the mark returns the same states with it unset
+
+#### Scenario: A retained Loaded outcome during refresh projects to Content, not Loading
+
+- **WHEN** the projection is invoked with a previous `Loaded(non-empty)` outcome AND `isInitialLoad = false`
+- **THEN** it returns `Content` (the list stays); the refresh indicator is conveyed via the separate `isRefreshing` value, not by flipping the state to `Loading`
+
+#### Scenario: Session-deleted posts are filtered without turning the page into the hard-limit state
+
+- **WHEN** the projection is invoked with `isInitialLoad = false`, an outcome `Loaded` whose posts include id `D`, and `deletedPostIds = {D}`; and separately with a `Loaded` page whose only post is `D` and no `upsell`
+- **THEN** the first call's state omits `D` and keeps the other posts in order AND the second call returns `Empty` (not `HardLimit`, which is decided from the raw page) — backed by `NearbyTimelineViewModelTest.deletingTheLastPost_projectsEmpty` and `capCopy_isDecidedFromTheRawPage_soAPageEmptiedByDeletionIsEmpty_notHardLimit`
+
+#### Scenario: A position outside Indonesia is projected to its own state
+
+- **WHEN** the projection is invoked with `isInitialLoad = false` for `OutsideRegion`
+- **THEN** it returns the outside-region state AND not `Error`
+
+### Requirement: Test coverage for the screen, projection, and networking
+
+The change SHALL ship: (1) a Robolectric `NearbyTimelineScreenTest` (`mobile/app/src/androidUnitTest/...`) covering the initial render plus each of the eight visual states via a `FakeNearbyTimelineFlow`, added to the `mobile/app/build.gradle.kts` Release-variant test-exclude list (per the established `*ScreenTest` convention); (2) a commonTest `NearbyTimelineUiStateTest` for the pure outcome→state projection; (3) MockEngine-backed `NearbyTimelineApiClient` / `NearbyTimelineRepository` tests verifying the endpoint path, mixed-case wire parsing (per § "Response DTOs mirror the SHIPPED wire casing" — fixtures use the shipped camelCase/`@SerialName` keys, plus the snake_case-only negative regression guard), the `X-Session-Id` header, `upsell` parsing, the status→outcome mapping, and the three position cases (fresh, older, none).
+
+#### Scenario: Test classes exist and are discoverable
+- **WHEN** running `./gradlew :mobile:app:testDebugUnitTest`
+- **THEN** `NearbyTimelineScreenTest`, `NearbyTimelineUiStateTest`, and the `NearbyTimelineApiClient`/`Repository` MockEngine tests are discovered AND each documented state / mapping corresponds to at least one `@Test`
+
+#### Scenario: Screen test is excluded from the Release variant
+- **WHEN** inspecting `mobile/app/build.gradle.kts`
+- **THEN** the `tasks.withType<Test>()` Release-variant exclude block lists `**/NearbyTimelineScreenTest*` alongside the existing `*ScreenTest` exclusions (the `ui-test-manifest` host activity is debug-only)

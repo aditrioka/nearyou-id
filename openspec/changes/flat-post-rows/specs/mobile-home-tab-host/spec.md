@@ -10,6 +10,11 @@ The **Home section** SHALL render a single **icon-only** `FloatingActionButton` 
 - **WHEN** the FAB is activated while the Nearby feed tab is selected, and again while the Global feed tab is selected
 - **THEN** a single `FloatingActionButton` (icon-only — a Material icon with `contentDescription` = `stringResource(Res.string.cta_post)`, no visible text label) is present in both cases AND each activation appends `PostCreationRoute` to the root back stack (or invokes the recording callback)
 
+#### Scenario: FAB is a circle in the main color
+
+- **WHEN** the composer button is drawn in the light and in the dark theme
+- **THEN** it is 56 dp wide and high AND its edge at the middle of a side is `primary` AND its corner is not painted
+
 #### Scenario: FAB is absent on the other sections
 
 - **GIVEN** the shell composed with the Cari, the Notifikasi, the Pesan and the Profil section selected in turn

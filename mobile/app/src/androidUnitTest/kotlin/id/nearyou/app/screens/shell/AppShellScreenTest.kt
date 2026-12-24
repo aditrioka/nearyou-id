@@ -428,7 +428,8 @@ class AppShellScreenTest {
         }
     }
 
-// mobile-home-tab-host § "Feed states stand in the middle": ListStatesTest proves the middle of the space it gets.
+    // mobile-design-system § "List states share one centered look": ListStatesTest proves that a state stands in the
+    // middle of the space it gets; this one, that it gets all the space.
     @Test
     fun aFeedWithoutPosts_getsAllTheSpaceBetweenTheTabsAndTheBottomBar() {
         installKoin(

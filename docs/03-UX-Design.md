@@ -460,7 +460,7 @@ An ad is a row of the same shape, with "Bersponsor" beside its headline. People 
 
 ### States without rows
 
-Empty, failed, blocked and redirect states look the same on every list (`mobile-design-system` § "List states share one centered look"): an icon in a circle, a bold title of 24 sp, a text and a button, in the middle of the space between the bars. The copy stays one string; its first sentence is the title. The network error has the crossed-out cloud and "Coba lagi" everywhere. When the content is higher than the screen, it scrolls.
+Empty, failed, blocked and redirect states look the same on the feeds, the guest home and the profile, and on the remaining lists as their screens are redesigned (`mobile-design-system` § "List states share one centered look"): an icon in a circle, a bold title of 24 sp, a text and a button, in the middle of the space between the bars. The copy stays one string; its first sentence is the title. The network error always has the crossed-out cloud and "Coba lagi". When the content is higher than the screen, it scrolls.
 
 ### Canonical list loading and refresh pattern
 

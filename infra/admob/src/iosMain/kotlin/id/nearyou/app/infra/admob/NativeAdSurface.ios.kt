@@ -42,6 +42,7 @@ import platform.UIKit.UIStackViewAlignmentLeading
 import platform.UIKit.UIStackViewAlignmentTop
 import platform.UIKit.UIView
 import platform.UIKit.UIViewContentMode
+import platform.UIKit.bottomAnchor
 import platform.UIKit.heightAnchor
 import platform.UIKit.leadingAnchor
 import platform.UIKit.setContentCompressionResistancePriority
@@ -91,16 +92,25 @@ private fun GADNativeAdView.register(row: NativeAdRow) {
     callToActionView = row.action
 }
 
-private fun UIView.fillWith(child: UIView) {
+private fun UIView.fillWith(
+    child: UIView,
+    vertically: Double = 0.0,
+) {
     addSubview(child)
     child.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activateConstraints(
         listOf(
-            child.topAnchor.constraintEqualToAnchor(topAnchor),
+            child.topAnchor.constraintEqualToAnchor(topAnchor, constant = vertically),
             child.leadingAnchor.constraintEqualToAnchor(leadingAnchor),
             child.trailingAnchor.constraintEqualToAnchor(trailingAnchor),
         ),
     )
+}
+
+/** Just under required: a stack view shrinks a hidden view to nothing, and two required sizes would conflict. */
+private fun NSLayoutConstraint.activateUnlessHidden() {
+    priority = UILayoutPriorityRequired - 1
+    active = true
 }
 
 private class NativeAdRow {
@@ -109,15 +119,14 @@ private class NativeAdRow {
     val body = UILabel()
     val action: UIButton = UIButton.buttonWithType(UIButtonTypeSystem)
     private val label = UILabel()
+    private val pill = UIView()
     val view: UIStackView
 
     init {
         icon.contentMode = UIViewContentMode.UIViewContentModeScaleAspectFill
         icon.clipsToBounds = true
         icon.layer.cornerRadius = 10.0
-        NSLayoutConstraint.activateConstraints(
-            listOf(icon.widthAnchor.constraintEqualToConstant(40.0), icon.heightAnchor.constraintEqualToConstant(40.0)),
-        )
+        for (side in listOf(icon.widthAnchor, icon.heightAnchor)) side.constraintEqualToConstant(40.0).activateUnlessHidden()
 
         // A long headline gives way to the label.
         headline.setContentCompressionResistancePriority(UILayoutPriorityDefaultLow, forAxis = UILayoutConstraintAxisHorizontal)
@@ -126,15 +135,18 @@ private class NativeAdRow {
 
         body.numberOfLines = 0
         body.textAlignment = NSTextAlignmentNatural
-        action.layer.cornerRadius = 18.0
-        action.layer.borderWidth = 1.0
+        // A pill of 36 pt in a target of 48 pt.
+        pill.userInteractionEnabled = false
+        pill.layer.cornerRadius = 18.0
+        pill.layer.borderWidth = 1.0
+        action.fillWith(pill, vertically = 6.0)
+        pill.bottomAnchor.constraintEqualToAnchor(action.bottomAnchor, constant = -6.0).active = true
         action.setContentEdgeInsets(UIEdgeInsetsMake(0.0, 16.0, 0.0, 16.0))
-        action.heightAnchor.constraintGreaterThanOrEqualToConstant(36.0).active = true
+        action.heightAnchor.constraintGreaterThanOrEqualToConstant(48.0).activateUnlessHidden()
 
         val column = UIStackView(arrangedSubviews = listOf(headlineLine, body, action))
         column.axis = UILayoutConstraintAxisVertical
         column.alignment = UIStackViewAlignmentLeading
-        column.setCustomSpacing(6.0, afterView = body)
         // The SDK puts its AdChoices icon in the top right corner.
         headlineLine.trailingAnchor.constraintLessThanOrEqualToAnchor(column.trailingAnchor, constant = -24.0).active = true
 
@@ -165,7 +177,7 @@ private class NativeAdRow {
         for (text in listOf(headline, body)) text.textColor = style.text.toUIColor()
         label.textColor = style.accent.toUIColor()
         action.setTitleColor(style.text.toUIColor(), forState = UIControlStateNormal)
-        action.layer.borderColor = style.outline.toUIColor().CGColor
+        pill.layer.borderColor = style.outline.toUIColor().CGColor
     }
 
     fun heightAt(width: Double): Double =

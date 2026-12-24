@@ -2,12 +2,14 @@
 
 ### Requirement: List states share one centered look
 
-Every state of a list without rows (empty, failed, limit reached, no position, redirect) SHALL be drawn by the shared list-state kit (`ui/components/ListStates.kt`): an optional icon in a `primaryContainer` circle, a bold title, a text in `onSurfaceVariant` and optional buttons, one below the other, centered in both directions in the space the list has. On a feed that is the space between the feed tabs and the bottom bar.
+Every state of a list without rows (empty, failed, limit reached, no position, redirect) that this requirement covers SHALL be drawn by the shared list-state kit (`ui/components/ListStates.kt`): an optional icon in a `primaryContainer` circle, a bold title, a text in `onSurfaceVariant` and optional buttons, one below the other, centered in both directions in the space the list has. On a feed that is the space between the feed tabs and the bottom bar.
 
 - A state has **one** string. Its first sentence is the title and the rest is the text; a string of one sentence is a title only. The kit SHALL expose both together as one text node with the whole string, so a screen reader reads it in one go and the string stays the one pinned in `docs/03-UX-Design.md`. A caller MAY pass a separate title instead.
 - An icon is decorative. A state that fills a whole list SHALL show it inside two rings. A state below other items of a list, such as the profile's header, SHALL show the circle alone. A state without an icon starts with its title.
-- The network error state SHALL show the "no connection" icon, `signin_error_network` and a `cta_retry` button on every list.
+- The network error state SHALL show the "no connection" icon, `signin_error_network` and a `cta_retry` button on every covered list.
 - When the content is higher than the space, for example at large text on a low screen, it SHALL scroll and nothing SHALL be cut off.
+
+Covered are the three feeds, the guest home, the profile and its post lists, and every other list whose states already come from the kit. **Deferred:** search (`screens/search/SearchStates.kt`), the follow lists' redirect state, the blocked-users list, the edit history and the replies of a post draw their own states. They SHALL keep them until the change that redesigns their screen moves them to the kit and removes them from this paragraph.
 
 #### Scenario: The first sentence is the title
 
@@ -18,6 +20,11 @@ Every state of a list without rows (empty, failed, limit reached, no position, r
 
 - **WHEN** the empty or the failed state of a feed is shown on Beranda, with the bars shown
 - **THEN** the distance from the feed tabs to the top of its content equals the distance from the bottom of its content to the bottom bar, within 1 dp
+
+#### Scenario: A profile that failed to load can always be retried
+
+- **WHEN** a profile fails to load at text scale 2.0 on a screen 360 dp high
+- **THEN** the retry button can be scrolled into view AND tapped
 
 #### Scenario: A state scrolls when it does not fit
 
@@ -43,7 +50,7 @@ Every list of people in `:mobile:app` (followers, following, search suggestions,
 ### Requirement: Canonical list loading and refresh pattern
 
 Every scrollable list surface in `:mobile:app` SHALL distinguish **initial load** (no content yet) from **refresh** (a reload while content already exists), and SHALL never display two progress indicators simultaneously:
-- **Initial load** → a skeleton/placeholder presentation with at most one in-content progress indicator; the pull-to-refresh indicator is NOT shown. A list of **posts** SHALL show skeleton rows only: the shapes and heights of a post row (`mobile-post-card`), starting at the top of the list, with **no** spinner and **no** visible loading text. The rows together SHALL be one element for accessibility services, with the loading text as its text and an indeterminate progress.
+- **Initial load** → a skeleton/placeholder presentation with at most one in-content progress indicator; the pull-to-refresh indicator is NOT shown. A list of **posts** SHALL show skeleton rows only: the shapes and heights of a post row (`mobile-post-card`), starting at the top of the list, with **no** spinner and **no** visible loading text. The rows together SHALL be one element for accessibility services, with the loading text as its text and an indeterminate progress. **Deferred:** search results keep the spinner with its visible text (`mobile-search`) until the change that redesigns Cari.
 - **Refresh of existing content** → the pull-to-refresh indicator is shown over the **retained** content list; the list (the scrollable the gesture is attached to) MUST stay mounted, and the in-content initial-load indicator is NOT shown.
 
 A `PullToRefreshBox`'s `isRefreshing` argument SHALL reflect the refresh-of-existing-content state only (not the initial load). The **empty, error, and rate-limit states** (the non-`Content` post-initial-load states) SHALL be rendered inside a scrollable container so the pull-to-refresh gesture remains available from them (a `PullToRefreshBox` requires a scrollable child to recognize the gesture). A refresh triggered from a non-`Content` state SHALL **retain that state** (it MUST NOT flip back to the initial-load skeleton) while showing the pull-to-refresh indicator.
@@ -67,5 +74,5 @@ A `PullToRefreshBox`'s `isRefreshing` argument SHALL reflect the refresh-of-exis
 
 #### Scenario: Posts load as rows without a spinner
 
-- **WHEN** a post list is in its initial-load state
+- **WHEN** a post list other than the search results is in its initial-load state
 - **THEN** there is no spinner AND exactly one node carries the loading text and an indeterminate progress AND a skeleton row with three lines of text is as high as a post with three lines of text, a city and no image, at text scale 1.0 and 2.0

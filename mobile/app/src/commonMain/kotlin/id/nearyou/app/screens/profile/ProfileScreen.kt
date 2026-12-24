@@ -38,8 +38,8 @@ import id.nearyou.app.followlist.FollowListTab
 import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.screens.home.PostDetailTarget
 import id.nearyou.app.screens.routing.PaywallEntry
-import id.nearyou.app.ui.components.ListErrorContent
-import id.nearyou.app.ui.components.ListMessageContent
+import id.nearyou.app.ui.components.ListCenteredMessageState
+import id.nearyou.app.ui.components.ListErrorState
 import id.nearyou.app.ui.timeline.PostChatTarget
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.chat_send_blocked
@@ -71,6 +71,7 @@ const val PROFILE_REPORT_DIALOG_TAG: String = "profileReportDialog"
 const val PROFILE_FOLLOWERS_TAG: String = "profileFollowers"
 const val PROFILE_FOLLOWING_TAG: String = "profileFollowing"
 const val PROFILE_NOT_FOUND_TAG: String = "profileNotFound"
+const val PROFILE_ERROR_TAG: String = "profileError"
 const val PROFILE_BACK_TAG: String = "profileBack"
 const val PROFILE_SEND_MESSAGE_TAG: String = "profileSendMessage"
 
@@ -281,10 +282,8 @@ private fun ProfileBody(
         // only once the profile itself has loaded (mobile-profile-post-tabs).
         ProfilePhase.Loading -> Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         ProfilePhase.NotFound ->
-            Box(modifier, contentAlignment = Alignment.Center) {
-                ListMessageContent(stringResource(Res.string.profile_not_found), Modifier.testTag(PROFILE_NOT_FOUND_TAG))
-            }
-        ProfilePhase.Error -> Box(modifier, contentAlignment = Alignment.Center) { ListErrorContent(onRetry) }
+            ListCenteredMessageState(stringResource(Res.string.profile_not_found), PROFILE_NOT_FOUND_TAG, modifier)
+        ProfilePhase.Error -> ListErrorState(onRetry, PROFILE_ERROR_TAG, modifier)
         is ProfilePhase.Content ->
             ProfileLoaded(
                 profile = phase.profile,

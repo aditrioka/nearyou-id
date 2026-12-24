@@ -74,10 +74,10 @@
     <string name="location_open_settings">Buka Pengaturan</string>
     <!-- nearby-missing-position. The permission is on but the phone has no position (Nearby + composer),
          and the line above a Nearby feed loaded with an older position. -->
-    <!-- flat-post-rows: the first sentence is drawn as the title. -->
-    <string name="nearby_outside_region">Sekitar baru ada di Indonesia. Lokasi kamu sekarang di luar Indonesia. Sementara ini, lihat dulu postingan dari seluruh Indonesia.</string>
     <string name="position_unavailable">Lokasi kamu belum ditemukan. Pastikan lokasi di HP kamu aktif, lalu coba lagi.</string>
     <string name="nearby_last_position_notice">Lokasi terbaru belum ditemukan. Ini postingan di sekitar lokasi terakhir kamu.</string>
+    <!-- flat-post-rows: the first sentence is drawn as the title. -->
+    <string name="nearby_outside_region">Sekitar baru ada di Indonesia. Lokasi kamu sekarang di luar Indonesia. Sementara ini, lihat dulu postingan dari seluruh Indonesia.</string>
 
     <!-- mobile-post-creation-screen. `post_create_error_moderated` is DOCS-CANONICAL — byte-identical
          to openspec/specs/post-creation/spec.md § "Verdict.Reject" error.message (generic + keyword-free,

@@ -19,7 +19,9 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -36,6 +38,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -505,6 +508,21 @@ class ProfileScreenTest {
             setContent { OtherProfile() }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_NOT_FOUND_TAG).fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag(PROFILE_NOT_FOUND_TAG).assertExists()
+        }
+
+    // mobile-design-system § "A profile that failed to load can always be retried".
+    @Test
+    @Config(qualifiers = "w640dp-h360dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aProfileThatFailedToLoad_canBeRetriedOnALowScreenWithLargeText() =
+        runComposeUiTest {
+            val fake = installKoin(ProfileOutcome.NetworkError)
+            setContent { CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) { OtherProfile() } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(PROFILE_ERROR_TAG).fetchSemanticsNodes().isNotEmpty() }
+            val before = fake.loadCalls
+            onNodeWithText("Coba lagi").assertIsNotDisplayed().performScrollTo().assertIsDisplayed().performClick()
+            waitForIdle()
+            assertEquals(before + 1, fake.loadCalls)
         }
 
     @Test

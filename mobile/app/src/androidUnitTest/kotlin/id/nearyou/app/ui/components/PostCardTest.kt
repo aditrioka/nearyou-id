@@ -26,8 +26,6 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.assertTouchHeightIsEqualTo
-import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -456,7 +454,9 @@ class PostCardTest {
                     onNodeWithTag(tag).assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).getUnclippedBoundsInRoot()
                 }
             assertTrue(actions[0].right <= actions[1].left && actions[1].right <= actions[2].left, "no overlap: $actions")
-            onNodeWithTag(POST_CARD_KEBAB_TAG).assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
+            // The kebab is drawn at 40 dp; its target reaches 4 dp further on every side.
+            onNodeWithTag(POST_CARD_KEBAB_TAG).performTouchInput { click(Offset(-3f, height + 3f)) }
+            onNodeWithTag(POST_CARD_REPORT_ITEM_TAG).assertIsDisplayed()
         }
 
     // mobile-post-card § "Posts are flat rows without gaps".
