@@ -1339,8 +1339,7 @@ class AppShellScreenTest {
 
     // mobile-settings (#288) — the self-profile section's settings gear is the Settings surface's entry
     // point: tapping it invokes the hoisted onOpenSettings (the appEntryProvider wires this to a
-    // SettingsRoute push). Targets the gear by test tag (the "Profil" header title now collides with the
-    // bottom-nav "Profil" label while the section is active, so text lookups would be ambiguous).
+    // SettingsRoute push).
     @Test
     fun profilSection_settingsGear_invokesOnOpenSettings() {
         installKoin()

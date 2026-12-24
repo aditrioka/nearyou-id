@@ -5,6 +5,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertTopPositionInRootIsEqualTo
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.auth.SelfUserIdProvider
@@ -136,6 +138,18 @@ class NewMessageScreenTest {
             onNodeWithText("Rina Kusuma", useUnmergedTree = true).assertExists()
             onNodeWithText("@rina_jkt", useUnmergedTree = true).assertExists()
             onNodeWithText(PERSON_UUID, substring = true, useUnmergedTree = true).assertDoesNotExist()
+        }
+    }
+
+    // The compact bar: the first person stands directly below its line.
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-mdpi")
+    fun theFirstPerson_isDirectlyBelowThe48dpBar() {
+        people.responder = { _, _ -> FollowListOutcome.Loaded(FollowListPage(listOf(FakeFollowListFlow.user(PERSON_UUID)), null)) }
+        runComposeUiTest {
+            showScreen()
+            waitForRows(1)
+            onNodeWithTag(NEW_MESSAGE_ROW_TAG).assertTopPositionInRootIsEqualTo(49.dp)
         }
     }
 

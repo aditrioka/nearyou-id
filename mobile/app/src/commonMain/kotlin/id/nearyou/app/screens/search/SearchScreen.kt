@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -39,17 +40,22 @@ import id.nearyou.app.profile.ProfileFlow
 import id.nearyou.app.screens.home.PostDetailTarget
 import id.nearyou.app.search.SearchFlow
 import id.nearyou.app.ui.billing.rememberPremiumConfirmed
+import id.nearyou.app.ui.components.ListErrorState
+import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.ScrollToTopOnSectionTap
 import id.nearyou.app.ui.components.SearchField
 import id.nearyou.app.ui.components.UserRow
 import id.nearyou.resources.generated.resources.Res
+import id.nearyou.resources.generated.resources.ic_action_search
 import id.nearyou.resources.generated.resources.search_disabled
 import id.nearyou.resources.generated.resources.search_empty_results
 import id.nearyou.resources.generated.resources.search_hint
 import id.nearyou.resources.generated.resources.search_idle_prompt
 import id.nearyou.resources.generated.resources.search_load_more
 import id.nearyou.resources.generated.resources.search_suggestions_header
+import id.nearyou.resources.generated.resources.timeline_loading
 import id.nearyou.resources.generated.resources.timeline_session_redirect
+import id.nearyou.resources.theme.rowSmall
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
@@ -65,8 +71,8 @@ const val SEARCH_RESULT_RESOLVING_TAG: String = "searchResultResolving"
 /** Test tag on the "Lihat lebih banyak" load-more control. */
 const val SEARCH_LOAD_MORE_TAG: String = "searchLoadMore"
 
-/** Test tag on the error-state retry control. */
-const val SEARCH_RETRY_TAG: String = "searchRetry"
+/** Test tag on every state without results. */
+const val SEARCH_STATE_TAG: String = "searchState"
 
 /** Test tag on the Premium gate's "Coba lagi" (shown while Premium is activating, #517). */
 const val SEARCH_GATE_RETRY_TAG: String = "searchGateRetry"
@@ -85,7 +91,8 @@ const val SEARCH_SUGGESTION_ROW_TAG: String = "searchSuggestionRow"
  * [SearchFlow] and observes a `HomeRoute`-scoped [SearchViewModel] that holds the query + result state and issues the
  * fetch (500 ms debounce + keyboard submit, only when the `SearchQueryGuard` passes).
  *
- * Inset-free like every section body: no `Scaffold`, no back button. Below the search field, the result list /
+ * Inset-free like every section body: no `Scaffold`, no back button. The search field is the section's top bar; it is
+ * not in a `NearYouTopBar`, whose fixed 48 dp would cut the text at a large font scale. Below it, the result list /
  * state surface fills the remaining space, mapping to exactly one [SearchUiState] (Idle / Loading /
  * Results+load-more / EmptyResults / Error / PremiumGate / RateLimited / Disabled / SessionRedirect), all
  * copy via `stringResource` (zero literals), under `NearYouTheme`. A known-Free viewer sees the PremiumGate
@@ -138,8 +145,9 @@ fun SearchScreen(
             onSubmit = viewModel::onSubmit,
             onClear = { viewModel.onQueryChange("") },
             placeholder = stringResource(Res.string.search_hint),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
         )
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHighest)
         // The suggestion block never takes more than half the content height (its rows scroll inside it),
         // so the result surface and its retry / upsell controls stay reachable at any font scale.
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -152,8 +160,10 @@ fun SearchScreen(
                 )
                 Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     when (val state = uiState.surface) {
-                        SearchUiState.Idle -> CenteredMessage(stringResource(Res.string.search_idle_prompt))
-                        SearchUiState.Loading -> LoadingState()
+                        SearchUiState.Idle ->
+                            SearchMessage(stringResource(Res.string.search_idle_prompt), Res.drawable.ic_action_search)
+                        SearchUiState.Loading ->
+                            ListLoadingState(stringResource(Res.string.timeline_loading), SEARCH_STATE_TAG, showSkeleton = true)
                         is SearchUiState.Results ->
                             // Keyed by the query: the answer to another search starts at the top.
                             key(uiState.query) {
@@ -164,9 +174,12 @@ fun SearchScreen(
                                     onLoadMore = viewModel::loadMore,
                                 )
                             }
-                        is SearchUiState.EmptyResults ->
-                            CenteredMessage(stringResource(Res.string.search_empty_results, state.query))
-                        SearchUiState.Error -> ErrorState(onRetry = viewModel::retry)
+                        is SearchUiState.EmptyResults -> {
+                            // The title of a state ends at the first ". ": a no-break space keeps "Jl. Sudirman" in it.
+                            val query = state.query.replace(". ", ".\u00A0")
+                            SearchMessage(stringResource(Res.string.search_empty_results, query), Res.drawable.ic_action_search)
+                        }
+                        SearchUiState.Error -> ListErrorState(onRetry = viewModel::retry, testTag = SEARCH_STATE_TAG)
                         SearchUiState.PremiumGate -> PremiumGateState(onActivatePremium = onActivatePremium, onRetry = viewModel::retry)
                         is SearchUiState.RateLimited ->
                             RateLimitedState(
@@ -174,9 +187,9 @@ fun SearchScreen(
                                 minutesLeft = viewModel::rateLimitMinutesLeft,
                                 onRetry = viewModel::retry,
                             )
-                        SearchUiState.Disabled -> CenteredMessage(stringResource(Res.string.search_disabled))
+                        SearchUiState.Disabled -> SearchMessage(stringResource(Res.string.search_disabled))
                         SearchUiState.SessionRedirect ->
-                            CenteredMessage(stringResource(Res.string.timeline_session_redirect))
+                            SearchMessage(stringResource(Res.string.timeline_session_redirect))
                     }
                 }
             }
@@ -185,7 +198,7 @@ fun SearchScreen(
 }
 
 /**
- * The username-suggestion block (#252): a "Pengguna" label, up to five shared [UserRow]s, then a divider.
+ * The username-suggestion block (#252): a "Pengguna" label and up to five shared [UserRow]s, each with its own line.
  * Renders nothing for an empty list (the projection already hides it behind blocking states); the size
  * change animates instead of jumping. The user id is only the tap's navigation key.
  */
@@ -196,36 +209,35 @@ private fun UsernameSuggestions(
     modifier: Modifier = Modifier,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    Column(modifier = modifier.fillMaxWidth().animateContentSize()) {
+    Box(modifier = modifier.fillMaxWidth().animateContentSize()) {
         if (suggestions.isNotEmpty()) {
-            Box(modifier = Modifier.testTag(SEARCH_SUGGESTIONS_TAG)) {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text(
-                        text = stringResource(Res.string.search_suggestions_header),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp).semantics { heading() },
-                    )
-                    suggestions.forEach { user ->
-                        key(user.userId) {
-                            UserRow(
-                                displayName = user.displayName,
-                                username = user.username,
-                                isPremium = user.isPremium,
-                                onClick = {
-                                    keyboard?.hide()
-                                    onOpenProfile(user.userId)
-                                },
-                                modifier = Modifier.testTag(SEARCH_SUGGESTION_ROW_TAG),
-                            )
-                        }
+            val scroll = rememberScrollState()
+            Column(modifier = Modifier.testTag(SEARCH_SUGGESTIONS_TAG).verticalScroll(scroll)) {
+                Text(
+                    text = stringResource(Res.string.search_suggestions_header),
+                    style = MaterialTheme.typography.rowSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp).semantics { heading() },
+                )
+                suggestions.forEach { user ->
+                    key(user.userId) {
+                        UserRow(
+                            displayName = user.displayName,
+                            username = user.username,
+                            isPremium = user.isPremium,
+                            onClick = {
+                                keyboard?.hide()
+                                onOpenProfile(user.userId)
+                            },
+                            modifier = Modifier.testTag(SEARCH_SUGGESTION_ROW_TAG),
+                        )
                     }
                 }
-                // Over the last row's own line, and still there when the rows scroll.
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
+            }
+            // A row that is cut at the limit does not show its own line.
+            if (scroll.canScrollForward) {
+                HorizontalDivider(Modifier.align(Alignment.BottomCenter), color = MaterialTheme.colorScheme.surfaceContainerHighest)
             }
         }
     }
@@ -243,7 +255,7 @@ private fun ResultsState(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().testTag(SEARCH_RESULT_LIST_TAG),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(bottom = 24.dp),
     ) {
         items(items = state.hits, key = { it.postId }, contentType = { "hit" }) { hit ->
             SearchResultCard(

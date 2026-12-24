@@ -1,13 +1,20 @@
 package id.nearyou.app.screens.search
 
 import android.os.Looper
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -20,8 +27,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.auth.SelfUserIdProvider
@@ -80,7 +92,9 @@ import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.time.Duration
+import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -89,7 +103,7 @@ import kotlin.test.assertTrue
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
 private const val IDLE_PROMPT = "Cari postingan atau pengguna."
 private const val LOADING = "Sedang memuat postingan…" // timeline_loading
-private const val EMPTY_RESULTS = "Tidak ada hasil untuk 'jakarta'. Coba kata kunci lain."
+private const val EMPTY_RESULTS = "Tidak ada postingan untuk 'jakarta'. Coba kata kunci lain."
 private const val ERROR_NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
 private const val RETRY = "Coba lagi"
 private const val GATE_BODY =
@@ -103,7 +117,7 @@ private const val DISABLED = "Pencarian sedang tidak tersedia. Coba lagi nanti."
 private const val SESSION_REDIRECT = "Mengalihkan ke halaman masuk…"
 private const val LOAD_MORE = "Lihat lebih banyak"
 private const val SUGGESTIONS_HEADER = "Pengguna" // search_suggestions_header
-private const val EMPTY_RESULTS_ADI = "Tidak ada hasil untuk 'adi'. Coba kata kunci lain."
+private const val EMPTY_RESULTS_ADI = "Tidak ada postingan untuk 'adi'. Coba kata kunci lain."
 
 /**
  * Render + behavior coverage of `SearchScreen` via the Robolectric-backed CMP UI runner. Drives each
@@ -218,12 +232,13 @@ class SearchScreenTest {
     }
 
     @Test
-    fun loading_showsTheSkeletonCopy() {
+    fun loading_showsPostRows_withoutASpinner() {
         installKoin(suspendForever = true)
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             submitQuery()
-            onNodeWithText(LOADING).assertExists()
+            // One node says that posts load and carries the progress; a spinner would be a second node with it.
+            onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).assertTextEquals(LOADING)
         }
     }
 
@@ -249,13 +264,23 @@ class SearchScreenTest {
     }
 
     @Test
+    fun emptyResults_keepAQueryWithAnAbbreviationInTheTitle() {
+        installKoin(SearchOutcome.Results(emptyList(), null))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
+            submitQuery("Jl. Sudirman")
+            onNodeWithText("Tidak ada postingan untuk 'Jl.\u00A0Sudirman'", useUnmergedTree = true).assertExists()
+        }
+    }
+
+    @Test
     fun error_showsConnectivityCopyAndRetry() {
         installKoin(SearchOutcome.NetworkError)
         runComposeUiTest {
             setContent { KoinContext { NearYouTheme { SearchScreen() } } }
             submitQuery()
             onNodeWithText(ERROR_NETWORK).assertExists()
-            onNodeWithTag(SEARCH_RETRY_TAG).assertExists()
+            onNodeWithText(RETRY).assertExists()
         }
     }
 
@@ -285,6 +310,23 @@ class SearchScreenTest {
         }
     }
 
+    // mobile-design-system § "List states share one centered look".
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-mdpi")
+    fun premiumGate_isCenteredBelowTheField_withItsIcon() {
+        installKoin(SearchOutcome.PremiumGate)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
+            submitQuery()
+            val space = onNodeWithTag(SEARCH_STATE_TAG).getUnclippedBoundsInRoot()
+            val iconAndGap = 88.dp // a circle of 68 dp and 20 dp below it
+            val above = onNodeWithText(GATE_BODY).getUnclippedBoundsInRoot().top - iconAndGap - space.top
+            val below = space.bottom - onNodeWithTag(SEARCH_PREMIUM_CTA_TAG).getUnclippedBoundsInRoot().bottom
+            assertTrue(above > 40.dp, "there is room to center in: $above")
+            assertTrue(abs((above - below).value) <= 1f, "above $above, below $below")
+        }
+    }
+
     // #517: after a confirmed purchase a 403 can only be the server tier lagging the webhook — the gate
     // panel reads the activating notice, and its button re-runs the same query instead of opening the paywall.
     @Test
@@ -299,7 +341,6 @@ class SearchScreenTest {
             onNodeWithTag(SEARCH_PREMIUM_CTA_TAG).assertDoesNotExist()
             onNodeWithText(GATE_CTA).assertDoesNotExist()
             val before = fake.invocationCount
-            onNodeWithTag(SEARCH_RETRY_TAG).assertDoesNotExist() // the gate's retry, not the error state's
             onNodeWithTag(SEARCH_GATE_RETRY_TAG).performClick()
             waitUntil(timeoutMillis = 5_000) { fake.invocationCount == before + 1 }
             assertEquals("jakarta", fake.calls.last().query, "the retry re-runs the gated query")
@@ -360,9 +401,9 @@ class SearchScreenTest {
             mainClock.advanceTimeBy(60_000)
             mainClock.advanceTimeByFrame()
             onNodeWithText(RATE_LIMIT_RESET).assertExists()
-            onNodeWithTag(SEARCH_RETRY_TAG).assertExists()
+            onNodeWithText(RETRY).assertExists()
             // Tapping it re-issues the query (a deliberate user action, not an auto-fetch).
-            onNodeWithTag(SEARCH_RETRY_TAG).performClick()
+            onNodeWithText(RETRY).performClick()
             mainClock.advanceTimeByFrame()
             assertEquals(before + 1, fake.invocationCount, "the retry control re-issues the query")
         }
@@ -760,7 +801,7 @@ class SearchScreenTest {
             val contentAtMost = root - (field.positionInRoot.y + field.size.height)
             assertTrue(block <= contentAtMost / 2, "block $block px must not exceed half of $contentAtMost px")
             onAllNodesWithTag(SEARCH_SUGGESTION_ROW_TAG).assertCountEquals(5)
-            onNodeWithTag(SEARCH_RETRY_TAG).assertIsDisplayed()
+            onNodeWithText(RETRY).performScrollTo().assertIsDisplayed()
         }
     }
 
@@ -775,6 +816,45 @@ class SearchScreenTest {
             onAllNodesWithTag(SEARCH_SUGGESTIONS_TAG).assertCountEquals(0)
             onNodeWithText(ERROR_NETWORK).assertDoesNotExist()
             assertEquals(listOf("adi"), fake.suggestedPrefixes)
+        }
+    }
+
+    // mobile-search § "The search field is the top bar".
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theField_isTheTopBar_andItsTextIsWholeAt200Percent() {
+        for (fontScale in listOf(1f, 2f)) {
+            installKoin()
+            runComposeUiTest {
+                setContent {
+                    CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
+                        KoinContext { NearYouTheme { SearchScreen() } }
+                    }
+                }
+                onNodeWithText("Cari").assertDoesNotExist() // no title: the bottom bar names the section
+                val field = onNodeWithTag(SEARCH_FIELD_TAG)
+                field.performTextInput("kopi")
+                val bounds = field.getUnclippedBoundsInRoot()
+                assertEquals(0.dp, bounds.top)
+                if (fontScale == 1f) assertEquals(48.dp, bounds.bottom)
+                val layouts = mutableListOf<TextLayoutResult>()
+                field.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                assertTrue(bounds.bottom.value >= layouts.single().size.height, "$bounds, text ${layouts.single().size}")
+            }
+        }
+    }
+
+    @Test
+    fun resultRows_touchEachOther() {
+        installKoin(SearchOutcome.Results(listOf(fakeSearchHit(postId = "p1"), fakeSearchHit(postId = "p2")), null))
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { SearchScreen() } } }
+            submitQuery()
+            val rows = onAllNodesWithTag(SEARCH_RESULT_CARD_TAG)
+            rows.assertCountEquals(2)
+            assertEquals(rows[0].getUnclippedBoundsInRoot().bottom, rows[1].getUnclippedBoundsInRoot().top)
+            assertEquals(onRoot().getUnclippedBoundsInRoot().width, rows[0].getUnclippedBoundsInRoot().width)
         }
     }
 

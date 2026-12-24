@@ -1,25 +1,23 @@
 package id.nearyou.app.screens.chat
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.nearyou.app.chat.ChatFlow
@@ -31,6 +29,8 @@ import id.nearyou.app.ui.components.ListErrorState
 import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.LoadMoreFooter
 import id.nearyou.app.ui.components.LoadMoreOnScrollEnd
+import id.nearyou.app.ui.components.NearYouTopBar
+import id.nearyou.app.ui.components.TopBarTitle
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.chat_cap_upsell
 import id.nearyou.resources.generated.resources.chat_list_loading
@@ -38,6 +38,7 @@ import id.nearyou.resources.generated.resources.chat_picker_empty
 import id.nearyou.resources.generated.resources.chat_picker_title
 import id.nearyou.resources.generated.resources.chat_share_blocked
 import id.nearyou.resources.generated.resources.chat_share_failed
+import id.nearyou.resources.generated.resources.ic_chat_bubble
 import id.nearyou.resources.generated.resources.timeline_session_redirect
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -121,7 +122,14 @@ fun ConversationPickerScreen(
     }
 
     Scaffold(
-        topBar = { PickerTopBar(onBack = onBack) },
+        topBar = {
+            Column {
+                NearYouTopBar(
+                    navigationIcon = { BackNavigationIcon(onBack = onBack, modifier = Modifier.testTag(CONVERSATION_PICKER_BACK_TAG)) },
+                ) { TopBarTitle(stringResource(Res.string.chat_picker_title)) }
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHighest)
+            }
+        },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Box(modifier = Modifier.fillMaxSize().padding(padding)) {
@@ -131,7 +139,11 @@ fun ConversationPickerScreen(
                     ListLoadingState(message = stringResource(Res.string.chat_list_loading), testTag = CONVERSATION_PICKER_TAG)
                 // The picker never searches, so NoMatches cannot occur here.
                 ConversationListUiState.Empty, is ConversationListUiState.NoMatches ->
-                    ListCenteredMessageState(message = stringResource(Res.string.chat_picker_empty), testTag = CONVERSATION_PICKER_TAG)
+                    ListCenteredMessageState(
+                        message = stringResource(Res.string.chat_picker_empty),
+                        testTag = CONVERSATION_PICKER_TAG,
+                        icon = Res.drawable.ic_chat_bubble,
+                    )
                 ConversationListUiState.Error -> ListErrorState(onRetry = viewModel::reload, testTag = CONVERSATION_PICKER_TAG)
                 ConversationListUiState.SessionRedirect ->
                     ListCenteredMessageState(
@@ -152,17 +164,6 @@ fun ConversationPickerScreen(
     }
 }
 
-/** The same root-stack overlay app bar as the conversation list (frame 2): an M3 TopAppBar (its own status-bar
- *  inset) with the shared back arrow, replacing the old "Tutup" text-button row. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PickerTopBar(onBack: () -> Unit) {
-    TopAppBar(
-        title = { Text(text = stringResource(Res.string.chat_picker_title)) },
-        navigationIcon = { BackNavigationIcon(onBack = onBack, modifier = Modifier.testTag(CONVERSATION_PICKER_BACK_TAG)) },
-    )
-}
-
 @Composable
 private fun PickerRows(
     rows: List<ConversationRow>,
@@ -174,11 +175,7 @@ private fun PickerRows(
 ) {
     val listState = rememberLazyListState()
     LoadMoreOnScrollEnd(listState = listState, onLoadMore = onLoadMore)
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize().testTag(CONVERSATION_PICKER_TAG),
-        contentPadding = PaddingValues(top = 8.dp),
-    ) {
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize().testTag(CONVERSATION_PICKER_TAG)) {
         items(items = rows, key = { it.conversationId }, contentType = { "conversation" }) { row ->
             // The conversation-list row (frame 2), so the picker shows the same partner identity.
             ConversationRowItem(row = row, rowTag = CONVERSATION_PICKER_ROW_TAG, onOpen = { onPick(row) })

@@ -75,6 +75,7 @@ dependencies {
 
     testImplementation(libs.ktor.serverTestHost)
     testImplementation(libs.ktor.clientMock)
+    testImplementation(libs.ktor.clientApache5)
     testImplementation(libs.kotest.runnerJunit5)
     testImplementation(libs.kotest.assertionsCore)
     // The V10 notifications smoke test constructs `PGobject` directly to seed

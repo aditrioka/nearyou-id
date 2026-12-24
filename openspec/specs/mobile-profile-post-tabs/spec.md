@@ -58,7 +58,7 @@ Below the profile header (`mobile-profile`), `ProfileScreen` SHALL render the us
 
 **Self profile** (`isSelf = true`):
 
-- it SHALL render an M3 `SecondaryTabRow` with two tabs, "Postingan" (selected initially) and "Disukai";
+- it SHALL render a 48 dp tab row with the look of the feed tabs (`mobile-design-system` § "Bottom-bar icons and tab labels are readable in both states"): an indicator as wide as its label and one line along the bottom, with two tabs, "Postingan" (selected initially) and "Disukai";
 - the Postingan tab lists the caller's posts (`loadUserPosts(selfId)`);
 - the Disukai tab lists the caller's liked posts (`loadLikedPosts`);
 - the selected tab SHALL survive recomposition and configuration change (`rememberSaveable`). It SHALL also survive leaving the Profil section and returning (`mobile-home-tab-host` § "A section returns as it was left"); each tab's ViewModel and loaded list are retained.
@@ -70,7 +70,7 @@ Below the profile header (`mobile-profile`), `ProfileScreen` SHALL render the us
 
 **Layout and loading.**
 
-- The header, the tab row and the list SHALL scroll as one list. The header is passed through the shared `PostFeedList` header slot, not nested scrolling.
+- The header, the tab row and the list SHALL scroll as one list. The header is passed through the shared `PostFeedList` header slot, not nested scrolling. On another user's profile a 1 dp line stands between the header and the list.
 - The Disukai list SHALL be created and loaded only when its tab is first selected.
 - Switching tabs SHALL keep each tab's loaded list (no refetch on switch).
 - Each tab's list SHALL be owned by its own `ProfilePostsViewModel`, obtained via `viewModel(key = …)` in the profile's Nav3 entry, so it lives and clears with that entry (`docs/11` § 2.2).
@@ -134,16 +134,18 @@ The tab's state SHALL render as a list item below the header and tab row, with a
 
 - `Loading` → the shared loading skeleton (`ListLoadingContent` with the skeleton);
 - `Content` → `PostCard`s via `PostFeedList`, with the canonical `LoadMoreFooter`;
-- `Empty`, with per-surface copy:
-  - self Postingan → "Kamu belum membuat postingan.";
-  - other-user Postingan → "Belum ada postingan.";
-  - Disukai → "Postingan yang kamu sukai akan muncul di sini.";
-- `Private` → "Profil ini privat" with the body "Ikuti untuk melihat postingannya.";
+- `Empty`, with an icon and per-surface copy:
+  - self Postingan → the write icon, "Kamu belum membuat postingan.";
+  - other-user Postingan → the write icon, "Belum ada postingan.";
+  - Disukai → the heart icon, "Postingan yang kamu sukai akan muncul di sini.";
+- `Private` → the lock icon, "Profil ini privat" with the body "Ikuti untuk melihat postingannya.";
 - `NotFound` → the shipped `profile_not_found` copy;
 - `Error` → the shared network-error copy with a retry control that reloads the list;
 - `SessionRedirect` → the neutral `timeline_session_redirect` copy with no retry.
 
 The profile header SHALL stay rendered in every list state.
+
+Every state other than `Content` and `Loading` SHALL be centered vertically in the space between the header (or its tab row) and the bottom edge of the list. When header and state together are higher than the screen, the state SHALL follow the header with 16 dp above it and the list SHALL scroll, so its button can always be reached. The loading rows start directly below the header.
 
 #### Scenario: An empty self list shows its own copy under the header
 - **GIVEN** a self profile whose posts read is `Loaded` with no posts
@@ -159,6 +161,16 @@ The profile header SHALL stay rendered in every list state.
 - **GIVEN** a list in the `Error` state
 - **WHEN** the viewer taps the retry control
 - **THEN** that list's first page is requested again AND the profile header is not re-requested by the tap
+
+#### Scenario: An empty list is centered in the space that is left
+- **GIVEN** a self profile whose posts read is `Loaded` with no posts, on a screen 800 dp high
+- **WHEN** the screen renders the Postingan tab
+- **THEN** the distance from the tab row to the top of the empty state equals the distance from its bottom to the bottom edge of the list, within 1 dp
+
+#### Scenario: A failed list can always be retried
+- **GIVEN** a self profile whose posts read is `Error`, at text scale 2.0 on a screen 360 dp high
+- **WHEN** the viewer scrolls to the end of the list
+- **THEN** the retry button is in view AND works
 
 ### Requirement: Profile lists paginate, refresh on pull and resume, and follow the follow state
 
