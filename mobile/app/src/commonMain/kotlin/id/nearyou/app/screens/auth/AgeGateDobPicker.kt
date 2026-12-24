@@ -23,6 +23,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,10 +44,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import id.nearyou.resources.generated.resources.Res
+import id.nearyou.resources.generated.resources.age_gate_dob_headline
 import id.nearyou.resources.generated.resources.age_gate_dob_type_cd
 import id.nearyou.resources.generated.resources.cta_cancel
 import id.nearyou.resources.generated.resources.cta_continue
 import id.nearyou.resources.generated.resources.ic_edit
+import id.nearyou.resources.theme.rowMeta
+import id.nearyou.resources.theme.stateTitle
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
@@ -120,19 +124,23 @@ private fun DobYears(
     today: LocalDate,
     onDone: () -> Unit,
 ) {
-    val chosenYear = state.selectedDateMillis?.let { dobFromUtcMillis(it).year }
+    val chosenDate = state.selectedDateMillis?.let(::dobFromUtcMillis)
+    val chosenYear = chosenDate?.year
     val years = MIN_DOB_YEAR..today.year
     val rowHeight = with(LocalDensity.current) { maxOf(52.dp, MaterialTheme.typography.bodyLarge.lineHeight.toDp() + 12.dp) }
     Column {
-        DatePickerDefaults.DatePickerTitle(
-            displayMode = DisplayMode.Picker,
-            modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp),
-        )
-        Row(modifier = Modifier.padding(start = 24.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            DatePickerDefaults.DatePickerHeadline(
-                selectedDateMillis = state.selectedDateMillis,
+        ProvideTextStyle(MaterialTheme.typography.rowMeta.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
+            DatePickerDefaults.DatePickerTitle(
                 displayMode = DisplayMode.Picker,
-                dateFormatter = remember { DatePickerDefaults.dateFormatter() },
+                modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp),
+            )
+        }
+        Row(modifier = Modifier.padding(start = 24.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Not Material's headline: that one stays on one line and cuts this text off.
+            Text(
+                text = chosenDate?.let { dobText(it) } ?: stringResource(Res.string.age_gate_dob_headline),
+                style = MaterialTheme.typography.stateTitle,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
             IconButton(
@@ -141,7 +149,11 @@ private fun DobYears(
                     onDone()
                 },
             ) {
-                Icon(painterResource(Res.drawable.ic_edit), contentDescription = stringResource(Res.string.age_gate_dob_type_cd))
+                Icon(
+                    painter = painterResource(Res.drawable.ic_edit),
+                    contentDescription = stringResource(Res.string.age_gate_dob_type_cd),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         HorizontalDivider()
@@ -194,10 +206,11 @@ private fun DobYear(
             text = year.toString(),
             style = MaterialTheme.typography.bodyLarge,
             color = if (selected) colors.onPrimary else colors.onSurface,
+            softWrap = false,
             modifier =
                 Modifier
                     .background(if (selected) colors.primary else Color.Transparent, MaterialTheme.shapes.extraLarge)
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
         )
     }
 }

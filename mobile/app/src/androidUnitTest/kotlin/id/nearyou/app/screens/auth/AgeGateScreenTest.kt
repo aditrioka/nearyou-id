@@ -2,6 +2,7 @@ package id.nearyou.app.screens.auth
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import id.nearyou.app.appeal.AppealSession
 import id.nearyou.app.auth.AuthFlow
@@ -57,6 +59,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 private const val TITLE = "Verifikasi usia kamu"
 private const val DOB_LABEL = "Tanggal lahir"
@@ -277,6 +280,25 @@ class AgeGateScreenTest {
                 onNodeWithText(PICK_DATE).assertIsDisplayed()
                 onNodeWithText(CREATE_CTA).assertIsNotEnabled()
             }
+        }
+    }
+
+    // Four digits beside each other in three columns: at 200% on a narrow phone "2000" lost its last digit.
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-mdpi", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun largeText_keepsTheYearsWhole() {
+        installKoin()
+        runComposeUiTest {
+            show(fontScale = 2f)
+            onNodeWithText(DOB_LABEL).performClick()
+            val results = mutableListOf<TextLayoutResult>()
+            onNodeWithText("2000", useUnmergedTree = true)
+                .fetchSemanticsNode()
+                .config[SemanticsActions.GetTextLayoutResult]
+                .action!!(results)
+            assertTrue(results.single().getLineRight(0) <= results.single().size.width, "2000 is cut off")
+            assertEquals(1, results.single().lineCount)
         }
     }
 

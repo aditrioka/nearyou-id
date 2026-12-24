@@ -42,6 +42,7 @@
     <string name="age_gate_dob_label">Tanggal lahir</string>
     <string name="age_gate_dob_picker_cta">Pilih tanggal lahir</string>
     <!-- Read by screen readers: the pencil of the date dialog. -->
+    <string name="age_gate_dob_headline">Tanggal yang dipilih</string>
     <string name="age_gate_dob_type_cd">Ketik tanggal</string>
     <!-- The month of a date that is written out ("17 Agustus 1998"). -->
     <string-array name="month_names">

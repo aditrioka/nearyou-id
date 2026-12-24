@@ -267,11 +267,19 @@ internal fun handleAgeGateTerminalOutcome(
 
 /** The chosen date written out ("17 Agustus 1998"), for display only: the signup call sends it as `YYYY-MM-DD`. */
 @Composable
+internal fun dobText(date: LocalDate): String =
+    stringResource(
+        Res.string.date_day_month_year,
+        date.day,
+        stringArrayResource(Res.array.month_names)[date.month.ordinal],
+        date.year,
+    )
+
+@Composable
 private fun DobRow(
     dob: LocalDate?,
     onClick: () -> Unit,
 ) {
-    val months = stringArrayResource(Res.array.month_names)
     Row(
         modifier =
             Modifier
@@ -297,7 +305,7 @@ private fun DobRow(
                 )
             } else {
                 Text(
-                    text = stringResource(Res.string.date_day_month_year, dob.day, months[dob.month.ordinal], dob.year),
+                    text = dobText(dob),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
