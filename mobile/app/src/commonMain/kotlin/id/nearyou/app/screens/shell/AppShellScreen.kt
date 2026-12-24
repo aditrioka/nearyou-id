@@ -38,12 +38,14 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -439,6 +441,15 @@ internal fun SectionBar(
     }
 }
 
+/** The bar has the same height at every font size, so its number stops growing where it would no longer fit. */
+@Composable
+private fun CountBadge(text: String) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.3f))) {
+        Badge { Text(text = text) }
+    }
+}
+
 /**
  * One item of the bottom bar. The open section is marked by its glyph and by the selected state, not by color. [name] is
  * what a screen reader says, and [badgeDescription] the item's state: a dot, or [badgeText] when there is one. The drawn
@@ -472,7 +483,7 @@ private fun RowScope.SectionItem(
             modifier = Modifier.clearAndSetSemantics {},
             badge = {
                 if (badgeDescription != null) {
-                    if (badgeText != null) Badge { Text(text = badgeText) } else Badge(Modifier.size(8.dp))
+                    if (badgeText != null) CountBadge(badgeText) else Badge()
                 }
             },
         ) {

@@ -63,7 +63,7 @@ The change SHALL ship: (1) a Robolectric shell/host test (`mobile/app/src/androi
 
 The authenticated root surface SHALL be an app **section shell** (`screens/shell/AppShellScreen.kt`): one Material 3 `Scaffold` whose `bottomBar` holds exactly five top-level **sections** in this order: **Beranda**, **Cari**, **Notifikasi**, **Pesan**, **Profil**. This shell `Scaffold` SHALL be the **single inset-owning Scaffold** for the authenticated surface, running edge-to-edge (per `mobile-design-system` § "The app shell owns a single Scaffold and window insets"); section, feed and screen content in its body is inset-free.
 
-**Bottom bar.** The bar SHALL be 48 dp high plus the system navigation area, including a 1 dp line on its top edge. Each item SHALL show only a Material **icon** (a bundled vector drawable, outlined when not selected and filled when selected; the search glyph, which has no filled form, is drawn thicker) with no visible label. All items SHALL have the same width and be at least 48 dp high. Each item SHALL carry its section's name for screen readers through `stringResource` (`section_home`, `section_search`, `section_notifications`, `section_chat`, `section_profile`), the tab role and its selected state. The guest home shares the bar.
+**Bottom bar.** The bar SHALL be 48 dp high plus the system navigation area, including a 1 dp line on its top edge. Each item SHALL show only a Material **icon** (a bundled vector drawable, outlined when not selected and filled when selected; the search glyph, which has no filled form, is drawn thicker) with no visible label. All items SHALL have the same width and be at least 48 dp high. Each item SHALL carry its section's name for screen readers through `stringResource` (`section_home`, `section_search`, `section_notifications`, `section_chat`, `section_profile`), the tab role and its selected state. The number in a badge SHALL grow with the text size only as far as the badge stays whole inside the bar. The guest home shares the bar.
 
 **Top bar.** With the Home section selected, the `topBar` slot SHALL render the shared 48 dp top bar with the brand logo centered (`mobile-design-system` § "One 48 dp top bar for every screen"): `Res.drawable.logo_brand_light` under the light scheme and `Res.drawable.logo_brand_dark` under the dark scheme, with `contentDescription = stringResource(Res.string.app_name)`. It SHALL hold no action. The other sections SHALL render no shell top bar; their content draws its own header.
 
@@ -79,6 +79,12 @@ The authenticated root surface SHALL be an app **section shell** (`screens/shell
 - **GIVEN** the bar at a width of 360 dp without a system navigation area
 - **WHEN** it is composed at font scale 1.0 and again at 2.0
 - **THEN** it is 48 dp high in both cases AND every item is at least 48 dp wide and 48 dp high
+
+#### Scenario: A badge is not cut off at the largest text size
+
+- **GIVEN** an unread count of 1
+- **WHEN** the bar is drawn at font scale 2.0
+- **THEN** the badge with the number is whole
 
 #### Scenario: The open section is recognizable without color
 
