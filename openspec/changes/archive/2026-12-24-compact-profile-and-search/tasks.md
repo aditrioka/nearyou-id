@@ -34,11 +34,11 @@
 
 ## 7. Gates
 
-- [ ] 7.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`
+- [x] 7.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`
 - [x] 7.2 Mobile unit tests (dev debug, dev release, staging debug)
-- [ ] 7.3 `iosSimulatorArm64Test` and `linkDebugFrameworkIosSimulatorArm64`
+- [x] 7.3 `iosSimulatorArm64Test` and `linkDebugFrameworkIosSimulatorArm64`
 
 ## 8. Verification
 
-- [ ] 8.1 Emulator: before and after of the four screens in light and dark, at 100% and 200%, with loading, empty, failed, private and gate states; results as text in the PR body
+- [x] 8.1 Emulator: before and after of the four screens in light and dark, at 100% and 200%, with loading, empty, failed, private and gate states; results as text in the PR body
 - [x] 8.2 One general review, findings applied
