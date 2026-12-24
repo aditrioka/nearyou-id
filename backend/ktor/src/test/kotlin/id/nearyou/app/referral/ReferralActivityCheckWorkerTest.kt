@@ -430,6 +430,36 @@ class ReferralActivityCheckWorkerTest : StringSpec({
         ) { it.getInt(1) } shouldBe 1
     }
 
+    "the reconcile pass leaves out a grant whose recipient has been deleted" {
+        val inviter = seedUser()
+        val invitee = seedUser()
+        val ticket = seedTicket(inviter, invitee)
+        dataSource.connection.use { conn ->
+            ReferralGrantRepository().insertGrantIfNew(
+                conn,
+                ticket,
+                invitee,
+                "invitee",
+                now,
+                now.plus(Duration.ofDays(7)),
+                "$ticket:invitee",
+            )
+            conn.prepareStatement("UPDATE referral_tickets SET status = 'granted' WHERE id = ?").use {
+                it.setObject(1, ticket)
+                it.executeUpdate()
+            }
+            conn.prepareStatement("UPDATE users SET deleted_at = NOW() WHERE id = ?").use {
+                it.setObject(1, invitee)
+                it.executeUpdate()
+            }
+        }
+        val granter = FakeGranter()
+
+        worker(granter).execute()
+
+        granter.requests.none { it.dedupKey == "$ticket:invitee" } shouldBe true
+    }
+
     // ---------- 6.4 invitee grant + dispatch ----------
     "a passing ticket grants the invitee and dispatches the RevenueCat grant" {
         val inviter = seedUser()
@@ -550,6 +580,31 @@ class ReferralActivityCheckWorkerTest : StringSpec({
                 { it.setObject(1, inviter) },
             ) { it.getObject(1, UUID::class.java) }
         inviterGrantTicket shouldBe ticketsInOrder[4]
+    }
+
+    "a deleted inviter gets no reward at the 5th referral, and the invitees still get theirs" {
+        val inviter = seedUser()
+        val invitees =
+            (1..5).map {
+                val invitee = seedUser()
+                seedPosts(invitee, 2)
+                seedTicket(inviter, invitee)
+                invitee
+            }
+        dataSource.connection.use { conn ->
+            conn.prepareStatement("UPDATE users SET deleted_at = NOW() WHERE id = ?").use {
+                it.setObject(1, inviter)
+                it.executeUpdate()
+            }
+        }
+        val granter = FakeGranter()
+
+        worker(granter).execute()
+
+        invitees.forEach { grantCountFor(it, "invitee") shouldBe 1 }
+        grantCountFor(inviter, "inviter") shouldBe 0
+        inviterSentinelSet(inviter) shouldBe false
+        granter.requests.none { it.appUserId == inviter.toString() } shouldBe true
     }
 
     "referrals one through four grant the inviter nothing" {

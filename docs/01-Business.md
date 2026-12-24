@@ -136,7 +136,7 @@ MRR/ARR queries MUST filter `WHERE source = 'paid' AND event_type IN ('initial_p
 
 ### Granted Entitlement Stacking (Referral Bonus)
 
-- Active Premium when the grant is processed: EXTEND current period by 1 week (native RevenueCat `GRANT` stacking)
+- Active Premium when the grant is processed: EXTEND current period by 1 week (the grant's end date is set to the current end + 1 week)
 - Not Premium, or previously Premium but lapsed: 1-week trial (lapsed = treated as new)
 - **Invitee cap**: one referral-based grant per invitee, tied to their own registration ticket — rewarded for their own registration only, never again from referring others
 - **Inviter cap**: one referral-based grant per inviter lifetime, unlocked exactly at the confirmed 5th successful referral — no further grants ever (mechanics: § Inviter Reward Gate)
@@ -235,7 +235,7 @@ Stacking and caps for referral grants: § Granted Entitlement Stacking (Referral
 
 ### Analytics Separation
 
-- Webhook `GRANT` → `source = 'referral'`; `INITIAL_PURCHASE` / `RENEWAL` → `source = 'paid'` (event-level, `subscription_events` source field)
+- Webhook promotional grant (`NON_RENEWING_PURCHASE` with store `PROMOTIONAL`; RevenueCat has no `GRANT` event) → `source = 'referral'`; `INITIAL_PURCHASE` / `RENEWAL` → `source = 'paid'` (event-level, `subscription_events` source field)
 - Dashboard MRR/ARR: filter per § Subscription Analytics Integrity
 - Monthly report: both metrics (paid + granted subscribers); referral premium counts in the engagement metric (DAU/MAU), NOT revenue projection
 
