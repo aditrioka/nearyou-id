@@ -302,7 +302,8 @@ class ChatThreadViewModel(
         recompute()
         viewModelScope.launch {
             try {
-                when (val outcome = flow.send(conversationId, text, embed?.postId)) {
+                // docs/11 §2.2: a write runs to its end. Beside the list, a tap on another row closes this thread at once.
+                when (val outcome = withContext(NonCancellable) { flow.send(conversationId, text, embed?.postId) }) {
                     is SendOutcome.Sent -> {
                         _pendingEmbed.value = null
                         // Reconcile temp id → server id IN PLACE so a realtime echo dedupes by id.

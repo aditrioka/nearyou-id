@@ -1,7 +1,18 @@
 package id.nearyou.app.screens.routing
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
@@ -13,9 +24,16 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
@@ -23,27 +41,38 @@ import id.nearyou.app.chat.ChatFlow
 import id.nearyou.app.chat.ConversationDto
 import id.nearyou.app.chat.ConversationListItemDto
 import id.nearyou.app.chat.ConversationListOutcome
+import id.nearyou.app.chat.CreateConversationOutcome
 import id.nearyou.app.chat.FakeChatFlow
 import id.nearyou.app.chat.FakeChatRealtimeSubscriber
 import id.nearyou.app.chat.FakeConversationsFlow
+import id.nearyou.app.chat.LastMessageDto
 import id.nearyou.app.chat.PartnerProfileDto
+import id.nearyou.app.chat.ThreadPartner
+import id.nearyou.app.chat.ThreadPartnerOutcome
 import id.nearyou.app.chat.ViewerIdProvider
+import id.nearyou.app.followlist.FakeFollowListFlow
+import id.nearyou.app.followlist.FollowListFlow
 import id.nearyou.app.infra.supabaserealtime.ChatRealtimeSubscriber
 import id.nearyou.app.notifications.FakeNotificationPermissionController
 import id.nearyou.app.notifications.FakeNotificationPromptOneShot
+import id.nearyou.app.notifications.FakeNotificationsFlow
 import id.nearyou.app.notifications.NotificationPermissionController
 import id.nearyou.app.notifications.NotificationPermissionStatus
 import id.nearyou.app.notifications.NotificationPromptOneShot
 import id.nearyou.app.post.FakePostEditFlow
 import id.nearyou.app.post.PostEditFlow
+import id.nearyou.app.push.PushTapNavSignal
+import id.nearyou.app.push.PushTapRouting
 import id.nearyou.app.screens.FakeSystemBack
 import id.nearyou.app.screens.chat.CHAT_THREAD_BACK_TAG
 import id.nearyou.app.screens.chat.CHAT_THREAD_INPUT_TAG
+import id.nearyou.app.screens.chat.CHAT_THREAD_MENU_TAG
 import id.nearyou.app.screens.chat.CHAT_THREAD_SEND_TAG
 import id.nearyou.app.screens.chat.CONVERSATION_LIST_NEW_MESSAGE_TAG
 import id.nearyou.app.screens.chat.CONVERSATION_LIST_TAG
 import id.nearyou.app.screens.chat.CONVERSATION_ROW_TAG
 import id.nearyou.app.screens.chat.CONVERSATION_ROW_UNREAD_TAG
+import id.nearyou.app.screens.chat.NEW_MESSAGE_ROW_TAG
 import id.nearyou.app.screens.shell.SHELL_NAV_CHAT_TAG
 import id.nearyou.app.screens.shell.SHELL_NAV_HOME_TAG
 import id.nearyou.app.screens.shell.SIDE_BAR_BUTTON_TAG
@@ -63,6 +92,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+private const val ACTOR = "11111111-1111-1111-1111-111111111111"
+
 /** `mobile-chat` § "Pesan shows the list and the conversation side by side on a wide tablet". One dp is one px here. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], qualifiers = "w1280dp-h800dp-land-mdpi")
@@ -71,7 +102,11 @@ class ConversationPanesTest {
     private val dewi = item("c1", "Dewi Lestari", "dewi.kuliner", unread = 2)
     private val raka = item("c2", "Raka Pratama", "raka.jkt", unread = 1)
     private val conversations = FakeConversationsFlow(ConversationListOutcome.Loaded(listOf(dewi, raka), null)).apply { unreadCount = 2 }
-    private val chat = FakeChatFlow()
+    private val notifications = FakeNotificationsFlow()
+    private val people = FakeFollowListFlow()
+    private val pushTaps = PushTapNavSignal()
+    private val partner = ThreadPartner("partner-c1", "dewi.kuliner", "Dewi Lestari", isPremium = false, locationCity = null)
+    private val chat = FakeChatFlow(partnerOutcomes = listOf(ThreadPartnerOutcome.Loaded(partner)))
     private val systemBack = FakeSystemBack()
     private lateinit var backStack: NavBackStack<NavKey>
 
@@ -93,9 +128,11 @@ class ConversationPanesTest {
     fun setUp() {
         startKoin {
             modules(
-                ShellTestFakes(conversations = conversations).module,
+                ShellTestFakes(notifications = notifications, conversations = conversations).module,
                 module {
                     single<ChatFlow> { chat }
+                    single<FollowListFlow> { people }
+                    single { pushTaps }
                     single<ChatRealtimeSubscriber> { FakeChatRealtimeSubscriber() }
                     single<ViewerIdProvider> { ViewerIdProvider { "self-1" } }
                     single<PostEditFlow> { FakePostEditFlow() }
@@ -117,11 +154,13 @@ class ConversationPanesTest {
         if (KoinPlatformTools.defaultContext().getOrNull() != null) stopKoin()
     }
 
-    private fun onPesan(block: ComposeUiTest.() -> Unit) =
-        runComposeUiTest {
+    private fun onPesan(
+        host: @Composable (app: @Composable () -> Unit) -> Unit = { it() },
+        block: ComposeUiTest.() -> Unit,
+    ) = runComposeUiTest {
             setContent {
                 CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides systemBack) {
-                    KoinContext { TestNavHost(HomeRoute, onBackStack = { backStack = it }) }
+                    KoinContext { host { TestNavHost(HomeRoute, onBackStack = { backStack = it }) } }
                 }
             }
             tap(SHELL_NAV_CHAT_TAG)
@@ -227,11 +266,13 @@ class ConversationPanesTest {
             val unread = onAllNodesWithTag(CONVERSATION_ROW_UNREAD_TAG, useUnmergedTree = true).fetchSemanticsNodes().size
             assertEquals(1, unread, "only Raka's row is unread")
 
-            var reads = conversations.loadInvocationCount
-            onNodeWithTag(CHAT_THREAD_INPUT_TAG).performTextInput("halo")
+            val sent = LastMessageDto("sampai nanti", createdAt = "2026-06-02T12:00:00Z", isOwn = true, isRedacted = false)
+            conversations.outcome =
+                ConversationListOutcome.Loaded(listOf(dewi.copy(unreadCount = 0, lastMessage = sent), raka), null)
+            onNodeWithTag(CHAT_THREAD_INPUT_TAG).performTextInput("sampai nanti")
             tap(CHAT_THREAD_SEND_TAG)
-            assertTrue(conversations.loadInvocationCount > reads, "a sent message")
-            reads = conversations.loadInvocationCount
+            onNodeWithText("Kamu: sampai nanti", useUnmergedTree = true).assertExists()
+            val reads = conversations.loadInvocationCount
             change { systemBack.back() }
             assertTrue(conversations.loadInvocationCount > reads, "closed")
         }
@@ -244,7 +285,10 @@ class ConversationPanesTest {
         onPesan {
             tap(CONVERSATION_ROW_TAG, 0)
             onNodeWithTag(CHAT_THREAD_INPUT_TAG).performTextInput("halo")
-            change { backStack.add(FaqRoute) }
+            tap(CHAT_THREAD_MENU_TAG)
+            onNodeWithText("Lihat profil").performClick()
+            waitForIdle()
+            assertEquals(listOf(HomeRoute, thread(dewi), ProfileRoute("partner-c1")), stack())
             assertEquals(380f to 980f, bounds(PAGE_COLUMN_TAG).let { it.left to it.right })
             assertEquals(0, count(CONVERSATION_LIST_TAG) + count(CHAT_THREAD_INPUT_TAG))
             change { backStack.popUnlessLast() }
@@ -274,6 +318,87 @@ class ConversationPanesTest {
         val over = NavBackStack<NavKey>(HomeRoute, thread(dewi), FaqRoute)
         over.openConversation(thread(raka))
         assertEquals(listOf(HomeRoute, thread(dewi), FaqRoute, thread(raka)), over.toList())
+    }
+
+    @Test
+    fun pesanBaru_opensTheConversationBesideTheList() {
+        people.responder = { _, _ -> FakeFollowListFlow.page(listOf("u1"), null) }
+        chat.createOutcome = CreateConversationOutcome.Ready("c3")
+        onPesan {
+            tap(CONVERSATION_ROW_TAG, 0)
+            tap(SIDE_BAR_BUTTON_TAG)
+            assertEquals(0, count(CONVERSATION_LIST_TAG), "the page of its own")
+            tap(NEW_MESSAGE_ROW_TAG)
+            assertEquals(listOf("c3"), stack().drop(1).map { (it as ChatThreadRoute).conversationId })
+            assertEquals(1, count(CONVERSATION_LIST_TAG))
+            assertThread("User u1")
+        }
+    }
+
+    @Test
+    fun aTappedPushNotification_replacesTheOpenConversation() =
+        onPesan(
+            host = { app ->
+                val shown = remember { mutableStateOf(false) }
+                app()
+                SideEffect { shown.value = true }
+                if (shown.value) PushTapNavigationEffect(backStack)
+            },
+        ) {
+            tap(CONVERSATION_ROW_TAG, 0)
+            for (id in listOf("c1", "c2")) {
+                change { pushTaps.offer(PushTapRouting("chat_message", "message", "m1", ACTOR, """{"conversation_id":"$id"}""")) }
+                waitUntil(timeoutMillis = 5_000) { pushTaps.pending.value == null }
+                assertEquals(listOf(id), stack().drop(1).map { (it as ChatThreadRoute).conversationId })
+                assertEquals(1, count(CONVERSATION_LIST_TAG))
+            }
+        }
+
+    @Test
+    fun comingBackToTheApp_readsTheCountsOnce_besideAConversation() {
+        val owner =
+            object : LifecycleOwner {
+                val registry = LifecycleRegistry.createUnsafe(this)
+
+                override val lifecycle: Lifecycle get() = registry
+            }
+        owner.registry.currentState = Lifecycle.State.RESUMED
+        onPesan(host = { app -> CompositionLocalProvider(LocalLifecycleOwner provides owner, content = app) }) {
+            tap(CONVERSATION_ROW_TAG, 0)
+            val reads = notifications.unreadCountInvocationCount
+            change {
+                owner.registry.currentState = Lifecycle.State.STARTED
+                owner.registry.currentState = Lifecycle.State.RESUMED
+            }
+            assertEquals(reads + 1, notifications.unreadCountInvocationCount)
+        }
+    }
+
+    @Test
+    fun aResizedWindow_keepsTheConversationAndWhatWasTyped() {
+        var width by mutableStateOf(1280.dp)
+        onPesan(
+            host = { app ->
+                val real = LocalWindowInfo.current
+                val resized =
+                    remember(real) {
+                        object : WindowInfo by real {
+                            override val containerSize get() = IntSize(width.value.toInt(), 800)
+                        }
+                    }
+                CompositionLocalProvider(LocalWindowInfo provides resized) { Box(Modifier.width(width)) { app() } }
+            },
+        ) {
+            tap(CONVERSATION_ROW_TAG, 0)
+            onNodeWithTag(CHAT_THREAD_INPUT_TAG).performTextInput("halo")
+            for ((size, lists) in listOf(800.dp to 0, 400.dp to 0, 1280.dp to 1)) {
+                change { width = size }
+                assertEquals(lists, count(CONVERSATION_LIST_TAG), "the list at $size")
+                assertEquals(1 - lists, count(CHAT_THREAD_BACK_TAG), "the back button at $size")
+                assertEquals(listOf(HomeRoute, thread(dewi)), stack())
+                onNodeWithTag(CHAT_THREAD_INPUT_TAG).assertTextContains("halo")
+            }
+        }
     }
 
     @Test

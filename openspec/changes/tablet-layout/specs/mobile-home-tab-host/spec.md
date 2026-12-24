@@ -199,3 +199,85 @@ Where the system asks for less motion, the settling SHALL be immediate; followin
 #### Scenario: Other sections keep their bars
 - **WHEN** Notifikasi, Pesan or Profil is scrolled down
 - **THEN** the bottom bar stays
+
+### Requirement: The Pesan section hosts the conversation list with an unread number on its nav item
+
+When the Pesan section is selected, the shell body SHALL render `ConversationListScreen` as a section body (per `mobile-chat` § "ConversationListScreen renders the Pesan surface"), with its row tap wired to a root-stack `ChatThreadRoute` push through the shell's hoisted `onOpenChatThread` and its new-message button wired to a root-stack `NewMessageRoute` push through a hoisted `onNewMessage`, both at the `appEntryProvider` call site; on a tablet the side bar's button does the latter (§ "A side bar replaces the bottom bar on a tablet"), and on a wide one the thread opens beside the list (`mobile-chat` § "Pesan shows the list and the conversation side by side on a wide tablet"). Its `ConversationListViewModel` SHALL resolve to the `HomeRoute` store, so the loaded list and the search text survive section switches. The Pesan item's icon SHALL be the Material `chat_bubble` glyph (bundled vectors, outlined when unselected and filled when selected) and the item's name is `stringResource(Res.string.section_chat)`.
+
+The Pesan item SHALL render an M3 `Badge` carrying a number when the caller has conversations with unread messages, sourced from `GET /api/v1/conversations/unread-count` (`chat-conversations`): the count itself, or `stringResource(Res.string.chat_unread_overflow)` ("99+") above 99. Its screen-reader text SHALL be the nav item's own `stateDescription` (as for the Notifikasi badge; the number itself is not read a second time): `stringResource(Res.string.chat_nav_unread_a11y, count)` ("{n} percakapan belum dibaca"), or `chat_nav_unread_overflow_a11y` ("Lebih dari 99 percakapan belum dibaca") above 99. The badge SHALL be shown only when the count is above 0, and SHALL stay shown while Pesan is selected, like the Notifikasi badge. A failed or absent read SHALL leave the current count unchanged; the count starts at 0.
+
+The count SHALL be owned by the `HomeRoute`-scoped `AppShellViewModel`, beside the notification count, read through `ConversationsFlow.unreadConversationCount()`, at these moments and no others:
+- once at construction;
+- once when the Pesan section leaves composition: a switch to another section, or a screen pushed over the shell from Pesan (a thread, "Pesan baru");
+- once each time a conversation opens beside the list, is marked as read there, or the user sends a message in it there: Pesan does not leave the composition then;
+- once for each push arrival observed on `NotificationArrivalSignal`, excluding the value current at construction, with arrivals during an in-flight read conflated to at most one trailing read;
+- once for each `ON_RESUME` the shell forwards, excluding the first resume after construction; beside a page that covers the shell on a tablet, the side bar forwards it instead, and never both.
+
+The two counts SHALL be read independently: leaving Notifikasi reads only the notification count, leaving Pesan reads only the chat count, and a failure or a stall of one read SHALL NOT keep the other from running or change its value (each count has its own arrival collector). The shell SHALL NOT derive the chat count locally and SHALL NOT poll it.
+
+#### Scenario: Pesan section renders the conversation list
+- **WHEN** the Pesan section is selected in the composed shell
+- **THEN** the shell body renders the conversation list (the list's test tag and its search field) AND no Home feed surface
+
+#### Scenario: A row tap and the new-message button push over the shell
+- **GIVEN** the Pesan section showing a loaded list
+- **WHEN** a row is tapped, and separately the new-message button
+- **THEN** the hoisted `onOpenChatThread` fires with that row's conversation id, partner display fields and `partnerIsPremium` flag, and the hoisted `onNewMessage` fires once; nothing is pushed inside the shell
+
+#### Scenario: The list survives a section switch
+- **GIVEN** the Pesan section has loaded its list once
+- **WHEN** the user switches to Beranda and back to Pesan
+- **THEN** the list is shown without a loading skeleton AND page 1 was read twice: the first load and the silent re-read of the return
+- **AND GIVEN** a search typed in Pesan **WHEN** the user switches away and back **THEN** the field still holds the text AND the filtered rows are shown
+
+#### Scenario: The Pesan badge shows the number and hides at zero
+- **GIVEN** the count source yields 2
+- **THEN** the Pesan item renders a badge reading "2" AND the item's merged semantics node carries the `stateDescription` `chat_nav_unread_a11y` with 2; AND **WHEN** the source yields 99 it reads "99" with `chat_nav_unread_a11y`; AND **WHEN** the source yields 0 the badge is absent
+
+#### Scenario: Above 99 the badge reads 99+
+- **GIVEN** the count source yields 100
+- **THEN** the badge reads `chat_unread_overflow` ("99+") AND its screen-reader text is `chat_nav_unread_overflow_a11y`
+
+#### Scenario: The badge stays while Pesan is selected
+- **GIVEN** the count source yields 3
+- **WHEN** the Pesan section is selected
+- **THEN** the Pesan item still renders its badge
+
+#### Scenario: Construction, arrival and resume read the chat count
+- **GIVEN** an `AppShellViewModel` over a chat count source yielding 1 and an arrival signal at value 0
+- **WHEN** the source then yields 4 AND the signal records one arrival, and later `onResumed()` is called twice
+- **THEN** the chat count was read three times: at construction, for the arrival and for the second resume (the first resume is skipped) AND `uiState.chatUnreadCount == 4`
+
+#### Scenario: A burst of arrivals during an in-flight read costs at most one trailing read
+- **GIVEN** an `AppShellViewModel` whose arrival-triggered chat count read is suspended in flight
+- **WHEN** the signal records 10 further arrivals before that read completes, and then it completes
+- **THEN** the chat count was read at most once more after the in-flight read
+
+#### Scenario: Leaving a section re-reads only its own count
+- **GIVEN** the composed shell with the Pesan section selected
+- **WHEN** the user leaves Pesan for Profil
+- **THEN** the chat count was read once more AND the notification count was not; AND **WHEN** the user then visits and leaves Notifikasi **THEN** only the notification count is read again
+
+#### Scenario: One failing count does not touch the other
+- **GIVEN** an `AppShellViewModel` whose construction read yielded a notification count of 2 and a chat count of 3
+- **WHEN** the chat source fails AND a resume triggers both reads with the notification source now yielding 5
+- **THEN** `uiState.unreadCount == 5` AND `uiState.chatUnreadCount == 3`
+
+#### Scenario: A stalled read of one count does not hold the other
+- **GIVEN** an `AppShellViewModel` whose notification read is suspended on a gate
+- **WHEN** an arrival is recorded
+- **THEN** the chat count read completes and its value is shown while the notification read is still suspended
+
+#### Scenario: The chat count is never polled
+- **WHEN** inspecting the `AppShellViewModel` and `AppShellScreen` sources (comments stripped)
+- **THEN** neither contains a polling loop (`while (`), a repeating `delay(`, or a `Timer`
+
+#### Scenario: Reading beside the list updates the badge
+- **GIVEN** a window of 1280 x 800 dp, Pesan selected and two unread conversations
+- **WHEN** the first one is opened and marked as read
+- **THEN** the badge reads "1" while the conversation is still open
+
+#### Scenario: A return to the app reads the counts once beside a conversation
+- **GIVEN** a conversation open beside the list
+- **WHEN** the app goes to the background and comes back
+- **THEN** each count is read once for that return

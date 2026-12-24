@@ -64,7 +64,6 @@ internal fun AppNavHost(backStack: NavBackStack<NavKey>) {
     // Once per back stack, not per recomposition: the mapping never changes.
     val entryProvider = remember(backStack) { appEntryProvider(backStack, postCreated) }
     val tablet = isTabletWindow()
-    val twoPanes = tablet && isTwoPaneWindow()
     val signedIn = backStack.firstOrNull() == HomeRoute
     val counts = viewModel { ShellCounts() }
     // One per session: the next one starts on Beranda, and without the counts of the last one.
@@ -75,6 +74,7 @@ internal fun AppNavHost(backStack: NavBackStack<NavKey>) {
                 ShellState(counts)
             }
         }
+    val twoPanes = isTwoPaneWindow() && signedIn && shell.section == Section.Pesan
     // A camera cutout at the side moves the side bar and the column as one, so no page pads for it again.
     val besideCutout =
         if (tablet) {
@@ -95,7 +95,7 @@ internal fun AppNavHost(backStack: NavBackStack<NavKey>) {
                         rememberSaveableStateHolderNavEntryDecorator(),
                         rememberViewModelStoreNavEntryDecorator(),
                     ),
-                sceneStrategies = listOf(ConversationPanesStrategy(enabled = twoPanes && signedIn && shell.section == Section.Pesan)),
+                sceneStrategies = listOf(ConversationPanesStrategy(enabled = twoPanes)),
                 sceneDecoratorStrategies = remember { listOf(PageColumnStrategy()) },
                 transitionSpec = { openScreen(slides = !tablet) },
                 popTransitionSpec = { closeScreen(slides = !tablet) },
@@ -109,7 +109,7 @@ internal fun AppNavHost(backStack: NavBackStack<NavKey>) {
                 exit = fadeOut(tween(NEW_ROOT_MILLIS)),
             ) {
                 // Remembered: after a sign-out the bar fades out as it was.
-                SessionSideBar(backStack, remember { shell })
+                SessionSideBar(backStack, remember { shell }, twoPanes)
             }
         }
     }
@@ -120,14 +120,18 @@ internal fun AppNavHost(backStack: NavBackStack<NavKey>) {
 private fun SessionSideBar(
     backStack: NavBackStack<NavKey>,
     shell: ShellState,
+    twoPanes: Boolean,
 ) {
     val counts =
         shell.counts.source?.let { source ->
             val state by source.uiState.collectAsStateWithLifecycle()
             state
         } ?: AppShellUiState()
-    // The shell reads the counts on a resume itself, but only while it is composed.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (backStack.size > 1) shell.counts.source?.onResumed() }
+    // The shell reads the counts on a resume itself, but only while it is composed: alone, or beside a conversation.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val besideConversation = twoPanes && backStack.size == 2 && backStack.last() is ChatThreadRoute
+        if (backStack.size > 1 && !besideConversation) shell.counts.source?.onResumed()
+    }
     SideBar(
         selected = shell.section,
         onSelect = { section ->

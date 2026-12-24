@@ -212,7 +212,9 @@ fun ChatThreadScreen(
     val reportMessage by viewModel.reportMessage.collectAsStateWithLifecycle()
     val pendingEmbed by viewModel.pendingEmbed.collectAsStateWithLifecycle()
     val listChanges by viewModel.listChanges.collectAsStateWithLifecycle()
-    LaunchedEffect(listChanges) { if (listChanges > 0) onListChange() }
+    // The changes up to now are no news: the list reads itself again when the thread and it come back together.
+    val knownListChanges = remember(viewModel) { listChanges }
+    LaunchedEffect(listChanges) { if (listChanges != knownListChanges) onListChange() }
     val chrome by viewModel.chrome.collectAsStateWithLifecycle()
 
     // Mark-read only while the thread is on screen (mobile-chat § "An open thread marks the conversation read"):

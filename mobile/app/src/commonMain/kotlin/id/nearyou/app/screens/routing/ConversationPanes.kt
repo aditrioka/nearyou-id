@@ -22,6 +22,7 @@ import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SceneStrategy
 import androidx.navigation3.scene.SceneStrategyScope
 import id.nearyou.app.ui.components.ListCenteredMessageState
+import id.nearyou.app.ui.components.isTabletWindow
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.chat_pane_empty
 import id.nearyou.resources.generated.resources.ic_chat_bubble
@@ -34,9 +35,10 @@ private val ListWidth = 400.dp
 /** True for the section shell and the thread while they stand side by side. Read by [appEntryProvider] only. */
 internal val LocalConversationPanes = compositionLocalOf { false }
 
-/** Material's limit for two panes. */
+/** A tablet window of at least 840 dp, Material's limit for two panes. */
 @Composable
-internal fun isTwoPaneWindow(): Boolean = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 840.dp
+internal fun isTwoPaneWindow(): Boolean =
+    isTabletWindow() && with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 840.dp
 
 /** Marks the entry that may stand beside the list: a chat thread. */
 private object BesideConversations : NavMetadataKey<Boolean>

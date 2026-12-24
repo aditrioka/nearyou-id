@@ -323,6 +323,19 @@ class ChatThreadViewModelTest {
         }
 
     @Test
+    fun aMessageOnItsWay_isStillSent_whenTheThreadCloses() =
+        test {
+            val flow = FakeChatFlow().apply { sendGate = CompletableDeferred() }
+            val viewModel = vm(flow, FakeChatRealtimeSubscriber())
+            advanceUntilIdle()
+            viewModel.send("halo")
+            viewModel.tearDown()
+            flow.sendGate?.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(1, flow.sendCompletedCount)
+        }
+
+    @Test
     fun realtimeFailureLeavesThreadRestUsable() =
         test {
             val sub = FakeChatRealtimeSubscriber().apply { failNextSubscribe = true }
