@@ -199,6 +199,16 @@ class NearbyTimelineRepositoryTest {
             assertTrue(logs.any { it.contains("400") }, "a diagnostic must be emitted on 400 (not a silent no-op): $logs")
         }
 
+    @Test
+    fun `a position outside Indonesia is OutsideRegion and every other 400 stays Error`() =
+        runTest {
+            val outcomes =
+                listOf("""{"error":{"code":"location_out_of_bounds"}}""", """{"error":{"code":"radius_out_of_bounds"}}""", "").map { body ->
+                    repository { respond(body, HttpStatusCode.BadRequest, JSON_HEADERS) }.firstPageOutcome()
+                }
+            assertEquals(listOf(NearbyTimelineOutcome.OutsideRegion, NearbyTimelineOutcome.Error, NearbyTimelineOutcome.Error), outcomes)
+        }
+
     // ---- #518: ONE radius_premium_only mapping for every Nearby fetch (mobile-nearby-radius-slider) ----
 
     private fun gate403(code: String) =

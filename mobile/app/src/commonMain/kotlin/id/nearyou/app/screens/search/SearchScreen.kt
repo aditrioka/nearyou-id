@@ -198,8 +198,8 @@ private fun UsernameSuggestions(
     val keyboard = LocalSoftwareKeyboardController.current
     Column(modifier = modifier.fillMaxWidth().animateContentSize()) {
         if (suggestions.isNotEmpty()) {
-            Column(modifier = Modifier.testTag(SEARCH_SUGGESTIONS_TAG)) {
-                Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            Box(modifier = Modifier.testTag(SEARCH_SUGGESTIONS_TAG)) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(
                         text = stringResource(Res.string.search_suggestions_header),
                         style = MaterialTheme.typography.labelLarge,
@@ -221,7 +221,11 @@ private fun UsernameSuggestions(
                         }
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                // Over the last row's own line, and still there when the rows scroll.
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
             }
         }
     }

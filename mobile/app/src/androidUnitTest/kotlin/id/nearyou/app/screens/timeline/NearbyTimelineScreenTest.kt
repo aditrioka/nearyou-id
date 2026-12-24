@@ -90,6 +90,9 @@ private const val LIMIT_SOFT = "Kamu lagi aktif-aktifnya! Premium membuka akses 
 private const val ACTIVATING = "Pembelianmu berhasil dan Premium sedang diaktifkan. Coba lagi sebentar lagi ya." // premium_activating_body
 private const val ERROR_NETWORK = "Tidak bisa terhubung. Periksa koneksi internet kamu."
 private const val SESSION_REDIRECT = "Mengalihkan ke halaman masuk…" // timeline_session_redirect (terminal 401)
+private const val OUTSIDE_REGION =
+    "Sekitar baru ada di Indonesia. Lokasi kamu sekarang di luar Indonesia. " +
+        "Sementara ini, lihat dulu postingan dari seluruh Indonesia."
 private const val POSITION_UNAVAILABLE = "Lokasi kamu belum ditemukan. Pastikan lokasi di HP kamu aktif, lalu coba lagi."
 private const val LAST_POSITION_NOTICE = "Lokasi terbaru belum ditemukan. Ini postingan di sekitar lokasi terakhir kamu."
 private const val RETRY = "Coba lagi"
@@ -384,6 +387,23 @@ class NearbyTimelineScreenTest {
             onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).performTouchInput { swipeDown() }
             waitUntil(timeoutMillis = 5_000) { fake.loadInvocationCount == 3 }
             assertEquals(3, fake.loadInvocationCount)
+        }
+    }
+
+    // mobile-nearby-timeline § "Outside Indonesia the feed says so and offers Global".
+    @Test
+    fun outsideIndonesia_showsItsOwnCopy_opensGlobal_andPullReFetches() {
+        var seeGlobal = 0
+        installKoin(NearbyTimelineOutcome.OutsideRegion)
+        runComposeUiTest {
+            setContent { KoinContext { NearYouTheme { NearbyTimelineScreen(onSeeGlobal = { seeGlobal++ }) } } }
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText(OUTSIDE_REGION).fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText(ERROR_NETWORK).assertDoesNotExist()
+            onNodeWithText(SEE_GLOBAL).performClick()
+            assertEquals(1, seeGlobal)
+            onNodeWithTag(NEARBY_TIMELINE_LIST_TAG).performTouchInput { swipeDown() }
+            waitUntil(timeoutMillis = 5_000) { fake.loadInvocationCount == 2 }
+            assertEquals(2, fake.loadInvocationCount)
         }
     }
 

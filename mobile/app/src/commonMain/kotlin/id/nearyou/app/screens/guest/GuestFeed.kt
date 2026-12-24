@@ -1,22 +1,19 @@
 package id.nearyou.app.screens.guest
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import id.nearyou.app.ui.components.ListCenteredMessageState
 import id.nearyou.app.ui.components.ListLoadingState
-import id.nearyou.app.ui.components.ListMessageContent
-import id.nearyou.app.ui.components.ListScrollableState
+import id.nearyou.app.ui.components.ListStateButton
 import id.nearyou.app.ui.components.PostFeedList
 import id.nearyou.app.ui.components.sidewaysSwipeIsNoTap
 import id.nearyou.resources.generated.resources.Res
@@ -24,10 +21,13 @@ import id.nearyou.resources.generated.resources.cta_retry
 import id.nearyou.resources.generated.resources.guest_feed_empty
 import id.nearyou.resources.generated.resources.guest_feed_login_for_more
 import id.nearyou.resources.generated.resources.guest_feed_network_limited
+import id.nearyou.resources.generated.resources.ic_cloud_off
+import id.nearyou.resources.generated.resources.ic_globe
 import id.nearyou.resources.generated.resources.login_wall_cta_login
 import id.nearyou.resources.generated.resources.signin_error_network
 import id.nearyou.resources.generated.resources.timeline_limit_hard
 import id.nearyou.resources.generated.resources.timeline_loading
+import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.stringResource
 
 /** Test tag on the scrollable of every guest feed state. */
@@ -76,16 +76,34 @@ internal fun GuestFeed(
                     listTag = GUEST_FEED_LIST_TAG,
                     cardTag = GUEST_POST_CARD_TAG,
                     footer = {
-                        Button(onClick = onLogin, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            Text(text = stringResource(Res.string.guest_feed_login_for_more), textAlign = TextAlign.Center)
-                        }
+                        ListStateButton(
+                            text = stringResource(Res.string.guest_feed_login_for_more),
+                            onClick = onLogin,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+                        )
                     },
                 )
-            GuestFeedUiState.Empty -> GuestFeedMessage(stringResource(Res.string.guest_feed_empty), onLogin)
-            GuestFeedUiState.LimitReached -> GuestFeedMessage(stringResource(Res.string.timeline_limit_hard), onLogin)
+            GuestFeedUiState.Empty -> GuestFeedMessage(stringResource(Res.string.guest_feed_empty), Res.drawable.ic_globe, onLogin)
+            GuestFeedUiState.LimitReached ->
+                GuestFeedMessage(
+                    stringResource(Res.string.timeline_limit_hard),
+                    Res.drawable.ic_globe,
+                    onLogin,
+                )
             GuestFeedUiState.NetworkLimited ->
-                GuestFeedMessage(stringResource(Res.string.guest_feed_network_limited), onLogin, onRetry = onReload)
-            GuestFeedUiState.Error -> GuestFeedMessage(stringResource(Res.string.signin_error_network), onLogin, onRetry = onReload)
+                GuestFeedMessage(
+                    stringResource(Res.string.guest_feed_network_limited),
+                    Res.drawable.ic_cloud_off,
+                    onLogin,
+                    onRetry = onReload,
+                )
+            GuestFeedUiState.Error ->
+                GuestFeedMessage(
+                    stringResource(Res.string.signin_error_network),
+                    Res.drawable.ic_cloud_off,
+                    onLogin,
+                    onRetry = onReload,
+                )
         }
     }
 }
@@ -94,16 +112,14 @@ internal fun GuestFeed(
 @Composable
 private fun GuestFeedMessage(
     message: String,
+    icon: DrawableResource,
     onLogin: () -> Unit,
     onRetry: (() -> Unit)? = null,
 ) {
-    ListScrollableState(testTag = GUEST_FEED_LIST_TAG) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            ListMessageContent(message = message)
-            Button(onClick = onLogin) { Text(text = stringResource(Res.string.login_wall_cta_login)) }
-            if (onRetry != null) {
-                TextButton(onClick = onRetry) { Text(text = stringResource(Res.string.cta_retry)) }
-            }
+    ListCenteredMessageState(message = message, testTag = GUEST_FEED_LIST_TAG, icon = icon) {
+        ListStateButton(text = stringResource(Res.string.login_wall_cta_login), onClick = onLogin)
+        if (onRetry != null) {
+            TextButton(onClick = onRetry) { Text(text = stringResource(Res.string.cta_retry), fontWeight = FontWeight.Bold) }
         }
     }
 }

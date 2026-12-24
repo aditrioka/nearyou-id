@@ -91,6 +91,9 @@ sealed interface NearbyTimelineUiState {
     /** `PositionUnavailable` → the missing-position copy + a retry control (NOT the network copy). */
     data object PositionUnavailable : NearbyTimelineUiState
 
+    /** `OutsideRegion` → its own copy + "Lihat Global" (a retry from the same place cannot help). */
+    data object OutsideRegion : NearbyTimelineUiState
+
     /** `NetworkError` or retryable `Error` → network copy + a retry control. */
     data object Error : NearbyTimelineUiState
 
@@ -111,7 +114,7 @@ sealed interface NearbyTimelineUiState {
  * - initial load (or not-yet-loaded) ⇒ [Loading].
  * - `Loaded` empty + `upsell.hard` ⇒ [HardLimit]; `Loaded` empty otherwise ⇒ [Empty] (distinct copy).
  * - `Loaded` non-empty + `upsell.soft` ⇒ [SoftLimit]; `Loaded` non-empty otherwise ⇒ [Content].
- * - `PositionUnavailable` ⇒ [PositionUnavailable].
+ * - `PositionUnavailable` ⇒ [PositionUnavailable]; `OutsideRegion` ⇒ [OutsideRegion].
  * - `NetworkError` / `Error` ⇒ [Error]; `SessionExpired` ⇒ [SessionRedirect] (neutral, no retry).
  *
  * [deletedPostIds] (`mobile-post-deletion`) are filtered out at projection time; the hourly-cap copy is
@@ -136,6 +139,7 @@ fun nearbyTimelineUiState(
             }
         }
         NearbyTimelineOutcome.PositionUnavailable -> NearbyTimelineUiState.PositionUnavailable
+        NearbyTimelineOutcome.OutsideRegion -> NearbyTimelineUiState.OutsideRegion
         NearbyTimelineOutcome.NetworkError, NearbyTimelineOutcome.Error -> NearbyTimelineUiState.Error
         NearbyTimelineOutcome.SessionExpired -> NearbyTimelineUiState.SessionRedirect
     }

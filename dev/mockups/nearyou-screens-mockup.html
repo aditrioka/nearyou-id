@@ -195,7 +195,7 @@
   .online { position:absolute; bottom:0; right:0; width:11px; height:11px; border-radius:50%;
     background:var(--success); border:2px solid var(--surface); }
 
-  /* post card — OutlinedCard look (surface bg + outlineVariant border, radius 12) */
+  /* tampilan lama: hanya untuk embed di ruang chat (5) dan detail postingan (7), sampai perubahannya sendiri */
   .post {
     margin:6px 16px; border:1px solid var(--outline-variant); border-radius:12px;
     background:var(--surface); padding:14px 16px 10px;
@@ -221,6 +221,46 @@
   .action.liked { color:var(--pin); }
   .action.liked .ms { color:var(--pin); }
 
+  /* baris postingan: rata, tanpa kotak, garis 1dp di bawah (flat-post-rows). Semua isi satu kolom di kanan avatar */
+  .prow { position:relative; display:flex; gap:10px; padding:10px 12px 0; background:var(--surface);
+    border-bottom:1px solid var(--sc-highest); }
+  .prow .col { flex:1; min-width:0; }
+  .prow .id { display:flex; align-items:center; font-size:14px; line-height:20px; padding-right:28px;
+    white-space:nowrap; color:var(--on-surface-variant); }
+  .prow .name { font-size:15px; font-weight:700; color:var(--on-surface); flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; }
+  .prow .id .star { font-size:16px; margin-left:4px; color:var(--primary); }
+  .prow .handle-at { flex:0 100 auto; overflow:hidden; text-overflow:ellipsis; margin-left:4px; }
+  .prow .age { flex:none; margin-left:4px; }
+  .prow .more { position:absolute; top:11px; right:12px; color:var(--on-surface-variant); }
+  .prow .more .ms { font-size:18px; }
+  .prow .body { font-size:15px; line-height:20px; margin-top:1px; color:var(--on-surface); }
+  .prow .pic { margin-top:8px; height:200px; border-radius:12px; }
+  .prow .loc { display:flex; align-items:center; gap:4px; margin-top:4px;
+    font-size:13px; line-height:18px; color:var(--on-surface-variant); }
+  .prow .loc .ms { font-size:14px; color:var(--pin); }
+  /* target 48dp di sekitar ikon 20dp. Tempatnya tetap: balas di kiri, suka tepat di tengah, kirim pesan di kanan */
+  .prow .actions { position:relative; height:41px; }
+  .prow .action { position:absolute; top:7px; height:28px; display:flex; align-items:center; gap:5px;
+    color:var(--on-surface-variant); font-size:13px; }
+  .prow .action .ms { font-size:20px; }
+  .prow .action:nth-child(2) { left:calc(50% - 10px); }
+  .prow .action:nth-child(3) { right:0; }
+  .prow .action.liked, .prow .action.liked .ms { color:var(--pin); }
+
+  /* keadaan tanpa postingan (flat-post-rows) */
+  .lstate { width:100%; padding:24px 36px; display:flex; flex-direction:column; align-items:center; text-align:center; }
+  .lstate .rings { width:152px; height:152px; border-radius:50%; border:1.5px solid var(--primary-container);
+    display:flex; align-items:center; justify-content:center; }
+  .lstate .ring { position:relative; width:108px; height:108px; border-radius:50%; border:1.5px solid var(--primary-container);
+    display:flex; align-items:center; justify-content:center; }
+  .lstate .ring::before { content:''; position:absolute; inset:0; border-radius:50%; background:var(--primary-container); opacity:.45; }
+  .lstate .circle { position:relative; width:68px; height:68px; border-radius:50%; background:var(--primary-container);
+    color:var(--primary); display:flex; align-items:center; justify-content:center; }
+  .lstate .circle .ms { font-size:34px; }
+  .lstate h4 { margin:20px 0 0; font-size:24px; line-height:30px; font-weight:800; color:var(--on-surface); }
+  .lstate p { margin:8px 0 0; font-size:15px; line-height:20px; color:var(--on-surface-variant); }
+  .lstate .btn { height:48px; border-radius:24px; margin-top:20px; }
+
   /* bar bawah: 5 seksi, ikon tanpa label (compact-shell-bars). 48dp + 24dp area gestur */
   .navbar { flex:none; height:72px; background:var(--surface); display:flex;
     border-top:1px solid var(--sc-highest); padding:0 0 24px; position:relative; z-index:20; }
@@ -234,8 +274,8 @@
   .navitem .ndot { position:absolute; top:1px; right:2px; width:8px; height:8px; border-radius:50%; background:var(--error); }
 
   /* FAB */
-  .fab { position:absolute; right:16px; bottom:88px; width:56px; height:56px; border-radius:16px;
-    background:var(--primary-container); color:var(--on-primary-container);
+  .fab { position:absolute; right:16px; bottom:88px; width:56px; height:56px; border-radius:50%;
+    background:var(--primary); color:var(--on-primary);
     display:flex; align-items:center; justify-content:center; z-index:25;
     box-shadow:0 4px 8px 3px rgba(0,0,0,.15), 0 1px 3px rgba(0,0,0,.30); }
   .fab .ms { font-size:26px; }
@@ -556,58 +596,49 @@
       </div>
       <div class="content">
 
-        <div class="post">
-          <div class="head">
-            <div class="avatar av-p">RP</div>
-            <div class="who">
-              <div class="name">Raka Pratama</div>
-              <div class="meta">@raka.jkt · 5 mnt</div>
-            </div>
+        <div class="prow">
+          <div class="avatar av-p">RP</div>
+          <div class="col">
             <div class="more"><span class="ms">more_vert</span></div>
-          </div>
-          <div class="body">Ada yang tau kenapa Jalan Senopati ditutup dari arah SCBD? Macetnya sampai Gunawarman 😩</div>
-          <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 5km</div>
-          <div class="actions">
-            <span class="action"><span class="ms">mode_comment</span>4</span>
-            <span class="action"><span class="ms">send</span></span>
-            <span class="action"><span class="ms">favorite</span>12</span>
+            <div class="id"><span class="name">Raka Pratama</span><span class="handle-at">@raka.jkt</span><span class="age">· 5 mnt</span></div>
+            <div class="body">Ada yang tau kenapa Jalan Senopati ditutup dari arah SCBD? Macetnya sampai Gunawarman 😩</div>
+            <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 5km</div>
+            <div class="actions">
+              <span class="action"><span class="ms">mode_comment</span>4</span>
+              <span class="action"><span class="ms">favorite</span>12</span>
+              <span class="action"><span class="ms">send</span></span>
+            </div>
           </div>
         </div>
 
-        <div class="post">
-          <div class="head">
-            <div class="avatar av-t">DL</div>
-            <div class="who">
-              <div class="name"><span class="pname pname-sapphire">Dewi Lestari</span> <span class="ms fill" style="color:var(--primary);">workspace_premium</span></div>
-              <div class="meta">@dewi.kuliner · 18 mnt</div>
-            </div>
+        <div class="prow">
+          <div class="avatar av-t">DL</div>
+          <div class="col">
             <div class="more"><span class="ms">more_vert</span></div>
-          </div>
-          <div class="body">Nemu warung nasi goreng baru di belakang Blok M Square. Porsinya gede, harga 15rb aja. Wajib coba sih ini 🔥</div>
-          <div class="pic pic-food"></div>
-          <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 6km</div>
-          <div class="actions">
-            <span class="action"><span class="ms">mode_comment</span>9</span>
-            <span class="action"><span class="ms">send</span></span>
-            <span class="action liked"><span class="ms fill">favorite</span>47</span>
+            <div class="id"><span class="name"><span class="pname pname-sapphire">Dewi Lestari</span></span><span class="ms fill star">workspace_premium</span><span class="handle-at">@dewi.kuliner</span><span class="age">· 18 mnt</span></div>
+            <div class="body">Nemu warung nasi goreng baru di belakang Blok M Square. Porsinya gede, harga 15rb aja. Wajib coba sih ini 🔥</div>
+            <div class="pic pic-food"></div>
+            <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 6km</div>
+            <div class="actions">
+              <span class="action"><span class="ms">mode_comment</span>9</span>
+              <span class="action liked"><span class="ms fill">favorite</span>47</span>
+              <span class="action"><span class="ms">send</span></span>
+            </div>
           </div>
         </div>
 
-        <div class="post">
-          <div class="head">
-            <div class="avatar av-g">BW</div>
-            <div class="who">
-              <div class="name">Bagus Wicaksono</div>
-              <div class="meta">@baguswcksn · 32 mnt</div>
-            </div>
+        <div class="prow">
+          <div class="avatar av-g">BW</div>
+          <div class="col">
             <div class="more"><span class="ms">more_vert</span></div>
-          </div>
-          <div class="body">Lari pagi di GBK ternyata jam 6 udah rame banget. Besok coba jam 5.30 deh, ada yang mau join?</div>
-          <div class="loc"><span class="ms fill">location_on</span>Jakarta Pusat · 9km</div>
-          <div class="actions">
-            <span class="action"><span class="ms">mode_comment</span>2</span>
-            <span class="action"><span class="ms">send</span></span>
-            <span class="action"><span class="ms">favorite</span>8</span>
+            <div class="id"><span class="name">Bagus Wicaksono</span><span class="handle-at">@baguswcksn</span><span class="age">· 32 mnt</span></div>
+            <div class="body">Lari pagi di GBK ternyata jam 6 udah rame banget. Besok coba jam 5.30 deh, ada yang mau join?</div>
+            <div class="loc"><span class="ms fill">location_on</span>Jakarta Pusat · 9km</div>
+            <div class="actions">
+              <span class="action"><span class="ms">mode_comment</span>2</span>
+              <span class="action"><span class="ms">favorite</span>8</span>
+              <span class="action"><span class="ms">send</span></span>
+            </div>
           </div>
         </div>
 
@@ -627,15 +658,16 @@
       <p>Bar logo 48dp tanpa tombol (vektor asli <code>logo_brand_light.xml</code>, 28dp)
         · tab feed 48dp hanya teks; tab Sekitar memuat radius, dan ketukan saat tab itu terbuka membuka
         <b>lembar radius</b> (frame 25)
-        · OutlinedCard post: avatar,
-        display name, @username, waktu, pin coral + kota +
-        jarak (≥5km), teks, gambar, aksi <b>balas / kirim pesan / suka</b> (suka aktif = coral)
-        · nama author Premium ber-<b>shimmer</b> warna tier · FAB composer · bar bawah 48dp + area gestur:
+        · <b>baris postingan rata</b>, tanpa kotak, garis 1dp di antaranya: avatar 40dp di kiri, lalu satu kolom berisi
+        satu baris nama + bintang + @username + waktu, teks 15sp, gambar, dan pin coral + kota + jarak (≥5km)
+        · baris nama tidak muat: @username dipendekkan lalu hilang, baru nama; bintang dan waktu selalu utuh
+        · aksi <b>balas / suka / kirim pesan</b> berjarak sama (suka aktif = coral), angka hanya di atas nol
+        · nama author Premium ber-<b>shimmer</b> warna tier · tombol tulis bulat <code>primary</code> · bar bawah 48dp + area gestur:
         lima ikon tanpa label (Beranda, Cari, Notifikasi, Pesan, Profil), ikon terisi = seksi terbuka,
         titik di Notifikasi, angka di Pesan ("99+" di atas 99). Nama seksi dibacakan pembaca layar.</p>
       <p>Saat feed digulir ke bawah, bar logo, tab, dan bar bawah ikut naik/turun mengikuti jari lalu hilang;
         gulir ke atas mengembalikannya (docs/03 § Bars).</p>
-      <span class="tag ada">Sudah ada di app — bar ringkas dan lembar radius (compact-shell-bars)</span>
+      <span class="tag ada">Sudah ada di app — bar ringkas dan lembar radius (compact-shell-bars), baris postingan (flat-post-rows)</span>
     </div>
   </article>
 
@@ -662,58 +694,49 @@
       </div>
       <div class="content">
 
-        <div class="post">
-          <div class="head">
-            <div class="avatar av-p">RP</div>
-            <div class="who">
-              <div class="name">Raka Pratama</div>
-              <div class="meta">@raka.jkt · 5 mnt</div>
-            </div>
+        <div class="prow">
+          <div class="avatar av-p">RP</div>
+          <div class="col">
             <div class="more"><span class="ms">more_vert</span></div>
-          </div>
-          <div class="body">Ada yang tau kenapa Jalan Senopati ditutup dari arah SCBD? Macetnya sampai Gunawarman 😩</div>
-          <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 5km</div>
-          <div class="actions">
-            <span class="action"><span class="ms">mode_comment</span>4</span>
-            <span class="action"><span class="ms">send</span></span>
-            <span class="action"><span class="ms">favorite</span>12</span>
+            <div class="id"><span class="name">Raka Pratama</span><span class="handle-at">@raka.jkt</span><span class="age">· 5 mnt</span></div>
+            <div class="body">Ada yang tau kenapa Jalan Senopati ditutup dari arah SCBD? Macetnya sampai Gunawarman 😩</div>
+            <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 5km</div>
+            <div class="actions">
+              <span class="action"><span class="ms">mode_comment</span>4</span>
+              <span class="action"><span class="ms">favorite</span>12</span>
+              <span class="action"><span class="ms">send</span></span>
+            </div>
           </div>
         </div>
 
-        <div class="post">
-          <div class="head">
-            <div class="avatar av-t">DL</div>
-            <div class="who">
-              <div class="name"><span class="pname pname-sapphire">Dewi Lestari</span> <span class="ms fill" style="color:var(--primary);">workspace_premium</span></div>
-              <div class="meta">@dewi.kuliner · 18 mnt</div>
-            </div>
+        <div class="prow">
+          <div class="avatar av-t">DL</div>
+          <div class="col">
             <div class="more"><span class="ms">more_vert</span></div>
-          </div>
-          <div class="body">Nemu warung nasi goreng baru di belakang Blok M Square. Porsinya gede, harga 15rb aja. Wajib coba sih ini 🔥</div>
-          <div class="pic pic-food"></div>
-          <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 6km</div>
-          <div class="actions">
-            <span class="action"><span class="ms">mode_comment</span>9</span>
-            <span class="action"><span class="ms">send</span></span>
-            <span class="action liked"><span class="ms fill">favorite</span>47</span>
+            <div class="id"><span class="name"><span class="pname pname-sapphire">Dewi Lestari</span></span><span class="ms fill star">workspace_premium</span><span class="handle-at">@dewi.kuliner</span><span class="age">· 18 mnt</span></div>
+            <div class="body">Nemu warung nasi goreng baru di belakang Blok M Square. Porsinya gede, harga 15rb aja. Wajib coba sih ini 🔥</div>
+            <div class="pic pic-food"></div>
+            <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 6km</div>
+            <div class="actions">
+              <span class="action"><span class="ms">mode_comment</span>9</span>
+              <span class="action liked"><span class="ms fill">favorite</span>47</span>
+              <span class="action"><span class="ms">send</span></span>
+            </div>
           </div>
         </div>
 
-        <div class="post">
-          <div class="head">
-            <div class="avatar av-g">BW</div>
-            <div class="who">
-              <div class="name">Bagus Wicaksono</div>
-              <div class="meta">@baguswcksn · 32 mnt</div>
-            </div>
+        <div class="prow">
+          <div class="avatar av-g">BW</div>
+          <div class="col">
             <div class="more"><span class="ms">more_vert</span></div>
-          </div>
-          <div class="body">Lari pagi di GBK ternyata jam 6 udah rame banget. Besok coba jam 5.30 deh, ada yang mau join?</div>
-          <div class="loc"><span class="ms fill">location_on</span>Jakarta Pusat · 9km</div>
-          <div class="actions">
-            <span class="action"><span class="ms">mode_comment</span>2</span>
-            <span class="action"><span class="ms">send</span></span>
-            <span class="action"><span class="ms">favorite</span>8</span>
+            <div class="id"><span class="name">Bagus Wicaksono</span><span class="handle-at">@baguswcksn</span><span class="age">· 32 mnt</span></div>
+            <div class="body">Lari pagi di GBK ternyata jam 6 udah rame banget. Besok coba jam 5.30 deh, ada yang mau join?</div>
+            <div class="loc"><span class="ms fill">location_on</span>Jakarta Pusat · 9km</div>
+            <div class="actions">
+              <span class="action"><span class="ms">mode_comment</span>2</span>
+              <span class="action"><span class="ms">favorite</span>8</span>
+              <span class="action"><span class="ms">send</span></span>
+            </div>
           </div>
         </div>
 
@@ -757,6 +780,58 @@
         (frame 18) · pilihan pengguna Premium langsung memuat ulang feed, lembar tetap terbuka
         · tutup dengan geser ke bawah, ketuk di luar, atau tombol kembali.</p>
       <span class="tag ada">Sudah ada di app (compact-shell-bars)</span>
+    </div>
+  </article>
+
+  <!-- ============================================================ 26 · KEADAAN TANPA POSTINGAN -->
+  <article class="device">
+    <div class="frame">
+      <div class="statusbar">
+        <span>09.41</span>
+        <span class="right"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_5_bar</span></span>
+      </div>
+      <header class="appbar center">
+        <svg class="logo" viewBox="31 31 46 46" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M43.8,50.2 L54,56.1 L64.2,50.2 L64.2,38.5 L54,32.6 L43.8,38.5 L43.8,45.5"/>
+          <path d="M54,56.1 L43.8,50.2 L33.7,56.1 L33.7,67.9 L43.8,73.7 L46.3,73.7"/>
+          <path d="M64.2,73.7 L74.3,67.9 L74.3,56.1 L68.3,52.6"/>
+          <path d="M64.2,73.7 L56.7,73.7"/>
+          <circle cx="51.5" cy="73.7" r="2" fill="currentColor" stroke="none"/>
+        </svg>
+      </header>
+      <div class="tabs feed">
+        <div class="tab active"><span>Sekitar<i class="km">20 km<span class="ms">expand_more</span></i></span></div>
+        <div class="tab"><span>Mengikuti</span></div>
+        <div class="tab"><span>Global</span></div>
+      </div>
+      <div class="content" style="display:flex; align-items:center;">
+        <div class="lstate">
+          <div class="rings"><div class="ring"><div class="circle"><span class="ms">location_on</span></div></div></div>
+          <h4>Area kamu belum ramai</h4>
+          <p>Sementara lihat dari seluruh Indonesia dulu?</p>
+          <span class="btn filled">Lihat Global</span>
+        </div>
+      </div>
+      <div class="fab"><span class="ms">add</span></div>
+      <nav class="navbar">
+        <div class="navitem active" aria-label="Beranda"><span class="ind"><span class="ms fill">home</span></span></div>
+        <div class="navitem" aria-label="Cari"><span class="ind"><span class="ms search">search</span></span></div>
+        <div class="navitem" aria-label="Notifikasi"><span class="ind"><span class="ms">notifications</span><i class="ndot"></i></span></div>
+        <div class="navitem" aria-label="Pesan"><span class="ind"><span class="ms">chat_bubble</span><span class="nbadge">2</span></span></div>
+        <div class="navitem" aria-label="Profil"><span class="ind"><span class="ms">person</span></span></div>
+      </nav>
+      <div class="handle"></div>
+    </div>
+    <div class="cap">
+      <h3>26 · Keadaan tanpa postingan</h3>
+      <p>Satu tampilan untuk semua daftar yang kosong, gagal, atau tidak tersedia: ikon 34dp dalam lingkaran 68dp
+        (<code>primaryContainer</code>) dengan dua cincin 108/152dp, judul 24sp, teks 15sp, tombol 48dp. Letaknya di
+        <b>tengah, antara tab dan bar bawah</b>; saat tidak muat, isinya bisa digulir · teksnya tetap satu string:
+        kalimat pertama = judul · di dalam daftar yang punya isi lain (Profil) hanya lingkarannya, tanpa cincin.</p>
+      <p>Contoh lain: gagal memuat (awan dicoret, "Tidak bisa terhubung" + "Coba lagi"), izin lokasi, di luar
+        Indonesia (bola dunia + "Lihat Global"), batas baca, Mengikuti kosong. Saat <b>memuat</b>: baris abu-abu
+        berbentuk postingan dari atas, tanpa lingkaran putar dan tanpa teks.</p>
+      <span class="tag ada">Sudah ada di app (flat-post-rows)</span>
     </div>
   </article>
 
@@ -902,35 +977,33 @@
           <div class="tab"><span>Disukai</span></div>
         </div>
 
-        <div class="post" style="margin-top:10px;">
-          <div class="head">
-            <div class="avatar av-p">AN</div>
-            <div class="who">
-              <div class="name"><span class="pname pname-gold">Arya Nugraha</span> <span class="ms fill">workspace_premium</span></div>
-              <div class="meta">@arya.ngrh · 2 j</div>
-            </div>
+        <div class="prow">
+          <div class="avatar av-p">AN</div>
+          <div class="col">
             <div class="more"><span class="ms">more_vert</span></div>
-          </div>
-          <div class="body">Sunset di Taman Langsat sore ini bagus banget, langit oranye semua 🌇</div>
-          <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 5km</div>
-          <div class="actions">
-            <span class="action"><span class="ms">mode_comment</span>6</span>
-            <span class="action"><span class="ms">send</span></span>
-            <span class="action liked"><span class="ms fill">favorite</span>31</span>
+            <div class="id"><span class="name"><span class="pname pname-gold">Arya Nugraha</span></span><span class="ms fill star">workspace_premium</span><span class="handle-at">@arya.ngrh</span><span class="age">· 2 j</span></div>
+            <div class="body">Sunset di Taman Langsat sore ini bagus banget, langit oranye semua 🌇</div>
+            <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 5km</div>
+            <div class="actions">
+              <span class="action"><span class="ms">mode_comment</span>6</span>
+              <span class="action liked"><span class="ms fill">favorite</span>31</span>
+              <span class="action"><span class="ms">send</span></span>
+            </div>
           </div>
         </div>
 
-        <div class="post">
-          <div class="head">
-            <div class="avatar av-p">AN</div>
-            <div class="who">
-              <div class="name"><span class="pname pname-gold">Arya Nugraha</span> <span class="ms fill">workspace_premium</span></div>
-              <div class="meta">@arya.ngrh · Kemarin</div>
-            </div>
+        <div class="prow">
+          <div class="avatar av-p">AN</div>
+          <div class="col">
             <div class="more"><span class="ms">more_vert</span></div>
+            <div class="id"><span class="name"><span class="pname pname-gold">Arya Nugraha</span></span><span class="ms fill star">workspace_premium</span><span class="handle-at">@arya.ngrh</span><span class="age">· Kemarin</span></div>
+            <div class="body">Rekomendasi tukang kunci 24 jam daerah Kebayoran? Kunci motor ketinggalan di jok 🙃</div>
+            <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 5km</div>
+            <div class="actions">
+              <span class="action"><span class="ms">mode_comment</span>2</span>
+              <span class="action"><span class="ms">favorite</span>5</span>
+            </div>
           </div>
-          <div class="body">Rekomendasi tukang kunci 24 jam daerah Kebayoran? Kunci motor ketinggalan di jok 🙃</div>
-          <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 5km</div>
         </div>
 
       </div>
@@ -1230,8 +1303,8 @@
           <div class="divider" style="margin:12px 0 2px;"></div>
           <div class="actions">
             <span class="action"><span class="ms">mode_comment</span>4</span>
-            <span class="action"><span class="ms">send</span></span>
             <span class="action liked"><span class="ms fill">favorite</span>13</span>
+            <span class="action"><span class="ms">send</span></span>
           </div>
         </div>
         <div class="divider"></div>
@@ -1941,21 +2014,18 @@
         <div class="tab"><span>Global</span></div>
       </div>
       <div class="content">
-        <div class="post" style="margin-top:8px;">
-          <div class="head">
-            <div class="avatar av-p">RP</div>
-            <div class="who">
-              <div class="name">Raka Pratama</div>
-              <div class="meta">@raka.jkt · 5 mnt</div>
-            </div>
+        <div class="prow">
+          <div class="avatar av-p">RP</div>
+          <div class="col">
             <div class="more"><span class="ms">more_vert</span></div>
-          </div>
-          <div class="body">Ada yang tau kenapa Jalan Senopati ditutup dari arah SCBD? Macetnya sampai Gunawarman 😩</div>
-          <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 5km</div>
-          <div class="actions">
-            <span class="action"><span class="ms">mode_comment</span>4</span>
-            <span class="action"><span class="ms">send</span></span>
-            <span class="action"><span class="ms">favorite</span>12</span>
+            <div class="id"><span class="name">Raka Pratama</span><span class="handle-at">@raka.jkt</span><span class="age">· 5 mnt</span></div>
+            <div class="body">Ada yang tau kenapa Jalan Senopati ditutup dari arah SCBD? Macetnya sampai Gunawarman 😩</div>
+            <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 5km</div>
+            <div class="actions">
+              <span class="action"><span class="ms">mode_comment</span>4</span>
+              <span class="action"><span class="ms">favorite</span>12</span>
+              <span class="action"><span class="ms">send</span></span>
+            </div>
           </div>
         </div>
         <div class="dialog-wrap">
@@ -2050,38 +2120,32 @@
         <div class="tab active"><span>Global</span></div>
       </div>
       <div class="content">
-        <div class="post" style="margin-top:8px;">
-          <div class="head">
-            <div class="avatar av-t">SM</div>
-            <div class="who">
-              <div class="name">Sari Maharani</div>
-              <div class="meta">@sari.mhrn · 12 mnt</div>
+        <div class="prow">
+          <div class="avatar av-t">SM</div>
+          <div class="col">
+            <div class="id"><span class="name">Sari Maharani</span><span class="handle-at">@sari.mhrn</span><span class="age">· 12 mnt</span></div>
+            <div class="body">Pasar Cihapit pagi ini lagi ramai jajanan pasar. Kue putunya masih hangat!</div>
+            <div class="loc"><span class="ms fill">location_on</span>Bandung</div>
+            <div class="actions">
+              <span class="action"><span class="ms">mode_comment</span>3</span>
+              <span class="action"><span class="ms">favorite</span></span>
             </div>
           </div>
-          <div class="body">Pasar Cihapit pagi ini lagi ramai jajanan pasar. Kue putunya masih hangat!</div>
-          <div class="loc"><span class="ms fill">location_on</span>Bandung</div>
-          <div class="actions">
-            <span class="action"><span class="ms">mode_comment</span>3</span>
-            <span class="action"><span class="ms">favorite</span></span>
-          </div>
         </div>
-        <div class="post">
-          <div class="head">
-            <div class="avatar av-g">YP</div>
-            <div class="who">
-              <div class="name">Yoga Pradana</div>
-              <div class="meta">@yogaprdn · 26 mnt</div>
+        <div class="prow">
+          <div class="avatar av-g">YP</div>
+          <div class="col">
+            <div class="id"><span class="name">Yoga Pradana</span><span class="handle-at">@yogaprdn</span><span class="age">· 26 mnt</span></div>
+            <div class="body">Ada rekomendasi tempat kerja yang tenang dekat Tugu? Colokannya harus banyak.</div>
+            <div class="loc"><span class="ms fill">location_on</span>Yogyakarta</div>
+            <div class="actions">
+              <span class="action"><span class="ms">mode_comment</span>7</span>
+              <span class="action"><span class="ms">favorite</span></span>
             </div>
           </div>
-          <div class="body">Ada rekomendasi tempat kerja yang tenang dekat Tugu? Colokannya harus banyak.</div>
-          <div class="loc"><span class="ms fill">location_on</span>Yogyakarta</div>
-          <div class="actions">
-            <span class="action"><span class="ms">mode_comment</span>7</span>
-            <span class="action"><span class="ms">favorite</span></span>
-          </div>
         </div>
-        <div style="padding:8px 16px 96px;">
-          <span class="btn filled" style="width:100%;">Login untuk lihat lebih banyak</span>
+        <div style="padding:16px 16px 96px; text-align:center;">
+          <span class="btn filled" style="height:48px; border-radius:24px;">Login untuk lihat lebih banyak</span>
         </div>
       </div>
       <div class="fab"><span class="ms">add</span></div>
@@ -2098,11 +2162,11 @@
       <h3>21 · Beranda — mode tamu</h3>
       <p>Layar pertama tanpa akun (docs/03 § First App Open): tab <b>Global</b> aktif, baca saja, paling
         banyak 10 postingan, digambar di posisi akhir daftar · setelah kartu terakhir ada Button
-        "Login untuk lihat lebih banyak" → layar Masuk (frame 13) · kartu sama dengan beranda biasa,
-        tanpa menu ⋮ dan tanpa "kirim pesan"; tanpa iklan · tap lain (Sekitar, Mengikuti, suka, balas,
+        "Login untuk lihat lebih banyak" → layar Masuk (frame 13) · baris postingan sama dengan beranda biasa,
+        tanpa menu ⋮ dan tanpa "kirim pesan" (balas dan suka tetap di tempatnya); tanpa iklan · tap lain (Sekitar, Mengikuti, suka, balas,
         kartu, penulis, +, cari, pesan, Notifikasi, Profil) membuka frame 22 tanpa pindah tab ·
-        keadaan tanpa postingan (kosong, batas per jam, jaringan dibatasi, gagal memuat) memakai pesan di
-        tengah + tombol login. Bar logo tanpa tombol, 5 seksi bawah, dan bar yang bersembunyi sama dengan beranda biasa; Cari, Notifikasi, Pesan, dan Profil membuka frame 22 (compact-shell-bars).</p>
+        keadaan tanpa postingan (kosong, batas per jam, jaringan dibatasi, gagal memuat) memakai ikon dalam lingkaran,
+        judul, teks, dan tombol di tengah (frame 26). Bar logo tanpa tombol, 5 seksi bawah, dan bar yang bersembunyi sama dengan beranda biasa; Cari, Notifikasi, Pesan, dan Profil membuka frame 22 (compact-shell-bars).</p>
       <span class="tag usulan">guest-global-browse (#713)</span>
     </div>
   </article>
@@ -2129,34 +2193,28 @@
         <div class="tab active"><span>Global</span></div>
       </div>
       <div class="content">
-        <div class="post" style="margin-top:8px;">
-          <div class="head">
-            <div class="avatar av-t">SM</div>
-            <div class="who">
-              <div class="name">Sari Maharani</div>
-              <div class="meta">@sari.mhrn · 12 mnt</div>
+        <div class="prow">
+          <div class="avatar av-t">SM</div>
+          <div class="col">
+            <div class="id"><span class="name">Sari Maharani</span><span class="handle-at">@sari.mhrn</span><span class="age">· 12 mnt</span></div>
+            <div class="body">Pasar Cihapit pagi ini lagi ramai jajanan pasar. Kue putunya masih hangat!</div>
+            <div class="loc"><span class="ms fill">location_on</span>Bandung</div>
+            <div class="actions">
+              <span class="action"><span class="ms">mode_comment</span>3</span>
+              <span class="action"><span class="ms">favorite</span></span>
             </div>
-          </div>
-          <div class="body">Pasar Cihapit pagi ini lagi ramai jajanan pasar. Kue putunya masih hangat!</div>
-          <div class="loc"><span class="ms fill">location_on</span>Bandung</div>
-          <div class="actions">
-            <span class="action"><span class="ms">mode_comment</span>3</span>
-            <span class="action"><span class="ms">favorite</span></span>
           </div>
         </div>
-        <div class="post">
-          <div class="head">
-            <div class="avatar av-g">YP</div>
-            <div class="who">
-              <div class="name">Yoga Pradana</div>
-              <div class="meta">@yogaprdn · 26 mnt</div>
+        <div class="prow">
+          <div class="avatar av-g">YP</div>
+          <div class="col">
+            <div class="id"><span class="name">Yoga Pradana</span><span class="handle-at">@yogaprdn</span><span class="age">· 26 mnt</span></div>
+            <div class="body">Ada rekomendasi tempat kerja yang tenang dekat Tugu? Colokannya harus banyak.</div>
+            <div class="loc"><span class="ms fill">location_on</span>Yogyakarta</div>
+            <div class="actions">
+              <span class="action"><span class="ms">mode_comment</span>7</span>
+              <span class="action"><span class="ms">favorite</span></span>
             </div>
-          </div>
-          <div class="body">Ada rekomendasi tempat kerja yang tenang dekat Tugu? Colokannya harus banyak.</div>
-          <div class="loc"><span class="ms fill">location_on</span>Yogyakarta</div>
-          <div class="actions">
-            <span class="action"><span class="ms">mode_comment</span>7</span>
-            <span class="action"><span class="ms">favorite</span></span>
           </div>
         </div>
       </div>
@@ -2172,12 +2230,12 @@
       <div class="sheet">
         <div class="grab"></div>
         <div style="text-align:center;">
-          <div style="font-size:22px; font-weight:700;">Masuk untuk menyukai postingan</div>
-          <div style="font-size:14px; color:var(--on-surface-variant); line-height:1.5; margin-top:8px;">
+          <div style="font-size:24px; line-height:30px; font-weight:800;">Masuk untuk menyukai postingan</div>
+          <div style="font-size:15px; color:var(--on-surface-variant); line-height:20px; margin-top:8px;">
             Tanpa akun, kamu tetap bisa membaca postingan terbaru di Global.
           </div>
         </div>
-        <span class="btn filled" style="display:flex; margin-top:24px;">Masuk</span>
+        <span class="btn filled" style="display:flex; height:48px; border-radius:24px; margin-top:24px;">Masuk</span>
         <div style="text-align:center; margin-top:8px;"><span class="textbtn">Nanti saja</span></div>
       </div>
       <div class="handle" style="background:#FFFFFF; opacity:.6;"></div>
@@ -2308,40 +2366,34 @@
       </div>
       <div class="content">
 
-        <div class="post">
-          <div class="head">
-            <div class="avatar av-t">DL</div>
-            <div class="who">
-              <div class="name"><span class="pname pname-sapphire">Dewi Lestari</span> <span class="ms fill" style="color:var(--primary);">workspace_premium</span></div>
-              <div class="meta">@dewi.kuliner · 2 mnt</div>
-            </div>
+        <div class="prow">
+          <div class="avatar av-t">DL</div>
+          <div class="col">
             <div class="more"><span class="ms">more_vert</span></div>
-          </div>
-          <div class="body">Malam-malam gini paling enak nongkrong di kopi tubruk deket Barito. Masih buka sampai jam 1 ✨</div>
-          <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 6km</div>
-          <div class="actions">
-            <span class="action"><span class="ms">mode_comment</span>1</span>
-            <span class="action"><span class="ms">send</span></span>
-            <span class="action liked"><span class="ms fill">favorite</span>9</span>
+            <div class="id"><span class="name"><span class="pname pname-sapphire">Dewi Lestari</span></span><span class="ms fill star">workspace_premium</span><span class="handle-at">@dewi.kuliner</span><span class="age">· 2 mnt</span></div>
+            <div class="body">Malam-malam gini paling enak nongkrong di kopi tubruk deket Barito. Masih buka sampai jam 1 ✨</div>
+            <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 6km</div>
+            <div class="actions">
+              <span class="action"><span class="ms">mode_comment</span>1</span>
+              <span class="action liked"><span class="ms fill">favorite</span>9</span>
+              <span class="action"><span class="ms">send</span></span>
+            </div>
           </div>
         </div>
 
-        <div class="post">
-          <div class="head">
-            <div class="avatar av-s">AS</div>
-            <div class="who">
-              <div class="name">Andi Saputra</div>
-              <div class="meta">@andisptr · 15 mnt</div>
-            </div>
+        <div class="prow">
+          <div class="avatar av-s">AS</div>
+          <div class="col">
             <div class="more"><span class="ms">more_vert</span></div>
-          </div>
-          <div class="body">Lapangan futsal di Pasar Minggu masih ada slot jam 9. Kurang 2 orang nih, siapa mau merapat?</div>
-          <div class="pic pic-park"></div>
-          <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 8km</div>
-          <div class="actions">
-            <span class="action"><span class="ms">mode_comment</span>7</span>
-            <span class="action"><span class="ms">send</span></span>
-            <span class="action"><span class="ms">favorite</span>14</span>
+            <div class="id"><span class="name">Andi Saputra</span><span class="handle-at">@andisptr</span><span class="age">· 15 mnt</span></div>
+            <div class="body">Lapangan futsal di Pasar Minggu masih ada slot jam 9. Kurang 2 orang nih, siapa mau merapat?</div>
+            <div class="pic pic-park"></div>
+            <div class="loc"><span class="ms fill">location_on</span>Jakarta Selatan · 8km</div>
+            <div class="actions">
+              <span class="action"><span class="ms">mode_comment</span>7</span>
+              <span class="action"><span class="ms">favorite</span>14</span>
+              <span class="action"><span class="ms">send</span></span>
+            </div>
           </div>
         </div>
 

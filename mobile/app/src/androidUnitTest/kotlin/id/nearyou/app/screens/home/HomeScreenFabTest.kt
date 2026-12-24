@@ -1,6 +1,19 @@
 package id.nearyou.app.screens.home
 
+import android.graphics.Bitmap
+import android.graphics.Bitmap.createBitmap
+import android.graphics.Canvas
+import android.view.View
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -9,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import id.nearyou.app.auth.SelfUserIdProvider
@@ -55,9 +69,11 @@ import org.koin.dsl.module
 import org.koin.mp.KoinPlatformTools
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
 private const val FAB_CD = "Posting" // cta_post — the icon-only FAB contentDescription (no visible label)
@@ -131,6 +147,32 @@ class HomeScreenFabTest {
             onNodeWithText(COMPOSER_TITLE).assertDoesNotExist() // composer not yet open
         }
     }
+
+    // mobile-home-tab-host § "FAB is a circle in the main color".
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theFabIsACircleInTheMainColor() =
+        runComposeUiTest {
+            var dark by mutableStateOf(false)
+            var primary = Color.Unspecified
+            var view: View? = null
+            setContent {
+                NearYouTheme(darkTheme = dark) {
+                    view = LocalView.current
+                    primary = MaterialTheme.colorScheme.primary
+                    ComposerFab(onClick = {})
+                }
+            }
+            for (theme in listOf(false, true)) {
+                dark = theme
+                waitForIdle()
+                onNodeWithContentDescription(FAB_CD).assertWidthIsEqualTo(56.dp).assertHeightIsEqualTo(56.dp)
+                val picture = createBitmap(56, 56, Bitmap.Config.ARGB_8888)
+                runOnUiThread { view!!.draw(Canvas(picture)) }
+                assertEquals(primary.toArgb(), picture.getPixel(4, 28), "the edge, dark=$theme")
+                assertNotEquals(primary.toArgb(), picture.getPixel(4, 4), "the corner, dark=$theme")
+            }
+        }
 
     @Test
     fun activatingTheFab_appendsTheComposer() {

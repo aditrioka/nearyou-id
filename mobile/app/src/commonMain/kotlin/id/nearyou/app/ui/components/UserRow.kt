@@ -7,24 +7,24 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.post_card_handle
+import id.nearyou.resources.theme.rowMeta
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * One user row — the identity treatment shared by the follower/following lists and the search username
- * suggestions: letter avatar, display name (+ the Premium badge when [isPremium]) over `@username`. The
- * whole row is the tap target. A user id is never passed in, so it can never be rendered. [trailing] holds
- * an optional end control (the follow list's inline toggle).
+ * One person in a list (`mobile-design-system` § "One user row for every list of people"): letter avatar, bold display
+ * name (+ the Premium badge when [isPremium]) over `@username`, and a line below. The whole row is the tap target. A
+ * user id is never passed in, so it can never be rendered. [trailing] holds an optional end control (the follow list's
+ * inline toggle).
  */
 @Composable
 fun UserRow(
@@ -35,33 +35,25 @@ fun UserRow(
     modifier: Modifier = Modifier,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        LetterAvatar(displayName = displayName, username = username, modifier = Modifier.size(44.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier = modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            LetterAvatar(displayName = displayName, username = username)
+            Column(modifier = Modifier.weight(1f)) {
+                AuthorNameLine(displayName = displayName, isPremium = isPremium)
                 Text(
-                    text = displayName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    text = stringResource(Res.string.post_card_handle, username),
+                    style = MaterialTheme.typography.rowMeta,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
                 )
-                if (isPremium) PremiumBadgeIcon()
             }
-            Text(
-                text = stringResource(Res.string.post_card_handle, username),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            trailing()
         }
-        trailing()
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHighest)
     }
 }

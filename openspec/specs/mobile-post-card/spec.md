@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`mobile-post-card` is the ONE shared timeline post-card contract for `:mobile:app` — the `ui/components/` composable (docs/11 § 2.1 reuse-first) that Nearby and Global consume today and that future feed/profile/search surfaces MODIFY-by-consume, ending the per-screen card duplication the 2026-06-10 audit flagged (item 05-#11: `NearbyPostCard` / `GlobalPostCard` / `PostHeader` near-verbatim copies that drifted). It pins the card's look and behavior to the canonical mockup (frames 1 + 19 of `dev/mockups/nearyou-screens-mockup.html`, per docs/11 § 2.8): a deterministic letter avatar on `NearYouTheme` tonal containers, the author display identity (display name + @handle — the product-spec'd header, `docs/02-Product.md:159`), time as text, content, the coral location-pin meta row with the shared `DistanceRenderer`, and the interactive action row (inline like + reply shortcut, `mobile-inline-post-actions`). It also carries the card-level safety rules: the author UUID and raw coordinates are structurally absent from the rendered model, and the whole card opens the detail while the action row's like + reply affordances are the only other tap targets (no dead controls — the send-message action stays deferred to chat, and profile navigation + media are separate deferred capabilities).
+`mobile-post-card` is the ONE shared timeline post-card contract for `:mobile:app` — the `ui/components/` composable (docs/11 § 2.1 reuse-first) that the Nearby, Following, Global and guest feeds and the profile lists consume, ending the per-screen card duplication the 2026-06-10 audit flagged (item 05-#11: `NearbyPostCard` / `GlobalPostCard` / `PostHeader` near-verbatim copies that drifted). It pins the look and behavior to the canonical mockup (`dev/mockups/nearyou-screens-mockup.html`, per docs/11 § 2.8): a flat row over the full width with a thin line below, a deterministic letter avatar on `NearYouTheme` tonal containers, one identity line (display name, @handle and age), content, an optional photo, the coral location-pin meta row with the shared `DistanceRenderer`, and the action row with reply, like and direct message at equal distances (`mobile-inline-post-actions`). A count shows only when there is something to count, and the like count only when the caller has one. It also carries the card-level safety rules: the author UUID and raw coordinates are structurally absent from the rendered model, and the whole row opens the detail while the author, the overflow menu and the action row are the only other tap targets (no dead controls: an action without a handler is absent).
 ## Requirements
 ### Requirement: One shared post-card composable lives in ui/components and is the only timeline card implementation
 
@@ -20,13 +20,13 @@ The mobile app SHALL ship a single shared post-card composable (file: `mobile/ap
 
 ### Requirement: Card layout renders identity header, content, and location meta per mockup frames 1 and 19
 
-The card SHALL render, per the canonical mockup (frames 1 + 19, `dev/mockups/nearyou-screens-mockup.html`, binding for look/layout per docs/11 § 2.8 — behavior governed by this spec):
+The card SHALL be a **flat row** per the canonical mockup (frames 1 + 19, `dev/mockups/nearyou-screens-mockup.html`, binding for look/layout per docs/11 § 2.8; behavior governed by this spec): no outline, no elevation and no side margin, 12 dp padding at the sides and 10 dp at the top, and a 1 dp line (`surfaceContainerHighest`) below it over the full width. The **letter avatar** (40 dp, per § "Letter avatar derivation is deterministic") stands at the left. Everything else stands in one column 10 dp to its right, in this order:
 
-- An **identity header row**: the letter avatar (per § "Letter avatar derivation is deterministic"), the author's **display name** (prominent), the **@username handle** (sourced via a `stringResource` format — the `@` prefix is not hardcoded in Kotlin), and the post **time label**: the compact relative age of `created_at` per `mobile-design-system` § "Post and notification times render as relative ages" (frame 1's "@raka.jkt · 5 mnt"), rendered through the shared `PostIdentityText` after the `·` separator. The display-name and handle texts render **single-line with ellipsis overflow**, so maximal-length identities (V2 maxima: 50-char display name, 60-char username) cannot wrap or push the time label out of the header.
+- An **identity line**, drawn by the shared `PostIdentityText`: the author's **display name** (bold), the Premium badge when it applies, the **@username handle** (sourced via a `stringResource` format — the `@` prefix is not hardcoded in Kotlin), a `·` separator and the post **time label**: the compact relative age of `created_at` per `mobile-design-system` § "Post and notification times render as relative ages". It is **one line** at every text size, and it gives way in a fixed order: the age and the badge are always shown in full; the handle is shortened first and is not drawn when less than 48 dp is left for it; only then is the display name shortened, with an ellipsis.
 - The post **content** text.
-- An optional **attached image**: when the card model supplies a non-null `imageUrl`, the card SHALL render the image below the content via the async image loader (Coil 3), with an aspect-ratio placeholder and graceful failure (no error chrome) per the docs/02 § 6 delivery rules — no preload during scroll, on-screen render only. The image element SHALL carry a meaningful `contentDescription` sourced via `stringResource` (an accessibility alt-text label for the attached post image — not a hardcoded literal, not null/empty). When `imageUrl` is null the card renders no image element and is visually identical to the pre-image baseline.
-- A **location meta row**: the coral location pin (tint `locationPin`) + `city_name` (when non-empty) + the distance string via `DistanceRenderer.render(distanceM)` when a non-null `distanceM` is supplied (Nearby); Global supplies `null` and renders no distance. When `city_name` is empty AND `distanceM` is null, the location meta row (including the pin) SHALL be omitted entirely (no orphan pin icon).
-- The **action row** per § "Action row renders interactive reply and like affordances per mockup frame 1".
+- An optional **attached image**: when the card model supplies a non-null `imageUrl`, the card SHALL render the image below the content via the async image loader (Coil 3), as wide as the column, with rounded corners, an aspect-ratio placeholder and graceful failure (no error chrome) per the docs/02 § 6 delivery rules — no preload during scroll, on-screen render only. The image element SHALL carry a meaningful `contentDescription` sourced via `stringResource` (an accessibility alt-text label for the attached post image — not a hardcoded literal, not null/empty). When `imageUrl` is null the card renders no image element.
+- A **location line**: the coral location pin (tint `locationPin`) + `city_name` (when non-empty), the distance string via `DistanceRenderer.render(distanceM)` when a non-null `distanceM` is supplied (Nearby; Global supplies `null` and renders no distance), and the edited label (§ "The card shows the "Diedit" label for an edited post"), with `·` between them. The line wraps when it does not fit; nothing in it is cut off. When `city_name` is empty AND `distanceM` is null, the pin SHALL be omitted (no orphan pin icon), and the whole line SHALL be omitted when there is no edited label either.
+- The **action row** per § "Action row renders interactive reply, send and like affordances per mockup frame 1".
 
 The card model/API SHALL NOT accept the author UUID or raw `latitude`/`longitude` (the fields do not exist on the rendered model), so the card structurally cannot render them. The card model MAY accept a public `imageUrl: String?` (the coordinate-independent delivery URL) — this is not PII.
 
@@ -34,13 +34,13 @@ The card model/API SHALL NOT accept the author UUID or raw `latitude`/`longitude
 
 - **GIVEN** a post with `authorDisplayName = "Raka Pratama"`, `authorUsername = "raka.jkt"`
 - **WHEN** the card is rendered
-- **THEN** the tree contains a node with text "Raka Pratama" AND a node whose text is the handle format applied to "raka.jkt" (renders as "@raka.jkt") AND a node with the post's time label
+- **THEN** the tree contains a node with text "Raka Pratama" AND a node whose text is the handle format applied to "raka.jkt" (renders as "@raka.jkt") AND a node with the post's time label AND the three stand on the same line
 
 #### Scenario: The time label is the compact relative age
 
 - **GIVEN** a post whose `created_at` is 18 minutes and 30 seconds before the device clock's now
 - **WHEN** the card is rendered
-- **THEN** the identity header shows "18 mnt" AND no node shows the ISO date of `created_at`
+- **THEN** the identity line shows "18 mnt" AND no node shows the ISO date of `created_at`
 
 #### Scenario: Nearby variant renders city and distance; Global variant renders city only
 
@@ -50,17 +50,28 @@ The card model/API SHALL NOT accept the author UUID or raw `latitude`/`longitude
 #### Scenario: Empty city and null distance hide the location row
 
 - **WHEN** the card is rendered with `cityName = ""` and `distanceM = null`
-- **THEN** the tree contains no location-pin icon node and no empty-string city text (the meta row is absent, no crash)
+- **THEN** the tree contains no location-pin icon node and no empty-string city text (no crash)
 
 #### Scenario: Maximal-length identity stays single-line and does not break the header
 
 - **WHEN** the card is rendered with a 50-character `authorDisplayName` and a 60-character `authorUsername` (the V2 column maxima)
-- **THEN** the display-name and handle nodes render single-line with ellipsis (no wrap) AND the time label remains visible in the header row
+- **THEN** the display name renders on one line with an ellipsis AND the handle is not drawn AND the time label is shown in full inside the row
+
+#### Scenario: The handle gives way before the name
+
+- **GIVEN** a display name that fits the line together with the age, and a 60-character username
+- **WHEN** the card is rendered at text scale 1.0 and again at 2.0
+- **THEN** in both the display name is not shortened AND the age is shown in full AND at 1.0 the handle is shortened AND at 2.0 the handle is not drawn
 
 #### Scenario: Card renders the attached image when imageUrl is present, and nothing when absent
 
 - **WHEN** the card is rendered once with a non-null `imageUrl` and once with `imageUrl = null`
-- **THEN** the first render contains an async image node below the content carrying a non-empty `contentDescription` sourced from `Res.string.*` (accessibility alt text) AND the second render contains no image element (the no-image card is unchanged from the pre-image baseline)
+- **THEN** the first render contains an async image node below the content carrying a non-empty `contentDescription` sourced from `Res.string.*` (accessibility alt text) AND the second render contains no image element
+
+#### Scenario: Posts are flat rows without gaps
+
+- **WHEN** a feed with two posts is rendered at 411 dp width and text scale 1.0
+- **THEN** each row is as wide as the feed AND the second row starts where the first one ends AND a post with one line of text, a city and no image is less than 120 dp high
 
 ### Requirement: Letter avatar derivation is deterministic
 
@@ -98,13 +109,13 @@ The rendered card tree SHALL NOT contain the author's `author_user_id` UUID nor 
 
 ### Requirement: Whole-card tap opens the detail; the identity header opens the author's profile
 
-The card SHALL invoke a hoisted `onOpen` callback when tapped anywhere on the card OUTSIDE the identity header, the action-row affordances (reply, the optional send, like), and the optional overflow kebab (§ "Optional overflow kebab per mockup frame 1"). The **identity header** (the letter avatar + display name + @handle region) SHALL be a separate tap target invoking a hoisted **`onOpenProfile: () -> Unit`** callback (parameterless at the card boundary — the card holds NO author UUID; the host binds the target user id by closure, per `mobile-nearby-timeline` / `mobile-global-timeline`). Activating the identity header MUST NOT also fire the whole-card `onOpen`. The action-row affordances (§ "Action row renders interactive reply, send and like affordances per mockup frame 1") and the optional overflow kebab remain the only other interactive sub-controls. The card itself SHALL NOT hold navigation references and SHALL NOT carry or render the author UUID; navigation wiring (resolving the author id and building `ProfileRoute`) stays with the host screens per their specs. This supersedes the prior "identity is not separately tappable (no profile screen exists yet — issue [#196](https://github.com/aditrioka/nearyou-id/issues/196))" posture now that the profile screen ships (`mobile-profile`).
+The card SHALL invoke a hoisted `onOpen` callback when tapped anywhere on the card OUTSIDE the identity header, the action-row affordances (reply, the optional send, like), and the optional overflow kebab (§ "Optional overflow kebab per mockup frame 1"). The **identity header** (the letter avatar, and the line with the display name, @handle and age) SHALL be a separate tap target invoking a hoisted **`onOpenProfile: () -> Unit`** callback (parameterless at the card boundary — the card holds NO author UUID; the host binds the target user id by closure, per `mobile-nearby-timeline` / `mobile-global-timeline`). Activating the identity header MUST NOT also fire the whole-card `onOpen`. For accessibility services the identity header is one element, the name line; the avatar opens the profile too but is not listed a second time. The free space to the right of the age belongs to the card, not to the identity header. The action-row affordances (§ "Action row renders interactive reply, send and like affordances per mockup frame 1") and the optional overflow kebab remain the only other interactive sub-controls. The card itself SHALL NOT hold navigation references and SHALL NOT carry or render the author UUID; navigation wiring (resolving the author id and building `ProfileRoute`) stays with the host screens per their specs. This supersedes the prior "identity is not separately tappable (no profile screen exists yet — issue [#196](https://github.com/aditrioka/nearyou-id/issues/196))" posture now that the profile screen ships (`mobile-profile`).
 
 #### Scenario: Tapping the identity header fires onOpenProfile, not the whole-card open
 
 - **GIVEN** a rendered card with recording `onOpen` / `onOpenProfile` callbacks
-- **WHEN** the test taps on the avatar/display-name/handle identity region
-- **THEN** `onOpenProfile` fires exactly once AND `onOpen` does NOT fire
+- **WHEN** the test taps on the name line, and separately on the avatar
+- **THEN** `onOpenProfile` fires exactly once for each AND `onOpen` does NOT fire
 
 #### Scenario: Tapping the card body outside identity and actions fires onOpen
 
@@ -116,7 +127,7 @@ The card SHALL invoke a hoisted `onOpen` callback when tapped anywhere on the ca
 
 The card SHALL accept three optional hoisted kebab actions: a delete action (`onDelete: (() -> Unit)? = null`, `mobile-post-deletion`), a report action (`onReport: (() -> Unit)? = null`) and a block action (`onBlock: (() -> Unit)? = null`).
 
-**Placement.** When **at least one** action is non-null, the card SHALL render an overflow kebab (`more_vert`) trailing the identity header row. This is the mockup frame-1 `.post .head .more` placement (`dev/mockups/nearyou-screens-mockup.html`): a 20dp glyph in a muted `onSurfaceVariant` treatment, with the M3 `IconButton` owning the ≥48dp touch metrics.
+**Placement.** When **at least one** action is non-null, the card SHALL render an overflow kebab (`more_vert`) in the row's top right corner, on the identity line (mockup frame 1, `dev/mockups/nearyou-screens-mockup.html`): an 18dp glyph in a muted `onSurfaceVariant` treatment in a touch target of 48 by 48 dp. The identity line SHALL end before the glyph.
 
 **Menu items.** The kebab opens a `DropdownMenu` carrying, in this order:
 
@@ -162,14 +173,19 @@ The card SHALL accept three optional hoisted kebab actions: a delete action (`on
 
 ### Requirement: The card shows the "Diedit" label for an edited post
 
-`PostCardModel` SHALL carry an optional `editedAt: String?` (the ISO-8601 `editedAt` from the timeline / profile wire, `null` for a never-edited post). When `editedAt` is non-null the shared `PostCard` SHALL render the post-detail edited label: the `post_edit_edited_label` string resource ("Diedit %1$s") filled with the sentence-form relative age of `editedAt` (`relativeAgeLabel(editedAt, form = RelativeAgeForm.SENTENCE)`, e.g. "Diedit 5 menit lalu"), styled `bodySmall` in `colorScheme.primary` like the post-detail label. It SHALL sit below the location meta row and above the action row, with a 4 dp gap under the meta row, or a 12 dp gap under the content/image when the meta row is omitted.
+`PostCardModel` SHALL carry an optional `editedAt: String?` (the ISO-8601 `editedAt` from the timeline / profile wire, `null` for a never-edited post). When `editedAt` is non-null the shared `PostCard` SHALL render the post-detail edited label: the `post_edit_edited_label` string resource ("Diedit %1$s") filled with the sentence-form relative age of `editedAt` (`relativeAgeLabel(editedAt, form = RelativeAgeForm.SENTENCE)`, e.g. "Diedit 5 menit lalu"), semibold in `colorScheme.primary`. It SHALL be the last part of the location line, after the city and the distance. When there is neither a city nor a distance it SHALL stand there alone, without a pin and without a separator.
 
-The label SHALL NOT be a separate tap target: activating it falls through to the whole-card `onOpen`, which lands on post detail, where the label opens "Riwayat edit". It SHALL carry a test tag (`POST_CARD_EDITED_LABEL_TAG`). When `editedAt` is `null` the card SHALL render no label and stay identical to the pre-change card. The label SHALL use theme tokens and string resources only, with no new string key and no literal copy. The mockup board has no card-level edited marker, so post detail is the visual reference (docs/11 § 2.8).
+The label SHALL NOT be a separate tap target: activating it falls through to the whole-card `onOpen`, which lands on post detail, where the label opens "Riwayat edit". It SHALL carry a test tag (`POST_CARD_EDITED_LABEL_TAG`). When `editedAt` is `null` the card SHALL render no label. The label SHALL use theme tokens and string resources only, with no literal copy.
 
 #### Scenario: An edited post's card shows the Diedit label
 
-- **WHEN** the card is composed with `editedAt` set to a timestamp 5 minutes ago
-- **THEN** a node tagged `POST_CARD_EDITED_LABEL_TAG` displays "Diedit 5 menit lalu"
+- **WHEN** the card is composed with `editedAt` set to a timestamp 5 minutes ago, a city and a distance
+- **THEN** a node tagged `POST_CARD_EDITED_LABEL_TAG` displays "Diedit 5 menit lalu" to the right of the distance on the same line
+
+#### Scenario: The label stands alone without a location
+
+- **WHEN** the card is composed with `editedAt` set, `cityName = ""` and `distanceM = null`
+- **THEN** the label is displayed AND there is no pin
 
 #### Scenario: An unedited post's card shows no label
 
@@ -183,13 +199,15 @@ The label SHALL NOT be a separate tap target: activating it falls through to the
 
 ### Requirement: Action row renders interactive reply, send and like affordances per mockup frame 1
 
-The card's bottom row SHALL be the interactive **action row** per the canonical mockup (frame 1, `dev/mockups/nearyou-screens-mockup.html`, binding for look/layout per docs/11 § 2.8 — values are dp intent on the 4dp grid; the M3 affordance owns its metrics). In order:
+The card's bottom row SHALL be the interactive **action row** per the canonical mockup (frame 1, `dev/mockups/nearyou-screens-mockup.html`, binding for look/layout per docs/11 § 2.8). The three glyphs SHALL stand at equal distances on fixed places: the reply glyph starts at the left edge of the content column, the like glyph is centered in the column, the send glyph ends at its right edge. A glyph SHALL NOT move when a count appears or when the send affordance is missing. In order:
 
-- A **reply affordance** (left): the reply icon + the `replyCount` value rendered as ONE tappable unit, invoking a hoisted `onReplyShortcut: () -> Unit` callback.
-- An optional **send affordance** (middle — present only when the host supplies `onSendMessage`, see § "Send-message card action opens a chat with the author"): the outlined `send` glyph, `onSurfaceVariant`-muted, invoking the hoisted `onSendMessage: (() -> Unit)?` callback.
-- A **like affordance** (the row's last action): the like icon ONLY — filled + `locationPin`-tinted when `likedByViewer = true`, outlined + `onSurfaceVariant`-muted otherwise (the existing treatment, keeping the existing filled/outlined like-icon test tags) — invoking a hoisted `onToggleLike: () -> Unit` callback. NO numeric like count is rendered: the timeline wire carries no like count — the known, deliberate divergence from the mockup's `favorite 12` action, carried over from the replaced counts-row requirement.
+- A **reply affordance** (left): the reply icon + the `replyCount` value rendered as ONE tappable unit, invoking a hoisted `onReplyShortcut: () -> Unit` callback. A count of zero SHALL show no number.
+- A **like affordance** (middle): the like icon — filled + `locationPin`-tinted when `likedByViewer = true`, outlined + `onSurfaceVariant`-muted otherwise (keeping the filled/outlined like-icon test tags) — and, to its right, the `likeCount` of the model in the same color, invoking a hoisted `onToggleLike: () -> Unit` callback. `PostCardModel.likeCount: Int? = null` is optional: `null` (not known) and zero SHALL show no number.
+- An optional **send affordance** (right — present only when the host supplies `onSendMessage`, see § "Send-message card action opens a chat with the author"): the outlined `send` glyph, `onSurfaceVariant`-muted, invoking the hoisted `onSendMessage: (() -> Unit)?` callback.
 
-Every rendered affordance SHALL be a real interactive control: click semantics with press indication (ripple), minimum 48dp touch targets (the M3 minimum — the mockup's 20dp glyph + 8dp padding is dp intent, not the touch contract), and a `contentDescription` sourced via `stringResource`. The like affordance SHALL additionally expose its toggled state to accessibility services — state-bearing semantics (toggleable/`stateDescription` or a state-dependent content description, all strings via `stringResource`) — so the liked/not-liked state is announced, not visual-only. The liked state MUST NOT be communicated by color alone — the filled-vs-outlined icon shape carries it visually and the accessible state carries it non-visually. Activating an affordance MUST NOT trigger the whole-card `onOpen`. The card stays presentation-only: every callback is hoisted; the card holds no like state machine, no chat or repository reference, and no navigation reference — the rendered like state remains driven solely by the `likedByViewer` value on the supplied model.
+**Deferred: like counts in the feeds.** The app does not read a like count from the server yet, so every host SHALL leave `likeCount` at `null`, and no feed shows a like number. The server already sends the value (`feed-like-count`, PR #757). The change that maps it into the app (issue #756) fills `likeCount` and removes this paragraph.
+
+Every rendered affordance SHALL be a real interactive control: click semantics with press indication (ripple), touch targets of at least 48 by 48 dp around a 20 dp glyph, and a `contentDescription` sourced via `stringResource`. The like affordance SHALL additionally expose its toggled state to accessibility services — state-bearing semantics (toggleable/`stateDescription` or a state-dependent content description, all strings via `stringResource`) — so the liked/not-liked state is announced, not visual-only. A shown count SHALL be part of the spoken label and be said once. The liked state MUST NOT be communicated by color alone — the filled-vs-outlined icon shape carries it visually and the accessible state carries it non-visually. Activating an affordance MUST NOT trigger the whole-card `onOpen`. The card stays presentation-only: every callback is hoisted; the card holds no like state machine, no chat or repository reference, and no navigation reference — the rendered like state remains driven solely by the `likedByViewer` value on the supplied model.
 
 #### Scenario: Action row exposes exactly two click targets and routes them to the right callbacks
 
@@ -197,11 +215,11 @@ Every rendered affordance SHALL be a real interactive control: click semantics w
 - **WHEN** the semantics tree is inspected, then the like affordance is tapped, then the reply affordance is tapped
 - **THEN** the tree contains exactly four clickable nodes (the card itself, the identity header — § "Whole-card tap opens the detail; the identity header opens the author's profile" — the like affordance, and the reply affordance) AND the like tap fires `onToggleLike` exactly once with `onOpen` NOT fired AND the reply tap fires `onReplyShortcut` exactly once with `onOpen` NOT fired
 
-#### Scenario: A supplied send action adds exactly the send affordance between reply and like
+#### Scenario: A supplied send action adds exactly the send affordance at the right edge
 
 - **GIVEN** a rendered card with a non-null recording `onSendMessage`, `onReport = null`, and recording `onOpen` / `onOpenProfile`
 - **WHEN** the semantics tree is inspected, then the send affordance is tapped
-- **THEN** the tree contains exactly five clickable nodes (the card, the identity header, the reply, send and like affordances) AND the send affordance sits horizontally between the reply and like affordances AND the tap fires `onSendMessage` exactly once with `onOpen` and `onOpenProfile` NOT fired
+- **THEN** the tree contains exactly five clickable nodes (the card, the identity header, the reply, send and like affordances) AND the order from left to right is reply, like, send AND the tap fires `onSendMessage` exactly once with `onOpen` and `onOpenProfile` NOT fired
 
 #### Scenario: A supplied report action adds exactly the kebab as a fifth click target
 
@@ -214,11 +232,20 @@ Every rendered affordance SHALL be a real interactive control: click semantics w
 - **WHEN** the card is rendered with `likedByViewer = true` and again with `false`
 - **THEN** the like affordance shows the filled/accent (`locationPin`) variant in the first render and the outlined/muted variant in the second
 
-#### Scenario: Reply affordance shows the reply count and no like count is rendered
+#### Scenario: Counts show only when there is something to count
 
-- **GIVEN** a post with `replyCount = 4`
-- **WHEN** the card is rendered
-- **THEN** the reply affordance contains the text "4" AND the action row contains no other numeric count node (no like count anywhere on the card)
+- **WHEN** the card is rendered with `replyCount = 4` and `likeCount = 12`, then with both zero, then with `likeCount = null`
+- **THEN** the first render shows "4" in the reply affordance and "12" in the like affordance AND the second shows no number AND the third shows no number in the like affordance
+
+#### Scenario: The glyphs keep equal distances
+
+- **WHEN** the card is rendered at 360 dp and at 411 dp width with a send action, with counts and without
+- **THEN** the distance from the reply glyph to the like glyph equals the distance from the like glyph to the send glyph AND the reply glyph starts at the left edge of the content text AND no glyph moves between the renders of one width
+
+#### Scenario: Every target is at least 48 dp
+
+- **WHEN** the card is rendered with all actions, without counts
+- **THEN** the reply, like, send and kebab targets are each at least 48 by 48 dp AND none of the first three overlaps another
 
 #### Scenario: Affordances carry stringResource content descriptions
 
@@ -232,7 +259,7 @@ Every rendered affordance SHALL be a real interactive control: click semantics w
 
 ### Requirement: Send-message card action opens a chat with the author
 
-The card SHALL accept an optional hoisted `onSendMessage: (() -> Unit)? = null`. When it is non-null the action row SHALL render the send affordance between reply and like (frame 1's `send` glyph: the outlined `ic_send` drawable at 20dp, `onSurfaceVariant`-tinted, ≥48dp touch target, `contentDescription` from `Res.string.chat_send`). When it is null the card SHALL render no send affordance in any form — no icon node, no disabled placeholder, no third action slot — since an unwired send control would be a dead control.
+The card SHALL accept an optional hoisted `onSendMessage: (() -> Unit)? = null`. When it is non-null the action row SHALL render the send affordance at its right edge, after like (frame 1's `send` glyph: the outlined `ic_send` drawable at 20dp, `onSurfaceVariant`-tinted, ≥48dp touch target, `contentDescription` from `Res.string.chat_send`). When it is null the card SHALL render no send affordance in any form — no icon node, no disabled placeholder, no third action slot — since an unwired send control would be a dead control.
 
 The callback is parameterless at the card boundary: the card carries no author UUID, and the host binds the recipient and the post by closure. Hosts supply the action only for posts the viewer did not author (`mobile-chat-embedded-posts` § "A post card's send action opens the author's chat with the post pending"), so an own-post card shows reply and like only.
 
@@ -250,13 +277,13 @@ This fulfils the deferral previously recorded here and tracked by GitHub issue [
 
 ### Requirement: The card shows the Premium badge next to a Premium author's name
 
-`PostCardModel` SHALL carry `authorIsPremium: Boolean = false`. When it is `true`, the identity header SHALL render the shared `PremiumBadgeIcon` (the `ic_premium_star` glyph in the `primary` tint, `contentDescription` from `profile_premium_badge_icon_description`, "Akun Premium") directly after the display name, 4 dp apart and vertically centred on it. When it is `false` the card SHALL render no badge and look as it did before.
+`PostCardModel` SHALL carry `authorIsPremium: Boolean = false`. When it is `true`, the identity header SHALL render the shared `PremiumBadgeIcon` (the `ic_premium_star` glyph in the `primary` tint, `contentDescription` from `profile_premium_badge_icon_description`, "Akun Premium") directly after the display name, 4 dp apart and vertically centred on it. When it is `false` the card SHALL render no badge.
 
 The badge SHALL be drawn by the shared `PostIdentityText`, so the post card and the search result card cannot differ. The chat shared-post card uses the same component and SHALL NOT show the badge: its snapshot has no live subscription state.
 
-A long name SHALL give way to the badge, not the reverse: the display name stays on one line, takes only the width that is left, and ends in an ellipsis. This SHALL hold at large font sizes. The name's colour SHALL stay `onSurface`; the tinted name in mockup frames 1 and 7 belongs to the tenure tiers, which are not shipped.
+A long name SHALL give way to the badge and to the age, not the reverse: the display name stays on one line, takes only the width that is left, and ends in an ellipsis. This SHALL hold at large font sizes. The name's colour SHALL stay `onSurface`; the tinted name in mockup frames 1 and 7 belongs to the tenure tiers, which are not shipped.
 
-The badge SHALL NOT be a tap target of its own. Inside the tappable identity header it is read by a screen reader as part of the author: the name, then "Akun Premium", then the handle and the age.
+The badge SHALL NOT be a tap target of its own. Inside the tappable identity header it is read by a screen reader as part of the author: the name, then "Akun Premium", then the handle (also when there is no room to draw it), and the age.
 
 On iOS, VoiceOver gets at most the first five text parts of one tappable element; Compose drops the rest. TalkBack has no such limit. The avatar's initials and the `·` separators are decorative, so on the post card and the search result card they SHALL be left out of the accessibility tree. Without this the badge would push the age off a Premium author's card and the text off a search result, and the location row's separator would push out the "Diedit" label. No text of the card SHALL come after the fifth part of its tappable element. The same holds for the chat shared-post card: there the name, the handle and the age SHALL be one spoken part.
 

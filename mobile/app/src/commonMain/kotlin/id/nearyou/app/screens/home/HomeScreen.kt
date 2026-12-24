@@ -9,6 +9,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -204,7 +205,7 @@ fun HomeScreen(
 }
 
 /**
- * Icon-only composer FAB (design D10 / mobile-post-creation): the `+` glyph, NO visible text label
+ * Icon-only composer FAB (design D10 / mobile-post-creation), a circle in the brand color: the `+` glyph, NO visible text label
  * (a FloatingActionButton, not an ExtendedFloatingActionButton), `contentDescription = cta_post`. The host
  * places it in its inset-free body's bottom-end overlay (NOT a nested Scaffold). Shared with the guest home.
  */
@@ -213,7 +214,14 @@ internal fun ComposerFab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    FloatingActionButton(onClick = onClick, modifier = modifier) {
+    FloatingActionButton(
+        onClick = onClick,
+        modifier = modifier,
+        // 28 dp corners on a button of 56 dp: a circle.
+        shape = MaterialTheme.shapes.extraLarge,
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+    ) {
         Icon(
             painter = painterResource(Res.drawable.ic_action_compose),
             contentDescription = stringResource(Res.string.cta_post),

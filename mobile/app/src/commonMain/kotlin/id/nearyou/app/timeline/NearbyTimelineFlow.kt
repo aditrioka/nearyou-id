@@ -51,8 +51,8 @@ sealed interface NearbyFetchResult {
 
 /**
  * Every Nearby fetch maps to EXACTLY one member, keyed on having a position at all, then on the HTTP
- * **status** / transport-failure type — NOT on a parsed `error.code` — with no generic "load failed"
- * fallthrough (design D6).
+ * **status** / transport-failure type, with no generic "load failed" fallthrough (design D6). Only [OutsideRegion]
+ * needs a parsed `error.code`.
  *
  * The rate-limit hard cap is ALSO a `200` (empty `posts` + `upsell.hard`), so it is carried inside
  * [Loaded] (not a distinct member); the screen derives the hard/soft presentation from the parsed
@@ -84,10 +84,14 @@ sealed interface NearbyTimelineOutcome {
      *  to [NetworkError]: the connection was never tried. */
     data object PositionUnavailable : NearbyTimelineOutcome
 
+    /** HTTP 400 `location_out_of_bounds`: the position is outside Indonesia. A retry from the same place cannot help, so
+     *  the screen offers Global instead. */
+    data object OutsideRegion : NearbyTimelineOutcome
+
     /** HTTP 5xx, transport/IO failure, or any unenumerated non-2xx status — retryable (connectivity copy). */
     data object NetworkError : NearbyTimelineOutcome
 
-    /** HTTP 400 (`invalid_request` / `*_out_of_bounds` / `invalid_cursor`) — retryable, logged. */
+    /** Any other HTTP 400 (`invalid_request` / `radius_out_of_bounds` / `invalid_cursor`) — retryable, logged. */
     data object Error : NearbyTimelineOutcome
 
     /** Terminal HTTP 401 (survived the `Auth` refresh) — session expired. The screen renders a neutral

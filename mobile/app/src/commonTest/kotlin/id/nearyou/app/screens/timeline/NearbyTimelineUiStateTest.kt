@@ -97,6 +97,14 @@ class NearbyTimelineUiStateTest {
     }
 
     @Test
+    fun `OutsideRegion maps to its own state not to Error`() {
+        assertEquals(
+            NearbyTimelineUiState.OutsideRegion,
+            nearbyTimelineUiState(NearbyTimelineOutcome.OutsideRegion, isInitialLoad = false),
+        )
+    }
+
+    @Test
     fun `the older-position mark reaches Content SoftLimit and Empty and is off by default`() {
         val content = NearbyTimelineOutcome.Loaded(onePost, null, null)
         val soft = content.copy(upsell = UpsellDto(soft = true))

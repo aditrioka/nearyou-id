@@ -1,13 +1,11 @@
 package id.nearyou.app.screens.timeline
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -19,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -46,7 +43,7 @@ import id.nearyou.app.ui.components.HardLimitState
 import id.nearyou.app.ui.components.ListCenteredMessageState
 import id.nearyou.app.ui.components.ListErrorState
 import id.nearyou.app.ui.components.ListLoadingState
-import id.nearyou.app.ui.components.ListScrollableState
+import id.nearyou.app.ui.components.ListStateButton
 import id.nearyou.app.ui.components.PostCardModel
 import id.nearyou.app.ui.components.PostFeedList
 import id.nearyou.app.ui.components.RadiusPremiumUpsellDialog
@@ -59,9 +56,13 @@ import id.nearyou.app.ui.timeline.TimelineReportMessage
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_retry
 import id.nearyou.resources.generated.resources.cta_see_global
+import id.nearyou.resources.generated.resources.ic_globe
+import id.nearyou.resources.generated.resources.ic_location_off
+import id.nearyou.resources.generated.resources.ic_post_location
 import id.nearyou.resources.generated.resources.location_open_settings
 import id.nearyou.resources.generated.resources.nearby_last_position_notice
 import id.nearyou.resources.generated.resources.nearby_location_denied
+import id.nearyou.resources.generated.resources.nearby_outside_region
 import id.nearyou.resources.generated.resources.position_unavailable
 import id.nearyou.resources.generated.resources.post_detail_likes_cap_upsell
 import id.nearyou.resources.generated.resources.timeline_empty_nearby
@@ -77,6 +78,9 @@ import org.koin.compose.koinInject
  *  with this tag so the pull-to-refresh gesture is recognized from each (mobile-design-system §
  *  "Canonical list loading and refresh pattern"). */
 const val NEARBY_TIMELINE_LIST_TAG: String = "nearbyTimelineList"
+
+/** Test tag on the state without the location permission, where there is no list to refresh. */
+const val NEARBY_LOCATION_DENIED_TAG: String = "nearbyLocationDenied"
 
 /** Test tag on each post card — lets the screen test target the open-detail tap. */
 const val NEARBY_POST_CARD_TAG: String = "nearbyPostCard"
@@ -410,26 +414,18 @@ private fun LocationGateSpinner() {
  */
 @Composable
 private fun LocationDeniedState(onOpenSettings: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    ListCenteredMessageState(
+        message = stringResource(Res.string.nearby_location_denied),
+        testTag = NEARBY_LOCATION_DENIED_TAG,
+        icon = Res.drawable.ic_location_off,
     ) {
-        Text(
-            text = stringResource(Res.string.nearby_location_denied),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Button(onClick = onOpenSettings, modifier = Modifier.padding(top = 16.dp)) {
-            Text(text = stringResource(Res.string.location_open_settings))
-        }
+        ListStateButton(text = stringResource(Res.string.location_open_settings), onClick = onOpenSettings)
     }
 }
 
 /**
  * Inset-free stateless render of the Nearby surface: a `PullToRefreshBox` filling the space under the
- * shell's padding (NO `Scaffold`, NO `TopAppBar`). It shows one of the seven states; every non-`Content`
+ * shell's padding (NO `Scaffold`, NO `TopAppBar`). It shows one of the states of [NearbyTimelineUiState]; every non-`Content`
  * state is rendered inside a scrollable tagged [NEARBY_TIMELINE_LIST_TAG], so the pull-to-refresh
  * gesture is recognized from each of them too (mobile-design-system § "Canonical list loading and
  * refresh pattern"). [isRefreshing] drives only the pull-to-refresh indicator (the refresh-of-content
@@ -493,17 +489,29 @@ private fun NearbyTimelineContent(
                     showSkeleton = true,
                 )
             is NearbyTimelineUiState.Empty ->
-                MessageWithActionState(
+                ListCenteredMessageState(
                     message = stringResource(Res.string.timeline_empty_nearby),
-                    actionLabel = stringResource(Res.string.cta_see_global),
-                    onAction = onSeeGlobal,
-                )
+                    testTag = NEARBY_TIMELINE_LIST_TAG,
+                    icon = Res.drawable.ic_post_location,
+                ) {
+                    ListStateButton(text = stringResource(Res.string.cta_see_global), onClick = onSeeGlobal)
+                }
             NearbyTimelineUiState.PositionUnavailable ->
-                MessageWithActionState(
+                ListCenteredMessageState(
                     message = stringResource(Res.string.position_unavailable),
-                    actionLabel = stringResource(Res.string.cta_retry),
-                    onAction = onRetry,
-                )
+                    testTag = NEARBY_TIMELINE_LIST_TAG,
+                    icon = Res.drawable.ic_location_off,
+                ) {
+                    ListStateButton(text = stringResource(Res.string.cta_retry), onClick = onRetry)
+                }
+            NearbyTimelineUiState.OutsideRegion ->
+                ListCenteredMessageState(
+                    message = stringResource(Res.string.nearby_outside_region),
+                    testTag = NEARBY_TIMELINE_LIST_TAG,
+                    icon = Res.drawable.ic_globe,
+                ) {
+                    ListStateButton(text = stringResource(Res.string.cta_see_global), onClick = onSeeGlobal)
+                }
             // The Free read cap (Free-only, so never a Premium reader): copy + "Aktifkan Premium" → TIMELINE_CAP.
             NearbyTimelineUiState.HardLimit ->
                 HardLimitState(onActivatePremium = onReadCapUpsell, onRetry = onRetry, testTag = NEARBY_TIMELINE_LIST_TAG)
@@ -569,35 +577,6 @@ private fun NearbyTimelineContent(
             onDeleteMessageShown = onDeleteMessageShown,
             deleteDialogTestTag = NEARBY_DELETE_DIALOG_TAG,
         )
-    }
-}
-
-/**
- * A centered message plus one button: the sparse-area empty state ("lihat Global" → the tab host selects the
- * Global tab) and the missing-position state ("Coba lagi"). Rendered inside a scrollable so pull-to-refresh
- * works from both (`mobile-nearby-timeline` § "Pull-to-refresh works from the empty / error state").
- */
-@Composable
-private fun MessageWithActionState(
-    message: String,
-    actionLabel: String,
-    onAction: () -> Unit,
-) {
-    ListScrollableState(testTag = NEARBY_TIMELINE_LIST_TAG) {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Button(onClick = onAction, modifier = Modifier.padding(top = 16.dp)) {
-                Text(text = actionLabel)
-            }
-        }
     }
 }
 
