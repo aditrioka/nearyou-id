@@ -37,6 +37,6 @@ Order within a section: the test first, seen failing, then the code. "Screen tes
 
 ## 7. Verification
 
-- [ ] 7.1 Android emulator on a local backend with made-up users: before and after, light and dark, text at 100% and 200%, loading, empty, failed and outside Indonesia; the density targets of the mockup (first post at 144 dp, four whole posts); the other screens that use the shared pieces; the opening motion recorded from the second opening on.
-- [ ] 7.2 iPhone simulator, once for both changes: bottom bar above the home indicator, bars that hide and return, the radius sheet, opening and going back.
-- [ ] 7.3 One general review pass; `openspec validate --strict`; Purpose texts of the changed specs; archive with the TBD-Purpose grep empty.
+- [x] 7.1 Android emulator on a local backend with made-up users: before and after, light and dark, text at 100% and 200%, loading, empty, failed and outside Indonesia; the density targets of the mockup (first post at 144 dp, four whole posts); the other screens that use the shared pieces; the opening motion recorded from the second opening on.
+- [x] 7.2 iPhone simulator, once for both changes: bottom bar above the home indicator, bars that hide and return, the radius sheet, opening and going back.
+- [x] 7.3 One general review pass; `openspec validate --strict`; Purpose texts of the changed specs; archive with the TBD-Purpose grep empty.

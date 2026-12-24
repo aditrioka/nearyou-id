@@ -1,7 +1,7 @@
 # mobile-ads Specification
 
 ## Purpose
-The `:mobile:app` + `:infra:admob` ad-serving surface — the Free-tier monetization pillar's first vertical slice. It defines the vendor-SDK-fenced `AdProvider` seam (Google Mobile Ads + UMP fenced in `:infra:admob` per invariant #16, with Android Gradle + iOS cocoapods-cinterop actuals at full parity), the UMP consent gate that runs before any ad load, the stored `ads_personalization` → personalized/non-personalized request mapping (`npa` fallback), the timeline native-ad placement interleaved every `timeline_frequency` posts into Nearby/Following/Global via the canonical `PostFeedList<T>` seam (the "Bersponsor" card reusing PostCard geometry), premium suppression, and data minimization (no precise location on any ad request) — all gated by the server `ads-config` read and failing safe to no ads, never error chrome. It also owns the explicit deferral guards: chat thread never shows ads (permanent), and interstitials (#442), profile-banner/chat-list placements (#443), and AppLovin MAX mediation (#444) are out of this slice.
+The `:mobile:app` + `:infra:admob` ad-serving surface — the Free-tier monetization pillar's first vertical slice. It defines the vendor-SDK-fenced `AdProvider` seam (Google Mobile Ads + UMP fenced in `:infra:admob` per invariant #16, with Android Gradle + iOS cocoapods-cinterop actuals at full parity), the UMP consent gate that runs before any ad load, the stored `ads_personalization` → personalized/non-personalized request mapping (`npa` fallback), the timeline native-ad placement interleaved every `timeline_frequency` posts into Nearby/Following/Global via the canonical `PostFeedList<T>` seam (the "Bersponsor" ad, which looks like a post row), premium suppression, and data minimization (no precise location on any ad request) — all gated by the server `ads-config` read and failing safe to no ads, never error chrome. It also owns the explicit deferral guards: chat thread never shows ads (permanent), and interstitials (#442), profile-banner/chat-list placements (#443), and AppLovin MAX mediation (#444) are out of this slice.
 ## Requirements
 ### Requirement: Vendor-SDK-fenced `:infra:admob` ad-provider seam
 
@@ -47,7 +47,7 @@ The client SHALL honor the user's stored `users.analytics_consent.ads_personaliz
 
 ### Requirement: Timeline native-ad placement every N posts
 
-When ads are enabled for the viewer, native ads SHALL be interleaved into the Nearby, Following, and Global feeds once every `timeline_frequency` posts (the `ads-config` value, 5–7 per docs/01 § Placement), rendered through the canonical `PostFeedList<T>` / `ui/components` list seam (docs/11 §2.1) as a sealed feed item with a stable `key` + `contentType` (docs/11 §2.4). The native-ad card SHALL carry a localized sponsored label from `:shared:resources` (no hardcoded UI string). Post-fetch behavior of the feeds SHALL be unchanged.
+When ads are enabled for the viewer, native ads SHALL be interleaved into the Nearby, Following, and Global feeds once every `timeline_frequency` posts (the `ads-config` value, 5–7 per docs/01 § Placement), rendered through the canonical `PostFeedList<T>` / `ui/components` list seam (docs/11 §2.1) as a sealed feed item with a stable `key` + `contentType` (docs/11 §2.4). The native ad SHALL look like a post row (`mobile-post-card`): no outline, the same paddings, column, line below and background. In place of the avatar it shows the ad's icon as a 40 dp rounded square (nothing when the ad has none), then the headline in bold and, on the same line, a localized sponsored label from `:shared:resources` in `primary` (no hardcoded UI string), the text and the call to action as an outlined pill. A long headline SHALL give way to the label. A screen reader SHALL reach the ad's texts and its call to action. Post-fetch behavior of the feeds SHALL be unchanged.
 
 #### Scenario: Ad slot appears every `timeline_frequency` posts
 
@@ -63,6 +63,16 @@ When ads are enabled for the viewer, native ads SHALL be interleaved into the Ne
 
 - **WHEN** ad slots are interleaved into a feed
 - **THEN** the post list contents and ordering from the timeline endpoint are unchanged — ads are an overlay
+
+#### Scenario: A long headline keeps the label
+
+- **WHEN** a native ad with a headline longer than the line is rendered
+- **THEN** the "Bersponsor" label is shown in full
+
+#### Scenario: A screen reader reads the ad
+
+- **WHEN** a screen reader moves through a feed with a native ad
+- **THEN** it reads the headline, the "Bersponsor" label, the text and the call to action, the last one as a button
 
 ### Requirement: Premium viewers see zero ads
 
