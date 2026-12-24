@@ -29,7 +29,7 @@
                 <td><span class="st neut">{{ row.actionType }}</span></td>
                 <td>{{ row.target }}</td>
                 <td>{{ row.reason }}</td>
-                <td><code class="code">{{ row.ip }}</code></td>
+                <td class="ip"><code class="code">{{ row.ip }}</code></td>
                 <td class="ua">{{ row.userAgent }}</td>
                 <td>
                     <details>

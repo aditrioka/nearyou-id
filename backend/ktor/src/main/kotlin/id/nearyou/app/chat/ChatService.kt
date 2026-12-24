@@ -130,7 +130,7 @@ class ChatService(
                 userId,
             )
         }
-        val cap = resolveDailyCap(userId)
+        val cap = withContext(dbDispatcher) { resolveDailyCap(userId) }
         val outcome =
             withContext(dbDispatcher) {
                 rateLimiter.tryAcquire(

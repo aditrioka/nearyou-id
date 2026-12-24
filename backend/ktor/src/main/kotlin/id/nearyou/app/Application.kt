@@ -77,6 +77,7 @@ import id.nearyou.app.common.installCallLogging
 import id.nearyou.app.common.installRequestBodyLimit
 import id.nearyou.app.common.installResponseCompression
 import id.nearyou.app.config.EnvVarSecretResolver
+import id.nearyou.app.config.OffSwitchMemory
 import id.nearyou.app.config.RemoteConfig
 import id.nearyou.app.config.RemoteConfigClientAdapter
 import id.nearyou.app.config.SecretResolver
@@ -647,7 +648,7 @@ fun Application.module() {
                             )
                         }
                 try {
-                    firebaseRemoteConfigClient(rcSecret)
+                    firebaseRemoteConfigClient(rcSecret) { OffSwitchMemory(it, redisStringCache) }
                 } catch (e: RemoteConfigInitException) {
                     org.slf4j.LoggerFactory.getLogger("id.nearyou.app.Application").error(
                         "event=remote_config_init_failed reason=parse_or_credential_error slot={} env={} message={}",
@@ -901,7 +902,7 @@ fun Application.module() {
     val remoteConfig: RemoteConfig =
         when (ktorEnv) {
             "test" -> StubRemoteConfig()
-            else -> RemoteConfigClientAdapter(remoteConfigClient)
+            else -> RemoteConfigClientAdapter(remoteConfigClient, redisStringCache)
         }
     // Post + social-graph services — constructed here (not at their repo
     // declarations above) because their mutation limiters (docs/05; 2026-06-10
@@ -1172,8 +1173,9 @@ fun Application.module() {
     // no DB pool, no migration — it is a flag read.
     val adsConfigService =
         AdsConfigService(
-            adsEnabledGate = AdsEnabledFlagGate(redisStringCache, remoteConfig),
+            adsEnabledGate = AdsEnabledFlagGate(redisStringCache, remoteConfig, dbDispatcher = dbDispatchers.db),
             remoteConfig = remoteConfig,
+            dbDispatcher = dbDispatchers.db,
         )
     val fcmTokenRepository = FcmTokenRepository(dataSource, dbDispatchers.db)
     val consentRepository = ConsentRepository(dataSource, dbDispatchers.db)

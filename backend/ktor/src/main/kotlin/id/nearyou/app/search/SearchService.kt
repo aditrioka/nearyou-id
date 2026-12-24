@@ -103,7 +103,7 @@ class SearchService(
         //    canonical default at docs/05-Implementation.md:1413. Defense in
         //    depth: catch any rogue throwable (the RemoteConfig contract says
         //    impls catch + return null, but a misbehaving binding could throw).
-        if (!searchEnabled(viewerId)) {
+        if (!withContext(dbDispatcher) { searchEnabled(viewerId) }) {
             return Result.KillSwitchActive
         }
 
@@ -177,7 +177,7 @@ class SearchService(
         query: String,
     ): SuggestResult {
         val prefix = normalizeUsernamePrefix(query) ?: return SuggestResult.InvalidQuery
-        if (!searchEnabled(viewerId)) return SuggestResult.KillSwitchActive
+        if (!withContext(dbDispatcher) { searchEnabled(viewerId) }) return SuggestResult.KillSwitchActive
         if (viewerSubscriptionStatus !in PREMIUM_STATES) return SuggestResult.PremiumRequired
         val outcome = withContext(dbDispatcher) { suggestRateLimiter.tryAcquire(viewerId) }
         if (outcome is SearchRateLimiter.Outcome.RateLimited) {

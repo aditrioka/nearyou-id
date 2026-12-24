@@ -573,7 +573,7 @@ CREATE INDEX reports_target_idx ON reports(target_type, target_id);
 CREATE INDEX reports_reporter_idx ON reports(reporter_id, created_at DESC);
 ```
 
-- `reporter_id` ON DELETE CASCADE (column is NOT NULL); on user hard-delete, submitted reports cascade — consistent with the Data Export scope matrix + Privacy retention policy (`06-Security-Privacy.md`).
+- `reporter_id` ON DELETE CASCADE (column is NOT NULL); the hard-delete worker keeps the `users` row as a tombstone, so the cascade does not fire and submitted reports stay, without a name (`account-hard-delete-worker` spec).
 - `reviewed_by` ON DELETE SET NULL so admin churn doesn't erase moderation history.
 
 **Auto-hide trigger**: when 3 distinct reporters (accounts >7 days old) report the same `(target_type, target_id)`, the server sets `posts.is_auto_hidden = TRUE` (or `post_replies.is_auto_hidden`) and inserts a `moderation_queue` row. The unique `(reporter_id, target_type, target_id)` prevents the same user inflating the count via repeat reports.
@@ -1515,7 +1515,7 @@ Token / app_version length CHECKs are defense-in-depth against a malformed clien
 
 ## Feature Flags (Firebase Remote Config)
 
-Server-side fetch via Firebase Admin SDK, cached with TTL 5 minutes in Redis.
+Server-side fetch via Firebase Admin SDK, cached in Redis: 30 seconds for the flags read through `RemoteConfig` (`RemoteConfigClientAdapter`), 5 minutes for the moderation lists, the threshold and the Layer 3 settings. Google allows 60 template reads per minute per project, so no request path reads it uncached. While Google gives no answer, a flag last read as `false` stays off; every other flag uses the default below.
 
 **Shipped** (Kotlin reference exists in a `*Service.kt`):
 
@@ -1528,7 +1528,7 @@ Server-side fetch via Firebase Admin SDK, cached with TTL 5 minutes in Redis.
 **Reserved / DESIGN** (referenced in specs; consumer not yet shipped):
 
 - `image_upload_enabled` (boolean, default FALSE): gate for Month 6 image-upload launch. Read server-side via a Redis-cached flag read with a **30s** per-flag short-TTL override (docs/11 §3.3), fail-closed to FALSE (`premium-image-upload-pipeline`).
-- `premium_image_upload_cap_override` (integer, default 50): daily image-upload cap override (the `premium_like_cap_override` precedent), read uncached; registered in `FeatureFlagCatalog` as an `IntRange`.
+- `premium_image_upload_cap_override` (integer, default 50): daily image-upload cap override (the `premium_like_cap_override` precedent); registered in `FeatureFlagCatalog` as an `IntRange`.
 - `attestation_mode` (enum `enforce` | `warn` | `off`, default `enforce`) + `attestation_bypass_google_ids_sha256` (list): QA bypass
 - `force_update_min_version` (string): force-upgrade floor for the mobile app
 - `perspective_api_enabled` (boolean, default TRUE): kill switch for Layer 3 toxicity classifier. Flag name retains historical "perspective" branding from the original spec; the underlying vendor is now OpenAI Moderation (`omni-moderation-latest`) after Perspective announced sunset end-of-2026.
@@ -1583,7 +1583,7 @@ MRR/ARR queries MUST filter `WHERE source = 'paid' AND event_type IN ('initial_p
 
 ## Cache & Rate Limit (Upstash Redis)
 
-Rate-limit counter: `INCR` + `EXPIRE`. Hot data cache: user profile (not built yet — profile reads are uncached; adding it carries the privacy-flip bust invariant in § Privacy Flip Worker), conversation metadata, `token_version`, timeline session counter. TTLs: attestation 1h, geocode 30d, Remote Config 5 min. Streams (post-swap): chat persistence + fan-out. Key format standard (cluster co-location):
+Rate-limit counter: `INCR` + `EXPIRE`. Hot data cache: user profile (not built yet — profile reads are uncached; adding it carries the privacy-flip bust invariant in § Privacy Flip Worker), conversation metadata, `token_version`, timeline session counter. TTLs: attestation 1h, geocode 30d, Remote Config 30 s for flags and 5 min for the moderation lists, the threshold and Layer 3. Streams (post-swap): chat persistence + fan-out. Key format standard (cluster co-location):
 
 ```
 rate:{user:<user_id>}:<action>
@@ -1596,7 +1596,8 @@ rate:area:{geohash:<geohash5>}
 {scope:rate_guest_issue_sustained}:{ip:<hashed-ip>}
 {scope:rate_guest_issue_global}:{global:1}
 stream:conv:{conv:<conversation_id>}
-remote_config:{flag:<flag_name>}
+{scope:remote_config}:{flag:<flag_name>}
+{scope:remote_config}:{last:<flag_name>}            (30 d, `false` while the flag was last read as off)
 geocode:{geocell:<lat2dp>_<lng2dp>}
 ```
 

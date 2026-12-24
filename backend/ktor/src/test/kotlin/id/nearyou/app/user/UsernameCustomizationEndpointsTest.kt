@@ -7,6 +7,7 @@ import id.nearyou.app.auth.jwt.JwtIssuer
 import id.nearyou.app.auth.jwt.RsaKeyLoader
 import id.nearyou.app.auth.jwt.TestKeys
 import id.nearyou.app.config.RemoteConfig
+import id.nearyou.app.config.remoteConfigOffThenUnreachable
 import id.nearyou.app.core.domain.ratelimit.InMemoryRateLimiter
 import id.nearyou.app.core.domain.ratelimit.RateLimiter
 import id.nearyou.app.infra.repo.JdbcModerationQueueRepository
@@ -198,6 +199,7 @@ class UsernameCustomizationEndpointsTest : StringSpec({
 
     suspend fun withApp(
         flagEnabled: Boolean? = null,
+        remoteConfigOverride: RemoteConfig? = null,
         rateLimiter: RateLimiter = InMemoryRateLimiter(),
         profanity: List<String> = emptyList(),
         uuIte: List<String> = emptyList(),
@@ -220,7 +222,7 @@ class UsernameCustomizationEndpointsTest : StringSpec({
                 flagOverrides = JdbcUsernameFlagOverrideRepository(),
                 textModerator = TextModerator(FixedListLoader(profanity, uuIte)),
                 notificationEmitter = DbNotificationEmitter(JdbcNotificationRepository(dataSource)),
-                remoteConfig = remoteConfig,
+                remoteConfig = remoteConfigOverride ?: remoteConfig,
                 rateLimiter = limiter,
             )
         testApplication {
@@ -290,6 +292,18 @@ class UsernameCustomizationEndpointsTest : StringSpec({
         val (id, tok, _) = seedUser()
         try {
             withApp(flagEnabled = false) { _ ->
+                patchUsername(tok, "freshhandle").status shouldBe HttpStatusCode.ServiceUnavailable
+                checkUsername(tok, "freshhandle").status shouldBe HttpStatusCode.ServiceUnavailable
+            }
+        } finally {
+            cleanup(id)
+        }
+    }
+
+    "6.7b a switched-off capability stays 503 while Remote Config gives no answer (PATCH + GET)" {
+        val (id, tok, _) = seedUser()
+        try {
+            withApp(remoteConfigOverride = remoteConfigOffThenUnreachable(UsernameChangeService.FEATURE_FLAG_KEY)) { _ ->
                 patchUsername(tok, "freshhandle").status shouldBe HttpStatusCode.ServiceUnavailable
                 checkUsername(tok, "freshhandle").status shouldBe HttpStatusCode.ServiceUnavailable
             }

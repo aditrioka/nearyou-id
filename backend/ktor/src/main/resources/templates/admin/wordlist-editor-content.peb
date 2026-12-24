@@ -8,10 +8,15 @@
 <div id="wl-content">
 {% include "outcome-message.peb" %}
 
-{% if not writeAvailable %}
+{% if readFailed %}
+    <div class="banner warn">{{ icon("warning") }}
+        <span>Remote Config could not be read, so the current list is unknown and editing is off.
+        Reload to try again; the server log has the reason (<code>remote_config_get</code>).</span>
+    </div>
+{% elseif not writeAvailable %}
     <div class="banner warn">{{ icon("warning") }}
         <span>Writes unavailable — the Remote Config write role is not configured on this admin service.
-        Showing the current list read-only; ask the operator to grant the Remote Config write role.</span>
+        The current list is not shown; ask the operator to grant the Remote Config write role.</span>
     </div>
 {% endif %}
 
@@ -77,7 +82,7 @@
                 hx-confirm="Publish {{ listParam }}? This republishes the list to Remote Config and is audit-logged.">Publish changes</button>
     </div>
 </form>
-{% else %}
+{% elseif not readFailed %}
 <div class="banner warn">{{ icon("warning") }}
     <span>Read-only — wordlist edits require the owner/admin role{% if not writeAvailable %} and the Remote Config write credential{% endif %}.</span>
 </div>
