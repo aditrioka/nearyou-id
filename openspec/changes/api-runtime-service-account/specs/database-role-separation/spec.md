@@ -29,7 +29,12 @@ No service account whose key the service holds SHALL be able to act as another s
 #### Scenario: The end state is checked on staging
 - **GIVEN** the rollout steps in docs/07 have run
 - **WHEN** the operator runs `provision-api-sa-staging.sh check`
-- **THEN** it SHALL exit with status 0: the runtime account has no project role and reads exactly the bound slots, the service runs as it, the compute account reads no slot, and the Firebase Admin account cannot act as other accounts
+- **THEN** it SHALL exit with status 0: the runtime account has no project role and reads exactly the bound slots, the service runs as it, and the compute account reads no slot
+
+#### Scenario: An unexpected grant fails the check
+- **GIVEN** the end state, plus one of: a reader of `staging-db-password` other than the migrate account; a project role of the Firebase Admin account beyond its three Firebase roles; a project role of the default compute account beyond `roles/editor`; a group, domain or public member on the project or a slot; a binding on a service account itself
+- **WHEN** the operator runs `provision-api-sa-staging.sh check`
+- **THEN** it SHALL name the unexpected grant and exit non-zero
 
 #### Scenario: Revoking too early is refused
 - **GIVEN** a revision with traffic that runs as the default compute account

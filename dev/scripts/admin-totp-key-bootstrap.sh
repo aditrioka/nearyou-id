@@ -37,7 +37,7 @@ set -euo pipefail
 
 PROJECT="${PROJECT_OVERRIDE:-nearyou-staging}"
 # Default staging Cloud Run runtime SA (provision-api-sa-staging.sh, #710).
-RUNTIME_SA="${RUNTIME_SA_OVERRIDE:-nearyou-api-staging@nearyou-staging.iam.gserviceaccount.com}"
+RUNTIME_SA="${RUNTIME_SA_OVERRIDE:-nearyou-api-staging@${PROJECT}.iam.gserviceaccount.com}"
 
 # Both admin 256-bit key slots are provisioned identically (random 32 bytes,
 # no-rotate-on-re-run, grant runtime SA). SLOT_OVERRIDE provisions just one

@@ -6,6 +6,7 @@ import ch.qos.logback.core.read.ListAppender
 import id.nearyou.app.config.EnvVarSecretResolver
 import id.nearyou.app.infra.db.DbConfig
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -181,6 +182,15 @@ class MainDataSourceConfigTest : StringSpec({
         script.waitFor() shouldBe 0
         printed shouldBe bound.sorted()
         printed.contains("staging-db-password") shouldBe false
+    }
+
+    // Same section § "An unexpected grant fails the check" and "Revoking too early is refused".
+    "the API SA script checks, grants, revokes and restores as specified, against a stub gcloud" {
+        val script =
+            ProcessBuilder("bash", "../../dev/scripts/test-provision-api-sa-staging.sh")
+                .redirectErrorStream(true).start()
+        val output = script.inputStream.bufferedReader().readText()
+        withClue(output) { script.waitFor() shouldBe 0 }
     }
 
     "only the API SA script names the default compute SA" {

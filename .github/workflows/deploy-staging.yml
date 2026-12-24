@@ -198,7 +198,8 @@ jobs:
       #   CLOUDFLARE_IMAGES_API_TOKEN=staging-cloudflare-images-api-token:latest
       #   CLOUDFLARE_IMAGES_ACCOUNT_ID=staging-cloudflare-images-account-id:latest
       #   CLOUDFLARE_IMAGES_ACCOUNT_HASH=staging-cloudflare-images-account-hash:latest
-      #   GCP_VISION_SA=staging-gcp-vision-sa:latest
+      #   GCP_VISION_SA=staging-gcp-vision-sa:latest (its SA must hold no role that acts as
+      #     another SA; add it to `check` in provision-api-sa-staging.sh, #710)
       # CLOUDFLARE_ORIGIN_SECRET (live below, #530) must match the X-Origin-Verify value our
       # Cloudflare Transform Rule injects; the slot existed before this mapping merged (docs/07
       # § Secret Management Runbook → Cloudflare origin secret). Deleting the slot fails deploys.

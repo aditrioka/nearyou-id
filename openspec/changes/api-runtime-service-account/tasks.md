@@ -8,7 +8,7 @@
 - [x] 2.2 Add `dev/scripts/provision-api-sa-staging.sh`.
 - [x] 2.3 Point `provision-main-app-staging.sh`, `provision-admin-app-staging.sh` and `admin-totp-key-bootstrap.sh` at the new account.
 - [x] 2.4 Pin tests in `MainDataSourceConfigTest`: the service's account, `slots` equals the workflow's slots, no other script names the compute account.
-- [x] 2.5 Run every script mode against a stub `gcloud` (refusal, revoke, restore, end state), and `slots` + `check` against staging (read-only).
+- [x] 2.5 Add `dev/scripts/test-provision-api-sa-staging.sh`: every script mode against a stub `gcloud` (end state, each unexpected grant, refused and clean revoke, restore, grant twice), run by `MainDataSourceConfigTest`. Run `slots` and `check` against staging, read-only.
 
 ## 3. Docs
 

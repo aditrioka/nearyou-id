@@ -30,6 +30,7 @@ REGION="asia-southeast1"
 SERVICE="nearyou-backend-staging"
 API_SA="nearyou-api-staging@${PROJECT}.iam.gserviceaccount.com"
 COMPUTE_SA="27815942904-compute@developer.gserviceaccount.com"
+MIGRATE_SA="nearyou-migrate-staging@${PROJECT}.iam.gserviceaccount.com"
 # The service holds this account's key (staging-firebase-admin-sa).
 FIREBASE_SA="firebase-adminsdk-fbsvc@${PROJECT}.iam.gserviceaccount.com"
 WORKFLOW="$(cd "$(dirname "$0")/../.." && pwd)/.github/workflows/deploy-staging.yml"
@@ -51,9 +52,22 @@ readers() {
 
 slots_read_by() { awk -v m="serviceAccount:$1" '$2 == m { print $1 }' | sort -u; }
 
-project_roles() {
+# "<role> <member>" for every binding on the project.
+project_bindings() {
     gcloud projects get-iam-policy "$PROJECT" --flatten='bindings[].members[]' \
-        --filter="bindings.members=serviceAccount:$1" --format='value(bindings.role)'
+        --format='value(bindings.role,bindings.members)'
+}
+
+roles_of() { awk -v m="serviceAccount:$1" '$2 == m { print $1 }' | sort -u; }
+
+# "<service account> <role> <member>" for every binding on a service account itself.
+sa_bindings() {
+    gcloud iam service-accounts list --project="$PROJECT" --format='value(email)' |
+        xargs -P 8 -I{} bash -c '
+            out="$(gcloud iam service-accounts get-iam-policy "$1" --project="$2" \
+                --flatten="bindings[].members[]" --format="value(bindings.role,bindings.members)")" || exit 1
+            # An empty policy prints one blank row.
+            printf "%s\n" "$out" | awk -v sa="$1" "NF { print sa, \$1, \$2 }"' _ {} "$PROJECT"
 }
 
 # SAs of the revisions that have traffic or a tag.
@@ -104,21 +118,30 @@ report() { # report <label> <problem, empty when fine>
     fi
 }
 
+# Allowlists, not denylists: a role or reader nobody expected must fail the check.
 check() {
-    local all roles sas
+    local all project sas on_sas
     all="$(readers)"
-    roles="$(project_roles "$API_SA")"
-    report "the API SA holds no project role" "$roles"
+    project="$(project_bindings)"
+    sas="$(serving_sas)"
+    on_sas="$(sa_bindings)"
+    report "the API SA holds no project role" "$(roles_of "$API_SA" <<<"$project")"
     report "the API SA reads every slot the service binds" \
         "$(comm -23 <(slots) <(slots_read_by "$API_SA" <<<"$all"))"
     report "the API SA reads no other slot" \
         "$(comm -13 <(slots) <(slots_read_by "$API_SA" <<<"$all"))"
-    sas="$(serving_sas)"
     report "the service runs as the API SA" "$(grep -vxF "$API_SA" <<<"$sas" || true)"
     report "the compute SA reads no slot" "$(slots_read_by "$COMPUTE_SA" <<<"$all")"
-    roles="$(project_roles "$FIREBASE_SA")"
-    report "the Firebase SA cannot act as other accounts" \
-        "$(grep -E '^roles/(owner|editor|iam\.(serviceAccountTokenCreator|serviceAccountUser|serviceAccountKeyAdmin|serviceAccountAdmin))$' <<<"$roles" || true)"
+    report "the compute SA holds no project role but editor" \
+        "$(roles_of "$COMPUTE_SA" <<<"$project" | grep -vxF roles/editor || true)"
+    report "the Firebase SA holds only its Firebase roles" \
+        "$(roles_of "$FIREBASE_SA" <<<"$project" |
+            grep -vxE 'roles/(firebase\.sdkAdminServiceAgent|firebaseauth\.admin|cloudconfig\.admin)' || true)"
+    report "only the migrate SA reads staging-db-password" \
+        "$(awk -v m="serviceAccount:$MIGRATE_SA" '$1 == "staging-db-password" && $2 != m { print $2 }' <<<"$all")"
+    report "no group, domain or public member on the project or a slot" \
+        "$(awk '$2 !~ /^(user|serviceAccount|deleted):/ { print $1, $2 }' <<<"$project"$'\n'"$all" | grep . || true)"
+    report "no service account is open to another member" "$on_sas"
     return "$FAILED"
 }
 

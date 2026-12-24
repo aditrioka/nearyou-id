@@ -47,6 +47,10 @@ A revision keeps the account it was deployed with. If the compute account loses 
 
 `gcloud run deploy` without `--service-account` keeps the account the service already has, so redeploying an older commit does not restore the compute account. The rollback names it (docs/07).
 
+### D6. `check` uses allowlists
+
+It fails on any role, reader or service-account binding it does not expect, not only on the known bad ones. Today the project has no organization, group member, custom role or binding on a service account, so each of those counts as unexpected.
+
 ## Risks / Trade-offs
 
 - **A slot is added to the deploy without its grant** → the deploy fails and the old revision keeps serving. The workflow comment and docs/07 name the one command to run.
