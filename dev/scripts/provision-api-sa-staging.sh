@@ -127,7 +127,8 @@ revoke_compute() {
     sas="$(serving_sas)"
     if [[ "$sas" != "$API_SA" ]]; then
         echo "ERROR: a revision with traffic or a tag runs as: $(tr '\n' ' ' <<<"$sas")" >&2
-        echo "It would fail to start new instances. Deploy with $API_SA first." >&2
+        echo "It would fail to start new instances. Deploy with $API_SA first; if you did," >&2
+        echo "release pinned traffic (update-traffic --to-latest) and remove old tags." >&2
         exit 3
     fi
     targets="$(readers | slots_read_by "$COMPUTE_SA")"

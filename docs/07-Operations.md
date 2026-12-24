@@ -326,20 +326,21 @@ The staging service runs as `nearyou-api-staging`: `secretAccessor` on the slots
    ```bash
    dev/scripts/provision-api-sa-staging.sh grant
    ```
-2. Wait two minutes, then deploy the branch. Skipping step 1 fails this deploy, and the old revision keeps serving.
+2. Rebase the branch on `main` and run `grant` again (it is idempotent, and `main` may have bound a new slot). Wait two minutes, then deploy the branch. Without the grants this deploy fails, and the old revision keeps serving.
    ```bash
    gh workflow run deploy-staging.yml --ref api-runtime-service-account
    ```
 3. Check the new revision:
-   - `check` prints `ok` for "the service runs as the API SA";
+   - `check` prints `ok` for "the service runs as the API SA". If not, traffic may be pinned to an old revision: release it with `--to-latest` (§ Recovery from a failed-revision sequence on Cloud Run);
    - `https://api-staging.nearyou.id/health/ready` answers 200 and `/admin/` redirects to the login page;
    - the revision's logs hold no `PERMISSION_DENIED` and no `Permission denied on secret`;
    - Remote Config reads and one push notification work (both use the Firebase key).
-4. Archive the change and merge. The `main` deploy runs as the same SA.
+4. Archive the change, rebase, run `grant` once more, and merge. The `main` deploy runs as the same SA.
 5. Take the slots away from the compute SA. The script refuses while a revision with traffic or a tag runs as another SA.
    ```bash
    dev/scripts/provision-api-sa-staging.sh revoke-compute
    ```
+   From here no revision that runs as the compute SA can start an instance. Roll back code by redeploying an earlier commit through the workflow. Before a traffic switch to such a revision, run `restore-compute` and wait two minutes.
 6. Take the token role away from the Firebase SA, then repeat the Remote Config and push checks from step 3.
    ```bash
    gcloud projects remove-iam-policy-binding nearyou-staging --member=serviceAccount:firebase-adminsdk-fbsvc@nearyou-staging.iam.gserviceaccount.com --role=roles/iam.serviceAccountTokenCreator --condition=None
@@ -356,10 +357,14 @@ The staging service runs as `nearyou-api-staging`: `secretAccessor` on the slots
    ```bash
    dev/scripts/provision-api-sa-staging.sh restore-compute
    ```
-3. After step 2 or 4, put the service back on the compute SA. Name it explicitly: a deploy without `--service-account` keeps the SA the service already has.
+3. After step 2 or 4, put the service back on the compute SA. Release pinned traffic first, or the new revision gets none. Name the SA explicitly: a deploy without `--service-account` keeps the one the service already has.
+   ```bash
+   gcloud run services update-traffic nearyou-backend-staging --project=nearyou-staging --region=asia-southeast1 --to-latest
+   ```
    ```bash
    gcloud run services update nearyou-backend-staging --project=nearyou-staging --region=asia-southeast1 --service-account=27815942904-compute@developer.gserviceaccount.com
    ```
+   `check` then names the compute SA as the one that serves.
 4. After step 4, also revert the commit on `main`, or the next deploy switches back.
 5. After step 1 alone nothing needs undoing: an unused SA with no key does no harm.
 

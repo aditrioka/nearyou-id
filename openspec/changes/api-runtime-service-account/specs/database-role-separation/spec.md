@@ -60,7 +60,7 @@ The staging deploy SHALL:
 
 The service SHALL bind `MAIN_APP_DB_CONNECTION_STRING` and SHALL NOT bind `DB_URL`, `DB_USER`, `DB_PASSWORD` or `RUN_FLYWAY_ON_STARTUP`.
 
-Read access to `staging-db-password` SHALL belong to the migrate service account, not to the service's runtime service account. The runtime account's access SHALL be revoked by an operator step after the first deploy that runs the migrate job as the migrate account, and not before: until then the serving revision binds `DB_PASSWORD`. After that step, code running in a serving container cannot read `staging-db-password` directly. It SHALL NOT be able to reach it indirectly either: neither the runtime account nor any account whose key the service holds can act as the migrate account (see the runtime-account requirement).
+Read access to `staging-db-password` SHALL belong to the migrate service account, not to the service's runtime service account. The runtime account SHALL never be granted that slot. Code running in a serving container SHALL NOT be able to reach it indirectly either: neither the runtime account nor any account whose key the service holds can act as the migrate account (see the runtime-account requirement).
 
 #### Scenario: The migrate argument applies migrations and exits
 - **GIVEN** a database with pending migrations and the migrator credentials in `DB_URL` / `DB_USER` / `DB_PASSWORD`
@@ -95,7 +95,6 @@ Read access to `staging-db-password` SHALL belong to the migrate service account
 - **THEN** the process SHALL exit with a non-zero status
 
 #### Scenario: The runtime service account cannot read the owner password
-- **GIVEN** the post-merge revoke step has run
 - **WHEN** the IAM policy of `staging-db-password` is read
 - **THEN** `roles/secretmanager.secretAccessor` SHALL list the migrate service account
 - **AND** it SHALL NOT list the service's runtime service account

@@ -30,9 +30,7 @@
 # and iam.serviceAccountUser (create the migrate SA, run a job as it) and run.developer on
 # nearyou-staging. Supabase's direct host is IPv6-only, hence the Cloud Run Job.
 #
-# After the first deploy that runs the migrate job as this SA (the #657 merge), revoke the runtime
-# SA's access to the owner password: docs/10-Setup-Checklist.md § staging-db-password. Not before:
-# the revision serving until then still binds DB_PASSWORD.
+# Needs the runtime SA to exist: run `provision-api-sa-staging.sh grant` first (#710).
 #
 # Verify afterwards with the rolled-back smoke in
 # openspec/changes/archive/2026-12-15-db-runtime-role-split/design.md D7 (no password handling).

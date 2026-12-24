@@ -33,4 +33,4 @@ None.
 - **Schedulers and jobs:** no change. All eleven Cloud Scheduler jobs use `scheduler-invoker-staging`; the migrate, backup and restore jobs have their own accounts.
 - **Order matters:** the `grant` step must run before the first deploy of this branch or of `main` with this change, or that deploy fails (the old revision keeps serving).
 
-Closes #710.
+Refs #710. The issue closes when `check` exits 0 after the rollout, not at the merge: two of its action items run after the merge deploy.
