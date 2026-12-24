@@ -1,5 +1,7 @@
 package id.nearyou.app.screens.routing
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
@@ -11,8 +13,8 @@ import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -24,7 +26,6 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -210,8 +211,10 @@ class AppNavHostTest {
         onHost {
             // A line lies directly outside the column. Both places are compared with the surface next to them.
             val lineAt = { x: Int ->
-                val pixels = onRoot().captureToImage().toPixelMap()
-                pixels[x, 700] != pixels[x + if (x < 640) -9 else 9, 700]
+                val view = (onRoot().fetchSemanticsNode().root as ViewRootForTest).view
+                val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                runOnIdle { view.draw(Canvas(picture)) }
+                picture.getPixel(x, 700) != picture.getPixel(x + if (x < 640) -9 else 9, 700)
             }
             assertEquals(listOf(true, true), listOf(379, 980).map(lineAt))
             change { backStack.replaceAll(FaqRoute) }
