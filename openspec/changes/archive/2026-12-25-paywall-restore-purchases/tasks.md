@@ -23,7 +23,7 @@ Order within a section: the test first, seen failing, then the code. "Screen tes
 
 ## 5. Gates and verification
 
-- [ ] 5.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, `:infra:revenuecat` tests, the mobile unit test variants.
+- [x] 5.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, `:infra:revenuecat` tests, the mobile unit test variants.
 - [x] 5.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
-- [ ] 5.3 Android emulator: before and after, light and dark, text at 100% and 200%, every result, while restoring, the answer in landscape; TalkBack reads each answer out. With canned answers. A restore against Google Play or the App Store is a manual check of the operator once those accounts exist.
-- [ ] 5.4 Review; `openspec validate --strict`; archive with the TBD-Purpose grep empty.
+- [x] 5.3 Android emulator: before and after, light and dark, text at 100% and 200%, every result, while restoring, the answer in landscape; TalkBack reads each answer out. With canned answers. A restore against Google Play or the App Store is a manual check of the operator once those accounts exist.
+- [x] 5.4 Review; `openspec validate --strict`; archive with the TBD-Purpose grep empty.
