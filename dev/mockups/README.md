@@ -26,7 +26,7 @@ building.
   - *D · Lifecycle & UU PDP* (15–17): Hard Delete Queue, Data Export Queue, Privacy Flip Monitor.
   - *E · Premium, growth & konfigurasi* (18–22): Subscription Grace, Referral Manual Grant, Feature
     Flags, Reserved Usernames Editor, Premium Username Change Oversight.
-- **`nearyou-screens-mockup.html`** — the 29-frame screen board, five sections:
+- **`nearyou-screens-mockup.html`** — the 30-frame screen board, five sections:
   - *Main screen* (1–4, 25, 26): Beranda (Sekitar feed), Pesan, Profil, Notifikasi, the radius sheet of
     Sekitar (25), and the one look for lists without rows (26). The bottom bar has five sections; Cari has no
     frame yet.
@@ -36,7 +36,7 @@ building.
     persetujuan analitik, pengaturan, paywall, upsell saat kena batas, undang teman (referral), beranda
     mode tamu + ajakan masuk, username + info akun setelah daftar (23, tampil sebelum slide 10–12),
     pertanyaan umum, privasi & data (27), pengguna diblokir (28).
-  - *Tablet* (40): bar samping dan satu kolom 600 dp, Beranda.
+  - *Tablet* (40, 42): bar samping dan satu kolom 600 dp, Beranda; Pesan dua kolom.
   - *Dark theme* (19): Beranda dengan `NearYouColorScheme.dark`.
 - **`nearyou-premium-tenure-badges.html`** — companion concept board for the premium **tenure**
   badge system (docs/01 § Premium Tenure Counter): 5 tier (Perunggu → Berlian), live CSS animations
