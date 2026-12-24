@@ -6,24 +6,24 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
 import cocoapods.Google_Mobile_Ads_SDK.GADNativeAd
 import cocoapods.Google_Mobile_Ads_SDK.GADNativeAdView
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.useContents
+import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSizeMake
 import platform.UIKit.NSLayoutConstraint
 import platform.UIKit.NSTextAlignmentNatural
+import platform.UIKit.UIAccessibilityTraitButton
 import platform.UIKit.UIButton
 import platform.UIKit.UIButtonTypeSystem
 import platform.UIKit.UIColor
@@ -45,6 +45,7 @@ import platform.UIKit.UIViewContentMode
 import platform.UIKit.bottomAnchor
 import platform.UIKit.heightAnchor
 import platform.UIKit.leadingAnchor
+import platform.UIKit.setAccessibilityTraits
 import platform.UIKit.setContentCompressionResistancePriority
 import platform.UIKit.setContentEdgeInsets
 import platform.UIKit.systemLayoutSizeFittingSize
@@ -52,6 +53,7 @@ import platform.UIKit.topAnchor
 import platform.UIKit.trailingAnchor
 import platform.UIKit.translatesAutoresizingMaskIntoConstraints
 import platform.UIKit.widthAnchor
+import kotlin.math.ceil
 
 @Composable
 actual fun NativeAdSurface(
@@ -61,25 +63,35 @@ actual fun NativeAdSurface(
 ) {
     val nativeAd = content.handle as? GADNativeAd
     val textScale = with(LocalDensity.current) { 1.sp.toDp().value.toDouble() }
-    // Compose gives a UIKit view the size it asks for, never the view's own, so the row measures itself.
     BoxWithConstraints(modifier) {
         val width = maxWidth.value.toDouble()
         key(content) {
             val row = remember { NativeAdRow() }
-            var height by remember { mutableStateOf(0.dp) }
+            // Compose gives a UIKit view the size it asks for, never the view's own, so the row is filled and measured first.
+            val height =
+                remember(style, textScale, width) {
+                    row.show(content, nativeAd, style, textScale)
+                    row.heightAt(width)
+                }
             UIKitView(
-                modifier = Modifier.fillMaxWidth().height(height),
+                modifier = Modifier.fillMaxWidth().height(height.dp),
                 factory = {
                     val frame = if (nativeAd == null) UIView() else GADNativeAdView().apply { register(row) } as UIView
                     frame.fillWith(row.view)
                     frame
                 },
                 update = { frame ->
-                    row.show(content, nativeAd, style, textScale)
-                    height = row.heightAt(width).dp
-                    // Registers the asset views with the SDK: impression and click tracking on the live ad.
-                    if (nativeAd != null) (frame as GADNativeAdView).nativeAd = nativeAd
+                    frame.backgroundColor = style.background.toUIColor()
+                    if (nativeAd != null) {
+                        // The SDK expects every asset inside the view when it gets the ad; Compose sizes the view later.
+                        frame.setFrame(CGRectMake(0.0, 0.0, width, height))
+                        frame.layoutIfNeeded()
+                        // Registers the asset views with the SDK: impression and click tracking on the live ad.
+                        (frame as GADNativeAdView).nativeAd = nativeAd
+                    }
                 },
+                // Compose hides a UIKit view from VoiceOver unless asked.
+                properties = UIKitInteropProperties(isNativeAccessibilityEnabled = true),
             )
         }
     }
@@ -141,6 +153,9 @@ private class NativeAdRow {
         pill.layer.borderWidth = 1.0
         action.fillWith(pill, vertically = 6.0)
         pill.bottomAnchor.constraintEqualToAnchor(action.bottomAnchor, constant = -6.0).active = true
+        // The SDK handles the tap, and only when the view itself takes none; VoiceOver would call that a dimmed button.
+        action.userInteractionEnabled = false
+        action.setAccessibilityTraits(UIAccessibilityTraitButton)
         action.setContentEdgeInsets(UIEdgeInsetsMake(0.0, 16.0, 0.0, 16.0))
         action.heightAnchor.constraintGreaterThanOrEqualToConstant(48.0).activateUnlessHidden()
 
@@ -180,13 +195,16 @@ private class NativeAdRow {
         pill.layer.borderColor = style.outline.toUIColor().CGColor
     }
 
-    fun heightAt(width: Double): Double =
-        view
+    fun heightAt(width: Double): Double {
+        // Without this the label keeps the line breaks of its first layout, in a view that has no width yet.
+        body.preferredMaxLayoutWidth = if (icon.hidden) width else width - 50.0
+        return view
             .systemLayoutSizeFittingSize(
                 CGSizeMake(width, 0.0),
                 withHorizontalFittingPriority = UILayoutPriorityRequired,
                 verticalFittingPriority = UILayoutPriorityFittingSizeLevel,
-            ).useContents { height }
+            ).useContents { ceil(height) }
+    }
 }
 
 private fun Color.toUIColor(): UIColor =

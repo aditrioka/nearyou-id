@@ -63,7 +63,7 @@ The ad's texts must be platform views inside the ad SDK's own view, or impressio
 - Vendor fence: only `:infra:admob` touches ad SDK types.
 - Tokens: sizes that Material lacks become three text styles next to `topBarTitle` and `feedTab`.
 
-**Layers (docs/12):** mobile only. The like count is deferred with a named dependency (server PR #757, app mapping #756) and declared in `mobile-post-card`.
+**Layers (docs/12):** mobile only. The like count is deferred with a named dependency (the server sends it since PR #757; the app mapping is issue #756) and declared in `mobile-post-card`.
 
 ## Preflight
 

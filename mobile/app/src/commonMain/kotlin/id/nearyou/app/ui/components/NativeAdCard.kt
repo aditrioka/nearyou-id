@@ -38,6 +38,7 @@ fun NativeAdCard(
                     text = colors.onSurface,
                     accent = colors.primary,
                     outline = colors.outlineVariant,
+                    background = colors.background,
                 ),
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 10.dp, end = 12.dp, bottom = 6.dp),
         )

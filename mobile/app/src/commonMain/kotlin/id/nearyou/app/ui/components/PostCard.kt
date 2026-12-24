@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import id.nearyou.resources.generated.resources.Res
@@ -80,6 +81,9 @@ const val POST_CARD_LIKE_ACTION_TAG: String = "postCardLikeAction"
 
 /** Test tag on the reply affordance (icon + count — the reply-shortcut target on the action row). */
 const val POST_CARD_REPLY_ACTION_TAG: String = "postCardReplyAction"
+
+/** The number beside the reply or like glyph. Its text is not in the semantics tree; the action's description says it. */
+const val POST_CARD_COUNT_TAG: String = "postCardCount"
 
 /** Test tag on the send ("Kirim pesan") affordance (`mobile-post-card-send-message`) — present only when
  *  `onSendMessage` is supplied, so a test can assert it is absent without one. */
@@ -324,7 +328,14 @@ private fun PostAction(
             modifier = Modifier.size(ACTION_GLYPH).testTag(iconTag),
         )
         if (count > 0) {
-            Text(text = groupedCount(count.toLong()), style = MaterialTheme.typography.rowSmall, color = color, maxLines = 1)
+            Text(
+                text = groupedCount(count.toLong()),
+                style = MaterialTheme.typography.rowSmall,
+                color = color,
+                maxLines = 1,
+                // VoiceOver would read the number a second time, after the description.
+                modifier = Modifier.clearAndSetSemantics { testTag = POST_CARD_COUNT_TAG },
+            )
         }
     }
 }

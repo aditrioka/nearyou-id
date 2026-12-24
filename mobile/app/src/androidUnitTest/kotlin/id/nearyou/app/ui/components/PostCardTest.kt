@@ -412,10 +412,11 @@ class PostCardTest {
                     Card(model = model(content = "ketiga", replyCount = 0, likeCount = null))
                 }
             }
-            onAllNodesWithText("4").assertCountEquals(1)
-            onAllNodesWithText("1.200").assertCountEquals(1)
-            onAllNodesWithText("0").assertCountEquals(0)
-            // A shown number is part of what a screen reader says.
+            onAllNodes(hasTestTag(POST_CARD_COUNT_TAG), useUnmergedTree = true).assertCountEquals(2)
+            // A shown number is part of what a screen reader says, once: the action has no text besides its description.
+            onAllNodes(hasTestTag(POST_CARD_REPLY_ACTION_TAG))[0]
+                .assertContentDescriptionEquals("Balas, 4 balasan")
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
             onAllNodes(hasTestTag(POST_CARD_LIKE_ACTION_TAG))[0].assertContentDescriptionEquals("Suka, 1200 suka")
             onAllNodes(hasTestTag(POST_CARD_LIKE_ACTION_TAG))[2].assertContentDescriptionEquals("Suka")
         }

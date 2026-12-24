@@ -10,6 +10,8 @@ data class NativeAdStyle(
     val text: Color,
     val accent: Color,
     val outline: Color,
+    /** The screen's color, for iOS: a UIKit view shows the system's white or black where it draws nothing. */
+    val background: Color,
 )
 
 /**
