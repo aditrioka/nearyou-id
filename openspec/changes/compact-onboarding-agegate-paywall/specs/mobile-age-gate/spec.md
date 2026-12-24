@@ -76,6 +76,11 @@ The DOB sanity-validation SHALL take an injectable notion of "today" (a `Clock` 
 - **WHEN** the DOB `DatePicker` is opened
 - **THEN** a date corresponding to an age under 18 (e.g., injected-today minus 15 years) is selectable AND, once selected, the create-account CTA is enabled (the client does NOT block submission of an under-18 date)
 
+#### Scenario: Years stay whole at large text
+- **GIVEN** a window 360dp wide AND a font scale of 2
+- **WHEN** the dialog opens
+- **THEN** each year is on one line with all four digits shown
+
 #### Scenario: The calendar opens on the list of years
 
 - **GIVEN** no date is chosen and an injected "today" in 2026

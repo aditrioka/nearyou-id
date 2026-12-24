@@ -24,7 +24,7 @@ Each slide measures the texts of all three and reserves the height of the talles
 
 ### D3: The year list is ours, the calendar stays Material's
 
-Neither material3 version in use has a parameter or state that opens the year list of `DatePicker`; whether it is open is private to it. So the dialog shows our grid of years first and `DatePicker` after a tap, with `DatePickerState.displayedMonthMillis` set to that year. Title and headline come from `DatePickerDefaults`, so they are the calendar's own localized texts.
+Neither material3 version in use has a parameter or state that opens the year list of `DatePicker`; whether it is open is private to it. So the dialog shows our grid of years first and `DatePicker` after a tap, with `DatePickerState.displayedMonthMillis` set to that year. The title comes from `DatePickerDefaults`, so it is the calendar's own localized text. The headline is ours (`stateTitle`, two lines if needed): Material's stays on one line, and on the emulator it cut "Tanggal yang dipilih" off after the second word. The calendar behind it keeps Material's headline, unchanged from today.
 
 The grid runs from 1900 to this year and opens around the years that turn 18: up to five rows above them, fewer in a low window. No year is marked unless a date was picked before. Years under 18 are in the first view: the client must not steer towards a birth year that passes.
 

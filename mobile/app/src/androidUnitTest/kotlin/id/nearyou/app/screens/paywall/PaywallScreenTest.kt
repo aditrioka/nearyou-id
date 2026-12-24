@@ -9,6 +9,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -346,6 +347,11 @@ class PaywallScreenTest {
                     .action!!(results)
                 assertEquals(1, results.single().lineCount, "$name breaks")
             }
+            val priceEnds =
+                listOf(PRICE_WEEKLY, PRICE_MONTHLY, PRICE_YEARLY).map {
+                    onNodeWithText(it, useUnmergedTree = true).getUnclippedBoundsInRoot().right.value
+                }
+            assertEquals(priceEnds.min(), priceEnds.max(), 1f, "the prices do not line up at the end: $priceEnds")
         }
     }
 
