@@ -1,0 +1,208 @@
+## MODIFIED Requirements
+
+### Requirement: PaywallScreen renders the frame-17 paywall surface and is navigation-free
+
+The mobile app SHALL ship a composable `PaywallScreen` (file: `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/paywall/PaywallScreen.kt`), mapped from the `PaywallRoute` `NavKey` by the `appEntryProvider`, rendering the paywall per the canonical mockup (frame 17, `dev/mockups/nearyou-screens-mockup.html`, binding for look/layout per docs/11 §2.8). It renders:
+- the app's 48 dp top bar with a close (X) affordance;
+- a Premium hero (the `workspace_premium` premium-accent icon + a "NearYouID Premium" heading);
+- the benefit list (§ "The paywall benefit set");
+- the plans, one row each with a radio mark, below each other (§ "Pricing, anchors, and savings are derived");
+- a full-width primary "Aktifkan Premium" CTA;
+- the renewal sentence (§ "The paywall states price, period and automatic renewal");
+- the disclosure footer (§ "The disclosure footer").
+
+An error or pending message, the CTA, the renewal sentence and the disclosure SHALL stay in view at the bottom while hero, benefits and plans scroll above them. Where that would leave too little room for the content (landscape, very large text), they scroll along with it.
+
+In a plan row the store price SHALL be the largest amount. A plan name and a price SHALL NOT break inside a word or a number at any font scale up to 2; the "Paling hemat" mark moves below the name instead. A screen reader SHALL hear a row in one go, as one of a group of single choices.
+
+The hero subheadline SHALL be tailored to the route's `PaywallEntry` while always presenting the full Premium offering. The mapping is exhaustive over the enum with no `else` branch, each subheadline via `stringResource`:
+
+| Entry | Subheadline key |
+|---|---|
+| `LIKE_CAP` | `paywall_subhead_like_cap` |
+| `SEARCH_GATE` | `paywall_subhead_search` |
+| `USERNAME` | `username_premium_gate_body` (the `docs/03-UX-Design.md` § Premium Username Customization paywall copy, "Ganti username adalah fitur Premium.") |
+| `CHAT_CAP` | `paywall_subhead_chat_cap` |
+| `REPLY_CAP` | `paywall_subhead_reply_cap` |
+| `POST_CAP` | `paywall_subhead_post_cap` |
+| `EDIT_GATE` | `paywall_subhead_edit` |
+| `RADIUS_GATE` | `paywall_subhead_radius` |
+| `TIMELINE_CAP` | `paywall_subhead_timeline_cap` ("Baca timeline tanpa batas") |
+| `IMAGE_ATTACH` | `paywall_subhead_default` |
+
+`IMAGE_ATTACH` deliberately keeps the generic `paywall_subhead_default` headline. Image upload is a Month-6 feature behind the `image_upload_enabled` flag (default `false`, docs/05), and docs/01 + docs/03 § Paywall & Premium Disclosure forbid advertising image upload before it ships. A photo-led headline would promise a feature a buyer may not receive. A later change MAY tailor it once the image launch is live.
+
+`PaywallScreen` SHALL be navigation-free: it holds no back-stack reference; its close affordance invokes a hoisted `onClose` lambda and a successful purchase invokes a hoisted `onPurchaseComplete` (or equivalent return) lambda. No hardcoded UI string literals SHALL appear in the screen source (every `Text` / `contentDescription` resolves via `stringResource(Res.string.<name>)`); colors and typography SHALL come from `NearYouTheme` tokens (no hex literals); the screen SHALL render under both light and dark schemes.
+
+#### Scenario: The paywall renders the frame-17 surface and is navigation-free
+
+- **GIVEN** `PaywallScreen` composed for `PaywallRoute(entry = LIKE_CAP)` over a Content state with loaded packages under `NearYouTheme`
+- **THEN** the rendered tree contains the Premium hero, the benefit list, the three pricing cards, a primary CTA labelled `stringResource(Res.string.cta_activate_premium)`, and a close affordance bound to the hoisted `onClose` AND the screen holds no back-stack reference (navigation is delivered via the hoisted lambdas only)
+
+#### Scenario: Large text keeps names whole and the CTA in view
+
+- **GIVEN** `PaywallScreen` in the Content state on a 411 × 914 dp window at font scale 2
+- **THEN** "Mingguan", "Bulanan" and "Tahunan" are each on one line AND the CTA and the renewal sentence are displayed without scrolling AND every plan can be scrolled into view
+
+#### Scenario: Everything can be reached in a low window
+
+- **GIVEN** `PaywallScreen` in the Content state with a pending message on an 891 × 411 dp landscape window at font scale 2
+- **WHEN** the user scrolls to the end
+- **THEN** the CTA, the renewal sentence and the disclosure can be displayed
+
+#### Scenario: No hardcoded UI strings and token-only styling
+
+- **WHEN** inspecting `PaywallScreen.kt`
+- **THEN** every user-visible text resolves via `stringResource(Res.string.<name>)` AND the source contains no hex color literals (theme tokens only) AND the screen renders without crash under `NearYouTheme` light and dark
+
+#### Scenario: The hero headline is tailored to the entry-context
+
+- **GIVEN** `PaywallScreen` composed once for `PaywallRoute(entry = LIKE_CAP)` and once for `PaywallRoute(entry = SEARCH_GATE)`, both in the Content state
+- **THEN** the two renderings present a different hero headline (the entry-context tailoring) AND both still present the full benefit list and pricing cards (the contextual hero leads, it does not narrow the offering)
+
+#### Scenario: Every new cap/gate entry renders its own headline
+
+- **GIVEN** `PaywallScreen` composed in the Content state for each of `CHAT_CAP`, `REPLY_CAP`, `POST_CAP`, `EDIT_GATE`, `RADIUS_GATE`, `TIMELINE_CAP`, and `USERNAME`
+- **THEN** each rendering shows its mapped subheadline (`paywall_subhead_chat_cap`, `paywall_subhead_reply_cap`, `paywall_subhead_post_cap`, `paywall_subhead_edit`, `paywall_subhead_radius`, `paywall_subhead_timeline_cap`, `username_premium_gate_body` respectively) AND none shows `paywall_subhead_default`
+
+#### Scenario: The image-attach entry does not advertise image upload
+
+- **GIVEN** `PaywallScreen` composed in the Content state for `PaywallRoute(entry = IMAGE_ATTACH)`
+- **THEN** the hero shows `paywall_subhead_default` AND the rendered tree contains no node advertising image/photo upload
+
+### Requirement: Pricing, anchors, and savings are derived from RevenueCat Offerings, not hardcoded
+
+The pricing cards SHALL render their values from the RevenueCat Offering packages fetched via `PurchaseController.fetchOfferings()` — Weekly, Monthly, and Yearly (the Daily tier is dropped for cross-platform parity per `docs/01-Business.md`). The displayed price for each card SHALL be the store-localized price string from that package; the screen MUST NOT hardcode the rupiah price values (the `docs/01-Business.md` § Multi-Period Pricing figures are explicitly "target, verify Pre-Phase 1", not the runtime source of truth). The frame-17 price treatment SHALL be COMPUTED from the package prices via a pure, unit-testable commonMain helper: the Monthly card is default-selected; the strike-through anchor is the Monthly price compared to 4× the Weekly price and the Yearly price compared to 12× the Monthly price; the savings percentage and the Weekly per-day baseline (Weekly price ÷ 7) are derived from those values; the "Paling hemat" tag is on Yearly. The per-day baseline SHALL be rounded to a whole currency unit when it is 100 units or more ("Rp1.414/hari", not "Rp1.414,29/hari") and keep its decimals below that. Only the static labels (period names, "Hemat", "per hari", "Paling hemat") are `stringResource` values. The mockup governs the card LAYOUT; the package data governs the VALUES (docs/11 §2.8 precedence).
+
+#### Scenario: Cards render store-localized prices with no hardcoded rupiah values
+
+- **GIVEN** a `FakePurchaseController` returning Weekly/Monthly/Yearly packages with known localized price strings
+- **WHEN** `PaywallScreen` renders the Content state
+- **THEN** each card shows its package's localized price string AND the `PaywallScreen` source contains no hardcoded rupiah price literal AND the Monthly card is selected by default
+
+#### Scenario: Anchors and savings are derived from the package prices
+
+- **WHEN** the pure price-derivation helper is invoked with Weekly/Monthly/Yearly package prices
+- **THEN** it computes the Monthly strike-anchor as 4× Weekly and the Yearly strike-anchor as 12× Monthly, the savings percentages from those anchors, and the Weekly per-day as Weekly ÷ 7 — deterministically, with no hardcoded percentage or price
+
+#### Scenario: The price per day has no needless decimals
+
+- **WHEN** the helper is invoked with a Weekly price of Rp9.900, and with one of $4.99
+- **THEN** the per-day value is 1,414 whole rupiah in the first case AND keeps its cents in the second
+
+### Requirement: The :infra:revenuecat module fences the RevenueCat SDK behind a commonMain PurchaseController interface
+
+The change SHALL introduce a new KMP module `:infra:revenuecat` exposing a vendor-SDK-free commonMain `PurchaseController` interface over plain Kotlin domain models (no RevenueCat type leaks across the module boundary). The interface SHALL provide:
+
+- `suspend fun fetchOfferings(): OfferingsResult`
+- `suspend fun purchase(pkg: PaywallPackage): PurchaseResult`
+- an entitlement check (`isPremiumEntitlementActive(): Boolean`), which SHALL read the CURRENT `CustomerInfo` from RevenueCat, not the SDK cache. Its callers are the post-purchase and pending rechecks, which exist because the cached `CustomerInfo` can trail the entitlement grant.
+- the identity pair (added by `premium-entitlement-lifecycle`):
+  - `suspend fun logIn(appUserId: String): Boolean` binds the RevenueCat app-user id to `appUserId` (`Purchases.logIn`) and returns `true` iff identified. It is a no-op returning `true` when already identified as that id, and returns `false` when the SDK is unconfigured or the call fails.
+  - `suspend fun logOut()` returns to an anonymous identity (`Purchases.logOut`). It is a no-op when unconfigured or already anonymous.
+
+  Neither identity method throws across the boundary.
+
+`OfferingsResult` SHALL model `Loaded(packages)`, `Unavailable` (nothing is on sale, a retry does not help) and `Failed` (the prices could not be loaded, a retry may help).
+
+`PurchaseResult` SHALL model `Success(entitlementActive)`, `Cancelled`, `Error(message)`, and `Pending`. `Pending` is the store's payment-pending outcome (the RevenueCat `PaymentPendingError`, e.g. a Play cash / convenience-store / carrier-billing payment awaiting settlement). The production `purchase(...)` SHALL refuse to purchase while the SDK identity is anonymous, returning `Error` rather than making a purchase the backend cannot attribute to a `users.id`.
+
+The RevenueCat Kotlin Multiplatform SDK (`purchases-kmp-core`) SHALL be imported ONLY inside `:infra:revenuecat`, declared `implementation`-scoped so the vendor SDK never reaches `:mobile:app`'s compile classpath (invariant #16 — no vendor SDK import outside `:infra:*`). `:mobile:app` SHALL depend only on the `PurchaseController` interface. Platform SDK initialization (the Android `Application` context; the iOS configuration) SHALL be provided via per-platform Koin bindings (the established platform-module pattern, docs/11 §2.5), not an `expect class`. The module SHALL be added to `settings.gradle.kts`, the `purchases-kmp` version pinned in `gradle/libs.versions.toml`, and the module documented in `dev/module-descriptions.txt` with `dev/scripts/sync-readme.sh --write` run.
+
+#### Scenario: The RevenueCat SDK does not leak onto the app compile classpath
+
+- **WHEN** inspecting `:infra:revenuecat`'s and `:mobile:app`'s build files and the `PurchaseController` interface
+- **THEN** the `purchases-kmp` dependency is declared in `:infra:revenuecat` as `implementation` (not `api`) AND `PurchaseController`'s signatures reference only plain Kotlin domain models (no RevenueCat SDK type) AND `:mobile:app` does not declare the `purchases-kmp` dependency
+
+#### Scenario: The vendor-SDK-leakage scan stays green
+
+- **WHEN** the `vendor-sdk-leakage-scan` lint runs over the change
+- **THEN** no RevenueCat SDK import appears outside `:infra:revenuecat`
+
+#### Scenario: A payment-pending store failure maps to Pending
+
+- **WHEN** the production failure mapping receives a non-cancelled `PaymentPendingError` / a user cancellation / any other store error
+- **THEN** it yields `PurchaseResult.Pending` / `PurchaseResult.Cancelled` / a retryable `PurchaseResult.Error` respectively
+
+#### Scenario: A failed fetch differs from nothing on sale
+
+- **WHEN** the production mapping of a fetch error receives a configuration, credentials or purchase-not-allowed error / a network, store or any other error
+- **THEN** it yields `OfferingsResult.Unavailable` / `OfferingsResult.Failed` respectively
+
+#### Scenario: The interface carries the identity pair and the Pending result
+
+- **WHEN** inspecting `PurchaseController` and `PurchaseResult`
+- **THEN** `PurchaseController` declares `logIn(appUserId: String): Boolean` and `logOut()` AND `PurchaseResult` declares a `Pending` member AND none of these reference a RevenueCat SDK type
+
+### Requirement: The paywall degrades to a fail-soft Unconfigured state when Offerings are unavailable
+
+When `PurchaseController.fetchOfferings()` returns no usable packages — the RevenueCat SDK is not configured, no offering is published, or the store reports an error that a retry cannot fix: no product behind the offering, invalid credentials, or purchases not possible on this device (the expected state until the operator provisions the RevenueCat dashboard, store products, and API-key secret slots) — `PaywallScreen` SHALL render a graceful Unconfigured state via `stringResource` (a "Premium belum tersedia" message and a close affordance, centered in both directions in the look of the shared list states), and the subscribe CTA SHALL be absent or disabled. The screen MUST NOT crash and MUST NOT present a purchasable card with a fabricated price. This keeps the change shippable and CI/sandbox-green; the live Offerings/purchase path activates with no code change once provisioning lands.
+
+#### Scenario: Empty/unavailable Offerings render the Unconfigured state, not a crash or fake card
+
+- **GIVEN** `PaywallScreen` over a `FakePurchaseController` whose `fetchOfferings()` returns the empty/unavailable result
+- **WHEN** the screen renders
+- **THEN** it shows the Unconfigured `stringResource` message and a close affordance AND renders no purchasable price card AND does not crash
+
+### Requirement: PaywallViewModel is a commonMain ViewModel exposing one PaywallUiState StateFlow
+
+The change SHALL ship a `PaywallViewModel` (androidx `ViewModel` in commonMain, obtained via `koinViewModel()`, scoped to the `PaywallRoute` NavEntry per docs/11 §2.2/§2.3) exposing exactly ONE `StateFlow<PaywallUiState>` via `stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), <initial>)`. `PaywallUiState` SHALL be a Compose-free type produced by a pure, unit-testable projection covering: LoadingOfferings, Content (the derived packages + selected period), PurchaseInProgress, PurchasePending (the payment-pending / unconfirmed-entitlement state), Success, Error, LoadFailed (the prices could not be loaded, § "Prices that failed to load offer a retry"), and Unconfigured. One-shot effects (e.g. the return-on-success signal) SHALL be modelled as nullable state fields consumed via an `onXxxShown()` callback — NOT a `Channel`/`SharedFlow` event bus. The ViewModel SHALL launch all purchase/offering work in `viewModelScope` (no work launched from composables, no `GlobalScope`).
+
+#### Scenario: The ViewModel exposes a single StateFlow and maps offerings deterministically
+
+- **GIVEN** `PaywallViewModel` over a `FakePurchaseController` returning loaded packages
+- **WHEN** the offerings load completes
+- **THEN** the single `StateFlow<PaywallUiState>` emits LoadingOfferings then Content with the derived packages AND the projection is deterministic (no wall-clock / platform dependency)
+
+#### Scenario: Pending is a state field, not an event
+
+- **WHEN** inspecting `PaywallUiState.Content`
+- **THEN** the pending state is a `purchasePending: Boolean` field alongside `purchaseInProgress` / `purchaseError` / `purchaseSucceeded` AND no `Channel`/`SharedFlow` carries it
+
+## ADDED Requirements
+
+### Requirement: The paywall states price, period and automatic renewal
+
+Directly below the CTA of the Content state `PaywallScreen` SHALL show one sentence for the selected plan with its store-localized price, its period, that it renews automatically, and the store where it can be cancelled:
+
+| Plan | Text |
+|---|---|
+| Weekly | "{price} per minggu, diperpanjang otomatis sampai kamu batalkan di {store}." |
+| Monthly | "{price} per bulan, diperpanjang otomatis sampai kamu batalkan di {store}." |
+| Yearly | "{price} per tahun, diperpanjang otomatis sampai kamu batalkan di {store}." |
+
+{store} SHALL be "Google Play" on Android and "App Store" on iOS. The sentence SHALL be visible without another tap or scrolling on a phone in portrait, and SHALL change with the selection. All parts come from `stringResource` and the store's price string; no amount is written in the code.
+
+This follows Google Play's subscriptions policy (cost, frequency and automatic renewal are clear without further action) and Apple's Schedule 2 § 3.8(b) (title, length and price of the subscription).
+
+#### Scenario: The sentence follows the selected plan
+
+- **GIVEN** the Content state on Android with the store prices Rp9.900, Rp29.000 and Rp249.000
+- **WHEN** Monthly, Yearly and Weekly are selected in turn
+- **THEN** the sentence reads "Rp29.000 per bulan, …", "Rp249.000 per tahun, …" and "Rp9.900 per minggu, …", each ending in "diperpanjang otomatis sampai kamu batalkan di Google Play."
+
+#### Scenario: The sentence names the store of the device
+
+- **WHEN** the Content state is shown on iOS
+- **THEN** the sentence ends in "di App Store." AND "Google Play" does not appear on the page
+
+#### Scenario: No sentence without prices
+
+- **WHEN** the paywall is loading, not available, or failed to load
+- **THEN** no renewal sentence is shown
+
+### Requirement: Prices that failed to load offer a retry
+
+When `fetchOfferings()` returns `OfferingsResult.Failed`, `PaywallScreen` SHALL show the shared network-error state of the lists ("Tidak bisa terhubung. Periksa koneksi internet kamu." with "Coba lagi") and keep the close affordance. It MUST NOT say that Premium is not available. "Coba lagi" SHALL load the prices again: the loading state, then Content, the same failure, or Unconfigured.
+
+#### Scenario: A failed load is not "belum tersedia"
+
+- **GIVEN** a `FakePurchaseController` whose `fetchOfferings()` returns `Failed`
+- **WHEN** the paywall is shown
+- **THEN** it shows `signin_error_network` and "Coba lagi" AND neither "Premium belum tersedia" nor a plan nor the CTA
+
+#### Scenario: Retry loads the prices
+
+- **GIVEN** the failed state, and a connection that works again
+- **WHEN** "Coba lagi" is tapped
+- **THEN** the plans are shown with Monthly selected
