@@ -100,6 +100,9 @@ class AdminFeatureFlagsRouteTest : StringSpec({
             body shouldContain "off"
             // moderation_match_threshold rendered as an integer input
             body shouldContain "type=\"number\""
+            body.substringAfter("data-flag=\"premium_like_cap_override\"").substringBefore("</tr>") shouldContain "type=\"number\""
+            body shouldContain "takes effect within 30 seconds"
+            body shouldContain "take up to 5 minutes"
             // env chip + full-page shell
             body shouldContain ">TEST<"
             body shouldContain "<header>"
@@ -410,6 +413,8 @@ class AdminFeatureFlagsRouteTest : StringSpec({
             val body = client.get("/admin/feature-flags") { header(HttpHeaders.Cookie, cookie(token)) }.bodyAsText()
             body shouldContain "Writes unavailable"
             body shouldNotContain "action=\"/admin/feature-flags/search_enabled\""
+            body shouldNotContain ">OFF<"
+            body.substringAfter("data-flag=\"search_enabled\"").substringBefore("</tr>") shouldContain ">—<"
         }
     }
 

@@ -49,7 +49,7 @@ class ImageUploadService(
             return GateResult.Throttled(throttle.retryAfterSeconds)
         }
 
-        val cap = resolveDailyCap(userId)
+        val cap = withContext(dbDispatcher) { resolveDailyCap(userId) }
         val daily =
             withContext(dbDispatcher) {
                 rateLimiter.tryAcquireDaily(userId, cap, computeTTLToNextReset(userId, nowProvider()))

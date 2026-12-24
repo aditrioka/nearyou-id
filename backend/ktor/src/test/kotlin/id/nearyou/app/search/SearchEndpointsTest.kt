@@ -7,6 +7,7 @@ import id.nearyou.app.auth.jwt.JwtIssuer
 import id.nearyou.app.auth.jwt.RsaKeyLoader
 import id.nearyou.app.auth.jwt.TestKeys
 import id.nearyou.app.config.RemoteConfig
+import id.nearyou.app.config.remoteConfigOffThenUnreachable
 import id.nearyou.app.core.domain.ratelimit.InMemoryRateLimiter
 import id.nearyou.app.core.domain.ratelimit.RateLimiter
 import id.nearyou.app.infra.repo.JdbcSearchRepository
@@ -194,6 +195,7 @@ class SearchEndpointsTest : StringSpec({
     suspend fun withSearchService(
         rateLimiter: RateLimiter = InMemoryRateLimiter(),
         searchEnabled: Boolean? = null,
+        remoteConfigOverride: RemoteConfig? = null,
         block: suspend ApplicationTestBuilder.(SearchRateLimiter) -> Unit,
     ) {
         val limiter = SearchRateLimiter(rateLimiter = rateLimiter)
@@ -208,7 +210,7 @@ class SearchEndpointsTest : StringSpec({
             SearchService(
                 repository = repo,
                 rateLimiter = limiter,
-                remoteConfig = remoteConfig,
+                remoteConfig = remoteConfigOverride ?: remoteConfig,
             )
         testApplication {
             application {
@@ -342,6 +344,19 @@ class SearchEndpointsTest : StringSpec({
     // ----------------------------------------------------------------------
     // 7.5 Kill switch FALSE → 503, no DB or rate-limit hit
     // ----------------------------------------------------------------------
+    "7.5b a switched-off search stays 503 while Remote Config gives no answer" {
+        val (viewer, tok, _) = seedUser(subscriptionStatus = "premium_active")
+        try {
+            withSearchService(remoteConfigOverride = remoteConfigOffThenUnreachable(SearchService.SEARCH_ENABLED_KEY)) { _ ->
+                val r = search(tok, "anything")
+                r.status shouldBe HttpStatusCode.ServiceUnavailable
+                parse(r.bodyAsText())["error"]!!.jsonPrimitive.content shouldBe "search_disabled"
+            }
+        } finally {
+            cleanup(viewer)
+        }
+    }
+
     "7.5 search_enabled=FALSE returns 503 + no DB or rate-limit hit" {
         val (viewer, tok, _) = seedUser(subscriptionStatus = "premium_active")
         try {

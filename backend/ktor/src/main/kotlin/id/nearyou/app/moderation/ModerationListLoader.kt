@@ -161,6 +161,7 @@ class CachingModerationListLoader(
                 "event=moderation_list_fallback tier=remote_config to=default_3 list=threshold reason=out_of_range value={}",
                 rcInt,
             )
+            redisCache.set(redisKey, THRESHOLD_DEFAULT.toString(), cacheTtl)
             return THRESHOLD_DEFAULT
         }
 
@@ -169,7 +170,7 @@ class CachingModerationListLoader(
         // We can't easily distinguish without a separate fetch, so the WARN says
         // tier=remote_config, to=default_3, reason=parse_or_unset (covers both spec scenarios
         // "Threshold default 3 when Remote Config unreachable" + "Threshold falls back on non-integer").
-        // The default is cached too: otherwise an unset parameter costs one Google read per moderated text.
+        // The default is cached too, here and above: otherwise it costs one Google read per moderated text.
         log.warn(
             "event=moderation_list_fallback tier=remote_config to=default_3 list=threshold reason=parse_or_unset",
         )

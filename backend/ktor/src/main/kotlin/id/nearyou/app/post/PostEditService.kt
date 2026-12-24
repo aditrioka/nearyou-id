@@ -98,7 +98,7 @@ class PostEditService(
         // 2. Per-user edit rate limit (D8) — distinct limiter key from the daily-post
         //    cap. Cap is ops-tunable via Remote Config (resolveEditCap). Runs on the
         //    bounded dispatcher (Lettuce sync blocks the calling thread).
-        val cap = resolveEditCap(authorId)
+        val cap = withContext(dbDispatcher) { resolveEditCap(authorId) }
         val rlOutcome =
             withContext(dbDispatcher) {
                 rateLimiter.tryAcquire(authorId, capacityOverride = cap)

@@ -1515,7 +1515,7 @@ Token / app_version length CHECKs are defense-in-depth against a malformed clien
 
 ## Feature Flags (Firebase Remote Config)
 
-Server-side fetch via Firebase Admin SDK, cached in Redis: 30 seconds for the flags read through `RemoteConfig` (`RemoteConfigClientAdapter`), 5 minutes for the moderation lists, the threshold and the Layer 3 settings. Google allows 60 template reads per minute per project, so no request path reads it uncached.
+Server-side fetch via Firebase Admin SDK, cached in Redis: 30 seconds for the flags read through `RemoteConfig` (`RemoteConfigClientAdapter`), 5 minutes for the moderation lists, the threshold and the Layer 3 settings. Google allows 60 template reads per minute per project, so no request path reads it uncached. While Google gives no answer, a flag last read as `false` stays off; every other flag uses the default below.
 
 **Shipped** (Kotlin reference exists in a `*Service.kt`):
 
@@ -1583,7 +1583,7 @@ MRR/ARR queries MUST filter `WHERE source = 'paid' AND event_type IN ('initial_p
 
 ## Cache & Rate Limit (Upstash Redis)
 
-Rate-limit counter: `INCR` + `EXPIRE`. Hot data cache: user profile (not built yet — profile reads are uncached; adding it carries the privacy-flip bust invariant in § Privacy Flip Worker), conversation metadata, `token_version`, timeline session counter. TTLs: attestation 1h, geocode 30d, Remote Config 5 min. Streams (post-swap): chat persistence + fan-out. Key format standard (cluster co-location):
+Rate-limit counter: `INCR` + `EXPIRE`. Hot data cache: user profile (not built yet — profile reads are uncached; adding it carries the privacy-flip bust invariant in § Privacy Flip Worker), conversation metadata, `token_version`, timeline session counter. TTLs: attestation 1h, geocode 30d, Remote Config 30 s for flags and 5 min for the moderation lists, the threshold and Layer 3. Streams (post-swap): chat persistence + fan-out. Key format standard (cluster co-location):
 
 ```
 rate:{user:<user_id>}:<action>
@@ -1596,7 +1596,8 @@ rate:area:{geohash:<geohash5>}
 {scope:rate_guest_issue_sustained}:{ip:<hashed-ip>}
 {scope:rate_guest_issue_global}:{global:1}
 stream:conv:{conv:<conversation_id>}
-remote_config:{flag:<flag_name>}
+{scope:remote_config}:{flag:<flag_name>}
+{scope:remote_config}:{last:<flag_name>}            (30 d, `false` while the flag was last read as off)
 geocode:{geocell:<lat2dp>_<lng2dp>}
 ```
 

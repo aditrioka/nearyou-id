@@ -1800,9 +1800,9 @@ after:  { is_banned: true,
             <tr><td><div class="tgl on"></div></td>
               <td><b>premium_username_customization_enabled</b><span class="sub">premium username change flow</span></td>
               <td style="text-align:right;"><span class="st ok">ON</span></td></tr>
-            <tr><td><div class="tgl off"></div></td>
-              <td><b>premium_like_cap_override</b><span class="sub">emergency like-cap raise</span></td>
-              <td style="text-align:right;"><span class="st neut">OFF</span></td></tr>
+            <tr><td></td>
+              <td><b>premium_like_cap_override</b><span class="sub">Free daily like cap (1–10000)</span></td>
+              <td style="text-align:right;"><span class="st neut">10</span></td></tr>
           </tbody>
         </table>
       </div>
@@ -1813,7 +1813,8 @@ after:  { is_banned: true,
           <dt>moderation_match_threshold</dt><dd><span class="code">3</span> <span style="font-size:11px;color:var(--on-surface-variant);">(match count)</span></dd></div></div>
       <div class="banner warn"><span class="ms">warning</span>
         <span>Tiap toggle: hx-confirm + reason → audit log (<code>feature_flag_toggled</code>) +
-        rate limit. Flag yang menyentuh keamanan (attestation_mode) butuh role owner/admin.</span></div>
+        rate limit. Flag yang menyentuh keamanan (attestation_mode) butuh role owner/admin. Berlaku dalam
+        30 detik; perspective_api_enabled, moderation_match_threshold, dan daftar kata paling lama 5 menit.</span></div>
     </div>
   </div>
   <div class="cap">

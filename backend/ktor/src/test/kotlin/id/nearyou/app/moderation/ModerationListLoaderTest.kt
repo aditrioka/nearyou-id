@@ -198,8 +198,8 @@ class ModerationListLoaderTest : StringSpec({
         val loader = newLoader(cache, rc, RecordingSecretResolver())
 
         loader.loadThreshold() shouldBe 3
-        // Out-of-range value is NOT cached.
-        cache.entries["{scope:mod_list}:{tier:threshold}"] shouldBe null
+        // The default is cached, never the out-of-range value.
+        cache.entries["{scope:mod_list}:{tier:threshold}"] shouldBe "3"
     }
 
     "Threshold honored when within range" {

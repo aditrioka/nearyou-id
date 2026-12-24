@@ -358,6 +358,7 @@ class AdminWordlistEditorRouteTest : StringSpec({
             val getBody = client.get("/admin/feature-flags/wordlists/profanity") { header(HttpHeaders.Cookie, cookie(token)) }.bodyAsText()
             getBody shouldContain "Writes unavailable"
             getBody shouldNotContain "name=\"entries\""
+            getBody shouldContain "— entries"
 
             val res =
                 client.post("/admin/feature-flags/wordlists/profanity") {

@@ -105,6 +105,8 @@
 
 <div class="banner warn">{{ icon("warning") }}
     <span>Each change: confirm + reason → audit log (<code>feature_flag_toggled</code>) + the {{ cap }}/hour rate limit.
+    A change takes effect within 30 seconds; <code>perspective_api_enabled</code>, <code>moderation_match_threshold</code>
+    and the word lists take up to 5 minutes.
     Security-touching flags (e.g. <code>attestation_mode</code>) require owner/admin.</span>
 </div>
 </div>

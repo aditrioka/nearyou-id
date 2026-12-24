@@ -1,8 +1,11 @@
 package id.nearyou.app.config
 
 import id.nearyou.app.infra.redis.RedisStringCache
+import id.nearyou.app.infra.remoteconfig.ConfigSource
 import id.nearyou.app.infra.remoteconfig.RemoteConfigClient
+import org.slf4j.LoggerFactory
 import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Minimal Firebase Remote Config abstraction.
@@ -109,5 +112,48 @@ class RemoteConfigClientAdapter(
         val TTL: Duration = Duration.ofSeconds(30)
 
         fun cacheKey(key: String): String = "{scope:remote_config}:{flag:$key}"
+    }
+}
+
+/**
+ * Keeps a switched-off feature off while Google cannot be read. Without it, a kill switch whose
+ * default is ON (`search_enabled`, `premium_username_customization_enabled`,
+ * `perspective_api_enabled`) would switch itself on again as soon as its cached value expired.
+ *
+ * It sits under [RemoteConfigClient], so every reader passes it. Only an explicit `false` is
+ * remembered. After a failed read every other flag still falls to its documented default, so the
+ * flags that fail closed (`image_upload_enabled`, `ads_enabled`) keep doing so.
+ *
+ * Any answer from Google replaces the memory. A copy in this process serves while Redis is down:
+ * without its cache every read goes to Google, which is when the quota runs out.
+ */
+class OffSwitchMemory(
+    private val source: ConfigSource,
+    private val cache: RedisStringCache,
+) : ConfigSource {
+    private val log = LoggerFactory.getLogger(OffSwitchMemory::class.java)
+    private val local = ConcurrentHashMap<String, String>()
+
+    override fun fetchRawString(parameterName: String): String? {
+        val memoryKey = "{scope:remote_config}:{last:$parameterName}"
+        val value =
+            try {
+                source.fetchRawString(parameterName)
+            } catch (t: Throwable) {
+                if ((cache.get(memoryKey) ?: local[memoryKey]) != OFF) throw t
+                log.warn("event=remote_config_off_switch_kept parameter={}", parameterName)
+                return OFF
+            }
+        val last = if (value?.trim().equals(OFF, ignoreCase = true)) OFF else ""
+        local[memoryKey] = last
+        cache.set(memoryKey, last, MEMORY)
+        return value
+    }
+
+    private companion object {
+        const val OFF = "false"
+
+        /** Renewed by every answer from Google, so it only runs out when nobody reads the flag. */
+        val MEMORY: Duration = Duration.ofDays(30)
     }
 }
