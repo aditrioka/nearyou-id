@@ -37,7 +37,7 @@ The mobile app SHALL declare a `PaywallRoute` `NavKey` (in `mobile/app/src/commo
 
 New values SHALL be appended, never reordered or renamed: kotlinx.serialization encodes the enum by name, so a persisted iOS back stack must keep decoding. A gated surface MUST NOT open the paywall with another surface's entry (e.g. the radius upsell MUST NOT push `LIKE_CAP`).
 
-The route MUST NOT carry any PII, token, coordinate, or user identifier. It SHALL be registered in the `navSavedStateConfiguration` polymorphic `SerializersModule` (`mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/routing/AppNavSerialization.kt`) via an explicit `subclass(PaywallRoute::class, PaywallRoute.serializer())` entry so the back stack is saveable on Kotlin/Native (iOS), mirroring `PostDetailRoute`. `PaywallRoute` SHALL be appended to the **root** back stack (overlaying the section `NavigationBar`), the same mechanism `SearchRoute` / `PostDetailRoute` / the composer FAB use — deliberately NOT a per-tab back stack.
+The route MUST NOT carry any PII, token, coordinate, or user identifier. It SHALL be registered in the `navSavedStateConfiguration` polymorphic `SerializersModule` (`mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/routing/AppNavSerialization.kt`) via an explicit `subclass(PaywallRoute::class, PaywallRoute.serializer())` entry so the back stack is saveable on Kotlin/Native (iOS), mirroring `PostDetailRoute`. `PaywallRoute` SHALL be appended to the **root** back stack (overlaying the section `NavigationBar`), the same mechanism `PostDetailRoute` / the composer FAB use — deliberately NOT a per-tab back stack.
 
 #### Scenario: PaywallRoute survives a serialized back-stack round-trip for every entry
 

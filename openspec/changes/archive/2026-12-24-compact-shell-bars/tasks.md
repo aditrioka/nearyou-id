@@ -42,7 +42,7 @@ Order within a section: the test first, seen failing, then the code. "Screen tes
 
 ## 8. Gates and verification
 
-- [ ] 8.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, the three mobile unit test variants.
-- [ ] 8.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
-- [ ] 8.3 Android emulator on a local backend with made-up users: before and after, light and dark, text at 100% and 200%, loading, empty and error; hiding bars, sheet, transitions, predictive back, "remove animations", TalkBack on. The iPhone check follows once for the whole redesign, in the tablet stage.
-- [ ] 8.4 One general review pass; `openspec validate --strict`; Purpose texts of the changed specs; archive with the TBD-Purpose grep empty.
+- [x] 8.1 `ktlintCheck detekt :backend:ktor:test :lint:detekt-rules:test`, the three mobile unit test variants.
+- [x] 8.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
+- [x] 8.3 Android emulator on a local backend with made-up users: before and after, light and dark, text at 100% and 200%, loading, empty and error; hiding bars, sheet, transitions, predictive back, "remove animations", TalkBack on. The iPhone check follows once for the whole redesign, in the tablet stage.
+- [x] 8.4 One general review pass; `openspec validate --strict`; Purpose texts of the changed specs; archive with the TBD-Purpose grep empty.
