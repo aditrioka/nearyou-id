@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButtonColors
@@ -30,11 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.post_create_char_counter
 import id.nearyou.resources.theme.rowMeta
@@ -82,25 +77,6 @@ internal fun PlainTextField(
             }
         },
     )
-}
-
-/** The filled button at the right end of the 48 dp top bar: "Posting", "Simpan". */
-@Composable
-internal fun TopBarButton(
-    text: String,
-    onClick: () -> Unit,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        // Grows with the text, but not over the bar. Not heightIn: the button's 48 dp touch target would fill it.
-        modifier = modifier.padding(end = 8.dp).height(with(LocalDensity.current) { 36.sp.toDp() }.coerceIn(36.dp, 48.dp)),
-    ) {
-        Text(text = text, style = MaterialTheme.typography.rowMeta, fontWeight = FontWeight.Bold, maxLines = 1)
-    }
 }
 
 /** The bar directly above the keyboard, or above the navigation bar without one, under a 1 dp line. */

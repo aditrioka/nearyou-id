@@ -67,6 +67,7 @@ import id.nearyou.app.screens.routing.TestNavHost
 import id.nearyou.app.screens.username.FakeSelfUserIdProvider
 import id.nearyou.app.theme.NearYouTheme
 import id.nearyou.app.timeline.StubLocationProvider
+import id.nearyou.app.ui.components.BarHeight
 import id.nearyou.app.ui.components.DAILY_CAP_DIALOG_CLOSE_TAG
 import id.nearyou.app.ui.components.DAILY_CAP_DIALOG_PREMIUM_TAG
 import id.nearyou.app.ui.components.DAILY_CAP_DIALOG_TAG
@@ -347,6 +348,8 @@ class PostCreationScreenTest {
                     "$bounds is inside the screen $screen",
                 )
             }
+            val submit = onNodeWithTag(POST_SUBMIT_TAG).getUnclippedBoundsInRoot()
+            assertTrue(submit.top >= 0.dp && submit.bottom <= BarHeight, "$submit is inside the bar")
         }
     }
 

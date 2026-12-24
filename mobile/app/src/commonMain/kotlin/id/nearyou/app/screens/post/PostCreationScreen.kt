@@ -67,6 +67,7 @@ import id.nearyou.app.ui.components.CloseNavigationIcon
 import id.nearyou.app.ui.components.DailyCapUpsellDialog
 import id.nearyou.app.ui.components.LetterAvatar
 import id.nearyou.app.ui.components.NearYouTopBar
+import id.nearyou.app.ui.components.PillButton
 import id.nearyou.app.ui.components.PremiumActivatingDialog
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_post
@@ -300,11 +301,12 @@ fun PostCreationScreen(
                     )
                 },
                 actions = {
-                    TopBarButton(
+                    PillButton(
                         text = ctaText,
                         onClick = viewModel::onSubmit,
+                        modifier = Modifier.padding(end = 8.dp).testTag(POST_SUBMIT_TAG),
                         enabled = uiState.submitEnabled,
-                        modifier = Modifier.testTag(POST_SUBMIT_TAG),
+                        filled = true,
                     )
                 },
             ) {}

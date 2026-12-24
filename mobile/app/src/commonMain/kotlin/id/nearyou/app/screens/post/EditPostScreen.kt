@@ -25,6 +25,7 @@ import id.nearyou.app.screens.routing.EditPostRoute
 import id.nearyou.app.ui.billing.rememberPremiumActivating
 import id.nearyou.app.ui.components.CloseNavigationIcon
 import id.nearyou.app.ui.components.NearYouTopBar
+import id.nearyou.app.ui.components.PillButton
 import id.nearyou.app.ui.components.PremiumActivatingDialog
 import id.nearyou.app.ui.components.TopBarTitle
 import id.nearyou.resources.generated.resources.Res
@@ -101,11 +102,12 @@ fun EditPostScreen(
             NearYouTopBar(
                 navigationIcon = { CloseNavigationIcon(onClick = onBack, modifier = Modifier.testTag(EDIT_POST_BACK_TAG)) },
                 actions = {
-                    TopBarButton(
+                    PillButton(
                         text = stringResource(Res.string.cta_save_edit),
                         onClick = viewModel::submit,
+                        modifier = Modifier.padding(end = 8.dp).testTag(EDIT_POST_SAVE_TAG),
                         enabled = uiState.submitEnabled,
-                        modifier = Modifier.testTag(EDIT_POST_SAVE_TAG),
+                        filled = true,
                     )
                 },
             ) {
