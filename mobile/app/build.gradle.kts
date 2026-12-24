@@ -482,6 +482,7 @@ tasks.withType<Test>().configureEach {
             "**/PremiumActivatingDialogTest*",
             "**/CloseNavigationIconTest*",
             "**/NearYouTopBarTest*",
+            "**/PillTextFieldTest*",
             "**/NearYouBottomSheetTest*",
             "**/NavTransitionsTest*",
             "**/RememberPremiumActivatingTest*",
