@@ -3,6 +3,7 @@ package id.nearyou.app.infra.revenuecatapi
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.apache5.Apache5
+import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -44,7 +45,15 @@ class RevenueCatPromotionalGranter(
     private val baseUrl: String = REVENUECAT_API_BASE,
 ) : ReferralEntitlementGranter {
     private val log = LoggerFactory.getLogger(RevenueCatPromotionalGranter::class.java)
-    private val client = HttpClient(engine)
+    private val client =
+        HttpClient(engine) {
+            defaultRequest {
+                header(HttpHeaders.Authorization, "Bearer $secretApiKey")
+                // The backend resolves an Apache HttpClient that unpacks gzip by itself but keeps the packed
+                // Content-Length. Ktor then throws on the mismatch, after RevenueCat accepted the grant.
+                header(HttpHeaders.AcceptEncoding, "identity")
+            }
+        }
     private val json = Json { encodeDefaults = true }
 
     override fun isConfigured(): Boolean = true
@@ -84,7 +93,6 @@ class RevenueCatPromotionalGranter(
         request: GrantRequest,
     ): HttpResponse =
         client.post("$customerUrl/entitlements/${request.entitlementId.encodePathSegment()}/promotional") {
-            header(HttpHeaders.Authorization, "Bearer $secretApiKey")
             contentType(ContentType.Application.Json)
             setBody(json.encodeToString(PromotionalGrantBody(endTimeMs = request.endTimeMs)))
         }
@@ -94,7 +102,7 @@ class RevenueCatPromotionalGranter(
         customerUrl: String,
         dedupKey: String,
     ): Boolean {
-        val status = client.get(customerUrl) { header(HttpHeaders.Authorization, "Bearer $secretApiKey") }.status
+        val status = client.get(customerUrl).status
         if (!status.isSuccess()) {
             log.warn("event=revenuecat_customer_create_failed status={} dedup_key={}", status.value, dedupKey)
         }

@@ -69,6 +69,8 @@ class ResendEmailSender(
             val response: HttpResponse =
                 client.post(EMAILS_URL) {
                     header(HttpHeaders.Authorization, "Bearer ${config.apiKey}")
+                    // Never a gzip answer: see VendorClientCompressedAnswerTest.
+                    header(HttpHeaders.AcceptEncoding, "identity")
                     header(IDEMPOTENCY_KEY_HEADER, idempotencyKey)
                     contentType(ContentType.Application.Json)
                     setBody(requestBody)

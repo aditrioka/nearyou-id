@@ -280,4 +280,29 @@ class ChatThreadUiStateTest {
         assertEquals(emptyList(), foldReadThrough(folded, null).filter { it.isRead })
         assertTrue(rows.none { it.isRead })
     }
+
+    // ---- "Messages of one person form a group with one time" ----
+
+    @Test
+    fun aGroupEndsAtTheLastMessageAndAtEveryCause() {
+        fun row(
+            sender: String,
+            createdAt: String,
+        ) = chatMessageRows(listOf(msg("m-$createdAt", sender = sender, createdAt = createdAt)), viewer).single()
+
+        val sent = row("other", "2026-06-01T09:10:00Z")
+        val quarterLater = row("other", "2026-06-01T09:25:00Z").copy(startsDay = false)
+        assertFalse(endsMessageGroup(sent, quarterLater), "same person and day, 15 minutes later")
+
+        assertTrue(endsMessageGroup(sent, newer = null), "the last message")
+        assertTrue(endsMessageGroup(sent, row(viewer, "2026-06-01T09:11:00Z").copy(startsDay = false)), "the other person")
+        assertTrue(endsMessageGroup(sent, quarterLater.copy(startsDay = true)), "a new day")
+        assertTrue(endsMessageGroup(sent, row("other", "2026-06-01T09:26:00Z").copy(startsDay = false)), "16 minutes later")
+        assertTrue(endsMessageGroup(sent, quarterLater.copy(createdAtIso = "x")), "a time that cannot be read")
+
+        val read = row(viewer, "2026-06-01T09:10:00Z").copy(isRead = true)
+        val unread = row(viewer, "2026-06-01T09:11:00Z").copy(startsDay = false)
+        assertTrue(endsMessageGroup(read, unread), "the tick is true for its whole group")
+        assertFalse(endsMessageGroup(read, unread.copy(isRead = true)))
+    }
 }
