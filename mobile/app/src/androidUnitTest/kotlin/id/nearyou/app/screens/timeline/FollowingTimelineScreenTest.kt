@@ -84,7 +84,6 @@ import kotlin.test.assertTrue
 
 // Canonical Bahasa Indonesia copy (byte-identical to shared/resources strings.xml).
 private const val LOADING = "Sedang memuat postingan…" // timeline_loading (initial-load skeleton)
-// timeline_following_placeholder
 private const val FOLLOWING_PLACEHOLDER = "Kamu belum mengikuti siapa pun. Lihat Sekitar atau Global dulu."
 private const val SEE_GLOBAL = "Lihat Global" // cta_see_global
 private const val LIMIT_HARD = "Kamu sudah mencapai batas baca untuk jam ini. Coba lagi sebentar lagi ya."
