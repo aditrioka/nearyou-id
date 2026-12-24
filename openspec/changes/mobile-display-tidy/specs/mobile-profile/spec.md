@@ -2,7 +2,7 @@
 
 ### Requirement: The profile header stays readable at large text sizes
 
-The three counts of the profile header (Postingan, Pengikut, Mengikuti) and their labels SHALL each stay on one line at every system text size. When a label does not fit its column, the three labels SHALL shrink together to one shared size, never below their size at normal text scale; the counts SHALL do the same among themselves. When the joined date does not fit next to the city, it SHALL move to the next line as a whole. When the longest word of the display name does not fit next to the Premium badge, the badge SHALL move below the name instead of the name breaking inside a word. At normal text size the header SHALL look as it did before this rule.
+The three counts of the profile header (Postingan, Pengikut, Mengikuti) and their labels SHALL each stay on one line at every system text size. When a label does not fit its column, the three labels SHALL shrink together to one shared size, never below their size at normal text scale; the counts SHALL do the same among themselves. When the joined date does not fit next to the city, it SHALL move to the next line as a whole. When the longest word of the display name does not fit next to the Premium badge, the badge SHALL move below the name instead of the name breaking inside a word. At normal text size the header SHALL look as it did before these rules, except that the badge also moves below a name whose longest word does not fit next to it.
 
 #### Scenario: Labels stay whole at 200% text on a narrow screen
 

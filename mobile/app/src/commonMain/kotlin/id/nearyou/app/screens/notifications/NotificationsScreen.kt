@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -198,9 +199,7 @@ private fun NotificationsContent(
         val titleStyle = MaterialTheme.typography.titleLarge
         // At large text the action wraps below the title, and the title shrinks only when it alone is too wide.
         FlowRow(
-            // The 48dp of the "Tandai semua dibaca" button even while it is absent, so the title holds still between
-            // loading and the list, and matches the Pesan header across a section switch.
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 48.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalArrangement = Arrangement.Center,
             itemVerticalAlignment = Alignment.CenterVertically,
@@ -211,6 +210,9 @@ private fun NotificationsContent(
                 style = titleStyle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                // The 48dp of the "Tandai semua dibaca" button even while it is absent, so the title holds still between
+                // loading and the list, and matches the Pesan header across a section switch.
+                modifier = Modifier.heightIn(min = 48.dp).wrapContentHeight(),
             )
             if (uiState is NotificationsUiState.Content) {
                 TextButton(onClick = onMarkAllRead) {

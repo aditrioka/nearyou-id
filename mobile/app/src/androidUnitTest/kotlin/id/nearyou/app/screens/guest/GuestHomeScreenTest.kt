@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -90,6 +91,7 @@ import org.robolectric.shadows.ShadowDialog
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 // Canonical copy (byte-identical to strings.xml).
 private const val LOGIN_FOR_MORE = "Login untuk lihat lebih banyak"
@@ -290,6 +292,22 @@ class GuestHomeScreenTest {
             onNodeWithText("Postingan nomor 1").performTouchInput { swipeLeft() }
             waitForIdle()
             onNodeWithText("Masuk untuk membuka postingan").assertDoesNotExist()
+        }
+
+    // A thumb moves in an arc: it starts more sideways than vertical. The feed must still take it.
+    @Test
+    fun aSlantedThumbMovement_scrollsTheFeed() =
+        onGuestHome {
+            val before = topOf("Postingan nomor 1")
+            onNodeWithTag(GUEST_FEED_LIST_TAG).performTouchInput {
+                down(center)
+                val slop = viewConfiguration.touchSlop
+                moveBy(Offset(-1.2f * slop, -0.8f * slop))
+                repeat(3) { moveBy(Offset(-0.5f * slop, -slop)) }
+                up()
+            }
+            waitForIdle()
+            assertTrue(topOf("Postingan nomor 1") < before)
         }
 
     @Test

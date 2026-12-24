@@ -257,17 +257,10 @@ fun ChatThreadScreen(
 
     // First-message notification-permission prompt: if the OS status is NOT_DETERMINED AND the per-install one-shot is
     // unclaimed, show the rationale → then the prompt. It runs on a successful send and when the thread first holds a
-    // stored message (received, shared, or an earlier one of the user's; never an optimistic row). Without a rationale
-    // the OS status is the one-shot; a first send lands here twice, so the flag keeps that to one request.
-    var systemPromptRequested by remember { mutableStateOf(false) }
-
+    // stored message (received, shared, or an earlier one of the user's; never an optimistic row).
     suspend fun promptForNotifications() {
-        if (notificationController.status() != NotificationPermissionStatus.NOT_DETERMINED) return
-        if (!notificationController.asksWithoutRationale) {
-            if (notificationOneShot.claim()) showNotifRationale = true
-        } else if (!systemPromptRequested) {
-            systemPromptRequested = true
-            requestNotifications()
+        if (notificationController.status() == NotificationPermissionStatus.NOT_DETERMINED && notificationOneShot.claim()) {
+            if (notificationController.asksWithoutRationale) requestNotifications() else showNotifRationale = true
         }
     }
     LaunchedEffect(chrome.hasStoredMessage) {

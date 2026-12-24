@@ -890,6 +890,17 @@ class NotificationsScreenTest {
             }
         }
 
+    // The title is alone while the list loads, centred in the 48 dp of the action. The action wrapping below must not move it.
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun header_whenTheActionWraps_keepsTheTitleInPlace() =
+        runComposeUiTest {
+            showHeader(1.5f)
+            val title = onNodeWithText(TITLE).getUnclippedBoundsInRoot()
+            assertTrue(onNodeWithText(MARK_ALL).getUnclippedBoundsInRoot().top >= title.bottom, "precondition: the action wraps")
+            assertEquals(32f, ((title.top + title.bottom) / 2).value, 0.6f)
+        }
+
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun header_atTheNormalTextSize_keepsBothEndsOfOneLine() =

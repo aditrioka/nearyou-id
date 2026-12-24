@@ -16,10 +16,11 @@ internal fun Modifier.sidewaysSwipeIsNoTap(): Modifier =
     pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var sideways = false
             do {
                 val finger =
                     awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
-                val sideways = abs(finger.position.x - down.position.x) > viewConfiguration.touchSlop
+                sideways = sideways || abs(finger.position.x - down.position.x) > viewConfiguration.touchSlop
                 if (sideways && finger.changedToUp()) finger.consume()
                 val used = awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }
             } while (!used && finger.pressed)

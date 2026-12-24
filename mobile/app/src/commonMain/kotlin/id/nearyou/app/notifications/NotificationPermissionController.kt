@@ -17,9 +17,8 @@ enum class NotificationPermissionStatus {
  * testability idiom (a `FakeNotificationPermissionController` drives tests). Platform-free by contract:
  * this interface references NO platform notification API.
  *
- * It is independent of FCM token registration + actual push delivery (deferred — Non-Goals): this only
- * surfaces the permission prompt so a user who later wires push has already granted it. On Android < 33
- * (no runtime notification permission) the actual reports [NotificationPermissionStatus.GRANTED].
+ * It knows nothing of push: the caller registers the push token after a grant. On Android < 33 (no runtime notification
+ * permission) the actual reports [NotificationPermissionStatus.GRANTED].
  */
 interface NotificationPermissionController {
     /**
@@ -37,13 +36,13 @@ interface NotificationPermissionController {
 }
 
 /**
- * Per-install one-shot guard for the first-send notification-permission rationale (`mobile-chat` §
- * "First-send notification-permission prompt"). The claimed flag is persisted on the device, so the
- * rationale shows once per install — not once per process (#494). Platform impls bound in each
- * `platformModule` (non-secret flag → plain key-value storage): `AndroidNotificationPromptOneShot`
- * (SharedPreferences) / `IosNotificationPromptOneShot` (NSUserDefaults).
+ * Per-install one-shot guard for the first-message notification-permission prompt (`mobile-chat` § "First-message
+ * notification-permission prompt"). The claimed flag is persisted on the device, so the prompt (on Android its rationale)
+ * comes once per install, not once per process (#494). Platform impls bound in each `platformModule` (non-secret flag →
+ * plain key-value storage): `AndroidNotificationPromptOneShot` (SharedPreferences) / `IosNotificationPromptOneShot`
+ * (NSUserDefaults).
  */
 interface NotificationPromptOneShot {
-    /** Returns true exactly once per install (the first call), then false — the caller shows the rationale on true. */
+    /** Returns true exactly once per install (the first call), then false — the caller shows the prompt on true. */
     suspend fun claim(): Boolean
 }

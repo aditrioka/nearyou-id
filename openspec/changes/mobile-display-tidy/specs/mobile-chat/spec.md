@@ -6,27 +6,27 @@ The first time a user successfully sends a message in a thread, AND the first ti
 
 A stored message is one the REST history or the realtime stream holds, whoever sent it: a received message, a post shared through the share picker, or an earlier message of the user. An optimistic row that the server has not accepted SHALL NOT count. The ViewModel SHALL expose this as `chrome.hasStoredMessage`.
 
-On iOS the app SHALL skip the rationale and SHALL show the system prompt straight away, at the same moments. iOS lists an app under Settings > Notifications only after the system prompt was shown, so a user who closed the rationale could never switch notifications on. There the system status is the one-shot: once answered it is no longer `NOT_DETERMINED`. The difference SHALL sit in the permission seam (`NotificationPermissionController.asksWithoutRationale`), not in the screen.
+On iOS the app SHALL skip the rationale and SHALL show the system prompt straight away, at the same moments. iOS lists an app under Settings > Notifications only after the system prompt was shown, so a user who closed the rationale could never switch notifications on. The difference SHALL sit in the permission seam (`NotificationPermissionController.asksWithoutRationale`), not in the screen.
 
 This SHALL reuse the app's existing permission seam (`NotificationPermissionController` + `NotificationPromptOneShot`, no duplicate permission machinery). It is the only place in the app that asks for the notification permission, on Android and on iOS. When the user allows it, the app SHALL register the push token right away through `FcmTokenRegistrar.registerCurrentToken()` (`mobile-fcm-token-registration`), without waiting for it. A denied permission SHALL NOT block sending and SHALL NOT start a registration.
 
 #### Scenario: Prompt shown once on first send
-- **GIVEN** a fresh install that has never seen the prompt and an empty conversation
+- **GIVEN** a fresh install on Android that has never seen the prompt and an empty conversation
 - **WHEN** the user sends their first message successfully
 - **THEN** the notification-permission rationale + request is shown once; a subsequent send does not re-prompt
 
 #### Scenario: Prompt shown on opening a thread with a received message
-- **GIVEN** a fresh install that has never seen the prompt, and a conversation whose history holds a message from the partner
+- **GIVEN** a fresh install on Android that has never seen the prompt, and a conversation whose history holds a message from the partner
 - **WHEN** the user opens the thread
 - **THEN** the rationale is shown once AND opening another thread does not show it again
 
 #### Scenario: Prompt shown when the first message arrives live
-- **GIVEN** a fresh install that has never seen the prompt, and an open thread with no messages
+- **GIVEN** a fresh install on Android that has never seen the prompt, and an open thread with no messages
 - **WHEN** a partner message arrives through realtime
 - **THEN** the rationale is shown once
 
 #### Scenario: Prompt shown on the thread a share opens
-- **GIVEN** a fresh install that has never seen the prompt
+- **GIVEN** a fresh install on Android that has never seen the prompt
 - **WHEN** the user shares a post to a conversation through the share picker and the thread opens with that message
 - **THEN** the rationale is shown once
 

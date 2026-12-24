@@ -1,8 +1,5 @@
 package id.nearyou.app.screens.guest
 
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +18,7 @@ import id.nearyou.app.ui.components.ListLoadingState
 import id.nearyou.app.ui.components.ListMessageContent
 import id.nearyou.app.ui.components.ListScrollableState
 import id.nearyou.app.ui.components.PostFeedList
+import id.nearyou.app.ui.components.sidewaysSwipeIsNoTap
 import id.nearyou.resources.generated.resources.Res
 import id.nearyou.resources.generated.resources.cta_retry
 import id.nearyou.resources.generated.resources.guest_feed_empty
@@ -52,7 +50,7 @@ internal fun GuestFeed(
         isRefreshing = isRefreshing,
         onRefresh = onReload,
         // There is no tab pager here to take a sideways swipe, so without this it counts as a tap on the card under it.
-        modifier = Modifier.fillMaxSize().draggable(rememberDraggableState {}, Orientation.Horizontal),
+        modifier = Modifier.fillMaxSize().sidewaysSwipeIsNoTap(),
     ) {
         when (uiState) {
             GuestFeedUiState.Loading ->

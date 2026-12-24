@@ -31,7 +31,7 @@ None.
 ### Modified Capabilities
 
 - `mobile-design-system`: the posts loading text belongs to posts lists only.
-- `mobile-post-detail`: the replies loading state uses the neutral text.
+- `mobile-post-detail`: the replies loading state uses the neutral text; the height of the follow toggle follows the font scale.
 - `mobile-profile`: the header stays readable at large text sizes.
 - `mobile-follow-lists`: the follow toggle shows its whole label at every text size.
 - `mobile-notifications-list`: the header at large text sizes; the DTO requirement no longer calls the `in-app-notifications` spec stale.

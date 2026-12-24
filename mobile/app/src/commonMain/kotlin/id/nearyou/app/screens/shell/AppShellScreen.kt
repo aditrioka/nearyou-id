@@ -225,6 +225,7 @@ fun AppShellScreen(
     var tokenMissing by remember { mutableStateOf(true) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (tokenMissing) {
+            tokenMissing = false // one registration at a time: another resume can come while it is on its way
             pushScope.launch { tokenMissing = fcmRegistrar.registerCurrentToken() == FcmRegistrationOutcome.NoTokenAvailable }
         }
     }

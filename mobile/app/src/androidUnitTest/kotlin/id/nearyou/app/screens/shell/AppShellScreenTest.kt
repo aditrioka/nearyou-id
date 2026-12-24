@@ -1613,7 +1613,13 @@ class AppShellScreenTest {
             val notification = onNode(hasText(NOTIF_COPY, substring = true) and hasClickAction())
             listOf(80.dp, (-80).dp).forEach { dx -> notification.performTouchInput { swipe(center, center + Offset(dx.toPx(), 0f)) } }
             waitForIdle()
-            assertEquals(emptyList(), notifFake.markReadIds.toList(), "a swipe is not a tap")
+            notification.performTouchInput {
+                down(center)
+                listOf(80.dp, (-80).dp).forEach { moveBy(Offset(it.toPx(), 0f)) }
+                up()
+            }
+            waitForIdle()
+            assertEquals(emptyList(), notifFake.markReadIds.toList(), "a swipe is not a tap, not even back to where it began")
             notification.performClick()
             waitUntil(timeoutMillis = 5_000) { notifFake.markReadIds.size == 1 }
 
@@ -1679,6 +1685,7 @@ class AppShellScreenTest {
             assertTrue("no_token" in outcomes.single(), "$outcomes")
             tokens.token = "tok-1"
             comeBack()
+            comeBack() // e.g. a system prompt answered while the first registration is still on its way
             // The request answers off the main thread; its outcome lands on the main looper.
             waitUntil(timeoutMillis = 5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
