@@ -68,7 +68,7 @@ The ad's texts must be platform views inside the ad SDK's own view, or impressio
 ## Preflight
 
 - **Human-required tasks:** none. No credential, console or store step.
-- **Cohesion:** the `location_out_of_bounds` answer is shipped (`nearby-timeline`); `likeCount` has no source yet and is optional.
+- **Cohesion:** the `location_out_of_bounds` answer is shipped (`nearby-timeline`); `likeCount` is optional and stays empty until the app reads `like_count` (#756).
 - **Tests:** every scenario maps to a Robolectric or common test; look and motion to the emulator and simulator check in `tasks.md` § 7.
 
 ## Risks / Trade-offs

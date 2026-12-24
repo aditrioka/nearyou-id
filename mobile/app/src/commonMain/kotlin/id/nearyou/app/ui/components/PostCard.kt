@@ -129,7 +129,7 @@ data class PostCardModel(
     val createdAt: String,
     val likedByViewer: Boolean,
     val replyCount: Int,
-    // Null = not known: the row shows no number, as for zero. The feeds do not send it yet (flat-post-rows).
+    // Null = not known: the row shows no number, as for zero. The app does not read `like_count` yet (#756).
     val likeCount: Int? = null,
     // image-attached-posts: the public, coordinate-independent delivery URL of the post's attached image
     // (null = text-only post). NOT PII (the image path carries no location). When non-null the card renders
