@@ -1,7 +1,7 @@
 # mobile-post-detail Specification
 
 ## Purpose
-The `:mobile:app` post-detail surface — the screen that closes the core engagement loop (like + reply) on a single post, consuming the shipped V7 `post-likes` + V8 `post-replies` endpoints with no backend change. `PostDetailScreen` is reached by tapping a feed card, a post-target notification, or a search result — a payload-carrying `PostDetailRoute` pushed onto the root back stack (overlaying the tab bar, mirroring the composer-FAB pattern) — and renders, per mockup frame 7, a top app bar, the post header (`content` + posted-from, empty-city tolerated, distance-free), an action row with an optimistic status-driven like toggle (bare count + Free-tier cap upsell, graceful count-degradation) and share-to-chat, a replies list (load-more, report / block, and delete of the viewer's own reply with an optimistic revert), and a pill reply composer with a live `N/280` Unicode-code-point counter, mapping every like / reply / list / delete result to exactly one sealed outcome (no generic fallthrough; `401` delegated to the shared `Auth` plugin). An entry-scoped `PostDetailViewModel` owns all of the surface's network work and exposes one `uiState`; its writes run under `NonCancellable` so an issued like / reply / delete completes even if the entry is popped. PII discipline is enforced: `PostDetailRoute` carries only non-PII display fields and declares no `latitude`/`longitude`, reply rows render content, timestamp, and (when the wire carries it) the author's display identity, never `author_id`, and the screen never logs PII (`HttpClientFactory` stays at `LogLevel.HEADERS`). The reply DTOs mirror the SHIPPED snake_case wire (`post_id`/`author_id`/`is_auto_hidden`/`created_at`/`next_cursor`), which differs from the timelines' camelCase `nextCursor` — a negative-guard test asserts the camelCase form does not bind (the PR #128 casing-drift precedent). The in-app notifications list and the push tap deep-link into this screen for post targets and for reply targets (opening the parent post); a carried `focusReplyId` scrolls the replies list to that reply once, on the first loaded replies page.
+The `:mobile:app` post-detail surface — the screen that closes the core engagement loop (like + reply) on a single post, consuming the shipped V7 `post-likes` + V8 `post-replies` endpoints with no backend change. `PostDetailScreen` is reached by tapping a feed card, a post-target notification, or a search result — a payload-carrying `PostDetailRoute` pushed onto the root back stack (overlaying the tab bar, mirroring the composer-FAB pattern) — and renders, per mockup frame 7, a top app bar, the post header (`content` + posted-from, empty-city tolerated, distance-free), an action row with an optimistic status-driven like toggle (the post's like count, which the feed hands over, + Free-tier cap upsell, graceful count-degradation) and share-to-chat, a replies list (load-more, report / block, and delete of the viewer's own reply with an optimistic revert), and a pill reply composer with a live `N/280` Unicode-code-point counter, mapping every like / reply / list / delete result to exactly one sealed outcome (no generic fallthrough; `401` delegated to the shared `Auth` plugin). An entry-scoped `PostDetailViewModel` owns all of the surface's network work and exposes one `uiState`; its writes run under `NonCancellable` so an issued like / reply / delete completes even if the entry is popped. PII discipline is enforced: `PostDetailRoute` carries only non-PII display fields and declares no `latitude`/`longitude`, reply rows render content, timestamp, and (when the wire carries it) the author's display identity, never `author_id`, and the screen never logs PII (`HttpClientFactory` stays at `LogLevel.HEADERS`). The reply DTOs mirror the SHIPPED snake_case wire (`post_id`/`author_id`/`is_auto_hidden`/`created_at`/`next_cursor`), which differs from the timelines' camelCase `nextCursor` — a negative-guard test asserts the camelCase form does not bind (the PR #128 casing-drift precedent). The in-app notifications list and the push tap deep-link into this screen for post targets and for reply targets (opening the parent post); a carried `focusReplyId` scrolls the replies list to that reply once, on the first loaded replies page.
 ## Requirements
 ### Requirement: PostDetailScreen renders the post-detail surface
 
@@ -15,8 +15,8 @@ The post and reply delete confirmations render from `PostDetailScreen.kt` throug
 
 The screen SHALL render, per mockup frame 7 · "Detail postingan + balasan":
 
-- **(0) A top app bar.** An M3 `TopAppBar` whose navigation icon is a back-arrow `IconButton` (`Res.drawable.ic_arrow_back`, `contentDescription = stringResource(Res.string.cta_back)`), whose title is `stringResource(Res.string.post_detail_title)` ("Postingan"), and whose actions are the Edit affordance (when eligible) and the post overflow kebab.
-- **(a) The post header.** The post `content` plus a "Diposting dari {city_name}, {relative_time}" line via `stringResource(Res.string.post_detail_posted_from)`. The line is formatted with `cityName` + the **sentence-form** relative age of `createdAt` per `mobile-design-system` § "Post and notification times render as relative ages" ("Diposting dari Jakarta Selatan, 2 jam lalu"; an empty `cityName` renders `post_detail_posted_from_no_city`, "Diposting 2 jam lalu"). Frame 7 draws an absolute "09.36 · 11 Jun 2026" here; docs/03 fixes `{relative_time}`, and docs win on behavior. This follows `docs/03-UX-Design.md:14` / `docs/02-Product.md:129`, reusing the existing feed-card visual where practical. The line is led by a `locationPin`-tinted pin icon (frame 7's coral meta-line treatment).
+- **(0) A top app bar.** The shared 48 dp `NearYouTopBar` (`mobile-design-system` § "One 48 dp top bar for every screen") whose navigation icon is a back-arrow `IconButton` (`Res.drawable.ic_arrow_back`, `contentDescription = stringResource(Res.string.cta_back)`), whose title is `stringResource(Res.string.post_detail_title)` ("Postingan"), and whose actions are the Edit affordance (when eligible) and the post overflow kebab.
+- **(a) The post header.** 12 dp from the screen's edges: the author identity (§ "The post header renders from nav args without a single-post re-fetch"), then the post `content` in 17/24 text, larger than a reply, plus a "Diposting dari {city_name}, {relative_time}" line via `stringResource(Res.string.post_detail_posted_from)`. The line is formatted with `cityName` + the **sentence-form** relative age of `createdAt` per `mobile-design-system` § "Post and notification times render as relative ages" ("Diposting dari Jakarta Selatan, 2 jam lalu"; an empty `cityName` renders `post_detail_posted_from_no_city`, "Diposting 2 jam lalu"). Frame 7 draws an absolute "09.36 · 11 Jun 2026" here; docs/03 fixes `{relative_time}`, and docs win on behavior. This follows `docs/03-UX-Design.md:14` / `docs/02-Product.md:129`, reusing the existing feed-card visual where practical. The line is led by a `locationPin`-tinted pin icon (frame 7's coral meta-line treatment).
 - **(b) The attached image** below the content when the route payload carries a non-null `imageUrl`. It is rendered via the async image loader (Coil 3) with an aspect-ratio placeholder and graceful failure (no error chrome), per the docs/02 § 6 delivery rules. It carries a meaningful `contentDescription` via `stringResource` (accessibility alt text, not a literal). When `imageUrl` is null no image element is rendered.
 - **(c) A like control** in the post's action row (per the § "Like toggle is optimistic and status-driven" requirement).
 - **(d) A replies list** (per the § "Replies list mirrors the shipped snake_case wire" requirement).
@@ -58,12 +58,12 @@ No hardcoded UI string literals SHALL appear in any of the four post-detail UI s
 
 ### Requirement: PostDetailRoute is a payload-carrying, serializable, polymorphic-registered route that excludes PII
 
-The change SHALL introduce a `PostDetailRoute` `NavKey` (in `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/routing/NavKeys.kt`) — the first payload-carrying route (existing routes are parameterless `data object`s). It SHALL be `@Serializable` AND registered in the `navSavedStateConfiguration` polymorphic `SerializersModule` (so the back stack is saveable on Kotlin/Native per `mobile-app-scaffold` § "Back stack uses serializable NavKey routes"). `PostDetailRoute` SHALL carry exactly the non-PII display fields needed to render the post header: `postId: String`, `content: String`, `cityName: String`, `distanceM: Double?` (Nearby-origin only; `null` from Global), `createdAtIso: String`, `likedByViewer: Boolean`, `replyCount: Int`, and — as of `mobile-timeline-card-redesign` — `authorUsername: String = ""` and `authorDisplayName: String = ""` (the author **display** identity; defaulted so a back stack serialized before this change still decodes — an empty value degrades gracefully per § "The post header renders from nav args without a single-post re-fetch") — plus, as of `mobile-inline-post-actions`, `focusReplyComposer: Boolean = false` (the feed reply-shortcut intent; defaulted so payloads serialized before this change still decode, the same compatibility precedent as the identity fields; behavior per § "Reply composer autofocuses on reply-shortcut entry") — plus, as of `image-attached-posts`, `imageUrl: String? = null` (the public, coordinate-independent image delivery URL; defaulted so payloads serialized before this change still decode; not PII) — plus, as of `notification-reply-and-redaction-deep-link`, `focusReplyId: String? = null` (the reply a notification deep-link targets, behavior per § "Post detail scrolls to a focused reply once"; defaulted so payloads serialized before this change still decode; a reply UUID route key in the same class as `postId` — never rendered or logged, not an author identifier) — plus, as of `content-author-premium-badge`, `authorIsPremium: Boolean = false` (the author's Premium display flag, so the header paints with the badge at once; defaulted so payloads serialized before this change still decode; a display fact, not PII). `PostDetailRoute` MUST NOT declare a `latitude` or `longitude` property (raw coordinates MUST NOT enter the serialized back stack — the same PII discipline `AgeGateRoute` applies to the `id_token`) and MUST NOT declare the author UUID.
+The change SHALL introduce a `PostDetailRoute` `NavKey` (in `mobile/app/src/commonMain/kotlin/id/nearyou/app/screens/routing/NavKeys.kt`) — the first payload-carrying route (existing routes are parameterless `data object`s). It SHALL be `@Serializable` AND registered in the `navSavedStateConfiguration` polymorphic `SerializersModule` (so the back stack is saveable on Kotlin/Native per `mobile-app-scaffold` § "Back stack uses serializable NavKey routes"). `PostDetailRoute` SHALL carry exactly the non-PII display fields needed to render the post header: `postId: String`, `content: String`, `cityName: String`, `distanceM: Double?` (Nearby-origin only; `null` from Global), `createdAtIso: String`, `likedByViewer: Boolean`, `replyCount: Int`, and — as of `mobile-timeline-card-redesign` — `authorUsername: String = ""` and `authorDisplayName: String = ""` (the author **display** identity; defaulted so a back stack serialized before this change still decodes — an empty value degrades gracefully per § "The post header renders from nav args without a single-post re-fetch") — plus, as of `mobile-inline-post-actions`, `focusReplyComposer: Boolean = false` (the feed reply-shortcut intent; defaulted so payloads serialized before this change still decode, the same compatibility precedent as the identity fields; behavior per § "Reply composer autofocuses on reply-shortcut entry") — plus, as of `image-attached-posts`, `imageUrl: String? = null` (the public, coordinate-independent image delivery URL; defaulted so payloads serialized before this change still decode; not PII) — plus, as of `notification-reply-and-redaction-deep-link`, `focusReplyId: String? = null` (the reply a notification deep-link targets, behavior per § "Post detail scrolls to a focused reply once"; defaulted so payloads serialized before this change still decode; a reply UUID route key in the same class as `postId` — never rendered or logged, not an author identifier) — plus, as of `content-author-premium-badge`, `authorIsPremium: Boolean = false` (the author's Premium display flag, so the header paints with the badge at once; defaulted so payloads serialized before this change still decode; a display fact, not PII) — plus, as of `flat-post-screens`, `likeCount: Int? = null` (the public like count of the card that opened the post; `null` when the opener does not know it; defaulted so payloads serialized before this change still decode). `PostDetailRoute` MUST NOT declare a `latitude` or `longitude` property (raw coordinates MUST NOT enter the serialized back stack — the same PII discipline `AgeGateRoute` applies to the `id_token`) and MUST NOT declare the author UUID.
 
 #### Scenario: PostDetailRoute carries display fields but no coordinates
 
 - **WHEN** inspecting the `PostDetailRoute` declaration in `NavKeys.kt`
-- **THEN** it declares `postId`, `content`, `cityName`, `distanceM`, `createdAtIso`, `likedByViewer`, `replyCount`, `authorUsername`, `authorDisplayName`, `focusReplyComposer`, `imageUrl`, `focusReplyId`, `authorIsPremium` AND declares NO `latitude` / `longitude` (or any raw-coordinate) property AND no author-UUID property
+- **THEN** it declares `postId`, `content`, `cityName`, `distanceM`, `createdAtIso`, `likedByViewer`, `replyCount`, `authorUsername`, `authorDisplayName`, `focusReplyComposer`, `imageUrl`, `focusReplyId`, `authorIsPremium`, `likeCount` AND declares NO `latitude` / `longitude` (or any raw-coordinate) property AND no author-UUID property
 
 #### Scenario: PostDetailRoute survives a serialized back-stack round-trip
 
@@ -99,6 +99,12 @@ The change SHALL introduce a `PostDetailRoute` `NavKey` (in `mobile/app/src/comm
 - **GIVEN** a serialized `PostDetailRoute` payload that lacks the `authorIsPremium` property (produced before `content-author-premium-badge`)
 - **WHEN** it is decoded via the polymorphic serializer
 - **THEN** decoding succeeds with `authorIsPremium = false` (the default), no `SerializationException`
+
+#### Scenario: A payload predating likeCount still decodes
+
+- **GIVEN** a serialized `PostDetailRoute` payload that lacks the `likeCount` property (produced before `flat-post-screens`)
+- **WHEN** it is decoded via the polymorphic serializer
+- **THEN** decoding succeeds with `likeCount = null` (the default), no `SerializationException`
 
 ### Requirement: PostDetailScreen is reached via the root back stack and is navigation-free
 
@@ -179,21 +185,22 @@ The repository SHALL map results to a sealed `LikeOutcome`:
 
 On any non-`204`/network failure the optimistic flip SHALL be reverted, restoring the exact pre-tap like count.
 
-As of `post-detail-vm-reply-delete-restyle` (mockup frame 7), the like control SHALL sit in the post's **action row**, rendered between two dividers below the header. The row contains, in order:
+The like control SHALL sit in the post's **action row** (mockup frame 7), between two dividers below the header: the upper one inside the header's 12 dp margins, the lower one over the full width. The row SHALL use the shared card's action (`mobile-post-card` § "Action row renders interactive reply, send and like affordances per mockup frame 1"), with the same three fixed places and 14/20 text for the numbers. From left to right:
 
-1. The read-only reply indicator: the reply icon + the live reply count, test tag `postDetailReplyCount`.
-2. A share affordance (`Res.drawable.ic_send`, `contentDescription = stringResource(Res.string.chat_share_to_chat_action)`) that invokes the same hoisted `onShareToChat(postId)` as the kebab's "Bagikan ke chat" item.
-3. The like affordance. It shows a `locationPin`-tinted filled heart when liked and a muted outlined heart otherwise. Next to the heart, the like count renders as the **bare number** when available.
-   - The count node's `contentDescription` SHALL be `stringResource(Res.string.post_detail_like_count)` formatted with the count, so assistive tech announces "N suka".
-   - The like target SHALL carry the action label `stringResource(Res.string.post_card_action_like)` as its `contentDescription` and announce its liked state via `stateDescription` (the `mobile-post-card` idiom).
+1. The read-only reply indicator: the reply icon + the live reply count. It is not a button. Its spoken label is `stringResource(Res.string.post_detail_replies_header)` with the count ("9 balasan").
+2. The like affordance, in the middle. It shows a `locationPin`-tinted filled heart when liked and a muted outlined heart otherwise, with the like count next to it in the same color. It announces its liked state via `stateDescription`, and the count as part of its label ("Suka, 12 suka"), said once.
+3. A share affordance at the right edge (`Res.drawable.ic_send`, `contentDescription = stringResource(Res.string.chat_share_to_chat_action)`) that invokes the same hoisted `onShareToChat(postId)` as the kebab's "Bagikan ke chat" item.
 
-Every action-row target SHALL be ≥48dp.
+A count of zero, and a like count that is not known, SHALL show no number. Every button of the row SHALL be ≥48dp.
 
 A `RateLimited` like SHALL surface the Free like-cap upsell as the shared `DailyCapUpsellDialog` (`mobile-cap-upsell-dialog`, mockup frame 18) — NOT an inline banner. The body is `stringResource(Res.string.post_detail_likes_cap_upsell)` (`docs/03-UX-Design.md` § Rate Limit Communication), formatted with the dialog's live per-minute countdown derived from `retryAfterSeconds`. The dialog's CTAs:
 - "Tutup" / scrim / back / the countdown auto-dismiss SHALL clear the rate-limited state.
 - "Aktifkan Premium" SHALL clear it AND invoke the screen's hoisted `onActivatePremium(PaywallEntry.LIKE_CAP)`, which `appEntryProvider` wires to push `PaywallRoute(LIKE_CAP)` onto the root back stack. The screen stays navigation-free.
 
-The numeric like count SHALL be fetched via `GET /api/v1/posts/{post_id}/likes/count` (`{ "count": <Long> }`) by the ViewModel and displayed when available. A count-fetch failure SHALL degrade gracefully: hide the count, keep the toggle functional.
+The like count SHALL start as the `likeCount` of the route payload, so it is there on the first paint. The ViewModel SHALL then fetch it once via `GET /api/v1/posts/{post_id}/likes/count` (`{ "count": <Long> }`) and show the answer, with two limits:
+
+- A failed fetch SHALL keep the number it has; without one, no number is shown and the toggle stays functional.
+- An answer that arrives after the viewer pressed like SHALL NOT replace a known number, because it may be older than the tap.
 
 #### Scenario: Optimistic like issues POST and reflects the liked state
 
@@ -219,11 +226,34 @@ The numeric like count SHALL be fetched via `GET /api/v1/posts/{post_id}/likes/c
 - **WHEN** the repository processes an unlike
 - **THEN** the outcome is `LikeOutcome.Unliked` AND no crash occurs (DELETE never yields 404)
 
-#### Scenario: Like count is fetched and shown as a bare number, degrading on failure
+#### Scenario: The card's like count is there on the first paint
 
-- **GIVEN** a `MockEngine` returning `200 { "count": 42 }` for `GET /api/v1/posts/{post_id}/likes/count`
+- **GIVEN** a route payload with `likeCount = 12` AND a count fetch that has not answered yet
+- **WHEN** the detail surface renders
+- **THEN** the like affordance shows "12" and is announced as "Suka, 12 suka"
+
+#### Scenario: The fetched like count corrects the number
+
+- **GIVEN** a `MockEngine` returning `200 { "count": 42 }` for `GET /api/v1/posts/{post_id}/likes/count` AND a route payload with `likeCount = 12` or without one
 - **WHEN** the screen loads
-- **THEN** the action row contains a node whose text is `"42"` and whose `contentDescription` matches `stringResource(Res.string.post_detail_like_count)` formatted with `42`; AND given a count fetch that fails, the screen renders no count node and the like toggle remains functional
+- **THEN** the like affordance shows "42"
+
+#### Scenario: A failed count fetch keeps what is known
+
+- **GIVEN** a count fetch that fails
+- **WHEN** the screen loads with `likeCount = 12`, and again with `likeCount = null`
+- **THEN** the first shows "12" AND the second shows no number AND the like toggle works in both
+
+#### Scenario: A late count does not undo the tap
+
+- **GIVEN** a route payload with `likeCount = 12`, not liked, AND a count fetch in flight
+- **WHEN** the viewer taps like and the fetch then answers 12
+- **THEN** the like affordance shows "13"
+
+#### Scenario: The actions stand in the card's order
+
+- **WHEN** the action row renders at 411 dp width
+- **THEN** the order from left to right is reply, like, share AND the distance from the reply icon to the like icon equals the distance from the like icon to the share icon
 
 #### Scenario: The inline share affordance opens share-to-chat
 
@@ -252,17 +282,17 @@ The numeric like count SHALL be fetched via `GET /api/v1/posts/{post_id}/likes/c
 
 The `next_cursor` key is snake_case and MUST differ from the timelines' camelCase `nextCursor`.
 
-As of `post-detail-vm-reply-delete-restyle` (mockup frame 7 · "Detail postingan + balasan"), the replies SHALL be introduced by a subhead `stringResource(Res.string.post_detail_replies_header)` formatted with the displayed reply count ("N balasan"). Each reply SHALL render as a **full-bleed list item**, not a card:
+The replies SHALL be introduced by a subhead `stringResource(Res.string.post_detail_replies_header)` formatted with the displayed reply count ("N balasan", bold), with a line below it over the full width. Each reply SHALL render as a **flat row** like a post of the feed (mockup frame 7 · "Detail postingan + balasan"): 12 dp padding at the sides, 10 dp at the top, and a 1 dp line (`surfaceContainerHighest`) below it over the full width. It holds:
 
 - A leading shared `LetterAvatar` (rendered only with a wire identity).
-- A text column holding:
-  - a first line with the `authorDisplayName` (bold; the `@handle` fallback when the display name is blank), the Premium badge when `authorIsPremium` (§ "Reply rows show the Premium badge next to a Premium author's name"), then the separator and the `created_at` treatment;
-  - the reply `content` below it.
-- The trailing overflow kebab.
+- A text column, 10 dp to its right, holding:
+  - the shared one-line identity without a handle: the `authorDisplayName` (bold; the `@handle` when the display name is blank), the Premium badge when `authorIsPremium` (§ "Reply rows show the Premium badge next to a Premium author's name"), then the separator and the compact relative age of `created_at`;
+  - the reply `content` below it, as wide as the column.
+- The overflow kebab in the row's top right corner, where the card has it: a 48 dp target with an 18 dp glyph level with the name.
 
 When the identity fields are null/blank (an older-backend body), the avatar and name SHALL be omitted gracefully (no empty row, no crash — the post header's legacy-payload precedent), and the date + content still render. The reply `author_id` (a UUID) stays NEVER rendered.
 
-States:
+States, drawn by the shared list-state kit (`mobile-design-system` § "List states share one centered look") below the subhead:
 - a loading state (`stringResource(Res.string.loading)`);
 - an empty state (`stringResource(Res.string.post_detail_replies_empty)`);
 - the reply list;
@@ -302,6 +332,11 @@ Similarly `deleted_at` is faithfully parsed (the DTO mirrors the wire) but is ef
 - **WHEN** the detail surface renders
 - **THEN** the rendered tree contains a node whose text matches `stringResource(Res.string.post_detail_replies_header)` formatted with `4`
 
+#### Scenario: Replies are flat rows without gaps
+
+- **WHEN** two one-line replies render at 411 dp width and text scale 1.0
+- **THEN** each row is as wide as the screen AND the second starts where the first one ends AND a row is at most 72 dp high
+
 #### Scenario: Reply row renders the display identity but never the author UUID
 
 - **GIVEN** a reply with `author_id = "11111111-1111-1111-1111-111111111111"`, `author_username = "sinta.mhr"`, `author_display_name = "Sinta Maharani"`
@@ -316,19 +351,18 @@ Similarly `deleted_at` is faithfully parsed (the DTO mirrors the wire) but is ef
 
 ### Requirement: Reply composer posts with a 280-code-point guard, local append, and cap upsell
 
-As of `post-detail-vm-reply-delete-restyle` (mockup frame 7's bottom bar), the reply composer SHALL render a single row holding:
+The reply composer SHALL render at the bottom of the screen, below a 1 dp line, as a single row (mockup frame 7) holding one **pill** in `surfaceContainerHigh`: at least 48 dp high, 24 dp corner radius, and higher when the text grows, up to five lines. Inside the pill stand:
 
-- **A pill-shaped multiline `TextField`.**
-  - Container `surfaceContainerHigh`, no indicator line, bounded growth.
-  - Placeholder `stringResource(Res.string.post_detail_reply_placeholder)`.
-  - Test tag `postDetailReplyField`.
-- **A filled circular send `IconButton`** (`Res.drawable.ic_send_filled`). This is the "Balas" CTA, labelled via `contentDescription = stringResource(Res.string.cta_reply)`. It SHALL be disabled while content is empty / over-limit / in-flight.
+- **A multiline text field** without an indicator line. Placeholder `stringResource(Res.string.post_detail_reply_placeholder)`. Test tag `postDetailReplyField`.
+- **The send icon button** at the right end (`Res.drawable.ic_send_filled`, 48 dp target). This is the "Balas" CTA, labelled via `contentDescription = stringResource(Res.string.cta_reply)`. It SHALL be disabled while content is empty / over-limit / in-flight. It is `primary` when it can send and muted otherwise.
 
 While the draft is non-empty, a live `N/280` counter (`stringResource(Res.string.post_detail_reply_counter)`) SHALL render above the row. It is computed in **Unicode code points** (NOT UTF-16 units) and uses the `error` color when over the limit.
 
 The composer SHALL keep itself above the navigation bar and the IME, directly on top of the keyboard. On Android this requires the activity to declare `android:windowSoftInputMode="adjustResize"`, so the IME insets reach Compose's `imePadding` instead of the system panning the whole window (edge-to-edge guidance; without it the window panned AND the padding applied, leaving a keyboard-tall gap and pushing the top bar off-screen).
 
 **Empty-vs-over-limit is a CLIENT-side concern.** The pre-submit code-point projection disables the CTA, so the client never submits empty or >280 content. There is no server round-trip to distinguish "empty" from "too long", and the backend would not provide one (see below).
+
+While a reply is on its way, the field SHALL NOT take the focus, so nothing can be typed into it: the draft is cleared when the server has the reply, and text typed in between would be lost.
 
 Submitting SHALL call `POST /api/v1/posts/{post_id}/replies` with the body `{ "content": "<text>" }`, issued by `PostDetailViewModel` (cancel-safe per § "PostDetailViewModel owns all post-detail work with cancel-safe writes"). The request DTO declares `content: String` (non-null), **deliberately tightening** the shipped `ReplyCreateRequest(content: String? = null)`. The client always sends a non-null `content`; the wire's nullable+default is backend input-leniency, irrelevant to an outbound-only request DTO.
 
@@ -362,6 +396,17 @@ Replies can only be written on post-detail, so this is the Free reply cap's sole
 
 - **WHEN** the composer renders empty, and again after "halo" is typed
 - **THEN** the empty composer shows no `N/280` counter node AND the typed composer shows the node whose text matches `stringResource(Res.string.post_detail_reply_counter)` formatted with `4`
+
+#### Scenario: The send icon stands inside the pill
+
+- **WHEN** the composer renders empty, and again with a text of five lines
+- **THEN** the send button lies within the pill's bounds in both AND the pill is 48 dp high in the first and higher in the second
+
+#### Scenario: Nothing can be typed while a reply is being sent
+
+- **GIVEN** a draft "halo" in the focused field
+- **WHEN** the user sends it, taps the field before the server answers, and taps it again after the `201`
+- **THEN** the field is not focused after the first tap AND it is focused after the second
 
 #### Scenario: The Android activity resizes for the IME
 
@@ -736,7 +781,7 @@ The post-detail surface SHALL be fed by the `single-post-read` capability (`GET 
 
 - **Resume-time freshness read** (owned by `mobile-post-editing` § "Post-detail reads edit state from a single-post-read refresh"): on each resume the screen fetches the minimal projection via `SinglePostApiClient.fetchPost` to refresh the displayed content and the author's Premium flag, and to resolve `editedAt` / `isAuthor` / `authorUserId`; a non-200 or transport failure degrades silently to the payload (no error state).
 - **No-card entry** (owned by `mobile-notifications-list` § "A post-target notification resolves to a PostDetailTarget via the full-projection single-post fetch"): a notification tap into a post — from the in-app list or a push tap, both via the shared notification target resolver — resolves the FULL projection via `SinglePostApiClient.fetchFullPost` BEFORE `PostDetailRoute` is pushed (the screen itself does not call it), so the pushed route still carries every display field and the header renders from it exactly as on a card tap; a resolution failure pushes nothing.
-- **Search-result entry** (owned by `mobile-search` § "A result tap opens PostDetailRoute hydrated from the by-id post read"): a search result tap resolves the FULL projection via `SinglePostApiClient.fetchFullPost` BEFORE `PostDetailRoute` is pushed (the screen itself does not call it), so the pushed route carries the real city, like state, reply count, image, and author Premium flag, and the header renders from it exactly as on a card tap. Unlike the notification entry, a search hit already carries a renderable payload, so a resolution failure still pushes: the hit's own fields with the documented defaults (`cityName = ""`, `likedByViewer = false`, `replyCount = 0`, `imageUrl = null`). `distanceM` is `null` on both paths.
+- **Search-result entry** (owned by `mobile-search` § "A result tap opens PostDetailRoute hydrated from the by-id post read"): a search result tap resolves the FULL projection via `SinglePostApiClient.fetchFullPost` BEFORE `PostDetailRoute` is pushed (the screen itself does not call it), so the pushed route carries the real city, like state, like and reply count, image, and author Premium flag, and the header renders from it exactly as on a card tap. Unlike the notification entry, a search hit already carries a renderable payload, so a resolution failure still pushes: the hit's own fields with the documented defaults (`cityName = ""`, `likedByViewer = false`, `likeCount = null`, `replyCount = 0`, `imageUrl = null`). `distanceM` is `null` on both paths.
 
 Replies cursor load-more is **no longer deferred** — it is implemented per the § "Replies list wires cursor load-more via PostDetailViewModel" requirement, which closes the replies half of GitHub issue [#188](https://github.com/aditrioka/nearyou-id/issues/188).
 
@@ -750,7 +795,7 @@ Replies cursor load-more is **no longer deferred** — it is implemented per the
 
 - **GIVEN** a `post`-target notification whose full-projection `GET /api/v1/posts/{target_id}` returns `200`
 - **WHEN** the notification is tapped
-- **THEN** the pushed `PostDetailRoute` carries the projection's display fields (content, city, like state, reply count, author identity) with `distanceM = null`, and the header renders from that payload
+- **THEN** the pushed `PostDetailRoute` carries the projection's display fields (content, city, like state, like and reply count, author identity) with `distanceM = null`, and the header renders from that payload
 
 #### Scenario: Replies load-more is not deferred
 
@@ -761,13 +806,13 @@ Replies cursor load-more is **no longer deferred** — it is implemented per the
 
 - **GIVEN** a search hit whose full-projection `GET /api/v1/posts/{post_id}` returns `200`
 - **WHEN** the result is tapped
-- **THEN** the pushed `PostDetailRoute` carries the projection's display fields (content, city, like state, reply count, author identity, image) with `distanceM = null`, and the header renders from that payload
+- **THEN** the pushed `PostDetailRoute` carries the projection's display fields (content, city, like state, like and reply count, author identity, image) with `distanceM = null`, and the header renders from that payload
 
 #### Scenario: A failed search-result lookup still opens the detail from the hit
 
 - **GIVEN** a search hit whose full-projection read returns `404` (or fails at transport)
 - **WHEN** the result is tapped
-- **THEN** a `PostDetailRoute` is pushed carrying the hit's content and author identity with `cityName = ""`, `likedByViewer = false`, `replyCount = 0`, `distanceM = null`, and no image
+- **THEN** a `PostDetailRoute` is pushed carrying the hit's content and author identity with `cityName = ""`, `likedByViewer = false`, `likeCount = null`, `replyCount = 0`, `distanceM = null`, and no image
 
 ### Requirement: PostDetailViewModel owns all post-detail work with cancel-safe writes
 
@@ -938,7 +983,7 @@ The change SHALL ship:
    - dialog confirm → row removed + count decremented;
    - dialog cancel → no request;
    - a failed delete → row restored + failure snackbar;
-   - the frame-7 chrome nodes (title "Postingan", the back arrow's "Kembali" description, the "N balasan" subhead, the bare like count, the send action described "Balas");
+   - the frame-7 chrome nodes (title "Postingan", the back arrow's "Kembali" description, the "N balasan" subhead, the like count in the like action's label, the send action described "Balas");
    - every pre-existing screen scenario migrated to the new selectors.
 5. `PostDetailSourceGuardTest` scanning all four post-detail UI files (concatenated) for:
    - the no-literal guard and the existing `stringResource` presence checks;
@@ -999,7 +1044,7 @@ The post header SHALL render a follow toggle after the author identity (mockup f
 
 While the read is in flight, after it degrades to `Unavailable`, or against a backend that omits `followedByViewer`, the toggle SHALL be absent (the graceful absence of the Edit, Block and identity-tap affordances). A post whose author is blocked in either direction never resolves (the read answers the constant `404`), so it never shows the toggle.
 
-The toggle SHALL have exactly two states, using the shipped profile copy: `stringResource(Res.string.profile_follow)` ("Ikuti", a `FilledTonalButton`) when the viewer does not follow the author, and `stringResource(Res.string.profile_unfollow)` ("Mengikuti", an `OutlinedButton`) when they do. There is no pending state: follows are immediate (`follow-system`) and a private profile gates reads only (`private-profile`). The button SHALL be the shared `ui/components/FollowToggle` that the follow-list rows use (34 dp tall at the normal text size and taller with larger text, 16 dp horizontal padding, bold label, the M3 48 dp minimum touch target), separated from the identity by 12 dp. The identity itself stays the profile tap target (§ "Post header identity row opens the author profile"); the toggle is a separate target.
+The toggle SHALL have exactly two states, using the shipped profile copy: `stringResource(Res.string.profile_follow)` ("Ikuti", a `FilledTonalButton`) when the viewer does not follow the author, and `stringResource(Res.string.profile_unfollow)` ("Mengikuti", an `OutlinedButton`) when they do. There is no pending state: follows are immediate (`follow-system`) and a private profile gates reads only (`private-profile`). The button SHALL be the shared `ui/components/FollowToggle` that the follow-list rows use (34 dp tall at the normal text size and taller with larger text, 16 dp horizontal padding, bold label, the M3 48 dp minimum touch target), separated from the identity by 10 dp. The identity itself stays the profile tap target (§ "Post header identity row opens the author profile"); the toggle is a separate target.
 
 Activating the toggle SHALL:
 
@@ -1090,7 +1135,7 @@ A surfaced message SHALL render in the screen's snackbar through the shared `Pro
 
 ### Requirement: Reply composer leads with the viewer's own avatar
 
-The reply composer row SHALL lead with the signed-in viewer's own `LetterAvatar` (mockup frame 7 `.chatinput` · `avatar sm`: 32 dp, then the row's 10 dp gap before the field), rendered with the viewer's `displayName` (initials) and `username` (tone): the same shared component and initials fallback as every other identity. The avatar is decorative: it SHALL expose no announced semantics content (it keeps a test tag only).
+The reply composer row SHALL lead with the signed-in viewer's own `LetterAvatar` (mockup frame 7 `.chatinput` · `avatar sm`: 32 dp, then the row's 8 dp gap before the pill), rendered with the viewer's `displayName` (initials) and `username` (tone): the same shared component and initials fallback as every other identity. The avatar is decorative: it SHALL expose no announced semantics content (it keeps a test tag only).
 
 The identity SHALL come from an app-wide `SelfProfileCache` (a Koin single, docs/11 § 2.3 app-wide fact):
 
@@ -1191,7 +1236,7 @@ The flag SHALL first come from `PostDetailRoute.authorIsPremium`, so the header 
 
 ### Requirement: Reply rows show the Premium badge next to a Premium author's name
 
-The client `ReplyDto` SHALL decode `@SerialName("author_is_premium") authorIsPremium: Boolean = false`, so a body from an older backend still decodes. When it is `true` and the row shows an identity, the row SHALL render the shared `PremiumBadgeIcon` at 14 dp between the author's name and the `·` separator. The name SHALL end in an ellipsis before the badge or the time is pushed out. The name's colour SHALL stay `onSurface`. The badge is part of the row's existing profile tap target and adds none of its own.
+The client `ReplyDto` SHALL decode `@SerialName("author_is_premium") authorIsPremium: Boolean = false`, so a body from an older backend still decodes. When it is `true` and the row shows an identity, the row SHALL render the shared `PremiumBadgeIcon` between the author's name and the `·` separator. The name SHALL end in an ellipsis before the badge or the time is pushed out. The name's colour SHALL stay `onSurface`. The badge is part of the row's existing profile tap target and adds none of its own.
 
 The viewer's own new reply SHALL show the badge as soon as it appears, from the `201` body's `author_is_premium`.
 

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The `mobile-post-editing` capability is the `:mobile:app` surface for the shipped premium post-editing backend (`PATCH /api/v1/posts/{post_id}` + `GET /api/v1/posts/{post_id}/edits`). On the post-detail screen it adds: an Edit affordance for the viewer's own post within the 30-minute window (gated by the server-authoritative `isAuthor` from `single-post-read`), a prefilled edit screen reusing the post-creation content editor, reactive premium gating (a `403 premium_required` raises the "Aktifkan Premium" upsell — no client-side premium flag) with the full edit error-contract mapped to Bahasa Indonesia UX, a "Diedit [relative time]" label driven by the `editedAt` projection, and a screen-local "Riwayat edit" history modal listing the chronological "Versi ke-N" content versions (no location). Post-detail reads this edit state via a `single-post-read` refresh on each resume, degrading silently on failure. The same `editedAt` projection also drives the "Diedit" label on the Nearby, Following, Global and profile-list cards; `mobile-post-card` renders it. The chat context-card edit-history navigation is tracked follow-up work and is not part of this capability.
+The `mobile-post-editing` capability is the `:mobile:app` surface for the shipped premium post-editing backend (`PATCH /api/v1/posts/{post_id}` + `GET /api/v1/posts/{post_id}/edits`). On the post-detail screen it adds: an Edit affordance for the viewer's own post within the 30-minute window (gated by the server-authoritative `isAuthor` from `single-post-read`), a prefilled edit screen reusing the post-creation content editor, reactive premium gating (a `403 premium_required` raises the "Aktifkan Premium" upsell — no client-side premium flag) with the full edit error-contract mapped to Bahasa Indonesia UX, a "Diedit [relative time]" label driven by the `editedAt` projection, and a "Riwayat edit" bottom sheet listing the chronological "Versi ke-N" content versions (no location). Post-detail reads this edit state via a `single-post-read` refresh on each resume, degrading silently on failure. The same `editedAt` projection also drives the "Diedit" label on the Nearby, Following, Global and profile-list cards; `mobile-post-card` renders it. The chat context-card edit-history navigation is tracked follow-up work and is not part of this capability.
 ## Requirements
 ### Requirement: The post-detail screen offers an Edit affordance on the viewer's own recent post
 
@@ -41,6 +41,8 @@ Because the post-detail screen is otherwise driven by its navigation route paylo
 
 Selecting the Edit affordance SHALL open a dedicated edit destination prefilled with the post's current content, reusing the post-creation content editor (the 280-character limit and the same empty/over-length client validation). The editor SHALL submit the new content to `PATCH /api/v1/posts/{post_id}`. On a `200` response the flow SHALL return to post-detail rendering the updated content and the "Diedit" label, without requiring a manual refresh. The edit SHALL change content only — the editor SHALL NOT expose a location or any other post field.
 
+The editor SHALL look like the composer (mockup frame 6, `mobile-post-creation`): the shared 48 dp top bar with the close ✕, the title `stringResource(Res.string.post_edit_title)` and "Simpan" as a filled pill; the text without a box in 18/26; and the counter with its ring in a bar directly above the keyboard. An error SHALL stand below the text.
+
 #### Scenario: Successful edit updates the post in place
 
 - **WHEN** the viewer edits their fresh post to new valid content and submits, and the backend returns `200`
@@ -51,6 +53,11 @@ Selecting the Edit affordance SHALL open a dedicated edit destination prefilled 
 
 - **WHEN** the viewer clears the editor or types past 280 characters
 - **THEN** the submit action is blocked by the same client-side validation post creation uses (no network call is made)
+
+#### Scenario: The counter stands in the bar at the bottom
+
+- **WHEN** the editor opens with a text of 8 characters
+- **THEN** it shows the title "Edit postingan" AND the counter "8/280" below the text field
 
 #### Scenario: The editor exposes content only
 
@@ -162,7 +169,7 @@ A post that the post-detail projection reports as edited (its `editedAt` is pres
 
 ### Requirement: Tapping the Diedit label opens the "Riwayat edit" history modal
 
-Tapping the "Diedit" label SHALL open a screen-local "Riwayat edit" modal that loads `GET /api/v1/posts/{post_id}/edits` and lists the content versions in chronological order, each labelled "Versi ke-N" (1-based, as returned by the endpoint). The modal SHALL render content, version label, and edit time only — never a location field (matching the endpoint's no-location contract). The modal SHALL present a loading state while fetching, an empty state for a post with no recorded versions, and an error state (with a retry affordance) on a failed load.
+Tapping the "Diedit" label SHALL open a screen-local "Riwayat edit" modal, the shared bottom sheet (`mobile-design-system` § "Sheets open in 250 ms and close in 200 ms"), that loads `GET /api/v1/posts/{post_id}/edits` and lists the content versions in chronological order, each labelled "Versi ke-N" (1-based, as returned by the endpoint). The modal SHALL render content, version label, and edit time only — never a location field (matching the endpoint's no-location contract). Each version SHALL be a flat row with a 1 dp line below it: the label in bold and the edit time on one line, then the content. System back, a drag down and a tap outside SHALL close the modal and leave post detail open. The modal SHALL present, with the shared list states, a loading state while fetching, an empty state for a post with no recorded versions, and an error state (with a retry affordance) on a failed load.
 
 The client history DTO MUST bind the endpoint's actual wire keys, which are **snake_case** — `version_label`, `content`, `edited_at` — as emitted by `PostEditRoutes.kt` (a hand-built JSON object, NOT the stale spec JSON example). A client DTO derived from camelCase would silently fail to parse (the PR #128 casing-drift precedent); a negative-guard test SHOULD assert the snake_case binding.
 
@@ -185,6 +192,12 @@ The client history DTO MUST bind the endpoint's actual wire keys, which are **sn
 
 - **WHEN** the `GET /api/v1/posts/{post_id}/edits` call fails
 - **THEN** the modal shows an error state with a retry affordance (not a crash or blank modal)
+
+#### Scenario: System back closes the history only
+
+- **GIVEN** the history modal open over post-detail
+- **WHEN** the viewer presses system back
+- **THEN** the modal closes AND post-detail is still shown
 
 ### Requirement: This change does not add chat context-card edit-history navigation
 
