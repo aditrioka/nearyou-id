@@ -6,7 +6,7 @@
 
 ## 1. Backend
 
-- [ ] 1.1 `EXPLAIN (ANALYZE, BUFFERS)` of the eight queries on `main` (first page and cursor page), on 5,000 users and 200,000 posts
+- [ ] 1.1 `EXPLAIN (ANALYZE, BUFFERS)` of the eight queries without the new column (first page and cursor page), on 5,000 users and 200,000 posts
 - [ ] 1.2 `VISIBLE_LIKE_COUNT_SQL` next to `POST_EDITED_AT_SQL`; `countVisibleLikes` reads through it and keeps the block-exclusion comment at its call site
 - [ ] 1.3 `TimelineRow.likeCount` (no default); Nearby, Following, Global and the three profile queries project it; `NearbyPostDto`, `FollowingPostDto`, `GlobalPostDto` carry `like_count` with no default value
 - [ ] 1.4 `SinglePostRow` + `SinglePostResponse`
@@ -24,7 +24,7 @@
 
 ## 3. Docs
 
-- [ ] 3.1 docs/05: the count in the Nearby, Following, Global and profile queries, and a note on the shared constant; docs/06: the like-counter row of the known leaks
+- [ ] 3.1 docs/05: the count in the Nearby, Following, Global and profile queries, a note on the shared constant, the guest and self-arm paragraphs; docs/06: the like-counter and follow-count rows of the known leaks (neither client cache they named exists), and the counts in the guest limit
 
 ## 4. Gates and verification
 

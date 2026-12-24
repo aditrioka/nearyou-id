@@ -22,15 +22,17 @@ Search results and the chat's shared-post copy carry no counters and SHALL NOT c
 
 #### Scenario: Every wire agrees with the endpoint
 
-- **GIVEN** a post liked by three visible users, one shadow-banned user and one deleted user, and listed on every wire in the table
-- **WHEN** a signed-in reader reads each signed-in wire and `GET /api/v1/posts/{post_id}/likes/count`, and a guest reads the guest feed
+- **GIVEN** a post liked by three visible users, one shadow-banned user and one deleted user
+- **WHEN** a signed-in reader reads it on each signed-in wire that lists it for them, the author reads their own list, a guest reads the guest feed, and the reader calls `GET /api/v1/posts/{post_id}/likes/count`
 - **THEN** `like_count` is `3` on every wire AND the endpoint's `count` is `3` AND no post object has a `likeCount` key
 
 #### Scenario: Blocks do not change the number
 
 - **GIVEN** a post by an author with no block to anyone, liked by three visible users, AND a reader who blocked the first liker and was blocked by the second
-- **WHEN** that reader and a reader with no blocks read the post on every signed-in wire
+- **WHEN** that reader and a reader with no blocks read the post on every signed-in wire that lists it for them
 - **THEN** `like_count` is `3` for both readers on every wire
+- **AND** on the liked list, which needs the reader's own like, each of the two readers gets `4` when they are the fourth liker
+- **AND** on the blocking reader's own list, a post liked by the same two users has `like_count = 2`
 
 #### Scenario: A post without likes sends zero
 
@@ -60,7 +62,7 @@ Search results and the chat's shared-post copy carry no counters and SHALL NOT c
 
 The mobile app SHALL later decode `like_count` on every wire of § "Post reads carry the public like count", draw it next to the like icon on the shared post card, change it together with the like button, and take the post-detail number from the card that opened it. A missing key (an older server) SHALL then mean "no number", never `0`.
 
-This layer is deferred. Blocker category (docs/12 § 3): **(b)**, a dependency. The shared post card is being rebuilt in its own change, and the number is drawn on the rebuilt card. Tracking issue: [#756](https://github.com/aditrioka/nearyou-id/issues/756).
+This layer is deferred. Blocker category (docs/12 § 3): **(b)**, a dependency. The shared post card is being rebuilt in the change `flat-post-rows` ([#758](https://github.com/aditrioka/nearyou-id/pull/758)), and the number is drawn on the rebuilt card. The operator decided on 2026-12-24 that the server part ships in its own PR. Tracking issue: [#756](https://github.com/aditrioka/nearyou-id/issues/756).
 
 Until then the app SHALL ignore the key, and the card SHALL keep showing no like number (`mobile-post-card` § "Action row renders interactive reply, send and like affordances per mockup frame 1").
 

@@ -274,7 +274,7 @@ Shadow ban is not 100% invisible:
 |---------|----------------|------------|
 | Like counter | The banned user's own like shows as liked (`liked_by_viewer`), but the public number leaves it out. One feed response shows both (`like_count`), so no second device is needed | Accepted, no mitigation. A number that included that like would differ from what everyone else sees. |
 | Reply visible on device A, missing on device B | Thread fetch on device B returns the canonical list | Client optimistic reply injection, no re-fetch for 30 min. Force refresh then reply "disappears". |
-| Follow count on own profile | Device A shows followed=true, device B fresh followed=false | 5-minute client cache per follow relationship. |
+| Follow count on own profile | Device A shows followed=true, device B fresh followed=false | Accepted, no mitigation. |
 | Guest Global feed (`guest-global-feed`) | The signed-in feeds show an author their own shadow-banned or auto-hidden post; the guest feed does not, so a new post missing from the first 10 is a hint that needs no second account | Accepted. Showing the post to guests would defeat the moderation. |
 | Chat "delivered" status | Other party not replying = suspicious | Accepted. Banned user eventually realizes via social signals. Shadow ban = friction + time-buy for admin, not eternal deception. |
 
