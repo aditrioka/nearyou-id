@@ -17,9 +17,9 @@ Order within a section: the test first, seen failing, then the code. "Screen tes
 
 ## 3. Pesan in two columns (spec `mobile-chat`, design D6; after PR #762 is on `main`)
 
-- [ ] 3.1 Tests for every scenario of the requirement. Then the scene strategy, `ConversationListScreen` (marked row, no button of its own on a tablet) and `ChatThreadScreen` without a back button beside the list.
-- [ ] 3.2 The list and the count follow the open conversation.
-- [ ] 3.3 `:shared:resources`: string `chat_pane_empty`.
+- [x] 3.1 Tests for every scenario of the requirement. Then the scene strategy, `ConversationListScreen` (marked row, no button of its own on a tablet) and `ChatThreadScreen` without a back button beside the list.
+- [x] 3.2 The list and the count follow the open conversation.
+- [x] 3.3 `:shared:resources`: string `chat_pane_empty`.
 
 ## 4. Docs and mockup board
 
