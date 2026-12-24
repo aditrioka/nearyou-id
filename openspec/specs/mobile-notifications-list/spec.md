@@ -35,7 +35,7 @@ The mobile app SHALL ship a composable `NotificationsScreen` (file: `mobile/app/
 
 ### Requirement: Response DTOs mirror the SHIPPED notifications wire
 
-`NotificationsApiClient` SHALL define `@Serializable` response DTOs whose wire field names match the **shipped** backend serialization in `backend/ktor/src/main/kotlin/id/nearyou/app/notifications/NotificationRoutes.kt` (`NotificationListResponse` / `NotificationDto`) — which is **mixed-case, NOT uniformly snake_case** — and which the stale `in-app-notifications` spec prose does NOT accurately describe. The mobile DTOs MUST be generated from that shipped source. Specifically:
+`NotificationsApiClient` SHALL define `@Serializable` response DTOs whose wire field names match the **shipped** backend serialization in `backend/ktor/src/main/kotlin/id/nearyou/app/notifications/NotificationRoutes.kt` (`NotificationListResponse` / `NotificationDto`) — which is **mixed-case, NOT uniformly snake_case**; the `in-app-notifications` spec describes the same wire. The mobile DTOs MUST follow that shipped source. Specifically:
 - `NotificationDto`: bare (camelCase, no `@SerialName`) `id` (String), `type` (String); `@SerialName` snake_case `actor_user_id` (String?, nullable), `actor_username` (String?, nullable, default null), `actor_display_name` (String?, nullable, default null), `target_type` (String?, nullable), `target_id` (String?, nullable), `body_data` (a non-null JSON object — the backend defaults absent/invalid to `{}`; the DTO field is non-nullable), `created_at` (String), `read_at` (String?, nullable).
 - `NotificationListResponse`: `items: List<NotificationDto>`, `@SerialName("next_cursor") nextCursor: String? = null` where `next_cursor` is an **opaque base64url token** (NOT an ISO timestamp).
 - The unread-count response DTO SHALL parse `{ "count": <Long> }` (NOT `unread_count`); the read-all response DTO SHALL parse `{ "marked_read": <Int> }` (NOT `marked`).
@@ -48,9 +48,9 @@ The shared `Json` (`ignoreUnknownKeys = true`, `explicitNulls = false`) SHALL be
 - **WHEN** the response is parsed
 - **THEN** parsing succeeds AND the parsed item exposes `type`, `actorUserId`, `bodyData`, `createdAt`, and `readAt` AND `nextCursor` is present
 
-#### Scenario: Stale-spec field names would NOT populate — regression guard
+#### Scenario: Other field names do NOT populate — regression guard
 
-- **GIVEN** a MockEngine returning an unread-count body `{ "unread_count": 3 }` and a read-all body `{ "marked": 5 }` (the stale-spec shapes, NOT the shipped wire)
+- **GIVEN** a MockEngine returning an unread-count body `{ "unread_count": 3 }` and a read-all body `{ "marked": 5 }` (names an earlier version of the spec used, NOT the shipped wire)
 - **THEN** the parsed unread-count DTO's `count` is absent/default (the `unread_count` key does not populate it) AND the parsed read-all DTO's `marked_read` is absent/default — a fixture MUST use the shipped keys (`count`, `marked_read`) so this regression cannot slip in
 
 #### Scenario: body_data is non-null and absent next_cursor tolerated
@@ -783,4 +783,18 @@ Two limits are accepted:
 - **GIVEN** a reload whose first page has returned a row as unread and whose second page is still in flight
 - **WHEN** the user opens that row, its mark-read request succeeds, and the reload lands
 - **THEN** the row is shown as read
+
+### Requirement: The Notifikasi header stays readable at large text sizes
+
+The title "Notifikasi" and the "mark all read" action SHALL share one line, at its two ends, while both fit. When they do not fit, the action SHALL move to the line below the title. The title SHALL stay on one line at every system text size, shrinking only when it alone is wider than the screen. At normal text size the header SHALL look as it did before this rule.
+
+#### Scenario: The action moves below the title
+
+- **WHEN** Notifikasi with at least one row is shown at a text size where the title and "Tandai semua dibaca" do not fit side by side
+- **THEN** the title is one whole line AND the action is below it
+
+#### Scenario: Normal text size is unchanged
+
+- **WHEN** the same screen is shown at font scale 1.0
+- **THEN** the title and the action share one line, the title at the start and the action at the end
 

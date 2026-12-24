@@ -37,8 +37,8 @@
 
 ## 6. Gates and verification
 
-- [ ] 6.1 `ktlintCheck detekt :lint:detekt-rules:test`, `:mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest :mobile:app:testStagingDebugUnitTest`.
-- [ ] 6.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
-- [ ] 6.3 Android emulator on a local backend with synthetic users: the loading texts, the profile header, the member list and Notifikasi at normal and largest text size on 320 dp, a sideways swipe on a row, slanted scrolling in Notifikasi, Pesan and Profil, the permission prompt in a thread.
-- [ ] 6.4 iPhone simulator: the same, and on a fresh install no prompt at sign-in, the prompt at the first chat message, no crash after allowing.
-- [ ] 6.5 Before and after pictures (session-only, never committed); one general review pass; `openspec validate --strict`; archive with the TBD-Purpose grep empty.
+- [x] 6.1 `ktlintCheck detekt :lint:detekt-rules:test`, `:mobile:app:testDevDebugUnitTest :mobile:app:testDevReleaseUnitTest :mobile:app:testStagingDebugUnitTest`.
+- [x] 6.2 `:mobile:app:iosSimulatorArm64Test :mobile:app:linkDebugFrameworkIosSimulatorArm64` on a Mac.
+- [x] 6.3 Android emulator on a local backend with synthetic users: the loading texts, the profile header, the member list and Notifikasi at normal and largest text size on 320 dp, a sideways swipe on a row, slanted scrolling in Notifikasi, Pesan and Profil, the permission prompt in a thread.
+- [x] 6.4 iPhone simulator: the same, and on a fresh install no prompt at sign-in, the prompt at the first chat message, no crash after allowing.
+- [x] 6.5 Before and after pictures (session-only, never committed); one general review pass; `openspec validate --strict`; archive with the TBD-Purpose grep empty.
