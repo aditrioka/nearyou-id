@@ -18,8 +18,8 @@
 #
 # Order, rollback and the Firebase step: docs/07-Operations.md § Runtime service account of the API.
 #
-# WHO can run it: Owner, or secretmanager.admin + iam.serviceAccountAdmin + run.viewer +
-# iam.securityReviewer on nearyou-staging. It never reads a secret value.
+# WHO can run it: the project Owner (`check` reports any other project-level Secret Manager admin).
+# It never reads a secret value.
 #
 # ponytail: staging only. Production gets its own SA with deploy-production.yml (Bucket 2, #554).
 

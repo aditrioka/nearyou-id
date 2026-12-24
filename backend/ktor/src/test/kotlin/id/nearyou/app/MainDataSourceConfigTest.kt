@@ -169,7 +169,10 @@ class MainDataSourceConfigTest : StringSpec({
     "deploy-staging runs the service as the API SA, and the provisioning script reads the same slots" {
         val workflow = java.io.File("../../.github/workflows/deploy-staging.yml").readText()
         val serviceStep = workflow.substring(workflow.indexOf("gcloud run deploy \"\${SERVICE}\""))
-        workflow shouldContain "API_SA: nearyou-api-staging"
+        // One definition, one use: a later flag or a step-level env would win over these.
+        Regex("""\bAPI_SA: .*""").findAll(workflow).map { it.value }.toList() shouldBe listOf("API_SA: nearyou-api-staging")
+        Regex("""--service-account""").findAll(serviceStep).count() shouldBe 1
+        Regex("""--(update|set)-secrets""").findAll(serviceStep).count() shouldBe 1
         serviceStep shouldContain "--service-account=\"\${API_SA}@\${{ secrets.GCP_PROJECT_ID }}.iam.gserviceaccount.com\""
 
         val bound =
@@ -191,6 +194,12 @@ class MainDataSourceConfigTest : StringSpec({
                 .redirectErrorStream(true).start()
         val output = script.inputStream.bufferedReader().readText()
         withClue(output) { script.waitFor() shouldBe 0 }
+    }
+
+    // database-role-separation § "No production deploy exists yet".
+    "no workflow deploys production" {
+        java.io.File("../../.github/workflows").listFiles()!!
+            .filter { "prod" in it.name || "nearyou-prod" in it.readText() }.map { it.name } shouldBe emptyList()
     }
 
     "only the API SA script names the default compute SA" {

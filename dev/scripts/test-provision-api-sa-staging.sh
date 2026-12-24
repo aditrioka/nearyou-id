@@ -13,6 +13,9 @@ mkdir "$ROOT/bin"
 cat >"$ROOT/bin/gcloud" <<'STUB_GCLOUD'
 #!/usr/bin/env bash
 m="$(sed -nE 's/.*--member=([^ ]+).*/\1/p' <<<"$*")"
+[[ -f "$STUB/deny" && "$*" == "$(cat "$STUB/deny")"* ]] && exit 1
+# Any other role than secretAccessor changes nothing, so the reader counts below catch it.
+[[ "$*" == *-iam-policy-binding* && "$*" != *"--role=roles/secretmanager.secretAccessor "* ]] && exit 0
 case "$*" in
     "secrets list"*) ls "$STUB/slots" ;;
     "secrets get-iam-policy"*) cat "$STUB/slots/$3" ;;
@@ -77,20 +80,31 @@ flags() {
         flags "Firebase SA reads the owner password" 'staging-db-password: .*firebase' 1 ) &
     ( start fbrole; printf 'roles/iam.serviceAccountTokenCreator\t%s\n' "$FIREBASE" >>"$STUB/project"
         flags "Firebase SA mints tokens" 'Firebase.*TokenCreator' 1 ) &
-    ( start fbcustom; printf 'projects/p/roles/custom\t%s\n' "$FIREBASE" >>"$STUB/project"
-        flags "Firebase SA has a custom role" 'Firebase.*custom' 1 ) &
+    ( start fbother; printf '%s\t%s\n' projects/p/roles/custom "$FIREBASE" roles/iam.serviceAccountUser "$FIREBASE" \
+            >>"$STUB/project"
+        flags "Firebase SA has other roles" 'Firebase.*custom.*serviceAccountUser' 1 ) &
     ( start comp; printf 'roles/secretmanager.secretAccessor\t%s\n' "$COMPUTE" >>"$STUB/project"
         flags "compute SA reads every slot" 'compute.*secretAccessor|staging-db-password: .*compute' 2 ) &
-    ( start other; printf 'roles/secretmanager.secretAccessor\tserviceAccount:other@stub\n' >>"$STUB/project"
-        flags "another SA reads every slot" 'staging-db-password: serviceAccount:other@stub' 1 ) &
-    ( start group; printf 'roles/viewer\tgroup:team@example.com\n' >>"$STUB/project"
-        flags "group on the project" 'group:team' 1 ) &
+    ( start serving; echo "old ${COMPUTE#*:}" >>"$STUB/revisions"; echo "$COMPUTE" >>"$STUB/slots/staging-redis-url"
+        flags "compute SA serves and reads" 'as the API SA: .*-compute@|reads no slot: staging-redis-url' 2 ) &
+    ( start other; printf 'roles/secretmanager.%s\tserviceAccount:%s@stub\n' secretAccessor reader admin boss \
+            >>"$STUB/project"
+        flags "other SAs read every slot" 'staging-db-password: .*reader@stub.*boss@stub' 1 ) &
+    ( start group; printf 'roles/viewer\t%s\n' group:team@example.com domain:example.com >>"$STUB/project"
+        flags "group and domain on the project" 'group:team.*domain:example' 1 ) &
     ( start onsa; printf 'roles/iam.serviceAccountTokenCreator\t%s\n' "$API" >"$STUB/on-migrate"
         flags "binding on the migrate SA" 'migrate@stub roles/iam.serviceAccountTokenCreator' 1 ) &
     ( start api; printf 'roles/viewer\t%s\n' "$API" >>"$STUB/project"
         echo "$API" >>"$STUB/slots/staging-db-url"; : >"$STUB/slots/staging-redis-url"
         flags "API SA: role, extra slot, missing slot" 'roles/viewer|other slot: staging-db-url|binds: staging-redis-url' 3 ) &
-    ( start down; rm "$STUB/revisions"; run check >/dev/null; expect "a failed gcloud call is not ok: exit" $? 1 ) &
+    n=0
+    for call in "secrets get-iam-policy staging-db-password" "iam service-accounts get-iam-policy" \
+        "projects get-iam-policy" "run services describe" "run revisions describe"; do
+        n=$((n + 1))
+        # Not a fixed status: xargs exits 1 on macOS and 123 on Linux.
+        ( start "deny$n"; echo "$call" >"$STUB/deny"
+            expect "check when '$call' fails" "$(run check >/dev/null && echo passed || echo stopped)" stopped ) &
+    done
     ( start early; echo "$COMPUTE" >>"$STUB/slots/staging-redis-url"; echo "old ${COMPUTE#*:}" >>"$STUB/revisions"
         run revoke-compute >/dev/null; expect "revoke with an old revision: exit" $? 3
         expect "revoke with an old revision: changes" "$(cat "$STUB/removed" 2>/dev/null)" "" ) &
@@ -101,6 +115,7 @@ flags() {
         run restore-compute >/dev/null; expect "restore: compute SA slots" "$(readable_by "$COMPUTE")" "$BOUND" ) &
     ( start grant; for f in "$STUB"/slots/*; do : >"$f"; done; rm "$STUB/created"
         run grant >/dev/null; run grant >/dev/null; expect "grant twice: exit" $? 0
+        expect "grant twice: SA created" "$(ls "$STUB/created")" "$STUB/created"
         expect "grant twice: API SA slots" "$(readable_by "$API")" "$BOUND"
         expect "grant twice: owner password readers" "$(cat "$STUB/slots/staging-db-password")" "" ) &
     wait
@@ -108,4 +123,4 @@ flags() {
 
 cat "$ROOT/results"
 # A case that dies early prints less, so the number of passes is part of the test.
-[[ "$(grep -c '^ok ' "$ROOT/results")" == 29 ]] && ! grep -q '^FAIL' "$ROOT/results"
+[[ "$(grep -c '^ok ' "$ROOT/results")" == 36 ]] && ! grep -q '^FAIL' "$ROOT/results"
